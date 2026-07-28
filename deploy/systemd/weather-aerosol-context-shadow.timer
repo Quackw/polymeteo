@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh worldwide aerosol context every three hours
+
+[Timer]
+OnCalendar=*-*-* 00/3:24:00
+Persistent=true
+RandomizedDelaySec=30
+Unit=weather-aerosol-context-shadow.service
+
+[Install]
+WantedBy=timers.target

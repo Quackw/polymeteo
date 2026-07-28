@@ -58,7 +58,9 @@ STATION_REGION_OVERRIDES: Mapping[str, str] = {
     "ZSPD": "china",
     "ZSQD": "china",
     "ZGSZ": "china",
+    "ZGGG": "china",
     "ZUUU": "china",
+    "HKO": "china",
     "VHHH": "china",
     "RCSS": "east_asia",
     "RJTT": "japan",
@@ -69,7 +71,10 @@ STATION_REGION_OVERRIDES: Mapping[str, str] = {
 ACTUAL_SOURCE_OVERRIDES: Mapping[str, Sequence[str]] = {
     "LFPB": ("LFPB official station/METAR", "WU history if market note requires it"),
     "LFPG": ("LFPG official station/METAR", "WU history if market note requires it"),
-    "VHHH": ("HKO official actual", "METAR fallback for freshness only"),
+    "HKO": ("HKO official actual/Daily Extract", "VHHH nearby aviation reference only"),
+    "VHHH": ("VHHH METAR nearby aviation reference", "not HKO settlement truth"),
+    "ZGGG": ("ZGGG official station/METAR actual", "ZGGG named-source closeout"),
+    "ZGSZ": ("ZGSZ official station/METAR actual", "WU Shenzhen Baoan closeout"),
     "RKSI": ("KMA/METAR station actual", "WU history closeout"),
     "RKPK": ("KMA/METAR station actual", "WU history closeout"),
     "ZSPD": ("CMA/METAR station actual", "WU history closeout"),
@@ -168,7 +173,7 @@ def source_passport_for_station(station: str) -> SourcePassport:
     if region in {"korea", "china", "japan"}:
         notes.append("Asia markets need regional model shadow review before live promotion.")
     if code == "VHHH":
-        notes.append("HKO actual bucket must be isolated from generic METAR fallback.")
+        notes.append("VHHH is nearby aviation context and must not settle or physically pass an HKO bucket.")
     return SourcePassport(
         station=code,
         region=region,

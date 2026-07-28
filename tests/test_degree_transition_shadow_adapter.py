@@ -1,0 +1,462 @@
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+
+import pytest
+
+from scripts.degree_transition_shadow_adapter import (
+    _prefilter_cohort_id,
+    append_prefilter_census,
+    build_report,
+    candidate_from_row,
+    candidate_payload,
+    migrate_probability_semantics,
+    run,
+)
+
+
+def args(tmp_path, book, *, initialize=False, settlement=None):
+    return argparse.Namespace(
+        books=[book],
+        state=tmp_path / "state.json",
+        journal=tmp_path / "journal.jsonl",
+        report=tmp_path / "report.json",
+        settlement_cache=settlement,
+        initialize_at_eof=initialize,
+        stake_usd=1.0,
+        fee_rate=0.01,
+        max_age_seconds=10**9,
+    )
+
+
+def row(*, side, token, captured, bid=0.10, ask=0.20):
+    return {
+        "fetch_status": "ok",
+        "icao": "EFHK",
+        "city": "Helsinki",
+        "local_date": "2026-07-23",
+        "market_unit": "C",
+        "bucket_c": 19,
+        "bucket_interval_market_unit": {"low": 18.5, "high": 19.5, "unit": "C"},
+        "side": side,
+        "token_id": token,
+        "best_bid": bid,
+        "best_ask": ask,
+        "bid_depth_usd": 10,
+        "ask_depth_usd": 10,
+        "captured_at_utc": captured,
+        "model_features": {"exact_bucket_probability": {"probability": 0.7}},
+        "weather_facts": {
+            "date_aligned": True,
+            "fresh": True,
+            "observed_max_market_unit": 19,
+        },
+    }
+
+
+def ladder_row(*, bucket, side, token, captured, probability, bid, ask):
+    payload = row(
+        side=side, token=token, captured=captured, bid=bid, ask=ask
+    )
+    payload["bucket_c"] = bucket
+    payload["bucket_interval_market_unit"] = {
+        "low": bucket - 0.5,
+        "high": bucket + 0.5,
+        "unit": "C",
+    }
+    payload["model_features"]["exact_bucket_probability"]["probability"] = probability
+    payload["weather_facts"]["observed_max_market_unit"] = 21
+    payload["city"] = "Moscow"
+    payload["icao"] = "UUWW"
+    return payload
+
+
+def append(book, payload):
+    with book.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(payload) + "\n")
+
+
+def test_initialize_at_eof_excludes_historical_rows(tmp_path):
+    book = tmp_path / "books.jsonl"
+    append(book, row(side="YES", token="old", captured="2026-07-23T10:00:00+00:00"))
+    report = run(args(tmp_path, book, initialize=True))
+    assert report["entries"] == 0
+    assert report["prospective_started_at_utc"]
+
+
+def test_prospective_open_tp_and_official_close(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    append(book, row(side="YES", token="yes19", captured="2026-07-23T10:01:00+00:00"))
+    append(book, row(side="NO", token="no19", captured="2026-07-23T10:01:00+00:00", ask=0.8))
+    first = run(args(tmp_path, book))
+    assert first["entries"] == 1
+    assert first["open"] == 1
+
+    append(book, row(
+        side="YES", token="yes19", captured="2026-07-23T10:02:00+00:00",
+        bid=0.26, ask=0.27,
+    ))
+    run(args(tmp_path, book))
+    settlement = tmp_path / "settlement.json"
+    settlement.write_text(json.dumps({
+        "event": {
+            "resolution_status": "resolved",
+            "official_result_confirmed": True,
+            "local_day_finished": True,
+            "token_settlements": {"yes19": 1.0},
+        }
+    }))
+    final = run(args(tmp_path, book, settlement=settlement))
+    assert final["closed"] == 1
+    assert final["pnl_after_costs"]["hold"] > final["pnl_after_costs"]["partial_25_75"]
+    assert final["pnl_after_costs"]["partial_25_75"] > final["pnl_after_costs"]["fast_tp25"]
+    assert final["safety"]["orders_sent"] is False
+    assert final["safety"]["telegram_sent"] is False
+
+
+def test_preliminary_settlement_cannot_close_position(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    append(book, row(side="YES", token="yes19", captured="2026-07-23T10:01:00+00:00"))
+    append(book, row(side="NO", token="no19", captured="2026-07-23T10:01:00+00:00", ask=0.8))
+    run(args(tmp_path, book))
+    settlement = tmp_path / "settlement.json"
+    settlement.write_text(json.dumps({
+        "event": {
+            "resolution_status": "resolved",
+            "official_result_confirmed": False,
+            "local_day_finished": False,
+            "token_settlements": {"yes19": 1.0},
+        }
+    }))
+    report = run(args(tmp_path, book, settlement=settlement))
+    assert report["open"] == 1
+    assert report["closed"] == 0
+
+
+def test_exchange_closed_time_is_accepted_as_final_settlement(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    append(book, row(side="YES", token="yes19", captured="2026-07-23T10:01:00+00:00"))
+    append(book, row(side="NO", token="no19", captured="2026-07-23T10:01:00+00:00", ask=0.8))
+    run(args(tmp_path, book))
+    settlement = tmp_path / "settlement.json"
+    settlement.write_text(json.dumps({
+        "event": {
+            "resolution_status": "resolved",
+            "closed_time": "2026-07-23 23:00:00+00",
+            "token_settlements": {"yes19": 1.0},
+        }
+    }))
+    report = run(args(tmp_path, book, settlement=settlement))
+    assert report["open"] == 0
+    assert report["closed"] == 1
+
+
+def test_moscow_chooses_better_single_no_when_it_beats_transition_pair(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    captured = "2026-07-23T13:25:00+00:00"
+    append(book, ladder_row(
+        bucket=21, side="YES", token="yes21", captured=captured,
+        probability=0.30, bid=0.77, ask=0.82,
+    ))
+    append(book, ladder_row(
+        bucket=21, side="NO", token="no21", captured=captured,
+        probability=0.30, bid=0.18, ask=0.23,
+    ))
+    append(book, ladder_row(
+        bucket=22, side="YES", token="yes22", captured=captured,
+        probability=0.55, bid=0.06, ask=0.23,
+    ))
+    append(book, ladder_row(
+        bucket=22, side="NO", token="no22", captured=captured,
+        probability=0.55, bid=0.76, ask=0.80,
+    ))
+    report = run(args(tmp_path, book))
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert report["entries"] == 1
+    assert len(state["active"]) == 1
+    position = next(iter(state["active"].values()))
+    assert position["side"] == "NO"
+    assert position["token_id"] == "no21"
+    assert position["selected_side_probability"] == pytest.approx(0.70)
+    assert position["market_edge"] == pytest.approx(0.47)
+
+
+def test_repeated_running_max_advance_replaces_exact_bucket_and_books_loss(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    first_at = "2026-07-23T13:25:00+00:00"
+    first_rows = [
+        ladder_row(bucket=21, side="YES", token="yes21", captured=first_at,
+                   probability=.75, bid=.20, ask=.30),
+        ladder_row(bucket=21, side="NO", token="no21", captured=first_at,
+                   probability=.75, bid=.15, ask=.80),
+        ladder_row(bucket=22, side="YES", token="yes22", captured=first_at,
+                   probability=.10, bid=.05, ask=.70),
+    ]
+    for payload in first_rows:
+        append(book, payload)
+    run(args(tmp_path, book))
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert state["active"]["UUWW"]["token_id"] == "yes21"
+    assert state["active"]["UUWW"]["physically_confirmed"] is False
+
+    second_at = "2026-07-23T13:35:00+00:00"
+    second_rows = [
+        ladder_row(bucket=21, side="YES", token="yes21", captured=second_at,
+                   probability=.05, bid=.05, ask=.08),
+        ladder_row(bucket=22, side="YES", token="yes22", captured=second_at,
+                   probability=.80, bid=.18, ask=.20),
+        ladder_row(bucket=22, side="NO", token="no22", captured=second_at,
+                   probability=.80, bid=.10, ask=.85),
+        ladder_row(bucket=23, side="YES", token="yes23", captured=second_at,
+                   probability=.10, bid=.03, ask=.60),
+    ]
+    for payload in second_rows:
+        payload["weather_facts"]["observed_max_market_unit"] = 22
+        payload["weather_facts"]["observed_max_repeated"] = True
+        append(book, payload)
+    report = run(args(tmp_path, book))
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert state["active"]["UUWW"]["token_id"] == "yes22"
+    replacement_closes = [
+        row for row in state["closed"].values()
+        if row.get("close_reason") == "replacement"
+    ]
+    assert len(replacement_closes) == 1
+    assert replacement_closes[0]["pnl"]["hold"] < 0
+    assert report["pnl_after_costs"]["hold"] == 0
+    assert report["provisional_replacement_pnl_after_costs"]["hold"] < 0
+
+
+def test_single_provisional_max_is_warning_and_does_not_replace(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    first_at = "2026-07-23T13:25:00+00:00"
+    for payload in (
+        ladder_row(bucket=21, side="YES", token="yes21", captured=first_at,
+                   probability=.75, bid=.20, ask=.30),
+        ladder_row(bucket=22, side="YES", token="yes22", captured=first_at,
+                   probability=.10, bid=.05, ask=.70),
+    ):
+        append(book, payload)
+    run(args(tmp_path, book))
+
+    second_at = "2026-07-23T13:35:00+00:00"
+    for payload in (
+        ladder_row(bucket=21, side="YES", token="yes21", captured=second_at,
+                   probability=.05, bid=.05, ask=.08),
+        ladder_row(bucket=22, side="YES", token="yes22", captured=second_at,
+                   probability=.80, bid=.18, ask=.20),
+        ladder_row(bucket=23, side="YES", token="yes23", captured=second_at,
+                   probability=.10, bid=.03, ask=.60),
+    ):
+        payload["weather_facts"]["observed_max_market_unit"] = 22
+        payload["weather_facts"]["observed_at_utc"] = second_at
+        append(book, payload)
+
+    report = run(args(tmp_path, book))
+    state = json.loads((tmp_path / "state.json").read_text())
+    events = [
+        json.loads(line)
+        for line in (tmp_path / "journal.jsonl").read_text().splitlines()
+    ]
+    assert state["active"]["UUWW"]["token_id"] == "yes21"
+    assert report["entries"] == 1
+    considered = [
+        event for event in events
+        if event.get("event") == "replacement_considered"
+    ]
+    assert considered[-1]["accepted"] is False
+    assert considered[-1]["reason"] == "provisional_max_warning_only"
+
+
+def test_evidence_gate_counts_unique_city_dates_and_requires_multiple_days(tmp_path):
+    state = {
+        "schema_version": "degree_transition_prospective_shadow_v1",
+        "prospective_started_at_utc": "2026-07-24T00:00:00+00:00",
+        "active": {},
+        "closed": {},
+        "execution": {},
+        "safety": {},
+    }
+    for index in range(20):
+        # Twenty closes from ten city-days must not pass as independent proof.
+        state["closed"][str(index)] = {
+            "city": f"City {index % 10}",
+            "market_date": "2026-07-24",
+            "pnl": {"fast_tp25": 1, "partial_25_75": 1, "hold": 1},
+            "official_result_confirmed": True,
+            "local_day_finished": True,
+        }
+    report = build_report(state, tmp_path / "report.json")
+    assert report["evidence_gate"]["independent_closed"] == 10
+    assert report["evidence_gate"]["independent_days"] == 1
+    assert report["evidence_gate"]["met"] is False
+
+
+def test_replacement_close_does_not_count_as_settled_evidence(tmp_path):
+    state = {
+        "schema_version": "degree_transition_prospective_shadow_v1",
+        "prospective_started_at_utc": "2026-07-24T00:00:00+00:00",
+        "active": {},
+        "closed": {
+            "replacement": {
+                "city": "Tokyo",
+                "market_date": "2026-07-24",
+                "close_reason": "replacement",
+                "pnl": {
+                    "fast_tp25": -0.2,
+                    "partial_25_75": -0.2,
+                    "hold": -0.2,
+                },
+            }
+        },
+        "execution": {},
+        "safety": {},
+    }
+    report = build_report(state, tmp_path / "report.json")
+    assert report["closed"] == 1
+    assert report["officially_settled_closed"] == 0
+    assert report["provisional_replacement_closed"] == 1
+    assert report["pnl_after_costs"] == {
+        "fast_tp25": 0,
+        "partial_25_75": 0,
+        "hold": 0,
+    }
+    assert report["provisional_replacement_pnl_after_costs"] == {
+        "fast_tp25": -0.2,
+        "partial_25_75": -0.2,
+        "hold": -0.2,
+    }
+    assert report["evidence_gate"]["independent_closed"] == 0
+
+
+def test_prefilter_census_retains_rows_rejected_by_existing_gates(tmp_path):
+    book = tmp_path / "books.jsonl"
+    rejected = row(
+        side="YES",
+        token="bad-fetch",
+        captured="2026-07-23T10:01:00+00:00",
+    )
+    rejected["fetch_status"] = "error"
+    append(book, rejected)
+    namespace = args(tmp_path, book)
+    namespace.census_signals = tmp_path / "census.jsonl"
+    namespace.census_manifest = tmp_path / "manifest.json"
+    report = run(namespace)
+    census_rows = [
+        json.loads(line)
+        for line in namespace.census_signals.read_text(encoding="utf-8").splitlines()
+    ]
+    manifest = json.loads(namespace.census_manifest.read_text(encoding="utf-8"))
+    assert report["entries"] == 0
+    assert len(census_rows) == 1
+    assert census_rows[0]["token_id"] == "bad-fetch"
+    assert manifest["pre_filter_census"] is True
+    assert manifest["emitted_rows"] == 1
+    assert manifest["signals_sha256"] == hashlib.sha256(
+        namespace.census_signals.read_bytes()
+    ).hexdigest()
+
+
+def test_prefilter_census_rotates_previous_utc_cohort_recoverably(tmp_path):
+    signals = tmp_path / "prefilter_signals.jsonl"
+    manifest = tmp_path / "prefilter_manifest.json"
+    old_row = row(
+        side="YES",
+        token="old-day",
+        captured="2026-07-23T23:59:00+00:00",
+    )
+    signals.write_text(json.dumps(old_row) + "\n", encoding="utf-8")
+    manifest.write_text(
+        json.dumps(
+            {
+                "cohort_id": "degree_transition_prefilter:v2:old-day",
+                "emitted_rows": 1,
+                "signals_sha256": hashlib.sha256(
+                    signals.read_bytes()
+                ).hexdigest(),
+                "pre_filter_census": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    new_row = row(
+        side="YES",
+        token="new-day",
+        captured="2026-07-24T00:01:00+00:00",
+    )
+    append_prefilter_census(
+        signals,
+        manifest,
+        [new_row],
+        source_books=[tmp_path / "books.jsonl"],
+    )
+
+    current_rows = [
+        json.loads(line) for line in signals.read_text().splitlines()
+    ]
+    current_manifest = json.loads(manifest.read_text())
+    archived_signals = list((tmp_path / "census_archive").glob("*.jsonl"))
+    archived_manifests = list((tmp_path / "census_archive").glob("*.json"))
+    assert [item["token_id"] for item in current_rows] == ["new-day"]
+    assert current_manifest["cohort_id"] == _prefilter_cohort_id()
+    assert len(archived_signals) == 1
+    assert len(archived_manifests) == 1
+    assert "old-day" in archived_signals[0].read_text()
+
+
+def test_no_candidate_ranks_and_reports_selected_side_probability():
+    payload = row(
+        side="NO",
+        token="no24",
+        captured="2026-07-24T10:01:00+00:00",
+        ask=0.61,
+    )
+    payload["model_features"]["exact_bucket_probability"]["probability"] = 0.16
+    item = candidate_from_row(
+        payload,
+        observed=19,
+        physically_confirmed=False,
+        captured_at=__import__("datetime").datetime.fromisoformat(
+            "2026-07-24T10:01:00+00:00"
+        ),
+    )
+    rendered = candidate_payload(item)
+    assert item.score == pytest.approx(0.84)
+    assert rendered["probability_semantics"] == "yes_bucket_probability"
+    assert rendered["probability_yes"] == pytest.approx(0.16)
+    assert rendered["selected_side_probability"] == pytest.approx(0.84)
+    assert rendered["market_edge"] == pytest.approx(0.23)
+
+
+def test_legacy_no_state_is_labeled_and_migrated_without_changing_entry():
+    payload = {
+        "city": "Amsterdam",
+        "side": "NO",
+        "expected_probability": 0.16,
+        "score": 0.16,
+        "latest_ask": 0.61,
+        "entry_price": 0.61,
+        "opened_at_utc": "2026-07-24T07:00:00+00:00",
+    }
+    assert migrate_probability_semantics(payload) is True
+    assert payload["legacy_selection_under_v1"] is True
+    assert payload["probability_yes"] == pytest.approx(0.16)
+    assert payload["selected_side_probability"] == pytest.approx(0.84)
+    assert payload["market_edge"] == pytest.approx(0.23)
+    assert payload["score"] == pytest.approx(0.84)
+    assert payload["entry_price"] == pytest.approx(0.61)
+    assert payload["opened_at_utc"] == "2026-07-24T07:00:00+00:00"

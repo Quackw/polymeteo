@@ -1,0 +1,25 @@
+[Unit]
+Description=Apply official outcomes to the degree-transition paper ledger
+After=weather-pair-settlement-refresh-shadow.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-degree-transition
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/flock --nonblock /run/weather-degree-transition/settlement.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/paper_signal_settlement_reconciler.py --ledger /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v2/journal.jsonl --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --report /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v2/settlement_report.json --accounting-report /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v2/report.json
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v2
+InaccessiblePaths=/root/.ssh /root/.config

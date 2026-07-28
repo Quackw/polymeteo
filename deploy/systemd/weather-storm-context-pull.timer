@@ -1,0 +1,11 @@
+[Unit]
+Description=Pull compact radar and lightning context every 10 minutes
+
+[Timer]
+OnCalendar=*:06,16,26,36,46,56
+Persistent=true
+RandomizedDelaySec=10
+Unit=weather-storm-context-pull.service
+
+[Install]
+WantedBy=timers.target

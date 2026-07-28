@@ -1,0 +1,7 @@
+{
+  "active": false,
+  "legacy": true,
+  "reason": "pre-enrichment prospective cohort preserved but excluded from current evidence",
+  "replaced_by": "aviation_weather_enriched_v1",
+  "shadow_only": true
+}

@@ -1,0 +1,31 @@
+[Unit]
+Description=Polymeteo independent regional model research lab
+After=network-online.target weather-us-hrrr-shadow.service weather-us-nbm-shadow.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=regional_lab
+Group=regional_lab
+WorkingDirectory=/opt/regional-model-lab/app
+RuntimeDirectory=regional-model-lab
+RuntimeDirectoryMode=0750
+ExecStart=/usr/bin/flock -n /run/regional-model-lab/cycle.lock /usr/bin/python3 /opt/regional-model-lab/app/collector.py --city-plan /opt/regional-model-lab/config/cities.json --project-root /opt/weather-hunt/new-chat --output-root /opt/regional-model-lab/public --shared-cache-dir /var/cache/polymeteo-open-meteo --cache-ttl-seconds 9000 --stale-if-error-seconds 21600 --min-request-interval-seconds 3
+Nice=15
+CPUQuota=35%
+MemoryHigh=256M
+MemoryMax=384M
+TimeoutStartSec=600
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat
+ReadWritePaths=/opt/regional-model-lab/public /var/cache/polymeteo-open-meteo
+
+[Install]
+WantedBy=multi-user.target

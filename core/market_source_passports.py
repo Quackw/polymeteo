@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+"""Settlement/observation roles for markets where nearby stations diverge."""
+
+from dataclasses import asdict, dataclass
+from typing import Any, Mapping
+
+
+@dataclass(frozen=True)
+class MarketSourcePassport:
+    market_station: str
+    settlement_station: str
+    physical_pass_station: str
+    nearby_aviation_references: tuple[str, ...] = ()
+    strict_source_identity: bool = True
+
+    def to_dict(self) -> dict[str, Any]:
+        payload = asdict(self)
+        payload["nearby_aviation_references"] = list(self.nearby_aviation_references)
+        return payload
+
+
+MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
+    "HKO": MarketSourcePassport(
+        market_station="HKO",
+        settlement_station="HKO",
+        physical_pass_station="HKO",
+        nearby_aviation_references=("VHHH",),
+    ),
+    "ZGGG": MarketSourcePassport(
+        market_station="ZGGG",
+        settlement_station="ZGGG",
+        physical_pass_station="ZGGG",
+    ),
+    "ZGSZ": MarketSourcePassport(
+        market_station="ZGSZ",
+        settlement_station="ZGSZ",
+        physical_pass_station="ZGSZ",
+        nearby_aviation_references=("VHHH", "HKO", "ZGGG"),
+    ),
+}
+
+_CITY_TO_MARKET_STATION: Mapping[str, str] = {
+    "hong kong": "HKO",
+    "hongkong": "HKO",
+    "гонконг": "HKO",
+    "guangzhou": "ZGGG",
+    "гуанчжоу": "ZGGG",
+    "shenzhen": "ZGSZ",
+    "шэньчжэнь": "ZGSZ",
+    "шеньчжень": "ZGSZ",
+}
+
+
+def _clean(value: Any) -> str:
+    return " ".join(str(value or "").strip().lower().replace("-", " ").split())
+
+
+def market_source_passport(
+    station: Any,
+    *,
+    city: Any = "",
+    event_url: Any = "",
+) -> MarketSourcePassport:
+    haystack = f"{_clean(city)} {_clean(event_url)}"
+    market_station = ""
+    for alias, candidate in _CITY_TO_MARKET_STATION.items():
+        if alias in haystack:
+            market_station = candidate
+            break
+
+    station_code = str(station or "").strip().upper()
+    if not market_station:
+        market_station = "HKO" if station_code == "VHHH" else station_code
+
+    passport = MARKET_SOURCE_PASSPORTS.get(market_station)
+    if passport is not None:
+        return passport
+    return MarketSourcePassport(
+        market_station=market_station,
+        settlement_station=market_station,
+        physical_pass_station=market_station,
+        strict_source_identity=False,
+    )
+
+
+def observation_source_station(row: Mapping[str, Any]) -> str:
+    weather = row.get("weather_facts")
+    facts = weather if isinstance(weather, Mapping) else {}
+    for key in (
+        "observation_source_station",
+        "source_station",
+        "actual_station",
+        "weather_station",
+        "station",
+        "icao",
+    ):
+        value = str(facts.get(key) or "").strip().upper()
+        if value:
+            return value
+    for key in ("observation_source_station", "source_station", "actual_station", "icao", "station"):
+        value = str(row.get(key) or "").strip().upper()
+        if value:
+            return value
+    return ""
+
+
+def physical_pass_source_check(
+    row: Mapping[str, Any],
+    *,
+    market_station: Any = "",
+    city: Any = "",
+    event_url: Any = "",
+) -> dict[str, Any]:
+    passport = market_source_passport(
+        market_station or row.get("icao") or row.get("station"),
+        city=city or row.get("city"),
+        event_url=event_url or row.get("event_url"),
+    )
+    observed_station = observation_source_station(row)
+    allowed = bool(observed_station and observed_station == passport.physical_pass_station)
+    if not passport.strict_source_identity and not observed_station:
+        allowed = True
+    if allowed:
+        role = "exclusive_physical_pass_source"
+    elif observed_station in passport.nearby_aviation_references:
+        role = "nearby_aviation_reference"
+    else:
+        role = "unverified_observation_source"
+    return {
+        **passport.to_dict(),
+        "observation_source_station": observed_station or None,
+        "observation_source_role": role,
+        "physical_pass_allowed": allowed,
+    }
+
+
+__all__ = [
+    "MARKET_SOURCE_PASSPORTS",
+    "MarketSourcePassport",
+    "market_source_passport",
+    "observation_source_station",
+    "physical_pass_source_check",
+]

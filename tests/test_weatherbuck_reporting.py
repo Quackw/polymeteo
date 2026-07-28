@@ -1,0 +1,249 @@
+from __future__ import annotations
+
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+WORK = Path(__file__).resolve().parents[1] / "work"
+sys.path.insert(0, str(WORK))
+
+import build_weatherbuck as weatherbuck  # noqa: E402
+import refresh_pair_market_settlements as settlement_refresh  # noqa: E402
+from settlement_guard import settlement_time_gate  # noqa: E402
+
+
+def test_duplicate_passport_prefers_closed_official_row(tmp_path: Path) -> None:
+    passports = {
+        "rows": [
+            {
+                "station": "LTFM",
+                "audit_status": "closed",
+                "official_source_status": "confirmed",
+                "source_lag_official_max_c": 31.0,
+                "official_provider": "Wunderground",
+            },
+            {
+                "station": "LTFM",
+                "audit_status": "yellow",
+                "official_source_status": "confirmed",
+                "source_lag_official_max_c": 17.0,
+                "official_provider": "Wunderground",
+            },
+        ]
+    }
+    (tmp_path / "weather_city_passports_2026-07-24.json").write_text(
+        json.dumps(passports),
+        encoding="utf-8",
+    )
+    state = {
+        "cases": {
+            "LTFM|2026-07-24": {
+                "station": "LTFM",
+                "date": "2026-07-24",
+                "entry_total_cost_usd": 1.05,
+                "legs": [
+                    {
+                        "shares": 4.0,
+                        "interval_low_c": 30.5,
+                        "interval_high_c": 31.5,
+                        "status": "OPEN",
+                    }
+                ],
+            }
+        }
+    }
+
+    weatherbuck.apply_settlements(
+        state,
+        tmp_path,
+        now=datetime(2026, 7, 25, 12, tzinfo=timezone.utc),
+    )
+
+    case = state["cases"]["LTFM|2026-07-24"]
+    assert case["settlement_status"] == "SETTLED"
+    assert case["settlement_truth_c"] == 31.0
+    assert case["dynamic_settlement_pnl_usd"] == 2.95
+
+
+def test_hong_kong_legacy_vhhh_case_settles_only_from_hko_final_max(tmp_path: Path) -> None:
+    passports = {
+        "rows": [
+            {
+                "station": "VHHH",
+                "audit_status": "closed",
+                "official_source_status": "confirmed",
+                "source_lag_official_max_c": 33.0,
+                "official_provider": "VHHH nearby aviation reference",
+            },
+            {
+                "station": "HKO",
+                "audit_status": "closed",
+                "official_source_status": "confirmed",
+                "source_lag_official_max_c": 34.0,
+                "official_provider": "HKO Daily Extract",
+            },
+        ]
+    }
+    (tmp_path / "weather_city_passports_2026-07-25.json").write_text(
+        json.dumps(passports),
+        encoding="utf-8",
+    )
+    state = {
+        "cases": {
+            "VHHH|2026-07-25": {
+                "station": "VHHH",
+                "city": "Hong Kong",
+                "date": "2026-07-25",
+                "entry_total_cost_usd": 1.0,
+                "latest_physical_pass_source_check": {
+                    "observation_source_station": "VHHH",
+                    "snapshot_observed_max_c": 33.0,
+                },
+                "legs": [{
+                    "shares": 5.0,
+                    "interval_low_c": 33.5,
+                    "interval_high_c": 34.5,
+                    "status": "OPEN",
+                }],
+            }
+        }
+    }
+
+    weatherbuck.apply_settlements(
+        state,
+        tmp_path,
+        now=datetime(2026, 7, 26, 12, tzinfo=timezone.utc),
+    )
+
+    case = state["cases"]["VHHH|2026-07-25"]
+    assert case["settlement_source_station"] == "HKO"
+    assert case["settlement_truth_c"] == 34.0
+    assert case["settlement_source"] == "HKO Daily Extract"
+    assert case["latest_physical_pass_source_check"]["snapshot_observed_max_c"] == 33.0
+
+
+def test_cumulative_summary_includes_cases_outside_current_window() -> None:
+    state = {
+        "research_started_at_utc": "2026-07-23T00:00:00+00:00",
+        "cases": {
+            "old": {
+                "date": "2026-07-23",
+                "city": "Old",
+                "entry_cash_usd": 1.0,
+                "legs": [{}],
+                "settlement_status": "SETTLED",
+                "dynamic_settlement_pnl_usd": 2.0,
+                "hold_settlement_pnl_usd": 3.0,
+            },
+            "current": {
+                "date": "2026-07-25",
+                "city": "Current",
+                "entry_cash_usd": 1.0,
+                "legs": [{}],
+            },
+        },
+    }
+
+    summary = weatherbuck.cumulative_summary(state)
+
+    assert summary["cases"] == 2
+    assert summary["settled_cases"] == 1
+    assert summary["wins"] == 1
+    assert summary["dynamic_pnl_usd"] == 2.0
+    assert summary["by_date"]["2026-07-23"]["settled_cases"] == 1
+
+
+def test_resolved_market_tokens_settle_without_weather_passport(tmp_path: Path) -> None:
+    event_url = "https://polymarket.com/event/test-weather-market"
+    token_id = "123"
+    (tmp_path / "pair_market_settlement_cache.json").write_text(
+        json.dumps(
+            {
+                "test-weather-market": {
+                    "resolution_status": "resolved",
+                    "closed_time": "2026-07-24T23:00:00+00:00",
+                    "token_settlements": {token_id: 1.0},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    state = {
+        "cases": {
+            "UNKNOWN|2026-07-24": {
+                "station": "UNKNOWN",
+                "date": "2026-07-24",
+                "event_url": event_url,
+                "entry_total_cost_usd": 1.05,
+                "legs": [{"token_id": token_id, "shares": 4.0, "status": "OPEN"}],
+            }
+        }
+    }
+
+    weatherbuck.apply_settlements(
+        state,
+        tmp_path,
+        now=datetime(2026, 7, 25, 12, tzinfo=timezone.utc),
+    )
+
+    case = state["cases"]["UNKNOWN|2026-07-24"]
+    assert case["settlement_status"] == "SETTLED"
+    assert case["settlement_evidence"] == "polymarket_resolved_token_outcomes"
+    assert case["dynamic_settlement_pnl_usd"] == 2.95
+
+
+def test_settlement_refresh_includes_weatherbuck_events(tmp_path: Path) -> None:
+    (tmp_path / "weatherbuck_state.json").write_text(
+        json.dumps(
+            {
+                "cases": {
+                    "case": {
+                        "date": "2026-07-24",
+                        "event_url": "https://polymarket.com/event/weatherbuck-case",
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 7, 25, tzinfo=timezone.utc).date(),
+    )
+
+    assert "weatherbuck-case" in slugs
+
+
+def test_settlement_refresh_includes_compact_executor_events(tmp_path: Path) -> None:
+    (tmp_path / "compact_portfolio_execution_shadow_state.json").write_text(
+        json.dumps(
+            {
+                "orders": [
+                    {
+                        "market_date": "2026-07-24",
+                        "event_slug": "temperature-in-ankara-on-july-24",
+                    }
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 7, 25, tzinfo=timezone.utc).date(),
+    )
+
+    assert "temperature-in-ankara-on-july-24" in slugs
+
+
+def test_settlement_timezones_cover_istanbul_and_moscow() -> None:
+    now = datetime(2026, 7, 25, 12, tzinfo=timezone.utc)
+
+    for station in ("LTFM", "UUWW"):
+        gate = settlement_time_gate(station, "2026-07-24", now=now)
+        assert gate["allowed"] is True
+        assert gate["reason"] == "local_day_complete"

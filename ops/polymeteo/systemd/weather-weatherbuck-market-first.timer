@@ -1,0 +1,11 @@
+[Unit]
+Description=Run lightweight WeatherBuck market-first paper research every five minutes
+
+[Timer]
+OnCalendar=*-*-* *:02/5:00
+AccuracySec=20s
+RandomizedDelaySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

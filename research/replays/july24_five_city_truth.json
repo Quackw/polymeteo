@@ -1,0 +1,14 @@
+{
+  "schema_version": "visual_market_outcome_manifest_v1",
+  "date": "2026-07-24",
+  "provenance": "user-provided Polymarket result screenshots",
+  "official_api_verified": false,
+  "financial_settlement_allowed": false,
+  "cases": {
+    "ZSQD": {"city": "Qingdao", "visual_market_bucket_c": 30},
+    "ZGSZ": {"city": "Shenzhen", "visual_market_bucket_c": 35},
+    "WMKK": {"city": "Kuala Lumpur", "visual_market_bucket_c": 32},
+    "RJTT": {"city": "Tokyo", "visual_market_bucket_c": 34},
+    "ZUUU": {"city": "Chengdu", "visual_market_bucket_c": 39}
+  }
+}

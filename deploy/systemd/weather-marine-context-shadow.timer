@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh worldwide marine context every thirty minutes
+
+[Timer]
+OnCalendar=*:09,39
+Persistent=true
+RandomizedDelaySec=12
+Unit=weather-marine-context-shadow.service
+
+[Install]
+WantedBy=timers.target

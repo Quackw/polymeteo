@@ -1,0 +1,21 @@
+[Unit]
+Description=Shadow GOES and Meteosat cloud-change observer
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/world_cloud_shadow.py --station-source /opt/polymeteo_executor/polymeteo_unified.py --state /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/state.json --output /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/latest.json --journal /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/journal.jsonl --patch-dir /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/patches --timeout 30
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=8%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/polymeteo_executor/polymeteo_unified.py
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/world_cloud_shadow
+InaccessiblePaths=/root/.ssh /root/.config

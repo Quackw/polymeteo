@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect GOES and Meteosat cloud changes every 10 minutes
+
+[Timer]
+OnCalendar=*:02,12,22,32,42,52
+Persistent=true
+RandomizedDelaySec=15
+Unit=weather-world-cloud-shadow.service
+
+[Install]
+WantedBy=timers.target

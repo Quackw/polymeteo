@@ -1,0 +1,1308 @@
+#!/usr/bin/env python3
+"""Incremental, paper-only adapter over temperature ladder-book JSONL files."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import tempfile
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterable
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in os.sys.path:
+    os.sys.path.insert(0, str(ROOT))
+
+try:
+    from core.degree_transition_shadow_contract import (  # noqa: E402
+        Candidate,
+        Position,
+        Quote,
+        TransitionPair,
+        evaluate_replacement,
+        evaluate_transition_pair,
+        effective_peak_state,
+        exit_policy_pair_pnl,
+        exit_policy_pnl,
+        select_candidate,
+        taker_fee,
+    )
+except ModuleNotFoundError:
+    from degree_transition_shadow_contract import (  # type: ignore[no-redef] # noqa: E402
+        Candidate,
+        Position,
+        Quote,
+        TransitionPair,
+        evaluate_replacement,
+        evaluate_transition_pair,
+        effective_peak_state,
+        exit_policy_pair_pnl,
+        exit_policy_pnl,
+        select_candidate,
+        taker_fee,
+    )
+
+SCHEMA = "degree_transition_prospective_shadow_v1"
+SAFETY = {
+    "paper_only": True,
+    "shadow_only": True,
+    "telegram_sent": False,
+    "orders_sent": False,
+    "live_flags_changed": False,
+    "risk_limits_changed": False,
+}
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def parse_time(value: Any) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+
+
+def atomic_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")
+        os.replace(tmp_name, path)
+    finally:
+        if os.path.exists(tmp_name):
+            os.unlink(tmp_name)
+
+
+def append_event(path: Path, event: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def hash_and_count_committed_jsonl(path: Path) -> tuple[str, int]:
+    """Hash a committed JSONL file without materializing it in memory."""
+
+    digest = hashlib.sha256()
+    emitted_rows = 0
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+            emitted_rows += chunk.count(b"\n")
+    return digest.hexdigest(), emitted_rows
+
+
+def _prefilter_cohort_id() -> str:
+    return (
+        "degree_transition_prefilter:"
+        "v2:"
+        f"{datetime.now(timezone.utc).date().isoformat()}"
+    )
+
+
+def rotate_prefilter_census_if_needed(
+    signals_path: Path,
+    manifest_path: Path,
+    *,
+    cohort_id: str,
+) -> None:
+    """Recoverably rotate a completed UTC-day census before the first append."""
+
+    if not signals_path.exists() or signals_path.stat().st_size == 0:
+        return
+    if not manifest_path.exists():
+        raise ValueError("non-empty census is missing its completeness manifest")
+    try:
+        previous = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError("invalid census completeness manifest") from exc
+    previous_cohort = str(previous.get("cohort_id") or "")
+    if not previous_cohort:
+        raise ValueError("census completeness manifest is missing cohort_id")
+    if previous_cohort == cohort_id:
+        return
+    archive = signals_path.parent / "census_archive"
+    archive.mkdir(parents=True, exist_ok=True)
+    safe_cohort = "".join(
+        character if character.isalnum() or character in "._-" else "_"
+        for character in previous_cohort
+    )
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    archived_signals = archive / f"{signals_path.stem}.{safe_cohort}.{stamp}.jsonl"
+    archived_manifest = archive / (
+        f"{manifest_path.stem}.{safe_cohort}.{stamp}.json"
+    )
+    os.replace(signals_path, archived_signals)
+    os.replace(manifest_path, archived_manifest)
+
+
+def append_prefilter_census(
+    signals_path: Path,
+    manifest_path: Path,
+    rows: list[dict[str, Any]],
+    *,
+    source_books: list[Path],
+) -> None:
+    """Persist every concrete raw ladder row before any eligibility gate."""
+
+    if not rows:
+        return
+    signals_path.parent.mkdir(parents=True, exist_ok=True)
+    cohort_id = _prefilter_cohort_id()
+    rotate_prefilter_census_if_needed(
+        signals_path,
+        manifest_path,
+        cohort_id=cohort_id,
+    )
+    with signals_path.open("a", encoding="utf-8") as stream:
+        for row in rows:
+            interval = row.get("bucket_interval_market_unit") or {}
+            probability = (
+                (row.get("model_features") or {})
+                .get("exact_bucket_probability", {})
+                .get("probability")
+            )
+            facts = row.get("weather_facts") or {}
+            payload = {
+                "layer": 4,
+                "generator": "degree_transition_prefilter_census",
+                "fetch_status": row.get("fetch_status"),
+                "icao": row.get("icao"),
+                "city": row.get("city"),
+                "local_date": row.get("local_date"),
+                "market_id": row.get("market_id") or row.get("event_slug"),
+                "event_slug": row.get("event_slug"),
+                "market_unit": row.get("market_unit"),
+                "bucket_c": row.get("bucket_c"),
+                "bucket_interval_market_unit": {
+                    "low": interval.get("low"),
+                    "high": interval.get("high"),
+                    "unit": interval.get("unit"),
+                },
+                "side": row.get("side"),
+                "token_id": row.get("token_id"),
+                "captured_at_utc": row.get("captured_at_utc"),
+                "best_bid": row.get("best_bid"),
+                "best_ask": row.get("best_ask"),
+                "bid_depth_usd": row.get("bid_depth_usd"),
+                "ask_depth_usd": row.get("ask_depth_usd"),
+                "ask_levels": row.get("ask_levels") or row.get("asks_top"),
+                "bid_levels": row.get("bid_levels") or row.get("bids_top"),
+                "book_hash": row.get("book_hash"),
+                "book_timestamp": row.get("book_timestamp"),
+                "fill_1usd": row.get("fill_1usd"),
+                "order_min_size": row.get("order_min_size"),
+                "min_tick": row.get("min_tick"),
+                "fees_enabled": row.get("fees_enabled"),
+                "fee_schedule": row.get("fee_schedule"),
+                "model_probability": probability,
+                "weather_facts": {
+                    "date_aligned": facts.get("date_aligned"),
+                    "fresh": facts.get("fresh"),
+                    "observed_max_market_unit": facts.get(
+                        "observed_max_market_unit"
+                    ),
+                    "temperature_phase": facts.get("temperature_phase"),
+                    "remaining_gain_c": facts.get("remaining_gain_c"),
+                    "source_conflict": facts.get("source_conflict"),
+                },
+                "source_cutoff_utc": row.get("captured_at_utc"),
+                "emitted_at_utc": row.get("captured_at_utc"),
+            }
+            stream.write(
+                json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n"
+            )
+        stream.flush()
+        os.fsync(stream.fileno())
+    signals_sha256, emitted_rows = hash_and_count_committed_jsonl(signals_path)
+    atomic_json(
+        manifest_path,
+        {
+            "schema_version": "paper_signal_census_manifest_v1",
+            "cohort_id": cohort_id,
+            "generated_at_utc": utc_now(),
+            "pre_filter_census": True,
+            "emitted_rows": emitted_rows,
+            "signals_sha256": signals_sha256,
+            "source_books": [str(path) for path in source_books],
+            "safety": SAFETY,
+        },
+    )
+
+
+def load_state(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {
+            "schema_version": SCHEMA,
+            "prospective_started_at_utc": utc_now(),
+            "cursors": {},
+            "active": {},
+            "closed": {},
+            "seen_decisions": [],
+            "rejected_cases": {},
+            "max_evidence": {},
+            "execution": {
+                "decision_snapshots": 0,
+                "executable_selections": 0,
+                "rejected_snapshots": 0,
+            },
+            "safety": SAFETY,
+        }
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if payload.get("schema_version") != SCHEMA:
+        raise ValueError("unsupported state schema")
+    payload.setdefault("max_evidence", {})
+    return payload
+
+
+def read_incremental(
+    path: Path,
+    offset: int,
+    max_bytes: int | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    if not path.exists():
+        return [], offset
+    size = path.stat().st_size
+    if offset > size:
+        offset = 0
+    rows: list[dict[str, Any]] = []
+    committed_offset = offset
+    last_capture: str | None = None
+    with path.open("rb") as stream:
+        stream.seek(offset)
+        while True:
+            line_start = stream.tell()
+            raw_line = stream.readline()
+            if not raw_line:
+                break
+            if not raw_line.endswith(b"\n"):
+                break
+            committed_offset = stream.tell()
+            try:
+                row = json.loads(raw_line.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if isinstance(row, dict):
+                capture = str(row.get("captured_at_utc") or "")
+                if (
+                    max_bytes is not None
+                    and max_bytes > 0
+                    and line_start - offset >= max_bytes
+                    and last_capture is not None
+                    and capture != last_capture
+                ):
+                    committed_offset = line_start
+                    break
+                rows.append(row)
+                last_capture = capture
+    return rows, committed_offset
+
+
+def interval_market_unit(row: dict[str, Any]) -> tuple[float | None, float | None]:
+    interval = row.get("bucket_interval_market_unit") or {}
+    low = interval.get("low")
+    high = interval.get("high")
+    return (
+        float(low) if low is not None else None,
+        float(high) if high is not None else None,
+    )
+
+
+def observed_market_max(row: dict[str, Any]) -> float | None:
+    facts = row.get("weather_facts") or {}
+    direct = facts.get("observed_max_market_unit")
+    if direct is not None:
+        return float(direct)
+    value_c = facts.get("observed_max_c")
+    if value_c is None:
+        return None
+    if str(row.get("market_unit") or "C").upper() == "F":
+        return float(value_c) * 9.0 / 5.0 + 32.0
+    return float(value_c)
+
+
+def maximum_observation_identity(row: dict[str, Any]) -> str | None:
+    """Return the weather observation identity, never a market capture time."""
+
+    facts = row.get("weather_facts") or {}
+    for key in (
+        "observed_max_at_utc",
+        "current_observed_at_utc",
+        "observation_utc",
+        "observation_time",
+        "observed_at_utc",
+        "weather_observed_at_utc",
+        "wu_observed_at_utc",
+    ):
+        value = facts.get(key)
+        if value:
+            return str(value)
+    for container_key in ("official_station", "source_qc", "observation"):
+        container = facts.get(container_key)
+        if not isinstance(container, dict):
+            continue
+        for key in ("observed_at_utc", "observation_time", "timestamp"):
+            value = container.get(key)
+            if value:
+                return str(value)
+    return None
+
+
+def explicit_maximum_confirmation(row: dict[str, Any]) -> str | None:
+    facts = row.get("weather_facts") or {}
+    for key in (
+        "max_confirmation",
+        "maximum_confirmation",
+        "observed_max_confirmation",
+    ):
+        value = str(facts.get(key) or "").lower()
+        if value in {"provisional", "repeated", "official"}:
+            return value
+    if facts.get("official_max_confirmed") is True:
+        return "official"
+    if facts.get("observed_max_repeated") is True:
+        return "repeated"
+    return None
+
+
+def update_max_evidence(
+    state: dict[str, Any],
+    case_id: str,
+    rows: list[dict[str, Any]],
+) -> str:
+    """Promote a maximum only after two distinct weather observations.
+
+    Repeated market-book snapshots of one weather report cannot promote it.
+    """
+
+    if not rows:
+        return "provisional"
+    observed = observed_market_max(rows[0])
+    if observed is None:
+        return "provisional"
+    evidence = state.setdefault("max_evidence", {})
+    record = evidence.get(case_id)
+    if not isinstance(record, dict) or record.get("observed_max") != observed:
+        record = {
+            "observed_max": observed,
+            "observation_ids": [],
+            "confirmation": "provisional",
+        }
+    explicit_values = [
+        value
+        for row in rows
+        if (value := explicit_maximum_confirmation(row)) is not None
+    ]
+    explicit = (
+        max(
+            explicit_values,
+            key={"provisional": 0, "repeated": 1, "official": 2}.get,
+        )
+        if explicit_values
+        else None
+    )
+    observation_ids = set(str(value) for value in record.get("observation_ids", []))
+    observation_ids.update(
+        value
+        for row in rows
+        if (value := maximum_observation_identity(row)) is not None
+    )
+    if explicit == "official":
+        confirmation = "official"
+    elif explicit == "repeated" or len(observation_ids) >= 2:
+        confirmation = "repeated"
+    else:
+        confirmation = "provisional"
+    record.update(
+        {
+            "observed_max": observed,
+            "observation_ids": sorted(observation_ids)[-8:],
+            "confirmation": confirmation,
+            "updated_at_utc": utc_now(),
+        }
+    )
+    evidence[case_id] = record
+    return confirmation
+
+
+def probability_yes(row: dict[str, Any]) -> float | None:
+    value = (
+        (row.get("model_features") or {})
+        .get("exact_bucket_probability", {})
+        .get("probability")
+    )
+    return float(value) if value is not None else None
+
+
+def is_current_bucket(row: dict[str, Any], observed: float) -> bool:
+    low, high = interval_market_unit(row)
+    return (low is None or observed >= low) and (high is None or observed < high)
+
+
+def candidate_from_row(
+    row: dict[str, Any],
+    *,
+    observed: float,
+    physically_confirmed: bool,
+    captured_at: datetime,
+    max_confirmation: str = "provisional",
+) -> Candidate:
+    now = datetime.now(timezone.utc)
+    age = max(0.0, (now - captured_at).total_seconds())
+    low, high = interval_market_unit(row)
+    quote = Quote(
+        bid=float(row["best_bid"]) if row.get("best_bid") is not None else None,
+        ask=float(row["best_ask"]) if row.get("best_ask") is not None else None,
+        bid_depth_usd=float(row.get("bid_depth_usd") or 0.0),
+        ask_depth_usd=float(row.get("ask_depth_usd") or 0.0),
+        age_seconds=age,
+    )
+    probability = probability_yes(row)
+    facts = row.get("weather_facts") or {}
+    peak_state = effective_peak_state(
+        str(facts.get("temperature_phase") or ""),
+        remaining_gain=(
+            float(facts["remaining_gain_c"])
+            if facts.get("remaining_gain_c") is not None
+            else None
+        ),
+        cloud_cover=facts.get("cloud_cover_category"),
+        current_temperature=(
+            float(facts["current_temp_market_unit"])
+            if facts.get("current_temp_market_unit") is not None
+            else None
+        ),
+        observed_max=observed,
+    )
+    # The model probability is always P(YES bucket). Candidate ranking must use
+    # the probability of the token actually being bought.
+    selected_probability = (
+        probability
+        if str(row.get("side") or "YES").upper() == "YES"
+        else (1.0 - probability if probability is not None else None)
+    )
+    score = selected_probability if selected_probability is not None else 0.0
+    if not physically_confirmed and peak_state == "past_peak_reopened":
+        score += 0.05
+    return Candidate(
+        city=str(row.get("city") or row.get("icao") or ""),
+        market_date=str(row.get("local_date") or ""),
+        bucket=float(row.get("bucket_c")),
+        unit=str(row.get("market_unit") or "C"),
+        side=str(row.get("side") or "YES"),
+        quote=quote,
+        expected_probability=probability,
+        observed_max=observed,
+        physically_confirmed=physically_confirmed,
+        max_confirmation=max_confirmation,
+        bucket_low=low,
+        bucket_high=high,
+        token_id=str(row.get("token_id") or ""),
+        score=score,
+        reason=f"prospective_ladder_snapshot:{peak_state}",
+    )
+
+
+def best_transition_pair(
+    candidates: list[Candidate],
+    *,
+    budget_usd: float,
+    fee_rate: float,
+    max_age_seconds: float,
+    min_entry_ask: float = 0.005,
+    max_entry_ask: float = 0.85,
+):
+    current_yes = next(
+        (
+            row
+            for row in candidates
+            if row.side == "YES"
+            and row.observed_max is not None
+            and row.bucket_contains(row.observed_max)
+        ),
+        None,
+    )
+    if current_yes is None:
+        return None
+    current_no = next(
+        (
+            row
+            for row in candidates
+            if row.side == "NO" and row.bucket == current_yes.bucket
+        ),
+        None,
+    )
+    next_yes = next(
+        (
+            row
+            for row in sorted(candidates, key=lambda item: item.bucket)
+            if row.side == "YES" and row.bucket > current_yes.bucket
+        ),
+        None,
+    )
+    if current_no is None or next_yes is None:
+        return None
+    decision = evaluate_transition_pair(
+        current_no,
+        next_yes,
+        budget_usd=budget_usd,
+        fee_rate=fee_rate,
+        max_age_seconds=max_age_seconds,
+        min_leg_ask=min_entry_ask,
+        max_leg_ask=max_entry_ask,
+    )
+    return decision.pair if decision.accepted else None
+
+
+def eligible_rows(rows: Iterable[dict[str, Any]]) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    latest: dict[tuple[str, str, str, float, str], dict[str, Any]] = {}
+    for row in rows:
+        if row.get("fetch_status") != "ok":
+            continue
+        facts = row.get("weather_facts") or {}
+        if facts.get("date_aligned") is not True or facts.get("fresh") is not True:
+            continue
+        if observed_market_max(row) is None:
+            continue
+        key = (
+            str(row.get("icao") or ""),
+            str(row.get("local_date") or ""),
+            str(row.get("market_unit") or ""),
+            float(row.get("bucket_c")),
+            str(row.get("side") or ""),
+        )
+        previous = latest.get(key)
+        if previous is None or str(row.get("captured_at_utc")) > str(previous.get("captured_at_utc")):
+            latest[key] = row
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in latest.values():
+        grouped[(str(row.get("icao")), str(row.get("local_date")))].append(row)
+    return grouped
+
+
+def ladder_candidates(
+    rows: list[dict[str, Any]],
+    *,
+    max_confirmation: str = "provisional",
+) -> list[Candidate]:
+    if not rows:
+        return []
+    observed = observed_market_max(rows[0])
+    if observed is None:
+        return []
+    exact_levels = sorted(
+        {
+            float(row.get("bucket_c"))
+            for row in rows
+            if row.get("bucket_c") is not None and row.get("side") == "YES"
+        }
+    )
+    current_rows = [row for row in rows if is_current_bucket(row, observed)]
+    if not current_rows:
+        return []
+    current_level = min(float(row["bucket_c"]) for row in current_rows)
+    higher = [level for level in exact_levels if level > current_level][:2]
+    allowed = {current_level, *higher}
+    output: list[Candidate] = []
+    for row in rows:
+        if float(row.get("bucket_c")) not in allowed:
+            continue
+        captured = parse_time(row.get("captured_at_utc"))
+        if captured is None:
+            continue
+        current = is_current_bucket(row, observed)
+        low, high = interval_market_unit(row)
+        # An exact/range bucket containing the running maximum is provisional:
+        # later heating can still invalidate it. Only a reached open upper tail
+        # is irreversible before official settlement.
+        irreversible_winner = (
+            current
+            and str(row.get("side") or "").upper() == "YES"
+            and low is not None
+            and high is None
+            and observed >= low
+        )
+        output.append(
+            candidate_from_row(
+                row,
+                observed=observed,
+                physically_confirmed=irreversible_winner,
+                captured_at=captured,
+                max_confirmation=max_confirmation,
+            )
+        )
+    return output
+
+
+def position_from_state(payload: dict[str, Any]) -> Position:
+    probability = payload.get(
+        "probability_yes", payload.get("expected_probability")
+    )
+    score = payload.get("score", 0.0)
+    if (
+        payload.get("probability_semantics") != "yes_bucket_probability"
+        and str(payload.get("side") or "YES").upper() == "NO"
+        and probability is not None
+    ):
+        # Repair legacy v1 state in memory. Old NO rows stored P(YES) both as
+        # expected_probability and score.
+        score = 1.0 - float(probability)
+    candidate = Candidate(
+        city=payload["city"],
+        market_date=payload["market_date"],
+        bucket=payload["bucket"],
+        unit=payload["unit"],
+        side=payload["side"],
+        quote=Quote(
+            payload.get("latest_bid"),
+            payload.get("latest_ask"),
+            payload.get("latest_bid_depth_usd", 0.0),
+            payload.get("latest_ask_depth_usd", 0.0),
+            payload.get("quote_age_seconds", 0.0),
+        ),
+        expected_probability=probability,
+        observed_max=payload.get("observed_max"),
+        physically_confirmed=payload.get("physically_confirmed", False),
+        max_confirmation=payload.get("max_confirmation", "provisional"),
+        bucket_low=payload.get("bucket_low"),
+        bucket_high=payload.get("bucket_high"),
+        token_id=payload.get("token_id", ""),
+        score=score,
+    )
+    return Position(
+        candidate,
+        payload["stake_usd"],
+        payload["entry_price"],
+        payload["entry_fee_usd"],
+    )
+
+
+def candidate_payload(candidate: Candidate) -> dict[str, Any]:
+    return {
+        "city": candidate.city,
+        "market_date": candidate.market_date,
+        "bucket": candidate.bucket,
+        "unit": candidate.unit,
+        "side": candidate.side,
+        "token_id": candidate.token_id,
+        "expected_probability": candidate.expected_probability,
+        "probability_semantics": "yes_bucket_probability",
+        "probability_yes": candidate.probability_yes,
+        "selected_side_probability": candidate.selected_side_probability,
+        "market_edge": candidate.market_edge,
+        "observed_max": candidate.observed_max,
+        "physically_confirmed": candidate.physically_confirmed,
+        "max_confirmation": candidate.max_confirmation,
+        "bucket_low": candidate.bucket_low,
+        "bucket_high": candidate.bucket_high,
+        "score": candidate.score,
+        "latest_bid": candidate.quote.bid,
+        "latest_ask": candidate.quote.ask,
+        "latest_bid_depth_usd": candidate.quote.bid_depth_usd,
+        "latest_ask_depth_usd": candidate.quote.ask_depth_usd,
+        "quote_age_seconds": candidate.quote.age_seconds,
+    }
+
+
+def migrate_probability_semantics(payload: dict[str, Any]) -> bool:
+    """Make legacy paper state explicit without rewriting the entry decision."""
+
+    changed = False
+    if payload.get("position_type") == "transition_pair":
+        for leg in (payload.get("legs") or {}).values():
+            if isinstance(leg, dict):
+                changed = migrate_probability_semantics(leg) or changed
+        return changed
+    probability = payload.get(
+        "probability_yes", payload.get("expected_probability")
+    )
+    if probability is None:
+        return changed
+    probability = float(probability)
+    selected = (
+        probability
+        if str(payload.get("side") or "YES").upper() == "YES"
+        else 1.0 - probability
+    )
+    if payload.get("probability_semantics") != "yes_bucket_probability":
+        payload["legacy_selection_under_v1"] = True
+        payload["probability_semantics"] = "yes_bucket_probability"
+        changed = True
+    updates = {
+        "probability_yes": probability,
+        "selected_side_probability": selected,
+        "market_edge": (
+            selected - float(payload["latest_ask"])
+            if payload.get("latest_ask") is not None
+            else None
+        ),
+    }
+    for key, value in updates.items():
+        if payload.get(key) != value:
+            payload[key] = value
+            changed = True
+    # Repair the v1 ranking score while preserving its documented +0.05
+    # past-peak-reopened research boost.
+    bonus = (
+        0.05
+        if str(payload.get("reason") or "").endswith(":past_peak_reopened")
+        else 0.0
+    )
+    repaired_score = selected + bonus
+    if payload.get("score") != repaired_score:
+        payload["score"] = repaired_score
+        changed = True
+    return changed
+
+
+def pair_payload(pair) -> dict[str, Any]:
+    return {
+        "position_type": "transition_pair",
+        "city": pair.current_no.city,
+        "market_date": pair.current_no.market_date,
+        "unit": pair.current_no.unit,
+        "stake_usd": pair.budget_usd,
+        "entry_fee_usd": 0.0,
+        "pair_cost": pair.pair_cost,
+        "contracts": pair.contracts,
+        "expected_pnl_usd": pair.expected_pnl_usd,
+        "scenario_pnl": {
+            "current_bucket": pair.current_bucket_loss_usd,
+            "next_bucket": pair.next_bucket_pnl_usd,
+            "overshoot": pair.overshoot_pnl_usd,
+        },
+        "legs": {
+            "current_no": candidate_payload(pair.current_no),
+            "next_yes": candidate_payload(pair.next_yes),
+        },
+        "opened_at_utc": utc_now(),
+        "tp_value_usd": None,
+    }
+
+
+def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
+    closed = list((state.get("closed") or {}).values())
+    final_closed = [
+        row
+        for row in closed
+        if row.get("official_result_confirmed") is True
+        and row.get("local_day_finished") is True
+    ]
+    provisional_closed = [
+        row
+        for row in closed
+        if not (
+            row.get("official_result_confirmed") is True
+            and row.get("local_day_finished") is True
+        )
+    ]
+    independent_keys = {
+        (str(row.get("city") or ""), str(row.get("market_date") or ""))
+        for row in final_closed
+        if row.get("city") and row.get("market_date")
+    }
+    independent_days = {
+        market_date for _, market_date in independent_keys if market_date
+    }
+    required_closed = 20
+    required_days = 3
+    evidence_met = (
+        len(independent_keys) >= required_closed
+        and len(independent_days) >= required_days
+    )
+    policies = ("fast_tp25", "partial_25_75", "hold")
+    totals = {
+        policy: round(sum(float(row["pnl"][policy]) for row in final_closed), 6)
+        for policy in policies
+    }
+    provisional_totals = {
+        policy: round(
+            sum(float(row["pnl"][policy]) for row in provisional_closed), 6
+        )
+        for policy in policies
+    }
+    without_largest = {}
+    for policy in policies:
+        values = sorted(
+            (float(row["pnl"][policy]) for row in final_closed), reverse=True
+        )
+        without_largest[policy] = round(sum(values[1:]), 6) if values else 0.0
+    execution = state.get("execution", {})
+    snapshots = int(execution.get("decision_snapshots", 0))
+    executable = int(execution.get("executable_selections", 0))
+    if not evidence_met:
+        mechanic_decision = "insufficient_new_closed_cases"
+    else:
+        best_policy = max(totals, key=totals.get)
+        if totals[best_policy] <= 0:
+            mechanic_decision = "reject"
+        elif without_largest[best_policy] <= 0:
+            mechanic_decision = "change_winner_dependent"
+        else:
+            mechanic_decision = "keep"
+    report = {
+        "schema_version": SCHEMA,
+        "generated_at_utc": utc_now(),
+        "prospective_started_at_utc": state["prospective_started_at_utc"],
+        "entries": len(state.get("active", {})) + len(closed),
+        "open": len(state.get("active", {})),
+        "closed": len(closed),
+        "officially_settled_closed": len(final_closed),
+        "provisional_replacement_closed": len(provisional_closed),
+        "evidence_gate": {
+            "required_independent_closed": required_closed,
+            "independent_closed": len(independent_keys),
+            "required_independent_days": required_days,
+            "independent_days": len(independent_days),
+            "met": evidence_met,
+        },
+        "pnl_after_costs": totals,
+        "pnl_without_largest_winner": without_largest,
+        "provisional_replacement_pnl_after_costs": provisional_totals,
+        "missed_entries": len(state.get("rejected_cases", {})),
+        "extra_entries": state.get("extra_entries", 0),
+        "execution": {
+            **execution,
+            "executable_selection_coverage": round(executable / snapshots, 6)
+            if snapshots
+            else 0.0,
+        },
+        "safety": SAFETY,
+        "decision": mechanic_decision,
+    }
+    atomic_json(path, report)
+    return report
+
+
+def update_active_positions(
+    state: dict[str, Any],
+    rows: list[dict[str, Any]],
+    *,
+    journal: Path,
+    fee_rate: float,
+    settlement_cache: Path | None,
+) -> None:
+    by_token: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        token = str(row.get("token_id") or "")
+        if not token or row.get("fetch_status") != "ok":
+            continue
+        previous = by_token.get(token)
+        if previous is None or str(row.get("captured_at_utc")) > str(previous.get("captured_at_utc")):
+            by_token[token] = row
+    settlements: dict[str, float] = {}
+    if settlement_cache is not None and settlement_cache.exists():
+        cache = json.loads(settlement_cache.read_text(encoding="utf-8"))
+        for event in cache.values():
+            if not isinstance(event, dict) or event.get("resolution_status") != "resolved":
+                continue
+            explicit_final = (
+                event.get("official_result_confirmed") is True
+                and event.get("local_day_finished") is True
+            )
+            exchange_closed = bool(event.get("closed_time"))
+            if not (explicit_final or exchange_closed):
+                continue
+            for token, value in (event.get("token_settlements") or {}).items():
+                settlements[str(token)] = float(value)
+    for case_key, payload in list(state.get("active", {}).items()):
+        if payload.get("position_type") == "transition_pair":
+            legs = payload.get("legs") or {}
+            liquidation_value = 0.0
+            depth_proven = True
+            settlement_values: list[float] = []
+            for leg in legs.values():
+                token = str(leg.get("token_id") or "")
+                quote_row = by_token.get(token)
+                if quote_row is not None:
+                    leg["latest_bid"] = quote_row.get("best_bid")
+                    leg["latest_ask"] = quote_row.get("best_ask")
+                    leg["latest_bid_depth_usd"] = float(
+                        quote_row.get("bid_depth_usd") or 0.0
+                    )
+                    leg["latest_ask_depth_usd"] = float(
+                        quote_row.get("ask_depth_usd") or 0.0
+                    )
+                bid = leg.get("latest_bid")
+                if bid is None:
+                    depth_proven = False
+                else:
+                    leg_value = float(payload["contracts"]) * float(bid)
+                    liquidation_value += leg_value
+                    if float(leg.get("latest_bid_depth_usd") or 0.0) < leg_value:
+                        depth_proven = False
+                if token in settlements:
+                    settlement_values.append(settlements[token])
+            if (
+                payload.get("tp_value_usd") is None
+                and depth_proven
+                and liquidation_value >= float(payload["stake_usd"]) * 1.25
+            ):
+                payload["tp_value_usd"] = liquidation_value
+                payload["tp_at_utc"] = utc_now()
+                append_event(journal, {
+                    "schema_version": SCHEMA,
+                    "at_utc": utc_now(),
+                    "event": "pair_tp25_depth_proven",
+                    "case_key": case_key,
+                    "liquidation_value_usd": liquidation_value,
+                    "safety": SAFETY,
+                })
+            if len(settlement_values) != len(legs):
+                continue
+            current_no = position_from_state({
+                **legs["current_no"],
+                "stake_usd": payload["stake_usd"],
+                "entry_price": legs["current_no"]["latest_ask"],
+                "entry_fee_usd": 0.0,
+            }).candidate
+            next_yes = position_from_state({
+                **legs["next_yes"],
+                "stake_usd": payload["stake_usd"],
+                "entry_price": legs["next_yes"]["latest_ask"],
+                "entry_fee_usd": 0.0,
+            }).candidate
+            pair = TransitionPair(
+                current_no=current_no,
+                next_yes=next_yes,
+                budget_usd=float(payload["stake_usd"]),
+                contracts=float(payload["contracts"]),
+                pair_cost=float(payload["pair_cost"]),
+                expected_pnl_usd=float(payload["expected_pnl_usd"]),
+                current_bucket_loss_usd=float(
+                    payload["scenario_pnl"]["current_bucket"]
+                ),
+                next_bucket_pnl_usd=float(
+                    payload["scenario_pnl"]["next_bucket"]
+                ),
+                overshoot_pnl_usd=float(
+                    payload["scenario_pnl"]["overshoot"]
+                ),
+            )
+            pnl = exit_policy_pair_pnl(
+                pair,
+                final_value_per_contract=sum(settlement_values),
+                tp_value_usd=payload.get("tp_value_usd"),
+                fee_rate=fee_rate,
+            )
+            closed = {
+                **payload,
+                "closed_at_utc": utc_now(),
+                "final_value_per_contract": sum(settlement_values),
+                "pnl": {key: round(value, 6) for key, value in pnl.items()},
+                "official_result_confirmed": True,
+                "local_day_finished": True,
+            }
+            state["closed"][f"{case_key}|{payload['market_date']}"] = closed
+            del state["active"][case_key]
+            append_event(journal, {
+                "schema_version": SCHEMA,
+                "at_utc": utc_now(),
+                "event": "pair_closed",
+                "case_key": case_key,
+                "result": closed,
+                "safety": SAFETY,
+            })
+            continue
+        token = str(payload.get("token_id") or "")
+        quote_row = by_token.get(token)
+        if quote_row is not None:
+            payload["latest_bid"] = quote_row.get("best_bid")
+            payload["latest_ask"] = quote_row.get("best_ask")
+            payload["latest_bid_depth_usd"] = float(quote_row.get("bid_depth_usd") or 0.0)
+            payload["latest_ask_depth_usd"] = float(quote_row.get("ask_depth_usd") or 0.0)
+            captured = parse_time(quote_row.get("captured_at_utc"))
+            payload["quote_age_seconds"] = (
+                max(0.0, (datetime.now(timezone.utc) - captured).total_seconds())
+                if captured is not None
+                else 1e9
+            )
+            bid = quote_row.get("best_bid")
+            if (
+                payload.get("tp_price") is None
+                and bid is not None
+                and float(bid) >= float(payload["entry_price"]) * 1.25
+            ):
+                position = position_from_state(payload)
+                proceeds = position.shares * float(bid)
+                if float(quote_row.get("bid_depth_usd") or 0.0) >= proceeds:
+                    payload["tp_price"] = float(bid)
+                    payload["tp_at_utc"] = quote_row.get("captured_at_utc")
+                    append_event(journal, {
+                        "schema_version": SCHEMA, "at_utc": utc_now(),
+                        "event": "tp25_depth_proven", "case_key": case_key,
+                        "price": float(bid), "safety": SAFETY,
+                    })
+        if token not in settlements:
+            continue
+        position = position_from_state(payload)
+        pnl = exit_policy_pnl(
+            position,
+            final_value_per_share=settlements[token],
+            tp_price=payload.get("tp_price"),
+            fee_rate=fee_rate,
+        )
+        closed = {
+            **payload,
+            "closed_at_utc": utc_now(),
+            "final_value_per_share": settlements[token],
+            "pnl": {key: round(value, 6) for key, value in pnl.items()},
+            "official_result_confirmed": True,
+            "local_day_finished": True,
+        }
+        closed_key = f"{case_key}|{payload['market_date']}"
+        state["closed"][closed_key] = closed
+        del state["active"][case_key]
+        append_event(journal, {
+            "schema_version": SCHEMA, "at_utc": utc_now(), "event": "closed",
+            "case_key": case_key, "result": closed, "safety": SAFETY,
+        })
+
+
+def run(args: argparse.Namespace) -> dict[str, Any]:
+    state = load_state(args.state)
+    books = list(getattr(args, "books", None) or [])
+    utc_date = datetime.now(timezone.utc).date().isoformat()
+    books.extend(
+        directory / f"books_{utc_date}.jsonl"
+        for directory in (getattr(args, "book_dir", None) or [])
+    )
+    books = [book.resolve() for book in books]
+    all_rows: list[dict[str, Any]] = []
+    if args.initialize_at_eof and not state.get("initialized_at_eof"):
+        for book in books:
+            state["cursors"][str(book)] = book.stat().st_size if book.exists() else 0
+        state["initialized_at_eof"] = utc_now()
+        state["updated_at_utc"] = utc_now()
+        atomic_json(args.state, state)
+        return build_report(state, args.report)
+    for book in books:
+        rows, offset = read_incremental(
+            book,
+            int(state["cursors"].get(str(book), 0)),
+            max_bytes=getattr(args, "max_incremental_bytes", None),
+        )
+        state["cursors"][str(book)] = offset
+        all_rows.extend(rows)
+    census_signals = getattr(args, "census_signals", None)
+    census_manifest = getattr(args, "census_manifest", None)
+    if census_signals is not None or census_manifest is not None:
+        if census_signals is None or census_manifest is None:
+            raise ValueError(
+                "census_signals and census_manifest must be configured together"
+            )
+        append_prefilter_census(
+            census_signals,
+            census_manifest,
+            all_rows,
+            source_books=books,
+        )
+    migrations = sum(
+        migrate_probability_semantics(payload)
+        for payload in (state.get("active") or {}).values()
+        if isinstance(payload, dict)
+    )
+    if migrations:
+        state.setdefault("execution", {})[
+            "legacy_probability_semantics_migrated"
+        ] = int(
+            state.setdefault("execution", {}).get(
+                "legacy_probability_semantics_migrated", 0
+            )
+        ) + migrations
+    update_active_positions(
+        state,
+        all_rows,
+        journal=args.journal,
+        fee_rate=args.fee_rate,
+        settlement_cache=args.settlement_cache,
+    )
+    for case_key, rows in eligible_rows(all_rows).items():
+        case_id = "|".join(case_key)
+        max_confirmation = update_max_evidence(state, case_id, rows)
+        candidates = ladder_candidates(
+            rows,
+            max_confirmation=max_confirmation,
+        )
+        decision_key = "|".join(case_key) + "|" + str(max((r.get("captured_at_utc", "") for r in rows), default=""))
+        if decision_key in state["seen_decisions"]:
+            continue
+        state["seen_decisions"].append(decision_key)
+        execution = state.setdefault("execution", {})
+        execution["decision_snapshots"] = int(execution.get("decision_snapshots", 0)) + 1
+        decision = select_candidate(
+            candidates,
+            budget_usd=args.stake_usd,
+            max_age_seconds=args.max_age_seconds,
+            fee_rate=args.fee_rate,
+            min_entry_ask=getattr(args, "min_entry_ask", 0.005),
+            max_entry_ask=getattr(args, "max_entry_ask", 0.85),
+        )
+        city_key = case_key[0]
+        if not decision.accepted or decision.candidate is None:
+            execution["rejected_snapshots"] = int(execution.get("rejected_snapshots", 0)) + 1
+            state.setdefault("rejected_cases", {})[case_id] = decision.reason
+            append_event(args.journal, {
+                "schema_version": SCHEMA, "at_utc": utc_now(), "event": "rejected",
+                "case_key": case_id, "reason": decision.reason, "safety": SAFETY,
+            })
+            continue
+        execution["executable_selections"] = int(
+            execution.get("executable_selections", 0)
+        ) + 1
+        candidate = decision.candidate
+        active_payload = state["active"].get(city_key)
+        pair = best_transition_pair(
+            candidates,
+            budget_usd=args.stake_usd,
+            fee_rate=args.fee_rate,
+            max_age_seconds=args.max_age_seconds,
+            min_entry_ask=getattr(args, "min_entry_ask", 0.005),
+            max_entry_ask=getattr(args, "max_entry_ask", 0.85),
+        )
+        if active_payload is None and pair is not None:
+            single_edge = candidate.market_edge
+            single_expected_pnl = (
+                (single_edge / candidate.quote.ask) * args.stake_usd
+                if single_edge is not None and candidate.quote.ask
+                else 0.0
+            )
+            if pair.expected_pnl_usd > single_expected_pnl:
+                payload = pair_payload(pair)
+                payload["entry_fee_usd"] = (
+                    taker_fee(
+                        pair.contracts,
+                        pair.current_no.quote.ask or 0.0,
+                        args.fee_rate,
+                    )
+                    + taker_fee(
+                        pair.contracts,
+                        pair.next_yes.quote.ask or 0.0,
+                        args.fee_rate,
+                    )
+                )
+                state["active"][city_key] = payload
+                append_event(args.journal, {
+                    "schema_version": SCHEMA,
+                    "at_utc": utc_now(),
+                    "event": "pair_opened",
+                    "case_key": case_id,
+                    "position": payload,
+                    "safety": SAFETY,
+                })
+                continue
+        if active_payload is not None:
+            if active_payload.get("position_type") == "transition_pair":
+                continue
+            active = position_from_state(active_payload)
+            replacement = evaluate_replacement(
+                active, candidate, budget_usd=args.stake_usd,
+                fee_rate=args.fee_rate, max_age_seconds=args.max_age_seconds,
+            )
+            append_event(args.journal, {
+                "schema_version": SCHEMA,
+                "at_utc": utc_now(),
+                "event": "replacement_considered",
+                "case_key": case_id,
+                "accepted": replacement.accepted,
+                "reason": replacement.reason,
+                "max_confirmation": candidate.max_confirmation,
+                "candidate": candidate_payload(candidate),
+                "switch_cost_usd": replacement.switch_cost_usd,
+                "safety": SAFETY,
+            })
+            if not replacement.accepted:
+                continue
+            realized_pnl = (
+                replacement.exit_value_usd
+                - float(active_payload["stake_usd"])
+                - float(active_payload.get("entry_fee_usd") or 0.0)
+                - taker_fee(
+                    active.shares,
+                    float(active.candidate.quote.bid or 0.0),
+                    args.fee_rate,
+                )
+            )
+            replacement_key = (
+                f"{city_key}|{active_payload['market_date']}|replacement|"
+                f"{active_payload.get('token_id', '')}|{utc_now()}"
+            )
+            replaced_result = {
+                **active_payload,
+                "closed_at_utc": utc_now(),
+                "close_reason": "replacement",
+                "exit_value_usd": replacement.exit_value_usd,
+                "pnl": {
+                    "fast_tp25": round(realized_pnl, 6),
+                    "partial_25_75": round(realized_pnl, 6),
+                    "hold": round(realized_pnl, 6),
+                },
+            }
+            state["closed"][replacement_key] = replaced_result
+            append_event(args.journal, {
+                "schema_version": SCHEMA, "at_utc": utc_now(), "event": "replaced",
+                "case_key": case_id, "reason": replacement.reason,
+                "switch_cost_usd": replacement.switch_cost_usd,
+                "result": replaced_result, "safety": SAFETY,
+            })
+        entry_price = float(candidate.quote.ask)
+        assert candidate.quote.ask is not None
+        entry_fee = taker_fee(
+            args.stake_usd / candidate.quote.ask,
+            candidate.quote.ask,
+            args.fee_rate,
+        )
+        state["active"][city_key] = {
+            **candidate_payload(candidate),
+            "stake_usd": args.stake_usd,
+            "entry_price": entry_price,
+            "entry_fee_usd": entry_fee,
+            "opened_at_utc": utc_now(),
+            "tp_price": None,
+        }
+        append_event(args.journal, {
+            "schema_version": SCHEMA, "at_utc": utc_now(), "event": "opened",
+            "case_key": case_id, "position": state["active"][city_key],
+            "safety": SAFETY,
+        })
+    state["seen_decisions"] = state["seen_decisions"][-10000:]
+    state["updated_at_utc"] = utc_now()
+    atomic_json(args.state, state)
+    return build_report(state, args.report)
+
+
+def parser() -> argparse.ArgumentParser:
+    result = argparse.ArgumentParser()
+    result.add_argument("--books", type=Path, action="append")
+    result.add_argument("--book-dir", type=Path, action="append")
+    result.add_argument("--state", type=Path, required=True)
+    result.add_argument("--journal", type=Path, required=True)
+    result.add_argument("--report", type=Path, required=True)
+    result.add_argument("--settlement-cache", type=Path)
+    result.add_argument("--initialize-at-eof", action="store_true")
+    result.add_argument("--stake-usd", type=float, default=1.0)
+    result.add_argument("--fee-rate", type=float, default=0.01)
+    result.add_argument("--max-age-seconds", type=float, default=300.0)
+    result.add_argument("--min-entry-ask", type=float, default=0.005)
+    result.add_argument("--max-entry-ask", type=float, default=0.85)
+    result.add_argument(
+        "--max-incremental-bytes",
+        type=int,
+        default=None,
+        help="bound each source read while preserving complete capture groups",
+    )
+    result.add_argument("--census-signals", type=Path)
+    result.add_argument("--census-manifest", type=Path)
+    return result
+
+
+if __name__ == "__main__":
+    payload = run(parser().parse_args())
+    print(json.dumps(payload, ensure_ascii=False, sort_keys=True))

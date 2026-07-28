@@ -46,6 +46,20 @@ def test_asia_passports_prioritize_regional_models():
     assert "WU Taipei Songshan closeout" in taipei.actual_sources
 
 
+def test_pearl_river_actual_sources_do_not_mix_settlement_roles():
+    hko = source_passport_for_station("HKO")
+    vhhh = source_passport_for_station("VHHH")
+    guangzhou = source_passport_for_station("ZGGG")
+    shenzhen = source_passport_for_station("ZGSZ")
+
+    assert "HKO official actual/Daily Extract" in hko.actual_sources
+    assert "VHHH nearby aviation reference only" in hko.actual_sources
+    assert "VHHH METAR nearby aviation reference" in vhhh.actual_sources
+    assert "HKO official actual" not in vhhh.actual_sources
+    assert "ZGGG named-source closeout" in guangzhou.actual_sources
+    assert "WU Shenzhen Baoan closeout" in shenzhen.actual_sources
+
+
 def test_regime_weight_multipliers_boost_relevant_models():
     multipliers = source_weight_multipliers("KLGA", "fast_warm_breakout")
     assert multipliers["hrrr"] >= 1.15

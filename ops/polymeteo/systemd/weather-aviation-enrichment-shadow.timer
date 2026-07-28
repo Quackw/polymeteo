@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh aviation weather enrichment hourly
+
+[Timer]
+OnCalendar=*-*-* *:13:00
+Persistent=true
+RandomizedDelaySec=10
+Unit=weather-aviation-enrichment-shadow.service
+
+[Install]
+WantedBy=timers.target

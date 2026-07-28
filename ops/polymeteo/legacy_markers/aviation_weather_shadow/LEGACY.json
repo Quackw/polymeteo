@@ -1,0 +1,7 @@
+{
+  "active": false,
+  "legacy": true,
+  "reason": "initial diagnostic cohort retained for forensic replay only",
+  "replaced_by": "aviation_weather_enriched_v1",
+  "shadow_only": true
+}

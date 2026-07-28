@@ -1,0 +1,46 @@
+{
+  "schema_version": "tempxline_salvaged_hypotheses_v1",
+  "source": "TempXline paper archive reviewed 2026-07-25",
+  "safety": {
+    "advisory_only": true,
+    "affects_candidate_selection": false,
+    "affects_position_size": false,
+    "telegram_permission": false,
+    "live_permission": false,
+    "order_permission": false
+  },
+  "hypotheses": [
+    {
+      "id": "confirmed_maximum_discount",
+      "name_ru": "Подтверждённый максимум со скидкой",
+      "observation": "После физического подтверждения максимума рынок иногда сохраняет скидку на соответствующую корзину.",
+      "temp_xline_research": {
+        "rows": 361,
+        "simulated_pnl_usd": 40.3309,
+        "simulated_pnl_without_best_usd": 37.98
+      },
+      "required_proof_before_any_use": [
+        "одна позиция на город и локальную дату",
+        "снимок погоды и стакана не позднее решения",
+        "реальные bid, ask, глубина и комиссия на входе и выходе",
+        "официальный исход рынка"
+      ]
+    },
+    {
+      "id": "leader_after_neighbor_break",
+      "name_ru": "Лидер после слома соседней корзины",
+      "observation": "Когда соседняя корзина теряет поддержку, лидер может получить подтверждающее движение.",
+      "temp_xline_research": {
+        "rows": 179,
+        "simulated_pnl_usd": 7.2429,
+        "simulated_pnl_without_best_usd": 6.7648
+      },
+      "required_proof_before_any_use": [
+        "одновременная лестница соседних корзин",
+        "подтверждённая физическая причина движения",
+        "реальные bid, ask, глубина и комиссия на входе и выходе",
+        "официальный исход рынка"
+      ]
+    }
+  ]
+}

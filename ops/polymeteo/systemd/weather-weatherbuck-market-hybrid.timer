@@ -1,0 +1,11 @@
+[Unit]
+Description=Run WeatherBuck market-model hybrid paper research every fifteen minutes
+
+[Timer]
+OnCalendar=*:05,20,35,50
+AccuracySec=20s
+RandomizedDelaySec=20s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

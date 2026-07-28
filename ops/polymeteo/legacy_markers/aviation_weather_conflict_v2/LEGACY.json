@@ -1,0 +1,7 @@
+{
+  "active": false,
+  "legacy": true,
+  "reason": "conflict-classification experiment superseded by enriched runtime",
+  "replaced_by": "aviation_weather_enriched_v1",
+  "shadow_only": true
+}
