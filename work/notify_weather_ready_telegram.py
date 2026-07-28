@@ -785,6 +785,15 @@ def settlement_source_blocker(row: dict[str, str]) -> str:
     if alignment_status.startswith("critical_"):
         reason = str(row.get("source_alignment_reason", "") or alignment_status)
         return f"settlement source alignment failed: {reason}"
+    if "wrong_product" in alignment_status:
+        reason = str(
+            row.get("source_alignment_reason", "")
+            or "достигнутый максимум ещё не подтверждён расчётным продуктом рынка"
+        )
+        return (
+            "расчётный источник рынка ещё не подтвердил максимум: "
+            f"{reason}"
+        )
 
     station = str(row.get("station", "") or "").strip().upper()
     if station != "HKO":
@@ -821,6 +830,12 @@ def enrich_source_alignment(
                     "settlement_source_status", row.get("settlement_source_status", "")
                 ),
                 "settlement_source": alignment.get("settlement_source", row.get("settlement_source", "")),
+                "settlement_product_match": alignment.get(
+                    "settlement_product_match", row.get("settlement_product_match", "")
+                ),
+                "decision_permission": alignment.get(
+                    "decision_permission", row.get("decision_permission", "")
+                ),
             }
         )
     return enriched

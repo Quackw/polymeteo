@@ -2,6 +2,7 @@ from work.notify_weather_ready_telegram import (
     build_message,
     fifth_layer_summary,
     ready_execution_blockers,
+    ready_rows,
     strict_ready_blockers,
 )
 
@@ -39,6 +40,53 @@ def test_ready_rejects_far_herbie_bucket_even_when_price_is_cheap():
         )
     )
     assert "основная модель слишком далеко от корзины" in blockers
+
+
+def test_ready_rejects_same_station_wrong_settlement_product():
+    row = ready_row(
+        city="Moscow",
+        station="UUWW",
+        side="BUY NO",
+        source_alignment_status="same_station_wrong_product",
+        source_alignment_reason=(
+            "станция совпадает, но авиационная сводка не является "
+            "расчётным продуктом рынка"
+        ),
+    )
+    blockers = strict_ready_blockers(row)
+    assert any(
+        blocker.startswith("расчётный источник рынка ещё не подтвердил максимум")
+        for blocker in blockers
+    )
+
+
+def test_wrong_settlement_product_is_preserved_as_rejected_observation():
+    accepted, raw_count, rejected = ready_rows(
+        [
+            ready_row(
+                city="Moscow",
+                station="UUWW",
+                side="BUY NO",
+                source_alignment_status="same_station_wrong_product",
+            )
+        ]
+    )
+    assert raw_count == 1
+    assert accepted == []
+    assert rejected[0]["city"] == "Moscow"
+    assert "расчётный источник рынка ещё не подтвердил максимум" in " ".join(
+        rejected[0]["blockers"]
+    )
+
+
+def test_ready_keeps_verified_official_source_eligible():
+    blockers = strict_ready_blockers(
+        ready_row(
+            station="CYYZ",
+            source_alignment_status="verified_official_source",
+        )
+    )
+    assert not any("расчётный источник рынка" in blocker for blocker in blockers)
 
 
 def test_ready_preflight_requires_fresh_executable_exit_path():
