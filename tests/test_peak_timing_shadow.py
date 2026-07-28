@@ -539,5 +539,26 @@ def test_stale_weather_does_not_shift_watch_window(tmp_path: Path) -> None:
     )
     row = result["rows"][0]
     assert row["weather_context_fresh"] is False
+    assert row["weather_context_usable"] is False
     assert row["physical_adjustment_minutes"] == 0
     assert row["fifth_layer_verdict"] is None
+
+
+def test_hourly_station_observation_remains_usable_but_is_not_called_fresh() -> None:
+    context = shadow.physical_context(
+        {
+            "source_cutoff_utc": "2026-07-28T03:05:00Z",
+            "weather_snapshot": {
+                "current_temp_c": 31.0,
+                "observed_max_c": 31.0,
+                "recent_precipitation_60m": True,
+            },
+            "decision": {"verdict": "HEATING_CONTINUES"},
+        },
+        now=datetime(2026, 7, 28, 4, 0, tzinfo=timezone.utc),
+    )
+    assert context["weather_context_fresh"] is False
+    assert context["weather_context_usable"] is True
+    assert context["weather_context_freshness"] == "hourly_station_usable"
+    assert context["current_temp_c"] == 31.0
+    assert context["fifth_layer_verdict"] == "HEATING_CONTINUES"

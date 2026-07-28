@@ -561,7 +561,8 @@ def physical_context(
     row: dict[str, Any],
     *,
     now: datetime,
-    max_age_minutes: float = 30.0,
+    fresh_age_minutes: float = 30.0,
+    max_usable_age_minutes: float = 75.0,
 ) -> dict[str, Any]:
     snapshot = (
         row.get("weather_snapshot")
@@ -595,13 +596,18 @@ def physical_context(
         if observed_at is not None
         else None
     )
-    fresh = age_minutes is not None and age_minutes <= max_age_minutes
-    result = {key: snapshot.get(key) if fresh else None for key in keys}
-    result["fifth_layer_verdict"] = decision.get("verdict") if fresh else None
+    fresh = age_minutes is not None and age_minutes <= fresh_age_minutes
+    usable = age_minutes is not None and age_minutes <= max_usable_age_minutes
+    result = {key: snapshot.get(key) if usable else None for key in keys}
+    result["fifth_layer_verdict"] = decision.get("verdict") if usable else None
     result["weather_context_age_minutes"] = (
         round(age_minutes, 3) if age_minutes is not None else None
     )
     result["weather_context_fresh"] = fresh
+    result["weather_context_usable"] = usable
+    result["weather_context_freshness"] = (
+        "fresh" if fresh else "hourly_station_usable" if usable else "stale"
+    )
     return result
 
 
@@ -743,6 +749,10 @@ def build_rows(
             "weather_context_age_minutes"
         )
         advisory["weather_context_fresh"] = context.get("weather_context_fresh")
+        advisory["weather_context_usable"] = context.get("weather_context_usable")
+        advisory["weather_context_freshness"] = context.get(
+            "weather_context_freshness"
+        )
         result.append(advisory)
     return result
 
@@ -895,7 +905,13 @@ def run(
                 1 for row in rows if row.get("timezone_status") == "unknown"
             ),
             "stale_weather_rows": sum(
-                1 for row in rows if row.get("weather_context_fresh") is False
+                1 for row in rows if row.get("weather_context_usable") is False
+            ),
+            "hourly_station_usable_rows": sum(
+                1
+                for row in rows
+                if row.get("weather_context_freshness")
+                == "hourly_station_usable"
             ),
         },
         "safety": {
