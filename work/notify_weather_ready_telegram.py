@@ -1,0 +1,1447 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+import argparse
+import csv
+import fcntl
+import hashlib
+import json
+import os
+import urllib.parse
+import urllib.request
+from collections import deque
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path.cwd()))
+OUT = ROOT / "outputs"
+RUN_DATE = datetime.now().astimezone().date().isoformat()
+PACK_CSV = OUT / f"weather_live_launch_pack_{RUN_DATE}.csv"
+TRIAGE_CSV = OUT / f"weather_watch_triage_board_{RUN_DATE}.csv"
+EXECUTION_SNAPSHOT_CSV = OUT / f"weather_execution_snapshot_{RUN_DATE}.csv"
+STATE_JSON = OUT / "weather_ready_telegram_notifier_state.json"
+REPORT_JSON = OUT / f"weather_ready_telegram_notifier_{RUN_DATE}.json"
+REPORT_MD = OUT / f"weather_ready_telegram_notifier_{RUN_DATE}.md"
+PROOF_JOURNAL = OUT / "weather_telegram_signal_proof.jsonl"
+LOCK_PATH = OUT / "weather_ready_telegram_notifier.lock"
+SOURCE_ALIGNMENT_CSV = OUT / f"settlement_source_alignment_audit_{RUN_DATE}.csv"
+HERBIE_EXPORT = Path(
+    os.environ.get(
+        "WEATHER_HERBIE_BUCKET_EXPORT",
+        ROOT / "inputs" / "herbie" / "rolling_bucket_probabilities.jsonl",
+    )
+)
+IFS_EXPORT = Path(
+    os.environ.get("WEATHER_IFS_SHADOW_EXPORT", ROOT / "outputs" / "models" / "ifs_tmax_shadow.jsonl")
+)
+AIFS_EXPORT = Path(
+    os.environ.get("WEATHER_AIFS_SHADOW_EXPORT", ROOT / "outputs" / "models" / "aifs_tmax_shadow.jsonl")
+)
+MAX_HERBIE_AGE_HOURS = float(os.environ.get("WEATHER_HERBIE_MAX_AGE_HOURS", "18"))
+MAX_IFS_AGE_HOURS = float(os.environ.get("WEATHER_IFS_MAX_AGE_HOURS", "12"))
+MAX_AIFS_AGE_HOURS = float(os.environ.get("WEATHER_AIFS_MAX_AGE_HOURS", "12"))
+
+EXECUTOR_ENV = Path(os.environ.get("POLYMETEO_EXECUTOR_ENV", "/opt/polymeteo_executor/.env"))
+FINAL_CONFIRM_TEXT = "РУЧНАЯ ПОКУПКА НА POLYMARKET"
+MAX_READY_PRICE = float(os.environ.get("WEATHER_LIVE_READY_MAX_PRICE", "0.10"))
+MAX_FACT_AGE_MIN = float(os.environ.get("WEATHER_LIVE_MAX_FACT_AGE_MIN", "10"))
+MAX_QUOTE_AGE_MIN = float(os.environ.get("WEATHER_LIVE_MAX_QUOTE_AGE_MIN", "2.0"))
+MAX_BOOK_AGE_MIN = float(os.environ.get("WEATHER_LIVE_MAX_BOOK_AGE_MIN", "2.5"))
+MIN_BOOK_DEPTH_USD = float(os.environ.get("WEATHER_LIVE_MIN_BOOK_DEPTH_USD", "1.0"))
+ALLOW_PREPRINT_TELEGRAM = os.environ.get("WEATHER_READY_ALLOW_PREPRINT_TELEGRAM", "false").lower() == "true"
+SCOUT_TELEGRAM_ENABLED = os.environ.get("WEATHER_SCOUT_TELEGRAM_ENABLED", "true").lower() == "true"
+MAX_SCOUT_PRICE = float(os.environ.get("WEATHER_SCOUT_MAX_PRICE", "0.35"))
+MAX_SCOUT_FACT_AGE_MIN = float(os.environ.get("WEATHER_SCOUT_MAX_FACT_AGE_MIN", "15"))
+MAX_SCOUT_QUOTE_AGE_MIN = float(os.environ.get("WEATHER_SCOUT_MAX_QUOTE_AGE_MIN", "5"))
+MAX_SCOUT_BOOK_AGE_MIN = float(os.environ.get("WEATHER_SCOUT_MAX_BOOK_AGE_MIN", "4"))
+PAPER_EDGE_TELEGRAM_ENABLED = os.environ.get("WEATHER_PAPER_EDGE_TELEGRAM_ENABLED", "true").lower() == "true"
+MAX_PAPER_EDGE_CENTS = float(os.environ.get("WEATHER_PAPER_EDGE_MAX_CENTS", "20"))
+SIGNAL_BOOK_BUDGET_USD = float(os.environ.get("WEATHER_SIGNAL_BOOK_BUDGET_USD", "5.0"))
+SIGNAL_BOOK_TIMEOUT_SEC = float(os.environ.get("WEATHER_SIGNAL_BOOK_TIMEOUT_SEC", "8.0"))
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def load_env_file(path: Path = EXECUTOR_ENV) -> list[str]:
+    loaded: list[str] = []
+    if not path.exists():
+        return loaded
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip().strip('"').strip("'")
+        if key and value and not os.environ.get(key):
+            os.environ[key] = value
+            loaded.append(key)
+    return loaded
+
+
+def read_csv(path: Path) -> list[dict[str, str]]:
+    if not path.exists():
+        return []
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def sent_key_times_from_proof(path: Path, max_lines: int = 5000) -> dict[str, float]:
+    """Recover successful sends from the append-only journal after stale state writes."""
+    if not path.exists():
+        return {}
+    recovered: dict[str, float] = {}
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        recent_lines = deque(handle, maxlen=max_lines)
+    for line in recent_lines:
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict) or row.get("event") != "telegram_sent" or row.get("telegram_ok") is not True:
+            continue
+        key = str(row.get("alert_key") or "").strip()
+        if not key:
+            continue
+        try:
+            captured_at = datetime.fromisoformat(str(row.get("captured_at_utc") or "").replace("Z", "+00:00"))
+            timestamp = captured_at.timestamp()
+        except (TypeError, ValueError):
+            timestamp = 0.0
+        recovered[key] = max(timestamp, recovered.get(key, 0.0))
+    return recovered
+
+
+def fnum(value: Any) -> float | None:
+    if value in (None, "", "None"):
+        return None
+    try:
+        return float(str(value).replace(",", ".").replace("c", ""))
+    except (TypeError, ValueError):
+        return None
+
+
+def write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    incoming = path.with_name(path.name + f".incoming.{os.getpid()}")
+    incoming.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(incoming, path)
+
+
+def single_process_notifier(function):
+    """Serialize state read/send/write so two observer loops cannot double-send."""
+    def wrapped(*args, **kwargs):
+        LOCK_PATH.parent.mkdir(parents=True, exist_ok=True)
+        handle = LOCK_PATH.open("a+", encoding="utf-8")
+        try:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                print(json.dumps({"status": "skipped_locked", "sent": 0}, sort_keys=True))
+                return 0
+            handle.seek(0)
+            handle.truncate()
+            handle.write(f"{os.getpid()} {now_utc()}\n")
+            handle.flush()
+            return function(*args, **kwargs)
+        finally:
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                handle.close()
+
+    return wrapped
+
+
+def append_jsonl(path: Path, payload: dict[str, Any]) -> None:
+    """Append one complete record with O_APPEND so concurrent notifier runs cannot seek over each other."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = (json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")
+    descriptor = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o640)
+    try:
+        os.write(descriptor, data)
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def normalized_entry_price(row: dict[str, str], lane: str) -> float | None:
+    if lane == "paper_edge":
+        value = fnum(row.get("price_cents"))
+        return None if value is None else round(value / 100.0, 6)
+    return fnum(row.get("best_ask")) or fnum(row.get("signal_price"))
+
+
+def market_key(row: dict[str, str]) -> tuple[str, str, str, str]:
+    return (
+        str(row.get("station") or "").strip().upper(),
+        str(row.get("date") or "").strip(),
+        str(row.get("side") or "").strip().upper().replace("_", " "),
+        str(row.get("bucket") or "").strip(),
+    )
+
+
+def enrich_market_identity(
+    rows: list[dict[str, str]], execution_rows: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    """Attach token/book identity without changing the triage decision or its quoted price."""
+    index: dict[tuple[str, str, str, str], dict[str, str]] = {}
+    ambiguous: set[tuple[str, str, str, str]] = set()
+    for candidate in execution_rows:
+        key = market_key(candidate)
+        token = str(candidate.get("token_id") or "").strip()
+        if not all(key) or not token:
+            continue
+        previous = index.get(key)
+        if previous and str(previous.get("token_id") or "") != token:
+            ambiguous.add(key)
+        if not previous or str(candidate.get("generated_at_utc") or "") >= str(previous.get("generated_at_utc") or ""):
+            index[key] = candidate
+    enriched: list[dict[str, str]] = []
+    for source in rows:
+        row = dict(source)
+        key = market_key(row)
+        match = index.get(key)
+        if key in ambiguous:
+            row["market_identity_status"] = "ambiguous_token"
+        elif match:
+            row["market_identity_status"] = "execution_snapshot_match"
+            for field in ("token_id", "best_ask", "book_depth_usd", "event_url"):
+                if not row.get(field) and match.get(field):
+                    row[field] = match[field]
+            row["market_identity_snapshot_utc"] = str(match.get("generated_at_utc") or "")
+        else:
+            row["market_identity_status"] = "missing_execution_snapshot_match"
+        enriched.append(row)
+    return enriched
+
+
+def strategy_mode(row: dict[str, str], lane: str) -> tuple[str, str]:
+    """Classify evidence only; this must never change alert eligibility."""
+    text = " ".join(
+        str(row.get(key, "") or "")
+        for key in (
+            "source",
+            "hunt_type",
+            "hunt_status",
+            "triage_status",
+            "signal_reason",
+            "suggested_action",
+            "why",
+            "next_action",
+        )
+    ).lower()
+    if any(token in text for token in ("source_lag", "wu сдвинул", "confirmed_lag")):
+        return "confirmed_lag", "weather source already changed before market repriced"
+    if any(token in text for token in ("preprint", "pre-hit", "pre_hit", "edge_acceleration")):
+        return "pre_hit", "observed trajectory approached the bucket before confirmation"
+    if any(token in text for token in ("forecast_early", "forecast early", "herbie early")):
+        return "forecast_early", "forecast moved before the observed bucket was confirmed"
+    if lane == "paper_edge" and "upper_bucket_fade" in text:
+        return "pre_hit", "upper-bucket transition pattern before final confirmation"
+    return "unclassified", "source row does not contain a deterministic mode marker"
+
+
+def book_timestamp_utc(payload: dict[str, Any]) -> tuple[str | None, float | None]:
+    raw = payload.get("timestamp") or payload.get("last_update") or payload.get("updated_at")
+    if raw in (None, ""):
+        return None, None
+    try:
+        if isinstance(raw, (int, float)) or str(raw).replace(".", "", 1).isdigit():
+            number = float(raw)
+            if number > 10_000_000_000:
+                number /= 1000.0
+            stamp = datetime.fromtimestamp(number, tz=timezone.utc)
+        else:
+            stamp = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+            if stamp.tzinfo is None:
+                stamp = stamp.replace(tzinfo=timezone.utc)
+        age = max(0.0, (datetime.now(timezone.utc) - stamp.astimezone(timezone.utc)).total_seconds() / 60.0)
+        return stamp.astimezone(timezone.utc).isoformat(), round(age, 4)
+    except (ValueError, TypeError, OSError):
+        return None, None
+
+
+def normalized_levels(payload: dict[str, Any], name: str, reverse: bool = False) -> list[dict[str, float]]:
+    rows = payload.get(name)
+    levels: list[dict[str, float]] = []
+    if not isinstance(rows, list):
+        return levels
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        price, size = fnum(row.get("price")), fnum(row.get("size"))
+        if price is None or size is None or not 0 < price <= 1 or size <= 0:
+            continue
+        levels.append({"price": price, "size": size})
+    return sorted(levels, key=lambda level: level["price"], reverse=reverse)
+
+
+def simulated_buy_fill(asks: list[dict[str, float]], budget_usd: float) -> dict[str, Any]:
+    remaining = max(0.0, budget_usd)
+    shares = cost = 0.0
+    levels_used = 0
+    for level in asks:
+        if remaining <= 1e-12:
+            break
+        level_cost = level["price"] * level["size"]
+        used_cost = min(remaining, level_cost)
+        shares += used_cost / level["price"]
+        cost += used_cost
+        remaining -= used_cost
+        levels_used += 1
+    return {
+        "budget_usd": round(budget_usd, 6),
+        "filled_usd": round(cost, 6),
+        "unfilled_usd": round(remaining, 6),
+        "shares": round(shares, 6),
+        "avg_price": None if shares <= 0 else round(cost / shares, 6),
+        "levels_used": levels_used,
+        "fully_filled": remaining <= 1e-9,
+    }
+
+
+def fetch_signal_book(
+    token_id: str,
+    timeout: float = SIGNAL_BOOK_TIMEOUT_SEC,
+    budget_usd: float = SIGNAL_BOOK_BUDGET_USD,
+) -> dict[str, Any]:
+    captured = now_utc()
+    base: dict[str, Any] = {
+        "signal_book_fetch_status": "missing_token",
+        "signal_book_captured_at_utc": captured,
+        "signal_book_source": "read_only_clob",
+        "signal_book_budget_usd": budget_usd,
+    }
+    if not token_id:
+        return base
+    url = "https://clob.polymarket.com/book?token_id=" + urllib.parse.quote(token_id, safe="")
+    try:
+        request = urllib.request.Request(url, headers={"User-Agent": "PolymeteoSignalProof/2.0"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8", errors="replace"))
+        if not isinstance(payload, dict):
+            raise ValueError("book response is not an object")
+        asks = normalized_levels(payload, "asks")
+        bids = normalized_levels(payload, "bids", reverse=True)
+        fill = simulated_buy_fill(asks, budget_usd)
+        source_time, age_min = book_timestamp_utc(payload)
+        return {
+            **base,
+            "signal_book_fetch_status": "ok",
+            "signal_book_source_timestamp_utc": source_time,
+            "signal_book_age_min": age_min,
+            "signal_book_best_ask": asks[0]["price"] if asks else None,
+            "signal_book_best_bid": bids[0]["price"] if bids else None,
+            "signal_book_spread": (
+                round(asks[0]["price"] - bids[0]["price"], 6) if asks and bids else None
+            ),
+            "signal_book_ask_depth_usd": round(sum(x["price"] * x["size"] for x in asks), 6),
+            "signal_book_bid_depth_usd": round(sum(x["price"] * x["size"] for x in bids), 6),
+            "signal_book_ask_levels": len(asks),
+            "signal_book_bid_levels": len(bids),
+            "signal_book_simulated_fill": fill,
+            "signal_book_hash": hashlib.sha256(
+                json.dumps({"asks": asks, "bids": bids}, sort_keys=True).encode("utf-8")
+            ).hexdigest(),
+        }
+    except Exception as exc:
+        return {
+            **base,
+            "signal_book_fetch_status": "error",
+            "signal_book_error": f"{type(exc).__name__}: {exc}",
+        }
+
+
+def herbie_index(path: Path = HERBIE_EXPORT) -> dict[tuple[str, str], dict[str, Any]]:
+    result: dict[tuple[str, str], dict[str, Any]] = {}
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return result
+    for line in lines:
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        key = (str(row.get("icao") or "").upper(), str(row.get("local_date") or ""))
+        if not all(key):
+            continue
+        previous = result.get(key, {})
+        if str(row.get("generated_at_utc") or "") >= str(previous.get("generated_at_utc") or ""):
+            result[key] = row
+    return result
+
+
+def herbie_features(row: dict[str, str], entry_price: float | None, path: Path = HERBIE_EXPORT) -> dict[str, Any]:
+    station = str(row.get("station") or "").upper()
+    market_date = str(row.get("date") or "")
+    source = herbie_index(path).get((station, market_date))
+    generated = str((source or {}).get("generated_at_utc") or "")
+    try:
+        generated_dt = datetime.fromisoformat(generated.replace("Z", "+00:00"))
+        age_hours = max(0.0, (datetime.now(timezone.utc) - generated_dt).total_seconds() / 3600.0)
+    except ValueError:
+        age_hours = None
+    fresh = bool(source) and age_hours is not None and age_hours <= MAX_HERBIE_AGE_HOURS
+    base: dict[str, Any] = {
+        "herbie_match_found": bool(source),
+        "herbie_available": fresh,
+        "herbie_status": "missing",
+        "herbie_source_path": str(path),
+        "herbie_age_hours": None if age_hours is None else round(age_hours, 3),
+    }
+    if not source:
+        return base
+    if not fresh:
+        return {**base, "herbie_status": "stale"}
+    bucket_text = str(row.get("bucket") or "").strip()
+    try:
+        bucket = int(float(bucket_text))
+    except ValueError:
+        return {**base, "herbie_status": "unsupported_bucket_kind"}
+    if bucket >= 60:
+        return {**base, "herbie_status": "unsupported_fahrenheit_bucket"}
+    probabilities = source.get("probabilities") if isinstance(source.get("probabilities"), dict) else {}
+    yes_probability = fnum(probabilities.get(str(bucket)))
+    if yes_probability is None:
+        return {**base, "herbie_status": "bucket_probability_missing"}
+    side = str(row.get("side") or "").upper()
+    side_probability = 1.0 - yes_probability if "NO" in side else yes_probability
+    edge = None if entry_price is None else side_probability - entry_price
+    if edge is None:
+        support = "unpriced"
+    elif edge >= 0.03:
+        support = "supports"
+    elif edge < 0:
+        support = "against"
+    else:
+        support = "neutral"
+    return {
+        **base,
+        "herbie_status": support,
+        "herbie_generated_at_utc": source.get("generated_at_utc"),
+        "herbie_cycle_utc": source.get("cycle_utc"),
+        "herbie_forecast_tmax_c": fnum(source.get("forecast_tmax_c")),
+        "herbie_best_bucket_c": fnum(source.get("best_bucket_c")),
+        "herbie_best_probability": fnum(source.get("best_probability")),
+        "herbie_bucket_probability_yes": yes_probability,
+        "herbie_side_probability": round(side_probability, 6),
+        "herbie_edge_vs_entry": None if edge is None else round(edge, 6),
+        "herbie_ensemble_count": fnum(source.get("ensemble_count")),
+        "herbie_ensemble_spread_c": fnum(source.get("ensemble_spread_c")),
+        "herbie_calibration_sample_size": fnum(source.get("calibration_sample_size")),
+        "herbie_calibration_method": source.get("calibration_method"),
+    }
+
+
+def ifs_index(path: Path = IFS_EXPORT) -> dict[tuple[str, str], dict[str, Any]]:
+    result: dict[tuple[str, str], dict[str, Any]] = {}
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except FileNotFoundError:
+        return result
+    for line in lines:
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(item, dict):
+            continue
+        key = (str(item.get("icao") or "").upper(), str(item.get("local_date") or ""))
+        if all(key):
+            result[key] = item
+    return result
+
+
+def ifs_features(row: dict[str, str], path: Path = IFS_EXPORT) -> dict[str, Any]:
+    station = str(row.get("station") or "").upper()
+    market_date = str(row.get("date") or "")
+    source = ifs_index(path).get((station, market_date))
+    base: dict[str, Any] = {
+        "ifs_match_found": bool(source),
+        "ifs_available": False,
+        "ifs_status": "missing",
+        "ifs_source_path": str(path),
+    }
+    if not source:
+        return base
+    generated = str(source.get("generated_at_utc") or "")
+    try:
+        stamp = datetime.fromisoformat(generated.replace("Z", "+00:00"))
+        age_hours = max(0.0, (datetime.now(timezone.utc) - stamp).total_seconds() / 3600.0)
+    except ValueError:
+        age_hours = None
+    base["ifs_age_hours"] = None if age_hours is None else round(age_hours, 3)
+    if source.get("full_day_coverage") is not True:
+        return {**base, "ifs_status": "partial_day_coverage"}
+    if age_hours is None or age_hours > MAX_IFS_AGE_HOURS:
+        return {**base, "ifs_status": "stale"}
+    try:
+        target = int(float(str(row.get("bucket") or "")))
+        predicted = int(source.get("nearest_bucket_c"))
+    except (TypeError, ValueError):
+        return {**base, "ifs_status": "unsupported_bucket_kind"}
+    if target >= 60:
+        return {**base, "ifs_status": "unsupported_fahrenheit_bucket"}
+    distance = abs(predicted - target)
+    relation = "exact" if distance == 0 else ("adjacent" if distance == 1 else "different")
+    side = str(row.get("side") or "").upper()
+    if "NO" in side:
+        support = "against" if relation == "exact" else ("neutral" if relation == "adjacent" else "supports")
+    else:
+        support = "supports" if relation == "exact" else ("neutral" if relation == "adjacent" else "against")
+    return {
+        **base,
+        "ifs_available": True,
+        "ifs_status": support,
+        "ifs_bucket_relation": relation,
+        "ifs_bucket_distance": distance,
+        "ifs_forecast_tmax_c": fnum(source.get("tmax_c")),
+        "ifs_nearest_bucket_c": predicted,
+        "ifs_cycle_utc": source.get("cycle_utc"),
+        "ifs_tmax_local_time": source.get("tmax_local_time"),
+        "ifs_full_day_coverage": True,
+    }
+
+
+def aifs_features(row: dict[str, str], path: Path = AIFS_EXPORT) -> dict[str, Any]:
+    station = str(row.get("station") or "").upper()
+    market_date = str(row.get("date") or "")
+    source = ifs_index(path).get((station, market_date))
+    base: dict[str, Any] = {
+        "aifs_match_found": bool(source),
+        "aifs_available": False,
+        "aifs_status": "missing",
+        "aifs_source_path": str(path),
+    }
+    if not source:
+        return base
+    generated = str(source.get("generated_at_utc") or "")
+    try:
+        stamp = datetime.fromisoformat(generated.replace("Z", "+00:00"))
+        age_hours = max(0.0, (datetime.now(timezone.utc) - stamp).total_seconds() / 3600.0)
+    except ValueError:
+        age_hours = None
+    base["aifs_age_hours"] = None if age_hours is None else round(age_hours, 3)
+    if source.get("full_day_coverage") is not True:
+        return {**base, "aifs_status": "partial_day_coverage"}
+    if age_hours is None or age_hours > MAX_AIFS_AGE_HOURS:
+        return {**base, "aifs_status": "stale"}
+    try:
+        target = int(float(str(row.get("bucket") or "")))
+        predicted = int(source.get("nearest_bucket_c"))
+    except (TypeError, ValueError):
+        return {**base, "aifs_status": "unsupported_bucket_kind"}
+    if target >= 60:
+        return {**base, "aifs_status": "unsupported_fahrenheit_bucket"}
+    distance = abs(predicted - target)
+    relation = "exact" if distance == 0 else ("adjacent" if distance == 1 else "different")
+    side = str(row.get("side") or "").upper()
+    if "NO" in side:
+        support = "against" if relation == "exact" else ("neutral" if relation == "adjacent" else "supports")
+    else:
+        support = "supports" if relation == "exact" else ("neutral" if relation == "adjacent" else "against")
+    return {
+        **base,
+        "aifs_available": True,
+        "aifs_status": support,
+        "aifs_bucket_relation": relation,
+        "aifs_bucket_distance": distance,
+        "aifs_forecast_tmax_c": fnum(source.get("tmax_c")),
+        "aifs_nearest_bucket_c": predicted,
+        "aifs_cycle_utc": source.get("cycle_utc"),
+        "aifs_tmax_local_time": source.get("tmax_local_time"),
+        "aifs_full_day_coverage": True,
+    }
+
+
+def telegram_result_fields(response: dict[str, Any] | None) -> dict[str, Any]:
+    result = response.get("result", {}) if isinstance(response, dict) else {}
+    chat = result.get("chat", {}) if isinstance(result, dict) else {}
+    return {
+        "telegram_ok": response.get("ok") if isinstance(response, dict) else None,
+        "telegram_message_id": result.get("message_id") if isinstance(result, dict) else None,
+        "telegram_message_date_unix": result.get("date") if isinstance(result, dict) else None,
+        "telegram_chat_id": chat.get("id") if isinstance(chat, dict) else None,
+    }
+
+
+def proof_record(
+    row: dict[str, str], *, key: str, lane: str, event: str, response: dict[str, Any] | None = None,
+    signal_book: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    entry = normalized_entry_price(row, lane)
+    best_bid = fnum(row.get("best_bid")) or fnum(row.get("exit_bid"))
+    mode, mode_reason = strategy_mode(row, lane)
+    record: dict[str, Any] = {
+        "schema_version": "weather_telegram_signal_proof_v2",
+        "captured_at_utc": now_utc(),
+        "event": event,
+        "alert_key": key,
+        "lane": lane,
+        "station": row.get("station", ""),
+        "city": row.get("city", ""),
+        "market_date": row.get("date", ""),
+        "side": row.get("side", ""),
+        "bucket": row.get("bucket", ""),
+        "market_label": row.get("market_label", "") or row.get("question", ""),
+        "token_id": row.get("token_id", ""),
+        "event_url": row.get("event_url", ""),
+        "entry_ask": entry,
+        "best_bid": best_bid,
+        "spread": None if entry is None or best_bid is None else round(entry - best_bid, 6),
+        "book_depth_usd": fnum(row.get("book_depth_usd")),
+        "fact_age_min": fnum(row.get("fact_age_min")),
+        "quote_age_min": fnum(row.get("quote_age_min")),
+        "book_age_min": fnum(row.get("book_age_min")),
+        "execution_proof": row.get("execution_proof", ""),
+        "market_identity_status": row.get("market_identity_status", ""),
+        "market_identity_snapshot_utc": row.get("market_identity_snapshot_utc", ""),
+        "hunt_type": row.get("hunt_type", ""),
+        "hunt_status": row.get("hunt_status", ""),
+        "triage_status": row.get("triage_status", ""),
+        "weather_core": row.get("weather_core", ""),
+        "weather_alignment": row.get("weather_alignment", ""),
+        "signal_reason": row.get("signal_reason", "") or row.get("suggested_action", "") or row.get("why", ""),
+        "paper_only": lane != "ready",
+        "strategy_mode": mode,
+        "strategy_mode_reason": mode_reason,
+    }
+    record.update(telegram_result_fields(response))
+    record.update(herbie_features(row, entry))
+    record.update(ifs_features(row))
+    record.update(aifs_features(row))
+    if signal_book is not None:
+        record.update(signal_book)
+    return record
+
+
+def capture_followup_snapshots(
+    groups: list[tuple[str, list[dict[str, str]], Any]], sent_keys: set[str], state: dict[str, Any]
+) -> int:
+    previous = state.get("proof_snapshot_hashes", {})
+    hashes = dict(previous) if isinstance(previous, dict) else {}
+    written = 0
+    for lane, rows, key_builder in groups:
+        for row in rows:
+            key = key_builder(row)
+            if key not in sent_keys:
+                continue
+            record = proof_record(row, key=key, lane=lane, event="market_snapshot")
+            signature = hashlib.sha256(
+                json.dumps(
+                    {name: record.get(name) for name in ("entry_ask", "best_bid", "book_depth_usd")},
+                    sort_keys=True,
+                ).encode("utf-8")
+            ).hexdigest()
+            if hashes.get(key) == signature:
+                continue
+            append_jsonl(PROOF_JOURNAL, record)
+            hashes[key] = signature
+            written += 1
+    state["proof_snapshot_hashes"] = dict(sorted(hashes.items())[-200:])
+    return written
+
+
+def settlement_source_blocker(row: dict[str, str]) -> str:
+    """Require the market's official settlement source for source-sensitive cities."""
+    alignment_status = str(row.get("source_alignment_status", "") or "").strip().lower()
+    if alignment_status.startswith("critical_"):
+        reason = str(row.get("source_alignment_reason", "") or alignment_status)
+        return f"settlement source alignment failed: {reason}"
+
+    station = str(row.get("station", "") or "").strip().upper()
+    if station != "HKO":
+        return ""
+
+    status = str(row.get("settlement_source_status", "") or "").strip().lower()
+    source = str(row.get("settlement_source", "") or "").strip().lower()
+    source_verified = status in {"verified", "verified_match", "verified_final"}
+    official_source = "hong kong observatory" in source and "daily extract" in source
+    if source_verified and official_source:
+        return ""
+    if status == "verified_live_provisional" and official_source:
+        return "HKO official live maximum is connected but remains paper-only until Daily Extract validation"
+    return "HKO requires verified Hong Kong Observatory Daily Extract; VHHH METAR is not settlement proof"
+
+
+def enrich_source_alignment(
+    rows: list[dict[str, str]], alignment_rows: list[dict[str, str]]
+) -> list[dict[str, str]]:
+    lookup = {
+        (str(row.get("station", "")).upper(), str(row.get("date", ""))): row
+        for row in alignment_rows
+        if row.get("station") and row.get("date")
+    }
+    enriched: list[dict[str, str]] = []
+    for row in rows:
+        alignment = lookup.get((str(row.get("station", "")).upper(), str(row.get("date", ""))), {})
+        enriched.append(
+            {
+                **row,
+                "source_alignment_status": alignment.get("alignment_status", row.get("source_alignment_status", "")),
+                "source_alignment_reason": alignment.get("reason", row.get("source_alignment_reason", "")),
+                "settlement_source_status": alignment.get(
+                    "settlement_source_status", row.get("settlement_source_status", "")
+                ),
+                "settlement_source": alignment.get("settlement_source", row.get("settlement_source", "")),
+            }
+        )
+    return enriched
+
+
+def enrich_ready_model_context(rows: list[dict[str, str]]) -> list[dict[str, Any]]:
+    """Attach existing model evidence before assigning the strong READY label."""
+    enriched: list[dict[str, Any]] = []
+    for row in rows:
+        entry = normalized_entry_price(row, "ready")
+        enriched.append(
+            {
+                **row,
+                **herbie_features(row, entry),
+                **ifs_features(row),
+                **aifs_features(row),
+            }
+        )
+    return enriched
+
+
+def ready_execution_blockers(
+    row: dict[str, Any], signal_book: dict[str, Any]
+) -> list[str]:
+    """Verify the actual $1 fill and exit path immediately before Telegram."""
+    blockers: list[str] = []
+    if signal_book.get("signal_book_fetch_status") != "ok":
+        return ["не удалось перечитать стакан перед отправкой"]
+    age = fnum(signal_book.get("signal_book_age_min"))
+    if age is None or age > MAX_BOOK_AGE_MIN:
+        blockers.append("стакан перед отправкой устарел")
+    fill = signal_book.get("signal_book_simulated_fill")
+    if not isinstance(fill, dict) or fill.get("fully_filled") is not True:
+        blockers.append("нет полного исполнения на $1")
+    best_ask = fnum(row.get("best_ask"))
+    average = fnum(fill.get("avg_price")) if isinstance(fill, dict) else None
+    if best_ask is None or average is None or average > best_ask * 1.05:
+        blockers.append("цена полного $1-исполнения хуже заявленной")
+    bid = fnum(signal_book.get("signal_book_best_bid"))
+    if bid is None:
+        blockers.append("нет bid для выхода")
+    elif fnum(signal_book.get("signal_book_bid_depth_usd")) is None or float(
+        signal_book["signal_book_bid_depth_usd"]
+    ) < 1.0:
+        blockers.append("недостаточная глубина bid для выхода")
+    return blockers
+
+
+def preflight_ready_rows(
+    rows: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Keep READY strict without hiding a rejected observation from the report."""
+    accepted: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    for row in rows:
+        signal_book = fetch_signal_book(
+            str(row.get("token_id") or ""), budget_usd=1.0
+        )
+        blockers = ready_execution_blockers(row, signal_book)
+        if blockers:
+            rejected.append(
+                {
+                    "city": row.get("city", ""),
+                    "bucket": row.get("bucket", ""),
+                    "side": row.get("side", ""),
+                    "blockers": blockers,
+                }
+            )
+            continue
+        accepted.append({**row, "_signal_book": signal_book})
+    return accepted, rejected
+
+
+def strict_ready_blockers(row: dict[str, str]) -> list[str]:
+    blockers: list[str] = []
+    source_blocker = settlement_source_blocker(row)
+    if source_blocker:
+        blockers.append(source_blocker)
+    hunt_type = str(row.get("hunt_type", "") or "").strip()
+    joined_text = " ".join(
+        str(row.get(key, "") or "")
+        for key in ("hunt_type", "hunt_status", "blockers", "launch_blockers", "suggested_action")
+    ).lower()
+    if row.get("launch_status") != "READY_FOR_$1_CONFIRM":
+        blockers.append("not launch READY")
+    if row.get("hunt_status") != "MANUAL_$1_REVIEW":
+        blockers.append("not manual review")
+    if hunt_type.startswith("source_review"):
+        blockers.append("source-review is paper only")
+    if hunt_type == "preprint_next_yes" and not ALLOW_PREPRINT_TELEGRAM:
+        blockers.append("pre-print Telegram disabled until proven")
+    if any(
+        token in joined_text
+        for token in [
+            "конфликт источников",
+            "source-review",
+            "нужен review",
+            "погодные оговорки",
+            "рынок не live",
+            "факт не fresh",
+            "нет сильного pre-print",
+        ]
+    ):
+        blockers.append("dirty/watch reason cannot send Telegram")
+    if (row.get("launch_blockers") or "").strip():
+        blockers.append("launch blockers present")
+    if (row.get("blockers") or "").strip():
+        blockers.append("weather blockers present")
+    if row.get("weather_alignment") not in {"aligned", "strong"}:
+        blockers.append("weather is not aligned/strong")
+    # READY is a strong human-facing label.  A cheap tail is still recorded as
+    # an observation, but it cannot be READY while an available deterministic
+    # model is materially against that bucket.
+    if row.get("ifs_available") is True and row.get("ifs_status") == "against":
+        blockers.append("IFS против этой корзины")
+    if row.get("aifs_available") is True and row.get("aifs_status") == "against":
+        blockers.append("AIFS против этой корзины")
+    if row.get("herbie_available") is True:
+        target = fnum(row.get("bucket"))
+        best = fnum(row.get("herbie_best_bucket_c"))
+        if target is not None and best is not None and abs(target - best) > 1:
+            blockers.append("основная модель слишком далеко от корзины")
+    if not (row.get("token_id") or "").strip():
+        blockers.append("missing token id")
+
+    best_ask = fnum(row.get("best_ask"))
+    if best_ask is None:
+        blockers.append("missing best ask")
+    elif best_ask > MAX_READY_PRICE:
+        blockers.append("best ask above ready cap")
+
+    depth = fnum(row.get("book_depth_usd"))
+    if depth is None or depth < MIN_BOOK_DEPTH_USD:
+        blockers.append("not enough orderbook depth")
+
+    fact_age = fnum(row.get("fact_age_min"))
+    if fact_age is None or fact_age > MAX_FACT_AGE_MIN:
+        blockers.append("weather fact is stale")
+
+    quote_age = fnum(row.get("quote_age_min"))
+    if quote_age is None or quote_age > MAX_QUOTE_AGE_MIN:
+        blockers.append("quote is stale")
+
+    book_age = fnum(row.get("book_age_min"))
+    if book_age is None or book_age > MAX_BOOK_AGE_MIN:
+        blockers.append("orderbook is stale")
+
+    return blockers
+
+
+def ready_rows(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], int, list[dict[str, Any]]]:
+    raw = [row for row in rows if row.get("launch_status") == "READY_FOR_$1_CONFIRM"]
+    rejected: list[dict[str, Any]] = []
+    out: list[dict[str, str]] = []
+    for row in raw:
+        blockers = strict_ready_blockers(row)
+        if blockers:
+            rejected.append(
+                {
+                    "city": row.get("city", ""),
+                    "bucket": row.get("bucket", ""),
+                    "side": row.get("side", ""),
+                    "blockers": blockers,
+                }
+            )
+        else:
+            out.append(row)
+    out.sort(key=lambda row: (float(row.get("best_ask") or 999), int(row.get("rank") or 999)))
+    return out, len(raw), rejected
+
+
+def scout_blockers(row: dict[str, str]) -> list[str]:
+    blockers: list[str] = []
+    source_blocker = settlement_source_blocker(row)
+    if source_blocker:
+        blockers.append(source_blocker)
+    status = str(row.get("launch_status", "") or "")
+    hunt_type = str(row.get("hunt_type", "") or "").strip()
+    joined_text = " ".join(
+        str(row.get(key, "") or "")
+        for key in ("hunt_type", "hunt_status", "blockers", "launch_blockers", "suggested_action")
+    ).lower()
+    if status not in {"OPERATOR_REVIEW_ONLY", "REFRESH_NOW_CANDIDATE", "BLOCKED_FOR_LIVE"}:
+        blockers.append("not scout status")
+    if hunt_type.startswith("source_review"):
+        blockers.append("source-review is not scout")
+    if any(
+        token in joined_text
+        for token in [
+            "конфликт источников",
+            "source-review",
+            "нужен review",
+            "погодные оговорки",
+            "рынок не live",
+            "факт не fresh",
+            "fetch_failed",
+            "missing token",
+            "not enough",
+            "weather/source conflict",
+        ]
+    ):
+        blockers.append("dirty scout reason")
+    if "нет сильного pre-print" in joined_text and "edge_acceleration" not in joined_text:
+        blockers.append("no strong pre-print")
+    if row.get("weather_alignment") == "conflict":
+        blockers.append("weather conflict")
+    if row.get("weather_alignment") not in {"aligned", "strong", "unknown", ""}:
+        blockers.append("weather alignment too weak")
+    if not (row.get("token_id") or "").strip():
+        blockers.append("missing token id")
+
+    best_ask = fnum(row.get("best_ask"))
+    signal_price = fnum(row.get("signal_price"))
+    effective_price = best_ask if best_ask is not None else signal_price
+    if effective_price is None:
+        blockers.append("missing scout price")
+    elif effective_price > MAX_SCOUT_PRICE:
+        blockers.append("scout price above cap")
+
+    depth = fnum(row.get("book_depth_usd"))
+    if depth is None or depth < MIN_BOOK_DEPTH_USD:
+        blockers.append("not enough orderbook depth")
+
+    fact_age = fnum(row.get("fact_age_min"))
+    if fact_age is None or fact_age > MAX_SCOUT_FACT_AGE_MIN:
+        blockers.append("weather fact stale for scout")
+
+    quote_age = fnum(row.get("quote_age_min"))
+    if quote_age is None or quote_age > MAX_SCOUT_QUOTE_AGE_MIN:
+        blockers.append("quote stale for scout")
+
+    book_age = fnum(row.get("book_age_min"))
+    if book_age is None or book_age > MAX_SCOUT_BOOK_AGE_MIN:
+        blockers.append("orderbook stale for scout")
+
+    return blockers
+
+
+def scout_rows(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
+    rejected: list[dict[str, Any]] = []
+    out: list[dict[str, str]] = []
+    for row in rows:
+        blockers = scout_blockers(row)
+        if blockers:
+            if row.get("launch_status") in {"OPERATOR_REVIEW_ONLY", "REFRESH_NOW_CANDIDATE"}:
+                rejected.append(
+                    {
+                        "city": row.get("city", ""),
+                        "bucket": row.get("bucket", ""),
+                        "side": row.get("side", ""),
+                        "blockers": blockers,
+                    }
+                )
+            continue
+        out.append(row)
+    out.sort(
+        key=lambda row: (
+            0 if row.get("launch_status") == "REFRESH_NOW_CANDIDATE" else 1,
+            float(row.get("best_ask") or row.get("signal_price") or 999),
+            int(row.get("rank") or 999),
+        )
+    )
+    return out, rejected
+
+
+def alert_key(row: dict[str, str]) -> str:
+    return "|".join(
+        [
+            str(row.get("station", "")).strip().upper(),
+            str(row.get("date", "")).strip(),
+            str(row.get("side", "")).strip().upper(),
+            str(row.get("bucket", "")).strip(),
+        ]
+    )
+
+
+def legacy_alert_prefix(row: dict[str, str]) -> str:
+    return alert_key(row) + "|"
+
+
+def scout_alert_key(row: dict[str, str]) -> str:
+    return "|".join(
+        [
+            "SCOUT",
+            str(row.get("station", "")).strip().upper(),
+            str(row.get("date", "")).strip(),
+            str(row.get("side", "")).strip().upper(),
+            str(row.get("bucket", "")).strip(),
+        ]
+    )
+
+
+def legacy_scout_alert_prefix(row: dict[str, str]) -> str:
+    return "|".join(
+        [
+            "SCOUT",
+            str(row.get("station", "")).strip().upper(),
+            str(row.get("date", "")).strip(),
+            str(row.get("side", "")).strip().upper(),
+            str(row.get("bucket", "")).strip(),
+            "",
+        ]
+    )
+
+
+def paper_edge_alert_key(row: dict[str, str]) -> str:
+    return "|".join(
+        [
+            "PAPER_EDGE",
+            str(row.get("station", "")).strip().upper(),
+            str(row.get("date", "")).strip(),
+            str(row.get("side", "")).strip().upper(),
+            str(row.get("bucket", "")).strip(),
+            str(row.get("triage_status", "")).strip(),
+        ]
+    )
+
+
+def legacy_paper_edge_alert_prefix(row: dict[str, str]) -> str:
+    return "|".join(
+        [
+            "PAPER_EDGE",
+            str(row.get("station", "")).strip().upper(),
+            str(row.get("date", "")).strip(),
+            str(row.get("side", "")).strip().upper(),
+            str(row.get("bucket", "")).strip(),
+            "",
+        ]
+    )
+
+
+def cents(value: str) -> str:
+    if not value:
+        return "?"
+    try:
+        return f"{float(value) * 100:.2f}c"
+    except ValueError:
+        return value
+
+
+def build_message(row: dict[str, str], *, total_ready: int) -> str:
+    city = row.get("city") or "Unknown city"
+    side = row.get("side") or "?"
+    bucket = row.get("bucket") or "?"
+    best_ask = cents(row.get("best_ask", ""))
+    depth = row.get("book_depth_usd") or "?"
+    fact_age = row.get("fact_age_min") or "?"
+    book_age = row.get("book_age_min") or "?"
+    url = row.get("event_url") or ""
+    why = row.get("suggested_action") or "чистый READY прошёл guard"
+    lines = [
+        "🚨 Weather READY проверен для $1",
+        "",
+        f"{city}",
+        f"{side} {bucket}",
+        f"Цена: {best_ask}",
+        f"Стакан: ${depth}",
+        f"Свежесть погоды: {fact_age} мин",
+        f"Свежесть стакана: {book_age} мин",
+        f"READY всего: {total_ready}",
+        "",
+        f"Почему: {why}",
+        "",
+        "Сигнал уже прошёл финальную проверку цены, стакана и погоды.",
+        "Покупка только руками на Polymarket. Сервер ордер не отправляет.",
+        "Перед кликом сверь, что цена на экране не хуже цены из этого сообщения.",
+    ]
+    if url:
+        lines.extend(["", url])
+    return "\n".join(lines)
+
+
+def build_scout_message(row: dict[str, str], *, total_scout: int) -> str:
+    city = row.get("city") or "Unknown city"
+    side = row.get("side") or "?"
+    bucket = row.get("bucket") or "?"
+    best_ask = cents(row.get("best_ask", "") or row.get("signal_price", ""))
+    depth = row.get("book_depth_usd") or "?"
+    fact_age = row.get("fact_age_min") or "?"
+    book_age = row.get("book_age_min") or "?"
+    status = row.get("launch_status") or "SCOUT"
+    why = row.get("suggested_action") or row.get("launch_blockers") or "интересный scout"
+    if str(why).lower().startswith("не трогать деньги"):
+        why = "дешёвая цена + свежий стакан + погодный watch; это разведка, не чистый READY"
+    url = row.get("event_url") or ""
+    lines = [
+        "👀 Weather SCOUT, не READY",
+        "",
+        f"{city}",
+        f"{side} {bucket}",
+        f"Цена/ask: {best_ask}",
+        f"Стакан: ${depth}",
+        f"Свежесть погоды: {fact_age} мин",
+        f"Свежесть стакана: {book_age} мин",
+        f"Статус: {status}",
+        f"SCOUT всего: {total_scout}",
+        "",
+        f"Почему смотреть: {why}",
+        "",
+        "Это НЕ команда покупать. Это окно для быстрого ручного просмотра.",
+        "Если открываешь Polymarket, сначала сверь цену и картинку. Сервер ордер не отправляет.",
+    ]
+    if url:
+        lines.extend(["", url])
+    return "\n".join(lines)
+
+
+def paper_edge_rows(rows: list[dict[str, str]]) -> tuple[list[dict[str, str]], list[dict[str, Any]]]:
+    out: list[dict[str, str]] = []
+    rejected: list[dict[str, Any]] = []
+    for row in rows:
+        text = " ".join(str(value or "") for value in row.values()).lower()
+        status = row.get("triage_status", "")
+        source = row.get("source", "")
+        execution_proof = row.get("execution_proof", "")
+        blockers: list[str] = []
+        source_blocker = settlement_source_blocker(row)
+        if source_blocker:
+            blockers.append(source_blocker)
+        price_cents = fnum(row.get("price_cents"))
+        if status not in {"EXECUTION_PROOF_WATCH", "SOURCE_REVIEW_PRICE_CHECK", "WATCH_NO_MONEY"}:
+            blockers.append("not paper-edge status")
+        if price_cents is None:
+            blockers.append("missing price")
+        elif price_cents > MAX_PAPER_EDGE_CENTS:
+            blockers.append("paper edge price above cap")
+        if not any(
+            token in text
+            for token in (
+                "source_lag",
+                "wu сдвинул",
+                "edge_acceleration",
+                "upper_bucket_fade",
+            )
+        ):
+            blockers.append("no edge pattern")
+        if "рынок не live" in text:
+            blockers.append("market not live")
+        if "нет сильного pre-print" in text and not any(
+            token in text for token in ("source_lag", "wu сдвинул", "edge_acceleration", "upper_bucket_fade")
+        ):
+            blockers.append("no strong pre-print")
+        if "fetch_failed" in text or "нет живой цены" in text:
+            blockers.append("no usable orderbook")
+        if row.get("side") == "BUY YES" and ("overshot_guard" in text or execution_proof == "blocked_by_overshot_guard"):
+            blockers.append("overshot BUY YES is lesson-only")
+        if execution_proof and execution_proof not in {"fill_depth_ok", "watch_only", "blocked_by_overshot_guard"}:
+            blockers.append("weak execution proof")
+        if source.startswith("repair:"):
+            blockers.append("repair row")
+        if blockers:
+            if status in {"EXECUTION_PROOF_WATCH", "SOURCE_REVIEW_PRICE_CHECK", "WATCH_NO_MONEY"}:
+                rejected.append(
+                    {
+                        "city": row.get("city", ""),
+                        "bucket": row.get("bucket", ""),
+                        "side": row.get("side", ""),
+                        "blockers": blockers,
+                    }
+                )
+            continue
+        out.append(row)
+
+    out.sort(
+        key=lambda row: (
+            0 if row.get("execution_proof") == "fill_depth_ok" else 1,
+            fnum(row.get("price_cents")) or 999,
+            int(row.get("priority") or 999),
+        )
+    )
+    return out, rejected
+
+
+def build_paper_edge_message(row: dict[str, str], *, total_edges: int) -> str:
+    city = row.get("city") or "Unknown city"
+    side = row.get("side") or "?"
+    bucket = row.get("bucket") or "?"
+    price = row.get("price_cents") or "?"
+    proof = row.get("execution_proof") or "?"
+    why = row.get("why") or row.get("next_action") or "paper edge"
+    url = row.get("event_url") or ""
+    lines = [
+        "🧪 FAST PAPER EDGE",
+        "",
+        f"{city}",
+        f"{side} {bucket}",
+        f"Цена: {price}",
+        f"Стакан/пруф: {proof}",
+        f"Всего paper-edge сейчас: {total_edges}",
+        "",
+        f"Почему: {why}",
+        "",
+        "Это бумажная сделка и урок, не команда покупать.",
+        "Система должна записать её в paper и потом закрыть исход.",
+    ]
+    if url:
+        lines.extend(["", url])
+    return "\n".join(lines)
+
+
+def telegram_credentials() -> tuple[str, str]:
+    token = os.environ.get("TELEGRAM_BOT_TOKEN") or os.environ.get("POLYMETEO_TELEGRAM_BOT_TOKEN", "")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID") or os.environ.get("POLYMETEO_TELEGRAM_CHAT_ID", "")
+    if not token or not chat_id:
+        raise RuntimeError("telegram credentials are missing")
+    return token, chat_id
+
+
+def send_telegram(text: str) -> dict[str, Any]:
+    token, chat_id = telegram_credentials()
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    data = urllib.parse.urlencode(
+        {
+            "chat_id": chat_id,
+            "text": text,
+            "disable_web_page_preview": "true",
+        }
+    ).encode("utf-8")
+    request = urllib.request.Request(url, data=data, method="POST")
+    with urllib.request.urlopen(request, timeout=15) as response:
+        body = response.read().decode("utf-8", errors="replace")
+    try:
+        return json.loads(body)
+    except json.JSONDecodeError:
+        return {"raw": body}
+
+
+def write_md(payload: dict[str, Any]) -> None:
+    lines = [
+        f"# Weather READY Telegram Notifier - {RUN_DATE}",
+        "",
+        f"- generated UTC: `{payload.get('generated_at_utc')}`",
+        f"- status: `{payload.get('status')}`",
+        f"- ready rows: `{payload.get('ready_rows')}`",
+        f"- sent: `{payload.get('sent')}`",
+        f"- dry run: `{payload.get('dry_run')}`",
+        "",
+        "## Last Alert",
+        "",
+        f"- city: `{payload.get('alert_city', '')}`",
+        f"- bucket: `{payload.get('alert_bucket', '')}`",
+        f"- side: `{payload.get('alert_side', '')}`",
+        f"- ask: `{payload.get('alert_best_ask', '')}`",
+    ]
+    REPORT_MD.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+@single_process_notifier
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Send Telegram alert when Weather Launch Pack has READY rows.")
+    parser.add_argument("--pack", default=str(PACK_CSV))
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--test", action="store_true", help="Send or print a one-time Telegram test message.")
+    args = parser.parse_args()
+
+    loaded = load_env_file()
+    state = read_json(STATE_JSON)
+    sent_keys = set(state.get("sent_keys", [])) if isinstance(state.get("sent_keys"), list) else set()
+    raw_sent_key_times = state.get("sent_key_times")
+    sent_key_times = dict(raw_sent_key_times) if isinstance(raw_sent_key_times, dict) else {}
+    for key, timestamp in sent_key_times_from_proof(PROOF_JOURNAL).items():
+        sent_keys.add(key)
+        sent_key_times[key] = max(float(sent_key_times.get(key, 0.0)), timestamp)
+    initial_sent_keys = set(sent_keys)
+    payload: dict[str, Any] = {
+        "schema_version": 1,
+        "generated_at_utc": now_utc(),
+        "pack": args.pack,
+        "dry_run": args.dry_run,
+        "env_loaded_keys": sorted(loaded),
+        "status": "ok",
+        "ready_rows": 0,
+        "sent": 0,
+    }
+
+    try:
+        if args.test:
+            text = "✅ Weather READY Telegram notifier connected. Ждём чистый READY."
+            if args.dry_run:
+                payload.update({"status": "test_dry_run", "message": text})
+            else:
+                payload.update({"status": "test_sent", "telegram_response": send_telegram(text), "sent": 1})
+        else:
+            alignment_rows = read_csv(SOURCE_ALIGNMENT_CSV)
+            all_pack_rows = enrich_ready_model_context(
+                enrich_source_alignment(read_csv(Path(args.pack)), alignment_rows)
+            )
+            rows, raw_ready_rows, strict_rejected = ready_rows(all_pack_rows)
+            rows, preflight_rejected = preflight_ready_rows(rows)
+            all_triage_rows = enrich_source_alignment(
+                enrich_market_identity(read_csv(TRIAGE_CSV), read_csv(EXECUTION_SNAPSHOT_CSV)),
+                alignment_rows,
+            )
+            paper_edges, paper_edge_rejected = (
+                paper_edge_rows(all_triage_rows) if PAPER_EDGE_TELEGRAM_ENABLED else ([], [])
+            )
+            scouts, scout_rejected = scout_rows(all_pack_rows) if SCOUT_TELEGRAM_ENABLED else ([], [])
+            payload["ready_rows"] = len(rows)
+            payload["raw_ready_rows"] = raw_ready_rows
+            payload["strict_rejected"] = strict_rejected[:10]
+            payload["preflight_rejected"] = preflight_rejected[:10]
+            payload["paper_edge_rows"] = len(paper_edges)
+            payload["paper_edge_rejected"] = paper_edge_rejected[:10]
+            payload["scout_rows"] = len(scouts)
+            payload["scout_rejected"] = scout_rejected[:10]
+            payload["proof_snapshots_written"] = capture_followup_snapshots(
+                [
+                    ("ready", all_pack_rows, alert_key),
+                    ("paper_edge", all_triage_rows, paper_edge_alert_key),
+                    ("scout", all_pack_rows, scout_alert_key),
+                ],
+                sent_keys,
+                state,
+            )
+            for row in rows:
+                key = alert_key(row)
+                legacy_prefix = legacy_alert_prefix(row)
+                if key in sent_keys:
+                    continue
+                if any(old_key.startswith(legacy_prefix) for old_key in sent_keys):
+                    sent_keys.add(key)
+                    continue
+                text = build_message(row, total_ready=len(rows))
+                payload.update(
+                    {
+                        "alert_key": key,
+                        "alert_city": row.get("city", ""),
+                        "alert_bucket": row.get("bucket", ""),
+                        "alert_side": row.get("side", ""),
+                        "alert_best_ask": row.get("best_ask", ""),
+                    }
+                )
+                if args.dry_run:
+                    payload.update({"status": "ready_dry_run", "message": text})
+                else:
+                    signal_book = row.get("_signal_book")
+                    response = send_telegram(text)
+                    append_jsonl(
+                        PROOF_JOURNAL,
+                        proof_record(
+                            row, key=key, lane="ready", event="telegram_sent", response=response,
+                            signal_book=signal_book,
+                        ),
+                    )
+                    payload.update({"status": "ready_sent", "telegram_response": response, "sent": 1})
+                    sent_keys.add(key)
+                break
+            else:
+                for row in paper_edges:
+                    key = paper_edge_alert_key(row)
+                    legacy_prefix = legacy_paper_edge_alert_prefix(row)
+                    if key in sent_keys:
+                        continue
+                    if any(old_key.startswith(legacy_prefix) for old_key in sent_keys):
+                        sent_keys.add(key)
+                        continue
+                    text = build_paper_edge_message(row, total_edges=len(paper_edges))
+                    payload.update(
+                        {
+                            "alert_key": key,
+                            "alert_city": row.get("city", ""),
+                            "alert_bucket": row.get("bucket", ""),
+                            "alert_side": row.get("side", ""),
+                            "alert_best_ask": row.get("price_cents", ""),
+                        }
+                    )
+                    if args.dry_run:
+                        payload.update({"status": "paper_edge_dry_run", "message": text})
+                    else:
+                        signal_book = fetch_signal_book(str(row.get("token_id") or ""))
+                        response = send_telegram(text)
+                        append_jsonl(
+                            PROOF_JOURNAL,
+                            proof_record(
+                                row, key=key, lane="paper_edge", event="telegram_sent", response=response,
+                                signal_book=signal_book,
+                            ),
+                        )
+                        payload.update({"status": "paper_edge_sent", "telegram_response": response, "sent": 1})
+                        sent_keys.add(key)
+                    break
+                else:
+                    for row in scouts:
+                        key = scout_alert_key(row)
+                        legacy_prefix = legacy_scout_alert_prefix(row)
+                        if key in sent_keys:
+                            continue
+                        if any(old_key.startswith(legacy_prefix) for old_key in sent_keys):
+                            sent_keys.add(key)
+                            continue
+                        text = build_scout_message(row, total_scout=len(scouts))
+                        payload.update(
+                            {
+                                "alert_key": key,
+                                "alert_city": row.get("city", ""),
+                                "alert_bucket": row.get("bucket", ""),
+                                "alert_side": row.get("side", ""),
+                                "alert_best_ask": row.get("best_ask", "") or row.get("signal_price", ""),
+                            }
+                        )
+                        if args.dry_run:
+                            payload.update({"status": "scout_dry_run", "message": text})
+                        else:
+                            signal_book = fetch_signal_book(str(row.get("token_id") or ""))
+                            response = send_telegram(text)
+                            append_jsonl(
+                                PROOF_JOURNAL,
+                                proof_record(
+                                    row, key=key, lane="scout", event="telegram_sent", response=response,
+                                    signal_book=signal_book,
+                                ),
+                            )
+                            payload.update({"status": "scout_sent", "telegram_response": response, "sent": 1})
+                            sent_keys.add(key)
+                        break
+                    else:
+                        payload["status"] = (
+                            "no_new_ready"
+                            if rows
+                            else ("no_new_paper_edge" if paper_edges else ("no_new_scout" if scouts else "no_ready"))
+                        )
+    except Exception as exc:
+        payload["status"] = "error"
+        payload["error"] = f"{type(exc).__name__}: {exc}"
+
+    recorded_at = datetime.now(timezone.utc).timestamp()
+    for key in sent_keys:
+        sent_key_times.setdefault(key, 0.0)
+    for key in sent_keys - initial_sent_keys:
+        sent_key_times[key] = recorded_at
+    retained_keys = sorted(sent_keys, key=lambda key: (float(sent_key_times.get(key, 0.0)), key))[-5000:]
+    state["sent_keys"] = retained_keys
+    state["sent_key_times"] = {key: sent_key_times.get(key, 0.0) for key in retained_keys}
+    state["updated_at_utc"] = payload["generated_at_utc"]
+    write_json(STATE_JSON, state)
+    write_json(REPORT_JSON, payload)
+    write_md(payload)
+    print(json.dumps({k: payload.get(k) for k in ["status", "ready_rows", "scout_rows", "sent", "error"]}, ensure_ascii=False))
+    return 0 if payload["status"] != "error" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
