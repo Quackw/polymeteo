@@ -554,9 +554,12 @@ def run(
     source_manifest: Path | None = None,
     state_path: Path | None = None,
     chunk_rows: int = 500,
+    max_rows_per_run: int = 5_000,
 ) -> dict[str, Any]:
     if chunk_rows <= 0:
         raise ValueError("chunk_rows must be positive")
+    if max_rows_per_run <= 0:
+        raise ValueError("max_rows_per_run must be positive")
     source_hash, input_rows = stream_fingerprint(signals)
     source_completeness = {
         "provided": source_manifest is not None,
@@ -631,16 +634,23 @@ def run(
         cohort_id = str(state["cohort_id"])
         state["schema_version"] = "paper_signal_accountant_state_v1"
     ledger = PaperSignalLedger(ledger_path)
-    # Scan the append-only ledger once per run. Passing this mutable index to
-    # each chunk avoids an O(chunks × ledger_size) rescan.
-    known_event_ids = {
-        str(event["event_id"]) for event in ledger.iter_events()
-    }
+    # A valid cursor means earlier source rows are already committed and this
+    # run only appends later source rows.  Do not load the entire historical
+    # ledger merely to prove that fact: on the VPS it can be gigabytes large
+    # and would turn a small incremental reconciliation into a memory spike.
+    # A source rollover is different: then we deliberately scan once to keep
+    # event-level idempotency while rebuilding the cohort.
+    known_event_ids = (
+        set()
+        if same_source
+        else {str(event["event_id"]) for event in ledger.iter_events()}
+    )
     appended_total = 0
     duplicates_total = 0
     pending: list[dict[str, Any]] = []
     row_number = int(state["rows_processed"])
     committed_offset = int(state["offset"])
+    rows_processed_this_run = 0
     with signals.open("rb") as stream:
         stream.seek(committed_offset)
         while True:
@@ -660,7 +670,10 @@ def run(
             if not isinstance(item, dict):
                 raise ValueError("incremental JSONL row must be an object")
             pending.append(item)
-            if len(pending) < chunk_rows:
+            current_batch_limit = min(
+                chunk_rows, max_rows_per_run - rows_processed_this_run
+            )
+            if len(pending) < current_batch_limit:
                 continue
             events = build_events(
                 pending, portfolio_snapshot_id=portfolio_snapshot_id,
@@ -674,11 +687,14 @@ def run(
             duplicates_total += append_result.duplicates
             _merge_batch(state["accumulator"], conservation_report(events))
             row_number += len(pending)
+            rows_processed_this_run += len(pending)
             state["rows_processed"] = row_number
             state["offset"] = committed_offset
             state["cursor_guard"] = _cursor_guard(signals, committed_offset)
             atomic_json(state_file, state)
             pending = []
+            if rows_processed_this_run >= max_rows_per_run:
+                break
         if pending:
             events = build_events(
                 pending, portfolio_snapshot_id=portfolio_snapshot_id,
@@ -692,6 +708,7 @@ def run(
             duplicates_total += append_result.duplicates
             _merge_batch(state["accumulator"], conservation_report(events))
             row_number += len(pending)
+            rows_processed_this_run += len(pending)
             state["rows_processed"] = row_number
             state["offset"] = committed_offset
             state["cursor_guard"] = _cursor_guard(signals, committed_offset)
@@ -713,6 +730,9 @@ def run(
         "cohort_id": cohort_id,
         "cursor_offset": int(state["offset"]),
         "incremental_rows_processed": row_number,
+        "rows_processed_this_run": rows_processed_this_run,
+        "remaining_source_rows": max(0, input_rows - row_number),
+        "ledger_scan_mode": "incremental_cursor" if same_source else "rollover_rebuild",
         "allocation_policy": {
             "name": "observation_only_until_causal_lifecycle",
             "research_signals_unlimited": True,
@@ -746,6 +766,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--source-manifest", type=Path)
     parser.add_argument("--state", type=Path)
     parser.add_argument("--chunk-rows", type=int, default=500)
+    parser.add_argument("--max-rows-per-run", type=int, default=5_000)
     return parser.parse_args()
 
 
@@ -760,6 +781,7 @@ def main() -> int:
         source_manifest=args.source_manifest,
         state_path=args.state,
         chunk_rows=args.chunk_rows,
+        max_rows_per_run=args.max_rows_per_run,
     )
     print(
         "paper_signal_accountant "

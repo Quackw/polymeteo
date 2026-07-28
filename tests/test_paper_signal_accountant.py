@@ -5,6 +5,7 @@ import hashlib
 
 import pytest
 
+from core.paper_signal_ledger import PaperSignalLedger
 from scripts.paper_signal_accountant import (
     build_events,
     run,
@@ -309,6 +310,57 @@ def test_incremental_append_processes_only_new_rows(tmp_path):
     assert second["census"] == 2
     assert second["events_appended"] == 3
     assert second["incremental_rows_processed"] == 2
+
+
+def test_incremental_append_does_not_reload_the_historical_ledger(tmp_path, monkeypatch):
+    signals = tmp_path / "signals.jsonl"
+    signals.write_text(
+        json.dumps(signal(icao="UUWW", token="one", ask=.2, depth=10)) + "\n"
+    )
+    kwargs = dict(
+        signals=signals,
+        ledger_path=tmp_path / "ledger.jsonl",
+        report_path=tmp_path / "report.json",
+        portfolio_snapshot_id="p1",
+        min_shares=1,
+        chunk_rows=1,
+    )
+    run(**kwargs)
+    with signals.open("a") as stream:
+        stream.write(json.dumps(signal(icao="KSEA", token="two", ask=.2, depth=10)) + "\n")
+
+    def fail_if_ledger_is_scanned(_self):
+        raise AssertionError("incremental run must not rescan the whole ledger")
+
+    monkeypatch.setattr(PaperSignalLedger, "iter_events", fail_if_ledger_is_scanned)
+    report = run(**kwargs)
+    assert report["events_appended"] == 3
+    assert report["ledger_scan_mode"] == "incremental_cursor"
+
+
+def test_incremental_run_obeys_bounded_work_budget(tmp_path):
+    signals = tmp_path / "signals.jsonl"
+    rows = [
+        signal(icao="UUWW", token=f"row-{index}", ask=.2, depth=10)
+        for index in range(3)
+    ]
+    signals.write_text("".join(json.dumps(row) + "\n" for row in rows))
+    kwargs = dict(
+        signals=signals,
+        ledger_path=tmp_path / "ledger.jsonl",
+        report_path=tmp_path / "report.json",
+        portfolio_snapshot_id="p1",
+        min_shares=1,
+        chunk_rows=2,
+        max_rows_per_run=2,
+    )
+    first = run(**kwargs)
+    assert first["rows_processed_this_run"] == 2
+    assert first["remaining_source_rows"] == 1
+    second = run(**kwargs)
+    assert second["rows_processed_this_run"] == 1
+    assert second["remaining_source_rows"] == 0
+    assert second["census"] == 3
 
 
 def test_truncation_rolls_to_a_new_cohort(tmp_path):
