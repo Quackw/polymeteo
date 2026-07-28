@@ -14,7 +14,7 @@ import argparse
 import copy
 import json
 import os
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from datetime import datetime, timezone
 from pathlib import Path
 from statistics import median
@@ -30,6 +30,7 @@ SCHEMA_VERSION = "weatherbuck_v2_state_v1"
 PAPER_STAKE_USD = 1.0
 AVIATION_FILENAME = "aviation_weather_enrichment/latest.json"
 DAY_STATE_FILENAME = "weather_day_state_full_shadow.json"
+FIFTH_JOURNAL_FILENAME = "aviation_weather_enriched_v1/journal.jsonl"
 WEATHER_TIMELINE_LIMIT = 192
 EXIT_TARGETS = {
     "quick": 0.0,
@@ -44,6 +45,28 @@ def read_json(path: Path) -> dict[str, Any]:
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def read_jsonl(
+    path: Path,
+    *,
+    max_rows: int = 512,
+) -> list[dict[str, Any]]:
+    """Read only a bounded fresh tail so a paper observer stays lightweight."""
+    rows: deque[dict[str, Any]] = deque(maxlen=max_rows)
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError:
+        return []
+    with handle:
+        for line in handle:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                rows.append(row)
+    return list(rows)
 
 
 def atomic_json(path: Path, payload: dict[str, Any]) -> None:
@@ -469,6 +492,135 @@ def weather_signature(snapshot: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
+def fifth_layer_index(
+    rows: list[dict[str, Any]],
+) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    index: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        station = str(row.get("icao") or "").upper()
+        market_date = str(row.get("local_date") or "")
+        recorded_at = parse_time(row.get("recorded_at_utc"))
+        snapshot = (
+            row.get("weather_snapshot")
+            if isinstance(row.get("weather_snapshot"), dict)
+            else {}
+        )
+        source_cutoff = parse_time(
+            row.get("source_cutoff_utc")
+            or snapshot.get("source_cutoff_utc")
+        )
+        if not station or not market_date or recorded_at is None:
+            continue
+        normalized = copy.deepcopy(row)
+        normalized["_recorded_at"] = recorded_at
+        normalized["_source_cutoff"] = source_cutoff
+        index[(station, market_date)].append(normalized)
+    for values in index.values():
+        values.sort(key=lambda row: row["_recorded_at"])
+    return index
+
+
+def latest_fifth_layer_before(
+    index: dict[tuple[str, str], list[dict[str, Any]]],
+    station: str,
+    market_date: str,
+    cutoff: datetime,
+) -> dict[str, Any] | None:
+    selected: dict[str, Any] | None = None
+    for row in index.get((station.upper(), market_date), []):
+        if row["_recorded_at"] > cutoff:
+            break
+        source_cutoff = row.get("_source_cutoff")
+        if source_cutoff is not None and source_cutoff > cutoff:
+            continue
+        selected = row
+    return selected
+
+
+def fifth_layer_management_observation(
+    row: dict[str, Any] | None,
+) -> dict[str, Any]:
+    if not row:
+        return {
+            "status": "missing_before_cutoff",
+            "advisory_only": True,
+            "close_permission": False,
+            "decision_influence": False,
+        }
+    decision = row.get("decision") if isinstance(row.get("decision"), dict) else {}
+    snapshot = (
+        row.get("weather_snapshot")
+        if isinstance(row.get("weather_snapshot"), dict)
+        else {}
+    )
+    advisory = str(decision.get("paper_management_advisory") or "")
+    if not advisory:
+        advisory = (
+            "protect_hold_lane"
+            if str(decision.get("verdict") or "") == "HEATING_CONTINUES"
+            else "no_hold_override"
+        )
+    return {
+        "status": "available",
+        "recorded_at_utc": row.get("recorded_at_utc"),
+        "source_cutoff_utc": row.get("source_cutoff_utc")
+        or snapshot.get("source_cutoff_utc"),
+        "verdict": decision.get("verdict"),
+        "recommended_gate": decision.get("recommended_gate"),
+        "paper_management_advisory": advisory,
+        "diagnostic_flags": copy.deepcopy(
+            decision.get("diagnostic_flags") or []
+        ),
+        "observed_scenarios": copy.deepcopy(
+            decision.get("observed_scenarios") or []
+        ),
+        "weather_facts_used": {
+            key: snapshot.get(key)
+            for key in (
+                "current_temp_c",
+                "observed_max_c",
+                "remaining_gain_c",
+                "trend_15m_c",
+                "trend_30m_c",
+                "trend_60m_c",
+                "shortwave_wm2",
+                "shortwave_change_30m_wm2",
+                "cloud_category",
+                "precip_mm_h",
+                "phenomena",
+            )
+        },
+        "advisory_only": True,
+        "close_permission": False,
+        "decision_influence": False,
+    }
+
+
+def append_fifth_layer_management(
+    target: dict[str, Any],
+    observation: dict[str, Any],
+) -> None:
+    target["latest_fifth_layer_management"] = copy.deepcopy(observation)
+    timeline = target.setdefault("fifth_layer_management_timeline", [])
+    signature = (
+        observation.get("recorded_at_utc"),
+        observation.get("verdict"),
+        observation.get("paper_management_advisory"),
+    )
+    previous = None
+    if timeline:
+        last = timeline[-1]
+        previous = (
+            last.get("recorded_at_utc"),
+            last.get("verdict"),
+            last.get("paper_management_advisory"),
+        )
+    if signature != previous:
+        timeline.append(copy.deepcopy(observation))
+        if len(timeline) > WEATHER_TIMELINE_LIMIT:
+            del timeline[:-WEATHER_TIMELINE_LIMIT]
+
+
 def append_weather_snapshot(target: dict[str, Any], snapshot: dict[str, Any]) -> None:
     target["latest_weather_snapshot"] = copy.deepcopy(snapshot)
     timeline = target.setdefault("weather_timeline", [])
@@ -502,6 +654,7 @@ def prospective_case(
     leg: dict[str, Any],
     weather: dict[str, Any],
     bias: dict[str, Any],
+    fifth_management: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     selected = copy.deepcopy(leg)
     selected["source_rank"] = 3
@@ -542,6 +695,10 @@ def prospective_case(
         "telegram_sent": False,
     }
     append_weather_snapshot(target, weather)
+    append_fifth_layer_management(
+        target,
+        fifth_management or fifth_layer_management_observation(None),
+    )
     return target
 
 
@@ -619,6 +776,7 @@ def update_case(
     target: dict[str, Any],
     source_case: dict[str, Any],
     weather: dict[str, Any],
+    fifth_management: dict[str, Any] | None = None,
 ) -> None:
     source_leg = ranked_leg(source_case, 3)
     if source_leg is None:
@@ -636,6 +794,10 @@ def update_case(
         source_case.get("settlement_token_prices") or {}
     )
     append_weather_snapshot(target, weather)
+    append_fifth_layer_management(
+        target,
+        fifth_management or fifth_layer_management_observation(None),
+    )
     update_exit_lanes(target, source_leg)
 
     result = hold_result(source_case, target["selected_leg"])
@@ -724,11 +886,13 @@ def build(
     *,
     aviation: dict[str, Any] | None = None,
     day_state: dict[str, Any] | None = None,
+    fifth_rows: list[dict[str, Any]] | None = None,
     now: datetime | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], Counter]:
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     aviation = aviation or {}
     day_state = day_state or {}
+    fifth_index = fifth_layer_index(fifth_rows or [])
     source_cases = source.get("cases") if isinstance(source.get("cases"), dict) else {}
     if prior.get("schema_version") == SCHEMA_VERSION:
         cases = prior.get("cases") if isinstance(prior.get("cases"), dict) else {}
@@ -754,6 +918,22 @@ def build(
             str(source_case.get("station") or ""),
             str(source_case.get("date") or ""),
             captured_at_utc=now.replace(microsecond=0).isoformat(),
+        )
+        entry_fifth = fifth_layer_management_observation(
+            latest_fifth_layer_before(
+                fifth_index,
+                str(source_case.get("station") or ""),
+                str(source_case.get("date") or ""),
+                opened_at or now,
+            )
+        )
+        current_fifth = fifth_layer_management_observation(
+            latest_fifth_layer_before(
+                fifth_index,
+                str(source_case.get("station") or ""),
+                str(source_case.get("date") or ""),
+                now,
+            )
         )
         if source_key not in cases:
             if opened_at is None or opened_at < cutoff:
@@ -784,9 +964,15 @@ def build(
                 leg,
                 weather,
                 bias,
+                entry_fifth,
             )
             opened.append(copy.deepcopy(cases[source_key]))
-        update_case(cases[source_key], source_case, weather)
+        update_case(
+            cases[source_key],
+            source_case,
+            weather,
+            current_fifth,
+        )
 
     state = {
         "schema_version": SCHEMA_VERSION,
@@ -795,6 +981,7 @@ def build(
         "source_filename": SOURCE_FILENAME,
         "aviation_filename": AVIATION_FILENAME,
         "day_state_filename": DAY_STATE_FILENAME,
+        "fifth_journal_filename": FIFTH_JOURNAL_FILENAME,
         "cases": cases,
         "observed_cases": observed_cases,
     }
@@ -1040,11 +1227,13 @@ def main() -> int:
     prior = read_json(args.outputs / STATE_FILENAME)
     aviation = read_json(args.outputs / AVIATION_FILENAME)
     day_state = read_json(args.outputs / DAY_STATE_FILENAME)
+    fifth_rows = read_jsonl(args.outputs / FIFTH_JOURNAL_FILENAME)
     state, opened, observations = build(
         source,
         prior,
         aviation=aviation,
         day_state=day_state,
+        fifth_rows=fifth_rows,
     )
     payload = report(state, source, opened, observations)
     write(args.outputs, state, payload, opened)

@@ -12,6 +12,29 @@ from project_temperature_truth import (
 
 
 class TemperatureTruthTests(unittest.TestCase):
+    def test_source_lag_is_observed_in_two_paper_lanes_not_used_as_filter(self):
+        contract = build_temperature_truth_contract_from_parts(
+            resolution_mode="wu_daily_history_finalized",
+            proxy_max_c=33.3,
+            settlement_source_max_c=31.7,
+            settlement_source_source="wu_daily_history_summary",
+            settlement_source_status="current_day_summary_open",
+            settlement_source_finalized=False,
+        )
+        self.assertEqual(
+            contract["source_alignment_observation"],
+            "settlement_source_trailing_live_station",
+        )
+        self.assertEqual(
+            contract["paper_comparison_lanes"],
+            [
+                "winner_hold_from_settlement_source",
+                "source_lag_short_trade_from_real_book",
+            ],
+        )
+        self.assertFalse(contract["source_lag_decision_influence"])
+        self.assertFalse(contract["physical_pass_is_final_settlement"])
+
     def test_wu_proxy_above_settlement_blocks_market_truth(self):
         contract = build_temperature_truth_contract_from_parts(
             resolution_mode="wu_daily_history_finalized",

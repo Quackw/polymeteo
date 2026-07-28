@@ -12,6 +12,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
+from evidence.project_temperature_truth import (  # noqa: E402
+    build_temperature_truth_contract_from_parts,
+)
+
 try:
     from core.degree_transition_shadow_contract import (
         Candidate,
@@ -94,14 +98,41 @@ def replay() -> dict:
     }
 
     denver = [
-        item("Denver", 88, unit="F", observed=88, confirmed=True, low=87.5, high=89.5),
-        item("Denver", 90, unit="F", observed=88, probability=0.65, low=89.5, high=91.5),
-        item("Denver", 92, unit="F", observed=88, probability=0.30, low=91.5, high=93.5),
+        item(
+            "Denver", 88, unit="F", observed=88,
+            probability=0.08, score=0.08, bid=0.245, ask=0.299,
+            low=87.5, high=89.5,
+        ),
+        item(
+            "Denver", 90, unit="F", observed=88,
+            probability=0.22, score=0.22, low=89.5, high=91.5,
+        ),
+        item(
+            "Denver", 92, unit="F", observed=88,
+            probability=0.62, score=0.62, low=91.5, high=93.5,
+        ),
     ]
     decision = select_candidate(denver)
+    denver_source_lag = build_temperature_truth_contract_from_parts(
+        resolution_mode="wu_daily_history_finalized",
+        proxy_max_c=(92.0 - 32.0) * 5.0 / 9.0,
+        settlement_source_max_c=(89.0 - 32.0) * 5.0 / 9.0,
+        settlement_source_source="wu_daily_history_summary",
+        settlement_source_status="current_day_summary_open",
+        settlement_source_finalized=False,
+    )
     cases["Denver"] = {
-        "pass": decision.candidate.bucket == 88 and all(row.unit == "F" for row in denver),
-        "selected": "YES 88F from native 88/90/92F ladder",
+        "pass": (
+            decision.candidate.bucket == 92
+            and all(row.unit == "F" for row in denver)
+            and denver_source_lag["source_alignment_observation"]
+            == "settlement_source_trailing_live_station"
+            and denver_source_lag["source_lag_decision_influence"] is False
+        ),
+        "selected": (
+            "winner lane YES 92-93F; YES 88-89F only as separately "
+            "measured source-lag short lane"
+        ),
     }
 
     moscow_pair = evaluate_transition_pair(
@@ -140,6 +171,37 @@ def replay() -> dict:
             and buenos_pair.reason == "pair_cost_too_high"
         ),
         "selected": "reject costly pair; review standalone YES 16C",
+    }
+
+    buenos_active = Position(
+        item(
+            "Buenos Aires", 17, observed=17, score=0.45,
+            bid=0.07773, ask=0.09, low=16.5, high=17.5,
+        ),
+        1,
+        0.05714,
+    )
+    buenos_18 = item(
+        "Buenos Aires", 18, observed=18, probability=0.421,
+        score=0.82, bid=0.25, ask=0.18095, low=17.5, high=18.5,
+    )
+    buenos_18 = Candidate(
+        **{**buenos_18.__dict__, "max_confirmation": "repeated"}
+    )
+    buenos_replacement = evaluate_replacement(
+        buenos_active,
+        buenos_18,
+    )
+    cases["Buenos Aires 17->18"] = {
+        "pass": (
+            buenos_replacement.accepted
+            and buenos_replacement.reason == "new_observed_max_bucket"
+            and buenos_replacement.exit_value_usd > 1.0
+        ),
+        "selected": (
+            "sell executable YES 17 bid and replace with repeated YES 18 ask; "
+            "keep hold lane independent"
+        ),
     }
 
     improved = classify_buy_quote_update(

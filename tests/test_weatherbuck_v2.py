@@ -12,6 +12,18 @@ import build_weatherbuck_v2 as weatherbuck_v2  # noqa: E402
 import build_weatherbuck_market_first as market_first  # noqa: E402
 
 
+def test_jsonl_reader_keeps_only_bounded_fresh_tail(tmp_path: Path) -> None:
+    journal = tmp_path / "fifth.jsonl"
+    journal.write_text(
+        "".join(f'{{"row": {number}}}\n' for number in range(8)),
+        encoding="utf-8",
+    )
+
+    rows = weatherbuck_v2.read_jsonl(journal, max_rows=3)
+
+    assert [row["row"] for row in rows] == [5, 6, 7]
+
+
 def leg(rank: int, center: float, token: str, *, price: float = 0.2) -> dict:
     return {
         "rank": rank,
@@ -253,6 +265,63 @@ def test_parallel_exit_lanes_use_real_later_bid_and_hold_settlement() -> None:
     target = state["cases"]["new"]
     assert target["exit_lanes"]["hold"]["pnl_after_costs_usd"] == 3.96
     assert target["exit_lanes"]["profit_75"]["status"] == "SETTLED_FALLBACK"
+
+
+def test_fifth_layer_advisory_is_cutoff_safe_and_cannot_close_any_lane() -> None:
+    prior = {
+        "schema_version": weatherbuck_v2.SCHEMA_VERSION,
+        "research_started_at_utc": "2026-07-27T10:00:00+00:00",
+        "cases": {},
+    }
+    source = {
+        "cases": {
+            "new": source_case("2026-07-27T10:05:00+00:00")
+        }
+    }
+    fifth_rows = [
+        {
+            "icao": "TEST",
+            "local_date": "2026-07-27",
+            "recorded_at_utc": "2026-07-27T10:04:00+00:00",
+            "source_cutoff_utc": "2026-07-27T10:04:00+00:00",
+            "weather_snapshot": {
+                "current_temp_c": 30,
+                "observed_max_c": 30,
+                "remaining_gain_c": 1,
+            },
+            "decision": {
+                "verdict": "HEATING_CONTINUES",
+                "paper_management_advisory": "protect_hold_lane",
+                "observed_scenarios": ["late_solar_recovery"],
+            },
+        },
+        {
+            "icao": "TEST",
+            "local_date": "2026-07-27",
+            "recorded_at_utc": "2026-07-27T10:30:00+00:00",
+            "source_cutoff_utc": "2026-07-27T10:30:00+00:00",
+            "weather_snapshot": {"current_temp_c": 31},
+            "decision": {"verdict": "COOLING_STARTED"},
+        },
+    ]
+
+    state, _, _ = weatherbuck_v2.build(
+        source,
+        prior,
+        fifth_rows=fifth_rows,
+        now=datetime(2026, 7, 27, 10, 10, tzinfo=timezone.utc),
+    )
+    case = state["cases"]["new"]
+    management = case["latest_fifth_layer_management"]
+
+    assert management["paper_management_advisory"] == "protect_hold_lane"
+    assert management["close_permission"] is False
+    assert management["decision_influence"] is False
+    assert management["observed_scenarios"] == ["late_solar_recovery"]
+    assert all(
+        lane["status"] in {"OPEN", "OFFICIAL_PENDING"}
+        for lane in case["exit_lanes"].values()
+    )
 
 
 def test_market_first_entry_passport_preserves_book_depth_and_fill() -> None:

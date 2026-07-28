@@ -347,6 +347,25 @@ def build_temperature_truth_contract_from_parts(
             hard_max_alert_allowed = True
             reason = "observed source is already the market truth for this city"
 
+    if divergence_status == "proxy_above_settlement":
+        source_alignment_observation = "settlement_source_trailing_live_station"
+        paper_comparison_lanes = [
+            "winner_hold_from_settlement_source",
+            "source_lag_short_trade_from_real_book",
+        ]
+    elif divergence_status == "settlement_above_proxy":
+        source_alignment_observation = "live_station_trailing_settlement_source"
+        paper_comparison_lanes = [
+            "winner_hold_from_settlement_source",
+            "source_alignment_watch",
+        ]
+    elif divergence_status == "aligned":
+        source_alignment_observation = "sources_aligned"
+        paper_comparison_lanes = ["winner_hold_from_settlement_source"]
+    else:
+        source_alignment_observation = "source_alignment_unknown"
+        paper_comparison_lanes = ["winner_hold_from_settlement_source"]
+
     return {
         "resolution_mode": mode,
         "truth_status": temperature_truth_status(
@@ -371,6 +390,14 @@ def build_temperature_truth_contract_from_parts(
         "source_divergence_c": divergence_c,
         "source_divergence_status": divergence_status,
         "watchlist": bool(watchlist),
+        # Observation-only management context. It never creates, blocks,
+        # closes, or resizes a position.
+        "source_alignment_observation": source_alignment_observation,
+        "paper_comparison_lanes": paper_comparison_lanes,
+        "source_lag_decision_influence": False,
+        "physical_pass_is_final_settlement": bool(
+            settlement_source_finalized
+        ),
         "confidence": confidence_value,
         "confidence_band": confidence_band,
         "reason": reason,
