@@ -209,6 +209,13 @@ def append_prefilter_census(
                     "observed_max_market_unit": facts.get(
                         "observed_max_market_unit"
                     ),
+                    "observed_max_time_local": facts.get("observed_max_time_local"),
+                    "observed_max_observation_id": facts.get(
+                        "observed_max_observation_id"
+                    ),
+                    "observed_max_confirmation": facts.get(
+                        "observed_max_confirmation"
+                    ),
                     "temperature_phase": facts.get("temperature_phase"),
                     "remaining_gain_c": facts.get("remaining_gain_c"),
                     "source_conflict": facts.get("source_conflict"),
@@ -333,7 +340,9 @@ def maximum_observation_identity(row: dict[str, Any]) -> str | None:
 
     facts = row.get("weather_facts") or {}
     for key in (
+        "observed_max_observation_id",
         "observed_max_at_utc",
+        "observed_max_time_local",
         "current_observed_at_utc",
         "observation_utc",
         "observation_time",

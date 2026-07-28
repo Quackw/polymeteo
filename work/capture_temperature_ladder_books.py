@@ -238,6 +238,21 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     ):
         observed_floor.append(official_c)
     observed_c = max(observed_floor) if observed_floor else None
+    # A daily maximum can arrive in a SPECI between two routine METARs.  A
+    # later routine report may be cooler (for example after TSRA), but it
+    # cannot erase the maximum already observed for this market day.
+    max_semantic_key = str(state.get("last_max_alert_semantic_key") or "")
+    max_confirmation = (
+        "official" if "market_confirmed_max" in max_semantic_key else None
+    )
+    max_time_local = (
+        str(state.get("day_max_time_local") or "") if date_aligned else ""
+    )
+    max_observation_id = None
+    if observed_c is not None and max_time_local:
+        max_observation_id = (
+            f"{station}|{target.get('local_date')}|{observed_c:g}|{max_time_local}"
+        )
     precision = None
     if isinstance(official, dict):
         freshest = str(official.get("freshest_source") or "")
@@ -267,7 +282,10 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
             "formula": "C*9/5+32" if market_unit == "F" else "identity",
             "rounding": "none_before_bucket_comparison",
         },
-        "observed_max_time_local": state.get("day_max_time_local") if date_aligned else None,
+        "observed_max_time_local": max_time_local or None,
+        "observed_max_observation_id": max_observation_id,
+        "observed_max_confirmation": max_confirmation,
+        "observed_max_semantic_key": max_semantic_key or None,
         "day_state": phase.get("state") if date_aligned else None,
         "temperature_phase": phase.get("temperature_phase") if date_aligned else None,
         "time_of_day_phase": phase.get("time_of_day_phase") if date_aligned else None,
@@ -466,7 +484,7 @@ def compact_signature(row: dict[str, Any]) -> str:
         model_signal.extend([item.get("relation"), item.get("adjusted_tmax_c") if model == "herbie" else item.get("tmax_c"), item.get("cycle_utc")])
     model_signal.append(features.get("exact_bucket_probability"))
     weather = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
-    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow")]
+    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow")]
     # Level sizes fluctuate constantly. Price/model changes trigger an immediate
     # snapshot; the hourly heartbeat preserves unchanged full depth.
     values = [row.get("fetch_status"), row.get("best_ask"), row.get("best_bid"), fill.get("fully_filled"), fill.get("avg_price"), model_signal, weather_signal]

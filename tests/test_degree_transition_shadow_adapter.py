@@ -282,6 +282,44 @@ def test_single_provisional_max_is_warning_and_does_not_replace(tmp_path):
     assert considered[-1]["reason"] == "provisional_max_warning_only"
 
 
+def test_official_special_maximum_replaces_without_waiting_for_cooler_metar(tmp_path):
+    """A SPECI maximum remains valid after a cooler TSRA routine observation."""
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    first_at = "2026-07-28T11:25:00+00:00"
+    for payload in (
+        ladder_row(bucket=28, side="YES", token="yes28", captured=first_at,
+                   probability=.70, bid=.70, ask=.80),
+        ladder_row(bucket=29, side="YES", token="yes29", captured=first_at,
+                   probability=.20, bid=.15, ask=.24),
+    ):
+        payload["weather_facts"]["observed_max_market_unit"] = 28
+        append(book, payload)
+    run(args(tmp_path, book))
+
+    second_at = "2026-07-28T11:30:00+00:00"
+    for payload in (
+        ladder_row(bucket=28, side="YES", token="yes28", captured=second_at,
+                   probability=.10, bid=.05, ask=.81),
+        ladder_row(bucket=29, side="YES", token="yes29", captured=second_at,
+                   probability=.80, bid=.72, ask=.24),
+    ):
+        payload["weather_facts"].update({
+            "observed_max_market_unit": 29,
+            "current_temp_market_unit": 28,
+            "observed_max_time_local": "14:27",
+            "observed_max_observation_id": "UUWW|2026-07-28|29|14:27",
+            "observed_max_confirmation": "official",
+        })
+        append(book, payload)
+
+    run(args(tmp_path, book))
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert state["active"]["UUWW"]["token_id"] == "yes29"
+    assert state["active"]["UUWW"]["max_confirmation"] == "official"
+
+
 def test_evidence_gate_counts_unique_city_dates_and_requires_multiple_days(tmp_path):
     state = {
         "schema_version": "degree_transition_prospective_shadow_v1",
