@@ -28,7 +28,8 @@ def case(city, icao, expected, **changes):
     payload.update(changes)
     result = evaluate_aviation_weather(AviationWeatherSnapshot(**payload))
     return {"pass": result.verdict == expected, "expected": expected, "actual": result.verdict,
-            "gate": result.recommended_gate, "blocks": result.hard_blocks}
+            "gate": result.recommended_gate, "blocks": result.hard_blocks,
+            "observed_scenarios": result.observed_scenarios}
 
 
 def main():
@@ -49,6 +50,23 @@ def main():
         "Denver dry heating": case("Denver", "KBKF", "HEATING_CONTINUES",
             current_temp_c=31, observed_max_c=31, humidity_pct=22, dew_point_c=4,
             t850_c=17, shortwave_wm2=760),
+        "Jeddah marine cap": case("Jeddah", "OEJN", "HEATING_LIMITED",
+            current_temp_c=37.0, observed_max_c=37.2, trend_30m_c=0.0,
+            remaining_gain_c=.2, coastal_context_available=True,
+            onshore_wind_alignment_deg=18, land_sea_temperature_contrast_c=6,
+            sea_surface_temperature_c=31, sea_breeze_candidate=True,
+            wind_speed_kt=11),
+        "Miami upper-step cap": case("Miami", "KMIA", "HEATING_LIMITED",
+            current_temp_c=32.2, observed_max_c=32.2, trend_30m_c=0.0,
+            remaining_gain_c=.2, humidity_pct=72, dew_point_c=26),
+        "Chicago lake-breeze cap": case("Chicago", "KORD", "HEATING_LIMITED",
+            current_temp_c=29.0, observed_max_c=29.3, trend_30m_c=-.1,
+            remaining_gain_c=.2, wind_direction_deg=85, wind_speed_kt=10),
+        "Sao Paulo clearing reheat": case("Sao Paulo", "SBGR", "HEATING_CONTINUES",
+            current_temp_c=27.8, observed_max_c=27.8, trend_15m_c=.4,
+            trend_30m_c=.5, cloud_cover_pct=30,
+            cloud_cover_change_30m_pct=-35, shortwave_wm2=620,
+            shortwave_change_30m_wm2=210),
     }
     output = {
         "schema_version": "aviation_weather_control_replay_v1",

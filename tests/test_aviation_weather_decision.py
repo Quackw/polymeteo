@@ -1,3 +1,6 @@
+from dataclasses import asdict
+from unittest.mock import patch
+
 from core.aviation_weather_decision import AviationWeatherSnapshot, evaluate_aviation_weather
 
 
@@ -313,3 +316,96 @@ def test_low_remaining_gain_still_limits_heating_without_live_rise():
 
     assert result.verdict == "HEATING_LIMITED"
     assert "remaining_gain_understates_active_heating" not in result.diagnostic_flags
+
+
+def decision_without_observations(snapshot):
+    with patch(
+        "core.aviation_weather_decision.observe_weather_scenarios",
+        return_value=[],
+    ):
+        return evaluate_aviation_weather(snapshot)
+
+
+def assert_observation_does_not_change_decision(snapshot, expected_scenario):
+    enhanced = evaluate_aviation_weather(snapshot)
+    baseline = decision_without_observations(snapshot)
+    assert expected_scenario in enhanced.observed_scenarios
+    enhanced_payload = asdict(enhanced)
+    baseline_payload = asdict(baseline)
+    enhanced_payload.pop("observed_scenarios")
+    baseline_payload.pop("observed_scenarios")
+    assert enhanced_payload == baseline_payload
+
+
+def test_jeddah_marine_cap_is_observed_without_changing_gate():
+    snapshot = snap(
+        city="Jeddah",
+        icao="OEJN",
+        current_temp_c=37.0,
+        observed_max_c=37.2,
+        trend_30m_c=0.0,
+        remaining_gain_c=0.2,
+        coastal_context_available=True,
+        onshore_wind_alignment_deg=18,
+        land_sea_temperature_contrast_c=6.0,
+        sea_surface_temperature_c=31.0,
+        sea_breeze_candidate=True,
+        wind_speed_kt=11,
+    )
+    assert_observation_does_not_change_decision(
+        snapshot,
+        "coastal_marine_heating_cap",
+    )
+
+
+def test_miami_upper_step_cap_is_observed_without_changing_gate():
+    snapshot = snap(
+        city="Miami",
+        icao="KMIA",
+        current_temp_c=32.2,
+        observed_max_c=32.2,
+        trend_30m_c=0.0,
+        remaining_gain_c=0.2,
+        humidity_pct=72,
+        dew_point_c=26,
+    )
+    assert_observation_does_not_change_decision(
+        snapshot,
+        "current_max_upper_step_cap_candidate",
+    )
+
+
+def test_chicago_lake_breeze_cap_is_observed_without_changing_gate():
+    snapshot = snap(
+        city="Chicago",
+        icao="KORD",
+        current_temp_c=29.0,
+        observed_max_c=29.3,
+        trend_30m_c=-0.1,
+        remaining_gain_c=0.2,
+        wind_direction_deg=85,
+        wind_speed_kt=10,
+    )
+    assert_observation_does_not_change_decision(
+        snapshot,
+        "lake_breeze_heating_cap",
+    )
+
+
+def test_sao_paulo_reheat_is_observed_without_changing_gate():
+    snapshot = snap(
+        city="Sao Paulo",
+        icao="SBGR",
+        current_temp_c=27.8,
+        observed_max_c=27.8,
+        trend_15m_c=0.4,
+        trend_30m_c=0.5,
+        cloud_cover_pct=30,
+        cloud_cover_change_30m_pct=-35,
+        shortwave_wm2=620,
+        shortwave_change_30m_wm2=210,
+    )
+    assert_observation_does_not_change_decision(
+        snapshot,
+        "post_cloud_clearing_reheat",
+    )

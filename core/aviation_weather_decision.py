@@ -13,6 +13,12 @@ VERDICTS = {
     "UNCERTAIN",
 }
 
+LAKE_BREEZE_WIND_SECTORS = {
+    # O'Hare lies west of Lake Michigan. Winds from the east through
+    # southeast can carry the cooler lake-modified boundary layer inland.
+    "KORD": (30.0, 150.0),
+}
+
 
 def _number(data: Mapping[str, Any], *names: str) -> float | None:
     for name in names:
@@ -457,12 +463,133 @@ class AviationWeatherDecision:
     thermal_phase: str = "INTRADAY"
     data_quality_flags: list[str] = field(default_factory=list)
     diagnostic_flags: list[str] = field(default_factory=list)
+    observed_scenarios: list[str] = field(default_factory=list)
     paper_management_advisory: str = "no_hold_override"
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
         payload["schema_version"] = "aviation_weather_decision_v2"
         return payload
+
+
+def _direction_in_sector(
+    direction_deg: float | None,
+    sector: tuple[float, float] | None,
+) -> bool:
+    if direction_deg is None or sector is None:
+        return False
+    direction = direction_deg % 360.0
+    start, end = sector
+    return start <= direction <= end
+
+
+def observe_weather_scenarios(
+    snapshot: AviationWeatherSnapshot,
+) -> list[str]:
+    """Describe weather patterns without changing the trading decision.
+
+    These labels are deliberately computed outside the scoring path. They are
+    evidence for prospective comparison and screenshot replay, not gates.
+    """
+    scenarios: list[str] = []
+    at_running_maximum = bool(
+        snapshot.current_temp_c is not None
+        and snapshot.observed_max_c is not None
+        and snapshot.current_temp_c >= snapshot.observed_max_c - 0.1
+    )
+    plateau_or_cooling = bool(
+        snapshot.trend_30m_c is not None
+        and snapshot.trend_30m_c <= 0.2
+    )
+    usable_surface_observation = bool(
+        snapshot.source_age_minutes is None
+        or snapshot.source_age_minutes <= max(
+            35.0,
+            (snapshot.observation_cadence_minutes or 30.0) + 5.0,
+        )
+    )
+
+    marine_evidence = bool(
+        snapshot.coastal_context_available
+        and (
+            snapshot.sea_breeze_candidate
+            or snapshot.sea_breeze_arrived
+            or (
+                snapshot.onshore_wind_alignment_deg is not None
+                and snapshot.onshore_wind_alignment_deg <= 50.0
+                and snapshot.land_sea_temperature_contrast_c is not None
+                and snapshot.land_sea_temperature_contrast_c >= 2.0
+                and snapshot.wind_speed_kt is not None
+                and 3.0 <= snapshot.wind_speed_kt <= 22.0
+            )
+        )
+    )
+    if usable_surface_observation and marine_evidence and plateau_or_cooling:
+        scenarios.append("coastal_marine_heating_cap")
+
+    moisture_or_convective_cap = bool(
+        (snapshot.humidity_pct is not None and snapshot.humidity_pct >= 65.0)
+        or snapshot.recent_precipitation_60m
+        or snapshot.recent_thunderstorm_60m
+        or (snapshot.precip_mm_h is not None and snapshot.precip_mm_h >= 0.2)
+    )
+    if (
+        usable_surface_observation
+        and at_running_maximum
+        and plateau_or_cooling
+        and snapshot.remaining_gain_c is not None
+        and snapshot.remaining_gain_c <= 0.3
+        and moisture_or_convective_cap
+    ):
+        scenarios.append("current_max_upper_step_cap_candidate")
+
+    lake_sector = LAKE_BREEZE_WIND_SECTORS.get(snapshot.icao)
+    lake_breeze_evidence = bool(
+        _direction_in_sector(snapshot.wind_direction_deg, lake_sector)
+        and snapshot.wind_speed_kt is not None
+        and 3.0 <= snapshot.wind_speed_kt <= 22.0
+        and plateau_or_cooling
+        and snapshot.current_temp_c is not None
+        and snapshot.observed_max_c is not None
+        and snapshot.current_temp_c <= snapshot.observed_max_c
+    )
+    if usable_surface_observation and lake_breeze_evidence:
+        scenarios.append("lake_breeze_heating_cap")
+
+    satellite_clearing = bool(
+        snapshot.satellite_age_minutes is not None
+        and 0.0 <= snapshot.satellite_age_minutes <= 15.0
+        and snapshot.satellite_cloud_change_signal.upper()
+        in {"CLEARING", "RAPID_CLEARING"}
+        and (
+            snapshot.solar_elevation_deg is None
+            or snapshot.solar_elevation_deg >= 10.0
+        )
+    )
+    surface_clearing = bool(
+        snapshot.cloud_cover_change_30m_pct is not None
+        and snapshot.cloud_cover_change_30m_pct <= -20.0
+    )
+    energy_recovered = bool(
+        (snapshot.shortwave_wm2 is not None and snapshot.shortwave_wm2 >= 500.0)
+        or (
+            snapshot.shortwave_change_30m_wm2 is not None
+            and snapshot.shortwave_change_30m_wm2 >= 120.0
+        )
+    )
+    renewed_warming = any(
+        trend is not None and trend >= 0.3
+        for trend in (snapshot.trend_15m_c, snapshot.trend_30m_c)
+    )
+    if (
+        usable_surface_observation
+        and (satellite_clearing or surface_clearing)
+        and energy_recovered
+        and renewed_warming
+    ):
+        scenarios.append("post_cloud_clearing_reheat")
+
+    return scenarios
 
 
 def evaluate_aviation_weather(
@@ -898,6 +1025,7 @@ def evaluate_aviation_weather(
         thermal_phase=thermal_phase,
         data_quality_flags=sorted(set(data_quality_flags)),
         diagnostic_flags=sorted(set(diagnostic_flags)),
+        observed_scenarios=observe_weather_scenarios(snapshot),
         paper_management_advisory=paper_management_advisory,
     )
     assert decision.verdict in VERDICTS

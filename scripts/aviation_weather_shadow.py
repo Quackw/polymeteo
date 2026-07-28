@@ -651,12 +651,16 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         "cursors": {},
         "seen": [],
         "verdict_counts": {},
+        "observed_scenario_counts": {},
         "observation_history": {},
         "initialized_at_eof": None,
         "safety": SAFETY,
     })
     seen = set(state.get("seen") or ())
     verdict_counts = Counter(state.get("verdict_counts") or {})
+    observed_scenario_counts = Counter(
+        state.get("observed_scenario_counts") or {}
+    )
     prior_decisions = sum(verdict_counts.values())
     has_historical_coverage = (
         "variable_coverage_counts" in state
@@ -795,6 +799,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 )
                 delivery = observation_delivery(snapshot)
                 verdict_counts[decision.verdict] += 1
+                for scenario in set(decision.observed_scenarios):
+                    observed_scenario_counts[scenario] += 1
                 for group in set(decision.available_variable_groups):
                     variable_coverage_counts[group] += 1
                 variable_coverage_known_decisions += 1
@@ -864,6 +870,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 stream.write(json.dumps(row, ensure_ascii=False, default=list) + "\n")
     state["seen"] = list(seen)[-50000:]
     state["verdict_counts"] = dict(verdict_counts)
+    state["observed_scenario_counts"] = dict(observed_scenario_counts)
     state["variable_coverage_counts"] = dict(variable_coverage_counts)
     state["variable_coverage_known_decisions"] = (
         variable_coverage_known_decisions
@@ -933,6 +940,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             "counts": dict(health_counts),
         },
         "verdict_counts": dict(verdict_counts),
+        "observed_scenario_counts": dict(observed_scenario_counts),
         "variable_coverage": {
             group: variable_coverage_counts[group]
             for group in (
