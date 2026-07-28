@@ -94,6 +94,17 @@ def test_shadow_builder_keeps_latest_cutoff_safe_row_and_is_non_blocking(
                         "median_peak_local": "14:27",
                     }
                 },
+                "city_passports": {
+                    "KATL": {
+                        "passport_version": 1,
+                        "city": "Atlanta",
+                        "settlement_station": "KATL",
+                        "timing_basis": "city_history",
+                        "weather_scenarios_to_record": [
+                            "post_rain_reheating"
+                        ],
+                    }
+                },
             }
         ),
         encoding="utf-8",
@@ -112,11 +123,17 @@ def test_shadow_builder_keeps_latest_cutoff_safe_row_and_is_non_blocking(
     assert row["decision_influence"] is False
     assert row["close_permission"] is False
     assert row["orders_allowed"] is False
+    assert row["city_passport"]["city"] == "Atlanta"
+    assert row["city_passport"]["decision_influence"] is False
+    assert result["data_quality"]["city_passport_rows"] == 1
     assert result["priority_count"] in {0, 1}
     assert result["safety"]["telegram_allowed"] is False
     assert (output / "state.json").exists()
     assert (output / "journal.jsonl").exists()
     assert (output / "report.md").exists()
+    report = (output / "report.md").read_text(encoding="utf-8")
+    assert "| Паспорт |" in report
+    assert "city_history" in report
 
 
 def test_shadow_builder_does_not_duplicate_unchanged_journal_rows(

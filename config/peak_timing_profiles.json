@@ -502,6 +502,179 @@
       "timing_variability": "insufficient_history"
     }
   },
+  "city_passports": {
+    "RJTT": {
+      "passport_version": 1,
+      "city": "Tokyo",
+      "timezone": "Asia/Tokyo",
+      "settlement_station": "RJTT",
+      "timing_basis": "city_history",
+      "evidence": {
+        "official_clean_peak_days": 3,
+        "independent_screenshot_days": 4,
+        "screenshot_dates": [
+          "2026-07-16",
+          "2026-07-17",
+          "2026-07-20",
+          "2026-07-21"
+        ],
+        "exact_market_time_from_screenshot": false
+      },
+      "baseline_watch_window_local": {
+        "start": "10:05",
+        "center": "13:41",
+        "end": "14:12"
+      },
+      "weather_scenarios_to_record": [
+        "coastal_cloud_or_sea_breeze_caps_heating",
+        "cloud_clearing_restarts_heating",
+        "temperature_reaches_next_bucket_before_market_reprices"
+      ],
+      "market_patterns_to_compare": [
+        "next_degree_wins_after_deep_dip",
+        "late_sustained_repricing",
+        "current_bucket_holds_while_next_bucket_fails"
+      ],
+      "operator_note": "High timing spread: keep the full window visible and compare the current and next bucket throughout it."
+    },
+    "ZUUU": {
+      "passport_version": 1,
+      "city": "Chengdu",
+      "timezone": "Asia/Shanghai",
+      "settlement_station": "ZUUU",
+      "timing_basis": "provisional_city_history",
+      "evidence": {
+        "official_clean_peak_days": 2,
+        "independent_screenshot_days": 4,
+        "screenshot_dates": [
+          "2026-07-16",
+          "2026-07-17",
+          "2026-07-18",
+          "2026-07-21"
+        ],
+        "exact_market_time_from_screenshot": false
+      },
+      "baseline_watch_window_local": {
+        "start": "12:20",
+        "center": "14:00",
+        "end": "15:40"
+      },
+      "weather_scenarios_to_record": [
+        "convective_cloud_temporarily_caps_heating",
+        "post_rain_reheating",
+        "cloud_clearing_restarts_heating",
+        "recorded_maximum_survives_current_temperature_drop"
+      ],
+      "market_patterns_to_compare": [
+        "next_degree_wins_after_false_peak",
+        "current_bucket_wins_as_next_bucket_collapses",
+        "late_sustained_repricing"
+      ],
+      "operator_note": "Do not treat one cooling observation as the end of heating; record rain, cloud clearing and renewed temperature growth separately."
+    },
+    "ZGSZ": {
+      "passport_version": 1,
+      "city": "Shenzhen",
+      "timezone": "Asia/Shanghai",
+      "settlement_station": "ZGSZ",
+      "timing_basis": "regional_prior_pending_city_history",
+      "evidence": {
+        "official_clean_peak_days": 0,
+        "independent_screenshot_days": 3,
+        "screenshot_dates": [
+          "2026-07-16",
+          "2026-07-17",
+          "2026-07-18"
+        ],
+        "exact_market_time_from_screenshot": false
+      },
+      "baseline_watch_window_local": {
+        "start": "10:53",
+        "center": "12:45",
+        "end": "15:16"
+      },
+      "weather_scenarios_to_record": [
+        "marine_cloud_or_sea_breeze_caps_heating",
+        "convective_rain_causes_temporary_cooling",
+        "post_rain_reheating",
+        "cloud_clearing_restarts_heating"
+      ],
+      "market_patterns_to_compare": [
+        "next_degree_wins_after_neighbor_spike",
+        "winner_recovers_from_deep_dip",
+        "current_bucket_wins_as_next_bucket_collapses"
+      ],
+      "operator_note": "The window is provisional. Preserve all observations and learn the city range from official ZGSZ peaks before narrowing it."
+    },
+    "ZGGG": {
+      "passport_version": 1,
+      "city": "Guangzhou",
+      "timezone": "Asia/Shanghai",
+      "settlement_station": "ZGGG",
+      "timing_basis": "regional_prior_pending_city_history",
+      "evidence": {
+        "official_clean_peak_days": 0,
+        "independent_screenshot_days": 3,
+        "screenshot_dates": [
+          "2026-07-18",
+          "2026-07-19",
+          "2026-07-21"
+        ],
+        "exact_market_time_from_screenshot": false
+      },
+      "baseline_watch_window_local": {
+        "start": "10:53",
+        "center": "12:45",
+        "end": "15:16"
+      },
+      "weather_scenarios_to_record": [
+        "convective_rain_causes_temporary_cooling",
+        "post_rain_reheating",
+        "cloud_clearing_restarts_heating",
+        "recorded_maximum_survives_current_temperature_drop"
+      ],
+      "market_patterns_to_compare": [
+        "winner_survives_false_cooling",
+        "next_degree_wins_after_neighbor_spike",
+        "late_sustained_repricing"
+      ],
+      "operator_note": "The window is provisional. Separate a temporary convective drop from a durable end of heating and keep adjacent buckets under observation."
+    },
+    "RCSS": {
+      "passport_version": 1,
+      "city": "Taipei",
+      "timezone": "Asia/Taipei",
+      "settlement_station": "RCSS",
+      "timing_basis": "city_history",
+      "evidence": {
+        "official_clean_peak_days": 3,
+        "independent_screenshot_days": 3,
+        "screenshot_dates": [
+          "2026-07-19",
+          "2026-07-20",
+          "2026-07-21"
+        ],
+        "exact_market_time_from_screenshot": false
+      },
+      "baseline_watch_window_local": {
+        "start": "09:00",
+        "center": "10:23",
+        "end": "13:15"
+      },
+      "weather_scenarios_to_record": [
+        "early_solar_heating",
+        "marine_cloud_or_sea_breeze_caps_heating",
+        "convective_rain_causes_temporary_cooling",
+        "post_rain_reheating"
+      ],
+      "market_patterns_to_compare": [
+        "early_bucket_contest",
+        "neighbor_bucket_flip",
+        "current_bucket_holds_while_next_bucket_fails"
+      ],
+      "operator_note": "The city often peaks earlier than the East Asia regional center; begin intensive observation in the morning local window."
+    }
+  },
   "regions": {
     "us_east": {
       "median_peak_local": "13:55",

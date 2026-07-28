@@ -144,6 +144,39 @@ def _safe_timezone(
         return "UTC", ZoneInfo("UTC"), False
 
 
+def _city_passport(profile: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Return an observational passport with hard-coded non-trading safety."""
+
+    raw = profile.get("city_passport")
+    if not isinstance(raw, Mapping):
+        return None
+    return {
+        "passport_version": raw.get("passport_version"),
+        "city": raw.get("city"),
+        "timezone": raw.get("timezone"),
+        "settlement_station": raw.get("settlement_station"),
+        "timing_basis": raw.get("timing_basis"),
+        "evidence": dict(raw.get("evidence") or {}),
+        "baseline_watch_window_local": dict(
+            raw.get("baseline_watch_window_local") or {}
+        ),
+        "weather_scenarios_to_record": list(
+            raw.get("weather_scenarios_to_record") or []
+        ),
+        "market_patterns_to_compare": list(
+            raw.get("market_patterns_to_compare") or []
+        ),
+        "operator_note": raw.get("operator_note"),
+        "advisory_only": True,
+        "non_blocking": True,
+        "decision_influence": False,
+        "close_permission": False,
+        "orders_allowed": False,
+        "telegram_allowed": False,
+        "risk_change_allowed": False,
+    }
+
+
 def _historical_minutes(
     samples: Sequence[Mapping[str, Any]],
     *,
@@ -638,6 +671,7 @@ def build_peak_timing_advisory(
         "uncertainty_widening_minutes": widen,
         "uncertainty_reasons": sorted(set(uncertainty_reasons)),
         "timing_anomalies": timing_anomalies,
+        "city_passport": _city_passport(profile),
         "rejected_sample_reasons": sorted(set(rejected)),
         "paper_only": True,
         "shadow_only": True,

@@ -666,6 +666,11 @@ def build_rows(
         if isinstance(profiles_payload.get("station_regions"), dict)
         else {}
     )
+    city_passports = (
+        profiles_payload.get("city_passports")
+        if isinstance(profiles_payload.get("city_passports"), dict)
+        else {}
+    )
     source_window = (
         profiles_payload.get("source_window")
         if isinstance(profiles_payload.get("source_window"), dict)
@@ -711,6 +716,11 @@ def build_rows(
                 }
         profile = {
             **profile,
+            "city_passport": (
+                city_passports.get(station)
+                if isinstance(city_passports.get(station), dict)
+                else None
+            ),
             "source_end_local_date": source_end,
             "profile_generated_at_utc": profiles_generated_at,
             "official_clean": bool(
@@ -792,6 +802,7 @@ def append_changed_rows(
                 json.dumps(row.get("watch_window_local"), sort_keys=True),
                 json.dumps(row.get("market_evidence"), sort_keys=True),
                 json.dumps(row.get("timing_anomalies"), sort_keys=True),
+                json.dumps(row.get("city_passport"), sort_keys=True),
                 tuple(row.get("uncertainty_reasons") or ()),
             )
             signature_text = json.dumps(signature, ensure_ascii=False, sort_keys=True)
@@ -825,21 +836,23 @@ def render_report(state: dict[str, Any]) -> str:
         f"- Режимы наблюдения: `{json.dumps(counts, ensure_ascii=False, sort_keys=True)}`",
         "- Режим: только наблюдение; входы, выходы, Telegram, risk и orders не меняются.",
         "",
-        "| Станция | Город | Наблюдавшийся диапазон | Дежурное окно | Режим | Аномалии | История |",
-        "|---|---|---:|---:|---|---|---:|",
+        "| Станция | Город | Наблюдавшийся диапазон | Дежурное окно | Паспорт | Режим | Аномалии | История |",
+        "|---|---|---:|---:|---|---|---|---:|",
     ]
     for row in rows:
         watch = row.get("watch_window_local") or {}
         observed = row.get("historical_peak_range_local") or {}
         anomalies = row.get("timing_anomalies") or []
+        passport = row.get("city_passport") or {}
         lines.append(
-            "| {station} | {city} | {observed_start}–{observed_end} | {start}–{end} | {status} | {anomalies} | {n} |".format(
+            "| {station} | {city} | {observed_start}–{observed_end} | {start}–{end} | {passport} | {status} | {anomalies} | {n} |".format(
                 station=row.get("station") or "-",
                 city=row.get("city") or "-",
                 observed_start=observed.get("earliest") or "-",
                 observed_end=observed.get("latest") or "-",
                 start=watch.get("intensive_start") or "-",
                 end=watch.get("intensive_end") or "-",
+                passport=passport.get("timing_basis") or "-",
                 status=row.get("watch_status") or "-",
                 anomalies=", ".join(
                     str(item.get("code") or "") for item in anomalies
@@ -899,6 +912,9 @@ def run(
             ),
             "regional_prior_rows": sum(
                 1 for row in rows if row.get("profile_basis") == "regional_prior"
+            ),
+            "city_passport_rows": sum(
+                1 for row in rows if isinstance(row.get("city_passport"), dict)
             ),
             "fallback_rows": sum(1 for row in rows if row.get("fallback_used")),
             "timezone_unknown_rows": sum(

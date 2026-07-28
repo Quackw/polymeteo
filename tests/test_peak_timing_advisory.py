@@ -135,6 +135,41 @@ def test_city_observed_range_is_reported_without_becoming_a_gate() -> None:
     assert result["decision_influence"] is False
 
 
+def test_city_passport_is_observational_and_cannot_enable_trading() -> None:
+    result = build_peak_timing_advisory(
+        icao="RJTT",
+        city="Tokyo",
+        local_date="2026-07-28",
+        as_of_utc="2026-07-28T03:00:00Z",
+        historical_profile={
+            "official_clean": True,
+            "source_end_local_date": "2026-07-27",
+            "profile_generated_at_utc": "2026-07-28T01:00:00Z",
+            "sample_count": 3,
+            "median_peak_local": "13:41",
+            "city_passport": {
+                "passport_version": 1,
+                "city": "Tokyo",
+                "settlement_station": "RJTT",
+                "timing_basis": "city_history",
+                "market_patterns_to_compare": ["next_degree_wins_after_deep_dip"],
+                "orders_allowed": True,
+                "decision_influence": True,
+            },
+        },
+    )
+    passport = result["city_passport"]
+    assert passport["city"] == "Tokyo"
+    assert passport["market_patterns_to_compare"] == [
+        "next_degree_wins_after_deep_dip"
+    ]
+    assert passport["advisory_only"] is True
+    assert passport["non_blocking"] is True
+    assert passport["decision_influence"] is False
+    assert passport["orders_allowed"] is False
+    assert passport["telegram_allowed"] is False
+
+
 def test_cooling_does_not_erase_recorded_maximum() -> None:
     result = build_peak_timing_advisory(
         icao="KDAL",
