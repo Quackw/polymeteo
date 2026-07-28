@@ -123,7 +123,9 @@ def read_incremental(path: Path, state: dict[str, Any], *, prime: bool) -> list[
             except (UnicodeDecodeError, json.JSONDecodeError):
                 continue
             if isinstance(row, dict):
-                rows.append(row)
+                compact = compact_book(row)
+                if compact:
+                    rows.append(compact)
         file_state["offset"] = handle.tell()
     file_state["size"] = size
     file_state["primed"] = bool(prime or file_state.get("primed"))
@@ -427,7 +429,11 @@ def main() -> int:
         for path in book_files(args.date):
             raw_rows.extend(read_incremental(path, state, prime=args.prime))
     history = state.get("history") if isinstance(state.get("history"), list) else []
-    compact_rows = [row for row in (compact_book(raw) for raw in raw_rows) if row]
+    compact_rows = []
+    for raw in raw_rows:
+        compact = raw if "bucket" in raw and "captured_at_utc" in raw else compact_book(raw)
+        if compact:
+            compact_rows.append(compact)
     combined = [*history, *compact_rows]
     newest = max((parse_time(row.get("captured_at_utc")) for row in combined), default=None)
     if newest:
