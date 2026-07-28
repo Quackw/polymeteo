@@ -1,0 +1,22 @@
+[Unit]
+Description=Non-blocking sixth-layer peak watch windows
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_peak_timing_shadow.py
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=5%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/config /opt/weather-hunt/new-chat/outputs/aviation_weather_enriched_v1
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2
+InaccessiblePaths=/root/.ssh /root/.config

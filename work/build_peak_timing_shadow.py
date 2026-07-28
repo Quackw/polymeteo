@@ -1,0 +1,935 @@
+#!/usr/bin/env python3
+"""Build the paper-only sixth-layer peak-timing journal.
+
+Input is the append-only fifth-layer weather journal.  Output is deliberately
+separate from trading, Telegram, risk, and order artifacts.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.peak_timing_advisory import (  # noqa: E402
+    build_peak_timing_advisory,
+    detect_first_sustained_repricing,
+)
+
+
+STATE_SCHEMA = "peak_timing_shadow_state_v2"
+DEFAULT_FIFTH_JOURNAL = ROOT / "outputs/aviation_weather_enriched_v1/journal.jsonl"
+DEFAULT_PROFILES = ROOT / "config/peak_timing_profiles.json"
+DEFAULT_OUTPUT_DIR = ROOT / "outputs/peak_timing_shadow_v2"
+DEFAULT_MARKET_BOOK_DIRS = (
+    ROOT / "outputs/temperature_ladder_books",
+    ROOT / "outputs/us_temperature_ladder_books",
+)
+MARKET_BOOTSTRAP_BYTES = 16 * 1024 * 1024
+MARKET_QUOTES_PER_TOKEN = 48
+
+
+def parse_time(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def read_latest_weather_rows(
+    path: Path,
+    *,
+    not_after: datetime | None = None,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    try:
+        handle = path.open(encoding="utf-8")
+    except FileNotFoundError:
+        return latest
+    with handle:
+        for line in handle:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            station = str(row.get("icao") or "").upper()
+            local_date = str(row.get("local_date") or "")
+            recorded = parse_time(row.get("recorded_at_utc"))
+            if not station or not local_date or recorded is None:
+                continue
+            if not_after is not None and recorded > not_after:
+                continue
+            key = (station, local_date)
+            previous = latest.get(key)
+            if previous is None or recorded > parse_time(
+                previous.get("recorded_at_utc")
+            ):
+                latest[key] = row
+    return latest
+
+
+def read_latest_weather_rows_incremental(
+    path: Path,
+    *,
+    cache_path: Path,
+    not_after: datetime,
+) -> tuple[dict[tuple[str, str], dict[str, Any]], dict[str, Any]]:
+    cache = read_json(cache_path)
+    try:
+        stat = path.stat()
+    except FileNotFoundError:
+        return {}, {"status": "source_missing", "new_rows": 0, "offset": 0}
+    same_source = (
+        cache.get("source_path") == str(path)
+        and cache.get("source_inode") == stat.st_ino
+        and isinstance(cache.get("offset"), int)
+        and 0 <= int(cache.get("offset")) <= stat.st_size
+    )
+    latest: dict[tuple[str, str], dict[str, Any]] = {}
+    pending: list[dict[str, Any]] = []
+    offset = int(cache.get("offset") or 0) if same_source else 0
+    if same_source:
+        for row in cache.get("latest_rows") or []:
+            if not isinstance(row, dict):
+                continue
+            station = str(row.get("icao") or "").upper()
+            local_date = str(row.get("local_date") or "")
+            if station and local_date:
+                latest[(station, local_date)] = row
+        pending = [
+            row for row in (cache.get("pending_rows") or []) if isinstance(row, dict)
+        ]
+
+    accepted_new = 0
+
+    def accept(row: dict[str, Any]) -> None:
+        nonlocal accepted_new
+        station = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        recorded = parse_time(row.get("recorded_at_utc"))
+        if not station or not local_date or recorded is None:
+            return
+        if recorded > not_after:
+            pending.append(row)
+            return
+        key = (station, local_date)
+        previous = latest.get(key)
+        previous_time = parse_time(previous.get("recorded_at_utc")) if previous else None
+        if previous_time is None or recorded > previous_time:
+            latest[key] = row
+        accepted_new += 1
+
+    previously_pending = pending
+    pending = []
+    for row in previously_pending:
+        accept(row)
+
+    new_lines = 0
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        while True:
+            line_start = handle.tell()
+            line = handle.readline()
+            if not line:
+                offset = handle.tell()
+                break
+            if not line.endswith(b"\n"):
+                offset = line_start
+                break
+            offset = handle.tell()
+            new_lines += 1
+            try:
+                row = json.loads(line.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if isinstance(row, dict):
+                accept(row)
+
+    atomic_write_json(
+        cache_path,
+        {
+            "schema_version": "peak_timing_source_cache_v1",
+            "source_path": str(path),
+            "source_inode": stat.st_ino,
+            "source_size": stat.st_size,
+            "offset": offset,
+            "updated_at_utc": not_after.astimezone(timezone.utc).isoformat(),
+            "latest_rows": list(latest.values()),
+            "pending_rows": pending,
+        },
+    )
+    return latest, {
+        "status": "incremental" if same_source else "full_initial_scan",
+        "new_lines": new_lines,
+        "accepted_new_rows": accepted_new,
+        "pending_future_rows": len(pending),
+        "offset": offset,
+        "source_size": stat.st_size,
+    }
+
+
+def number(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def discover_recent_book_files(
+    directories: tuple[Path, ...],
+    *,
+    days_per_directory: int = 2,
+) -> list[Path]:
+    result: list[Path] = []
+    for directory in directories:
+        if directory.exists():
+            result.extend(
+                sorted(directory.glob("books_*.jsonl"))[-days_per_directory:]
+            )
+    return sorted(set(result))
+
+
+def compact_market_quote(row: dict[str, Any]) -> dict[str, Any] | None:
+    station = str(row.get("icao") or "").upper()
+    local_date = str(row.get("local_date") or "")
+    token = str(row.get("token_id") or "")
+    captured = parse_time(row.get("captured_at_utc"))
+    bid = number(row.get("best_bid"))
+    ask = number(row.get("best_ask"))
+    if (
+        str(row.get("side") or "").upper() != "YES"
+        or str(row.get("fetch_status") or "ok").lower() != "ok"
+        or not station
+        or not local_date
+        or not token
+        or captured is None
+        or bid is None
+        or ask is None
+        or not (0 <= bid <= ask <= 1)
+    ):
+        return None
+    return {
+        "icao": station,
+        "local_date": local_date,
+        "token_id": token,
+        "event_slug": row.get("event_slug"),
+        "bucket_label": row.get("bucket_label"),
+        "bucket_c": row.get("bucket_c"),
+        "captured_at_utc": captured.isoformat(),
+        "yes_mid": round((bid + ask) / 2.0, 8),
+        "best_bid": bid,
+        "best_ask": ask,
+        "bid_depth_usd": number(row.get("bid_depth_usd")),
+        "ask_depth_usd": number(row.get("ask_depth_usd")),
+        "book_hash": row.get("book_hash"),
+    }
+
+
+def read_market_quotes_incremental(
+    directories: tuple[Path, ...],
+    *,
+    cache_path: Path,
+    not_after: datetime,
+    bootstrap_bytes: int = MARKET_BOOTSTRAP_BYTES,
+) -> tuple[
+    dict[tuple[str, str], list[dict[str, Any]]],
+    dict[str, dict[str, Any]],
+    dict[str, Any],
+]:
+    """Read only new book rows and retain a small causal quote history."""
+
+    cache = read_json(cache_path)
+    cached_files = (
+        cache.get("files") if isinstance(cache.get("files"), dict) else {}
+    )
+    raw_frozen_first = (
+        cache.get("first_sustained_repricing_by_token")
+        if isinstance(cache.get("first_sustained_repricing_by_token"), dict)
+        else {}
+    )
+    pending_quotes = [
+        row for row in (cache.get("pending_quotes") or []) if isinstance(row, dict)
+    ]
+    by_token: dict[str, list[dict[str, Any]]] = {}
+    oldest_kept_date = (not_after.date() - timedelta(days=2)).isoformat()
+    newest_kept_date = (not_after.date() + timedelta(days=1)).isoformat()
+    frozen_first = {
+        key: {
+            **value,
+            "history_scope": value.get("history_scope") or "legacy_unknown_scope",
+        }
+        for key, value in raw_frozen_first.items()
+        if isinstance(key, str)
+        and isinstance(value, dict)
+        and len(key.split("|", 2)) == 3
+        and oldest_kept_date <= key.split("|", 2)[1] <= newest_kept_date
+    }
+    for key, rows in (cache.get("quotes_by_token") or {}).items():
+        parts = key.split("|", 2) if isinstance(key, str) else []
+        if (
+            len(parts) == 3
+            and oldest_kept_date <= parts[1] <= newest_kept_date
+            and isinstance(rows, list)
+        ):
+            by_token[key] = [row for row in rows if isinstance(row, dict)]
+
+    still_pending: list[dict[str, Any]] = []
+
+    def retain_quote(quote: dict[str, Any]) -> bool:
+        captured = parse_time(quote.get("captured_at_utc"))
+        if captured is None:
+            return False
+        if captured > not_after:
+            still_pending.append(quote)
+            return False
+        token_key = "|".join(
+            (
+                str(quote["icao"]),
+                str(quote["local_date"]),
+                str(quote["token_id"]),
+            )
+        )
+        rows = by_token.setdefault(token_key, [])
+        rows.append(quote)
+        rows.sort(key=lambda item: str(item.get("captured_at_utc") or ""))
+        deduplicated = {
+            str(item.get("captured_at_utc") or ""): item for item in rows
+        }
+        by_token[token_key] = list(deduplicated.values())[
+            -MARKET_QUOTES_PER_TOKEN:
+        ]
+        return True
+
+    for pending in pending_quotes:
+        retain_quote(pending)
+
+    file_state: dict[str, dict[str, Any]] = {}
+    new_lines = 0
+    accepted = 0
+    bootstrap_files = 0
+    paths = discover_recent_book_files(directories)
+    for path in paths:
+        stat = path.stat()
+        previous = (
+            cached_files.get(str(path))
+            if isinstance(cached_files.get(str(path)), dict)
+            else {}
+        )
+        cursor_valid = (
+            previous.get("inode") == stat.st_ino
+            and isinstance(previous.get("offset"), int)
+            and 0 <= int(previous.get("offset")) <= stat.st_size
+        )
+        start = (
+            int(previous.get("offset"))
+            if cursor_valid
+            else max(0, stat.st_size - bootstrap_bytes)
+        )
+        if not cursor_valid:
+            bootstrap_files += 1
+        with path.open("rb") as handle:
+            handle.seek(start)
+            if start and not cursor_valid:
+                handle.readline()
+            while True:
+                line_start = handle.tell()
+                raw = handle.readline()
+                if not raw:
+                    offset = line_start
+                    break
+                if not raw.endswith(b"\n"):
+                    offset = line_start
+                    break
+                new_lines += 1
+                try:
+                    source = json.loads(raw.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                quote = compact_market_quote(source) if isinstance(source, dict) else None
+                captured = parse_time(
+                    quote.get("captured_at_utc") if quote else None
+                )
+                if quote is None or captured is None:
+                    continue
+                quote["history_scope"] = (
+                    "complete_file_from_start"
+                    if start == 0
+                    else "bounded_bootstrap_recent_tail"
+                )
+                if retain_quote(quote):
+                    accepted += 1
+        file_state[str(path)] = {
+            "inode": stat.st_ino,
+            "offset": offset,
+            "size": stat.st_size,
+        }
+
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for token_key, quotes in by_token.items():
+        station, local_date, token = token_key.split("|", 2)
+        grouped.setdefault((station, local_date), []).extend(quotes)
+        if token_key not in frozen_first:
+            detection = detect_first_sustained_repricing(quotes)
+            if detection.get("status") == "detected":
+                latest = quotes[-1] if quotes else {}
+                frozen_first[token_key] = {
+                    **detection,
+                    "token_id": token,
+                    "bucket_label": latest.get("bucket_label"),
+                    "bucket_c": latest.get("bucket_c"),
+                    "history_scope": (
+                        "bounded_bootstrap_recent_tail"
+                        if any(
+                            quote.get("history_scope")
+                            == "bounded_bootstrap_recent_tail"
+                            for quote in quotes
+                        )
+                        else "complete_file_from_start"
+                    ),
+                    "frozen_at_utc": not_after.astimezone(timezone.utc).isoformat(),
+                }
+
+    atomic_write_json(
+        cache_path,
+        {
+            "schema_version": "peak_timing_market_cache_v1",
+            "updated_at_utc": not_after.astimezone(timezone.utc).isoformat(),
+            "files": file_state,
+            "quotes_by_token": by_token,
+            "pending_quotes": still_pending,
+            "first_sustained_repricing_by_token": frozen_first,
+        },
+    )
+    return grouped, frozen_first, {
+        "status": (
+            "incremental"
+            if paths and bootstrap_files == 0
+            else "bounded_bootstrap"
+            if paths
+            else "source_missing"
+        ),
+        "files": len(paths),
+        "bootstrap_files": bootstrap_files,
+        "new_lines": new_lines,
+        "accepted_quotes": accepted,
+        "tokens_retained": len(by_token),
+        "pending_future_quotes": len(still_pending),
+        "frozen_first_movements": len(frozen_first),
+    }
+
+
+def attach_market_evidence(
+    rows: list[dict[str, Any]],
+    quotes_by_city: dict[tuple[str, str], list[dict[str, Any]]],
+    frozen_first: dict[str, dict[str, Any]],
+) -> None:
+    for row in rows:
+        key = (str(row.get("station") or ""), str(row.get("local_date") or ""))
+        quotes = quotes_by_city.get(key, [])
+        tokens: dict[str, list[dict[str, Any]]] = {}
+        for quote in quotes:
+            tokens.setdefault(str(quote.get("token_id") or ""), []).append(quote)
+        detections: list[dict[str, Any]] = []
+        latest_at: datetime | None = None
+        for token, token_quotes in tokens.items():
+            if token_quotes:
+                last = max(
+                    token_quotes,
+                    key=lambda item: str(item.get("captured_at_utc") or ""),
+                )
+                captured = parse_time(last.get("captured_at_utc"))
+                if captured is not None and (latest_at is None or captured > latest_at):
+                    latest_at = captured
+            detection = frozen_first.get("|".join((key[0], key[1], token)))
+            if isinstance(detection, dict):
+                detections.append(detection)
+        first = (
+            min(
+                detections,
+                key=lambda item: str(item.get("first_sustained_at_utc") or ""),
+            )
+            if detections
+            else None
+        )
+        window_relation = "unknown"
+        move_local = None
+        if first is not None:
+            move = parse_time(first.get("first_sustained_at_utc"))
+            target = parse_date(row.get("local_date"))
+            window = (
+                row.get("watch_window_local")
+                if isinstance(row.get("watch_window_local"), dict)
+                else {}
+            )
+            try:
+                zone = ZoneInfo(str(row.get("timezone") or ""))
+            except Exception:
+                zone = None
+            if move is not None and target is not None and zone is not None:
+                local_move = move.astimezone(zone)
+                move_local = local_move.isoformat()
+                start_minutes = clock_minutes(window.get("intensive_start"))
+                end_minutes = clock_minutes(window.get("intensive_end"))
+                current_minutes = local_move.hour * 60 + local_move.minute
+                if local_move.date() < target or (
+                    local_move.date() == target
+                    and start_minutes is not None
+                    and current_minutes < start_minutes
+                ):
+                    window_relation = "before_intensive_window"
+                elif local_move.date() > target or (
+                    local_move.date() == target
+                    and end_minutes is not None
+                    and current_minutes > end_minutes
+                ):
+                    window_relation = "after_intensive_window"
+                else:
+                    window_relation = "inside_intensive_window"
+        row["market_evidence"] = {
+            "status": (
+                "sustained_repricing_detected"
+                if first is not None
+                else "collecting"
+                if quotes
+                else "no_market_quotes"
+            ),
+            "tokens_observed": len(tokens),
+            "quotes_retained": len(quotes),
+            "latest_quote_at_utc": latest_at.isoformat() if latest_at else None,
+            "first_sustained_repricing": first,
+            "first_sustained_repricing_local": move_local,
+            "move_vs_intensive_window": window_relation,
+            "meaning": (
+                "earliest repeatable move in the retained causal history with "
+                "executable bid/ask, depth and hashed books; not a trade command"
+            ),
+        }
+
+
+def clock_minutes(value: Any) -> int | None:
+    try:
+        hour, minute = str(value or "").split(":", 1)
+        parsed = int(hour) * 60 + int(minute[:2])
+    except (TypeError, ValueError):
+        return None
+    return parsed if 0 <= parsed < 24 * 60 else None
+
+
+def physical_context(
+    row: dict[str, Any],
+    *,
+    now: datetime,
+    max_age_minutes: float = 30.0,
+) -> dict[str, Any]:
+    snapshot = (
+        row.get("weather_snapshot")
+        if isinstance(row.get("weather_snapshot"), dict)
+        else {}
+    )
+    decision = row.get("decision") if isinstance(row.get("decision"), dict) else {}
+    keys = (
+        "satellite_cloud_change_signal",
+        "cloud_change_signal",
+        "precip_mm_h",
+        "recent_precipitation_60m",
+        "sea_breeze_arrived",
+        "cold_advection",
+    )
+    observed_at = parse_time(
+        row.get("source_cutoff_utc")
+        or snapshot.get("source_cutoff_utc")
+        or row.get("recorded_at_utc")
+    )
+    age_minutes = (
+        max(0.0, (now - observed_at).total_seconds() / 60.0)
+        if observed_at is not None
+        else None
+    )
+    fresh = age_minutes is not None and age_minutes <= max_age_minutes
+    result = {key: snapshot.get(key) if fresh else None for key in keys}
+    result["fifth_layer_verdict"] = decision.get("verdict") if fresh else None
+    result["weather_context_age_minutes"] = (
+        round(age_minutes, 3) if age_minutes is not None else None
+    )
+    result["weather_context_fresh"] = fresh
+    return result
+
+
+def parse_date(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(value or ""))
+    except ValueError:
+        return None
+
+
+def shift_clock(value: Any, minutes: int) -> str | None:
+    text = str(value or "")
+    try:
+        hour_text, minute_text = text.split(":", 1)
+        total = int(hour_text) * 60 + int(minute_text[:2]) + minutes
+    except (TypeError, ValueError):
+        return None
+    total = max(0, min(24 * 60 - 1, total))
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def is_active_monitoring_date(
+    local_date: str,
+    timezone_name: str,
+    *,
+    now: datetime,
+) -> bool:
+    target = parse_date(local_date)
+    if target is None:
+        return False
+    try:
+        local_today = now.astimezone(ZoneInfo(timezone_name)).date()
+    except Exception:
+        local_today = now.astimezone(timezone.utc).date()
+    return local_today <= target <= local_today + timedelta(days=1)
+
+
+def build_rows(
+    weather_rows: dict[tuple[str, str], dict[str, Any]],
+    profiles_payload: dict[str, Any],
+    *,
+    now: datetime,
+) -> list[dict[str, Any]]:
+    profiles = (
+        profiles_payload.get("stations")
+        if isinstance(profiles_payload.get("stations"), dict)
+        else {}
+    )
+    regions = (
+        profiles_payload.get("regions")
+        if isinstance(profiles_payload.get("regions"), dict)
+        else {}
+    )
+    station_regions = (
+        profiles_payload.get("station_regions")
+        if isinstance(profiles_payload.get("station_regions"), dict)
+        else {}
+    )
+    source_window = (
+        profiles_payload.get("source_window")
+        if isinstance(profiles_payload.get("source_window"), dict)
+        else {}
+    )
+    source_end = source_window.get("end_local_date")
+    profiles_clean = profiles_payload.get("profiles_are_official_clean") is True
+    profiles_generated_at = profiles_payload.get("generated_at_utc")
+    result: list[dict[str, Any]] = []
+    for (station, local_date), weather_row in sorted(weather_rows.items()):
+        recorded = parse_time(weather_row.get("recorded_at_utc"))
+        if recorded is None or recorded > now:
+            continue
+        snapshot = (
+            weather_row.get("weather_snapshot")
+            if isinstance(weather_row.get("weather_snapshot"), dict)
+            else {}
+        )
+        cutoff = parse_time(
+            weather_row.get("source_cutoff_utc")
+            or snapshot.get("source_cutoff_utc")
+        )
+        if cutoff is not None and cutoff > recorded:
+            continue
+        profile = profiles.get(station) if isinstance(profiles.get(station), dict) else {}
+        if profile:
+            profile = {**profile, "profile_basis": "city_history"}
+        else:
+            region_name = str(station_regions.get(station) or "")
+            region = (
+                regions.get(region_name)
+                if isinstance(regions.get(region_name), dict)
+                else {}
+            )
+            if region:
+                profile = {
+                    "sample_count": 1,
+                    "median_peak_local": region.get("median_peak_local"),
+                    "p10_local": shift_clock(region.get("p25_local"), -60),
+                    "p90_local": shift_clock(region.get("p75_local"), 60),
+                    "profile_basis": "regional_prior",
+                    "profile_region": region_name,
+                }
+        profile = {
+            **profile,
+            "source_end_local_date": source_end,
+            "profile_generated_at_utc": profiles_generated_at,
+            "official_clean": bool(
+                profile
+                and profiles_clean
+                and profile.get("official_clean", True) is True
+            ),
+        }
+        context = physical_context(weather_row, now=now)
+        try:
+            advisory = build_peak_timing_advisory(
+                icao=station,
+                settlement_station=station,
+                city=str(weather_row.get("city") or snapshot.get("city") or ""),
+                local_date=local_date,
+                as_of_utc=now,
+                source_cutoff_utc=cutoff or recorded,
+                historical_profile=profile,
+                physical_context=context,
+            )
+        except ValueError:
+            continue
+        if not is_active_monitoring_date(
+            local_date,
+            str(advisory.get("timezone") or "UTC"),
+            now=now,
+        ):
+            continue
+        advisory["weather_recorded_at_utc"] = weather_row.get("recorded_at_utc")
+        advisory["weather_source_cutoff_utc"] = (
+            weather_row.get("source_cutoff_utc")
+            or snapshot.get("source_cutoff_utc")
+        )
+        advisory["fifth_layer_verdict"] = context.get("fifth_layer_verdict")
+        advisory["weather_context_age_minutes"] = context.get(
+            "weather_context_age_minutes"
+        )
+        advisory["weather_context_fresh"] = context.get("weather_context_fresh")
+        result.append(advisory)
+    return result
+
+
+def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
+    temporary.write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    os.replace(temporary, path)
+
+
+def append_changed_rows(
+    path: Path,
+    rows: list[dict[str, Any]],
+    *,
+    signature_state_path: Path,
+) -> int:
+    state = read_json(signature_state_path)
+    previous = (
+        state.get("signatures")
+        if isinstance(state.get("signatures"), dict)
+        else {}
+    )
+    appended = 0
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in rows:
+            key = f"{row.get('station') or ''}|{row.get('local_date') or ''}"
+            signature = (
+                row.get("weather_recorded_at_utc"),
+                row.get("phase"),
+                row.get("watch_status"),
+                json.dumps(row.get("expected_peak_local"), sort_keys=True),
+                json.dumps(row.get("watch_window_local"), sort_keys=True),
+                json.dumps(row.get("market_evidence"), sort_keys=True),
+                tuple(row.get("uncertainty_reasons") or ()),
+            )
+            signature_text = json.dumps(signature, ensure_ascii=False, sort_keys=True)
+            if previous.get(key) == signature_text:
+                continue
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+            previous[key] = signature_text
+            appended += 1
+    atomic_write_json(
+        signature_state_path,
+        {
+            "schema_version": "peak_timing_signature_state_v1",
+            "signatures": previous,
+        },
+    )
+    return appended
+
+
+def render_report(state: dict[str, Any]) -> str:
+    rows = list(state.get("rows") or [])
+    counts: dict[str, int] = {}
+    for row in rows:
+        status = str(row.get("watch_status") or "UNKNOWN")
+        counts[status] = counts.get(status, 0) + 1
+    lines = [
+        "# Шестой слой: время до пика",
+        "",
+        f"- Сформировано: `{state.get('generated_at_utc')}`",
+        f"- Городов: `{len(rows)}`",
+        f"- Приоритетных окон: `{state.get('priority_count', 0)}`",
+        f"- Режимы наблюдения: `{json.dumps(counts, ensure_ascii=False, sort_keys=True)}`",
+        "- Режим: только наблюдение; входы, выходы, Telegram, risk и orders не меняются.",
+        "",
+        "| Станция | Город | Дежурное окно | До середины | Режим | Внимание | История |",
+        "|---|---|---:|---:|---|---|---:|",
+    ]
+    for row in rows:
+        watch = row.get("watch_window_local") or {}
+        minutes = row.get("minutes_to_peak") or {}
+        lines.append(
+            "| {station} | {city} | {start}–{end} | {p50m} мин | {status} | {attention} | {n} |".format(
+                station=row.get("station") or "-",
+                city=row.get("city") or "-",
+                start=watch.get("intensive_start") or "-",
+                end=watch.get("intensive_end") or "-",
+                p50m=minutes.get("p50") if minutes.get("p50") is not None else "-",
+                status=row.get("watch_status") or "-",
+                attention=row.get("attention_level") or "-",
+                n=row.get("sample_count") or 0,
+            )
+        )
+    return "\n".join(lines) + "\n"
+
+
+def run(
+    *,
+    fifth_journal: Path,
+    profiles: Path,
+    output_dir: Path,
+    now: datetime,
+    market_book_dirs: tuple[Path, ...] = (),
+) -> dict[str, Any]:
+    weather_rows, source_read = read_latest_weather_rows_incremental(
+        fifth_journal,
+        cache_path=output_dir / "source_cache.json",
+        not_after=now,
+    )
+    profiles_payload = read_json(profiles)
+    rows = build_rows(
+        weather_rows,
+        profiles_payload,
+        now=now,
+    )
+    if market_book_dirs:
+        market_quotes, frozen_first, market_read = read_market_quotes_incremental(
+            market_book_dirs,
+            cache_path=output_dir / "market_cache.json",
+            not_after=now,
+        )
+    else:
+        market_quotes, frozen_first, market_read = {}, {}, {"status": "not_configured"}
+    attach_market_evidence(rows, market_quotes, frozen_first)
+    priority_rows = [
+        row for row in rows if bool(row.get("observation_priority"))
+    ]
+    state = {
+        "schema_version": STATE_SCHEMA,
+        "generated_at_utc": now.astimezone(timezone.utc).isoformat(),
+        "mode": "shadow_only",
+        "source_fifth_journal": str(fifth_journal),
+        "source_profiles": str(profiles),
+        "source_read": source_read,
+        "market_read": market_read,
+        "data_quality": {
+            "profiles_loaded": bool(profiles_payload),
+            "profiles_declared_clean": (
+                profiles_payload.get("profiles_are_official_clean") is True
+            ),
+            "city_history_rows": sum(
+                1 for row in rows if row.get("profile_basis") == "city_history"
+            ),
+            "regional_prior_rows": sum(
+                1 for row in rows if row.get("profile_basis") == "regional_prior"
+            ),
+            "fallback_rows": sum(1 for row in rows if row.get("fallback_used")),
+            "timezone_unknown_rows": sum(
+                1 for row in rows if row.get("timezone_status") == "unknown"
+            ),
+            "stale_weather_rows": sum(
+                1 for row in rows if row.get("weather_context_fresh") is False
+            ),
+        },
+        "safety": {
+            "paper_only": True,
+            "advisory_only": True,
+            "non_blocking": True,
+            "decision_influence": False,
+            "close_permission": False,
+            "orders_allowed": False,
+            "telegram_allowed": False,
+            "risk_change_allowed": False,
+        },
+        "rows": rows,
+        "priority_rows": priority_rows,
+        "priority_count": len(priority_rows),
+    }
+    atomic_write_json(output_dir / "state.json", state)
+    appended = append_changed_rows(
+        output_dir / "journal.jsonl",
+        rows,
+        signature_state_path=output_dir / "signature_state.json",
+    )
+    report_path = output_dir / "report.md"
+    temporary_report = report_path.with_suffix(f".md.{os.getpid()}.tmp")
+    temporary_report.write_text(render_report(state), encoding="utf-8")
+    os.replace(temporary_report, report_path)
+    return {**state, "appended_rows": appended}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fifth-journal", type=Path, default=DEFAULT_FIFTH_JOURNAL)
+    parser.add_argument("--profiles", type=Path, default=DEFAULT_PROFILES)
+    parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
+    parser.add_argument(
+        "--market-book-dir",
+        action="append",
+        type=Path,
+        dest="market_book_dirs",
+        help="append-only temperature book directory; may be repeated",
+    )
+    parser.add_argument("--now")
+    args = parser.parse_args()
+    now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
+    if now is None:
+        parser.error("--now must be an ISO timestamp")
+    state = run(
+        fifth_journal=args.fifth_journal,
+        profiles=args.profiles,
+        output_dir=args.output_dir,
+        now=now,
+        market_book_dirs=tuple(args.market_book_dirs or DEFAULT_MARKET_BOOK_DIRS),
+    )
+    print(
+        json.dumps(
+            {
+                "rows": len(state["rows"]),
+                "appended_rows": state["appended_rows"],
+                "output_dir": str(args.output_dir),
+                "mode": state["mode"],
+            },
+            ensure_ascii=False,
+        )
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

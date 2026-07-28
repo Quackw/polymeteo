@@ -107,3 +107,6 @@ reports/analysis/archive/*
 passive/
 var/
 .cache/
+
+# Reproducible, reviewed input for the non-blocking peak-timing shadow layer.
+!config/peak_timing_profiles.json

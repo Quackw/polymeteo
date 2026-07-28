@@ -1,0 +1,500 @@
+import ast
+import json
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WORK = ROOT / "work"
+if str(WORK) not in sys.path:
+    sys.path.insert(0, str(WORK))
+
+import build_peak_timing_shadow as shadow  # noqa: E402
+
+
+def write_jsonl(path: Path, rows: list[dict]) -> None:
+    path.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+
+def test_sixth_layer_has_no_trading_or_messaging_imports() -> None:
+    forbidden = {
+        "notify_weather_ready_telegram",
+        "orders",
+        "risk",
+        "live_trading",
+    }
+    for path in (
+        ROOT / "core/peak_timing_advisory.py",
+        ROOT / "work/build_peak_timing_shadow.py",
+    ):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        imported: set[str] = set()
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imported.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imported.add(node.module)
+        assert not any(
+            blocked in module for blocked in forbidden for module in imported
+        )
+
+
+def test_shadow_builder_keeps_latest_cutoff_safe_row_and_is_non_blocking(
+    tmp_path: Path,
+) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    profiles = tmp_path / "profiles.json"
+    output = tmp_path / "out"
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "KATL",
+                "city": "Atlanta",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T16:00:00Z",
+                "source_cutoff_utc": "2026-07-28T15:59:00Z",
+                "weather_snapshot": {"precip_mm_h": 0},
+                "decision": {"verdict": "UNCERTAIN"},
+            },
+            {
+                "icao": "KATL",
+                "city": "Atlanta",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T16:05:00Z",
+                "source_cutoff_utc": "2026-07-28T16:04:00Z",
+                "weather_snapshot": {
+                    "recent_precipitation_60m": True,
+                    "satellite_cloud_change_signal": "clearing",
+                },
+                "decision": {"verdict": "HEATING_CONTINUES"},
+            },
+            {
+                "icao": "KATL",
+                "city": "Atlanta",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T17:00:00Z",
+                "source_cutoff_utc": "2026-07-28T17:00:00Z",
+                "weather_snapshot": {},
+            },
+        ],
+    )
+    profiles.write_text(
+        json.dumps(
+            {
+                "source_window": {"end_local_date": "2026-07-27"},
+                "profiles_are_official_clean": True,
+                "generated_at_utc": "2026-07-28T08:00:00Z",
+                "stations": {
+                    "KATL": {
+                        "sample_count": 6,
+                        "median_peak_local": "14:27",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        now=datetime(2026, 7, 28, 16, 10, tzinfo=timezone.utc),
+    )
+    assert len(result["rows"]) == 1
+    row = result["rows"][0]
+    assert row["weather_recorded_at_utc"] == "2026-07-28T16:05:00Z"
+    assert row["fifth_layer_verdict"] == "HEATING_CONTINUES"
+    assert row["profile_sample_count"] == 6
+    assert row["decision_influence"] is False
+    assert row["close_permission"] is False
+    assert row["orders_allowed"] is False
+    assert result["priority_count"] in {0, 1}
+    assert result["safety"]["telegram_allowed"] is False
+    assert (output / "state.json").exists()
+    assert (output / "journal.jsonl").exists()
+    assert (output / "report.md").exists()
+
+
+def test_shadow_builder_does_not_duplicate_unchanged_journal_rows(
+    tmp_path: Path,
+) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    profiles = tmp_path / "profiles.json"
+    output = tmp_path / "out"
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "SAEZ",
+                "city": "Buenos Aires",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T15:00:00Z",
+                "source_cutoff_utc": "2026-07-28T15:00:00Z",
+                "weather_snapshot": {},
+                "decision": {"verdict": "UNCERTAIN"},
+            }
+        ],
+    )
+    profiles.write_text(
+        json.dumps(
+            {
+                "source_window": {"end_local_date": "2026-07-27"},
+                "profiles_are_official_clean": True,
+                "generated_at_utc": "2026-07-28T08:00:00Z",
+                "stations": {
+                    "SAEZ": {
+                        "sample_count": 4,
+                        "median_peak_local": "14:44",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    now = datetime(2026, 7, 28, 15, 5, tzinfo=timezone.utc)
+    first = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        now=now,
+    )
+    second = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        now=now,
+    )
+    assert first["appended_rows"] == 1
+    assert second["appended_rows"] == 0
+    assert first["source_read"]["status"] == "full_initial_scan"
+    assert second["source_read"]["status"] == "incremental"
+    assert second["source_read"]["new_lines"] == 0
+    assert len((output / "journal.jsonl").read_text().splitlines()) == 1
+
+
+def test_shadow_attaches_causal_executable_market_movement(tmp_path: Path) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    profiles = tmp_path / "profiles.json"
+    books = tmp_path / "books"
+    output = tmp_path / "out"
+    books.mkdir()
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "KDAL",
+                "city": "Dallas",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T18:00:00Z",
+                "source_cutoff_utc": "2026-07-28T18:00:00Z",
+                "weather_snapshot": {},
+            }
+        ],
+    )
+    profiles.write_text(
+        json.dumps(
+            {
+                "source_window": {"end_local_date": "2026-07-27"},
+                "profiles_are_official_clean": True,
+                "generated_at_utc": "2026-07-28T08:00:00Z",
+                "stations": {
+                    "KDAL": {
+                        "sample_count": 5,
+                        "median_peak_local": "14:43",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    quotes = []
+    for minute, bid, ask in (
+        (0, 0.19, 0.21),
+        (5, 0.20, 0.22),
+        (10, 0.54, 0.56),
+        (15, 0.57, 0.59),
+    ):
+        quotes.append(
+            {
+                "icao": "KDAL",
+                "local_date": "2026-07-28",
+                "side": "YES",
+                "token_id": "winner",
+                "bucket_label": "98-99°F",
+                "captured_at_utc": f"2026-07-28T18:{minute:02d}:00Z",
+                "fetch_status": "ok",
+                "best_bid": bid,
+                "best_ask": ask,
+                "bid_depth_usd": 20,
+                "ask_depth_usd": 20,
+                "book_hash": f"hash-{minute}",
+            }
+        )
+    write_jsonl(books / "books_2026-07-28.jsonl", quotes)
+
+    result = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        market_book_dirs=(books,),
+        now=datetime(2026, 7, 28, 18, 20, tzinfo=timezone.utc),
+    )
+
+    evidence = result["rows"][0]["market_evidence"]
+    assert result["market_read"]["status"] == "bounded_bootstrap"
+    assert evidence["status"] == "sustained_repricing_detected"
+    assert evidence["first_sustained_repricing"]["first_sustained_at_utc"] == (
+        "2026-07-28T18:10:00+00:00"
+    )
+    assert evidence["first_sustained_repricing"]["bucket_label"] == "98-99°F"
+    assert evidence["first_sustained_repricing"]["history_scope"] == (
+        "complete_file_from_start"
+    )
+    assert evidence["move_vs_intensive_window"] == "before_intensive_window"
+    assert result["safety"]["decision_influence"] is False
+
+    with (books / "books_2026-07-28.jsonl").open("a", encoding="utf-8") as handle:
+        for index in range(60):
+            minute = 20 + index
+            hour, minute = 18 + minute // 60, minute % 60
+            handle.write(
+                json.dumps(
+                    {
+                        "icao": "KDAL",
+                        "local_date": "2026-07-28",
+                        "side": "YES",
+                        "token_id": "winner",
+                        "bucket_label": "98-99°F",
+                        "captured_at_utc": (
+                            f"2026-07-28T{hour:02d}:{minute:02d}:00Z"
+                        ),
+                        "fetch_status": "ok",
+                        "best_bid": 0.75,
+                        "best_ask": 0.77,
+                        "bid_depth_usd": 20,
+                        "ask_depth_usd": 20,
+                        "book_hash": f"late-{index}",
+                    }
+                )
+                + "\n"
+            )
+    later = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        market_book_dirs=(books,),
+        now=datetime(2026, 7, 28, 19, 30, tzinfo=timezone.utc),
+    )
+    later_move = later["rows"][0]["market_evidence"][
+        "first_sustained_repricing"
+    ]
+    assert later_move["first_sustained_at_utc"] == "2026-07-28T18:10:00+00:00"
+
+
+def test_shadow_state_excludes_finished_historical_dates(tmp_path: Path) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    profiles = tmp_path / "profiles.json"
+    output = tmp_path / "out"
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "KDAL",
+                "city": "Dallas",
+                "local_date": "2026-07-27",
+                "recorded_at_utc": "2026-07-27T20:00:00Z",
+                "source_cutoff_utc": "2026-07-27T20:00:00Z",
+                "weather_snapshot": {},
+            },
+            {
+                "icao": "KDAL",
+                "city": "Dallas",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T18:00:00Z",
+                "source_cutoff_utc": "2026-07-28T18:00:00Z",
+                "weather_snapshot": {},
+            },
+        ],
+    )
+    profiles.write_text(
+        json.dumps(
+            {
+                "source_window": {"end_local_date": "2026-07-27"},
+                "profiles_are_official_clean": True,
+                "generated_at_utc": "2026-07-28T08:00:00Z",
+                "stations": {
+                    "KDAL": {
+                        "sample_count": 5,
+                        "median_peak_local": "14:43",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        now=datetime(2026, 7, 28, 18, 5, tzinfo=timezone.utc),
+    )
+    assert [row["local_date"] for row in result["rows"]] == ["2026-07-28"]
+    assert result["rows"][0]["watch_status"] == "PREPARE_WINDOW"
+    assert result["rows"][0]["observation_priority"] is True
+    assert result["priority_count"] == 1
+
+
+def test_shadow_uses_wide_regional_prior_when_city_history_is_missing(
+    tmp_path: Path,
+) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    profiles = tmp_path / "profiles.json"
+    output = tmp_path / "out"
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "EGLC",
+                "city": "London",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T12:00:00Z",
+                "source_cutoff_utc": "2026-07-28T12:00:00Z",
+                "weather_snapshot": {},
+            }
+        ],
+    )
+    profiles.write_text(
+        json.dumps(
+            {
+                "source_window": {"end_local_date": "2026-07-27"},
+                "profiles_are_official_clean": True,
+                "generated_at_utc": "2026-07-28T08:00:00Z",
+                "stations": {},
+                "regions": {
+                    "europe": {
+                        "median_peak_local": "15:45",
+                        "p25_local": "14:49",
+                        "p75_local": "16:37",
+                    }
+                },
+                "station_regions": {"EGLC": "europe"},
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        now=datetime(2026, 7, 28, 12, 5, tzinfo=timezone.utc),
+    )
+    row = result["rows"][0]
+    assert row["profile_basis"] == "regional_prior"
+    assert row["profile_region"] == "europe"
+    assert row["confidence"] == "low"
+    assert row["expected_peak_local"] == {
+        "p10": "13:49",
+        "p50": "15:45",
+        "p90": "17:37",
+    }
+
+
+def test_explicit_unclean_profile_is_rejected(tmp_path: Path) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    profiles = tmp_path / "profiles.json"
+    output = tmp_path / "out"
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "KATL",
+                "city": "Atlanta",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T16:00:00Z",
+                "source_cutoff_utc": "2026-07-28T16:00:00Z",
+                "weather_snapshot": {},
+            }
+        ],
+    )
+    profiles.write_text(
+        json.dumps(
+            {
+                "source_window": {"end_local_date": "2026-07-27"},
+                "profiles_are_official_clean": True,
+                "generated_at_utc": "2026-07-28T08:00:00Z",
+                "stations": {
+                    "KATL": {
+                        "official_clean": False,
+                        "sample_count": 99,
+                        "median_peak_local": "05:00",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        now=datetime(2026, 7, 28, 16, 5, tzinfo=timezone.utc),
+    )
+    row = result["rows"][0]
+    assert row["fallback_used"] is True
+    assert row["profile_sample_count"] == 0
+    assert "profile_not_cutoff_safe_or_not_clean" in row[
+        "rejected_sample_reasons"
+    ]
+
+
+def test_stale_weather_does_not_shift_watch_window(tmp_path: Path) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    profiles = tmp_path / "profiles.json"
+    output = tmp_path / "out"
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "RPLL",
+                "city": "Manila",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T02:00:00Z",
+                "source_cutoff_utc": "2026-07-28T02:00:00Z",
+                "weather_snapshot": {
+                    "recent_precipitation_60m": True,
+                    "satellite_cloud_change_signal": "clearing",
+                },
+                "decision": {"verdict": "HEATING_CONTINUES"},
+            }
+        ],
+    )
+    profiles.write_text(
+        json.dumps(
+            {
+                "source_window": {"end_local_date": "2026-07-27"},
+                "profiles_are_official_clean": True,
+                "generated_at_utc": "2026-07-28T01:00:00Z",
+                "stations": {
+                    "RPLL": {
+                        "sample_count": 3,
+                        "median_peak_local": "11:28",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    result = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        now=datetime(2026, 7, 28, 4, 0, tzinfo=timezone.utc),
+    )
+    row = result["rows"][0]
+    assert row["weather_context_fresh"] is False
+    assert row["physical_adjustment_minutes"] == 0
+    assert row["fifth_layer_verdict"] is None

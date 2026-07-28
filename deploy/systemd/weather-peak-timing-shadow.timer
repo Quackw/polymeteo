@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh sixth-layer peak watch windows every five minutes
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=5min
+Persistent=true
+AccuracySec=15s
+RandomizedDelaySec=20
+Unit=weather-peak-timing-shadow.service
+
+[Install]
+WantedBy=timers.target
