@@ -582,6 +582,32 @@ STATIONS = {
         "shadow_note":      "Shenzhen/ZGSZ is onboarded for Pearl River Delta source learning only; Telegram trade alerts remain gated.",
         "volatility_note": "PEARL RIVER DELTA: Shenzhen/ZGSZ can diverge from Hong Kong/HKO via sea-breeze timing, cloud/rain bands, and airport-vs-urban source differences.",
     },
+    "ZGGG": {
+        "name":       "Guangzhou / Baiyun 🇨🇳",
+        "cmd":        "can",
+        "source":     "Weather Underground (ZGGG)",
+        "source_url": "https://www.wunderground.com/history/daily/cn/guangzhou/ZGGG",
+        "resolution_note": "🟡 Shadow-only: Polymarket Guangzhou resolves on WU Guangzhou Baiyun/ZGGG whole-degree Celsius history.",
+        "wu_location": "ZGGG:9:CN",
+        "wu_api_key":  WU_API_KEY,
+        "lat": 23.3924, "lon": 113.2988,
+        "tz": "Asia/Shanghai",
+        "utc_offset": 8,
+        "peak_local": 15,
+        "metar_url":  "https://tgftp.nws.noaa.gov/data/observations/metar/stations/ZGGG.TXT",
+        "taf_url":    "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/ZGGG.TXT",
+        "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=ZGGG&format=json",
+        "alert_thresholds": [20.5, 21.5, 22.5, 23.5, 24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5, 36.5, 37.5, 38.5, 39.5, 40.5],
+        "polymarket_city": "guangzhou",
+        "nearby_radius_deg": 0.9,
+        "wind_south_range": (120, 220),
+        "wind_west_range":  (240, 320),
+        "wind_cold_range":  (315, 90),
+        "uhi_correction":   0.7,
+        "shadow_mode":      True,
+        "shadow_note":      "Guangzhou/ZGGG is onboarded from live Polymarket topology; Telegram trade alerts remain gated.",
+        "volatility_note": "PEARL RIVER DELTA: Guangzhou/ZGGG is sensitive to humid heating, cloud breaks, sea-breeze penetration, and convective outflow.",
+    },
     "ZUUU": {
         "name":       "Chengdu / Shuangliu 🇨🇳",
         "cmd":        "ctu",
@@ -1613,6 +1639,7 @@ TELEGRAM_ACTIVE_ICAOS = (
     "ZSPD",  # Shanghai
     "ZSQD",  # Qingdao: Yellow Sea marine shadow collection, no trade alerts.
     "ZGSZ",  # Shenzhen: Pearl River Delta shadow collection, no trade alerts.
+    "ZGGG",  # Guangzhou: Baiyun/Pearl River Delta shadow collection, no trade alerts.
     "ZUUU",  # Chengdu: Sichuan Basin volatility shadow collection, no trade alerts.
     "RJTT",  # Tokyo
     "RKSI",  # Seoul: shadow-only onboarding, no trade alerts.
@@ -1674,6 +1701,7 @@ UI_CITY_LABELS = {
     "ZSPD": "🇨🇳 Shanghai",
     "ZSQD": "🇨🇳 Qingdao",
     "ZGSZ": "🇨🇳 Shenzhen",
+    "ZGGG": "🇨🇳 Guangzhou",
     "ZUUU": "🇨🇳 Chengdu",
     "RJTT": "🇯🇵 Tokyo",
     "RKSI": "🇰🇷 Seoul",

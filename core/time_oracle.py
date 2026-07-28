@@ -47,6 +47,7 @@ ICAO_TIMEZONES: Dict[str, str] = {
     "RKPK": "Asia/Seoul",
     "RCSS": "Asia/Taipei",
     "ZGSZ": "Asia/Shanghai",
+    "ZGGG": "Asia/Shanghai",
     "ZUUU": "Asia/Shanghai",
     "WSSS": "Asia/Singapore",
     "KDEN": "America/Denver",

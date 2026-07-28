@@ -22,6 +22,9 @@
     "ZGSZ": {
       "settlement_note": "peak_locked coastal cases need explicit settlement-vs-physics audit"
     },
+    "ZGGG": {
+      "settlement_note": "resolve from Wunderground Guangzhou Baiyun/ZGGG whole-degree Celsius daily history"
+    },
     "ZUUU": {
       "settlement_note": "closeout mode can distort settle-facing interpretation after physics peak"
     }

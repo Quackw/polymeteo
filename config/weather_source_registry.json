@@ -127,6 +127,22 @@
         "preview_blocked"
       ]
     },
+    "ZGGG": {
+      "primary_observed_source": "wu",
+      "backup_observed_sources": [
+        "metar",
+        "pws"
+      ],
+      "settlement_reference_source": "wunderground_daily_history",
+      "settlement_station_hint": "ZGGG",
+      "expected_peak_window_local": "12:00-17:00",
+      "known_failure_modes": [
+        "source_conflict",
+        "humid_heat_stall",
+        "convective_outflow",
+        "preview_blocked"
+      ]
+    },
     "ZUUU": {
       "primary_observed_source": "wu",
       "backup_observed_sources": [
