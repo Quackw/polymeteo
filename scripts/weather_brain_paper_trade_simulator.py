@@ -72,6 +72,7 @@ from scripts.weather_brain_paper_trade_permissions import (  # noqa: E402,F401
     diagnostic_blocker_class,
     diagnostic_blocker_reason_group,
     diagnostic_blocker_subclass,
+    is_yes_noise_quarantined,
     observation_paper_reason,
     operational_policy_override,
     sim_permission,
@@ -140,7 +141,8 @@ SOFT_SUPPORTED_PERMISSION = "paper_sim_weather_supported_soft"
 TRIAL_SUPPORTED_PERMISSION = "paper_trial_weather_supported"
 OBSERVATION_PERMISSION = "paper_observation_candidate"
 TRADABLE_PAPER_PERMISSIONS = {STRICT_SUPPORTED_PERMISSION, SOFT_SUPPORTED_PERMISSION}
-SIMULATED_PAPER_PERMISSIONS = TRADABLE_PAPER_PERMISSIONS | {TRIAL_SUPPORTED_PERMISSION, OBSERVATION_PERMISSION}
+SCORED_PAPER_PERMISSIONS = TRADABLE_PAPER_PERMISSIONS | {TRIAL_SUPPORTED_PERMISSION}
+SIMULATED_PAPER_PERMISSIONS = SCORED_PAPER_PERMISSIONS | {OBSERVATION_PERMISSION}
 MONEY_LANE_STRATEGIES = {"pre_peak_stall_upper_NO", "confirmed_bucket_lag"}
 TRIAL_STRATEGIES = {
     "confirmed_bucket_lag",
@@ -549,7 +551,7 @@ def simulate_row(
     if source_clear_to_watch:
         telegram_blockers = [blocker for blocker in telegram_blockers if blocker != "source_repair_required"]
     telegram_blocker_codes = set(telegram_blockers)
-    if permission not in SIMULATED_PAPER_PERMISSIONS and outcome in {"paper_win", "paper_loss"}:
+    if permission not in SCORED_PAPER_PERMISSIONS and outcome in {"paper_win", "paper_loss"}:
         outcome = "paper_blocked_replay_" + ("would_win" if win else "would_lose")
     signal_state = preflip.get("signal_state") if isinstance(preflip.get("signal_state"), Mapping) else {}
     diagnostic_market_row: Mapping[str, Any] = row
@@ -566,7 +568,7 @@ def simulate_row(
         trial_reason = policy_reason if str(policy_reason).startswith("paper_trial_") else trial_paper_reason(row, preflip_status=preflip_status, preflip=preflip)
     scored_win = win if price_untrusted_reason is None else None
     scored_outcome = outcome
-    if price_untrusted_reason and permission in SIMULATED_PAPER_PERMISSIONS and outcome in {"paper_win", "paper_loss"}:
+    if price_untrusted_reason and permission in SCORED_PAPER_PERMISSIONS and outcome in {"paper_win", "paper_loss"}:
         scored_outcome = "paper_untrusted_price"
     simulated_payload = {
         "paper_trade_id": "|".join(
@@ -650,7 +652,14 @@ def simulate_row(
         "paper_soft_reason": soft_paper_reason(row, preflip_status, preflip) if permission == SOFT_SUPPORTED_PERMISSION else None,
         "paper_trial_reason": trial_reason,
         "paper_observation_reason": (
-            observation_paper_reason(row, preflip_status=preflip_status, preflip=preflip)
+            (
+                observation_paper_reason(row, preflip_status=preflip_status, preflip=preflip)
+                or (
+                    "paper_observation_yes_noise_quarantine"
+                    if is_yes_noise_quarantined(row)
+                    else "paper_observation"
+                )
+            )
             if permission == OBSERVATION_PERMISSION
             else None
         ),
@@ -700,8 +709,8 @@ def simulate_row(
             telegram_blocker.get("model_quality_only") if isinstance(telegram_blocker, Mapping) else None
         ),
         "paper_outcome": scored_outcome,
-        "paper_win": scored_win if permission in SIMULATED_PAPER_PERMISSIONS else None,
-        "paper_pnl_usd": pnl_for(win=scored_win, price=price, side=side, stake_usd=STAKE_USD) if permission in SIMULATED_PAPER_PERMISSIONS else None,
+        "paper_win": scored_win if permission in SCORED_PAPER_PERMISSIONS else None,
+        "paper_pnl_usd": pnl_for(win=scored_win, price=price, side=side, stake_usd=STAKE_USD) if permission in SCORED_PAPER_PERMISSIONS else None,
         "alignment_reason": row.get("alignment_reason"),
         "effective_alignment_reason": effective_alignment_reason,
         "read_only": True,

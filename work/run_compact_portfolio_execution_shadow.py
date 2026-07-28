@@ -20,6 +20,7 @@ from work.run_next_degree_limit_entry_shadow import (
     normalized_book,
     place_orders,
     read_appended,
+    sell_fill,
     update_order,
 )
 from work.decision_weather_passport import build_passport
@@ -36,6 +37,17 @@ BOOK_DIR_NAME = "temperature_ladder_books"
 MAX_CANDIDATE_AGE_SECONDS = 10 * 60
 NEIGHBOR_CAPTURE_WINDOW_SECONDS = 12
 NEIGHBOR_CAPTURE_TAIL_BYTES = 512 * 1024
+MAX_REPLACEMENT_BOOK_AGE_SECONDS = 90
+EXIT_LANE_TARGETS = {
+    "quick": None,
+    "profit_25": 0.25,
+    "profit_75": 0.75,
+}
+ACTIVE_EXPOSURE_STATUSES = {
+    "resting",
+    "fallback_waiting_fresh_book",
+    "filled",
+}
 
 
 def utc_now() -> datetime:
@@ -62,11 +74,48 @@ def active_candidates(payload: dict[str, Any], generated: datetime) -> list[dict
             "date": source.get("date"), "target_bucket": source.get("bucket"),
             "side": source.get("side"), "token_id": token,
             "selector_score": source.get("selector_score"),
+            "selector_decision": source.get("selector_decision"),
             "source_role_contract": source.get("source_role_contract"),
             "event_url": source.get("event_url"),
             "event_slug": source.get("event_slug"),
         })
     return result
+
+
+def decorate_order(
+    order: dict[str, Any],
+    candidate: dict[str, Any],
+    book: dict[str, Any],
+    generated: datetime,
+    outputs: Path,
+    book_paths: list[Path] | None = None,
+    *,
+    immediate_baseline: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    order.update({
+        "trace_id": candidate.get("trace_id"),
+        "strategy_id": candidate.get("strategy_id"),
+        "source_role_contract": candidate.get("source_role_contract"),
+        "event_url": candidate.get("event_url"),
+        "event_slug": candidate.get("event_slug"),
+        "selector_score": candidate.get("selector_score"),
+        "selector_decision": candidate.get("selector_decision"),
+        "decision_to_order_chain_complete": True,
+        "telegram_sent": False,
+        "real_order_sent": False,
+        "immediate_market_baseline": {
+            "fully_filled": immediate_baseline is not None,
+            "avg_price": immediate_baseline.get("fill_price") if immediate_baseline else None,
+            "entry_cash_usd": immediate_baseline.get("entry_cash_usd") if immediate_baseline else None,
+        },
+        # Evidence only.  It has no effect on candidate selection or execution.
+        "decision_weather_passport": build_passport(
+            outputs, candidate, book, generated.isoformat(),
+            neighbor_ladder(book_paths or [], book),
+        ),
+    })
+    ensure_exit_lanes(order)
+    return order
 
 
 def hybrid_order(
@@ -78,34 +127,149 @@ def hybrid_order(
     if hybrid is None:
         return None
     baseline = next((row for row in policies if row.get("policy") == "immediate_market"), None)
-    hybrid.update({
-        "trace_id": candidate.get("trace_id"),
-        "strategy_id": candidate.get("strategy_id"),
-        "source_role_contract": candidate.get("source_role_contract"),
-        "event_url": candidate.get("event_url"),
-        "event_slug": candidate.get("event_slug"),
-        "decision_to_order_chain_complete": True,
-        "telegram_sent": False,
-        "real_order_sent": False,
-        "immediate_market_baseline": {
-            "fully_filled": baseline is not None,
-            "avg_price": baseline.get("fill_price") if baseline else None,
-            "entry_cash_usd": baseline.get("entry_cash_usd") if baseline else None,
-        },
-        # Evidence only.  It has no effect on candidate selection or execution.
-        "decision_weather_passport": build_passport(
-            outputs, candidate, book, generated.isoformat(),
-            neighbor_ladder(book_paths or [], book),
-        ),
-    })
-    return hybrid
+    return decorate_order(
+        hybrid, candidate, book, generated, outputs, book_paths,
+        immediate_baseline=baseline,
+    )
+
+
+def ensure_exit_lanes(order: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    lanes = order.get("exit_lanes")
+    if not isinstance(lanes, dict):
+        if not order.get("filled_at_utc"):
+            return {}
+        lanes = {
+            name: {
+                "name": name,
+                "status": "OPEN",
+                "target_return": target,
+                "requires_real_executable_bid": True,
+            }
+            for name, target in EXIT_LANE_TARGETS.items()
+        }
+        lanes["hold"] = {
+            "name": "hold",
+            "status": "OFFICIAL_PENDING",
+            "official_settlement_only": True,
+        }
+        order["exit_lanes"] = lanes
+        if order.get("status") == "closed_tp25" and order.get("realized_pnl_usd") is not None:
+            lanes["profit_25"].update({
+                "status": "CLOSED_DEPTH_PROVEN",
+                "closed_at_utc": order.get("closed_at_utc"),
+                "realized_pnl_usd": order.get("realized_pnl_usd"),
+                "migration_note": "legacy_tp25_proof_before_multi_exit_runtime",
+            })
+        for name in ("quick", "profit_75"):
+            lanes[name]["observation_note"] = (
+                "not_reconstructable_before_multi_exit_runtime"
+            )
+    if order.get("official_settlement_confirmed") is True:
+        hold = lanes.get("hold")
+        if isinstance(hold, dict) and hold.get("status") == "OFFICIAL_PENDING":
+            hold.update({
+                "status": "CLOSED_OFFICIAL",
+                "closed_at_utc": order.get("official_settlement_at_utc") or order.get("closed_at_utc"),
+                "official_settlement_value": order.get("official_settlement_value"),
+                "realized_pnl_usd": order.get("realized_pnl_usd"),
+                "migration_note": "derived_from_existing_official_closeout",
+            })
+    return lanes
+
+
+def quarantine_unreconstructable_legacy_lanes(
+    order: dict[str, Any],
+    multi_exit_started_at_utc: object,
+) -> None:
+    """Never invent first-exit prices for positions filled before this runtime."""
+    filled = parse_time(order.get("filled_at_utc"))
+    started = parse_time(multi_exit_started_at_utc)
+    if filled is None or started is None or filled >= started:
+        return
+    lanes = ensure_exit_lanes(order)
+    for name in ("quick", "profit_75"):
+        lane = lanes.get(name)
+        if not isinstance(lane, dict):
+            continue
+        lane.clear()
+        lane.update({
+            "name": name,
+            "status": "LEGACY_NOT_RECONSTRUCTABLE",
+            "requires_real_executable_bid": True,
+            "observation_note": "not_reconstructable_before_multi_exit_runtime",
+        })
+
+
+def record_exit_lanes(order: dict[str, Any], row: dict[str, Any]) -> None:
+    captured = parse_time(row.get("captured_at_utc"))
+    filled = parse_time(order.get("filled_at_utc"))
+    if captured is None or filled is None or captured <= filled:
+        return
+    fill = sell_fill(row, float(order.get("requested_shares") or 0.0))
+    if not fill.get("fully_filled"):
+        return
+    entry_cash = float(order.get("entry_cash_usd") or order.get("stake_usd") or 0.0)
+    pnl = round(float(fill["net_proceeds_usd"]) - entry_cash, 8)
+    order["latest_executable_pnl_usd"] = pnl
+    prior = order.get("max_executable_pnl_usd")
+    if prior is None or pnl > float(prior):
+        order["max_executable_pnl_usd"] = pnl
+        order["max_executable_at_utc"] = captured.isoformat()
+    lanes = ensure_exit_lanes(order)
+    for name, target in EXIT_LANE_TARGETS.items():
+        lane = lanes.get(name)
+        if not isinstance(lane, dict) or lane.get("status") != "OPEN":
+            continue
+        reached = name == "quick" or pnl + 1e-9 >= float(order.get("stake_usd") or 1.0) * float(target)
+        if reached:
+            lane.update({
+                "status": "CLOSED_DEPTH_PROVEN",
+                "closed_at_utc": captured.isoformat(),
+                "realized_pnl_usd": pnl,
+                "exit_fill": fill,
+            })
+
+
+def update_compact_order(order: dict[str, Any], row: dict[str, Any]) -> None:
+    if order.get("status") in {"resting", "fallback_waiting_fresh_book"}:
+        update_order(order, row)
+        ensure_exit_lanes(order)
+        return
+    if order.get("filled_at_utc") and order.get("official_settlement_confirmed") is not True:
+        record_exit_lanes(order, row)
+
+
+def needs_exit_lane_observation(order: dict[str, Any]) -> bool:
+    if not order.get("filled_at_utc") or order.get("official_settlement_confirmed") is True:
+        return False
+    lanes = ensure_exit_lanes(order)
+    return any(
+        isinstance(lanes.get(name), dict) and lanes[name].get("status") == "OPEN"
+        for name in EXIT_LANE_TARGETS
+    )
 
 
 def execution_metrics(orders: list[dict[str, Any]]) -> dict[str, Any]:
     closed = [
         row for row in orders
-        if row.get("status") in {"closed_tp25", "closed_official"}
+        if row.get("status") in {"closed_tp25", "closed_official", "closed_replaced"}
     ]
+    lane_results: dict[str, dict[str, Any]] = {}
+    for lane_name in (*EXIT_LANE_TARGETS, "hold"):
+        values = []
+        for row in orders:
+            lanes = ensure_exit_lanes(row) if row.get("filled_at_utc") else row.get("exit_lanes")
+            lane = lanes.get(lane_name) if isinstance(lanes, dict) else None
+            if not isinstance(lane, dict) or lane.get("realized_pnl_usd") is None:
+                continue
+            values.append(float(lane["realized_pnl_usd"]))
+        lane_results[lane_name] = {
+            "cases": len(values),
+            "pnl_after_costs_usd": round(sum(values), 6),
+            "pnl_without_largest_winner_usd": (
+                round(sum(values) - max(values), 6) if values else 0.0
+            ),
+        }
     return {
         "order_intents": len(orders),
         "resting": sum(row.get("status") == "resting" for row in orders),
@@ -113,10 +277,15 @@ def execution_metrics(orders: list[dict[str, Any]]) -> dict[str, Any]:
         "closed": len(closed),
         "closed_tp25": sum(row.get("status") == "closed_tp25" for row in closed),
         "closed_official": sum(row.get("status") == "closed_official" for row in closed),
+        "closed_replaced": sum(row.get("status") == "closed_replaced" for row in closed),
+        "awaiting_official_settlement": sum(
+            row.get("status") == "awaiting_official_settlement" for row in orders
+        ),
         "expired_without_fill": sum(row.get("status") == "expired_not_proven_filled" for row in orders),
         "fallback_waiting": sum(row.get("status") == "fallback_waiting_fresh_book" for row in orders),
         "fallback_rejected_slippage": sum(row.get("status") == "fallback_rejected_slippage" for row in orders),
         "realized_pnl_usd": round(sum(float(row.get("realized_pnl_usd") or 0.0) for row in closed), 6),
+        "exit_lane_results": lane_results,
     }
 
 
@@ -173,7 +342,7 @@ def close_officially_settled_orders(
     settlements: dict[str, tuple[float, str | None]],
 ) -> None:
     for order in orders:
-        if order.get("status") != "filled":
+        if not order.get("filled_at_utc"):
             continue
         settlement = settlements.get(str(order.get("token_id") or ""))
         if settlement is None:
@@ -181,21 +350,141 @@ def close_officially_settled_orders(
         final_value, closed_at = settlement
         shares = float(order.get("requested_shares") or 0.0)
         entry_cash = float(order.get("entry_cash_usd") or order.get("stake_usd") or 0.0)
-        order.update({
-            "status": "closed_official",
-            "closed_at_utc": closed_at,
-            "official_settlement_value": final_value,
-            "official_settlement_confirmed": True,
-            "realized_pnl_usd": round(shares * final_value - entry_cash, 8),
-        })
+        hold_pnl = round(shares * final_value - entry_cash, 8)
+        lanes = ensure_exit_lanes(order)
+        hold = lanes.get("hold")
+        if isinstance(hold, dict) and hold.get("status") == "OFFICIAL_PENDING":
+            hold.update({
+                "status": "CLOSED_OFFICIAL",
+                "closed_at_utc": closed_at,
+                "official_settlement_value": final_value,
+                "realized_pnl_usd": hold_pnl,
+            })
+        order["official_settlement_value"] = final_value
+        order["official_settlement_confirmed"] = True
+        order["official_settlement_at_utc"] = closed_at
+        if order.get("status") in {"filled", "awaiting_official_settlement"}:
+            order.update({
+                "status": "closed_official",
+                "closed_at_utc": closed_at,
+                "realized_pnl_usd": hold_pnl,
+            })
 
 
 def city_has_active_exposure(orders: list[dict[str, Any]], city: object) -> bool:
     return any(
         row.get("city") == city
-        and row.get("status") in {"resting", "fallback_waiting_fresh_book", "filled"}
+        and row.get("status") in ACTIVE_EXPOSURE_STATUSES
         for row in orders
     )
+
+
+def order_market_date(order: dict[str, Any]) -> str:
+    return str(order.get("market_date") or order.get("date") or "")
+
+
+def active_city_orders(
+    orders: list[dict[str, Any]],
+    city: object,
+) -> list[dict[str, Any]]:
+    return [
+        row for row in orders
+        if row.get("city") == city and row.get("status") in ACTIVE_EXPOSURE_STATUSES
+    ]
+
+
+def release_prior_market_date(
+    orders: list[dict[str, Any]],
+    candidate: dict[str, Any],
+    generated: datetime,
+) -> None:
+    candidate_date = str(candidate.get("date") or "")
+    for order in active_city_orders(orders, candidate.get("city")):
+        prior_date = order_market_date(order)
+        if not prior_date or not candidate_date or prior_date >= candidate_date:
+            continue
+        if order.get("status") == "filled":
+            order.update({
+                "status": "awaiting_official_settlement",
+                "active_market_exposure": False,
+                "released_at_utc": generated.isoformat(),
+                "release_reason": "prior_market_date_no_longer_blocks_new_city_date",
+            })
+        else:
+            order.update({
+                "status": "expired_not_proven_filled",
+                "expired_at_utc": generated.isoformat(),
+                "release_reason": "unfilled_prior_market_date_expired",
+            })
+
+
+def calculated_replacement_order(
+    old_order: dict[str, Any],
+    candidate: dict[str, Any],
+    old_book: dict[str, Any] | None,
+    new_book: dict[str, Any],
+    generated: datetime,
+    outputs: Path,
+    book_paths: list[Path],
+) -> dict[str, Any] | None:
+    if old_order.get("status") != "filled" or not isinstance(old_book, dict):
+        return None
+    if str(old_order.get("token_id") or "") == str(candidate.get("token_id") or ""):
+        return None
+    old_captured = parse_time(old_book.get("captured_at_utc"))
+    if (
+        old_captured is None
+        or not 0 <= (generated - old_captured).total_seconds() <= MAX_REPLACEMENT_BOOK_AGE_SECONDS
+    ):
+        return None
+    physical_rearm = candidate.get("selector_decision") == "selected_after_physical_wu_rearm"
+    old_score = old_order.get("selector_score")
+    new_score = candidate.get("selector_score")
+    score_improved = (
+        old_score is not None
+        and new_score is not None
+        and float(new_score) >= float(old_score) + 5.0
+    )
+    if not (physical_rearm or score_improved):
+        return None
+    old_fill = sell_fill(old_book, float(old_order.get("requested_shares") or 0.0))
+    if not old_fill.get("fully_filled"):
+        return None
+    policies = place_orders(candidate, new_book, generated)
+    immediate = next((row for row in policies if row.get("policy") == "immediate_market"), None)
+    if immediate is None:
+        return None
+    entry_cash = float(old_order.get("entry_cash_usd") or old_order.get("stake_usd") or 0.0)
+    replacement_pnl = round(float(old_fill["net_proceeds_usd"]) - entry_cash, 8)
+    old_order.update({
+        "status": "closed_replaced",
+        "closed_at_utc": generated.isoformat(),
+        "realized_pnl_usd": replacement_pnl,
+        "replacement_exit_fill": old_fill,
+        "replaced_by_candidate_key": candidate.get("candidate_key"),
+        "replacement_reason": (
+            "physical_wu_rearm" if physical_rearm else "higher_pre_entry_selector_score"
+        ),
+    })
+    ensure_exit_lanes(old_order)
+    decorated = decorate_order(
+        immediate,
+        candidate,
+        new_book,
+        generated,
+        outputs,
+        book_paths,
+        immediate_baseline=immediate,
+    )
+    decorated.update({
+        "policy": "calculated_replacement_immediate_market",
+        "replacement_of_candidate_key": old_order.get("candidate_key"),
+        "replacement_old_exit_pnl_usd": replacement_pnl,
+        "replacement_old_exit_fill": old_fill,
+        "replacement_new_entry_cash_usd": immediate.get("entry_cash_usd"),
+        "replacement_economics_proven": True,
+    })
+    return decorated
 
 
 def neighbor_ladder(paths: list[Path], anchor: dict[str, Any]) -> list[dict[str, Any]]:
@@ -255,9 +544,20 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
             "schema_version": "compact_portfolio_execution_shadow_state_v1",
             "started_at_utc": generated.isoformat(), "cursors": {}, "latest_books": {}, "orders": [],
         }
+    multi_exit_started = state.setdefault(
+        "multi_exit_started_at_utc",
+        generated.isoformat(),
+    )
     orders = state.setdefault("orders", [])
+    for order in orders:
+        quarantine_unreconstructable_legacy_lanes(order, multi_exit_started)
     relevant = {str(row["token_id"]) for row in candidates}
-    relevant.update(str(row.get("token_id")) for row in orders if row.get("status") in {"resting", "fallback_waiting_fresh_book", "filled"})
+    relevant.update(
+        str(row.get("token_id"))
+        for row in orders
+        if row.get("status") in ACTIVE_EXPOSURE_STATUSES
+        or needs_exit_lane_observation(row)
+    )
 
     paths = []
     appended = []
@@ -297,7 +597,7 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
         by_token.setdefault(str(row.get("token_id")), []).append(row)
     for order in orders:
         for row in by_token.get(str(order.get("token_id")), []):
-            update_order(order, row)
+            update_compact_order(order, row)
     expire_orders(orders, generated)
     close_officially_settled_orders(orders, official_settlements(outputs))
 
@@ -305,10 +605,24 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
     for candidate in candidates:
         if candidate["candidate_key"] in existing:
             continue
-        if city_has_active_exposure(orders, candidate.get("city")):
-            continue
+        release_prior_market_date(orders, candidate, generated)
         book = state.get("latest_books", {}).get(candidate["token_id"])
         if not isinstance(book, dict):
+            continue
+        active = active_city_orders(orders, candidate.get("city"))
+        if active:
+            replacement = calculated_replacement_order(
+                active[0],
+                candidate,
+                state.get("latest_books", {}).get(str(active[0].get("token_id") or "")),
+                book,
+                generated,
+                outputs,
+                paths,
+            )
+            if replacement is not None:
+                orders.append(replacement)
+                existing.add(candidate["candidate_key"])
             continue
         order = hybrid_order(candidate, book, generated, outputs, paths)
         if order is not None:
@@ -316,14 +630,44 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
             existing.add(candidate["candidate_key"])
 
     state["updated_at_utc"] = generated.isoformat()
+    summary = execution_metrics(orders)
+    clean_multi_exit_orders = [
+        order for order in orders
+        if (
+            parse_time(order.get("filled_at_utc")) is not None
+            and parse_time(order.get("filled_at_utc")) >= parse_time(multi_exit_started)
+        )
+    ]
+    summary.update({
+        "clean_multi_exit_cohort_started_at_utc": multi_exit_started,
+        "clean_multi_exit_cohort_filled": len(clean_multi_exit_orders),
+        "clean_multi_exit_lane_results": execution_metrics(clean_multi_exit_orders)[
+            "exit_lane_results"
+        ],
+        "legacy_comparison_warning_ru": (
+            "Старые +25% и официальное удержание относятся к разным наборам. "
+            "Честное сравнение всех выходов начинается с clean_multi_exit_cohort_started_at_utc."
+        ),
+    })
     report = {
         "schema_version": "compact_portfolio_execution_shadow_v1",
         "generated_at_utc": generated.isoformat(),
         "name_ru": "Исполнение одной лучшей бумажной сделки на город",
-        "policy": "short limit first; after 120 seconds controlled market fallback capped at 25%; exit only on full executable bid at +25%",
-        "summary": execution_metrics(orders),
+        "policy": (
+            "short limit first; after 120 seconds controlled market fallback capped at 25%; "
+            "quick, +25%, +75% and official hold exits are recorded independently from real full-depth bids"
+        ),
+        "summary": summary,
         "orders": orders,
-        "paper_only": True, "telegram_permission": False, "order_permission": False, "live_permission": False,
+        "paper_only": True,
+        "telegram_permission": False,
+        "order_permission": False,
+        "live_permission": False,
+        "risk_permission": False,
+        "telegram_sent": False,
+        "real_orders_sent": 0,
+        "live_flags_changed": False,
+        "risk_limits_changed": False,
     }
     atomic_json(state_path, state)
     atomic_json(outputs / REPORT_NAME, report)

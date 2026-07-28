@@ -5,10 +5,16 @@ from pathlib import Path
 
 from work.run_compact_portfolio_execution_shadow import (
     SETTLEMENT_CACHE_NAME,
+    calculated_replacement_order,
     city_has_active_exposure,
     close_officially_settled_orders,
+    execution_metrics,
+    ensure_exit_lanes,
+    needs_exit_lane_observation,
     official_closeout_report,
     official_settlements,
+    record_exit_lanes,
+    release_prior_market_date,
 )
 from work.run_next_degree_limit_entry_shadow import place_orders, update_order
 
@@ -45,11 +51,215 @@ def test_one_city_rule_blocks_second_active_position() -> None:
     assert city_has_active_exposure([{"city": "Test city", "status": "filled"}], "Test city")
 
 
+def test_prior_market_date_waiting_for_settlement_does_not_block_new_date() -> None:
+    orders = [{
+        "city": "Test city",
+        "market_date": "2026-07-27",
+        "status": "filled",
+        "filled_at_utc": "2026-07-27T12:00:00+00:00",
+    }]
+    release_prior_market_date(
+        orders,
+        {"city": "Test city", "date": "2026-07-28"},
+        datetime(2026, 7, 28, 8, tzinfo=timezone.utc),
+    )
+    assert orders[0]["status"] == "awaiting_official_settlement"
+    assert not city_has_active_exposure(orders, "Test city")
+
+
+def test_parallel_exit_lanes_do_not_close_shared_position() -> None:
+    order = {
+        "status": "filled",
+        "filled_at_utc": "2026-07-28T10:00:00+00:00",
+        "requested_shares": 10.0,
+        "entry_cash_usd": 1.04,
+        "stake_usd": 1.0,
+    }
+    row = {
+        "captured_at_utc": "2026-07-28T10:05:00+00:00",
+        "bids_top": [{"price": 0.19, "size": 20.0}],
+    }
+    record_exit_lanes(order, row)
+    assert order["status"] == "filled"
+    assert order["exit_lanes"]["quick"]["status"] == "CLOSED_DEPTH_PROVEN"
+    assert order["exit_lanes"]["profit_25"]["status"] == "CLOSED_DEPTH_PROVEN"
+    assert order["exit_lanes"]["profit_75"]["status"] == "CLOSED_DEPTH_PROVEN"
+    assert order["exit_lanes"]["hold"]["status"] == "OFFICIAL_PENDING"
+    assert not needs_exit_lane_observation(order)
+
+
+def test_exit_lane_report_keeps_largest_winner_visible() -> None:
+    orders = [
+        {
+            "exit_lanes": {
+                "quick": {"realized_pnl_usd": -0.1},
+                "profit_25": {"realized_pnl_usd": 0.3},
+                "profit_75": {"realized_pnl_usd": 1.0},
+                "hold": {},
+            }
+        },
+        {
+            "exit_lanes": {
+                "quick": {"realized_pnl_usd": -0.2},
+                "profit_25": {"realized_pnl_usd": 2.0},
+                "profit_75": {},
+                "hold": {},
+            }
+        },
+    ]
+    lanes = execution_metrics(orders)["exit_lane_results"]
+    assert lanes["profit_25"] == {
+        "cases": 2,
+        "pnl_after_costs_usd": 2.3,
+        "pnl_without_largest_winner_usd": 0.3,
+    }
+    assert lanes["quick"]["pnl_after_costs_usd"] == -0.3
+
+
+def test_legacy_results_are_migrated_without_inventing_missing_exit_prices() -> None:
+    legacy_tp25 = {
+        "status": "closed_tp25",
+        "filled_at_utc": "2026-07-27T10:00:00+00:00",
+        "closed_at_utc": "2026-07-27T10:05:00+00:00",
+        "realized_pnl_usd": 0.26,
+    }
+    lanes = ensure_exit_lanes(legacy_tp25)
+    assert lanes["profit_25"]["realized_pnl_usd"] == 0.26
+    assert "realized_pnl_usd" not in lanes["quick"]
+    assert lanes["profit_75"]["observation_note"] == "not_reconstructable_before_multi_exit_runtime"
+
+    legacy_official = {
+        "status": "closed_official",
+        "filled_at_utc": "2026-07-27T10:00:00+00:00",
+        "closed_at_utc": "2026-07-27T23:00:00+00:00",
+        "official_settlement_confirmed": True,
+        "official_settlement_value": 1.0,
+        "realized_pnl_usd": 3.2,
+    }
+    official_lanes = ensure_exit_lanes(legacy_official)
+    assert official_lanes["hold"]["status"] == "CLOSED_OFFICIAL"
+    assert official_lanes["hold"]["realized_pnl_usd"] == 3.2
+
+
 def test_official_settlement_closes_loss_with_entry_cost() -> None:
-    orders = [{"status": "filled", "token_id": "loser", "requested_shares": 12.0, "entry_cash_usd": 1.047}]
+    orders = [{
+        "status": "filled",
+        "token_id": "loser",
+        "requested_shares": 12.0,
+        "entry_cash_usd": 1.047,
+        "filled_at_utc": "2026-07-25T12:00:00+00:00",
+    }]
     close_officially_settled_orders(orders, {"loser": (0.0, "2026-07-25T15:00:00+00:00")})
     assert orders[0]["status"] == "closed_official"
     assert orders[0]["realized_pnl_usd"] == -1.047
+    assert orders[0]["exit_lanes"]["hold"]["realized_pnl_usd"] == -1.047
+
+
+def test_calculated_replacement_uses_real_exit_and_entry_depth(tmp_path: Path) -> None:
+    old = {
+        "status": "filled",
+        "candidate_key": "old",
+        "city": "Test city",
+        "station": "TEST",
+        "market_date": "2026-07-28",
+        "token_id": "old-token",
+        "selector_score": 70,
+        "filled_at_utc": "2026-07-28T10:00:00+00:00",
+        "requested_shares": 5.0,
+        "entry_cash_usd": 1.04,
+        "stake_usd": 1.0,
+    }
+    generated = datetime(2026, 7, 28, 10, 5, tzinfo=timezone.utc)
+    old_book = {
+        "captured_at_utc": "2026-07-28T10:04:30+00:00",
+        "bids_top": [{"price": 0.18, "size": 20.0}],
+    }
+    new_book = book(generated - timedelta(seconds=20))
+    new_book["token_id"] = "new-token"
+    replacement = calculated_replacement_order(
+        old,
+        {
+            **candidate(),
+            "candidate_key": "new",
+            "trace_id": "new",
+            "date": "2026-07-28",
+            "token_id": "new-token",
+            "selector_score": 90,
+            "selector_decision": "selected_after_physical_wu_rearm",
+        },
+        old_book,
+        new_book,
+        generated,
+        tmp_path,
+        [],
+    )
+    assert replacement is not None
+    assert old["status"] == "closed_replaced"
+    assert replacement["status"] == "filled"
+    assert replacement["replacement_economics_proven"] is True
+    assert replacement["replacement_of_candidate_key"] == "old"
+
+
+def test_replacement_cannot_round_trip_same_token_or_unknown_old_score(tmp_path: Path) -> None:
+    generated = datetime(2026, 7, 28, 10, 5, tzinfo=timezone.utc)
+    old = {
+        "status": "filled",
+        "candidate_key": "old",
+        "city": "Test city",
+        "market_date": "2026-07-28",
+        "token_id": "same-token",
+        "filled_at_utc": "2026-07-28T10:00:00+00:00",
+        "requested_shares": 5.0,
+        "entry_cash_usd": 1.04,
+        "stake_usd": 1.0,
+    }
+    old_book = {
+        "captured_at_utc": "2026-07-28T10:04:30+00:00",
+        "bids_top": [{"price": 0.18, "size": 20.0}],
+    }
+    new_book = book(generated - timedelta(seconds=20))
+    same_token = {
+        **candidate(),
+        "candidate_key": "new",
+        "date": "2026-07-28",
+        "token_id": "same-token",
+        "selector_score": 90,
+    }
+    assert calculated_replacement_order(
+        old, same_token, old_book, new_book, generated, tmp_path, []
+    ) is None
+    different_token = {**same_token, "token_id": "different-token"}
+    assert calculated_replacement_order(
+        old, different_token, old_book, new_book, generated, tmp_path, []
+    ) is None
+    assert old["status"] == "filled"
+
+
+def test_legacy_positions_cannot_invent_quick_or_profit75_exits() -> None:
+    order = {
+        "status": "filled",
+        "filled_at_utc": "2026-07-28T10:00:00+00:00",
+        "requested_shares": 5.0,
+        "entry_cash_usd": 1.0,
+        "exit_lanes": {
+            "quick": {"status": "CLOSED_DEPTH_PROVEN", "realized_pnl_usd": 9.0},
+            "profit_25": {"status": "OPEN", "target_return": 0.25},
+            "profit_75": {"status": "OPEN", "target_return": 0.75},
+            "hold": {"status": "OFFICIAL_PENDING"},
+        },
+    }
+    from work.run_compact_portfolio_execution_shadow import (
+        quarantine_unreconstructable_legacy_lanes,
+    )
+
+    quarantine_unreconstructable_legacy_lanes(
+        order, "2026-07-28T20:03:31+00:00"
+    )
+
+    assert order["exit_lanes"]["quick"]["status"] == "LEGACY_NOT_RECONSTRUCTABLE"
+    assert order["exit_lanes"]["quick"].get("realized_pnl_usd") is None
+    assert order["exit_lanes"]["profit_75"]["status"] == "LEGACY_NOT_RECONSTRUCTABLE"
+    assert order["exit_lanes"]["profit_25"]["status"] == "OPEN"
 
 
 def test_compact_executor_reads_canonical_pair_settlement_cache(tmp_path: Path) -> None:

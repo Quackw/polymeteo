@@ -442,7 +442,14 @@ def diagnostic_blocker_subclass(
     if blocker == "passed":
         return "passed"
     if blocker == "observation":
-        return observation_paper_reason(row, preflip_status=preflip_status, preflip=preflip) or "paper_observation"
+        if is_yes_noise_quarantined(row):
+            return "paper_observation_yes_noise_quarantine"
+        reason = observation_paper_reason(row, preflip_status=preflip_status, preflip=preflip)
+        if reason:
+            return reason
+        if "no_strategy_bucket_alignment" in preflip_reasons(preflip):
+            return "paper_observation_bucket_alignment"
+        return "paper_observation"
     gate = str(row.get("weather_brain_gate") or "")
     timing = paper_timing_label(preflip)
     if blocker == "timing":
@@ -556,7 +563,10 @@ def sim_permission(
     if is_side_after_fact_market_moved(row, city_preflip):
         return "paper_blocked_after_fact_market_moved", preflip_status, city_preflip
     if is_yes_noise_quarantined(row):
-        return "paper_blocked_yes_noise_quarantine", preflip_status, city_preflip
+        # Preserve the signal and its eventual outcome without admitting it to
+        # a monetary paper lane.  Quarantine is an observation label, not a
+        # blind spot.
+        return OBSERVATION_PERMISSION, preflip_status, city_preflip
     if exploratory_soft_support(row, preflip_status=preflip_status, preflip=city_preflip):
         return SOFT_SUPPORTED_PERMISSION, preflip_status, city_preflip
     trial_reason = trial_paper_reason(row, preflip_status=preflip_status, preflip=city_preflip)
@@ -568,6 +578,14 @@ def sim_permission(
     if bucket_hold_paper_supported(row, preflip_status=preflip_status, preflip=preflip):
         return STRICT_SUPPORTED_PERMISSION, preflip_status, preflip
     if observation_paper_reason(row, preflip_status=preflip_status, preflip=city_preflip):
+        return OBSERVATION_PERMISSION, preflip_status, city_preflip
+    if (
+        preflip_status in {"cancelled", "weakened", "not_active"}
+        and str(row.get("weather_brain_gate") or "") == "weather_brain_primary_aligned"
+        and "no_strategy_bucket_alignment" in preflip_reasons(city_preflip)
+    ):
+        # The missing aligned bucket/price makes this non-executable, but the
+        # weather idea still belongs in the census and must receive an outcome.
         return OBSERVATION_PERMISSION, preflip_status, city_preflip
     if preflip_status in {"cancelled", "weakened", "not_active"}:
         return "paper_blocked_by_signal_state", preflip_status, city_preflip

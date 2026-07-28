@@ -66,7 +66,7 @@ def test_extreme_thermal_core_strategy_price_does_not_score_pnl(tmp_path: Path) 
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["entry_price"] == 0.0005
     assert row["price_trust_status"] == "untrusted"
     assert row["price_untrusted_reason"] == "untrusted_extreme_thermal_core_strategy_price"
@@ -246,7 +246,7 @@ def test_blocked_candidate_is_replay_only_without_pnl(tmp_path: Path) -> None:
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_outcome"] == "paper_blocked_replay_would_win"
     assert row["paper_pnl_usd"] is None
 
@@ -266,7 +266,7 @@ def test_clean_current_printed_bucket_probe_is_quarantined(tmp_path: Path) -> No
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_outcome"] == "paper_pending_truth"
     assert row["paper_pnl_usd"] is None
@@ -288,7 +288,7 @@ def test_uncertain_current_printed_bucket_probe_stays_blocked(tmp_path: Path) ->
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
 
@@ -315,7 +315,7 @@ def test_cancelled_cheap_current_printed_bucket_probe_stays_blocked(tmp_path: Pa
 
     row = payload["rows"][0]
     assert row["preflip_signal_status"] == "cancelled"
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
 
@@ -335,7 +335,7 @@ def test_expensive_current_printed_bucket_probe_stays_blocked(tmp_path: Path) ->
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
 
@@ -367,7 +367,7 @@ def test_bad_yes_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> N
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
 
@@ -387,7 +387,7 @@ def test_late_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -> None
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
 
@@ -409,7 +409,7 @@ def test_lesson_only_current_printed_bucket_probe_stays_blocked(tmp_path: Path) 
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
 
@@ -432,7 +432,7 @@ def test_far_bucket_current_printed_bucket_probe_stays_blocked(tmp_path: Path) -
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
 
@@ -457,7 +457,7 @@ def test_late_weather_current_printed_bucket_probe_stays_blocked(tmp_path: Path)
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_pnl_usd"] is None
 

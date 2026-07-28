@@ -283,6 +283,8 @@ def test_source_drilldown_marks_truth_between_metar_wu_split_as_unresolved_hard_
     tg = tmp_path / "tg.json"
     paper = tmp_path / "paper.json"
     strict = tmp_path / "strict.json"
+    intraday = tmp_path / "intraday.json"
+    city_timing = tmp_path / "city_timing.json"
     write_json(
         cal,
         {
@@ -347,6 +349,8 @@ def test_source_drilldown_marks_truth_between_metar_wu_split_as_unresolved_hard_
         },
     )
     write_json(strict, {"summary": {}, "rows": []})
+    write_json(intraday, {"summary": {}, "rows": []})
+    write_json(city_timing, {"summary": {}, "rows": []})
 
     payload = source.build_payload(
         calibration_json=cal,
@@ -355,8 +359,10 @@ def test_source_drilldown_marks_truth_between_metar_wu_split_as_unresolved_hard_
         source_truth_json=truth,
         settlement_json=settle,
         tg_blocker_json=tg,
+        intraday_replay_json=intraday,
         paper_sim_json=paper,
         strict_signal_json=strict,
+        city_timing_json=city_timing,
         generated_at_utc="2026-06-09T13:05:00+00:00",
     )
 

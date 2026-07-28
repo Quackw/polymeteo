@@ -23,7 +23,7 @@ def test_printed_bucket_market_lag_v2_is_quarantined_from_trial_lane(tmp_path: P
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
     assert row["paper_outcome"] == "paper_blocked_replay_would_win"
     assert row["paper_pnl_usd"] is None
@@ -132,15 +132,15 @@ def test_money_lane_near_support_gets_observation_not_supported(tmp_path: Path) 
     row = payload["rows"][0]
     assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_observation_reason"] == "paper_observation_bucket_alignment"
-    assert row["paper_outcome"] == "paper_win"
-    assert row["paper_pnl_usd"] is not None
+    assert row["paper_outcome"] == "paper_blocked_replay_would_win"
+    assert row["paper_pnl_usd"] is None
     assert row["diagnostic_blocker_class"] == "observation"
     assert payload["summary"]["paper_observation_candidate_rows"] == 1
     assert payload["summary"]["paper_supported_rows"] == 0
     assert payload["summary"]["paper_soft_supported_rows"] == 0
     assert payload["summary"]["paper_trial_supported_rows"] == 0
-    assert payload["summary"]["paper_observation_closed_rows"] == 1
-    assert payload["summary"]["paper_observation_wins"] == 1
+    assert payload["summary"]["paper_observation_closed_rows"] == 0
+    assert payload["summary"]["paper_observation_wins"] == 0
     assert payload["summary"]["by_observation_reason"] == {"paper_observation_bucket_alignment": 1}
 
 
@@ -195,7 +195,7 @@ def test_fast_warm_breakout_is_quarantined_from_watch_only_lane(tmp_path: Path) 
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
 
 
@@ -216,7 +216,7 @@ def test_yes_ladder_hot_is_quarantined_from_watch_only_lane(tmp_path: Path) -> N
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
+    assert row["paper_permission"] == "paper_observation_candidate"
     assert row["paper_trial_reason"] is None
 
 
@@ -267,14 +267,14 @@ def test_yes_ladder_hot_early_uncertain_is_quarantined_not_observation(tmp_path:
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
-    assert row["paper_observation_reason"] is None
+    assert row["paper_permission"] == "paper_observation_candidate"
+    assert row["paper_observation_reason"] == "paper_observation_yes_noise_quarantine"
     assert row["paper_trial_reason"] is None
     assert row["paper_outcome"] == "paper_blocked_replay_would_win"
-    assert row["diagnostic_blocker_class"] == "yes_noise"
-    assert payload["summary"]["paper_observation_candidate_rows"] == 0
+    assert row["diagnostic_blocker_class"] == "observation"
+    assert payload["summary"]["paper_observation_candidate_rows"] == 1
     assert payload["summary"]["paper_trial_supported_rows"] == 0
-    assert payload["summary"]["by_observation_reason"] == {}
+    assert payload["summary"]["by_observation_reason"] == {"paper_observation_yes_noise_quarantine": 1}
 
 
 def test_yes_observation_rejects_expensive_or_weather_blocked_chase(tmp_path: Path) -> None:
@@ -316,9 +316,9 @@ def test_yes_observation_rejects_expensive_or_weather_blocked_chase(tmp_path: Pa
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_yes_noise_quarantine"
-    assert row["paper_observation_reason"] is None
-    assert payload["summary"]["paper_observation_candidate_rows"] == 0
+    assert row["paper_permission"] == "paper_observation_candidate"
+    assert row["paper_observation_reason"] == "paper_observation_yes_noise_quarantine"
+    assert payload["summary"]["paper_observation_candidate_rows"] == 1
 
 
 def test_trial_lane_blocks_after_fact_market_moved(tmp_path: Path) -> None:

@@ -315,6 +315,16 @@ STATION_PROFILES: Dict[str, StationProfile] = {
         daily_date_column="local_date",
         daily_tmax_column="daily_max_c",
     ),
+    "ZGGG": StationProfile(
+        station_id="ZGGG",
+        city="Guangzhou",
+        hourly_path=BASE_DIR / "reports" / "analysis" / "ZGGG_hourly_archive.csv",
+        daily_path=BASE_DIR / "reports" / "analysis" / "ZGGG_daily_max_series.csv",
+        hourly_time_column="timestamp_local",
+        hourly_temp_column="temp_c",
+        daily_date_column="local_date",
+        daily_tmax_column="daily_max_c",
+    ),
     "ZUUU": StationProfile(
         station_id="ZUUU",
         city="Chengdu",

@@ -42,8 +42,8 @@ def test_bucket_hold_watch_does_not_open_paper_lane(tmp_path: Path) -> None:
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
-    assert row["base_paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["paper_permission"] == "paper_observation_candidate"
+    assert row["base_paper_permission"] == "paper_observation_candidate"
     assert row["preflip_signal_status"] == "active"
     assert row["preflip_alert_status"] == "bucket_hold_watch"
     assert payload["summary"]["paper_supported_rows"] == 0
@@ -75,8 +75,8 @@ def test_bucket_hold_late_timing_stays_blocked_in_paper_lane(tmp_path: Path) -> 
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_by_weather_brain"
-    assert row["base_paper_permission"] == "paper_blocked_by_weather_brain"
+    assert row["paper_permission"] == "paper_observation_candidate"
+    assert row["base_paper_permission"] == "paper_observation_candidate"
     assert row["preflip_signal_status"] == "active"
     assert row["preflip_alert_status"] == "bucket_hold_strong"
     assert row["paper_timing_label"] == "late_hold"
@@ -110,7 +110,14 @@ def test_city_quarantine_overrides_supported_permission(tmp_path: Path) -> None:
 def test_city_quarantine_takes_precedence_over_strategy_shadow_only(tmp_path: Path) -> None:
     payload = build(
         tmp_path,
-        alignment_rows=[alignment_row(icao="EDDM", city="Munich")],
+        alignment_rows=[
+            alignment_row(
+                icao="EDDM",
+                city="Munich",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
+            )
+        ],
         truth_rows=[],
     )
 
@@ -126,6 +133,8 @@ def test_city_quarantine_still_applies_to_bucket_hold_lane(tmp_path: Path) -> No
             alignment_row(
                 icao="HKO",
                 city="Hong Kong",
+                strategy="pre_peak_stall_upper_NO",
+                side="NO",
                 weather_brain_gate="weather_brain_bucket_hold_supported",
                 strategy_bucket=32,
             )
@@ -202,6 +211,7 @@ def test_preflip_lookup_prefers_matching_local_date_before_city_fallback(tmp_pat
                 icao="LTFM",
                 city="Istanbul",
                 local_date="2026-06-04",
+                strategy="confirmed_bucket_lag",
                 weather_brain_gate="weather_brain_bucket_hold_supported",
                 strategy_bucket=22,
             )

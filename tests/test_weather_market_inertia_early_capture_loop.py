@@ -48,7 +48,8 @@ def test_early_capture_loop_has_operator_asian_preopen_profile() -> None:
     text = script_text()
 
     assert 'PROFILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE:-default}"' in text
-    assert 'if [[ "${PROFILE}" == "asian_preopen" ]]; then' in text
+    assert "asian_preopen)" in text
+    assert 'if [[ "${PREOPEN_PROFILE}" == "1" ]]; then' in text
     assert 'INTERVAL_DEFAULT="300"' in text
     assert 'MAX_RUNS_DEFAULT="72"' in text
     assert 'MAX_LOAD_DEFAULT="1.75"' in text

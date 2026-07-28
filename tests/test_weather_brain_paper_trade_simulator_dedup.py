@@ -127,8 +127,8 @@ def test_duplicate_soft_and_blocked_case_keeps_soft_canonical(tmp_path: Path) ->
 
     row = payload["rows"][0]
     assert row["paper_permission"] == "paper_sim_weather_supported_soft"
-    assert row["paper_case_permissions_seen"] == ["paper_blocked_by_weather_brain", "paper_sim_weather_supported_soft"]
-    assert row["most_conservative_permission_seen"] == "paper_blocked_by_weather_brain"
+    assert row["paper_case_permissions_seen"] == ["paper_observation_candidate", "paper_sim_weather_supported_soft"]
+    assert row["most_conservative_permission_seen"] == "paper_observation_candidate"
     assert payload["summary"]["paper_soft_supported_rows"] == 1
 
 
@@ -193,4 +193,3 @@ def test_history_accumulates_paper_case_across_snapshot_rebuilds(tmp_path: Path)
         "paper_blocked_by_weather_brain",
         "paper_sim_weather_supported",
     ]
-

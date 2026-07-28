@@ -43,10 +43,10 @@ def test_primary_aligned_missing_strategy_bucket_is_not_counted_as_repair_focus(
     )
 
     row = payload["rows"][0]
-    assert row["paper_permission"] == "paper_blocked_by_signal_state"
-    assert row["diagnostic_blocker_reason_group"] == "no_strategy_bucket_alignment"
+    assert row["paper_permission"] == "paper_observation_candidate"
+    assert row["diagnostic_blocker_reason_group"] == "paper_observation_bucket_alignment"
     assert row["preflip_bucket_link_status"] == "missing_strategy_bucket"
-    assert payload["summary"]["paper_money_lane_current_actionable_blocked_rows"] == 1
+    assert payload["summary"]["paper_money_lane_current_actionable_blocked_rows"] == 0
     assert payload["summary"]["paper_money_lane_current_repair_focus_rows"] == 0
     assert payload["summary"]["paper_money_lane_current_repair_focus_icaos"] == []
     assert payload["summary"]["paper_money_lane_current_repair_focus_details"] == []
@@ -136,10 +136,10 @@ def test_review_only_city_quarantine_is_not_counted_as_live_repair_focus(tmp_pat
 
     row = payload["rows"][0]
     assert row["strategy_decision"] == "review_only_city_quarantine"
-    assert row["paper_permission"] == "paper_blocked_by_signal_state"
-    assert row["diagnostic_blocker_reason_group"] == "no_strategy_bucket_alignment"
+    assert row["paper_permission"] == "paper_observation_candidate"
+    assert row["diagnostic_blocker_reason_group"] == "paper_observation_bucket_alignment"
     assert row["preflip_bucket_link_status"] != "missing_strategy_bucket"
-    assert payload["summary"]["paper_money_lane_current_actionable_blocked_rows"] == 1
+    assert payload["summary"]["paper_money_lane_current_actionable_blocked_rows"] == 0
     assert payload["summary"]["paper_money_lane_current_repair_focus_rows"] == 0
     assert payload["summary"]["paper_money_lane_current_repair_focus_icaos"] == []
     assert payload["summary"]["paper_money_lane_current_repair_focus_details"] == []
