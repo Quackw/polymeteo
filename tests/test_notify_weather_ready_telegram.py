@@ -102,4 +102,4 @@ def test_fifth_layer_summary_keeps_the_warning_visible():
     )
     assert summary.startswith("началось охлаждение")
     assert "максимум 29°C" in summary
-    assert "sustained cooling" in summary
+    assert "после достигнутого максимума держится охлаждение" in summary

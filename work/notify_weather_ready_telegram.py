@@ -167,11 +167,21 @@ def fifth_layer_summary(row: dict[str, Any]) -> str:
     if maximum is not None:
         temperatures.append(f"максимум {maximum:g}°C")
     hard_blocks = decision.get("hard_blocks")
-    block = (
+    raw_block = (
         str(hard_blocks[0])
         if isinstance(hard_blocks, list) and hard_blocks
         else ""
     )
+    block_text = {
+        "sustained cooling after the observed maximum": (
+            "после достигнутого максимума держится охлаждение"
+        ),
+        "observed maximum has not been confirmed": (
+            "достигнутый максимум ещё не подтверждён"
+        ),
+        "weather observations are stale": "погодные наблюдения устарели",
+    }
+    block = block_text.get(raw_block, raw_block)
     text = verdict
     if temperatures:
         text += "; " + ", ".join(temperatures)
