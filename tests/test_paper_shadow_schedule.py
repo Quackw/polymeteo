@@ -25,6 +25,13 @@ def test_heavy_accounting_does_not_hold_prospective_census_lock() -> None:
     assert "--fee-rate 0.05" in prospective
 
 
+def test_heavy_accounting_skips_busy_collector_without_dropping_census() -> None:
+    accounting = unit("weather-degree-transition-accounting-shadow.service")
+
+    assert "/proc/loadavg" in accounting
+    assert "skipped reconciliation remains pending" in accounting
+
+
 def test_duplicate_path_trigger_is_removed_and_accounting_is_spaced_out() -> None:
     assert not (UNITS / "weather-degree-transition-accounting-shadow.path").exists()
     timer = unit("weather-degree-transition-accounting-shadow.timer")

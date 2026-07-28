@@ -10,6 +10,10 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-degree-transition
 RuntimeDirectoryPreserve=yes
 ExecCondition=/bin/sh -c '! /usr/bin/systemctl is-active --quiet weather-degree-transition-prospective-shadow.service'
+# A historical backlog must never compete with fresh observation on the
+# one-core collector.  A skipped reconciliation remains pending for the next
+# scheduled window; it does not discard or filter any paper signal.
+ExecCondition=/bin/sh -c 'load=$$(cut -d " " -f1 /proc/loadavg); case "$$load" in 0.*|1.[0-4]*) exit 0;; *) exit 1;; esac'
 # Accounting reads a best-effort snapshot.  It must never wait on the
 # prospective census lock: a report can tolerate one capture boundary, while
 # delaying the fresh market observer loses the evidence we need to account for.
