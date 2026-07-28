@@ -732,9 +732,15 @@ def build(
     source_cases = source.get("cases") if isinstance(source.get("cases"), dict) else {}
     if prior.get("schema_version") == SCHEMA_VERSION:
         cases = prior.get("cases") if isinstance(prior.get("cases"), dict) else {}
+        observed_cases = (
+            prior.get("observed_cases")
+            if isinstance(prior.get("observed_cases"), dict)
+            else {}
+        )
         started_at = str(prior.get("research_started_at_utc"))
     else:
         cases = {}
+        observed_cases = {}
         started_at = now.replace(microsecond=0).isoformat()
     cutoff = parse_time(started_at) or now
     opened: list[dict[str, Any]] = []
@@ -755,6 +761,20 @@ def build(
                 continue
             leg, reason = classify_case(source_case)
             observations[reason] += 1
+            observed_cases[source_key] = {
+                "source_key": source_key,
+                "city": source_case.get("city"),
+                "station": source_case.get("station"),
+                "date": source_case.get("date"),
+                "opened_at_utc": source_case.get("opened_at_utc"),
+                "classification": reason,
+                "selected_for_money_paper": leg is not None,
+                "weather_snapshot": weather,
+                "market_corridor": copy.deepcopy(
+                    source_case.get("market_corridor") or []
+                ),
+                "entry_legs": copy.deepcopy(source_case.get("legs") or []),
+            }
             if leg is None:
                 continue
             bias = station_bias_context(source_cases, source_case)
@@ -776,6 +796,7 @@ def build(
         "aviation_filename": AVIATION_FILENAME,
         "day_state_filename": DAY_STATE_FILENAME,
         "cases": cases,
+        "observed_cases": observed_cases,
     }
     return state, opened, observations
 
@@ -858,6 +879,7 @@ def report(
     observations: Counter,
 ) -> dict[str, Any]:
     cases = list(state.get("cases", {}).values())
+    observed_cases = list((state.get("observed_cases") or {}).values())
     closed = [case for case in cases if case.get("status") == "SETTLED"]
     open_cases = [case for case in cases if case.get("status") != "SETTLED"]
     closed_pnl = [float(case.get("hold_settlement_pnl_usd") or 0.0) for case in closed]
@@ -903,6 +925,7 @@ def report(
         ),
         "summary": {
             "prospective_cases": len(cases),
+            "observed_city_cases": len(observed_cases),
             "opened_this_run": len(opened),
             "officially_closed": len(closed),
             "open": len(open_cases),
@@ -927,6 +950,10 @@ def report(
             source.get("cases") if isinstance(source.get("cases"), dict) else {}
         ),
         "cases": sorted(cases, key=lambda case: (str(case.get("date")), str(case.get("city")))),
+        "observation_census": sorted(
+            observed_cases,
+            key=lambda case: (str(case.get("date")), str(case.get("city"))),
+        ),
     }
 
 

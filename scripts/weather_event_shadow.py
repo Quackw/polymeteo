@@ -11,6 +11,7 @@ import io
 import json
 import math
 import os
+import re
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,7 +30,7 @@ SAFETY = {
     "live_flags_changed": False,
 }
 
-PRECIP_TOKENS = ("RA", "DZ", "SN", "SG", "PL", "GR", "GS", "UP")
+PRECIP_TOKENS = ("RA", "DZ", "SN", "SG", "PL", "GR", "GS", "UP", "SH")
 THUNDER_TOKENS = ("TS", "VCTS")
 FOG_TOKENS = ("FG", "BR")
 AEROSOL_TOKENS = ("FU", "DU", "SA", "HZ", "VA")
@@ -157,21 +158,58 @@ def has_any(items: tuple[str, ...], markers: tuple[str, ...]) -> bool:
     return any(any(marker in item for marker in markers) for item in items)
 
 
+def raw_weather_tokens(raw_text: str) -> tuple[str, ...]:
+    output: list[str] = []
+    for token in str(raw_text or "").upper().split():
+        cleaned = token.strip()
+        if cleaned in {"VCSH", "VCTS"} or re.fullmatch(
+            r"(?:VC)?[-+]?(?:(?:MI|PR|BC|DR|BL|SH|TS|FZ)?"
+            r"(?:DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PY)+)",
+            cleaned,
+        ):
+            output.append(cleaned)
+    return tuple(output)
+
+
+def raw_sky_layers(raw_text: str) -> list[dict[str, Any]]:
+    output: list[dict[str, Any]] = []
+    for cover, height, suffix in re.findall(
+        r"\b(FEW|SCT|BKN|OVC|VV)(\d{3})(CB|TCU)?\b",
+        str(raw_text or "").upper(),
+    ):
+        output.append(
+            {
+                "cover": f"{cover}{height}{suffix}",
+                "base_ft_agl": int(height) * 100,
+            }
+        )
+    if not output:
+        clear = re.search(r"\b(CLR|SKC|NSC|NCD)\b", str(raw_text or "").upper())
+        if clear:
+            output.append({"cover": clear.group(1), "base_ft_agl": None})
+    return output
+
+
 def normalize_row(raw: dict[str, str], *, received_at_utc: str) -> dict[str, Any]:
-    weather = tokens(raw.get("wx_string"))
+    raw_text = raw.get("raw_text") or ""
+    weather = tokens(raw.get("wx_string")) or raw_weather_tokens(raw_text)
     pressure = number(raw.get("sea_level_pressure_mb"))
     if pressure is None:
         altimeter = number(raw.get("altim_in_hg"))
         pressure = round(altimeter * 33.8638866667, 2) if altimeter else None
-    sky = [
-        {
-            "cover": raw.get("sky_cover") or "",
-            "base_ft_agl": number(raw.get("cloud_base_ft_agl")),
-        }
-    ]
+    sky = []
+    if raw.get("sky_cover"):
+        sky.append(
+            {
+                "cover": raw.get("sky_cover") or "",
+                "base_ft_agl": number(raw.get("cloud_base_ft_agl")),
+            }
+        )
+    else:
+        sky = raw_sky_layers(raw_text)
     return {
         "icao": str(raw.get("station_id") or "").upper(),
-        "raw_text": raw.get("raw_text") or "",
+        "raw_text": raw_text,
         "observed_at_utc": raw.get("observation_time") or "",
         "first_received_at_utc": received_at_utc,
         "temp_c": number(raw.get("temp_c")),
@@ -259,6 +297,15 @@ def event_flags(
         flags.append("precipitation_ended")
     if has_any(now_wx, THUNDER_TOKENS):
         flags.append("thunderstorm_active")
+    sky_tokens = tokens(
+        " ".join(
+            str(layer.get("cover") or "")
+            for layer in (current.get("sky") or [])
+            if isinstance(layer, dict)
+        )
+    )
+    if has_any(sky_tokens, ("CB", "TCU")):
+        flags.append("convective_cloud_active")
     if has_any(now_wx, SNOW_TOKENS):
         flags.append("snow_or_freezing_precipitation")
     if has_any(now_wx, AEROSOL_TOKENS):
@@ -447,7 +494,13 @@ def run(args: argparse.Namespace, *, cache_payload: bytes | None = None) -> dict
         else:
             history.append(current)
             new_observations.append(current)
-        cutoff = datetime.now(timezone.utc).timestamp() - args.history_hours * 3600
+        current_observed = parse_time(current.get("observed_at_utc", ""))
+        reference_timestamp = (
+            current_observed.timestamp()
+            if current_observed is not None
+            else datetime.now(timezone.utc).timestamp()
+        )
+        cutoff = reference_timestamp - args.history_hours * 3600
         history = [
             row for row in history
             if parse_time(row.get("observed_at_utc", ""))

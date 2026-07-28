@@ -5,7 +5,7 @@ import io
 import json
 from pathlib import Path
 
-from scripts.weather_event_shadow import event_flags, run
+from scripts.weather_event_shadow import event_flags, normalize_row, run
 from scripts.aviation_weather_shadow import merge_cutoff_safe_weather_event
 
 
@@ -135,6 +135,33 @@ def test_event_flags_detect_convective_outflow() -> None:
     )
     assert "convective_outflow_candidate" in flags
     assert "cold_front_passage_candidate" in flags
+
+
+def test_raw_metar_recovers_convective_cloud_and_vicinity_shower() -> None:
+    normalized = normalize_row(
+        {
+            "raw_text": (
+                "METAR RPLL 280600Z 28008KT 9999 VCSH "
+                "FEW023CB SCT025 BKN100 31/26 Q1008"
+            ),
+            "station_id": "RPLL",
+            "observation_time": "2026-07-28T06:00:00Z",
+            "temp_c": "31",
+            "dewpoint_c": "26",
+            "wx_string": "",
+            "sky_cover": "",
+        },
+        received_at_utc="2026-07-28T06:01:00Z",
+    )
+    flags = event_flags(normalized, {"phenomena": []}, {"30m": {}, "60m": {}})
+
+    assert normalized["phenomena"] == ["VCSH"]
+    assert normalized["sky"][0] == {
+        "cover": "FEW023CB",
+        "base_ft_agl": 2300,
+    }
+    assert "precipitation_started" in flags
+    assert "convective_cloud_active" in flags
 
 
 def test_fetch_failure_preserves_last_good(

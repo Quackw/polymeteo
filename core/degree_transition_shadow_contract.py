@@ -8,6 +8,11 @@ from typing import Iterable, Optional
 
 VALID_UNITS = {"C", "F"}
 VALID_SIDES = {"YES", "NO"}
+MAX_CONFIRMATION_LEVELS = {
+    "provisional": 0,
+    "repeated": 1,
+    "official": 2,
+}
 
 
 def taker_fee(shares: float, price: float, fee_rate: float) -> float:
@@ -68,6 +73,7 @@ class Candidate:
     token_id: str = ""
     score: float = 0.0
     reason: str = ""
+    max_confirmation: str = "provisional"
 
     def __post_init__(self) -> None:
         unit = self.unit.upper()
@@ -76,8 +82,14 @@ class Candidate:
             raise ValueError(f"unsupported temperature unit: {self.unit}")
         if side not in VALID_SIDES:
             raise ValueError(f"unsupported market side: {self.side}")
+        confirmation = str(self.max_confirmation or "provisional").lower()
+        if confirmation not in MAX_CONFIRMATION_LEVELS:
+            raise ValueError(
+                f"unsupported maximum confirmation: {self.max_confirmation}"
+            )
         object.__setattr__(self, "unit", unit)
         object.__setattr__(self, "side", side)
+        object.__setattr__(self, "max_confirmation", confirmation)
 
     @property
     def key(self) -> tuple[str, str, float, str, str]:
@@ -94,6 +106,10 @@ class Candidate:
             return False
         yes_wins = self.bucket_contains(self.observed_max)
         return yes_wins if self.side == "YES" else not yes_wins
+
+    @property
+    def repeated_or_official_max(self) -> bool:
+        return MAX_CONFIRMATION_LEVELS[self.max_confirmation] >= 1
 
     @property
     def probability_yes(self) -> Optional[float]:
@@ -378,6 +394,14 @@ def evaluate_replacement(
         and active.candidate.bucket_contains(challenger.observed_max)
     )
     if challenger_contains_max and not active_contains_max:
+        if not challenger.repeated_or_official_max:
+            return Decision(
+                False,
+                "provisional_max_warning_only",
+                challenger,
+                exit_value,
+                switch_cost,
+            )
         return Decision(
             True, "new_observed_max_bucket", challenger, exit_value, switch_cost
         )

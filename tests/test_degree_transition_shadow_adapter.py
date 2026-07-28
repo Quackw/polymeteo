@@ -191,7 +191,7 @@ def test_moscow_chooses_better_single_no_when_it_beats_transition_pair(tmp_path)
     assert position["market_edge"] == pytest.approx(0.47)
 
 
-def test_running_max_advance_replaces_provisional_exact_bucket_and_books_loss(tmp_path):
+def test_repeated_running_max_advance_replaces_exact_bucket_and_books_loss(tmp_path):
     book = tmp_path / "books.jsonl"
     book.touch()
     run(args(tmp_path, book, initialize=True))
@@ -224,6 +224,7 @@ def test_running_max_advance_replaces_provisional_exact_bucket_and_books_loss(tm
     ]
     for payload in second_rows:
         payload["weather_facts"]["observed_max_market_unit"] = 22
+        payload["weather_facts"]["observed_max_repeated"] = True
         append(book, payload)
     report = run(args(tmp_path, book))
     state = json.loads((tmp_path / "state.json").read_text())
@@ -236,6 +237,49 @@ def test_running_max_advance_replaces_provisional_exact_bucket_and_books_loss(tm
     assert replacement_closes[0]["pnl"]["hold"] < 0
     assert report["pnl_after_costs"]["hold"] == 0
     assert report["provisional_replacement_pnl_after_costs"]["hold"] < 0
+
+
+def test_single_provisional_max_is_warning_and_does_not_replace(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    first_at = "2026-07-23T13:25:00+00:00"
+    for payload in (
+        ladder_row(bucket=21, side="YES", token="yes21", captured=first_at,
+                   probability=.75, bid=.20, ask=.30),
+        ladder_row(bucket=22, side="YES", token="yes22", captured=first_at,
+                   probability=.10, bid=.05, ask=.70),
+    ):
+        append(book, payload)
+    run(args(tmp_path, book))
+
+    second_at = "2026-07-23T13:35:00+00:00"
+    for payload in (
+        ladder_row(bucket=21, side="YES", token="yes21", captured=second_at,
+                   probability=.05, bid=.05, ask=.08),
+        ladder_row(bucket=22, side="YES", token="yes22", captured=second_at,
+                   probability=.80, bid=.18, ask=.20),
+        ladder_row(bucket=23, side="YES", token="yes23", captured=second_at,
+                   probability=.10, bid=.03, ask=.60),
+    ):
+        payload["weather_facts"]["observed_max_market_unit"] = 22
+        payload["weather_facts"]["observed_at_utc"] = second_at
+        append(book, payload)
+
+    report = run(args(tmp_path, book))
+    state = json.loads((tmp_path / "state.json").read_text())
+    events = [
+        json.loads(line)
+        for line in (tmp_path / "journal.jsonl").read_text().splitlines()
+    ]
+    assert state["active"]["UUWW"]["token_id"] == "yes21"
+    assert report["entries"] == 1
+    considered = [
+        event for event in events
+        if event.get("event") == "replacement_considered"
+    ]
+    assert considered[-1]["accepted"] is False
+    assert considered[-1]["reason"] == "provisional_max_warning_only"
 
 
 def test_evidence_gate_counts_unique_city_dates_and_requires_multiple_days(tmp_path):

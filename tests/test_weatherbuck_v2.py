@@ -89,6 +89,38 @@ def test_does_not_hide_a_cooler_third_rank_observation() -> None:
     assert reason == "rank_3_not_hotter_than_rank_1"
 
 
+def test_cooler_case_is_kept_in_observation_census_without_money_entry() -> None:
+    prior = {
+        "schema_version": weatherbuck_v2.SCHEMA_VERSION,
+        "research_started_at_utc": "2026-07-27T10:00:00+00:00",
+        "cases": {},
+        "observed_cases": {},
+    }
+    source = {
+        "cases": {
+            "manila": source_case(
+                "2026-07-27T10:05:00+00:00",
+                third_center=28.0,
+            )
+        }
+    }
+
+    state, opened, observations = weatherbuck_v2.build(
+        source,
+        prior,
+        now=datetime(2026, 7, 27, 10, 10, tzinfo=timezone.utc),
+    )
+    payload = weatherbuck_v2.report(state, source, opened, observations)
+
+    assert state["cases"] == {}
+    assert state["observed_cases"]["manila"]["selected_for_money_paper"] is False
+    assert payload["summary"]["prospective_cases"] == 0
+    assert payload["summary"]["observed_city_cases"] == 1
+    assert payload["observation_census"][0]["classification"] == (
+        "rank_3_not_hotter_than_rank_1"
+    )
+
+
 def test_first_run_is_strictly_prospective() -> None:
     now = datetime(2026, 7, 27, 10, tzinfo=timezone.utc)
     old = source_case("2026-07-27T09:55:00+00:00")

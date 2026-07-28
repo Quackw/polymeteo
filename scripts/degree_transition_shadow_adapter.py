@@ -247,6 +247,7 @@ def load_state(path: Path) -> dict[str, Any]:
             "closed": {},
             "seen_decisions": [],
             "rejected_cases": {},
+            "max_evidence": {},
             "execution": {
                 "decision_snapshots": 0,
                 "executable_selections": 0,
@@ -257,6 +258,7 @@ def load_state(path: Path) -> dict[str, Any]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if payload.get("schema_version") != SCHEMA:
         raise ValueError("unsupported state schema")
+    payload.setdefault("max_evidence", {})
     return payload
 
 
@@ -326,6 +328,110 @@ def observed_market_max(row: dict[str, Any]) -> float | None:
     return float(value_c)
 
 
+def maximum_observation_identity(row: dict[str, Any]) -> str | None:
+    """Return the weather observation identity, never a market capture time."""
+
+    facts = row.get("weather_facts") or {}
+    for key in (
+        "observed_max_at_utc",
+        "current_observed_at_utc",
+        "observation_utc",
+        "observation_time",
+        "observed_at_utc",
+        "weather_observed_at_utc",
+        "wu_observed_at_utc",
+    ):
+        value = facts.get(key)
+        if value:
+            return str(value)
+    for container_key in ("official_station", "source_qc", "observation"):
+        container = facts.get(container_key)
+        if not isinstance(container, dict):
+            continue
+        for key in ("observed_at_utc", "observation_time", "timestamp"):
+            value = container.get(key)
+            if value:
+                return str(value)
+    return None
+
+
+def explicit_maximum_confirmation(row: dict[str, Any]) -> str | None:
+    facts = row.get("weather_facts") or {}
+    for key in (
+        "max_confirmation",
+        "maximum_confirmation",
+        "observed_max_confirmation",
+    ):
+        value = str(facts.get(key) or "").lower()
+        if value in {"provisional", "repeated", "official"}:
+            return value
+    if facts.get("official_max_confirmed") is True:
+        return "official"
+    if facts.get("observed_max_repeated") is True:
+        return "repeated"
+    return None
+
+
+def update_max_evidence(
+    state: dict[str, Any],
+    case_id: str,
+    rows: list[dict[str, Any]],
+) -> str:
+    """Promote a maximum only after two distinct weather observations.
+
+    Repeated market-book snapshots of one weather report cannot promote it.
+    """
+
+    if not rows:
+        return "provisional"
+    observed = observed_market_max(rows[0])
+    if observed is None:
+        return "provisional"
+    evidence = state.setdefault("max_evidence", {})
+    record = evidence.get(case_id)
+    if not isinstance(record, dict) or record.get("observed_max") != observed:
+        record = {
+            "observed_max": observed,
+            "observation_ids": [],
+            "confirmation": "provisional",
+        }
+    explicit_values = [
+        value
+        for row in rows
+        if (value := explicit_maximum_confirmation(row)) is not None
+    ]
+    explicit = (
+        max(
+            explicit_values,
+            key={"provisional": 0, "repeated": 1, "official": 2}.get,
+        )
+        if explicit_values
+        else None
+    )
+    observation_ids = set(str(value) for value in record.get("observation_ids", []))
+    observation_ids.update(
+        value
+        for row in rows
+        if (value := maximum_observation_identity(row)) is not None
+    )
+    if explicit == "official":
+        confirmation = "official"
+    elif explicit == "repeated" or len(observation_ids) >= 2:
+        confirmation = "repeated"
+    else:
+        confirmation = "provisional"
+    record.update(
+        {
+            "observed_max": observed,
+            "observation_ids": sorted(observation_ids)[-8:],
+            "confirmation": confirmation,
+            "updated_at_utc": utc_now(),
+        }
+    )
+    evidence[case_id] = record
+    return confirmation
+
+
 def probability_yes(row: dict[str, Any]) -> float | None:
     value = (
         (row.get("model_features") or {})
@@ -346,6 +452,7 @@ def candidate_from_row(
     observed: float,
     physically_confirmed: bool,
     captured_at: datetime,
+    max_confirmation: str = "provisional",
 ) -> Candidate:
     now = datetime.now(timezone.utc)
     age = max(0.0, (now - captured_at).total_seconds())
@@ -394,6 +501,7 @@ def candidate_from_row(
         expected_probability=probability,
         observed_max=observed,
         physically_confirmed=physically_confirmed,
+        max_confirmation=max_confirmation,
         bucket_low=low,
         bucket_high=high,
         token_id=str(row.get("token_id") or ""),
@@ -479,7 +587,11 @@ def eligible_rows(rows: Iterable[dict[str, Any]]) -> dict[tuple[str, str], list[
     return grouped
 
 
-def ladder_candidates(rows: list[dict[str, Any]]) -> list[Candidate]:
+def ladder_candidates(
+    rows: list[dict[str, Any]],
+    *,
+    max_confirmation: str = "provisional",
+) -> list[Candidate]:
     if not rows:
         return []
     observed = observed_market_max(rows[0])
@@ -523,6 +635,7 @@ def ladder_candidates(rows: list[dict[str, Any]]) -> list[Candidate]:
                 observed=observed,
                 physically_confirmed=irreversible_winner,
                 captured_at=captured,
+                max_confirmation=max_confirmation,
             )
         )
     return output
@@ -557,6 +670,7 @@ def position_from_state(payload: dict[str, Any]) -> Position:
         expected_probability=probability,
         observed_max=payload.get("observed_max"),
         physically_confirmed=payload.get("physically_confirmed", False),
+        max_confirmation=payload.get("max_confirmation", "provisional"),
         bucket_low=payload.get("bucket_low"),
         bucket_high=payload.get("bucket_high"),
         token_id=payload.get("token_id", ""),
@@ -585,6 +699,7 @@ def candidate_payload(candidate: Candidate) -> dict[str, Any]:
         "market_edge": candidate.market_edge,
         "observed_max": candidate.observed_max,
         "physically_confirmed": candidate.physically_confirmed,
+        "max_confirmation": candidate.max_confirmation,
         "bucket_low": candidate.bucket_low,
         "bucket_high": candidate.bucket_high,
         "score": candidate.score,
@@ -1010,7 +1125,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         settlement_cache=args.settlement_cache,
     )
     for case_key, rows in eligible_rows(all_rows).items():
-        candidates = ladder_candidates(rows)
+        case_id = "|".join(case_key)
+        max_confirmation = update_max_evidence(state, case_id, rows)
+        candidates = ladder_candidates(
+            rows,
+            max_confirmation=max_confirmation,
+        )
         decision_key = "|".join(case_key) + "|" + str(max((r.get("captured_at_utc", "") for r in rows), default=""))
         if decision_key in state["seen_decisions"]:
             continue
@@ -1025,7 +1145,6 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             min_entry_ask=getattr(args, "min_entry_ask", 0.005),
             max_entry_ask=getattr(args, "max_entry_ask", 0.85),
         )
-        case_id = "|".join(case_key)
         city_key = case_key[0]
         if not decision.accepted or decision.candidate is None:
             execution["rejected_snapshots"] = int(execution.get("rejected_snapshots", 0)) + 1
@@ -1087,6 +1206,18 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 active, candidate, budget_usd=args.stake_usd,
                 fee_rate=args.fee_rate, max_age_seconds=args.max_age_seconds,
             )
+            append_event(args.journal, {
+                "schema_version": SCHEMA,
+                "at_utc": utc_now(),
+                "event": "replacement_considered",
+                "case_key": case_id,
+                "accepted": replacement.accepted,
+                "reason": replacement.reason,
+                "max_confirmation": candidate.max_confirmation,
+                "candidate": candidate_payload(candidate),
+                "switch_cost_usd": replacement.switch_cost_usd,
+                "safety": SAFETY,
+            })
             if not replacement.accepted:
                 continue
             realized_pnl = (
