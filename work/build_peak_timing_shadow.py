@@ -521,9 +521,28 @@ def attach_market_evidence(
             "latest_quote_at_utc": latest_at.isoformat() if latest_at else None,
             "first_sustained_repricing": first,
             "first_sustained_repricing_local": move_local,
+            "movement_label": (
+                "first_sustained_repricing_from_observation_start"
+                if first is not None
+                and first.get("history_scope") != "complete_file_from_start"
+                else "first_sustained_repricing_in_complete_file"
+                if first is not None
+                else None
+            ),
+            "absolute_first_known": bool(
+                first is not None
+                and first.get("history_scope") == "complete_file_from_start"
+            ),
+            "observation_scope": (
+                first.get("history_scope") if first is not None else None
+            ),
             "move_vs_intensive_window": window_relation,
             "meaning": (
-                "earliest repeatable move in the retained causal history with "
+                "first repeatable move after observation began; older movement "
+                "may exist outside the retained bootstrap history"
+                if first is not None
+                and first.get("history_scope") != "complete_file_from_start"
+                else "first repeatable move in the complete retained file with "
                 "executable bid/ask, depth and hashed books; not a trade command"
             ),
         }
@@ -557,6 +576,14 @@ def physical_context(
         "recent_precipitation_60m",
         "sea_breeze_arrived",
         "cold_advection",
+        "current_temp_c",
+        "observed_max_c",
+        "temperature_change_30m_c",
+        "temperature_change_60m_c",
+        "shortwave_wm2",
+        "shortwave_change_30m_wm2",
+        "radar_precip_nearby",
+        "satellite_precip_mm_h",
     )
     observed_at = parse_time(
         row.get("source_cutoff_utc")
@@ -754,6 +781,7 @@ def append_changed_rows(
                 json.dumps(row.get("expected_peak_local"), sort_keys=True),
                 json.dumps(row.get("watch_window_local"), sort_keys=True),
                 json.dumps(row.get("market_evidence"), sort_keys=True),
+                json.dumps(row.get("timing_anomalies"), sort_keys=True),
                 tuple(row.get("uncertainty_reasons") or ()),
             )
             signature_text = json.dumps(signature, ensure_ascii=False, sort_keys=True)
@@ -787,21 +815,25 @@ def render_report(state: dict[str, Any]) -> str:
         f"- Режимы наблюдения: `{json.dumps(counts, ensure_ascii=False, sort_keys=True)}`",
         "- Режим: только наблюдение; входы, выходы, Telegram, risk и orders не меняются.",
         "",
-        "| Станция | Город | Дежурное окно | До середины | Режим | Внимание | История |",
+        "| Станция | Город | Наблюдавшийся диапазон | Дежурное окно | Режим | Аномалии | История |",
         "|---|---|---:|---:|---|---|---:|",
     ]
     for row in rows:
         watch = row.get("watch_window_local") or {}
-        minutes = row.get("minutes_to_peak") or {}
+        observed = row.get("historical_peak_range_local") or {}
+        anomalies = row.get("timing_anomalies") or []
         lines.append(
-            "| {station} | {city} | {start}–{end} | {p50m} мин | {status} | {attention} | {n} |".format(
+            "| {station} | {city} | {observed_start}–{observed_end} | {start}–{end} | {status} | {anomalies} | {n} |".format(
                 station=row.get("station") or "-",
                 city=row.get("city") or "-",
+                observed_start=observed.get("earliest") or "-",
+                observed_end=observed.get("latest") or "-",
                 start=watch.get("intensive_start") or "-",
                 end=watch.get("intensive_end") or "-",
-                p50m=minutes.get("p50") if minutes.get("p50") is not None else "-",
                 status=row.get("watch_status") or "-",
-                attention=row.get("attention_level") or "-",
+                anomalies=", ".join(
+                    str(item.get("code") or "") for item in anomalies
+                ) or "-",
                 n=row.get("sample_count") or 0,
             )
         )

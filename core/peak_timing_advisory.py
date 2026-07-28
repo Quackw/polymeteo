@@ -243,6 +243,88 @@ def _physical_adjustment(context: Mapping[str, Any]) -> tuple[int, int, list[str
     return shift, widen, reasons
 
 
+def _number(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _timing_anomalies(
+    context: Mapping[str, Any],
+    *,
+    current_minute: int | None,
+    p10: int,
+    p90: int,
+) -> list[dict[str, Any]]:
+    """Describe unusual timing/physics without blocking an observation."""
+
+    anomalies: list[dict[str, Any]] = []
+    current = _number(context.get("current_temp_c"))
+    observed_max = _number(context.get("observed_max_c"))
+    precip = _number(context.get("precip_mm_h")) or 0.0
+    cloud_signal = str(
+        context.get("satellite_cloud_change_signal")
+        or context.get("cloud_change_signal")
+        or ""
+    ).lower()
+    verdict = str(context.get("fifth_layer_verdict") or "").upper()
+    heating = verdict == "HEATING_CONTINUES"
+    cooling_from_max = (
+        current is not None
+        and observed_max is not None
+        and current <= observed_max - 0.6
+    )
+
+    def add(code: str, meaning: str) -> None:
+        anomalies.append(
+            {
+                "code": code,
+                "meaning": meaning,
+                "advisory_only": True,
+                "blocking": False,
+                "decision_influence": False,
+            }
+        )
+
+    if current_minute is not None and current_minute < p10 and heating:
+        add(
+            "EARLY_HEATING_AHEAD_OF_WINDOW",
+            "Прогрев идёт раньше обычного городского окна.",
+        )
+    if current_minute is not None and current_minute < p10 and cooling_from_max:
+        add(
+            "EARLY_PEAK_CANDIDATE",
+            "Температура уже отошла от записанного максимума раньше обычного окна.",
+        )
+    if current_minute is not None and current_minute > p90 and heating:
+        add(
+            "LATE_HEATING",
+            "Прогрев продолжается позже обычного городского окна.",
+        )
+    if bool(context.get("recent_precipitation_60m")) and heating:
+        add(
+            "POST_RAIN_REHEATING",
+            "После дождевого отката снова есть физические признаки прогрева.",
+        )
+    if (
+        precip > 0.1
+        or cloud_signal in {"thickening", "clouds_increasing", "increasing"}
+        or bool(context.get("sea_breeze_arrived"))
+        or bool(context.get("cold_advection"))
+    ):
+        add(
+            "WEATHER_SHOCK_CAN_CAP_NEXT_BUCKET",
+            "Дождь, облака, бриз или холодный перенос могут остановить следующий градус.",
+        )
+    if cooling_from_max:
+        add(
+            "COOLING_AFTER_RECORDED_MAX",
+            "Текущая температура снизилась, но уже записанный максимум не отменяется.",
+        )
+    return anomalies
+
+
 @dataclass(frozen=True)
 class PeakTimingAdvisory:
     payload: Mapping[str, Any]
@@ -312,6 +394,12 @@ def build_peak_timing_advisory(
         profile.get("p50_local") or profile.get("median_peak_local")
     )
     profile_p90 = _clock_minutes(profile.get("p90_local"))
+    observed_min = _clock_minutes(profile.get("observed_min_peak_local"))
+    observed_median = _clock_minutes(
+        profile.get("observed_median_peak_local")
+        or profile.get("median_peak_local")
+    )
+    observed_max = _clock_minutes(profile.get("observed_max_peak_local"))
     try:
         profile_count = int(profile.get("sample_count") or 0)
     except (TypeError, ValueError):
@@ -420,6 +508,20 @@ def build_peak_timing_advisory(
         attention_level = "normal"
         observation_priority = False
 
+    current_minute_for_anomalies = None
+    if (
+        local_now is not None
+        and target_date is not None
+        and local_now.date() == target_date
+    ):
+        current_minute_for_anomalies = local_now.hour * 60 + local_now.minute
+    timing_anomalies = _timing_anomalies(
+        physical_context or {},
+        current_minute=current_minute_for_anomalies,
+        p10=p10,
+        p90=p90,
+    )
+
     confidence = (
         "very_low"
         if fallback_used
@@ -452,6 +554,28 @@ def build_peak_timing_advisory(
             "p10": _clock_label(p10),
             "p50": _clock_label(p50),
             "p90": _clock_label(p90),
+        },
+        "historical_peak_range_local": {
+            "earliest": (
+                _clock_label(observed_min) if observed_min is not None else None
+            ),
+            "median": (
+                _clock_label(observed_median)
+                if observed_median is not None
+                else None
+            ),
+            "latest": (
+                _clock_label(observed_max) if observed_max is not None else None
+            ),
+            "spread_minutes": profile.get("observed_spread_minutes"),
+            "variability": profile.get("timing_variability"),
+            "basis": (
+                "city_observations"
+                if profile_eligible and profile.get("profile_basis") == "city_history"
+                else "regional_prior"
+                if profile_eligible
+                else "unavailable"
+            ),
         },
         "watch_window_local": {
             "prepare_start": _bounded_clock_label(prepare_start),
@@ -513,6 +637,7 @@ def build_peak_timing_advisory(
         "physical_adjustment_minutes": shift,
         "uncertainty_widening_minutes": widen,
         "uncertainty_reasons": sorted(set(uncertainty_reasons)),
+        "timing_anomalies": timing_anomalies,
         "rejected_sample_reasons": sorted(set(rejected)),
         "paper_only": True,
         "shadow_only": True,

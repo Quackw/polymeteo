@@ -91,6 +91,67 @@ def test_post_rain_reheating_extends_center_without_blocking() -> None:
     assert result["uncertainty_widening_minutes"] == 40
     assert "post_rain_reheating_possible" in result["uncertainty_reasons"]
     assert result["non_blocking"] is True
+    assert {
+        item["code"] for item in result["timing_anomalies"]
+    } >= {"POST_RAIN_REHEATING", "EARLY_HEATING_AHEAD_OF_WINDOW"}
+    assert all(
+        item["blocking"] is False
+        and item["decision_influence"] is False
+        for item in result["timing_anomalies"]
+    )
+
+
+def test_city_observed_range_is_reported_without_becoming_a_gate() -> None:
+    result = build_peak_timing_advisory(
+        icao="KORD",
+        city="Chicago",
+        local_date="2026-07-28",
+        as_of_utc="2026-07-28T16:00:00Z",
+        historical_profile={
+            "official_clean": True,
+            "source_end_local_date": "2026-07-27",
+            "profile_generated_at_utc": "2026-07-28T08:00:00Z",
+            "profile_basis": "city_history",
+            "sample_count": 5,
+            "median_peak_local": "13:37",
+            "p10_local": "09:46",
+            "p90_local": "16:27",
+            "observed_min_peak_local": "10:16",
+            "observed_median_peak_local": "13:37",
+            "observed_max_peak_local": "15:57",
+            "observed_spread_minutes": 341,
+            "timing_variability": "high",
+        },
+    )
+    assert result["historical_peak_range_local"] == {
+        "earliest": "10:16",
+        "median": "13:37",
+        "latest": "15:57",
+        "spread_minutes": 341,
+        "variability": "high",
+        "basis": "city_observations",
+    }
+    assert result["non_blocking"] is True
+    assert result["decision_influence"] is False
+
+
+def test_cooling_does_not_erase_recorded_maximum() -> None:
+    result = build_peak_timing_advisory(
+        icao="KDAL",
+        city="Dallas",
+        local_date="2026-07-28",
+        as_of_utc="2026-07-28T17:00:00Z",
+        historical_samples=[sample("2026-07-27", "15:00", station="KDAL")],
+        physical_context={
+            "current_temp_c": 34.1,
+            "observed_max_c": 35.0,
+            "precip_mm_h": 2.0,
+        },
+    )
+    codes = {item["code"] for item in result["timing_anomalies"]}
+    assert "COOLING_AFTER_RECORDED_MAX" in codes
+    assert "WEATHER_SHOCK_CAN_CAP_NEXT_BUCKET" in codes
+    assert result["close_permission"] is False
 
 
 def test_dst_is_resolved_by_station_timezone() -> None:

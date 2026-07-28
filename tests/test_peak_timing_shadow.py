@@ -255,6 +255,10 @@ def test_shadow_attaches_causal_executable_market_movement(tmp_path: Path) -> No
         "complete_file_from_start"
     )
     assert evidence["move_vs_intensive_window"] == "before_intensive_window"
+    assert evidence["movement_label"] == (
+        "first_sustained_repricing_in_complete_file"
+    )
+    assert evidence["absolute_first_known"] is True
     assert result["safety"]["decision_influence"] is False
 
     with (books / "books_2026-07-28.jsonl").open("a", encoding="utf-8") as handle:
@@ -293,6 +297,45 @@ def test_shadow_attaches_causal_executable_market_movement(tmp_path: Path) -> No
         "first_sustained_repricing"
     ]
     assert later_move["first_sustained_at_utc"] == "2026-07-28T18:10:00+00:00"
+
+
+def test_bounded_market_history_is_not_called_absolute_first(
+    tmp_path: Path,
+) -> None:
+    row = {
+        "station": "EDDM",
+        "local_date": "2026-07-28",
+        "timezone": "Europe/Berlin",
+        "watch_window_local": {
+            "intensive_start": "14:00",
+            "intensive_end": "18:00",
+        },
+    }
+    frozen = {
+        "EDDM|2026-07-28|winner": {
+            "status": "detected",
+            "first_sustained_at_utc": "2026-07-28T16:10:00+00:00",
+            "history_scope": "bounded_bootstrap_recent_tail",
+        }
+    }
+    shadow.attach_market_evidence(
+        [row],
+        {
+            ("EDDM", "2026-07-28"): [
+                {
+                    "token_id": "winner",
+                    "captured_at_utc": "2026-07-28T16:15:00+00:00",
+                }
+            ]
+        },
+        frozen,
+    )
+    evidence = row["market_evidence"]
+    assert evidence["movement_label"] == (
+        "first_sustained_repricing_from_observation_start"
+    )
+    assert evidence["absolute_first_known"] is False
+    assert "after observation began" in evidence["meaning"]
 
 
 def test_shadow_state_excludes_finished_historical_dates(tmp_path: Path) -> None:
