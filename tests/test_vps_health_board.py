@@ -615,6 +615,108 @@ def test_build_payload_ignores_unsupported_local_service_and_journal_tools(monke
     assert payload["summary"]["services_unsupported"] == ["svc-a", "svc-b"]
 
 
+def test_build_payload_treats_manual_runtime_services_as_non_required(monkeypatch) -> None:
+    monkeypatch.setattr(board, "now_utc", lambda: "2026-07-09T14:30:00+00:00")
+    monkeypatch.setattr(board.time, "time", lambda: 0.0)
+    monkeypatch.setattr(
+        board,
+        "system_memory",
+        lambda: {
+            "mem_total_mib": 4096.0,
+            "mem_available_mib": 3000.0,
+            "mem_used_mib": 1096.0,
+            "swap_total_mib": 2048.0,
+            "swap_used_mib": 0.0,
+        },
+    )
+    monkeypatch.setattr(board.os, "getloadavg", lambda: (0.1, 0.1, 0.1))
+    monkeypatch.setattr(board.os, "cpu_count", lambda: 2)
+    monkeypatch.setattr(board, "disk_usage", lambda path: {"used_pct": 45.0, "free_gib": 25.0})
+    monkeypatch.setattr(
+        board,
+        "service_status",
+        lambda service: {
+            "service": service,
+            "active": service != "polymeteo-weather-observer.service",
+            "status": "inactive" if service == "polymeteo-weather-observer.service" else "active",
+        },
+    )
+    monkeypatch.setattr(board, "file_health", lambda path, now_ts, watch_name=None: {"status": "ok"})
+    monkeypatch.setattr(board, "active_runner_cycle_state", lambda path: {"in_progress": False, "last_start_ts": None, "last_done_ts": None})
+    monkeypatch.setattr(board, "apply_active_cycle_artifact_grace", lambda files, cycle_state, now_ts: None)
+    monkeypatch.setattr(board, "journal_summary", lambda: {"warning_lines_30m": 0, "status": "ok", "by_class": {}})
+    monkeypatch.setattr(board, "artifact_dependency_health", lambda files, now_ts: {"status": "ok", "rows": []})
+    monkeypatch.setattr(board, "top_processes", lambda: [])
+    monkeypatch.setattr(
+        board,
+        "board_statuses",
+        lambda: {"live_status": {}, "evidence_freshness": {}, "go_no_go": {}, "strict_paper_signal": {}, "tooling_readiness": {}},
+    )
+
+    payload = board.build_payload(
+        services=(
+            "polymeteo-paper-outcome-observer.service",
+            "polymeteo-strict-window-observer.service",
+        ),
+        manual_services=("polymeteo-weather-observer.service",),
+    )
+
+    assert payload["summary"]["checks"]["services"] == "ok"
+    assert payload["overall_status"] == "ok"
+    assert payload["service_status"] == {
+        "polymeteo-paper-outcome-observer.service": "active",
+        "polymeteo-strict-window-observer.service": "active",
+    }
+    assert payload["manual_service_status"] == {"polymeteo-weather-observer.service": "inactive"}
+    assert payload["summary"]["manual_services_inactive"] == ["polymeteo-weather-observer.service"]
+    assert payload["summary"]["services_down"] == []
+
+
+def test_build_payload_separates_manual_runtime_stale_files(monkeypatch) -> None:
+    monkeypatch.setattr(board, "now_utc", lambda: "2026-07-09T14:40:00+00:00")
+    monkeypatch.setattr(board.time, "time", lambda: 1000.0)
+    monkeypatch.setattr(
+        board,
+        "system_memory",
+        lambda: {
+            "mem_total_mib": 4096.0,
+            "mem_available_mib": 3000.0,
+            "mem_used_mib": 1096.0,
+            "swap_total_mib": 2048.0,
+            "swap_used_mib": 0.0,
+        },
+    )
+    monkeypatch.setattr(board.os, "getloadavg", lambda: (0.1, 0.1, 0.1))
+    monkeypatch.setattr(board.os, "cpu_count", lambda: 2)
+    monkeypatch.setattr(board, "disk_usage", lambda path: {"used_pct": 45.0, "free_gib": 25.0})
+    monkeypatch.setattr(board, "service_status", lambda service: {"service": service, "active": True, "status": "active"})
+
+    def fake_file_health(path, now_ts, watch_name=None):
+        if watch_name == "live_status":
+            return {"status": "critical", "age_sec": 99999}
+        return {"status": "ok", "age_sec": 0}
+
+    monkeypatch.setattr(board, "file_health", fake_file_health)
+    monkeypatch.setattr(board, "active_runner_cycle_state", lambda path: {"in_progress": False, "last_start_ts": None, "last_done_ts": None})
+    monkeypatch.setattr(board, "apply_active_cycle_artifact_grace", lambda files, cycle_state, now_ts: None)
+    monkeypatch.setattr(board, "journal_summary", lambda: {"warning_lines_30m": 0, "status": "ok", "by_class": {}})
+    monkeypatch.setattr(board, "artifact_dependency_health", lambda files, now_ts: {"status": "ok", "rows": []})
+    monkeypatch.setattr(board, "top_processes", lambda: [])
+    monkeypatch.setattr(
+        board,
+        "board_statuses",
+        lambda: {"live_status": {}, "evidence_freshness": {}, "go_no_go": {}, "strict_paper_signal": {}, "tooling_readiness": {}},
+    )
+
+    payload = board.build_payload(services=("safe-a",), manual_services=())
+
+    assert payload["summary"]["checks"]["watched_files"] == "ok"
+    assert payload["overall_status"] == "ok"
+    assert payload["summary"]["stale_or_missing_files"] == []
+    assert payload["summary"]["manual_runtime_stale_or_missing_files"] == ["live_status"]
+    assert payload["summary"]["all_stale_or_missing_files"] == ["live_status"]
+
+
 def test_build_payload_keeps_pure_ssh_journal_noise_non_actionable(monkeypatch) -> None:
     monkeypatch.setattr(board, "now_utc", lambda: "2026-06-15T09:40:00+00:00")
     monkeypatch.setattr(board.time, "time", lambda: 0.0)

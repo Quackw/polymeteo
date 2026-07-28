@@ -36,7 +36,15 @@ ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
 OUTPUT_JSON = ANALYSIS_DIR / "vps_health_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "vps_health_board.md"
 
-DEFAULT_SERVICES = ("polymeteo-executor.service", "polymeteo-executor-autobot.service")
+DEFAULT_SERVICES = (
+    "polymeteo-paper-outcome-observer.service",
+    "polymeteo-strict-window-observer.service",
+)
+MANUAL_RUNTIME_SERVICES = (
+    "polymeteo-weather-observer.service",
+    "polymeteo-executor.service",
+    "polymeteo-executor-autobot.service",
+)
 WATCH_FILES = {
     "live_status": BASE_DIR / "monitoring" / "live_status.json",
     "evidence_freshness": ANALYSIS_DIR / "weather_core_watch_evidence_freshness_board.json",
@@ -51,8 +59,21 @@ WATCH_FILES = {
     "telegram_blocker": ANALYSIS_DIR / "weather_brain_telegram_blocker_board.json",
     "go_no_go": ANALYSIS_DIR / "weather_brain_go_no_go_control_board.json",
 }
+MANUAL_RUNTIME_WATCH_FILE_NAMES = {
+    "live_status",
+    "evidence_freshness",
+    "tooling_readiness",
+    "city_entry_timing",
+    "source_runtime_repair_worklist",
+    "source_runtime_repair_progress",
+    "source_runtime_repair_clearance",
+    "source_reliability",
+    "telegram_blocker",
+}
 WATCH_LOGS = {
     "thermal_core_live_micro_runner": BASE_DIR / "logs" / "thermal_core_live_micro_runner.log",
+    "paper_outcome_observer": BASE_DIR / "logs" / "weather_brain_paper_outcome_watcher.service.log",
+    "strict_window_observer": BASE_DIR / "logs" / "weather_brain_strict_window_observer.service.log",
 }
 CYCLE_GRACE_ARTIFACTS = {
     "evidence_freshness",
@@ -651,7 +672,11 @@ def next_action_for_health(*, overall: str, checks: Mapping[str, str]) -> str:
     return "investigate critical/warning checks"
 
 
-def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, Any]:
+def build_payload(
+    *,
+    services: Sequence[str] = DEFAULT_SERVICES,
+    manual_services: Sequence[str] = MANUAL_RUNTIME_SERVICES,
+) -> dict[str, Any]:
     generated = now_utc()
     now_ts = time.time()
     mem = system_memory()
@@ -660,9 +685,21 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
     root_disk = disk_usage(Path("/"))
     app_disk = disk_usage(BASE_DIR)
     service_rows = [service_status(service) for service in services]
+    required_service_names = {str(service) for service in services}
+    manual_service_rows = [
+        service_status(service)
+        for service in manual_services
+        if str(service) not in required_service_names
+    ]
     top_process_rows = top_processes()
     process_pressure = process_pressure_summary(top_process_rows)
     files = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_FILES.items()}
+    current_files = {
+        name: row for name, row in files.items() if name not in MANUAL_RUNTIME_WATCH_FILE_NAMES
+    }
+    manual_runtime_files = {
+        name: row for name, row in files.items() if name in MANUAL_RUNTIME_WATCH_FILE_NAMES
+    }
     logs = {name: file_health(path, now_ts=now_ts, watch_name=name) for name, path in WATCH_LOGS.items()}
     cycle_state = active_runner_cycle_state(WATCH_LOGS["thermal_core_live_micro_runner"])
     live_payload = read_json(WATCH_FILES["live_status"])
@@ -724,9 +761,9 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             else "ok"
         ),
         "watched_files": "critical"
-        if any(row.get("status") == "critical" for row in files.values())
+        if any(row.get("status") == "critical" for row in current_files.values())
         else "warning"
-        if any(row.get("status") == "warning" for row in files.values())
+        if any(row.get("status") == "warning" for row in current_files.values())
         else "ok",
         "journal": "unsupported" if str(journal.get("status") or "") == "unsupported" else "warning" if journal_actionable_warnings else "ok",
         "artifact_dependencies": artifact_dependencies.get("status") or "unknown",
@@ -741,6 +778,9 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
     warning_count = sum(1 for value in checks.values() if value == "warning")
     critical_count = sum(1 for value in checks.values() if value == "critical")
     service_status_map = {str(row.get("service") or ""): str(row.get("status") or "unknown") for row in service_rows}
+    manual_service_status_map = {
+        str(row.get("service") or ""): str(row.get("status") or "unknown") for row in manual_service_rows
+    }
     next_action = next_action_for_health(overall=overall, checks=checks)
 
     return {
@@ -754,6 +794,7 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
         "risk_limits_changed": False,
         "overall_status": overall,
         "service_status": service_status_map,
+        "manual_service_status": manual_service_status_map,
         "warning_count": warning_count,
         "critical_count": critical_count,
         "summary": {
@@ -778,7 +819,24 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             "services_unsupported": [
                 row["service"] for row in service_rows if str(row.get("status") or "") == "unsupported"
             ],
-            "stale_or_missing_files": [name for name, row in files.items() if row.get("status") != "ok"],
+            "manual_services_active": [
+                row["service"] for row in manual_service_rows if row.get("active") is True
+            ],
+            "manual_services_inactive": [
+                row["service"] for row in manual_service_rows if row.get("active") is False
+            ],
+            "manual_services_unsupported": [
+                row["service"] for row in manual_service_rows if str(row.get("status") or "") == "unsupported"
+            ],
+            "stale_or_missing_files": [
+                name for name, row in current_files.items() if row.get("status") != "ok"
+            ],
+            "manual_runtime_stale_or_missing_files": [
+                name for name, row in manual_runtime_files.items() if row.get("status") != "ok"
+            ],
+            "all_stale_or_missing_files": [
+                name for name, row in files.items() if row.get("status") != "ok"
+            ],
             "herbie_shadow_runtime_status": herbie_runtime_status,
             "artifact_dependency_warnings": [
                 row for row in artifact_dependencies.get("rows", []) if row.get("status") != "ok"
@@ -796,7 +854,10 @@ def build_payload(*, services: Sequence[str] = DEFAULT_SERVICES) -> dict[str, An
             "disk": {"root": root_disk, "app": app_disk},
         },
         "services": service_rows,
+        "manual_services": manual_service_rows,
         "watched_files": files,
+        "current_runtime_watched_files": current_files,
+        "manual_runtime_watched_files": manual_runtime_files,
         "artifact_dependencies": artifact_dependencies,
         "watched_logs": logs,
         "active_runner_cycle": serialized_cycle_state,
