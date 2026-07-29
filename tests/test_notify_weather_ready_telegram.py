@@ -254,8 +254,39 @@ def test_weatherbuck2_siren_rechecks_probability_edge_and_current_book(monkeypat
     assert accepted[0]["net_probability_edge"] > 0.30
     text = build_weatherbuck2_message(accepted[0])
     assert text.startswith("🚨 WEATHERBUCK 2")
-    assert "Модель 42% · рынок 10.0%" in text
+    assert "Сейчас 12: модель 42% · рынок 10.0%" in text
     assert "Решение и покупка только вручную" in text
+
+
+def test_weatherbuck2_rejects_stale_bucket_when_latest_model_changes_leader(
+    monkeypatch,
+):
+    monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        notifier, "fetch_signal_book", lambda *args, **kwargs: executable_book()
+    )
+    row = weatherbuck2_row(
+        early_vs_latest_model={
+            "status": "ok",
+            "model_values_c": [13.2, 13.4],
+            "model_spread_c": 0.2,
+            "latest_choice_bucket": "13",
+            "choice_probability": 0.45,
+            "selected_bucket_latest_probability": 0.18,
+            "latest_snapshot_at_utc": notifier.now_utc(),
+            "candidates": [
+                {"bucket_label": "12", "model_probability_proxy": 0.18},
+                {"bucket_label": "13", "model_probability_proxy": 0.45},
+                {"bucket_label": "14", "model_probability_proxy": 0.22},
+            ],
+        }
+    )
+    accepted, rejected = prepare_weatherbuck2_rows(
+        {"generated_at_utc": notifier.now_utc(), "rows": [row]}
+    )
+
+    assert accepted == []
+    assert "свежий прогноз сменил лидера: 12 → 13" in rejected[0]["blockers"]
 
 
 def test_weatherbuck2_weak_current_edge_is_kept_as_rejected_observation(monkeypatch):

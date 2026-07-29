@@ -1417,13 +1417,26 @@ def prepare_weatherbuck2_rows(
         explanation = explanation if isinstance(explanation, dict) else {}
         comparison = source.get("old_vs_three_step_comparison")
         comparison = comparison if isinstance(comparison, dict) else {}
+        revision = source.get("early_vs_latest_model")
+        revision = revision if isinstance(revision, dict) else {}
         basket = selected_weatherbuck2_basket(source)
-        probability = fnum(explanation.get("bucket_probability"))
-        spread = fnum(explanation.get("model_spread_c"))
-        model_values = explanation.get("model_values_c")
+        early_probability = fnum(explanation.get("bucket_probability"))
+        probability = fnum(revision.get("selected_bucket_latest_probability"))
+        if probability is None:
+            probability = early_probability
+        spread = fnum(revision.get("model_spread_c"))
+        if spread is None:
+            spread = fnum(explanation.get("model_spread_c"))
+        model_values = revision.get("model_values_c")
+        if not isinstance(model_values, list):
+            model_values = explanation.get("model_values_c")
         model_values = model_values if isinstance(model_values, list) else []
         bucket = str(source.get("bucket") or "")
-        choice = str(comparison.get("new_model_choice_bucket") or "")
+        choice = str(
+            revision.get("latest_choice_bucket")
+            or comparison.get("new_model_choice_bucket")
+            or ""
+        )
         token = str(basket.get("token_id") or "")
         if report_age is None or report_age > WEATHERBUCK2_MAX_REPORT_AGE_MIN:
             blockers.append("отчёт WeatherBuck 2 устарел")
@@ -1436,7 +1449,9 @@ def prepare_weatherbuck2_rows(
         if spread is None or spread > WEATHERBUCK2_MAX_MODEL_SPREAD_C:
             blockers.append("модели слишком расходятся")
         if choice and choice != bucket:
-            blockers.append("трёхступенчатая модель выбрала другую корзину")
+            blockers.append(
+                f"свежий прогноз сменил лидера: {bucket} → {choice}"
+            )
         if source.get("fifth_layer_verdict") == "COOLING_STARTED":
             blockers.append("пятый слой видит устойчивое охлаждение")
         if not token:
@@ -1444,8 +1459,15 @@ def prepare_weatherbuck2_rows(
         if blockers:
             rejected.append(
                 {
+                    "station": source.get("station", ""),
                     "city": source.get("city", ""),
+                    "date": source.get("market_date", ""),
                     "bucket": bucket,
+                    "token_id": token,
+                    "latest_choice_bucket": choice,
+                    "latest_snapshot_at_utc": revision.get(
+                        "latest_snapshot_at_utc"
+                    ),
                     "blockers": blockers,
                 }
             )
@@ -1492,6 +1514,9 @@ def prepare_weatherbuck2_rows(
             "book_depth_usd": signal_book.get("signal_book_ask_depth_usd"),
             "book_age_min": book_age,
             "model_probability": probability,
+            "early_model_probability": early_probability,
+            "latest_model_probability": probability,
+            "early_vs_latest_model": revision,
             "net_probability_edge": edge,
             "probability_to_price_ratio": ratio,
             "event_url": (
@@ -1509,8 +1534,15 @@ def prepare_weatherbuck2_rows(
         if blockers:
             rejected.append(
                 {
+                    "station": source.get("station", ""),
                     "city": source.get("city", ""),
+                    "date": source.get("market_date", ""),
                     "bucket": bucket,
+                    "token_id": token,
+                    "latest_choice_bucket": choice,
+                    "latest_snapshot_at_utc": revision.get(
+                        "latest_snapshot_at_utc"
+                    ),
                     "blockers": blockers,
                 }
             )
@@ -1537,15 +1569,45 @@ def build_weatherbuck2_message(row: dict[str, Any]) -> str:
     model_values = explanation.get("model_values_c")
     model_count = len(model_values) if isinstance(model_values, list) else 0
     spread = fnum(explanation.get("model_spread_c"))
+    revision = row.get("early_vs_latest_model")
+    revision = revision if isinstance(revision, dict) else {}
+    early_probability = (fnum(row.get("early_model_probability")) or 0.0) * 100
+    latest_choice = str(revision.get("latest_choice_bucket") or row.get("bucket") or "?")
+    latest_choice_probability = (fnum(revision.get("choice_probability")) or 0.0) * 100
+    center_shift = fnum(revision.get("center_shift_c"))
+    candidates = revision.get("candidates")
+    candidates = candidates if isinstance(candidates, list) else []
     lines = [
         "🚨 WEATHERBUCK 2",
         (
             f"{row.get('city') or '?'} · {row.get('date') or '?'}"
             f" · BUY YES {row.get('bucket') or '?'}"
         ),
-        f"Модель {probability:.0f}% · рынок {ask:.1f}% · запас +{edge:.1f} п.п.",
+        (
+            f"Сейчас {row.get('bucket') or '?'}: модель {probability:.0f}%"
+            f" · рынок {ask:.1f}% · запас +{edge:.1f} п.п."
+        ),
         f"Исполнимо на $1 · глубина ${depth:.0f}",
     ]
+    if revision:
+        lines.append(
+            f"Рано было {early_probability:.0f}% · свежий лидер "
+            f"{latest_choice}: {latest_choice_probability:.0f}%"
+        )
+        if candidates:
+            lines.append(
+                "Соседи: "
+                + " · ".join(
+                    (
+                        f"{candidate.get('bucket_label') or '?'} "
+                        f"{(fnum(candidate.get('model_probability_proxy')) or 0.0) * 100:.0f}%"
+                    )
+                    for candidate in candidates
+                )
+            )
+        if center_shift is not None and abs(center_shift) >= 0.05:
+            sign = "+" if center_shift > 0 else ""
+            lines.append(f"Сдвиг прогноза: {sign}{center_shift:.1f}°C")
     if forecast_stage == "day_of_weather_confirmed" and fifth:
         lines.append(f"Погода: {fifth}")
     elif model_count:
@@ -1555,6 +1617,34 @@ def build_weatherbuck2_message(row: dict[str, Any]) -> str:
     if row.get("event_url"):
         lines.append(str(row["event_url"]))
     return "\n".join(lines)
+
+
+def weatherbuck2_cancellation_key(row: dict[str, Any]) -> str:
+    return "|".join(
+        [
+            weatherbuck2_alert_key(row),
+            "CANCEL",
+            str(row.get("latest_snapshot_at_utc") or ""),
+            str(row.get("latest_choice_bucket") or ""),
+        ]
+    )
+
+
+def build_weatherbuck2_cancellation_message(row: dict[str, Any]) -> str:
+    return "\n".join(
+        [
+            "⚠️ WEATHERBUCK 2 — СИГНАЛ СНЯТ",
+            (
+                f"{row.get('city') or '?'} · {row.get('date') or '?'}"
+                f" · прежний YES {row.get('bucket') or '?'}"
+            ),
+            (
+                "Свежий прогноз сменил лидирующую корзину на "
+                f"{row.get('latest_choice_bucket') or '?'}."
+            ),
+            "Предыдущую карточку больше не считать актуальной.",
+        ]
+    )
 
 
 def prepare_paper_edge_execution(row: dict[str, Any]) -> dict[str, Any]:
@@ -1686,6 +1776,27 @@ def main() -> int:
                 if WEATHERBUCK2_TELEGRAM_ENABLED
                 else ([], [])
             )
+            weatherbuck2_cancellations: list[dict[str, Any]] = []
+            for rejected_row in weatherbuck2_rejected:
+                blockers = rejected_row.get("blockers")
+                blockers = blockers if isinstance(blockers, list) else []
+                original_key = weatherbuck2_alert_key(rejected_row)
+                cancellation_key = weatherbuck2_cancellation_key(rejected_row)
+                if (
+                    any(
+                        str(reason).startswith("свежий прогноз сменил лидера:")
+                        for reason in blockers
+                    )
+                    and original_key in sent_keys
+                    and cancellation_key not in sent_keys
+                ):
+                    weatherbuck2_cancellations.append(
+                        {
+                            **rejected_row,
+                            "_cancellation": True,
+                            "_cancellation_key": cancellation_key,
+                        }
+                    )
             payload["ready_rows"] = len(rows)
             payload["raw_ready_rows"] = raw_ready_rows
             payload["strict_rejected"] = strict_rejected[:10]
@@ -1740,23 +1851,43 @@ def main() -> int:
                     sent_keys.add(key)
                 break
             else:
-                for row in weatherbuck2:
-                    key = weatherbuck2_alert_key(row)
+                for row in weatherbuck2_cancellations + weatherbuck2:
+                    is_cancellation = row.get("_cancellation") is True
+                    key = (
+                        str(row.get("_cancellation_key") or "")
+                        if is_cancellation
+                        else weatherbuck2_alert_key(row)
+                    )
                     if key in sent_keys:
                         continue
-                    text = build_weatherbuck2_message(row)
+                    text = (
+                        build_weatherbuck2_cancellation_message(row)
+                        if is_cancellation
+                        else build_weatherbuck2_message(row)
+                    )
                     payload.update(
                         {
                             "alert_key": key,
                             "alert_city": row.get("city", ""),
                             "alert_bucket": row.get("bucket", ""),
-                            "alert_side": "BUY YES",
+                            "alert_side": (
+                                "SIGNAL CANCELLED"
+                                if is_cancellation
+                                else "BUY YES"
+                            ),
                             "alert_best_ask": row.get("best_ask", ""),
                         }
                     )
                     if args.dry_run:
                         payload.update(
-                            {"status": "weatherbuck2_dry_run", "message": text}
+                            {
+                                "status": (
+                                    "weatherbuck2_cancellation_dry_run"
+                                    if is_cancellation
+                                    else "weatherbuck2_dry_run"
+                                ),
+                                "message": text,
+                            }
                         )
                     else:
                         signal_book = row.get("_signal_book")
@@ -1767,14 +1898,22 @@ def main() -> int:
                                 row,
                                 key=key,
                                 lane="weatherbuck2",
-                                event="telegram_sent",
+                                event=(
+                                    "telegram_signal_cancelled"
+                                    if is_cancellation
+                                    else "telegram_sent"
+                                ),
                                 response=response,
                                 signal_book=signal_book,
                             ),
                         )
                         payload.update(
                             {
-                                "status": "weatherbuck2_sent",
+                                "status": (
+                                    "weatherbuck2_cancellation_sent"
+                                    if is_cancellation
+                                    else "weatherbuck2_sent"
+                                ),
                                 "telegram_response": response,
                                 "sent": 1,
                             }

@@ -348,6 +348,8 @@ def model_explanation(trade: dict[str, Any]) -> dict[str, Any]:
             "fresh Herbie/IFS/AIFS Tmax values form a normal distribution; "
             "the probability is the distribution mass inside the exact bucket interval"
         ),
+        "snapshot_at_utc": context.get("snapshot_at_utc")
+        or trade.get("opened_at_utc"),
     }
 
 
@@ -358,14 +360,41 @@ def market_temperature_to_c(value: Any, unit: Any) -> float | None:
     return (parsed - 32.0) * 5.0 / 9.0 if str(unit or "").upper() == "F" else parsed
 
 
-def three_step_model_comparison(
-    trade: dict[str, Any],
+def latest_model_context_lookup(
+    trades: Iterable[dict[str, Any]],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Keep the newest available model snapshot for every station and date."""
+    lookup: dict[tuple[str, str], dict[str, Any]] = {}
+    timestamps: dict[tuple[str, str], str] = {}
+    for trade in trades:
+        station = str(trade.get("station") or "").upper()
+        date = str(trade.get("market_date") or trade.get("date") or "")
+        context = trade.get("entry_model_context")
+        context = context if isinstance(context, dict) else {}
+        captured = str(
+            context.get("snapshot_at_utc")
+            or trade.get("opened_at_utc")
+            or ""
+        )
+        key = (station, date)
+        if not station or not date or not context:
+            continue
+        if key not in lookup or captured > timestamps.get(key, ""):
+            lookup[key] = context
+            timestamps[key] = captured
+    return lookup
+
+
+def model_candidates_for_context(
+    context: dict[str, Any],
     ladder: dict[str, Any],
+    *,
+    selected_token: str = "",
+    selected_entry_ask: float | None = None,
 ) -> dict[str, Any]:
+    """Redistribute one model snapshot over the actual three market baskets."""
     baskets = ladder.get("baskets")
     baskets = baskets if isinstance(baskets, list) else []
-    context = trade.get("entry_model_context")
-    context = context if isinstance(context, dict) else {}
     values = [
         parsed
         for value in context.get("model_values_c") or []
@@ -379,13 +408,8 @@ def three_step_model_comparison(
     if len(values) < 2 or not baskets or any(value is None for value in centers):
         return {
             "status": "insufficient_model_or_ladder_data",
-            "old_selected_bucket": str(
-                trade.get("bucket_label") or trade.get("bucket") or ""
-            ),
-            "new_model_choice_bucket": None,
-            "changed_from_old": None,
+            "choice_bucket": None,
             "candidates": [],
-            "decision_influence": False,
         }
 
     clean_centers = [float(value) for value in centers if value is not None]
@@ -415,10 +439,13 @@ def three_step_model_comparison(
         low = center - previous_gap / 2.0
         high = center + next_gap / 2.0
         probability = max(0.0, min(1.0, cdf(high) - cdf(low)))
-        selected = basket.get("selected_entry_token") is True
+        token = str(basket.get("token_id") or "")
+        selected = token == selected_token or (
+            not selected_token and basket.get("selected_entry_token") is True
+        )
         ask = (
-            number(trade.get("entry_avg_ask"))
-            if selected
+            selected_entry_ask
+            if selected and selected_entry_ask is not None
             else number((basket.get("latest_quote") or {}).get("best_ask"))
         )
         candidates.append(
@@ -431,12 +458,7 @@ def three_step_model_comparison(
                 "probability_minus_price": (
                     None if ask is None else round(probability - ask, 8)
                 ),
-                "price_evidence": (
-                    "original_executable_entry"
-                    if selected
-                    else "latest_observation_not_original_entry"
-                ),
-                "selected_by_old_weatherbuck": selected,
+                "selected_entry_token": selected,
             }
         )
 
@@ -447,8 +469,67 @@ def three_step_model_comparison(
             -(number(row.get("bucket_center_native")) or 0.0),
         ),
     )
+    return {
+        "status": "ok",
+        "choice_bucket": str(choice.get("bucket_label") or ""),
+        "choice_probability": number(choice.get("model_probability_proxy")),
+        "candidates": candidates,
+        "model_values_c": values,
+        "model_center_c": number(context.get("model_center_c"))
+        if number(context.get("model_center_c")) is not None
+        else round(mean, 8),
+        "model_spread_c": number(context.get("model_spread_c"))
+        if number(context.get("model_spread_c")) is not None
+        else round(max(values) - min(values), 8),
+        "snapshot_at_utc": context.get("snapshot_at_utc"),
+    }
+
+
+def three_step_model_comparison(
+    trade: dict[str, Any],
+    ladder: dict[str, Any],
+) -> dict[str, Any]:
+    baskets = ladder.get("baskets")
+    baskets = baskets if isinstance(baskets, list) else []
+    context = trade.get("entry_model_context")
+    context = context if isinstance(context, dict) else {}
+    ranked = model_candidates_for_context(
+        context,
+        ladder,
+        selected_token=str(trade.get("token_id") or ""),
+        selected_entry_ask=number(trade.get("entry_avg_ask")),
+    )
+    if ranked.get("status") != "ok":
+        return {
+            "status": "insufficient_model_or_ladder_data",
+            "old_selected_bucket": str(
+                trade.get("bucket_label") or trade.get("bucket") or ""
+            ),
+            "new_model_choice_bucket": None,
+            "changed_from_old": None,
+            "candidates": [],
+            "decision_influence": False,
+        }
+
+    candidates = ranked["candidates"]
+    for candidate in candidates:
+        selected = candidate.pop("selected_entry_token", False)
+        candidate["price_evidence"] = (
+            "original_executable_entry"
+            if selected
+            else "latest_observation_not_original_entry"
+        )
+        candidate["selected_by_old_weatherbuck"] = selected
     old_bucket = str(trade.get("bucket_label") or trade.get("bucket") or "")
-    new_bucket = str(choice.get("bucket_label") or "")
+    new_bucket = str(ranked.get("choice_bucket") or "")
+    new_role = next(
+        (
+            row.get("role")
+            for row in candidates
+            if str(row.get("bucket_label") or "") == new_bucket
+        ),
+        None,
+    )
     selected_probability = number(trade.get("entry_model_probability"))
     selected_ask = number(trade.get("entry_avg_ask"))
     direct_bottom_value_visible = bool(
@@ -463,9 +544,9 @@ def three_step_model_comparison(
         "status": "model_ranking_only_adjacent_entry_prices_not_backfilled",
         "old_selected_bucket": old_bucket,
         "new_model_choice_bucket": new_bucket,
-        "new_model_choice_role": choice.get("role"),
+        "new_model_choice_role": new_role,
         "changed_from_old": new_bucket not in bucket_aliases(old_bucket),
-        "higher_step_preferred_by_model": choice.get("role")
+        "higher_step_preferred_by_model": new_role
         in {"plus_1_step", "plus_2_steps"},
         "direct_bottom_value_visible": direct_bottom_value_visible,
         "original_entry_depth_usd": number(trade.get("entry_ask_depth_usd")),
@@ -485,6 +566,7 @@ def make_row(
     confirmations: dict[tuple[str, str, str], dict[str, Any]],
     market_timing: dict[tuple[str, str, str], dict[str, Any]],
     market_ladders: dict[tuple[str, str], list[dict[str, Any]]],
+    latest_models: dict[tuple[str, str], dict[str, Any]],
 ) -> dict[str, Any]:
     station = str(trade.get("station") or "").upper()
     date = str(trade.get("market_date") or trade.get("date") or "")
@@ -529,6 +611,48 @@ def make_row(
         market_timing,
     )
     comparison = three_step_model_comparison(trade, ladder)
+    latest_context = latest_models.get((station, date), context)
+    latest_ranking = model_candidates_for_context(
+        latest_context,
+        ladder,
+        selected_token=token,
+    )
+    selected_latest = next(
+        (
+            row
+            for row in latest_ranking.get("candidates") or []
+            if row.get("selected_entry_token") is True
+        ),
+        {},
+    )
+    early_center = number(context.get("model_center_c"))
+    latest_center = number(latest_ranking.get("model_center_c"))
+    early_choice = str(comparison.get("new_model_choice_bucket") or bucket)
+    latest_choice = str(latest_ranking.get("choice_bucket") or "")
+    revision = {
+        **latest_ranking,
+        "early_snapshot_at_utc": context.get("snapshot_at_utc")
+        or trade.get("opened_at_utc"),
+        "latest_snapshot_at_utc": latest_context.get("snapshot_at_utc"),
+        "early_choice_bucket": early_choice,
+        "latest_choice_bucket": latest_choice or None,
+        "selected_bucket": bucket,
+        "selected_bucket_latest_probability": number(
+            selected_latest.get("model_probability_proxy")
+        ),
+        "leader_changed": bool(
+            latest_choice and latest_choice not in bucket_aliases(early_choice)
+        ),
+        "selected_bucket_still_leader": bool(
+            latest_choice and latest_choice in bucket_aliases(bucket)
+        ),
+        "center_shift_c": (
+            None
+            if early_center is None or latest_center is None
+            else round(latest_center - early_center, 8)
+        ),
+        "decision_influence": False,
+    }
     probability = number(trade.get("entry_model_probability")) or 0.0
     ask = number(trade.get("entry_avg_ask")) or 0.0
     edge = number(trade.get("entry_model_edge")) or 0.0
@@ -564,6 +688,7 @@ def make_row(
         "market_timeline": market_timeline(timing),
         "current_plus_1_plus_2_ladder": ladder,
         "old_vs_three_step_comparison": comparison,
+        "early_vs_latest_model": revision,
         "source_layers": {
             "early_entry": "EdgeLab/WeatherBuck probability value",
             "weatherbuck_case_joined": bool(joined),
@@ -588,9 +713,11 @@ def build(
     confirmations = physical_confirmation_lookup(flip_payload)
     timing = market_timing_lookup(market_timing_payload or {})
     ladders = market_ladder_lookup(market_timing_payload or {})
+    trades = list(edge_trades(edge_payload))
+    latest_models = latest_model_context_lookup(trades)
     rows = [
-        make_row(trade, wb, confirmations, timing, ladders)
-        for trade in edge_trades(edge_payload)
+        make_row(trade, wb, confirmations, timing, ladders, latest_models)
+        for trade in trades
     ]
     rows.sort(
         key=lambda row: (

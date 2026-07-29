@@ -311,6 +311,42 @@ def test_three_step_view_moves_weak_wellington_11c_choice_to_12c() -> None:
     assert payload["summary"]["three_step_model_choice_changed"] == 1
 
 
+def test_early_row_is_rechecked_with_latest_model_snapshot() -> None:
+    edge = edge_payload()
+    early = edge["trades"]["nzwn"]
+    early["entry_model_context"]["snapshot_at_utc"] = (
+        "2026-07-28T00:10:00+00:00"
+    )
+    later = dict(early)
+    later["opportunity_id"] = "NZWN|2026-07-29|14"
+    later["bucket"] = "14"
+    later["token_id"] = "14-token"
+    later["opened_at_utc"] = "2026-07-28T12:01:00+00:00"
+    later["entry_model_context"] = {
+        "snapshot_at_utc": "2026-07-28T12:01:00+00:00",
+        "model_values_c": [13.2, 13.4],
+        "model_center_c": 13.3,
+        "model_spread_c": 0.2,
+        "weather_source_evidence": {
+            "date_aligned": False,
+            "fresh": True,
+        },
+    }
+    edge["trades"]["later"] = later
+
+    payload = board.build(edge, {}, {}, timing_payload())
+    row = next(
+        item for item in payload["rows"] if item["opportunity_id"].endswith("|12")
+    )
+    revision = row["early_vs_latest_model"]
+
+    assert revision["latest_snapshot_at_utc"] == "2026-07-28T12:01:00+00:00"
+    assert revision["latest_choice_bucket"] == "13"
+    assert revision["leader_changed"] is True
+    assert revision["selected_bucket_still_leader"] is False
+    assert revision["center_shift_c"] > 1.0
+
+
 def test_official_exact_token_payout_is_forwarded_to_early_paper() -> None:
     weatherbuck = weatherbuck_payload()
     case = weatherbuck["cases"]["NZWN|2026-07-29"]
