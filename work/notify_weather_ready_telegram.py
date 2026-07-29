@@ -57,13 +57,39 @@ MAX_QUOTE_AGE_MIN = float(os.environ.get("WEATHER_LIVE_MAX_QUOTE_AGE_MIN", "2.0"
 MAX_BOOK_AGE_MIN = float(os.environ.get("WEATHER_LIVE_MAX_BOOK_AGE_MIN", "2.5"))
 MIN_BOOK_DEPTH_USD = float(os.environ.get("WEATHER_LIVE_MIN_BOOK_DEPTH_USD", "1.0"))
 ALLOW_PREPRINT_TELEGRAM = os.environ.get("WEATHER_READY_ALLOW_PREPRINT_TELEGRAM", "false").lower() == "true"
-SCOUT_TELEGRAM_ENABLED = os.environ.get("WEATHER_SCOUT_TELEGRAM_ENABLED", "true").lower() == "true"
+# Quiet observations stay in the launch pack and proof journal, but never go
+# to Telegram.  This is deliberately not an environment toggle: the channel
+# is reserved for actionable manual-review signals.
+SCOUT_TELEGRAM_ENABLED = False
 MAX_SCOUT_PRICE = float(os.environ.get("WEATHER_SCOUT_MAX_PRICE", "0.35"))
 MAX_SCOUT_FACT_AGE_MIN = float(os.environ.get("WEATHER_SCOUT_MAX_FACT_AGE_MIN", "15"))
 MAX_SCOUT_QUOTE_AGE_MIN = float(os.environ.get("WEATHER_SCOUT_MAX_QUOTE_AGE_MIN", "5"))
 MAX_SCOUT_BOOK_AGE_MIN = float(os.environ.get("WEATHER_SCOUT_MAX_BOOK_AGE_MIN", "4"))
 PAPER_EDGE_TELEGRAM_ENABLED = os.environ.get("WEATHER_PAPER_EDGE_TELEGRAM_ENABLED", "true").lower() == "true"
 MAX_PAPER_EDGE_CENTS = float(os.environ.get("WEATHER_PAPER_EDGE_MAX_CENTS", "20"))
+WEATHERBUCK2_TELEGRAM_ENABLED = (
+    os.environ.get("WEATHERBUCK2_TELEGRAM_ENABLED", "true").lower() == "true"
+)
+WEATHERBUCK2_REPORT = Path(
+    os.environ.get(
+        "WEATHERBUCK2_EARLY_VALUE_REPORT",
+        OUT / "WEATHERBUCK_EARLY_VALUE.json",
+    )
+)
+WEATHERBUCK2_MAX_REPORT_AGE_MIN = float(
+    os.environ.get("WEATHERBUCK2_MAX_REPORT_AGE_MIN", "20")
+)
+WEATHERBUCK2_MIN_MODEL_PROBABILITY = float(
+    os.environ.get("WEATHERBUCK2_MIN_MODEL_PROBABILITY", "0.25")
+)
+WEATHERBUCK2_MIN_EDGE = float(os.environ.get("WEATHERBUCK2_MIN_EDGE", "0.15"))
+WEATHERBUCK2_MIN_PRICE_RATIO = float(
+    os.environ.get("WEATHERBUCK2_MIN_PRICE_RATIO", "2.0")
+)
+WEATHERBUCK2_MAX_ASK = float(os.environ.get("WEATHERBUCK2_MAX_ASK", "0.25"))
+WEATHERBUCK2_MAX_MODEL_SPREAD_C = float(
+    os.environ.get("WEATHERBUCK2_MAX_MODEL_SPREAD_C", "2.0")
+)
 SIGNAL_BOOK_BUDGET_USD = float(os.environ.get("WEATHER_SIGNAL_BOOK_BUDGET_USD", "5.0"))
 SIGNAL_BOOK_TIMEOUT_SEC = float(os.environ.get("WEATHER_SIGNAL_BOOK_TIMEOUT_SEC", "8.0"))
 FIFTH_LAYER_TAIL_BYTES = 4 * 1024 * 1024
@@ -251,6 +277,16 @@ def fnum(value: Any) -> float | None:
         return None
 
 
+def age_minutes(value: Any) -> float | None:
+    try:
+        captured = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if captured.tzinfo is None:
+        captured = captured.replace(tzinfo=timezone.utc)
+    return max(0.0, (datetime.now(timezone.utc) - captured).total_seconds() / 60.0)
+
+
 def write_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     incoming = path.with_name(path.name + f".incoming.{os.getpid()}")
@@ -299,6 +335,8 @@ def normalized_entry_price(row: dict[str, str], lane: str) -> float | None:
     if lane == "paper_edge":
         value = fnum(row.get("price_cents"))
         return None if value is None else round(value / 100.0, 6)
+    if lane == "weatherbuck2":
+        return fnum(row.get("best_ask"))
     return fnum(row.get("best_ask")) or fnum(row.get("signal_price"))
 
 
@@ -1185,24 +1223,16 @@ def build_message(row: dict[str, str], *, total_ready: int) -> str:
     fact_age = row.get("fact_age_min") or "?"
     book_age = row.get("book_age_min") or "?"
     url = row.get("event_url") or ""
-    why = row.get("suggested_action") or "чистый READY прошёл guard"
+    why = row.get("suggested_action") or "пройдены проверки цены, стакана и погоды"
+    why = str(why).replace("READY", "проверку").replace("ready", "проверку")
     fifth_layer = row.get("fifth_layer_summary") or ""
     lines = [
-        "🚨 Weather READY проверен для $1",
-        "",
-        f"{city}",
-        f"{side} {bucket}",
-        f"Цена: {best_ask}",
-        f"Стакан: ${depth}",
-        f"Свежесть погоды: {fact_age} мин",
-        f"Свежесть стакана: {book_age} мин",
-        f"READY всего: {total_ready}",
-        "",
-        f"Почему: {why}",
-        "",
-        "Сигнал уже прошёл финальную проверку цены, стакана и погоды.",
-        "Покупка только руками на Polymarket. Сервер ордер не отправляет.",
-        "Перед кликом сверь, что цена на экране не хуже цены из этого сообщения.",
+        "🚨 ПОГОДНЫЙ СИГНАЛ",
+        f"{city} · {side} {bucket}",
+        f"Цена {best_ask} · стакан ${depth}",
+        f"Погода {fact_age} мин · стакан {book_age} мин",
+        f"Основание: {why}",
+        "Только ручная покупка. Перед кликом сверь цену.",
     ]
     if fifth_layer:
         lines.extend(["", f"Погода: {fifth_layer}"])
@@ -1327,32 +1357,203 @@ def build_paper_edge_message(row: dict[str, str], *, total_edges: int) -> str:
         if verified_ask is not None
         else "не подтверждена свежим стаканом"
     )
-    execution_status = (
-        "исполнение на $1 подтверждено"
-        if row.get("_paper_edge_execution_verified") is True
-        else "наблюдение без подтверждённого исполнения"
-    )
-    proof = row.get("execution_proof") or "?"
     why = row.get("why") or row.get("next_action") or "paper edge"
     url = row.get("event_url") or ""
     lines = [
-        "🧪 PAPER EDGE — НЕ READY",
-        "",
-        f"{city}",
-        f"{side} {bucket}",
-        f"Цена исходной идеи: {price}",
-        f"Исполнимая цена сейчас: {verified_ask_text}",
-        f"Статус: {execution_status}",
-        f"Стакан/пруф: {proof}",
-        f"Всего paper-edge сейчас: {total_edges}",
-        "",
-        f"Почему: {why}",
-        "",
-        "Это наблюдение и урок, не команда покупать.",
-        "Денежная бумажная позиция допустима только по подтверждённой цене стакана.",
+        "⚡ FAST PAPER",
+        f"{city} · {side} {bucket}",
+        f"Сейчас {verified_ask_text} · идея была {price}",
+        f"Основание: {why}",
+        "Исполнение на $1 проверено. Покупка только вручную.",
     ]
     if url:
         lines.extend(["", url])
+    return "\n".join(lines)
+
+
+def weatherbuck2_alert_key(row: dict[str, Any]) -> str:
+    return "|".join(
+        [
+            "WEATHERBUCK2",
+            str(row.get("station") or "").upper(),
+            str(row.get("date") or ""),
+            str(row.get("bucket") or ""),
+            str(row.get("token_id") or ""),
+        ]
+    )
+
+
+def selected_weatherbuck2_basket(row: dict[str, Any]) -> dict[str, Any]:
+    ladder = row.get("current_plus_1_plus_2_ladder")
+    ladder = ladder if isinstance(ladder, dict) else {}
+    baskets = ladder.get("baskets")
+    baskets = baskets if isinstance(baskets, list) else []
+    for basket in baskets:
+        if isinstance(basket, dict) and basket.get("selected_entry_token") is True:
+            return basket
+    return {}
+
+
+def prepare_weatherbuck2_rows(
+    report: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    accepted: list[dict[str, Any]] = []
+    rejected: list[dict[str, Any]] = []
+    report_age = age_minutes(report.get("generated_at_utc"))
+    rows = report.get("rows")
+    rows = rows if isinstance(rows, list) else []
+    rows = enrich_fifth_layer_context(
+        [
+            {**row, "date": row.get("market_date", "")}
+            for row in rows
+            if isinstance(row, dict)
+        ]
+    )
+    for source in rows:
+        if not isinstance(source, dict) or source.get("priority") != "strong_early_value":
+            continue
+        blockers: list[str] = []
+        explanation = source.get("model_explanation")
+        explanation = explanation if isinstance(explanation, dict) else {}
+        comparison = source.get("old_vs_three_step_comparison")
+        comparison = comparison if isinstance(comparison, dict) else {}
+        basket = selected_weatherbuck2_basket(source)
+        probability = fnum(explanation.get("bucket_probability"))
+        spread = fnum(explanation.get("model_spread_c"))
+        model_values = explanation.get("model_values_c")
+        model_values = model_values if isinstance(model_values, list) else []
+        bucket = str(source.get("bucket") or "")
+        choice = str(comparison.get("new_model_choice_bucket") or "")
+        token = str(basket.get("token_id") or "")
+        if report_age is None or report_age > WEATHERBUCK2_MAX_REPORT_AGE_MIN:
+            blockers.append("отчёт WeatherBuck 2 устарел")
+        if str(source.get("market_date") or "") < datetime.now().astimezone().date().isoformat():
+            blockers.append("рынок уже относится к прошлой дате")
+        if probability is None or probability < WEATHERBUCK2_MIN_MODEL_PROBABILITY:
+            blockers.append("недостаточная вероятность модели")
+        if len(model_values) < 2:
+            blockers.append("недостаточно независимых моделей")
+        if spread is None or spread > WEATHERBUCK2_MAX_MODEL_SPREAD_C:
+            blockers.append("модели слишком расходятся")
+        if choice and choice != bucket:
+            blockers.append("трёхступенчатая модель выбрала другую корзину")
+        if source.get("fifth_layer_verdict") == "COOLING_STARTED":
+            blockers.append("пятый слой видит устойчивое охлаждение")
+        if not token:
+            blockers.append("нет токена выбранной корзины")
+        if blockers:
+            rejected.append(
+                {
+                    "city": source.get("city", ""),
+                    "bucket": bucket,
+                    "blockers": blockers,
+                }
+            )
+            continue
+        signal_book = fetch_signal_book(token, budget_usd=1.0)
+        fill = signal_book.get("signal_book_simulated_fill")
+        fill = fill if isinstance(fill, dict) else {}
+        ask = fnum(fill.get("avg_price"))
+        bid = fnum(signal_book.get("signal_book_best_bid"))
+        bid_depth = fnum(signal_book.get("signal_book_bid_depth_usd"))
+        book_age = fnum(signal_book.get("signal_book_age_min"))
+        effective_ask = None if ask is None else ask * 1.05
+        edge = (
+            None
+            if probability is None or effective_ask is None
+            else probability - effective_ask
+        )
+        ratio = (
+            None
+            if probability is None or effective_ask in (None, 0.0)
+            else probability / effective_ask
+        )
+        if signal_book.get("signal_book_fetch_status") != "ok":
+            blockers.append("не удалось проверить свежий стакан")
+        if fill.get("fully_filled") is not True:
+            blockers.append("нет полного исполнения на $1")
+        if ask is None or ask > WEATHERBUCK2_MAX_ASK:
+            blockers.append("цена выше лимита раннего входа")
+        if edge is None or edge < WEATHERBUCK2_MIN_EDGE:
+            blockers.append("преимущество после расходов недостаточно")
+        if ratio is None or ratio < WEATHERBUCK2_MIN_PRICE_RATIO:
+            blockers.append("отношение вероятности к цене недостаточно")
+        if bid is None or bid_depth is None or bid_depth < 1.0:
+            blockers.append("нет исполнимого выхода на $1")
+        if book_age is None or book_age > MAX_BOOK_AGE_MIN:
+            blockers.append("стакан устарел")
+        prepared = {
+            **source,
+            "date": source.get("market_date", ""),
+            "side": "BUY YES",
+            "token_id": token,
+            "best_ask": ask,
+            "best_bid": bid,
+            "book_depth_usd": signal_book.get("signal_book_ask_depth_usd"),
+            "book_age_min": book_age,
+            "model_probability": probability,
+            "net_probability_edge": edge,
+            "probability_to_price_ratio": ratio,
+            "event_url": (
+                source.get("event_url")
+                or (
+                    "https://polymarket.com/event/"
+                    + str((basket.get("latest_quote") or {}).get("event_slug") or "")
+                    if isinstance(basket.get("latest_quote"), dict)
+                    and (basket.get("latest_quote") or {}).get("event_slug")
+                    else ""
+                )
+            ),
+            "_signal_book": signal_book,
+        }
+        if blockers:
+            rejected.append(
+                {
+                    "city": source.get("city", ""),
+                    "bucket": bucket,
+                    "blockers": blockers,
+                }
+            )
+        else:
+            accepted.append(prepared)
+    accepted.sort(
+        key=lambda row: (
+            -(fnum(row.get("net_probability_edge")) or -9.0),
+            fnum(row.get("best_ask")) or 9.0,
+        )
+    )
+    return accepted, rejected
+
+
+def build_weatherbuck2_message(row: dict[str, Any]) -> str:
+    probability = (fnum(row.get("model_probability")) or 0.0) * 100
+    ask = (fnum(row.get("best_ask")) or 0.0) * 100
+    edge = (fnum(row.get("net_probability_edge")) or 0.0) * 100
+    depth = fnum(row.get("book_depth_usd")) or 0.0
+    fifth = str(row.get("fifth_layer_summary") or "")
+    explanation = row.get("model_explanation")
+    explanation = explanation if isinstance(explanation, dict) else {}
+    forecast_stage = str(explanation.get("forecast_stage") or "")
+    model_values = explanation.get("model_values_c")
+    model_count = len(model_values) if isinstance(model_values, list) else 0
+    spread = fnum(explanation.get("model_spread_c"))
+    lines = [
+        "🚨 WEATHERBUCK 2",
+        (
+            f"{row.get('city') or '?'} · {row.get('date') or '?'}"
+            f" · BUY YES {row.get('bucket') or '?'}"
+        ),
+        f"Модель {probability:.0f}% · рынок {ask:.1f}% · запас +{edge:.1f} п.п.",
+        f"Исполнимо на $1 · глубина ${depth:.0f}",
+    ]
+    if forecast_stage == "day_of_weather_confirmed" and fifth:
+        lines.append(f"Погода: {fifth}")
+    elif model_count:
+        spread_text = "?" if spread is None else f"{spread:.1f}°C"
+        lines.append(f"Ранний прогноз: {model_count} модели · разброс {spread_text}")
+    lines.append("Ранний сигнал. Решение и покупка только вручную.")
+    if row.get("event_url"):
+        lines.append(str(row["event_url"]))
     return "\n".join(lines)
 
 
@@ -1367,6 +1568,8 @@ def prepare_paper_edge_execution(row: dict[str, Any]) -> dict[str, Any]:
         signal_book.get("signal_book_fetch_status") == "ok"
         and fill.get("fully_filled") is True
         and fnum(fill.get("avg_price")) is not None
+        and fnum(signal_book.get("signal_book_best_bid")) is not None
+        and (fnum(signal_book.get("signal_book_bid_depth_usd")) or 0.0) >= 1.0
         and age is not None
         and age <= MAX_BOOK_AGE_MIN
     )
@@ -1407,11 +1610,14 @@ def send_telegram(text: str) -> dict[str, Any]:
 
 def write_md(payload: dict[str, Any]) -> None:
     lines = [
-        f"# Weather READY Telegram Notifier - {RUN_DATE}",
+        f"# Weather Telegram Notifier - {RUN_DATE}",
         "",
         f"- generated UTC: `{payload.get('generated_at_utc')}`",
         f"- status: `{payload.get('status')}`",
-        f"- ready rows: `{payload.get('ready_rows')}`",
+        f"- strict signals: `{payload.get('ready_rows')}`",
+        f"- WeatherBuck 2 signals: `{payload.get('weatherbuck2_rows')}`",
+        f"- Fast Paper signals: `{payload.get('paper_edge_rows')}`",
+        f"- quiet observations: `{payload.get('scout_rows')}`",
         f"- sent: `{payload.get('sent')}`",
         f"- dry run: `{payload.get('dry_run')}`",
         "",
@@ -1427,7 +1633,7 @@ def write_md(payload: dict[str, Any]) -> None:
 
 @single_process_notifier
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Send Telegram alert when Weather Launch Pack has READY rows.")
+    parser = argparse.ArgumentParser(description="Send concise, executable weather Telegram signals.")
     parser.add_argument("--pack", default=str(PACK_CSV))
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--test", action="store_true", help="Send or print a one-time Telegram test message.")
@@ -1455,7 +1661,7 @@ def main() -> int:
 
     try:
         if args.test:
-            text = "✅ Weather READY Telegram notifier connected. Ждём чистый READY."
+            text = "✅ Погодные сигналы подключены. В Telegram придут только 🚨 и ⚡."
             if args.dry_run:
                 payload.update({"status": "test_dry_run", "message": text})
             else:
@@ -1474,7 +1680,12 @@ def main() -> int:
             paper_edges, paper_edge_rejected = (
                 paper_edge_rows(all_triage_rows) if PAPER_EDGE_TELEGRAM_ENABLED else ([], [])
             )
-            scouts, scout_rejected = scout_rows(all_pack_rows) if SCOUT_TELEGRAM_ENABLED else ([], [])
+            scouts, scout_rejected = scout_rows(all_pack_rows)
+            weatherbuck2, weatherbuck2_rejected = (
+                prepare_weatherbuck2_rows(read_json(WEATHERBUCK2_REPORT))
+                if WEATHERBUCK2_TELEGRAM_ENABLED
+                else ([], [])
+            )
             payload["ready_rows"] = len(rows)
             payload["raw_ready_rows"] = raw_ready_rows
             payload["strict_rejected"] = strict_rejected[:10]
@@ -1483,6 +1694,9 @@ def main() -> int:
             payload["paper_edge_rejected"] = paper_edge_rejected[:10]
             payload["scout_rows"] = len(scouts)
             payload["scout_rejected"] = scout_rejected[:10]
+            payload["scout_telegram_enabled"] = SCOUT_TELEGRAM_ENABLED
+            payload["weatherbuck2_rows"] = len(weatherbuck2)
+            payload["weatherbuck2_rejected"] = weatherbuck2_rejected[:20]
             payload["proof_snapshots_written"] = capture_followup_snapshots(
                 [
                     ("ready", all_pack_rows, alert_key),
@@ -1511,7 +1725,7 @@ def main() -> int:
                     }
                 )
                 if args.dry_run:
-                    payload.update({"status": "ready_dry_run", "message": text})
+                    payload.update({"status": "signal_dry_run", "message": text})
                 else:
                     signal_book = row.get("_signal_book")
                     response = send_telegram(text)
@@ -1522,83 +1736,115 @@ def main() -> int:
                             signal_book=signal_book,
                         ),
                     )
-                    payload.update({"status": "ready_sent", "telegram_response": response, "sent": 1})
+                    payload.update({"status": "signal_sent", "telegram_response": response, "sent": 1})
                     sent_keys.add(key)
                 break
             else:
-                for row in paper_edges:
-                    key = paper_edge_alert_key(row)
-                    legacy_prefix = legacy_paper_edge_alert_prefix(row)
+                for row in weatherbuck2:
+                    key = weatherbuck2_alert_key(row)
                     if key in sent_keys:
                         continue
-                    if any(old_key.startswith(legacy_prefix) for old_key in sent_keys):
-                        sent_keys.add(key)
-                        continue
-                    row = prepare_paper_edge_execution(row)
-                    text = build_paper_edge_message(row, total_edges=len(paper_edges))
+                    text = build_weatherbuck2_message(row)
                     payload.update(
                         {
                             "alert_key": key,
                             "alert_city": row.get("city", ""),
                             "alert_bucket": row.get("bucket", ""),
-                            "alert_side": row.get("side", ""),
-                            "alert_best_ask": row.get("price_cents", ""),
+                            "alert_side": "BUY YES",
+                            "alert_best_ask": row.get("best_ask", ""),
                         }
                     )
                     if args.dry_run:
-                        payload.update({"status": "paper_edge_dry_run", "message": text})
+                        payload.update(
+                            {"status": "weatherbuck2_dry_run", "message": text}
+                        )
                     else:
                         signal_book = row.get("_signal_book")
                         response = send_telegram(text)
                         append_jsonl(
                             PROOF_JOURNAL,
                             proof_record(
-                                row, key=key, lane="paper_edge", event="telegram_sent", response=response,
+                                row,
+                                key=key,
+                                lane="weatherbuck2",
+                                event="telegram_sent",
+                                response=response,
                                 signal_book=signal_book,
                             ),
                         )
-                        payload.update({"status": "paper_edge_sent", "telegram_response": response, "sent": 1})
+                        payload.update(
+                            {
+                                "status": "weatherbuck2_sent",
+                                "telegram_response": response,
+                                "sent": 1,
+                            }
+                        )
                         sent_keys.add(key)
                     break
                 else:
-                    for row in scouts:
-                        key = scout_alert_key(row)
-                        legacy_prefix = legacy_scout_alert_prefix(row)
+                    for row in paper_edges:
+                        key = paper_edge_alert_key(row)
+                        legacy_prefix = legacy_paper_edge_alert_prefix(row)
                         if key in sent_keys:
                             continue
                         if any(old_key.startswith(legacy_prefix) for old_key in sent_keys):
                             sent_keys.add(key)
                             continue
-                        text = build_scout_message(row, total_scout=len(scouts))
+                        row = prepare_paper_edge_execution(row)
+                        if row.get("_paper_edge_execution_verified") is not True:
+                            paper_edge_rejected.append(
+                                {
+                                    "city": row.get("city", ""),
+                                    "bucket": row.get("bucket", ""),
+                                    "blockers": [
+                                        "нет свежего подтверждённого исполнения на $1"
+                                    ],
+                                }
+                            )
+                            continue
+                        text = build_paper_edge_message(row, total_edges=len(paper_edges))
                         payload.update(
                             {
                                 "alert_key": key,
                                 "alert_city": row.get("city", ""),
                                 "alert_bucket": row.get("bucket", ""),
                                 "alert_side": row.get("side", ""),
-                                "alert_best_ask": row.get("best_ask", "") or row.get("signal_price", ""),
+                                "alert_best_ask": (
+                                    (row.get("_signal_book") or {})
+                                    .get("signal_book_simulated_fill", {})
+                                    .get("avg_price", "")
+                                ),
                             }
                         )
                         if args.dry_run:
-                            payload.update({"status": "scout_dry_run", "message": text})
+                            payload.update({"status": "fast_paper_dry_run", "message": text})
                         else:
-                            signal_book = fetch_signal_book(str(row.get("token_id") or ""))
+                            signal_book = row.get("_signal_book")
                             response = send_telegram(text)
                             append_jsonl(
                                 PROOF_JOURNAL,
                                 proof_record(
-                                    row, key=key, lane="scout", event="telegram_sent", response=response,
+                                    row, key=key, lane="paper_edge", event="telegram_sent", response=response,
                                     signal_book=signal_book,
                                 ),
                             )
-                            payload.update({"status": "scout_sent", "telegram_response": response, "sent": 1})
+                            payload.update({"status": "fast_paper_sent", "telegram_response": response, "sent": 1})
                             sent_keys.add(key)
                         break
                     else:
+                        payload["paper_edge_rejected"] = paper_edge_rejected[:20]
                         payload["status"] = (
-                            "no_new_ready"
+                            "no_new_signal"
                             if rows
-                            else ("no_new_paper_edge" if paper_edges else ("no_new_scout" if scouts else "no_ready"))
+                            else (
+                                "no_new_weatherbuck2"
+                                if weatherbuck2
+                                else (
+                                    "no_new_fast_paper"
+                                    if paper_edges
+                                    else "quiet_observation_only"
+                                )
+                            )
                         )
     except Exception as exc:
         payload["status"] = "error"
@@ -1616,7 +1862,7 @@ def main() -> int:
     write_json(STATE_JSON, state)
     write_json(REPORT_JSON, payload)
     write_md(payload)
-    print(json.dumps({k: payload.get(k) for k in ["status", "ready_rows", "scout_rows", "sent", "error"]}, ensure_ascii=False))
+    print(json.dumps({k: payload.get(k) for k in ["status", "ready_rows", "weatherbuck2_rows", "paper_edge_rows", "scout_rows", "sent", "error"]}, ensure_ascii=False))
     return 0 if payload["status"] != "error" else 2
 
 

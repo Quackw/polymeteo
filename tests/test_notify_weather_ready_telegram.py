@@ -1,7 +1,10 @@
+import work.notify_weather_ready_telegram as notifier
 from work.notify_weather_ready_telegram import (
+    build_weatherbuck2_message,
     build_paper_edge_message,
     build_message,
     fifth_layer_summary,
+    prepare_weatherbuck2_rows,
     ready_execution_blockers,
     ready_rows,
     strict_ready_blockers,
@@ -136,7 +139,8 @@ def test_ready_message_includes_fifth_layer_explanation_without_changing_order_t
         total_ready=1,
     )
     assert "Погода: прогрев продолжается" in text
-    assert "Покупка только руками" in text
+    assert "Только ручная покупка" in text
+    assert "READY" not in text
 
 
 def test_fifth_layer_summary_keeps_the_warning_visible():
@@ -154,7 +158,7 @@ def test_fifth_layer_summary_keeps_the_warning_visible():
     assert "после достигнутого максимума держится охлаждение" in summary
 
 
-def test_paper_edge_without_token_is_explicitly_not_ready_or_executable():
+def test_fast_paper_card_is_short_and_does_not_use_ready_wording():
     text = build_paper_edge_message(
         {
             "city": "Jeddah",
@@ -167,10 +171,10 @@ def test_paper_edge_without_token_is_explicitly_not_ready_or_executable():
         },
         total_edges=1,
     )
-    assert "НЕ READY" in text
-    assert "Цена исходной идеи: 6.5" in text
-    assert "Исполнимая цена сейчас: не подтверждена" in text
-    assert "наблюдение без подтверждённого исполнения" in text
+    assert "⚡ FAST PAPER" in text
+    assert "идея была 6.5" in text
+    assert "не подтверждена свежим стаканом" in text
+    assert "READY" not in text
 
 
 def test_paper_edge_shows_fresh_verified_fill_separately_from_source_price():
@@ -189,6 +193,91 @@ def test_paper_edge_shows_fresh_verified_fill_separately_from_source_price():
         },
         total_edges=1,
     )
-    assert "Цена исходной идеи: 6.5" in text
-    assert "Исполнимая цена сейчас: 85.00c" in text
-    assert "исполнение на $1 подтверждено" in text
+    assert "идея была 6.5" in text
+    assert "Сейчас 85.00c" in text
+    assert "Исполнение на $1 проверено" in text
+
+
+def weatherbuck2_row(**overrides):
+    row = {
+        "priority": "strong_early_value",
+        "station": "NZWN",
+        "city": "Wellington",
+        "market_date": notifier.datetime.now().astimezone().date().isoformat(),
+        "bucket": "12",
+        "model_explanation": {
+            "bucket_probability": 0.42,
+            "model_spread_c": 1.2,
+            "model_values_c": [11.8, 12.4, 12.6],
+        },
+        "old_vs_three_step_comparison": {
+            "new_model_choice_bucket": "12",
+        },
+        "current_plus_1_plus_2_ladder": {
+            "baskets": [
+                {
+                    "selected_entry_token": True,
+                    "token_id": "token-12",
+                }
+            ]
+        },
+    }
+    row.update(overrides)
+    return row
+
+
+def executable_book(*, ask=0.10, bid=0.08):
+    return {
+        "signal_book_fetch_status": "ok",
+        "signal_book_age_min": 0.4,
+        "signal_book_best_ask": ask,
+        "signal_book_best_bid": bid,
+        "signal_book_ask_depth_usd": 100,
+        "signal_book_bid_depth_usd": 50,
+        "signal_book_simulated_fill": {
+            "fully_filled": True,
+            "avg_price": ask,
+        },
+    }
+
+
+def test_weatherbuck2_siren_rechecks_probability_edge_and_current_book(monkeypatch):
+    monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(notifier, "fetch_signal_book", lambda *args, **kwargs: executable_book())
+    report = {
+        "generated_at_utc": notifier.now_utc(),
+        "rows": [weatherbuck2_row()],
+    }
+    accepted, rejected = prepare_weatherbuck2_rows(report)
+    assert rejected == []
+    assert len(accepted) == 1
+    assert accepted[0]["net_probability_edge"] > 0.30
+    text = build_weatherbuck2_message(accepted[0])
+    assert text.startswith("🚨 WEATHERBUCK 2")
+    assert "Модель 42% · рынок 10.0%" in text
+    assert "Решение и покупка только вручную" in text
+
+
+def test_weatherbuck2_weak_current_edge_is_kept_as_rejected_observation(monkeypatch):
+    monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        notifier,
+        "fetch_signal_book",
+        lambda *args, **kwargs: executable_book(ask=0.24, bid=0.20),
+    )
+    report = {
+        "generated_at_utc": notifier.now_utc(),
+        "rows": [
+            weatherbuck2_row(
+                model_explanation={
+                    "bucket_probability": 0.35,
+                    "model_spread_c": 1.2,
+                    "model_values_c": [11.8, 12.4, 12.6],
+                }
+            )
+        ],
+    }
+    accepted, rejected = prepare_weatherbuck2_rows(report)
+    assert accepted == []
+    assert rejected[0]["city"] == "Wellington"
+    assert "преимущество после расходов недостаточно" in rejected[0]["blockers"]

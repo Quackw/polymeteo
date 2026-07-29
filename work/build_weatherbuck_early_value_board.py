@@ -541,6 +541,7 @@ def make_row(
         "opportunity_id": trade.get("opportunity_id"),
         "station": station,
         "city": trade.get("city"),
+        "event_url": trade.get("event_url") or trade.get("market_url"),
         "market_date": date,
         "bucket": bucket,
         "opened_at_utc": trade.get("opened_at_utc"),
