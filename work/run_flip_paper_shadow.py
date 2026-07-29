@@ -135,6 +135,14 @@ def attach_causal_weather_facts(
     )
     causal = source_at is not None and 0 <= age_minutes <= MAX_CAUSAL_WEATHER_AGE_MINUTES
     unit = str(merged.get("market_unit") or "C").upper()
+    observed_max_c = number(state.get("day_max"))
+    observed_max_time_local = str(state.get("day_max_time_local") or "")
+    observed_max_observation_id = (
+        f"{station}|{market_date}|{observed_max_c:g}|{observed_max_time_local}"
+        if station and market_date and observed_max_c is not None
+        and observed_max_time_local
+        else None
+    )
     facts = {
         "captured_with_book": True,
         "date_aligned": bool(state_date and state_date == market_date),
@@ -148,9 +156,11 @@ def attach_causal_weather_facts(
         "verification_ready": bool(source_qc.get("verification_ready_flag")),
         "current_temp_c": number(last_metar.get("temp_c")),
         "current_temp_market_unit": market_temperature(last_metar.get("temp_c"), unit),
-        "observed_max_c": number(state.get("day_max")),
-        "observed_max_market_unit": market_temperature(state.get("day_max"), unit),
-        "observed_max_time_local": state.get("day_max_time_local"),
+        "observed_max_c": observed_max_c,
+        "observed_max_market_unit": market_temperature(observed_max_c, unit),
+        "observed_max_time_local": observed_max_time_local or None,
+        "observed_max_observation_id": observed_max_observation_id,
+        "observed_max_semantic_key": state.get("last_max_alert_semantic_key"),
         "remaining_gain_c": number((day_info or {}).get("remaining_gain")),
         "day_state": day_info.get("state"),
         "temperature_phase": day_info.get("temperature_phase"),

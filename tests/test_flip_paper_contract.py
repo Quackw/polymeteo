@@ -17,10 +17,42 @@ from work.flip_paper_contract import (
 )
 from work.run_flip_paper_shadow import (
     apply_official_settlements,
+    attach_causal_weather_facts,
     group_book_rows,
     run,
     update_open_positions,
 )
+
+
+def test_causal_weather_preserves_single_maximum_observation_identity() -> None:
+    snapshot = {
+        "captured_at_utc": "2026-07-29T06:01:00+00:00",
+        "station": "ZGGG",
+        "market_date": "2026-07-29",
+        "market_unit": "C",
+    }
+    state = {
+        "ZGGG": {
+            "date": "2026-07-29",
+            "day_max": 31,
+            "day_max_time_local": "14:30",
+            "last_good_metar_at": "2026-07-29T06:00:00+00:00",
+            "last_good_metar": {"temp_c": 31, "source": "aviation_weather"},
+            "last_source_qc_info": {"verification_ready_flag": True},
+            "last_day_state_info": {},
+            "last_max_alert_semantic_key": "market_confirmed_max|31",
+        }
+    }
+
+    enriched = attach_causal_weather_facts(snapshot, state)
+
+    facts = enriched["weather_facts"]
+    assert facts["observed_max_time_local"] == "14:30"
+    assert (
+        facts["observed_max_observation_id"]
+        == "ZGGG|2026-07-29|31|14:30"
+    )
+    assert facts["observed_max_semantic_key"] == "market_confirmed_max|31"
 
 
 def snap(
