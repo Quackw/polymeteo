@@ -309,6 +309,24 @@ def test_event_compaction_preserves_cumulative_report_counts() -> None:
     assert payload["summary"]["late"] == 1
     assert payload["summary"]["up"] == 2
     assert payload["summary"]["down"] == 2
+    assert payload["summary"]["weather_backed_events"] == 0
+    assert payload["summary"]["weather_missing_or_date_misaligned_events"] == 4
+
+
+def test_missing_weather_evidence_is_tagged_without_filtering_paper_entry() -> None:
+    state = empty_state()
+    observe_snapshot(state, snap("2026-07-25T05:00:00Z", 33, 0.60, 34, 0.40))
+    observe_snapshot(state, snap("2026-07-25T05:01:00Z", 33, 0.45, 34, 0.55))
+    observe_snapshot(state, snap("2026-07-25T05:02:00Z", 33, 0.40, 34, 0.60))
+
+    assert len(state["positions"]) == 1
+    assert (
+        state["positions"][0]["weather_evidence_status"]
+        == "paper_entry_with_evidence_warnings"
+    )
+    assert "weather_not_aligned_to_market_date" in (
+        state["positions"][0]["weather_evidence_warnings"]
+    )
 
 
 def test_runner_cursor_is_idempotent_and_reads_first_new_appended_line(tmp_path) -> None:

@@ -21,7 +21,21 @@ EXIT_LANES = {
 }
 POSITION_TIMELINE_LIMIT = 256
 EVENT_HISTORY_LIMIT = 5000
-EVENT_COUNT_KEYS = ("possible", "confirmed", "late", "false", "up", "down")
+EVENT_COUNT_KEYS = (
+    "possible", "confirmed", "late", "false", "up", "down",
+    "weather_backed_events", "weather_missing_or_date_misaligned_events",
+    "future_weather_snapshot_rejected",
+)
+WEATHER_FACT_KEYS = (
+    "captured_with_book", "date_aligned", "fresh", "causal_snapshot_status",
+    "weather_snapshot_utc", "observation_age_minutes", "verification_ready",
+    "current_temp_c", "current_temp_market_unit", "observed_max_c",
+    "observed_max_market_unit", "observed_max_time_local", "remaining_gain_c",
+    "day_state", "temperature_phase", "time_of_day_phase",
+    "cloud_cover_category", "dewpoint_c", "wind_speed_knots", "wind_gust_knots",
+    "phenomena", "source", "source_quality_grade", "source_conflict_flags",
+    "source_consistency_score", "observation_trust_score",
+)
 
 
 def number(value: Any) -> float | None:
@@ -29,6 +43,83 @@ def number(value: Any) -> float | None:
         return float(value) if value is not None else None
     except (TypeError, ValueError):
         return None
+
+
+def compact_weather_facts(value: Any) -> dict[str, Any]:
+    """Keep only facts needed to audit a flip; never embed model trajectories."""
+    if not isinstance(value, dict):
+        return {}
+    compact = {key: deepcopy(value[key]) for key in WEATHER_FACT_KEYS if key in value}
+    return compact
+
+
+def compact_state_weather(state: dict[str, Any]) -> None:
+    """Migrate previously oversized in-memory records without losing audit facts."""
+    def visit(value: Any) -> None:
+        if isinstance(value, list):
+            for item in value:
+                visit(item)
+        elif isinstance(value, dict):
+            if "weather_facts" in value:
+                value["weather_facts"] = compact_weather_facts(value["weather_facts"])
+            for key, item in list(value.items()):
+                if key != "weather_facts":
+                    visit(item)
+    visit(state)
+
+
+def compact_event_history(
+    state: dict[str, Any],
+    limit: int = EVENT_HISTORY_LIMIT,
+) -> int:
+    """Bound runtime memory while the append-only JSONL keeps the full history."""
+    events = state.get("events")
+    if not isinstance(events, list) or len(events) <= max(0, limit):
+        return 0
+    keep = max(0, limit)
+    archived = events[:-keep] if keep else events[:]
+    totals = state.setdefault("event_archive_totals", {})
+    totals["rows"] = int(totals.get("rows") or 0) + len(archived)
+    for stage in ("possible", "confirmed", "late", "false"):
+        totals[stage] = int(totals.get(stage) or 0) + sum(
+            row.get("stage") == stage for row in archived if isinstance(row, dict)
+        )
+    for direction in ("up", "down"):
+        totals[direction] = int(totals.get(direction) or 0) + sum(
+            row.get("direction") == direction
+            for row in archived
+            if isinstance(row, dict)
+        )
+    weather_backed = sum(
+        (facts := row.get("weather_facts") or {}).get("date_aligned") is True
+        and facts.get("fresh") is True
+        for row in archived
+        if isinstance(row, dict)
+    )
+    future_rejected = sum(
+        (row.get("weather_facts") or {}).get("causal_snapshot_status")
+        == "future_weather_snapshot"
+        for row in archived
+        if isinstance(row, dict)
+    )
+    totals["weather_backed_events"] = (
+        int(totals.get("weather_backed_events") or 0) + weather_backed
+    )
+    totals["weather_missing_or_date_misaligned_events"] = (
+        int(totals.get("weather_missing_or_date_misaligned_events") or 0)
+        + len(archived) - weather_backed
+    )
+    totals["future_weather_snapshot_rejected"] = (
+        int(totals.get("future_weather_snapshot_rejected") or 0)
+        + future_rejected
+    )
+    state["events"] = events[-keep:] if keep else []
+    state["event_history_contract"] = {
+        "full_history": "flip_paper_journal.jsonl",
+        "runtime_tail_limit": keep,
+        "archived_rows": int(totals.get("rows") or 0),
+    }
+    return len(archived)
 
 
 def append_bounded_unique(
@@ -76,37 +167,6 @@ def empty_state() -> dict[str, Any]:
             **{key: 0 for key in EVENT_COUNT_KEYS},
         },
     }
-
-
-def compact_event_history(
-    state: dict[str, Any],
-    limit: int = EVENT_HISTORY_LIMIT,
-) -> int:
-    """Keep runtime state bounded while the append-only journal retains every event."""
-    events = state.get("events")
-    if not isinstance(events, list) or len(events) <= max(0, limit):
-        return 0
-    keep = max(0, limit)
-    archived = events[:-keep] if keep else events[:]
-    totals = state.setdefault("event_archive_totals", {})
-    totals["rows"] = int(totals.get("rows") or 0) + len(archived)
-    for stage in ("possible", "confirmed", "late", "false"):
-        totals[stage] = int(totals.get(stage) or 0) + sum(
-            row.get("stage") == stage for row in archived if isinstance(row, dict)
-        )
-    for direction in ("up", "down"):
-        totals[direction] = int(totals.get(direction) or 0) + sum(
-            row.get("direction") == direction
-            for row in archived
-            if isinstance(row, dict)
-        )
-    state["events"] = events[-keep:] if keep else []
-    state["event_history_contract"] = {
-        "full_history": "flip_paper_journal.jsonl",
-        "runtime_tail_limit": keep,
-        "archived_rows": int(totals.get("rows") or 0),
-    }
-    return len(archived)
 
 
 def market_key(snapshot: dict[str, Any]) -> str:
@@ -166,6 +226,25 @@ def bucket_row(ladder: list[dict[str, Any]], bucket: float) -> dict[str, Any] | 
     return next((row for row in ladder if row["bucket"] == bucket), None)
 
 
+def adjacent_bucket_step(snapshot: dict[str, Any]) -> float:
+    """Return the true neighbouring step of the market's temperature bins.
+
+    Celsius contracts use one-degree bins.  The US contracts shown as
+    98–99°F, 100–101°F, etc. advance by two numeric lower bounds, not one.
+    Treating 98→100 as non-adjacent silently discarded real Fahrenheit flips;
+    treating 100→90 as adjacent did the opposite.
+    """
+    return 2.0 if str(snapshot.get("market_unit") or "").upper() == "F" else 1.0
+
+
+def is_adjacent_transition(
+    snapshot: dict[str, Any],
+    old_bucket: float,
+    new_bucket: float,
+) -> bool:
+    return abs(abs(new_bucket - old_bucket) - adjacent_bucket_step(snapshot)) < 1e-9
+
+
 def is_late(snapshot: dict[str, Any], new_row: dict[str, Any]) -> bool:
     explicit = snapshot.get("timing_late")
     if isinstance(explicit, bool):
@@ -223,17 +302,15 @@ def event_row(
         "new_neighbor_bucket": new_bucket,
         "bucket_distance": abs(new_bucket - old_bucket),
         "transition_kind": (
-            "adjacent" if abs(new_bucket - old_bucket) == 1 else "non_adjacent"
+            "adjacent"
+            if is_adjacent_transition(snapshot, old_bucket, new_bucket)
+            else "non_adjacent"
         ),
         "direction": direction,
         "stage": stage,
         "consecutive_confirmations": confirmations,
         "weather_reason": snapshot.get("weather_reason"),
-        "weather_facts": deepcopy(
-            snapshot.get("weather_facts")
-            if isinstance(snapshot.get("weather_facts"), dict)
-            else {}
-        ),
+        "weather_facts": compact_weather_facts(snapshot.get("weather_facts")),
         "management_signal": deepcopy(
             snapshot.get("management_signal")
             if isinstance(snapshot.get("management_signal"), dict)
@@ -320,7 +397,8 @@ def observe_snapshot(state: dict[str, Any], snapshot: dict[str, Any]) -> list[di
             bucket_row(ladder, established), current,
             (
                 "non_adjacent_transition_pending_confirmation"
-                if abs(current_bucket - established) != 1 else None
+                if not is_adjacent_transition(snapshot, established, current_bucket)
+                else None
             ),
         ))
         return state["events"][before:]
@@ -338,7 +416,8 @@ def observe_snapshot(state: dict[str, Any], snapshot: dict[str, Any]) -> list[di
             bucket_row(ladder, established), current,
             (
                 "non_adjacent_transition_confirmed_leader_sync"
-                if abs(current_bucket - established) != 1 else None
+                if not is_adjacent_transition(snapshot, established, current_bucket)
+                else None
             ),
         )
         # Kept only in state for sequential paper fill calculation. Reports
@@ -470,7 +549,7 @@ def register_confirmed_flip(
         "direction": event.get("direction"),
         "captured_at_utc": event.get("captured_at_utc"),
         "requested_stake_usd": stake_usd,
-        "weather_facts": deepcopy(event.get("weather_facts") or {}),
+        "weather_facts": compact_weather_facts(event.get("weather_facts")),
         "management_signal": deepcopy(event.get("management_signal")),
         "paper_only": True,
     }
@@ -482,6 +561,23 @@ def register_confirmed_flip(
         ),
         None,
     )
+    weather_facts = event.get("weather_facts")
+    weather_facts = weather_facts if isinstance(weather_facts, dict) else {}
+    evidence_warnings: list[str] = []
+    if event.get("transition_kind") != "adjacent":
+        evidence_warnings.append("non_adjacent_market_transition")
+    if weather_facts.get("date_aligned") is not True:
+        evidence_warnings.append("weather_not_aligned_to_market_date")
+    if weather_facts.get("fresh") is not True:
+        evidence_warnings.append("weather_not_fresh_at_book_capture")
+    causal_status = weather_facts.get("causal_snapshot_status")
+    if causal_status not in (None, "causal_fresh"):
+        evidence_warnings.append(str(causal_status))
+    allocation["weather_evidence_status"] = (
+        "causal_weather_confirmed" if not evidence_warnings
+        else "paper_entry_with_evidence_warnings"
+    )
+    allocation["weather_evidence_warnings"] = evidence_warnings
     if active_id and active_position is None:
         allocation.update({
             "paper_size_usd": 0.0,
@@ -757,9 +853,16 @@ def update_exit_comparisons(
         signal = {
             "captured_at_utc": captured_at_utc,
             **deepcopy(management_signal),
-            "weather_facts": deepcopy(weather_facts or {}),
+            "weather_facts": compact_weather_facts(weather_facts),
         }
         append_bounded_unique(position, "management_timeline", signal)
+        for lane in (position.get("exit_lanes") or {}).values():
+            if not isinstance(lane, dict):
+                continue
+            lane["latest_fifth_layer_advisory"] = deepcopy(signal)
+            lane["fifth_layer_policy"] = (
+                "advisory_only_each_lane_decides_independently"
+            )
         source = str(signal.get("source") or "").lower()
         reason = str(signal.get("reason") or signal.get("signal") or "").upper()
         if source == "forecast" or "MODEL_ZONE_INVALIDATED" in reason:
@@ -772,7 +875,7 @@ def update_exit_comparisons(
         confirmation = {
             "captured_at_utc": captured_at_utc,
             **deepcopy(physical_confirmation),
-            "weather_facts": deepcopy(weather_facts or {}),
+            "weather_facts": compact_weather_facts(weather_facts),
         }
         if confirmation.get("settlement_station_match") is False:
             append_bounded_unique(
@@ -893,6 +996,11 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
         for position in positions
         if position.get("status") == "closed_replaced"
     ]
+    weather_backed_count = sum(
+        (facts := row.get("weather_facts") or {}).get("date_aligned") is True
+        and facts.get("fresh") is True
+        for row in events
+    )
     return {
         "schema_version": "flip_paper_contract_report_v1",
         "paper_only": True,
@@ -924,6 +1032,19 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
                 if row.get("status") == "closed_official"
             ), 8),
             "zero_dollar_observations": len(observations),
+            "weather_backed_events": int(
+                archived.get("weather_backed_events") or 0
+            ) + weather_backed_count,
+            "weather_missing_or_date_misaligned_events": int(
+                archived.get("weather_missing_or_date_misaligned_events") or 0
+            ) + len(events) - weather_backed_count,
+            "future_weather_snapshot_rejected": int(
+                archived.get("future_weather_snapshot_rejected") or 0
+            ) + sum(
+                (row.get("weather_facts") or {}).get("causal_snapshot_status")
+                == "future_weather_snapshot"
+                for row in events
+            ),
             "active_exposures": len(state.get("active_exposures") or {}),
             "completed_replacements": len(replacements),
             "replacement_realized_pnl_usd": round(sum(
