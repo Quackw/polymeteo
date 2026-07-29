@@ -38,10 +38,11 @@ MAX_CANDIDATE_AGE_SECONDS = 10 * 60
 NEIGHBOR_CAPTURE_WINDOW_SECONDS = 12
 NEIGHBOR_CAPTURE_TAIL_BYTES = 512 * 1024
 MAX_REPLACEMENT_BOOK_AGE_SECONDS = 90
+EXIT_CONTRACT_VERSION = "profit_25_50_90_hold_v1"
 EXIT_LANE_TARGETS = {
-    "quick": None,
     "profit_25": 0.25,
-    "profit_75": 0.75,
+    "profit_50": 0.50,
+    "profit_90": 0.90,
 }
 ACTIVE_EXPOSURE_STATUSES = {
     "resting",
@@ -138,32 +139,33 @@ def ensure_exit_lanes(order: dict[str, Any]) -> dict[str, dict[str, Any]]:
     if not isinstance(lanes, dict):
         if not order.get("filled_at_utc"):
             return {}
-        lanes = {
-            name: {
+        lanes = {}
+        order["exit_lanes"] = lanes
+    for name, target in EXIT_LANE_TARGETS.items():
+        if name not in lanes:
+            lanes[name] = {
                 "name": name,
                 "status": "OPEN",
                 "target_return": target,
                 "requires_real_executable_bid": True,
             }
-            for name, target in EXIT_LANE_TARGETS.items()
-        }
+    if "hold" not in lanes:
         lanes["hold"] = {
             "name": "hold",
             "status": "OFFICIAL_PENDING",
             "official_settlement_only": True,
         }
-        order["exit_lanes"] = lanes
-        if order.get("status") == "closed_tp25" and order.get("realized_pnl_usd") is not None:
-            lanes["profit_25"].update({
-                "status": "CLOSED_DEPTH_PROVEN",
-                "closed_at_utc": order.get("closed_at_utc"),
-                "realized_pnl_usd": order.get("realized_pnl_usd"),
-                "migration_note": "legacy_tp25_proof_before_multi_exit_runtime",
-            })
-        for name in ("quick", "profit_75"):
-            lanes[name]["observation_note"] = (
-                "not_reconstructable_before_multi_exit_runtime"
-            )
+    if (
+        order.get("status") == "closed_tp25"
+        and order.get("realized_pnl_usd") is not None
+        and lanes["profit_25"].get("realized_pnl_usd") is None
+    ):
+        lanes["profit_25"].update({
+            "status": "CLOSED_DEPTH_PROVEN",
+            "closed_at_utc": order.get("closed_at_utc"),
+            "realized_pnl_usd": order.get("realized_pnl_usd"),
+            "migration_note": "legacy_tp25_proof_before_current_exit_contract",
+        })
     if order.get("official_settlement_confirmed") is True:
         hold = lanes.get("hold")
         if isinstance(hold, dict) and hold.get("status") == "OFFICIAL_PENDING":
@@ -179,15 +181,15 @@ def ensure_exit_lanes(order: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 def quarantine_unreconstructable_legacy_lanes(
     order: dict[str, Any],
-    multi_exit_started_at_utc: object,
+    exit_contract_started_at_utc: object,
 ) -> None:
     """Never invent first-exit prices for positions filled before this runtime."""
     filled = parse_time(order.get("filled_at_utc"))
-    started = parse_time(multi_exit_started_at_utc)
+    started = parse_time(exit_contract_started_at_utc)
     if filled is None or started is None or filled >= started:
         return
     lanes = ensure_exit_lanes(order)
-    for name in ("quick", "profit_75"):
+    for name in ("profit_50", "profit_90"):
         lane = lanes.get(name)
         if not isinstance(lane, dict):
             continue
@@ -196,7 +198,7 @@ def quarantine_unreconstructable_legacy_lanes(
             "name": name,
             "status": "LEGACY_NOT_RECONSTRUCTABLE",
             "requires_real_executable_bid": True,
-            "observation_note": "not_reconstructable_before_multi_exit_runtime",
+            "observation_note": "not_reconstructable_before_current_exit_contract",
         })
 
 
@@ -220,7 +222,10 @@ def record_exit_lanes(order: dict[str, Any], row: dict[str, Any]) -> None:
         lane = lanes.get(name)
         if not isinstance(lane, dict) or lane.get("status") != "OPEN":
             continue
-        reached = name == "quick" or pnl + 1e-9 >= float(order.get("stake_usd") or 1.0) * float(target)
+        target_base = float(
+            order.get("entry_cash_usd") or order.get("stake_usd") or 0.0
+        )
+        reached = pnl + 1e-9 >= target_base * float(target)
         if reached:
             lane.update({
                 "status": "CLOSED_DEPTH_PROVEN",
@@ -279,7 +284,11 @@ def execution_metrics(orders: list[dict[str, Any]]) -> dict[str, Any]:
         "closed_official": sum(row.get("status") == "closed_official" for row in closed),
         "closed_replaced": sum(row.get("status") == "closed_replaced" for row in closed),
         "awaiting_official_settlement": sum(
-            row.get("status") == "awaiting_official_settlement" for row in orders
+            bool(row.get("filled_at_utc"))
+            and isinstance(row.get("exit_lanes"), dict)
+            and isinstance(row["exit_lanes"].get("hold"), dict)
+            and row["exit_lanes"]["hold"].get("status") == "OFFICIAL_PENDING"
+            for row in orders
         ),
         "expired_without_fill": sum(row.get("status") == "expired_not_proven_filled" for row in orders),
         "fallback_waiting": sum(row.get("status") == "fallback_waiting_fresh_book" for row in orders),
@@ -544,13 +553,13 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
             "schema_version": "compact_portfolio_execution_shadow_state_v1",
             "started_at_utc": generated.isoformat(), "cursors": {}, "latest_books": {}, "orders": [],
         }
-    multi_exit_started = state.setdefault(
-        "multi_exit_started_at_utc",
-        generated.isoformat(),
-    )
+    if state.get("exit_contract_version") != EXIT_CONTRACT_VERSION:
+        state["exit_contract_version"] = EXIT_CONTRACT_VERSION
+        state["exit_contract_started_at_utc"] = generated.isoformat()
+    exit_contract_started = state["exit_contract_started_at_utc"]
     orders = state.setdefault("orders", [])
     for order in orders:
-        quarantine_unreconstructable_legacy_lanes(order, multi_exit_started)
+        quarantine_unreconstructable_legacy_lanes(order, exit_contract_started)
     relevant = {str(row["token_id"]) for row in candidates}
     relevant.update(
         str(row.get("token_id"))
@@ -631,22 +640,27 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
 
     state["updated_at_utc"] = generated.isoformat()
     summary = execution_metrics(orders)
-    clean_multi_exit_orders = [
+    clean_exit_contract_orders = [
         order for order in orders
         if (
             parse_time(order.get("filled_at_utc")) is not None
-            and parse_time(order.get("filled_at_utc")) >= parse_time(multi_exit_started)
+            and parse_time(order.get("filled_at_utc")) >= parse_time(exit_contract_started)
         )
     ]
     summary.update({
-        "clean_multi_exit_cohort_started_at_utc": multi_exit_started,
-        "clean_multi_exit_cohort_filled": len(clean_multi_exit_orders),
-        "clean_multi_exit_lane_results": execution_metrics(clean_multi_exit_orders)[
+        "exit_contract_version": EXIT_CONTRACT_VERSION,
+        "clean_exit_contract_cohort_started_at_utc": exit_contract_started,
+        "clean_exit_contract_cohort_filled": len(clean_exit_contract_orders),
+        "clean_exit_contract_awaiting_official_settlement": execution_metrics(
+            clean_exit_contract_orders
+        )["awaiting_official_settlement"],
+        "clean_exit_contract_lane_results": execution_metrics(clean_exit_contract_orders)[
             "exit_lane_results"
         ],
         "legacy_comparison_warning_ru": (
-            "Старые +25% и официальное удержание относятся к разным наборам. "
-            "Честное сравнение всех выходов начинается с clean_multi_exit_cohort_started_at_utc."
+            "Старые способы выхода сохранены только для истории. "
+            "Честное сравнение +25%, +50%, +90% и удержания начинается "
+            "с clean_exit_contract_cohort_started_at_utc."
         ),
     })
     report = {
@@ -655,7 +669,8 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
         "name_ru": "Исполнение одной лучшей бумажной сделки на город",
         "policy": (
             "short limit first; after 120 seconds controlled market fallback capped at 25%; "
-            "quick, +25%, +75% and official hold exits are recorded independently from real full-depth bids"
+            "+25%, +50%, +90% and official hold exits are recorded independently "
+            "from real full-depth bids"
         ),
         "summary": summary,
         "orders": orders,

@@ -77,13 +77,13 @@ def test_parallel_exit_lanes_do_not_close_shared_position() -> None:
     }
     row = {
         "captured_at_utc": "2026-07-28T10:05:00+00:00",
-        "bids_top": [{"price": 0.19, "size": 20.0}],
+        "bids_top": [{"price": 0.21, "size": 20.0}],
     }
     record_exit_lanes(order, row)
     assert order["status"] == "filled"
-    assert order["exit_lanes"]["quick"]["status"] == "CLOSED_DEPTH_PROVEN"
     assert order["exit_lanes"]["profit_25"]["status"] == "CLOSED_DEPTH_PROVEN"
-    assert order["exit_lanes"]["profit_75"]["status"] == "CLOSED_DEPTH_PROVEN"
+    assert order["exit_lanes"]["profit_50"]["status"] == "CLOSED_DEPTH_PROVEN"
+    assert order["exit_lanes"]["profit_90"]["status"] == "CLOSED_DEPTH_PROVEN"
     assert order["exit_lanes"]["hold"]["status"] == "OFFICIAL_PENDING"
     assert not needs_exit_lane_observation(order)
 
@@ -92,17 +92,17 @@ def test_exit_lane_report_keeps_largest_winner_visible() -> None:
     orders = [
         {
             "exit_lanes": {
-                "quick": {"realized_pnl_usd": -0.1},
                 "profit_25": {"realized_pnl_usd": 0.3},
-                "profit_75": {"realized_pnl_usd": 1.0},
+                "profit_50": {"realized_pnl_usd": 1.0},
+                "profit_90": {"realized_pnl_usd": 1.0},
                 "hold": {},
             }
         },
         {
             "exit_lanes": {
-                "quick": {"realized_pnl_usd": -0.2},
                 "profit_25": {"realized_pnl_usd": 2.0},
-                "profit_75": {},
+                "profit_50": {},
+                "profit_90": {},
                 "hold": {},
             }
         },
@@ -113,7 +113,8 @@ def test_exit_lane_report_keeps_largest_winner_visible() -> None:
         "pnl_after_costs_usd": 2.3,
         "pnl_without_largest_winner_usd": 0.3,
     }
-    assert lanes["quick"]["pnl_after_costs_usd"] == -0.3
+    assert lanes["profit_50"]["pnl_after_costs_usd"] == 1.0
+    assert lanes["profit_90"]["pnl_after_costs_usd"] == 1.0
 
 
 def test_legacy_results_are_migrated_without_inventing_missing_exit_prices() -> None:
@@ -125,8 +126,9 @@ def test_legacy_results_are_migrated_without_inventing_missing_exit_prices() -> 
     }
     lanes = ensure_exit_lanes(legacy_tp25)
     assert lanes["profit_25"]["realized_pnl_usd"] == 0.26
-    assert "realized_pnl_usd" not in lanes["quick"]
-    assert lanes["profit_75"]["observation_note"] == "not_reconstructable_before_multi_exit_runtime"
+    assert "quick" not in lanes
+    assert "observation_note" not in lanes["profit_50"]
+    assert "observation_note" not in lanes["profit_90"]
 
     legacy_official = {
         "status": "closed_official",
@@ -235,16 +237,16 @@ def test_replacement_cannot_round_trip_same_token_or_unknown_old_score(tmp_path:
     assert old["status"] == "filled"
 
 
-def test_legacy_positions_cannot_invent_quick_or_profit75_exits() -> None:
+def test_legacy_positions_cannot_invent_profit50_or_profit90_exits() -> None:
     order = {
         "status": "filled",
         "filled_at_utc": "2026-07-28T10:00:00+00:00",
         "requested_shares": 5.0,
         "entry_cash_usd": 1.0,
         "exit_lanes": {
-            "quick": {"status": "CLOSED_DEPTH_PROVEN", "realized_pnl_usd": 9.0},
             "profit_25": {"status": "OPEN", "target_return": 0.25},
-            "profit_75": {"status": "OPEN", "target_return": 0.75},
+            "profit_50": {"status": "CLOSED_DEPTH_PROVEN", "realized_pnl_usd": 9.0},
+            "profit_90": {"status": "OPEN", "target_return": 0.90},
             "hold": {"status": "OFFICIAL_PENDING"},
         },
     }
@@ -256,10 +258,25 @@ def test_legacy_positions_cannot_invent_quick_or_profit75_exits() -> None:
         order, "2026-07-28T20:03:31+00:00"
     )
 
-    assert order["exit_lanes"]["quick"]["status"] == "LEGACY_NOT_RECONSTRUCTABLE"
-    assert order["exit_lanes"]["quick"].get("realized_pnl_usd") is None
-    assert order["exit_lanes"]["profit_75"]["status"] == "LEGACY_NOT_RECONSTRUCTABLE"
+    assert order["exit_lanes"]["profit_50"]["status"] == "LEGACY_NOT_RECONSTRUCTABLE"
+    assert order["exit_lanes"]["profit_50"].get("realized_pnl_usd") is None
+    assert order["exit_lanes"]["profit_90"]["status"] == "LEGACY_NOT_RECONSTRUCTABLE"
     assert order["exit_lanes"]["profit_25"]["status"] == "OPEN"
+
+
+def test_pending_official_count_comes_from_hold_lane() -> None:
+    orders = [{
+        "status": "closed_replaced",
+        "filled_at_utc": "2026-07-28T10:00:00+00:00",
+        "exit_lanes": {
+            "profit_25": {"status": "OPEN"},
+            "profit_50": {"status": "OPEN"},
+            "profit_90": {"status": "OPEN"},
+            "hold": {"status": "OFFICIAL_PENDING"},
+        },
+    }]
+
+    assert execution_metrics(orders)["awaiting_official_settlement"] == 1
 
 
 def test_compact_executor_reads_canonical_pair_settlement_cache(tmp_path: Path) -> None:
