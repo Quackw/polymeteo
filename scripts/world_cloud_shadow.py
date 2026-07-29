@@ -348,6 +348,28 @@ def classify_change(
     return "STABLE_OR_MIXED", change
 
 
+def safe_analyze_patch(
+    image: Any,
+    *,
+    center_x: int,
+    center_y: int,
+    radius: int,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Keep one unusable station patch from aborting the global cycle."""
+    try:
+        return (
+            analyze_patch(
+                image,
+                center_x=center_x,
+                center_y=center_y,
+                radius=radius,
+            ),
+            None,
+        )
+    except ValueError as exc:
+        return None, f"{type(exc).__name__}: {exc}"
+
+
 def _previous_same_channel(
     history: list[dict[str, Any]],
     *,
@@ -557,6 +579,7 @@ def run(
     rows: dict[str, dict[str, Any]] = {}
     journal_rows: list[dict[str, Any]] = []
     unsupported: list[str] = []
+    patch_analysis_errors: dict[str, str] = {}
     for icao, station in sorted(stations.items()):
         try:
             lat = float(station["lat"])
@@ -643,7 +666,16 @@ def run(
             unsupported.append(icao)
             continue
         x, y, margin = current_projection
-        metrics = analyze_patch(image, center_x=x, center_y=y, radius=radius)
+        metrics, patch_error = safe_analyze_patch(
+            image,
+            center_x=x,
+            center_y=y,
+            radius=radius,
+        )
+        if metrics is None:
+            unsupported.append(icao)
+            patch_analysis_errors[icao] = patch_error or "unusable_station_patch"
+            continue
         observed_at = _parse_time(item["observed_at_utc"])
         history = list(histories.get(icao) or [])
         prior = _previous_same_channel(
@@ -762,6 +794,7 @@ def run(
             "new_observations": len(journal_rows),
             "carried_forward_after_source_error": len(carried_forward),
             "unsupported_stations": unsupported,
+            "patch_analysis_errors": patch_analysis_errors,
             "by_platform": {
                 platform: sum(
                     row.get("source_platform") == platform for row in rows.values()

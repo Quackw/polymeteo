@@ -13,6 +13,7 @@ from scripts.world_cloud_shadow import (
     goes_pixel,
     goes_view_score,
     meteosat_pixel,
+    safe_analyze_patch,
 )
 
 
@@ -137,6 +138,24 @@ def test_visible_and_infrared_signals_are_not_confused() -> None:
     assert visible == "RAPID_CLEARING"
     assert infrared == "IR_PROXY_DECREASING"
     assert visible_change == infrared_change == -33.0
+
+
+def test_unusable_station_patch_does_not_abort_world_cycle(monkeypatch) -> None:
+    def reject_patch(*args, **kwargs):
+        raise ValueError("station patch contains no usable satellite pixels")
+
+    monkeypatch.setattr(
+        "scripts.world_cloud_shadow.analyze_patch",
+        reject_patch,
+    )
+    metrics, error = safe_analyze_patch(
+        object(),
+        center_x=10,
+        center_y=20,
+        radius=5,
+    )
+    assert metrics is None
+    assert error == "ValueError: station patch contains no usable satellite pixels"
 
 
 def test_recent_row_is_carried_but_marked_stale_after_source_error() -> None:
