@@ -1,0 +1,21 @@
+[Unit]
+Description=Pull safe Polymeteo executor state from server 174
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/deploy/bin/pull_executor_state.py
+Nice=15
+CPUQuota=20%
+MemoryMax=180M
+TimeoutStartSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/weather-hunt/compute_worker_ed25519 /etc/weather-hunt/compute_known_hosts
+ReadWritePaths=/opt/polymeteo_executor/data /opt/polymeteo_executor/runtime /opt/weather-hunt/new-chat/outputs

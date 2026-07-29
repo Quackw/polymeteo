@@ -1,0 +1,31 @@
+[Unit]
+Description=Polymeteo safe collector on compute server 174
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/polymeteo_releases/current
+EnvironmentFile=-/opt/polymeteo_executor/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=POLYMETEO_AUTO_BOT_ENABLED=false
+Environment=POLYMETEO_LIVE_TRADING_ENABLED=false
+Environment=POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false
+Environment=POLYMETEO_TELEGRAM_LISTENER_ENABLED=false
+Environment=POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false
+Environment=POLYMETEO_SERVER_SAFE_MODE=collector
+ExecStart=/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_releases/current/polymeteo_unified.py
+Restart=always
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=30
+RuntimeMaxSec=90min
+MemoryHigh=2500M
+MemoryMax=4G
+MemorySwapMax=512M
+Nice=5
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

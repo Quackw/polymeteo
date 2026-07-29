@@ -1,5 +1,12 @@
 # Current Handoff
 
+> Внимание: этот большой файл хранит историческую передачу июня. Актуальная
+> проверенная точка входа на 2026-07-29 находится в
+> `docs/CURRENT_TASK_HANDOFF_2026-07-29.md`. Канонический локальный проект:
+> `/Users/mac/Projects/polymeteo`; сервер 68:
+> `/opt/weather-hunt/new-chat`; исполнитель 174:
+> `/opt/polymeteo_executor`.
+
 This file is the current source of truth for starting a fresh Codex chat on
 this branch without replaying the entire old thread.
 

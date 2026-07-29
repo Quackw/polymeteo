@@ -1,0 +1,23 @@
+/opt/weather-hunt/new-chat/logs/server/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    maxsize 100M
+    create 0640 root root
+}
+
+/opt/weather-hunt/new-chat/logs/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    maxsize 100M
+    create 0640 root root
+}

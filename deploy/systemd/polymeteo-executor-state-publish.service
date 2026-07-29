@@ -1,0 +1,17 @@
+[Unit]
+Description=Publish safe Polymeteo executor state for server 68
+After=network-online.target polymeteo-executor.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/polymeteo_releases/current/deploy/bin/publish_executor_state.py
+Nice=15
+CPUQuota=20%
+MemoryMax=180M
+TimeoutStartSec=90
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/polymeteo_executor/data /opt/polymeteo_executor/runtime /opt/polymeteo_releases/current
+ReadWritePaths=/srv/weather-compute/app/executor_state /srv/weather-compute/ready

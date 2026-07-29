@@ -1,0 +1,29 @@
+[Unit]
+Description=Weather Hunt paper/watch observers
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=WEATHER_HUNT_ROOT=/opt/weather-hunt/new-chat
+Environment=WEATHER_HUNT_PYTHON=/usr/bin/python3
+Environment=WEATHER_HUNT_LIVE_INTERVAL_SEC=600
+Environment=WEATHER_HUNT_WEATHER_REFRESH_SEC=600
+Environment=WEATHER_HUNT_HOT_INTERVAL_SEC=120
+Environment=WEATHER_HUNT_HOT_IDLE_INTERVAL_SEC=300
+Environment=WEATHER_HUNT_HOT_START_DELAY_SEC=60
+Environment=POLYMETEO_AUTO_BOT_ENABLED=false
+Environment=POLYMETEO_LIVE_TRADING_ENABLED=false
+Environment=POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false
+Environment=POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false
+Environment=POLYMETEO_TELEGRAM_LISTENER_ENABLED=false
+Environment=POLYMETEO_SERVER_SAFE_MODE=collector
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/deploy/bin/weather_hunt_supervisor.py
+Restart=always
+RestartSec=10
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

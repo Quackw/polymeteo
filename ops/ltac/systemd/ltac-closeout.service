@@ -5,10 +5,11 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=/Users/mac/Documents/Погода
+WorkingDirectory=/opt/weather-hunt/new-chat
+EnvironmentFile=-/etc/default/polymeteo-ltac
 Environment=PYTHONPYCACHEPREFIX=/tmp/ltac_pycache
-ExecStart=/Users/mac/Documents/Погода/scripts/ltac_run_with_venv.sh /Users/mac/Documents/Погода/scripts/ltac_operational_closeout.py
-ExecStartPost=/Users/mac/Documents/Погода/scripts/ltac_run_with_venv.sh /Users/mac/Documents/Погода/scripts/ltac_operational_validation.py
+ExecStart=/opt/weather-hunt/new-chat/scripts/ltac_run_with_venv.sh /opt/weather-hunt/new-chat/scripts/ltac_operational_closeout.py
+ExecStartPost=/opt/weather-hunt/new-chat/scripts/ltac_run_with_venv.sh /opt/weather-hunt/new-chat/scripts/ltac_operational_validation.py
 Restart=on-failure
 RestartSec=120
 

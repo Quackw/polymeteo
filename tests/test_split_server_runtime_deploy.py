@@ -1,0 +1,64 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def read(relative: str) -> str:
+    return (ROOT / relative).read_text(encoding="utf-8")
+
+
+def test_executor_unit_explicitly_disables_every_external_action():
+    unit = read("deploy/systemd/polymeteo-executor-174.service")
+    for setting in (
+        "POLYMETEO_AUTO_BOT_ENABLED=false",
+        "POLYMETEO_LIVE_TRADING_ENABLED=false",
+        "POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false",
+        "POLYMETEO_TELEGRAM_LISTENER_ENABLED=false",
+        "POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false",
+    ):
+        assert f"Environment={setting}" in unit
+    assert "/opt/polymeteo_releases/current/polymeteo_unified.py" in unit
+
+
+def test_weather_hunt_observer_is_decoupled_from_executor_python():
+    unit = read("deploy/systemd/weather-hunt.service")
+    assert "WEATHER_HUNT_PYTHON=/usr/bin/python3" in unit
+    assert "/opt/polymeteo_executor/.venv" not in unit
+    assert "POLYMETEO_LIVE_TRADING_ENABLED=false" in unit
+    assert "POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false" in unit
+
+
+def test_release_activation_verifies_all_safety_flags():
+    activator = read("deploy/bin/activate_polymeteo_executor_release.sh")
+    for setting in (
+        "POLYMETEO_AUTO_BOT_ENABLED=false",
+        "POLYMETEO_LIVE_TRADING_ENABLED=false",
+        "POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false",
+        "POLYMETEO_TELEGRAM_LISTENER_ENABLED=false",
+        "POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false",
+    ):
+        assert setting in activator
+
+
+def test_state_pull_uses_canonical_executor_host_and_safe_contract():
+    puller = read("deploy/bin/pull_executor_state.py")
+    assert 'host = "174.138.0.113"' in puller
+    assert 'manifest.get("shadow_only") is not True' in puller
+    assert 'manifest.get("live_trading_allowed") is not False' in puller
+    assert "checksum mismatch" in puller
+
+
+def test_release_builder_rejects_every_persistent_top_level_directory():
+    builder = read("deploy/bin/build_polymeteo_executor_release.sh")
+    for name in (
+        "data",
+        "reports",
+        "runtime",
+        "logs",
+        "outputs",
+        "archive",
+        "backups",
+        "cache",
+    ):
+        assert f"-name {name}" in builder
