@@ -503,6 +503,84 @@ def test_fast_clear_heating_measures_30_60_90_minute_rates_without_filtering() -
     assert result["entry_filter"] is False
 
 
+def test_dynamic_heating_records_cloud_clearing_as_advisory_not_filter() -> None:
+    timeline = [
+        {
+            "captured_at_utc": "2026-07-29T10:00:00+00:00",
+            "current_temp_c": 28.0,
+            "date_aligned": True,
+            "cloud_cover_pct": 85.0,
+            "cloud_cover_category": "BKN",
+            "precip_mm_h": 0.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T10:30:00+00:00",
+            "current_temp_c": 29.0,
+            "date_aligned": True,
+            "cloud_cover_pct": 35.0,
+            "cloud_cover_category": "FEW",
+            "shortwave_change_30m_wm2": 75.0,
+            "precip_mm_h": 0.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T11:00:00+00:00",
+            "current_temp_c": 30.0,
+            "date_aligned": True,
+            "cloud_cover_pct": 20.0,
+            "cloud_cover_category": "CLR",
+            "shortwave_change_30m_wm2": 90.0,
+            "precip_mm_h": 0.0,
+        },
+    ]
+
+    result = weatherbuck_v2.dynamic_heating_diagnostic(
+        timeline, {"minutes_to_peak": {"p50": 60, "p90": 90}}
+    )
+
+    assert "CLOUD_CLEARING" in {
+        row["name"] for row in result["intraday_scenarios"]
+    }
+    assert result["shadow_reassessment"] == "REVIEW_CURRENT_AND_HIGHER_BASKETS"
+    assert result["residual_heating_shadow"]["p50_additional_heating_c"] == 2.0
+    assert result["entry_filter"] is False
+
+
+def test_dynamic_heating_records_rain_cooling_without_closing_anything() -> None:
+    timeline = [
+        {
+            "captured_at_utc": "2026-07-29T10:00:00+00:00",
+            "current_temp_c": 31.0,
+            "date_aligned": True,
+            "cloud_cover_category": "BKN",
+            "precip_mm_h": 0.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T10:30:00+00:00",
+            "current_temp_c": 30.0,
+            "date_aligned": True,
+            "cloud_cover_category": "BKN",
+            "precip_mm_h": 2.0,
+            "phenomena": "TSRA",
+        },
+        {
+            "captured_at_utc": "2026-07-29T11:00:00+00:00",
+            "current_temp_c": 29.5,
+            "date_aligned": True,
+            "cloud_cover_category": "BKN",
+            "precip_mm_h": 1.0,
+            "phenomena": "TSRA",
+        },
+    ]
+
+    result = weatherbuck_v2.dynamic_heating_diagnostic(timeline, {})
+
+    assert "COOLING_OUTFLOW_OR_RAIN" in {
+        row["name"] for row in result["intraday_scenarios"]
+    }
+    assert result["shadow_reassessment"] == "REVIEW_LOWER_BASKET"
+    assert result["entry_filter"] is False
+
+
 def test_dynamic_rotation_uses_real_bid_ask_depth_and_keeps_original_lane() -> None:
     source = source_case("2026-07-29T09:00:00+00:00")
     source["legs"] = [

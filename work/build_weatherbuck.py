@@ -44,6 +44,14 @@ MAX_RECONSTRUCTED_QUOTE_AGE_MINUTES = 70.0
 MIN_EDGE = 0.02
 CHEAP_PRICE = 0.15
 MODEL_NAMES = ("herbie", "ifs", "aifs")
+MODEL_FAMILY_DEFAULTS = {
+    # Herbie is a delivery mechanism.  Until the underlying GFS/GEFS member is
+    # declared by the source row, it must not be presented as an independent
+    # forecast family beside another NOAA voice.
+    "herbie": "NOAA_UNDECLARED_GFS_OR_GEFS",
+    "ifs": "ECMWF_IFS",
+    "aifs": "ECMWF_AIFS",
+}
 FLIP_PRONE_STATIONS = {
     "HKO", "RCSS", "RJTT", "RKPK", "RKSI", "RPLL", "WMKK",
     "ZBAA", "ZGSZ", "ZHHH", "ZSPD", "ZSQD", "ZUCK", "ZUUU",
@@ -180,7 +188,21 @@ def model_snapshot(reference: dict[str, Any]) -> tuple[list[float], float | None
         age = fnum(item.get("cycle_age_hours"))
         relation = str(item.get("relation") or "missing")
         fresh = value is not None and age is not None and -1.0 <= age <= 18.0 and relation not in {"missing", "cycle_missing", "stale"}
-        details.append({"model": name, "value_c": value, "cycle_age_hours": age, "fresh": fresh})
+        family = str(
+            item.get("source_family")
+            or item.get("model_family")
+            or MODEL_FAMILY_DEFAULTS[name]
+        )
+        details.append({
+            "model": name,
+            "source_family": family,
+            "source_family_explicit": bool(
+                item.get("source_family") or item.get("model_family")
+            ),
+            "value_c": value,
+            "cycle_age_hours": age,
+            "fresh": fresh,
+        })
         if fresh:
             values.append(float(value))
     if not values:
@@ -311,6 +333,11 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
         "opened_at_utc": snapshot_at.isoformat() if snapshot_at else reference.get("captured_at_utc"), "event_url": reference.get("event_url"),
         "model_values_c": values, "model_center_c": model_center, "model_spread_c": model_spread,
         "model_snapshot": model_details, "model_set": list(MODEL_NAMES),
+        "model_family_contract": {
+            "families": [detail["source_family"] for detail in model_details],
+            "herbie_requires_underlying_family_before_combining_with_gefs": True,
+            "weighting_status": "equal_weight_baseline_only_until_closed_case_comparison",
+        },
         "model_zone": [item["row"].get("bucket_label") for item in model_zone],
         "market_zone": [item["row"].get("bucket_label") for item in market_ranked],
         "zone_overlap": overlap, "zone_alignment": alignment,
@@ -468,6 +495,7 @@ def reconstructed_snapshots(rows: Iterable[dict[str, Any]]) -> Iterable[list[dic
 def build(
     rows: Iterable[dict[str, Any]], dates: set[str], prior: dict[str, Any], *,
     initialize_latest: bool = False, closed_market_keys: set[str] | None = None,
+    allow_new_cases: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], Counter]:
     closed_market_keys = closed_market_keys or set()
     cases = prior.get("cases", {}) if prior.get("schema_version") == "weatherbuck_state_v2" else {}
@@ -503,6 +531,12 @@ def build(
             opened_at = datetime.fromisoformat(str(case["opened_at_utc"]).replace("Z", "+00:00"))
             if not initialize_latest and opened_at < prospective_cutoff:
                 screen["historical_snapshot_not_prospective"] += 1
+                continue
+            if not allow_new_cases:
+                # Control-observation is deliberately non-invasive: retain the
+                # observation in the screen census, but never create a new
+                # dollar paper position.
+                screen["control_observation_candidate"] += 1
                 continue
             cases[key] = case
             case["cohort_mode"] = "PROSPECTIVE"
@@ -679,6 +713,26 @@ def settled_dynamic_pnl(case: dict[str, Any]) -> float | None:
     return None
 
 
+def early_exit_pnl(case: dict[str, Any]) -> float | None:
+    """Completed early paper exit, kept separate from official settlement.
+
+    This is a compatibility API for the independent market-first paper report.
+    It never treats an open mark as a closed result.
+    """
+    if (
+        case.get("settlement_status") != "SETTLED"
+        and case.get("status") == "DYNAMICALLY_CLOSED"
+    ):
+        return fnum(case.get("dynamic_mark_pnl_usd")) or 0.0
+    return None
+
+
+def closed_paper_pnl(case: dict[str, Any]) -> float | None:
+    """Prefer official settlement; otherwise return a completed paper exit."""
+    official = settled_dynamic_pnl(case)
+    return official if official is not None else early_exit_pnl(case)
+
+
 def model_expected_pnl(case: dict[str, Any]) -> float:
     expected_payout = sum(float(leg["entry_model_probability"]) * float(leg["shares"]) for leg in case.get("legs", []))
     return expected_payout - float(case.get("entry_total_cost_usd") or 0.0)
@@ -690,19 +744,41 @@ def cumulative_summary(state: dict[str, Any]) -> dict[str, Any]:
         key=lambda case: (str(case.get("date")), str(case.get("city"))),
     )
     settled = [case for case in rows if case.get("settlement_status") == "SETTLED"]
+    early_exits = [case for case in rows if early_exit_pnl(case) is not None]
     pnl_values = [settled_dynamic_pnl(case) or 0.0 for case in settled]
-    positive = [value for value in pnl_values if value > 0]
+    early_exit_values = [early_exit_pnl(case) or 0.0 for case in early_exits]
+    closed_values = [
+        closed_paper_pnl(case) or 0.0
+        for case in rows
+        if closed_paper_pnl(case) is not None
+    ]
+    positive = [value for value in closed_values if value > 0]
+    official_positive = [value for value in pnl_values if value > 0]
     by_date: dict[str, dict[str, Any]] = {}
     for date in sorted({str(case.get("date") or "") for case in rows}):
         dated = [case for case in rows if str(case.get("date") or "") == date]
         dated_settled = [case for case in dated if case.get("settlement_status") == "SETTLED"]
         dated_pnl = [settled_dynamic_pnl(case) or 0.0 for case in dated_settled]
+        dated_early = [
+            early_exit_pnl(case) or 0.0
+            for case in dated
+            if early_exit_pnl(case) is not None
+        ]
+        dated_closed = [
+            closed_paper_pnl(case) or 0.0
+            for case in dated
+            if closed_paper_pnl(case) is not None
+        ]
         by_date[date] = {
             "cases": len(dated),
             "settled_cases": len(dated_settled),
+            "early_exit_cases": len(dated_early),
+            "closed_paper_cases": len(dated_closed),
             "wins": sum(value > 0 for value in dated_pnl),
             "losses": sum(value < 0 for value in dated_pnl),
             "dynamic_pnl_usd": round(sum(dated_pnl), 6),
+            "early_exit_pnl_usd": round(sum(dated_early), 6),
+            "closed_paper_pnl_usd": round(sum(dated_closed), 6),
         }
     return {
         "research_started_at_utc": state.get("research_started_at_utc"),
@@ -710,13 +786,28 @@ def cumulative_summary(state: dict[str, Any]) -> dict[str, Any]:
         "legs": sum(len(case.get("legs", [])) for case in rows),
         "entry_cash_usd": round(sum(float(case.get("entry_cash_usd") or 0.0) for case in rows), 2),
         "settled_cases": len(settled),
+        "early_exit_cases": len(early_exits),
+        "closed_paper_cases": len(closed_values),
         "open_or_unsettled_cases": len(rows) - len(settled),
+        "open_cases": sum(
+            case.get("settlement_status") != "SETTLED"
+            and case.get("status") != "DYNAMICALLY_CLOSED"
+            for case in rows
+        ),
         "wins": sum(value > 0 for value in pnl_values),
         "losses": sum(value < 0 for value in pnl_values),
         "flat": sum(value == 0 for value in pnl_values),
         "dynamic_pnl_usd": round(sum(pnl_values), 6),
+        "early_exit_pnl_usd": round(sum(early_exit_values), 6),
+        "closed_paper_pnl_usd": round(sum(closed_values), 6),
+        "closed_paper_wins": sum(value > 0 for value in closed_values),
+        "closed_paper_losses": sum(value < 0 for value in closed_values),
         "dynamic_pnl_without_largest_winner_usd": round(
-            sum(pnl_values) - (max(positive) if positive else 0.0),
+            sum(pnl_values) - (max(official_positive) if official_positive else 0.0),
+            6,
+        ),
+        "closed_paper_pnl_without_largest_winner_usd": round(
+            sum(closed_values) - (max(positive) if positive else 0.0),
             6,
         ),
         "hold_to_settlement_pnl_usd": round(
@@ -822,6 +913,7 @@ def main() -> int:
     parser.add_argument("--outputs", type=Path, default=OUT)
     parser.add_argument("--date", action="append", dest="dates")
     parser.add_argument("--full-history", action="store_true")
+    parser.add_argument("--control-observation", action="store_true")
     args = parser.parse_args()
     today = datetime.now(timezone.utc).date()
     dates = set(args.dates or [(today + timedelta(days=offset)).isoformat() for offset in (0, 1, 2)])
@@ -836,6 +928,7 @@ def main() -> int:
         prior,
         initialize_latest=initialize_latest,
         closed_market_keys=confirmed_closed_market_keys(args.outputs, dates),
+        allow_new_cases=not args.control_observation,
     )
     apply_settlements(state, args.outputs)
     payload = report(state, dates, opened, screen)

@@ -329,6 +329,8 @@ def model_explanation(trade: dict[str, Any]) -> dict[str, Any]:
         "model_values_c": context.get("model_values_c") or [],
         "model_center_c": number(context.get("model_center_c")),
         "model_spread_c": number(context.get("model_spread_c")),
+        "model_snapshot": context.get("model_snapshot") or [],
+        "model_family_contract": context.get("model_family_contract") or {},
         "bucket_probability": probability,
         "entry_ask": price,
         "market_normalized_probability": implied,

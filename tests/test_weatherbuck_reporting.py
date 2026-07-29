@@ -10,6 +10,34 @@ WORK = Path(__file__).resolve().parents[1] / "work"
 sys.path.insert(0, str(WORK))
 
 import build_weatherbuck as weatherbuck  # noqa: E402
+
+
+def test_early_exit_api_does_not_turn_an_open_mark_into_a_closed_result() -> None:
+    open_case = {"status": "OPEN", "dynamic_mark_pnl_usd": 1.25}
+    exited_case = {"status": "DYNAMICALLY_CLOSED", "dynamic_mark_pnl_usd": 1.25}
+
+    assert weatherbuck.early_exit_pnl(open_case) is None
+    assert weatherbuck.early_exit_pnl(exited_case) == 1.25
+    assert weatherbuck.closed_paper_pnl(exited_case) == 1.25
+
+
+def test_cumulative_summary_keeps_legacy_early_exit_fields_for_dependents() -> None:
+    state = {
+        "cases": {
+            "test": {
+                "date": "2026-07-29",
+                "status": "DYNAMICALLY_CLOSED",
+                "dynamic_mark_pnl_usd": 1.25,
+                "legs": [],
+            }
+        }
+    }
+
+    summary = weatherbuck.cumulative_summary(state)
+
+    assert summary["early_exit_cases"] == 1
+    assert summary["closed_paper_cases"] == 1
+    assert summary["closed_paper_pnl_usd"] == 1.25
 import refresh_pair_market_settlements as settlement_refresh  # noqa: E402
 from settlement_guard import settlement_time_gate  # noqa: E402
 

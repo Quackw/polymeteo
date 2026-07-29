@@ -21,6 +21,8 @@ from pathlib import Path
 from statistics import median
 from typing import Any
 
+from build_weatherbuck2_city_passports import build as build_city_passports
+
 
 OUT = Path("/opt/weather-hunt/new-chat/outputs")
 SOURCE_FILENAME = "weatherbuck_market_first_state.json"
@@ -672,10 +674,23 @@ def dynamic_heating_diagnostic(
             older_at.isoformat() if older_at is not None else None
         )
 
+    def previous_value(key: str, minutes: int = 30) -> float | None:
+        if latest_at is None:
+            return None
+        for row in reversed(timeline[:-1]):
+            captured = parse_time(row.get("captured_at_utc"))
+            value = fnum(row.get(key))
+            if captured is None or value is None:
+                continue
+            if captured <= latest_at - timedelta(minutes=minutes):
+                return value
+        return None
+
     precip = fnum(latest.get("precip_mm_h"))
     no_rain = precip is None or precip <= 0.1
     clear = _clouds_allow_heating(latest)
     rate_60 = rates["rate_60m_c_per_hour"]
+    rate_30 = rates["rate_30m_c_per_hour"]
     rapid_clear_heating = bool(
         latest.get("date_aligned") is True
         and clear
@@ -701,6 +716,106 @@ def dynamic_heating_diagnostic(
         if rate_60 is not None
         else 0.0
     )
+    cloud_now = fnum(latest.get("cloud_cover_pct"))
+    cloud_before = previous_value("cloud_cover_pct")
+    cloud_drop = (
+        cloud_now - cloud_before
+        if cloud_now is not None and cloud_before is not None
+        else None
+    )
+    radiation_change = fnum(latest.get("shortwave_change_30m_wm2"))
+    prior_precip = previous_value("precip_mm_h")
+    phenomena = " ".join(
+        str(value or "")
+        for value in (
+            latest.get("phenomena"),
+            latest.get("weather_code"),
+            latest.get("present_weather"),
+        )
+    ).upper()
+    storm_text = any(token in phenomena for token in ("TS", "SHRA", "RA", "CB", "TCU"))
+    scenarios: list[dict[str, Any]] = [{
+        "name": "RESIDUAL_HEATING",
+        "evidence": {
+            "rate_30m_c_per_hour": rate_30,
+            "rate_60m_c_per_hour": rate_60,
+            "minutes_to_peak_p50": p50,
+            "minutes_to_peak_p90": p90,
+            "current_temp_c": latest_temp,
+            "observed_max_c": fnum(latest.get("observed_max_c")),
+        },
+    }]
+    clearing = bool(
+        clear
+        and rate_30 is not None
+        and rate_30 >= 0.5
+        and (
+            cloud_drop is not None and cloud_drop <= -20.0
+            or radiation_change is not None and radiation_change >= 40.0
+            or bool(latest.get("post_cloud_clearing_reheat"))
+        )
+    )
+    cooling = bool(
+        (not no_rain or storm_text or bool(latest.get("convective_outflow")))
+        and rate_30 is not None
+        and rate_30 <= -0.5
+    )
+    post_rain_reheat = bool(
+        prior_precip is not None
+        and prior_precip > 0.1
+        and no_rain
+        and rate_30 is not None
+        and rate_30 >= 0.5
+        and (clear or (radiation_change is not None and radiation_change >= 20.0))
+    )
+    marine_breeze = bool(
+        latest.get("sea_breeze_candidate")
+        or latest.get("lake_breeze_candidate")
+        or latest.get("coastal_marine_heating_cap")
+    )
+    if clearing:
+        scenarios.append({
+            "name": "CLOUD_CLEARING",
+            "evidence": {
+                "cloud_change_30m_pct": cloud_drop,
+                "shortwave_change_30m_wm2": radiation_change,
+                "rate_30m_c_per_hour": rate_30,
+            },
+        })
+    if cooling:
+        scenarios.append({
+            "name": "COOLING_OUTFLOW_OR_RAIN",
+            "evidence": {
+                "precip_mm_h": precip,
+                "phenomena": phenomena,
+                "rate_30m_c_per_hour": rate_30,
+            },
+        })
+    if post_rain_reheat:
+        scenarios.append({
+            "name": "POST_RAIN_REHEAT",
+            "evidence": {
+                "prior_precip_mm_h": prior_precip,
+                "shortwave_change_30m_wm2": radiation_change,
+                "rate_30m_c_per_hour": rate_30,
+            },
+        })
+    if marine_breeze:
+        scenarios.append({
+            "name": "MARINE_BREEZE",
+            "evidence": {
+                "sea_breeze_candidate": latest.get("sea_breeze_candidate"),
+                "lake_breeze_candidate": latest.get("lake_breeze_candidate"),
+                "coastal_marine_heating_cap": latest.get("coastal_marine_heating_cap"),
+            },
+        })
+    shadow_reassessment = (
+        "REVIEW_CURRENT_AND_HIGHER_BASKETS"
+        if clearing or post_rain_reheat
+        else "REVIEW_LOWER_BASKET"
+        if cooling or marine_breeze
+        else "WATCH_WITHOUT_REPLACEMENT_VIEW"
+    )
     return {
         "captured_at_utc": latest.get("captured_at_utc"),
         "rates": rates,
@@ -717,6 +832,17 @@ def dynamic_heating_diagnostic(
         "minutes_to_peak_p90": p90,
         "hours_remaining_conservative": round(hours_remaining, 4),
         "projected_additional_heating_c_capped": round(projected_extra, 4),
+        "residual_heating_shadow": {
+            "p50_additional_heating_c": (
+                None if rate_60 is None or p50 is None
+                else round(min(2.0, max(0.0, float(rate_60) * p50 / 60.0)), 4)
+            ),
+            "p90_additional_heating_c": round(projected_extra, 4),
+            "method": "observed_60m_rate_x_remaining_time_capped_at_2c",
+            "not_calibrated_for_live_trading": True,
+        },
+        "intraday_scenarios": scenarios,
+        "shadow_reassessment": shadow_reassessment,
         "advisory_only": True,
         "non_blocking": True,
         "entry_filter": False,
@@ -2030,6 +2156,14 @@ def main() -> int:
     )
     payload = report(state, source, opened, observations)
     write(args.outputs, state, payload, opened)
+    # Learning passports consume reports already produced by the paper system.
+    # They are intentionally written after the canonical state and cannot feed
+    # an entry, exit, Telegram alert, live order, risk, or orders path.
+    city_passports = build_city_passports(
+        read_json(args.outputs / "WEATHERBUCK_EARLY_VALUE.json"),
+        payload,
+    )
+    atomic_json(args.outputs / "WEATHERBUCK2_CITY_PASSPORTS.json", city_passports)
     print(json.dumps(payload["summary"], ensure_ascii=False, sort_keys=True))
     return 0
 
