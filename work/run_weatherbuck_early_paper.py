@@ -629,6 +629,16 @@ def lane_pnl(position: dict[str, Any], lane: str) -> float | None:
 
 def build_report(state: dict[str, Any]) -> dict[str, Any]:
     positions = [row for row in state.get("positions") or [] if isinstance(row, dict)]
+    exact_quote_time_positions = [
+        position
+        for position in positions
+        if str(
+            ((position.get("entry") or {}).get("book_evidence") or {}).get(
+                "quote_captured_at_utc"
+            )
+            or ""
+        )
+    ]
     lanes = {
         lane: pnl_stats(
             [
@@ -656,6 +666,14 @@ def build_report(state: dict[str, Any]) -> dict[str, Any]:
             "baseline_observations_not_opened": state.get("baseline_observations", 0),
             "new_observations": len(state.get("observations") or []),
             "money_positions": len(positions),
+            "exact_entry_quote_time_positions": len(exact_quote_time_positions),
+            "legacy_positions_without_exact_quote_time": (
+                len(positions) - len(exact_quote_time_positions)
+            ),
+            "clean_sample_officially_closed": sum(
+                position.get("status") == "closed_official"
+                for position in exact_quote_time_positions
+            ),
             "open_positions": sum(position.get("status") == "open" for position in positions),
             "officially_closed": sum(
                 position.get("status") == "closed_official" for position in positions
@@ -690,6 +708,18 @@ def render(report: dict[str, Any]) -> str:
         f"- старых наблюдений только в базе: `{summary['baseline_observations_not_opened']}`",
         f"- новых наблюдений: `{summary['new_observations']}`",
         f"- бумажных позиций: `{summary['money_positions']}`",
+        (
+            "- с точным временем исполнимой цены: "
+            f"`{summary['exact_entry_quote_time_positions']}`"
+        ),
+        (
+            "- старая контрольная выборка без точного времени цены: "
+            f"`{summary['legacy_positions_without_exact_quote_time']}`"
+        ),
+        (
+            "- официально закрыто в чистой выборке: "
+            f"`{summary['clean_sample_officially_closed']}`"
+        ),
         f"- открыто: `{summary['open_positions']}`",
         f"- официально закрыто: `{summary['officially_closed']}`",
         f"- безопасность: `{summary['safety']}`",

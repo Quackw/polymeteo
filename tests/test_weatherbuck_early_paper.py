@@ -246,6 +246,10 @@ def test_baselined_opportunity_is_reconsidered_after_fresh_quote_transition() ->
     assert transition["source_entry_ask"] == 0.065
     assert transition["entry_ask"] == 0.85
     assert transition["entry_price_source"] == "latest_verified_transition_quote"
+    summary = paper.build_report(state)["summary"]
+    assert summary["exact_entry_quote_time_positions"] == 1
+    assert summary["legacy_positions_without_exact_quote_time"] == 0
+    assert summary["clean_sample_officially_closed"] == 0
 
 
 def test_identical_transition_snapshot_is_not_counted_twice() -> None:
