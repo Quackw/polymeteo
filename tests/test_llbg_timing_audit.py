@@ -15,6 +15,10 @@ from evidence.project_llbg_timing_audit import (  # noqa: E402
 )
 
 
+@unittest.skipUnless(
+    (REPO_ROOT / "data/llbg/raw/llbg_noaa_global_hourly_2023-01-01_2025-12-31.json").exists(),
+    "optional LLBG historical data package is not installed",
+)
 class LLBGTimingAuditTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

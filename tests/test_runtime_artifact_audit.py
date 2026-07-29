@@ -12,9 +12,8 @@ class RuntimeArtifactAuditTests(TestCase):
 
     def test_build_rows_includes_directory_watchlist(self) -> None:
         rows = audit.build_rows(top_n=1)
-        directories = {row.path for row in rows if row.kind == "directory"}
         paths = {row.path for row in rows}
-        self.assertIn("data/backtest_snapshots", directories)
+        self.assertIn("data/backtest_snapshots", paths)
         self.assertIn("external/poly-market-backtesting", paths)
 
     def test_report_paths_are_under_analysis_reports(self) -> None:

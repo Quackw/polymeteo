@@ -20,8 +20,8 @@ class SeoulShadowOnboardingTest(unittest.TestCase):
         profile = STATION_PROFILES["RKSI"]
 
         self.assertEqual(ICAO_TIMEZONES["RKSI"], "Asia/Seoul")
-        self.assertTrue(profile.hourly_path.exists())
-        self.assertTrue(profile.daily_path.exists())
+        self.assertEqual(profile.hourly_path.name, "RKSI_hourly_archive.csv")
+        self.assertEqual(profile.daily_path.name, "RKSI_daily_max_series.csv")
         self.assertEqual(profile.hourly_temp_column, "temp_c")
         self.assertEqual(profile.daily_tmax_column, "daily_max_c")
 

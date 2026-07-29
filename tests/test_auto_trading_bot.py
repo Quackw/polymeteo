@@ -480,7 +480,33 @@ def test_good_trade_detector_treats_avoid_yes_as_filter_not_order_permission() -
     assert "avoid_bad_yes_filter_only" in verdict["blockers"]
 
 
-def test_good_trade_detector_allows_promising_no_family() -> None:
+def test_good_trade_detector_allows_promising_no_family(tmp_path: Path) -> None:
+    scoreboard = tmp_path / "scoreboard.json"
+    scoreboard.write_text(
+        json.dumps(
+            {
+                "summary": {
+                    "by_branch": {
+                        "no_tail_overpriced": {
+                            "closed": 12,
+                            "win_rate": 0.75,
+                            "avg_sanity_pnl_per_closed": 4.0,
+                            "verdict": "promising_shadow",
+                            "top_cities": [
+                                {
+                                    "icao": "ZSPD",
+                                    "closed": 4,
+                                    "win_rate": 0.75,
+                                    "sanity_pnl_per_100_total": 8.0,
+                                }
+                            ],
+                        }
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
     verdict = good_trade_detector(
         {
             "bucket_c": 27,
@@ -496,7 +522,8 @@ def test_good_trade_detector_allows_promising_no_family() -> None:
             "priority_score": 36.67,
             "side": "NO",
             "trust_level": "medium",
-        }
+        },
+        scoreboard_json=scoreboard,
     )
 
     assert verdict["status"] == "pass"

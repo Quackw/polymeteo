@@ -52,6 +52,8 @@ data/quarantine/ltac_today_staging/
 *.csv
 *.json
 *.jsonl
+!config/runtime_hosts.json
+!config/sniper_windows.json
 *.sqlite
 *.sqlite3
 *.db

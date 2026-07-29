@@ -55,6 +55,10 @@ class LLBGNightlyQualityPackTests(unittest.TestCase):
         self.assertTrue(any("conflict_count changed" in item for item in delta["changes"]))
         self.assertTrue(any("recommendation changed" in item for item in delta["changes"]))
 
+    @unittest.skipUnless(
+        (REPO_ROOT / "data/llbg/raw/llbg_noaa_global_hourly_2023-01-01_2025-12-31.json").exists(),
+        "optional LLBG historical data package is not installed",
+    )
     def test_build_outputs_write_nightly_artifacts_from_real_fixture(self):
         outputs = build_llbg_nightly_quality_pack_outputs(REPO_ROOT)
 

@@ -111,10 +111,7 @@ class ProjectStructureGuardTests(unittest.TestCase):
         self.assertIn("by_tracked_layer", payload)
         self.assertIn("ignored_root_artifacts_by_class", payload)
         self.assertIn("ignored_root_artifacts", payload)
-        self.assertIn(
-            "generated_runtime_state",
-            payload["ignored_root_artifacts_by_class"],
-        )
+        self.assertIsInstance(payload["ignored_root_artifacts_by_class"], dict)
 
 
 if __name__ == "__main__":

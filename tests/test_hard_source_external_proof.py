@@ -49,7 +49,19 @@ def test_chengdu_external_proof_keeps_block_until_threshold() -> None:
     assert "WU=" in row["market_external_match_rate"]
 
 
-def test_shenzhen_external_proof_blocks_lau_fau_shan_identity() -> None:
+def test_shenzhen_external_proof_blocks_lau_fau_shan_identity(monkeypatch) -> None:
+    monkeypatch.setattr(
+        proof,
+        "read_csv",
+        lambda _path: [
+            {
+                "wu_web_v1_obs_name": "Lau Fau Shan",
+                "market_matches_wu_web_v1": "false",
+                "market_matches_iem_zgsz": "true",
+                "wu_web_matches_iem": "false",
+            }
+        ],
+    )
     row = proof.shenzhen_row()
 
     assert row["icao"] == "ZGSZ"

@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "canonical_local_repo": "/Users/mac/Projects/polymeteo",
+  "targets": {
+    "server68": {
+      "role": "weather_hunt_runtime",
+      "ssh_host": "68.183.9.4",
+      "ssh_user": "root",
+      "runtime_path": "/opt/weather-hunt/new-chat",
+      "required_directories": [
+        "deploy",
+        "outputs",
+        "work"
+      ],
+      "forbidden_live_changes": [
+        "live",
+        "telegram",
+        "orders",
+        "risk"
+      ]
+    },
+    "server174": {
+      "role": "polymeteo_executor",
+      "ssh_host": "174.138.0.113",
+      "ssh_user": "root",
+      "runtime_path": "/opt/polymeteo_executor",
+      "required_directories": [
+        "scripts",
+        "reports"
+      ],
+      "forbidden_live_changes": [
+        "live",
+        "telegram",
+        "orders",
+        "risk"
+      ]
+    }
+  },
+  "denied_hosts": {
+    "68.183.216.68": "Incorrect legacy address. Do not use for Polymeteo diagnostics."
+  }
+}

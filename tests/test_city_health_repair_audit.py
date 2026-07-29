@@ -102,7 +102,8 @@ def test_closeout_blocked_city_stays_red_until_source_is_resolved() -> None:
     assert "closeout_proof_ok" in rows[0]["missing_gates"]
 
 
-def test_weak_edge_city_without_liquidity_review_is_yellow_not_red() -> None:
+def test_weak_edge_city_without_liquidity_review_is_yellow_not_red(monkeypatch) -> None:
+    monkeypatch.setattr(health_audit, "path_exists", lambda _path: True)
     rows = build_health_rows(
         board_rows=[
             _board(
@@ -159,7 +160,8 @@ def test_thin_base_city_requires_onboarding_pack(monkeypatch) -> None:
         assert gate in rows[0]["missing_gates"]
 
 
-def test_promotion_review_city_is_yellow_until_manual_liquidity_review() -> None:
+def test_promotion_review_city_is_yellow_until_manual_liquidity_review(monkeypatch) -> None:
+    monkeypatch.setattr(health_audit, "path_exists", lambda _path: True)
     rows = build_health_rows(
         board_rows=[
             _board("KLAX", "promotion_review", forward_days="14"),

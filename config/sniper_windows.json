@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "generated_from": "Quant Memory hourly/daily max archives",
+  "policy": {
+    "pre_market": "collect_data_only",
+    "sniper_window": "auto_alerts_allowed",
+    "post_close": "blocked"
+  },
+  "stations": {
+    "LLBG": {
+      "timezone": "Asia/Jerusalem",
+      "average_peak_time": "12:30",
+      "median_peak_time": "12:15",
+      "watch_phase_end": "09:45",
+      "temporal_gate_close": "13:45"
+    },
+    "LTFM": {
+      "timezone": "Europe/Istanbul",
+      "average_peak_time": "11:30",
+      "median_peak_time": "12:45",
+      "watch_phase_end": "10:15",
+      "temporal_gate_close": "14:45"
+    },
+    "UUWW": {
+      "timezone": "Europe/Moscow",
+      "average_peak_time": "12:15",
+      "median_peak_time": "14:00",
+      "watch_phase_end": "11:30",
+      "temporal_gate_close": "16:00"
+    },
+    "LTAC": {
+      "timezone": "Europe/Istanbul",
+      "average_peak_time": "14:30",
+      "median_peak_time": "14:45",
+      "watch_phase_end": "12:15",
+      "temporal_gate_close": "16:15"
+    },
+    "EGLC": {
+      "timezone": "Europe/London",
+      "average_peak_time": "12:45",
+      "median_peak_time": "13:45",
+      "watch_phase_end": "11:15",
+      "temporal_gate_close": "15:15"
+    },
+    "ZSPD": {
+      "timezone": "Asia/Shanghai",
+      "average_peak_time": "11:15",
+      "median_peak_time": "12:00",
+      "watch_phase_end": "07:00",
+      "temporal_gate_close": "13:30",
+      "operator_override": "early_asia_decision_window_0700_0800"
+    },
+    "RJTT": {
+      "timezone": "Asia/Tokyo",
+      "average_peak_time": "11:45",
+      "median_peak_time": "12:30",
+      "watch_phase_end": "07:00",
+      "temporal_gate_close": "14:30",
+      "operator_override": "early_asia_decision_window_0700_0800"
+    },
+    "RKSI": {
+      "timezone": "Asia/Seoul",
+      "average_peak_time": "13:30",
+      "median_peak_time": "14:00",
+      "watch_phase_end": "07:30",
+      "temporal_gate_close": "15:30",
+      "operator_override": "early_asia_decision_window_0730_0830"
+    },
+    "EDDM": {
+      "timezone": "Europe/Berlin",
+      "average_peak_time": "13:30",
+      "median_peak_time": "14:15",
+      "watch_phase_end": "11:45",
+      "temporal_gate_close": "16:15"
+    },
+    "LFPG": {
+      "timezone": "Europe/Paris",
+      "average_peak_time": "13:45",
+      "median_peak_time": "14:30",
+      "watch_phase_end": "12:00",
+      "temporal_gate_close": "16:30"
+    },
+    "EPWA": {
+      "timezone": "Europe/Warsaw",
+      "average_peak_time": "12:30",
+      "median_peak_time": "13:30",
+      "watch_phase_end": "11:00",
+      "temporal_gate_close": "15:30"
+    },
+    "EHAM": {
+      "timezone": "Europe/Amsterdam",
+      "average_peak_time": "12:45",
+      "median_peak_time": "14:00",
+      "watch_phase_end": "11:30",
+      "temporal_gate_close": "16:00"
+    },
+    "LEMD": {
+      "timezone": "Europe/Madrid",
+      "average_peak_time": "15:45",
+      "median_peak_time": "16:00",
+      "watch_phase_end": "13:30",
+      "temporal_gate_close": "17:30"
+    },
+    "EFHK": {
+      "timezone": "Europe/Helsinki",
+      "average_peak_time": "12:00",
+      "median_peak_time": "13:45",
+      "watch_phase_end": "11:15",
+      "temporal_gate_close": "15:45"
+    },
+    "ZUUU": {
+      "timezone": "Asia/Shanghai",
+      "average_peak_time": "15:00",
+      "median_peak_time": "15:00",
+      "watch_phase_end": "11:30",
+      "temporal_gate_close": "16:30",
+      "operator_override": "chengdu_basin_shadow_collect"
+    },
+    "KATL": {
+      "timezone": "America/New_York",
+      "average_peak_time": "15:00",
+      "median_peak_time": "15:00",
+      "watch_phase_end": "12:30",
+      "temporal_gate_close": "17:00",
+      "operator_override": "southeast_us_shadow_collect"
+    },
+    "KHOU": {
+      "timezone": "America/Chicago",
+      "average_peak_time": "15:00",
+      "median_peak_time": "15:00",
+      "watch_phase_end": "12:30",
+      "temporal_gate_close": "17:00",
+      "operator_override": "gulf_range_bucket_shadow_collect"
+    },
+    "KORD": {
+      "timezone": "America/Chicago",
+      "average_peak_time": "15:00",
+      "median_peak_time": "15:00",
+      "watch_phase_end": "12:30",
+      "temporal_gate_close": "17:00",
+      "operator_override": "midwest_lake_breeze_shadow_collect"
+    },
+    "KMIA": {
+      "timezone": "America/New_York",
+      "average_peak_time": "14:00",
+      "median_peak_time": "14:30",
+      "watch_phase_end": "11:30",
+      "temporal_gate_close": "16:30",
+      "operator_override": "tropical_marine_shadow_collect"
+    }
+  }
+}

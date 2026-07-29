@@ -4,14 +4,26 @@ import unittest
 
 from scripts import polymeteo_hardened_floor_policy_resolution as resolution
 
+HISTORICAL_INPUTS_AVAILABLE = (
+    (resolution.REPO_ROOT / resolution.FLOOR_FORENSICS_CASES).exists()
+    and (resolution.REPO_ROOT / resolution.DECISION_GRADE_SUMMARY).exists()
+)
 
 class HardenedFloorPolicyResolutionTests(unittest.TestCase):
+    @unittest.skipUnless(
+        HISTORICAL_INPUTS_AVAILABLE,
+        "optional historical floor-policy data package is not installed",
+    )
     def test_floor_hotspot_cases_remain_isolate_only(self) -> None:
         rows = resolution.floor_hotspot_cases()
         self.assertEqual(len(rows), 10)
         self.assertTrue(all(row["recommendation"] == "isolate" for row in rows))
         self.assertEqual(resolution.floor_positive_case_count(rows), 0)
 
+    @unittest.skipUnless(
+        HISTORICAL_INPUTS_AVAILABLE,
+        "optional historical floor-policy data package is not installed",
+    )
     def test_signal_policy_overall_still_blocks_best_signal_upgrade(self) -> None:
         city_rows = resolution.load_city_rows()
         signal_rows = resolution.signal_policy_rows(city_rows, resolution.signal_segment_pairs())
@@ -23,6 +35,10 @@ class HardenedFloorPolicyResolutionTests(unittest.TestCase):
         self.assertLess(overall["best_hit_rate"], overall["last_hit_rate"])
         self.assertGreaterEqual(overall["comparable_n"], 30)
 
+    @unittest.skipUnless(
+        HISTORICAL_INPUTS_AVAILABLE,
+        "optional historical floor-policy data package is not installed",
+    )
     def test_station_correction_is_inspection_only_for_true_residual_cases(self) -> None:
         rows = resolution.station_correction_rows(resolution.load_city_rows())
         by_icao = {row["icao"]: row for row in rows}

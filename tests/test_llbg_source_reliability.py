@@ -55,6 +55,10 @@ class LLBGSourceReliabilityTests(unittest.TestCase):
             self.assertEqual(rows[0]["divergence_status"], "no_date_matched_settlement_reference")
             self.assertEqual(rows[0]["overlap_days"], 0)
 
+    @unittest.skipUnless(
+        (REPO_ROOT / "data/llbg/raw/llbg_noaa_global_hourly_2023-01-01_2025-12-31.json").exists(),
+        "optional LLBG historical data package is not installed",
+    )
     def test_outputs_write_required_artifacts_from_real_fixture(self):
         outputs = build_llbg_source_reliability_outputs(REPO_ROOT)
 
