@@ -13,9 +13,10 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import math
 import os
 from collections import Counter, defaultdict, deque
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from statistics import median
 from typing import Any
@@ -31,7 +32,11 @@ PAPER_STAKE_USD = 1.0
 AVIATION_FILENAME = "aviation_weather_enrichment/latest.json"
 DAY_STATE_FILENAME = "weather_day_state_full_shadow.json"
 FIFTH_JOURNAL_FILENAME = "aviation_weather_enriched_v1/journal.jsonl"
+PEAK_TIMING_FILENAME = "peak_timing_shadow_v2/state.json"
+BOOK_DIRECTORY = "temperature_ladder_books"
 WEATHER_TIMELINE_LIMIT = 192
+DYNAMIC_FEE_RATE = 0.05
+DYNAMIC_BOOK_MAX_AGE_MINUTES = 7.5
 EXIT_TARGETS = {
     "quick": 0.0,
     "profit_25": 0.25,
@@ -67,6 +72,30 @@ def read_jsonl(
             if isinstance(row, dict):
                 rows.append(row)
     return list(rows)
+
+
+def read_jsonl_tail_bytes(path: Path, *, max_bytes: int = 8 * 1024 * 1024) -> list[dict[str, Any]]:
+    """Read a bounded complete JSONL tail without scanning a large book archive."""
+    try:
+        size = path.stat().st_size
+        with path.open("rb") as handle:
+            start = max(0, size - max_bytes)
+            handle.seek(start)
+            payload = handle.read()
+    except OSError:
+        return []
+    if start:
+        newline = payload.find(b"\n")
+        payload = payload[newline + 1 :] if newline >= 0 else b""
+    rows: list[dict[str, Any]] = []
+    for raw in payload.splitlines():
+        try:
+            row = json.loads(raw)
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
 
 
 def atomic_json(path: Path, payload: dict[str, Any]) -> None:
@@ -307,6 +336,47 @@ def entry_portfolios(
         if any(leg_center(leg) is not None for leg in legs)
         else None
     )
+    model_center = fnum(source_case.get("model_center_c"))
+    model_leg = (
+        min(
+            (leg for leg in legs if leg_center(leg) is not None),
+            key=lambda leg: abs(float(leg_center(leg)) - float(model_center)),
+        )
+        if model_center is not None
+        and any(leg_center(leg) is not None for leg in legs)
+        else None
+    )
+    model_leg_center = leg_center(model_leg) if model_leg is not None else None
+    lower_neighbour = (
+        max(
+            (
+                leg
+                for leg in legs
+                if leg_center(leg) is not None
+                and model_leg_center is not None
+                and float(leg_center(leg)) < float(model_leg_center)
+            ),
+            key=lambda leg: float(leg_center(leg)),
+            default=None,
+        )
+        if model_leg_center is not None
+        else None
+    )
+    upper_neighbour = (
+        min(
+            (
+                leg
+                for leg in legs
+                if leg_center(leg) is not None
+                and model_leg_center is not None
+                and float(leg_center(leg)) > float(model_leg_center)
+            ),
+            key=lambda leg: float(leg_center(leg)),
+            default=None,
+        )
+        if model_leg_center is not None
+        else None
+    )
 
     exact = make_portfolio(
         "exact_hotter_rank_3",
@@ -351,11 +421,47 @@ def entry_portfolios(
     )
     corrected["bias_context"] = copy.deepcopy(bias)
     corrected["corrected_model_center_c"] = round(corrected_center, 6)
+    model_exact = make_portfolio(
+        "model_most_probable_exact",
+        "Точная наиболее вероятная корзина по центру модели на $1.",
+        (
+            [scaled_portfolio_leg(model_leg, 1.0, role="model_most_probable")]
+            if model_leg is not None
+            else []
+        ),
+    )
+    cheap_upper = make_portfolio(
+        "cheap_upper_exact",
+        "Отдельная дешёвая верхняя корзина на $1.",
+        [scaled_portfolio_leg(selected, 1.0, role="cheap_upper")],
+    )
+    lower_exact = make_portfolio(
+        "lower_adjacent_exact",
+        "Нижняя соседняя корзина относительно наиболее вероятной на $1.",
+        (
+            [scaled_portfolio_leg(lower_neighbour, 1.0, role="lower_adjacent")]
+            if lower_neighbour is not None
+            else []
+        ),
+    )
+    upper_exact = make_portfolio(
+        "upper_adjacent_exact",
+        "Верхняя соседняя корзина относительно наиболее вероятной на $1.",
+        (
+            [scaled_portfolio_leg(upper_neighbour, 1.0, role="upper_adjacent")]
+            if upper_neighbour is not None
+            else []
+        ),
+    )
     return {
         exact["name"]: exact,
         adjacent["name"]: adjacent,
         paired["name"]: paired,
         corrected["name"]: corrected,
+        model_exact["name"]: model_exact,
+        cheap_upper["name"]: cheap_upper,
+        lower_exact["name"]: lower_exact,
+        upper_exact["name"]: upper_exact,
     }
 
 
@@ -489,6 +595,232 @@ def weather_signature(snapshot: dict[str, Any]) -> tuple[Any, ...]:
         snapshot.get("shortwave_wm2"),
         snapshot.get("heating_diagnostic"),
         tuple(snapshot.get("source_conflict_flags") or []),
+    )
+
+
+def peak_timing_index(payload: dict[str, Any]) -> dict[tuple[str, str], dict[str, Any]]:
+    result: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in payload.get("rows", []):
+        if not isinstance(row, dict):
+            continue
+        station = str(row.get("station") or "").upper()
+        market_date = str(row.get("local_date") or "")
+        if station and market_date:
+            result[(station, market_date)] = row
+    return result
+
+
+def _temperature_before(
+    timeline: list[dict[str, Any]],
+    cutoff: datetime,
+) -> tuple[float | None, datetime | None]:
+    selected_temp: float | None = None
+    selected_at: datetime | None = None
+    for row in timeline:
+        captured = parse_time(row.get("captured_at_utc"))
+        temp = fnum(row.get("current_temp_c"))
+        if captured is None or temp is None or captured > cutoff:
+            continue
+        if selected_at is None or captured > selected_at:
+            selected_temp = temp
+            selected_at = captured
+    return selected_temp, selected_at
+
+
+def _clouds_allow_heating(snapshot: dict[str, Any]) -> bool:
+    category = str(snapshot.get("cloud_cover_category") or "").upper()
+    cloud_pct = fnum(snapshot.get("cloud_cover_pct"))
+    return (
+        category in {"CLR", "SKC", "CAVOK", "FEW", "CLEAR"}
+        or (cloud_pct is not None and cloud_pct <= 30.0)
+    )
+
+
+def dynamic_heating_diagnostic(
+    timeline: list[dict[str, Any]],
+    peak_timing: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Measure fast heating without changing or filtering the original entry."""
+    latest = timeline[-1] if timeline else {}
+    latest_at = parse_time(latest.get("captured_at_utc"))
+    latest_temp = fnum(latest.get("current_temp_c"))
+    rates: dict[str, float | None] = {}
+    observations: dict[str, Any] = {}
+    for minutes in (30, 60, 90):
+        older_temp = older_at = None
+        if latest_at is not None:
+            older_temp, older_at = _temperature_before(
+                timeline,
+                latest_at - timedelta(minutes=minutes),
+            )
+        elapsed = (
+            (latest_at - older_at).total_seconds() / 3600.0
+            if latest_at is not None and older_at is not None
+            else None
+        )
+        rate = (
+            (latest_temp - older_temp) / elapsed
+            if latest_temp is not None
+            and older_temp is not None
+            and elapsed is not None
+            and elapsed > 0
+            else None
+        )
+        rates[f"rate_{minutes}m_c_per_hour"] = round(rate, 4) if rate is not None else None
+        observations[f"temperature_{minutes}m_ago_c"] = older_temp
+        observations[f"temperature_{minutes}m_reference_at_utc"] = (
+            older_at.isoformat() if older_at is not None else None
+        )
+
+    precip = fnum(latest.get("precip_mm_h"))
+    no_rain = precip is None or precip <= 0.1
+    clear = _clouds_allow_heating(latest)
+    rate_60 = rates["rate_60m_c_per_hour"]
+    rapid_clear_heating = bool(
+        latest.get("date_aligned") is True
+        and clear
+        and no_rain
+        and rate_60 is not None
+        and rate_60 >= 2.0
+    )
+    timing = peak_timing if isinstance(peak_timing, dict) else {}
+    minutes_to_peak = (
+        timing.get("minutes_to_peak")
+        if isinstance(timing.get("minutes_to_peak"), dict)
+        else {}
+    )
+    p50 = fnum(minutes_to_peak.get("p50"))
+    p90 = fnum(minutes_to_peak.get("p90"))
+    hours_remaining = (
+        max(0.0, p90 / 60.0)
+        if p90 is not None
+        else max(0.0, fnum(latest.get("hours_to_peak")) or 0.0)
+    )
+    projected_extra = (
+        min(2.0, max(0.0, float(rate_60) * hours_remaining))
+        if rate_60 is not None
+        else 0.0
+    )
+    return {
+        "captured_at_utc": latest.get("captured_at_utc"),
+        "rates": rates,
+        "references": observations,
+        "clear_or_low_cloud": clear,
+        "no_active_rain": no_rain,
+        "rapid_clear_heating": rapid_clear_heating,
+        "scenario": (
+            "CLEAR_NO_RAIN_MAX_RISING_AT_LEAST_2C_PER_HOUR"
+            if rapid_clear_heating
+            else "NO_RAPID_CLEAR_HEATING_CONFIRMATION"
+        ),
+        "minutes_to_peak_p50": p50,
+        "minutes_to_peak_p90": p90,
+        "hours_remaining_conservative": round(hours_remaining, 4),
+        "projected_additional_heating_c_capped": round(projected_extra, 4),
+        "advisory_only": True,
+        "non_blocking": True,
+        "entry_filter": False,
+        "live_order_allowed": False,
+    }
+
+
+def latest_book_index(
+    rows: list[dict[str, Any]],
+    *,
+    cutoff: datetime,
+) -> dict[tuple[str, str, str], dict[str, Any]]:
+    result: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for row in rows:
+        if str(row.get("side") or row.get("outcome") or "YES").upper() != "YES":
+            continue
+        captured = parse_time(row.get("captured_at_utc"))
+        if captured is None or captured > cutoff:
+            continue
+        key = (
+            str(row.get("icao") or row.get("station") or "").upper(),
+            str(row.get("local_date") or ""),
+            str(row.get("token_id") or ""),
+        )
+        if not all(key):
+            continue
+        previous = result.get(key)
+        if previous is None or str(row.get("captured_at_utc") or "") > str(
+            previous.get("captured_at_utc") or ""
+        ):
+            result[key] = row
+    return result
+
+
+def _sequential_sell(levels: Any, shares: float) -> dict[str, Any]:
+    remaining = shares
+    gross = 0.0
+    used: list[dict[str, float]] = []
+    for level in sorted(
+        (item for item in levels if isinstance(item, dict)),
+        key=lambda item: fnum(item.get("price")) or -1.0,
+        reverse=True,
+    ):
+        price = fnum(level.get("price"))
+        size = fnum(level.get("size"))
+        if price is None or size is None or price <= 0 or size <= 0:
+            continue
+        filled = min(size, remaining)
+        gross += filled * price
+        remaining -= filled
+        used.append({"price": price, "shares": round(filled, 8)})
+        if remaining <= 1e-9:
+            break
+    if remaining > 1e-9:
+        return {"executable": False, "reason": "insufficient_visible_bid_depth"}
+    fee = gross * DYNAMIC_FEE_RATE
+    return {
+        "executable": True,
+        "gross_proceeds_usd": round(gross, 8),
+        "fee_usd": round(fee, 8),
+        "net_proceeds_usd": round(gross - fee, 8),
+        "levels_used": used,
+    }
+
+
+def _sequential_buy(levels: Any, available_cash: float) -> dict[str, Any]:
+    trade_cash = available_cash / (1.0 + DYNAMIC_FEE_RATE)
+    remaining = trade_cash
+    shares = 0.0
+    used: list[dict[str, float]] = []
+    for level in sorted(
+        (item for item in levels if isinstance(item, dict)),
+        key=lambda item: fnum(item.get("price")) or 2.0,
+    ):
+        price = fnum(level.get("price"))
+        size = fnum(level.get("size"))
+        if price is None or size is None or price <= 0 or size <= 0:
+            continue
+        filled = min(size, remaining / price)
+        shares += filled
+        remaining -= filled * price
+        used.append({"price": price, "shares": round(filled, 8)})
+        if remaining <= 1e-9:
+            break
+    if remaining > 1e-9 or shares <= 0:
+        return {"executable": False, "reason": "insufficient_visible_ask_depth"}
+    spent = trade_cash - remaining
+    fee = spent * DYNAMIC_FEE_RATE
+    return {
+        "executable": True,
+        "shares": round(shares, 8),
+        "average_ask": round(spent / shares, 8),
+        "cash_spent_usd": round(spent, 8),
+        "fee_usd": round(fee, 8),
+        "total_cost_usd": round(spent + fee, 8),
+        "levels_used": used,
+    }
+
+
+def _book_fresh(book: dict[str, Any], now: datetime) -> bool:
+    captured = parse_time(book.get("captured_at_utc"))
+    return bool(
+        captured is not None
+        and 0 <= (now - captured).total_seconds() / 60.0 <= DYNAMIC_BOOK_MAX_AGE_MINUTES
     )
 
 
@@ -648,6 +980,334 @@ def exit_lanes() -> dict[str, dict[str, Any]]:
     return lanes
 
 
+def dynamic_ladder(
+    source_case: dict[str, Any],
+    diagnostic: dict[str, Any],
+    weather: dict[str, Any],
+) -> list[dict[str, Any]]:
+    legs = [
+        leg for leg in source_case.get("legs", [])
+        if isinstance(leg, dict) and leg_center(leg) is not None
+    ]
+    if not legs:
+        return []
+    reference = fnum(weather.get("observed_max_c"))
+    if reference is None:
+        reference = fnum(weather.get("current_temp_c"))
+    if reference is None:
+        return []
+    ordered = sorted(legs, key=lambda leg: float(leg_center(leg)))
+    current_index = min(
+        range(len(ordered)),
+        key=lambda index: abs(float(leg_center(ordered[index])) - reference),
+    )
+    selected = ordered[current_index : current_index + 3]
+    if len(selected) < 3:
+        selected = ordered[max(0, len(ordered) - 3) :]
+    projected = max(
+        reference,
+        float(fnum(weather.get("current_temp_c")) or reference)
+        + float(diagnostic.get("projected_additional_heating_c_capped") or 0.0),
+    )
+    physical_raw = [
+        math.exp(-0.5 * ((float(leg_center(leg)) - projected) / 0.7) ** 2)
+        for leg in selected
+    ]
+    physical_total = sum(physical_raw) or 1.0
+    baseline_raw = [
+        max(0.0, float(fnum(leg.get("entry_model_probability")) or 0.0))
+        for leg in selected
+    ]
+    baseline_total = sum(baseline_raw) or 1.0
+    result: list[dict[str, Any]] = []
+    for index, leg in enumerate(selected):
+        baseline = baseline_raw[index] / baseline_total
+        physical = physical_raw[index] / physical_total
+        adjusted = 0.5 * baseline + 0.5 * physical
+        result.append({
+            "role": ("CURRENT", "PLUS_1", "PLUS_2")[index],
+            "bucket": leg.get("bucket"),
+            "temperature_center_c": leg_center(leg),
+            "token_id": str(leg.get("token_id") or ""),
+            "baseline_probability_within_three": round(baseline, 6),
+            "physical_probability_proxy": round(physical, 6),
+            "adjusted_probability_shadow": round(adjusted, 6),
+            "probability_method": (
+                "equal_blend_of_entry_model_distribution_and_live_heating_projection"
+            ),
+            "not_calibrated_for_live_trading": True,
+        })
+    return result
+
+
+def initialize_dynamic_rotation_lane(selected: dict[str, Any], total_cost: float) -> dict[str, Any]:
+    return {
+        "status": "OPEN",
+        "policy": (
+            "paper-only weather replacement using current/+1/+2, real bid/ask, "
+            "visible depth and 5% paper fee"
+        ),
+        "initial_total_cost_usd": round(total_cost, 8),
+        "active_position": {
+            "token_id": str(selected.get("token_id") or ""),
+            "bucket": selected.get("bucket"),
+            "temperature_center_c": leg_center(selected),
+            "shares": fnum(selected.get("shares")),
+            "opened_at_utc": selected.get("entry_quote_at_utc"),
+            "average_ask": fnum(selected.get("entry_avg_ask")),
+            "source": "original_weatherbuck_2_entry",
+        },
+        "replacements": [],
+        "observations": [],
+        "settlement_pnl_after_costs_usd": None,
+        "paper_only": True,
+        "advisory_only": True,
+        "live_order_allowed": False,
+        "entry_filter": False,
+    }
+
+
+def initialize_dynamic_watch_lane() -> dict[str, Any]:
+    """Wait for a physical heating event before opening a separate paper lane."""
+    return {
+        "status": "WATCHING",
+        "policy": (
+            "paper-only current/+1/+2 entry and replacement using rapid heating, "
+            "real bid/ask, visible depth and 5% paper fee"
+        ),
+        "initial_total_cost_usd": None,
+        "active_position": None,
+        "replacements": [],
+        "observations": [],
+        "settlement_pnl_after_costs_usd": None,
+        "paper_only": True,
+        "advisory_only": True,
+        "live_order_allowed": False,
+        "entry_filter": False,
+    }
+
+
+def dynamic_watch_case(
+    source_key: str,
+    source_case: dict[str, Any],
+    weather: dict[str, Any],
+) -> dict[str, Any]:
+    target = {
+        "schema_version": "weatherbuck_dynamic_heating_case_v1",
+        "case_key": source_key,
+        "source_case_key": source_key,
+        "city": source_case.get("city"),
+        "station": source_case.get("station"),
+        "date": source_case.get("date"),
+        "opened_at_utc": source_case.get("opened_at_utc"),
+        "event_url": source_case.get("event_url"),
+        "status": "WATCHING",
+        "dynamic_rotation_lane": initialize_dynamic_watch_lane(),
+        "paper_only": True,
+        "advisory_only": True,
+        "live_order_allowed": False,
+        "entry_filter": False,
+    }
+    append_weather_snapshot(target, weather)
+    return target
+
+
+def update_dynamic_rotation_lane(
+    target: dict[str, Any],
+    source_case: dict[str, Any],
+    books: dict[tuple[str, str, str], dict[str, Any]],
+    peak_timing: dict[str, Any] | None,
+    *,
+    now: datetime,
+) -> None:
+    timeline = (
+        target.get("weather_timeline")
+        if isinstance(target.get("weather_timeline"), list)
+        else []
+    )
+    diagnostic = dynamic_heating_diagnostic(timeline, peak_timing)
+    latest_weather = timeline[-1] if timeline else {}
+    ladder = dynamic_ladder(source_case, diagnostic, latest_weather)
+    diagnostic["current_plus_1_plus_2"] = ladder
+    target["latest_dynamic_heating"] = diagnostic
+    lane = target.get("dynamic_rotation_lane")
+    if not isinstance(lane, dict):
+        lane = initialize_dynamic_rotation_lane(
+            target.get("selected_leg") or {},
+            float(target.get("entry_total_cost_usd") or 0.0),
+        )
+        target["dynamic_rotation_lane"] = lane
+    observation = {
+        "captured_at_utc": diagnostic.get("captured_at_utc"),
+        "scenario": diagnostic.get("scenario"),
+        "rates": copy.deepcopy(diagnostic.get("rates") or {}),
+        "hours_remaining_conservative": diagnostic.get(
+            "hours_remaining_conservative"
+        ),
+        "ladder": copy.deepcopy(ladder),
+        "rotation_attempted": False,
+        "rotation_executed": False,
+    }
+    active = (
+        lane.get("active_position")
+        if isinstance(lane.get("active_position"), dict)
+        else {}
+    )
+    candidates = [
+        row
+        for row in ladder
+        if fnum(row.get("temperature_center_c")) is not None
+        and row.get("token_id")
+        and (
+            not active
+            or (
+                fnum(active.get("temperature_center_c")) is not None
+                and float(row["temperature_center_c"])
+                > float(active["temperature_center_c"])
+            )
+        )
+    ]
+    candidate = (
+        max(candidates, key=lambda row: float(row.get("adjusted_probability_shadow") or 0.0))
+        if candidates else None
+    )
+    if (
+        lane.get("status") in {"WATCHING", "OPEN"}
+        and diagnostic.get("rapid_clear_heating") is True
+        and float(diagnostic.get("hours_remaining_conservative") or 0.0) > 0.0
+        and candidate is not None
+    ):
+        observation["rotation_attempted"] = True
+        station = str(target.get("station") or "").upper()
+        market_date = str(target.get("date") or "")
+        new_token = str(candidate.get("token_id") or "")
+        new_book = books.get((station, market_date, new_token), {})
+        observation["new_book_at_utc"] = new_book.get("captured_at_utc")
+        if not active:
+            if not _book_fresh(new_book, now):
+                observation["reason"] = "fresh_entry_book_missing"
+            else:
+                bought = _sequential_buy(
+                    new_book.get("asks_top") or [],
+                    PAPER_STAKE_USD * (1.0 + DYNAMIC_FEE_RATE),
+                )
+                observation["new_entry"] = bought
+                if bought.get("executable"):
+                    lane["status"] = "OPEN"
+                    lane["initial_total_cost_usd"] = bought.get("total_cost_usd")
+                    lane["active_position"] = {
+                        "token_id": new_token,
+                        "bucket": candidate.get("bucket"),
+                        "temperature_center_c": candidate.get(
+                            "temperature_center_c"
+                        ),
+                        "shares": bought.get("shares"),
+                        "opened_at_utc": now.replace(microsecond=0).isoformat(),
+                        "average_ask": bought.get("average_ask"),
+                        "source": "dynamic_clear_heating_initial_entry",
+                    }
+                    observation["rotation_executed"] = True
+                    observation["reason"] = (
+                        "dynamic_weather_entry_executed_with_real_ask"
+                    )
+                else:
+                    observation["reason"] = (
+                        bought.get("reason")
+                        or "dynamic_weather_entry_not_executable"
+                    )
+        else:
+            old_token = str(active.get("token_id") or "")
+            old_book = books.get((station, market_date, old_token), {})
+            observation["old_book_at_utc"] = old_book.get("captured_at_utc")
+            if not _book_fresh(old_book, now) or not _book_fresh(new_book, now):
+                observation["reason"] = "fresh_two_sided_books_missing"
+            else:
+                sold = _sequential_sell(
+                    old_book.get("bids_top") or [],
+                    float(fnum(active.get("shares")) or 0.0),
+                )
+                bought = (
+                    _sequential_buy(
+                        new_book.get("asks_top") or [],
+                        float(sold.get("net_proceeds_usd") or 0.0),
+                    )
+                    if sold.get("executable")
+                    else {"executable": False, "reason": "old_exit_not_executable"}
+                )
+                observation["old_exit"] = sold
+                observation["new_entry"] = bought
+                if sold.get("executable") and bought.get("executable"):
+                    replacement = {
+                        "at_utc": now.replace(microsecond=0).isoformat(),
+                        "from_token_id": old_token,
+                        "from_bucket": active.get("bucket"),
+                        "to_token_id": new_token,
+                        "to_bucket": candidate.get("bucket"),
+                        "weather_diagnostic": copy.deepcopy(diagnostic),
+                        "old_exit": sold,
+                        "new_entry": bought,
+                    }
+                    lane.setdefault("replacements", []).append(replacement)
+                    lane["active_position"] = {
+                        "token_id": new_token,
+                        "bucket": candidate.get("bucket"),
+                        "temperature_center_c": candidate.get(
+                            "temperature_center_c"
+                        ),
+                        "shares": bought.get("shares"),
+                        "opened_at_utc": now.replace(microsecond=0).isoformat(),
+                        "average_ask": bought.get("average_ask"),
+                        "source": "dynamic_clear_heating_rotation",
+                    }
+                    observation["rotation_executed"] = True
+                    observation["reason"] = (
+                        "weather_rotation_executed_with_real_books"
+                    )
+                else:
+                    observation["reason"] = (
+                        sold.get("reason")
+                        or bought.get("reason")
+                        or "rotation_not_executable"
+                    )
+    signature = (
+        observation.get("captured_at_utc"),
+        observation.get("scenario"),
+        observation.get("rotation_attempted"),
+        observation.get("reason"),
+    )
+    previous = lane.get("observations", [])[-1] if lane.get("observations") else {}
+    previous_signature = (
+        previous.get("captured_at_utc"),
+        previous.get("scenario"),
+        previous.get("rotation_attempted"),
+        previous.get("reason"),
+    )
+    if signature != previous_signature:
+        lane.setdefault("observations", []).append(observation)
+        if len(lane["observations"]) > WEATHER_TIMELINE_LIMIT:
+            del lane["observations"][:-WEATHER_TIMELINE_LIMIT]
+
+    active = (
+        lane.get("active_position")
+        if isinstance(lane.get("active_position"), dict)
+        else {}
+    )
+    if source_case.get("settlement_status") == "SETTLED" and active:
+        settlements = source_case.get("settlement_token_prices") or {}
+        settlement = fnum(settlements.get(str(active.get("token_id") or "")))
+        shares = fnum(active.get("shares"))
+        if settlement is not None and shares is not None:
+            payout = settlement * shares
+            lane["status"] = "SETTLED"
+            lane["official_payout_usd"] = round(payout, 8)
+            lane["settlement_pnl_after_costs_usd"] = round(
+                payout - float(lane.get("initial_total_cost_usd") or 0.0),
+                8,
+            )
+            lane["settled_at_utc"] = source_case.get("settled_at_utc")
+            target["status"] = "SETTLED"
+
+
 def prospective_case(
     source_key: str,
     source_case: dict[str, Any],
@@ -688,6 +1348,10 @@ def prospective_case(
         "entry_portfolios": entry_portfolios(source_case, selected, bias),
         "selected_leg": selected,
         "exit_lanes": exit_lanes(),
+        "dynamic_rotation_lane": initialize_dynamic_rotation_lane(
+            selected,
+            entry_total_cost(selected),
+        ),
         "primary_exit_policy": "HOLD_TO_OFFICIAL_SETTLEMENT",
         "status": "OPEN",
         "paper_only": True,
@@ -777,6 +1441,10 @@ def update_case(
     source_case: dict[str, Any],
     weather: dict[str, Any],
     fifth_management: dict[str, Any] | None = None,
+    *,
+    books: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+    peak_timing: dict[str, Any] | None = None,
+    now: datetime | None = None,
 ) -> None:
     source_leg = ranked_leg(source_case, 3)
     if source_leg is None:
@@ -797,6 +1465,13 @@ def update_case(
     append_fifth_layer_management(
         target,
         fifth_management or fifth_layer_management_observation(None),
+    )
+    update_dynamic_rotation_lane(
+        target,
+        source_case,
+        books or {},
+        peak_timing,
+        now=(now or datetime.now(timezone.utc)).astimezone(timezone.utc),
     )
     update_exit_lanes(target, source_leg)
 
@@ -887,26 +1562,42 @@ def build(
     aviation: dict[str, Any] | None = None,
     day_state: dict[str, Any] | None = None,
     fifth_rows: list[dict[str, Any]] | None = None,
+    peak_timing: dict[str, Any] | None = None,
+    book_rows: list[dict[str, Any]] | None = None,
     now: datetime | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], Counter]:
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     aviation = aviation or {}
     day_state = day_state or {}
     fifth_index = fifth_layer_index(fifth_rows or [])
+    timing_index = peak_timing_index(peak_timing or {})
+    books = latest_book_index(book_rows or [], cutoff=now)
     source_cases = source.get("cases") if isinstance(source.get("cases"), dict) else {}
     if prior.get("schema_version") == SCHEMA_VERSION:
         cases = prior.get("cases") if isinstance(prior.get("cases"), dict) else {}
+        dynamic_cases = (
+            prior.get("dynamic_heating_cases")
+            if isinstance(prior.get("dynamic_heating_cases"), dict)
+            else {}
+        )
         observed_cases = (
             prior.get("observed_cases")
             if isinstance(prior.get("observed_cases"), dict)
             else {}
         )
         started_at = str(prior.get("research_started_at_utc"))
+        dynamic_started_at = str(
+            prior.get("dynamic_heating_started_at_utc")
+            or now.replace(microsecond=0).isoformat()
+        )
     else:
         cases = {}
+        dynamic_cases = {}
         observed_cases = {}
         started_at = now.replace(microsecond=0).isoformat()
+        dynamic_started_at = started_at
     cutoff = parse_time(started_at) or now
+    dynamic_cutoff = parse_time(dynamic_started_at) or now
     opened: list[dict[str, Any]] = []
     observations = Counter()
 
@@ -935,6 +1626,31 @@ def build(
                 now,
             )
         )
+        timing = timing_index.get(
+            (
+                str(source_case.get("station") or "").upper(),
+                str(source_case.get("date") or ""),
+            )
+        )
+        if (
+            source_key not in dynamic_cases
+            and opened_at is not None
+            and opened_at >= dynamic_cutoff
+        ):
+            dynamic_cases[source_key] = dynamic_watch_case(
+                source_key,
+                source_case,
+                weather,
+            )
+        if source_key in dynamic_cases:
+            append_weather_snapshot(dynamic_cases[source_key], weather)
+            update_dynamic_rotation_lane(
+                dynamic_cases[source_key],
+                source_case,
+                books,
+                timing,
+                now=now,
+            )
         if source_key not in cases:
             if opened_at is None or opened_at < cutoff:
                 observations["before_prospective_start"] += 1
@@ -967,22 +1683,48 @@ def build(
                 entry_fifth,
             )
             opened.append(copy.deepcopy(cases[source_key]))
+        expected_portfolios = {
+            "exact_hotter_rank_3",
+            "adjacent_split",
+            "leader_no_plus_hotter_yes",
+            "prior_bias_corrected_exact",
+            "model_most_probable_exact",
+            "cheap_upper_exact",
+            "lower_adjacent_exact",
+            "upper_adjacent_exact",
+        }
+        existing_portfolios = cases[source_key].get("entry_portfolios")
+        if not isinstance(existing_portfolios, dict) or not expected_portfolios.issubset(
+            existing_portfolios
+        ):
+            selected = cases[source_key].get("selected_leg")
+            if isinstance(selected, dict):
+                cases[source_key]["entry_portfolios"] = entry_portfolios(
+                    source_case,
+                    selected,
+                    station_bias_context(source_cases, source_case),
+                )
         update_case(
             cases[source_key],
             source_case,
             weather,
             current_fifth,
+            books=books,
+            peak_timing=timing,
+            now=now,
         )
 
     state = {
         "schema_version": SCHEMA_VERSION,
         "research_started_at_utc": started_at,
+        "dynamic_heating_started_at_utc": dynamic_started_at,
         "updated_at_utc": now.replace(microsecond=0).isoformat(),
         "source_filename": SOURCE_FILENAME,
         "aviation_filename": AVIATION_FILENAME,
         "day_state_filename": DAY_STATE_FILENAME,
         "fifth_journal_filename": FIFTH_JOURNAL_FILENAME,
         "cases": cases,
+        "dynamic_heating_cases": dynamic_cases,
         "observed_cases": observed_cases,
     }
     return state, opened, observations
@@ -1049,6 +1791,10 @@ def portfolio_results(closed: list[dict[str, Any]]) -> dict[str, Any]:
         "adjacent_split",
         "leader_no_plus_hotter_yes",
         "prior_bias_corrected_exact",
+        "model_most_probable_exact",
+        "cheap_upper_exact",
+        "lower_adjacent_exact",
+        "upper_adjacent_exact",
     )
     return {
         name: {
@@ -1059,6 +1805,34 @@ def portfolio_results(closed: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def dynamic_rotation_results(cases: list[dict[str, Any]]) -> dict[str, Any]:
+    settled: list[float] = []
+    replacements = 0
+    attempted = 0
+    for case in cases:
+        lane = (
+            case.get("dynamic_rotation_lane")
+            if isinstance(case.get("dynamic_rotation_lane"), dict)
+            else {}
+        )
+        replacements += len(lane.get("replacements") or [])
+        attempted += sum(
+            observation.get("rotation_attempted") is True
+            for observation in lane.get("observations") or []
+            if isinstance(observation, dict)
+        )
+        value = fnum(lane.get("settlement_pnl_after_costs_usd"))
+        if value is not None:
+            settled.append(value)
+    return {
+        **pnl_stats(settled),
+        "replacement_attempts": attempted,
+        "completed_replacements": replacements,
+        "paper_only": True,
+        "entry_filter": False,
+    }
+
+
 def report(
     state: dict[str, Any],
     source: dict[str, Any],
@@ -1066,6 +1840,7 @@ def report(
     observations: Counter,
 ) -> dict[str, Any]:
     cases = list(state.get("cases", {}).values())
+    dynamic_cases = list((state.get("dynamic_heating_cases") or {}).values())
     observed_cases = list((state.get("observed_cases") or {}).values())
     closed = [case for case in cases if case.get("status") == "SETTLED"]
     open_cases = [case for case in cases if case.get("status") != "SETTLED"]
@@ -1133,6 +1908,17 @@ def report(
         "hold_result_breakdown": grouped_hold_results(closed),
         "control_basket_comparison": control_results(closed),
         "entry_portfolio_comparison": portfolio_results(closed),
+        "dynamic_weather_rotation_comparison": {
+            "attached_to_standard_weatherbuck_2": dynamic_rotation_results(cases),
+            "independent_rapid_heating_lane": dynamic_rotation_results(
+                dynamic_cases
+            ),
+            "independent_cases": len(dynamic_cases),
+            "meaning": (
+                "The independent lane observes new source cases without changing "
+                "the standard WeatherBuck 2 entry rule."
+            ),
+        },
         "historical_reference": historical_reference(
             source.get("cases") if isinstance(source.get("cases"), dict) else {}
         ),
@@ -1228,12 +2014,19 @@ def main() -> int:
     aviation = read_json(args.outputs / AVIATION_FILENAME)
     day_state = read_json(args.outputs / DAY_STATE_FILENAME)
     fifth_rows = read_jsonl(args.outputs / FIFTH_JOURNAL_FILENAME)
+    peak_timing = read_json(args.outputs / PEAK_TIMING_FILENAME)
+    book_rows: list[dict[str, Any]] = []
+    book_paths = sorted((args.outputs / BOOK_DIRECTORY).glob("books_*.jsonl"))[-2:]
+    for book_path in book_paths:
+        book_rows.extend(read_jsonl_tail_bytes(book_path))
     state, opened, observations = build(
         source,
         prior,
         aviation=aviation,
         day_state=day_state,
         fifth_rows=fifth_rows,
+        peak_timing=peak_timing,
+        book_rows=book_rows,
     )
     payload = report(state, source, opened, observations)
     write(args.outputs, state, payload, opened)

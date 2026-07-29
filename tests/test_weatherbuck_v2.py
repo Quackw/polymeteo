@@ -352,7 +352,7 @@ def test_market_first_entry_passport_preserves_book_depth_and_fill() -> None:
     assert passport["book_hash"] == "book-1"
 
 
-def test_four_entry_portfolios_are_non_blocking_and_cost_normalized() -> None:
+def test_parallel_entry_portfolios_are_non_blocking_and_cost_normalized() -> None:
     case = source_case("2026-07-27T10:05:00+00:00")
     selected = case["legs"][2]
     bias = {
@@ -368,9 +368,18 @@ def test_four_entry_portfolios_are_non_blocking_and_cost_normalized() -> None:
         "adjacent_split",
         "leader_no_plus_hotter_yes",
         "prior_bias_corrected_exact",
+        "model_most_probable_exact",
+        "cheap_upper_exact",
+        "lower_adjacent_exact",
+        "upper_adjacent_exact",
     }
     assert all(portfolio["paper_only"] is True for portfolio in portfolios.values())
-    assert all(portfolio["paper_cash_usd"] == 1.0 for portfolio in portfolios.values())
+    assert all(
+        portfolio["paper_cash_usd"] == 1.0
+        for portfolio in portfolios.values()
+        if portfolio["status"] != "ENTRY_UNAVAILABLE"
+    )
+    assert portfolios["upper_adjacent_exact"]["status"] == "ENTRY_UNAVAILABLE"
     assert len(portfolios["adjacent_split"]["legs"]) == 2
     assert {leg["side"] for leg in portfolios["leader_no_plus_hotter_yes"]["legs"]} == {
         "YES",
@@ -457,3 +466,209 @@ def test_weatherbuck_timers_follow_each_five_minute_book_capture() -> None:
 
     assert "OnCalendar=*-*-* *:02/5:00" in market_timer
     assert "OnCalendar=*-*-* *:04/5:00" in v2_timer
+
+
+def test_fast_clear_heating_measures_30_60_90_minute_rates_without_filtering() -> None:
+    timeline = [
+        {
+            "captured_at_utc": "2026-07-29T10:00:00+00:00",
+            "current_temp_c": 29.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T10:30:00+00:00",
+            "current_temp_c": 30.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T11:00:00+00:00",
+            "current_temp_c": 31.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+    ]
+    timing = {"minutes_to_peak": {"p50": 60, "p90": 90}}
+
+    result = weatherbuck_v2.dynamic_heating_diagnostic(timeline, timing)
+
+    assert result["rates"]["rate_30m_c_per_hour"] == 2.0
+    assert result["rates"]["rate_60m_c_per_hour"] == 2.0
+    assert result["rapid_clear_heating"] is True
+    assert result["projected_additional_heating_c_capped"] == 2.0
+    assert result["entry_filter"] is False
+
+
+def test_dynamic_rotation_uses_real_bid_ask_depth_and_keeps_original_lane() -> None:
+    source = source_case("2026-07-29T09:00:00+00:00")
+    source["legs"] = [
+        leg(1, 33.0, "33", price=0.35),
+        leg(2, 34.0, "34", price=0.31),
+        leg(3, 32.0, "32", price=0.16),
+    ]
+    selected = source["legs"][2]
+    target = weatherbuck_v2.prospective_case(
+        "london",
+        source,
+        selected,
+        {},
+        {"median_model_error_c": 0.0},
+    )
+    target["weather_timeline"] = [
+        {
+            "captured_at_utc": "2026-07-29T10:00:00+00:00",
+            "current_temp_c": 30.0,
+            "observed_max_c": 30.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T11:00:00+00:00",
+            "current_temp_c": 32.0,
+            "observed_max_c": 32.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+    ]
+    now = datetime(2026, 7, 29, 11, 0, tzinfo=timezone.utc)
+
+    def book(token: str, *, bid: float, ask: float) -> dict:
+        return {
+            "captured_at_utc": "2026-07-29T10:59:00+00:00",
+            "bids_top": [{"price": bid, "size": 100.0}],
+            "asks_top": [{"price": ask, "size": 100.0}],
+            "token_id": token,
+        }
+
+    books = {
+        ("TEST", "2026-07-27", "32"): book("32", bid=0.24, ask=0.26),
+        ("TEST", "2026-07-27", "33"): book("33", bid=0.38, ask=0.40),
+        ("TEST", "2026-07-27", "34"): book("34", bid=0.49, ask=0.51),
+    }
+    timing = {"minutes_to_peak": {"p50": 60, "p90": 90}}
+
+    weatherbuck_v2.update_dynamic_rotation_lane(
+        target,
+        source,
+        books,
+        timing,
+        now=now,
+    )
+
+    lane = target["dynamic_rotation_lane"]
+    assert len(lane["replacements"]) == 1
+    assert lane["active_position"]["token_id"] == "34"
+    assert lane["replacements"][0]["old_exit"]["executable"] is True
+    assert lane["replacements"][0]["new_entry"]["executable"] is True
+    assert target["selected_leg"]["token_id"] == "32"
+    assert target["exit_lanes"]["hold"]["status"] == "OFFICIAL_PENDING"
+    assert target["latest_dynamic_heating"]["entry_filter"] is False
+
+
+def test_dynamic_rotation_does_not_fire_on_single_rainy_or_slow_observation() -> None:
+    source = source_case("2026-07-29T09:00:00+00:00")
+    selected = source["legs"][2]
+    target = weatherbuck_v2.prospective_case(
+        "control",
+        source,
+        selected,
+        {},
+        {"median_model_error_c": 0.0},
+    )
+    target["weather_timeline"] = [
+        {
+            "captured_at_utc": "2026-07-29T10:00:00+00:00",
+            "current_temp_c": 30.0,
+            "date_aligned": True,
+            "cloud_cover_category": "BKN",
+            "precip_mm_h": 1.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T11:00:00+00:00",
+            "current_temp_c": 30.5,
+            "date_aligned": True,
+            "cloud_cover_category": "BKN",
+            "precip_mm_h": 1.0,
+        },
+    ]
+
+    weatherbuck_v2.update_dynamic_rotation_lane(
+        target,
+        source,
+        {},
+        {"minutes_to_peak": {"p90": 90}},
+        now=datetime(2026, 7, 29, 11, 0, tzinfo=timezone.utc),
+    )
+
+    assert target["dynamic_rotation_lane"]["replacements"] == []
+    assert target["latest_dynamic_heating"]["rapid_clear_heating"] is False
+    assert target["latest_dynamic_heating"]["entry_filter"] is False
+
+
+def test_independent_dynamic_lane_opens_from_real_ask_without_changing_standard_rule() -> None:
+    source = source_case("2026-07-29T09:00:00+00:00")
+    source["legs"] = [
+        leg(1, 33.0, "33", price=0.35),
+        leg(2, 34.0, "34", price=0.31),
+        leg(3, 32.0, "32", price=0.16),
+    ]
+    target = weatherbuck_v2.dynamic_watch_case("london-like", source, {})
+    target["weather_timeline"] = [
+        {
+            "captured_at_utc": "2026-07-29T10:00:00+00:00",
+            "current_temp_c": 30.0,
+            "observed_max_c": 30.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T11:00:00+00:00",
+            "current_temp_c": 32.0,
+            "observed_max_c": 32.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+    ]
+    books = {
+        (
+            "TEST",
+            "2026-07-27",
+            token,
+        ): {
+            "captured_at_utc": "2026-07-29T10:59:00+00:00",
+            "bids_top": [{"price": bid, "size": 100.0}],
+            "asks_top": [{"price": ask, "size": 100.0}],
+            "token_id": token,
+        }
+        for token, bid, ask in (
+            ("32", 0.24, 0.26),
+            ("33", 0.38, 0.40),
+            ("34", 0.49, 0.51),
+        )
+    }
+
+    weatherbuck_v2.update_dynamic_rotation_lane(
+        target,
+        source,
+        books,
+        {"minutes_to_peak": {"p50": 60, "p90": 90}},
+        now=datetime(2026, 7, 29, 11, 0, tzinfo=timezone.utc),
+    )
+
+    lane = target["dynamic_rotation_lane"]
+    assert lane["status"] == "OPEN"
+    assert lane["active_position"]["token_id"] == "34"
+    assert lane["active_position"]["average_ask"] == 0.51
+    assert lane["initial_total_cost_usd"] == 1.05
+    assert lane["observations"][-1]["reason"] == (
+        "dynamic_weather_entry_executed_with_real_ask"
+    )
+    assert target["entry_filter"] is False
