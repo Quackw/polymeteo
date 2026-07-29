@@ -63,3 +63,7 @@ def test_release_builder_rejects_every_persistent_top_level_directory():
     ):
         assert f"-name {name}" in builder
     assert "COPYFILE_DISABLE=1 tar --no-xattrs" in builder
+    assert '"release_name"' in builder
+    assert '"commit"' in builder
+    installer = read("deploy/bin/install_polymeteo_executor_release.sh")
+    assert "release metadata is missing or invalid" in installer

@@ -46,6 +46,12 @@ if [[ ! -f "${release_dir}/polymeteo_unified.py" ]]; then
   echo "release does not contain polymeteo_unified.py" >&2
   exit 2
 fi
+if [[ ! -f "${release_dir}/RELEASE.json" ]] \
+  || ! grep -Fq "\"release_name\": \"${release_name}\"" "${release_dir}/RELEASE.json" \
+  || ! grep -Eq '"commit": "[0-9a-f]{40}"' "${release_dir}/RELEASE.json"; then
+  echo "release metadata is missing or invalid" >&2
+  exit 2
+fi
 
 for persistent in .env .venv data reports runtime logs outputs archive; do
   source_path="${executor_root}/${persistent}"

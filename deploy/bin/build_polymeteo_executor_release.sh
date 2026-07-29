@@ -28,6 +28,8 @@ cleanup() {
   rm -rf "$temporary"
 }
 trap cleanup EXIT
+commit=$(git -C "$source_repo" rev-parse HEAD)
+built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 
 tracked_paths=$(git -C "$source_repo" ls-tree -r --name-only HEAD)
 if grep -Eq '^(\.env|\.venv)(/|$)' <<<"$tracked_paths"; then
@@ -56,6 +58,9 @@ if find "$temporary" -maxdepth 1 \( \
   exit 2
 fi
 
+printf '{\n  "release_name": "%s",\n  "commit": "%s",\n  "built_at_utc": "%s"\n}\n' \
+  "$release_name" "$commit" "$built_at" >"${temporary}/RELEASE.json"
+
 (
   cd "$temporary"
   find . -type f ! -name SHA256SUMS -print0 \
@@ -65,6 +70,6 @@ fi
 COPYFILE_DISABLE=1 tar --no-xattrs -czf "$archive" -C "$temporary" .
 
 echo "release: $release_name"
-echo "commit: $(git -C "$source_repo" rev-parse HEAD)"
+echo "commit: $commit"
 echo "archive: $archive"
 echo "sha256: $(sha256sum "$archive" | awk '{print $1}')"
