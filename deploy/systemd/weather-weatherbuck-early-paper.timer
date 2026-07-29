@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh WeatherBuck prospective early-value paper executor
+
+[Timer]
+OnCalendar=*-*-* *:12,27,42,57:00
+RandomizedDelaySec=15
+Persistent=true
+Unit=weather-weatherbuck-early-paper.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+
+WORK = Path(__file__).resolve().parents[1] / "work"
+sys.path.insert(0, str(WORK))
+
+import run_weatherbuck_early_paper as paper  # noqa: E402
+
+
+def row(
+    city: str,
+    bucket: str,
+    choice: str,
+    ask: float,
+    probability: float,
+    opened: str,
+    *,
+    bid: float = 0.01,
+    token: str | None = None,
+) -> dict:
+    token = token or f"{city}-{bucket}"
+    return {
+        "opportunity_id": f"{city}|2026-07-29|{bucket}|{opened}",
+        "city": city,
+        "station": city[:4].upper(),
+        "market_date": "2026-07-29",
+        "bucket": bucket,
+        "opened_at_utc": opened,
+        "entry_ask_depth_usd": 100.0,
+        "model_explanation": {
+            "entry_ask": ask,
+            "bucket_probability": probability,
+            "probability_minus_ask": probability - ask,
+            "entry_weather_evidence": {"fresh": True},
+        },
+        "current_plus_1_plus_2_ladder": {
+            "market_unit": "C",
+            "baskets": [
+                {
+                    "bucket_label": bucket,
+                    "bucket_center_native": float(bucket),
+                    "token_id": token,
+                    "selected_entry_token": True,
+                    "latest_quote": {
+                        "captured_at_utc": opened,
+                        "best_bid": bid,
+                        "best_ask": ask,
+                        "bid_depth_usd": 100.0,
+                        "ask_depth_usd": 100.0,
+                    },
+                }
+            ],
+        },
+        "old_vs_three_step_comparison": {
+            "old_selected_bucket": bucket,
+            "new_model_choice_bucket": choice,
+            "changed_from_old": bucket != choice,
+        },
+        "physically_confirmed_later": False,
+        "official_token_payout": None,
+    }
+
+
+def test_initial_run_baselines_history_without_retroactive_entries() -> None:
+    source = {"rows": [row("Wellington", "12", "12", 0.02, 0.258, "2026-07-29T00:10:00+00:00")]}
+    state = paper.initial_state(source, "2026-07-29T10:00:00+00:00")
+
+    assert state["baseline_observations"] == 1
+    assert len(state["seen_opportunity_ids"]) == 1
+    assert state["positions"] == []
+
+
+def test_wellington_three_step_choice_opens_12_not_lower_alternate() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    source = {
+        "rows": [
+            row("Wellington", "10", "12", 0.006, 0.095, "2026-07-29T00:10:00+00:00"),
+            row("Wellington", "11", "12", 0.007, 0.176, "2026-07-29T00:10:01+00:00"),
+            row("Wellington", "12", "12", 0.02, 0.258, "2026-07-29T00:10:02+00:00"),
+        ]
+    }
+
+    paper.process_cycle(state, source, "2026-07-29T00:15:00+00:00")
+
+    assert len(state["positions"]) == 1
+    position = state["positions"][0]
+    assert position["bucket"] == 12.0
+    assert position["entry"]["entry_price"] == 0.02
+    assert position["paper_only"] is True
+    reasons = {
+        observation.get("paper_entry_reason")
+        for observation in state["observations"]
+    }
+    assert "three_step_prefers_adjacent_without_entry_time_book" in reasons
+
+
+def test_chengdu_early_entry_records_independent_exit_lanes() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    early = row(
+        "Chengdu",
+        "31",
+        "31",
+        0.03,
+        0.119,
+        "2026-07-29T01:50:00+00:00",
+        bid=0.01,
+    )
+    source = {"rows": [early]}
+    paper.process_cycle(state, source, "2026-07-29T01:55:00+00:00")
+
+    moved = row(
+        "Chengdu",
+        "31",
+        "31",
+        0.76,
+        0.119,
+        "2026-07-29T01:50:00+00:00",
+        bid=0.70,
+    )
+    moved["opportunity_id"] = early["opportunity_id"]
+    moved["official_token_payout"] = None
+    paper.process_cycle(state, {"rows": [moved]}, "2026-07-29T06:00:00+00:00")
+
+    position = state["positions"][0]
+    assert position["status"] == "open"
+    assert position["exit_lanes"]["quick"]["status"] == "closed_simulated"
+    assert position["exit_lanes"]["profit_25"]["status"] == "closed_simulated"
+    assert position["exit_lanes"]["profit_75"]["status"] == "closed_simulated"
+    assert position["hold"]["status"] == "official_pending"
+    assert position["exit_lanes"]["profit_75"]["exit"]["pnl_usd"] > 20.0
+
+
+def test_official_token_payout_closes_hold_without_affecting_live() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    early = row("Test", "20", "20", 0.20, 0.40, "2026-07-29T01:00:00+00:00")
+    paper.process_cycle(state, {"rows": [early]}, "2026-07-29T01:05:00+00:00")
+    settled = dict(early)
+    settled["official_token_payout"] = 1.0
+    paper.process_cycle(state, {"rows": [settled]}, "2026-07-30T01:00:00+00:00")
+
+    report = paper.build_report(state)
+    assert state["positions"][0]["status"] == "closed_official"
+    assert report["summary"]["officially_closed"] == 1
+    assert report["live_permission"] is False
+    assert report["telegram_permission"] is False
+    assert report["order_permission"] is False
+
+
+def test_kuala_lumpur_low_entry_reaches_large_paper_exit() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    early = row(
+        "Kuala Lumpur",
+        "32",
+        "32",
+        0.04545455,
+        0.18,
+        "2026-07-29T01:00:00+00:00",
+        bid=0.02,
+    )
+    paper.process_cycle(state, {"rows": [early]}, "2026-07-29T01:05:00+00:00")
+    moved = row(
+        "Kuala Lumpur",
+        "32",
+        "32",
+        0.56,
+        0.18,
+        "2026-07-29T01:00:00+00:00",
+        bid=0.53,
+    )
+    moved["opportunity_id"] = early["opportunity_id"]
+    paper.process_cycle(state, {"rows": [moved]}, "2026-07-29T05:45:00+00:00")
+
+    lane = state["positions"][0]["exit_lanes"]["profit_75"]
+    assert lane["status"] == "closed_simulated"
+    assert lane["exit"]["pnl_usd"] > 9.9
+
+
+def test_repeat_signal_for_same_token_does_not_replace_position() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    first = row("City", "20", "20", 0.10, 0.30, "2026-07-29T01:00:00+00:00")
+    paper.process_cycle(state, {"rows": [first]}, "2026-07-29T01:05:00+00:00")
+    repeat = row("City", "20", "20", 0.09, 0.31, "2026-07-29T01:10:00+00:00")
+    repeat["current_plus_1_plus_2_ladder"]["baskets"][0]["token_id"] = (
+        first["current_plus_1_plus_2_ladder"]["baskets"][0]["token_id"]
+    )
+    paper.process_cycle(
+        state,
+        {"rows": [first, repeat]},
+        "2026-07-29T01:15:00+00:00",
+    )
+
+    assert len(state["positions"]) == 1
+    assert any(
+        observation.get("event") == "same_bucket_repeat_observation"
+        for observation in state["observations"]
+    )
