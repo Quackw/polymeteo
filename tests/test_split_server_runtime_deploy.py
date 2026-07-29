@@ -62,3 +62,4 @@ def test_release_builder_rejects_every_persistent_top_level_directory():
         "cache",
     ):
         assert f"-name {name}" in builder
+    assert "COPYFILE_DISABLE=1 tar --no-xattrs" in builder

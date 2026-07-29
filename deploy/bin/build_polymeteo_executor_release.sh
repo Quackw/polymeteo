@@ -62,7 +62,7 @@ fi
     | sort -z \
     | xargs -0 sha256sum > SHA256SUMS
 )
-tar -czf "$archive" -C "$temporary" .
+COPYFILE_DISABLE=1 tar --no-xattrs -czf "$archive" -C "$temporary" .
 
 echo "release: $release_name"
 echo "commit: $(git -C "$source_repo" rev-parse HEAD)"
