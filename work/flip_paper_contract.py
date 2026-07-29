@@ -20,6 +20,8 @@ EXIT_LANES = {
     "profit_75": 0.75,
 }
 POSITION_TIMELINE_LIMIT = 256
+EVENT_HISTORY_LIMIT = 5000
+EVENT_COUNT_KEYS = ("possible", "confirmed", "late", "false", "up", "down")
 
 
 def number(value: Any) -> float | None:
@@ -69,7 +71,42 @@ def empty_state() -> dict[str, Any]:
         "positions": [],
         "comparison_positions": [],
         "observations": [],
+        "event_archive_totals": {
+            "rows": 0,
+            **{key: 0 for key in EVENT_COUNT_KEYS},
+        },
     }
+
+
+def compact_event_history(
+    state: dict[str, Any],
+    limit: int = EVENT_HISTORY_LIMIT,
+) -> int:
+    """Keep runtime state bounded while the append-only journal retains every event."""
+    events = state.get("events")
+    if not isinstance(events, list) or len(events) <= max(0, limit):
+        return 0
+    keep = max(0, limit)
+    archived = events[:-keep] if keep else events[:]
+    totals = state.setdefault("event_archive_totals", {})
+    totals["rows"] = int(totals.get("rows") or 0) + len(archived)
+    for stage in ("possible", "confirmed", "late", "false"):
+        totals[stage] = int(totals.get(stage) or 0) + sum(
+            row.get("stage") == stage for row in archived if isinstance(row, dict)
+        )
+    for direction in ("up", "down"):
+        totals[direction] = int(totals.get(direction) or 0) + sum(
+            row.get("direction") == direction
+            for row in archived
+            if isinstance(row, dict)
+        )
+    state["events"] = events[-keep:] if keep else []
+    state["event_history_contract"] = {
+        "full_history": "flip_paper_journal.jsonl",
+        "runtime_tail_limit": keep,
+        "archived_rows": int(totals.get("rows") or 0),
+    }
+    return len(archived)
 
 
 def market_key(snapshot: dict[str, Any]) -> str:
@@ -847,6 +884,7 @@ def settle_position_token(
 
 def report(state: dict[str, Any]) -> dict[str, Any]:
     events = state.get("events") or []
+    archived = state.get("event_archive_totals") or {}
     positions = state.get("positions") or []
     comparison_positions = state.get("comparison_positions") or []
     observations = state.get("observations") or []
@@ -859,13 +897,21 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
         "schema_version": "flip_paper_contract_report_v1",
         "paper_only": True,
         "summary": {
-            "journal_rows": len(events),
-            "possible": sum(row.get("stage") == "possible" for row in events),
-            "confirmed": sum(row.get("stage") == "confirmed" for row in events),
-            "late": sum(row.get("stage") == "late" for row in events),
-            "false": sum(row.get("stage") == "false" for row in events),
-            "up": sum(row.get("direction") == "up" for row in events),
-            "down": sum(row.get("direction") == "down" for row in events),
+            "journal_rows": int(archived.get("rows") or 0) + len(events),
+            "runtime_event_rows": len(events),
+            "archived_event_rows": int(archived.get("rows") or 0),
+            "possible": int(archived.get("possible") or 0)
+            + sum(row.get("stage") == "possible" for row in events),
+            "confirmed": int(archived.get("confirmed") or 0)
+            + sum(row.get("stage") == "confirmed" for row in events),
+            "late": int(archived.get("late") or 0)
+            + sum(row.get("stage") == "late" for row in events),
+            "false": int(archived.get("false") or 0)
+            + sum(row.get("stage") == "false" for row in events),
+            "up": int(archived.get("up") or 0)
+            + sum(row.get("direction") == "up" for row in events),
+            "down": int(archived.get("down") or 0)
+            + sum(row.get("direction") == "down" for row in events),
             "money_positions": len(positions),
             "one_city_rule_comparisons": len(comparison_positions),
             "one_city_rule_comparisons_officially_closed": sum(
@@ -886,6 +932,11 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
             ), 8),
         },
         "events": events,
+        "event_history_contract": state.get("event_history_contract") or {
+            "full_history": "flip_paper_journal.jsonl",
+            "runtime_tail_limit": EVENT_HISTORY_LIMIT,
+            "archived_rows": int(archived.get("rows") or 0),
+        },
         "positions": positions,
         "comparison_positions": comparison_positions,
         "observations": observations,

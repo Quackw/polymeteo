@@ -5,6 +5,7 @@ import json
 import pytest
 
 from work.flip_paper_contract import (
+    compact_event_history,
     POSITION_TIMELINE_LIMIT,
     demote_unprofitable_open_positions,
     empty_state,
@@ -284,6 +285,30 @@ def test_report_counts_both_directions_and_all_stages() -> None:
     assert payload["summary"]["possible"] == 1
     assert payload["summary"]["confirmed"] == 1
     assert payload["live_permission"] is False
+
+
+def test_event_compaction_preserves_cumulative_report_counts() -> None:
+    state = empty_state()
+    state["events"] = [
+        {"stage": "possible", "direction": "up"},
+        {"stage": "confirmed", "direction": "up"},
+        {"stage": "false", "direction": "down"},
+        {"stage": "late", "direction": "down"},
+    ]
+
+    assert compact_event_history(state, limit=2) == 2
+    payload = report(state)
+
+    assert len(state["events"]) == 2
+    assert payload["summary"]["journal_rows"] == 4
+    assert payload["summary"]["runtime_event_rows"] == 2
+    assert payload["summary"]["archived_event_rows"] == 2
+    assert payload["summary"]["possible"] == 1
+    assert payload["summary"]["confirmed"] == 1
+    assert payload["summary"]["false"] == 1
+    assert payload["summary"]["late"] == 1
+    assert payload["summary"]["up"] == 2
+    assert payload["summary"]["down"] == 2
 
 
 def test_runner_cursor_is_idempotent_and_reads_first_new_appended_line(tmp_path) -> None:

@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from work.flip_paper_contract import (
+    compact_event_history,
     demote_unprofitable_open_positions,
     empty_state,
     number,
@@ -440,6 +441,7 @@ def run(
         update_open_positions(state, snapshot)
     demoted_unprofitable = demote_unprofitable_open_positions(state)
     official_closed = apply_official_settlements(state, settlement_cache)
+    compacted_events = compact_event_history(state)
     payload = report(state)
     payload["input_contract"] = {
         "probability": (
@@ -454,6 +456,7 @@ def run(
         "settlement_cache": str(settlement_cache) if settlement_cache else None,
         "officially_closed_this_run": official_closed,
         "unprofitable_positions_demoted_this_run": demoted_unprofitable,
+        "runtime_events_compacted_this_run": compacted_events,
     }
     atomic_json(state_path, state)
     atomic_json(outputs / "FLIP_PAPER_CONTRACT_REPORT.json", payload)
