@@ -37,6 +37,11 @@ BOOK_DIR_NAME = "temperature_ladder_books"
 MAX_CANDIDATE_AGE_SECONDS = 10 * 60
 NEIGHBOR_CAPTURE_WINDOW_SECONDS = 12
 NEIGHBOR_CAPTURE_TAIL_BYTES = 512 * 1024
+# A newly selected token must have a recent executable book.  Scanning the
+# default 32 MiB bootstrap tail for both UTC days can take longer than the
+# short physical-weather signal itself on the small observer VPS.  Eight MiB
+# covers several recent book cycles while deliberately refusing stale history.
+MISSING_BOOK_BOOTSTRAP_BYTES = 8 * 1024 * 1024
 MAX_REPLACEMENT_BOOK_AGE_SECONDS = 90
 EXIT_CONTRACT_VERSION = "profit_25_50_90_hold_v1"
 EXIT_LANE_TARGETS = {
@@ -592,7 +597,11 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
     for path in paths:
         if not missing:
             break
-        rows, _ = read_appended(path, 0)
+        rows, _ = read_appended(
+            path,
+            0,
+            bootstrap_bytes=MISSING_BOOK_BOOTSTRAP_BYTES,
+        )
         for row in rows:
             token = str(row.get("token_id") or "")
             if token in missing:

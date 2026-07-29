@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh compact strategy portfolio shadow every two minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/2:00
+RandomizedDelaySec=5
+Persistent=true
+
+[Install]
+WantedBy=timers.target
