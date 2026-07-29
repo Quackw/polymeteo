@@ -234,6 +234,10 @@ def test_baselined_opportunity_is_reconsidered_after_fresh_quote_transition() ->
 
     assert len(state["positions"]) == 1
     assert state["positions"][0]["entry"]["entry_price"] == 0.85
+    assert (
+        state["positions"][0]["entry"]["book_evidence"]["quote_captured_at_utc"]
+        == "2026-07-29T10:00:37+00:00"
+    )
     transition = next(
         item
         for item in state["observations"]

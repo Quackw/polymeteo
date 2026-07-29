@@ -162,6 +162,7 @@ def quote_book(
     *,
     bucket: Any,
     token_id: Any,
+    captured_at_utc: Any = None,
     best_bid: Any = None,
     best_ask: Any = None,
     bid_depth_usd: Any = None,
@@ -176,6 +177,7 @@ def quote_book(
     return {
         "bucket": number(bucket),
         "token_id": str(token_id or ""),
+        "quote_captured_at_utc": str(captured_at_utc or ""),
         "probability": (
             round((bid + ask) / 2.0, 8)
             if bid is not None and ask is not None
@@ -205,6 +207,7 @@ def entry_book(row: dict[str, Any]) -> dict[str, Any]:
     return quote_book(
         bucket=basket.get("bucket_center_native") or row.get("bucket"),
         token_id=basket.get("token_id"),
+        captured_at_utc=row.get("opened_at_utc"),
         best_ask=model.get("entry_ask"),
         ask_depth_usd=row.get("entry_ask_depth_usd"),
     )
@@ -217,6 +220,7 @@ def latest_book(row: dict[str, Any]) -> dict[str, Any]:
     return quote_book(
         bucket=basket.get("bucket_center_native") or row.get("bucket"),
         token_id=basket.get("token_id"),
+        captured_at_utc=quote.get("captured_at_utc"),
         best_bid=quote.get("best_bid"),
         best_ask=quote.get("best_ask"),
         bid_depth_usd=quote.get("bid_depth_usd"),
