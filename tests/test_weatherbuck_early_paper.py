@@ -197,3 +197,98 @@ def test_repeat_signal_for_same_token_does_not_replace_position() -> None:
         observation.get("event") == "same_bucket_repeat_observation"
         for observation in state["observations"]
     )
+
+
+def test_baselined_opportunity_is_reconsidered_after_fresh_quote_transition() -> None:
+    stale = row(
+        "Jeddah", "40", "40", 0.065, 0.40, "2026-07-29T09:55:00+00:00"
+    )
+    stale["current_plus_1_plus_2_ladder"]["baskets"][0]["token_id"] = ""
+    state = paper.initial_state(
+        {"rows": [stale]}, "2026-07-29T10:00:00+00:00"
+    )
+
+    fresh = row(
+        "Jeddah",
+        "40",
+        "40",
+        0.065,
+        0.40,
+        "2026-07-29T09:55:00+00:00",
+        bid=0.80,
+        token="jeddah-40",
+    )
+    fresh["opportunity_id"] = stale["opportunity_id"]
+    fresh_quote = fresh["current_plus_1_plus_2_ladder"]["baskets"][0]["latest_quote"]
+    fresh_quote.update(
+        {
+            "captured_at_utc": "2026-07-29T10:00:37+00:00",
+            "best_ask": 0.85,
+            "ask_depth_usd": 100.0,
+        }
+    )
+
+    paper.process_cycle(
+        state, {"rows": [fresh]}, "2026-07-29T10:01:00+00:00"
+    )
+
+    assert len(state["positions"]) == 1
+    assert state["positions"][0]["entry"]["entry_price"] == 0.85
+    transition = next(
+        item
+        for item in state["observations"]
+        if item.get("event") == "early_value_state_transition"
+    )
+    assert transition["source_entry_ask"] == 0.065
+    assert transition["entry_ask"] == 0.85
+    assert transition["entry_price_source"] == "latest_verified_transition_quote"
+
+
+def test_identical_transition_snapshot_is_not_counted_twice() -> None:
+    first = row("City", "20", "20", 0.10, 0.30, "2026-07-29T01:00:00+00:00")
+    state = paper.initial_state({"rows": [first]}, "2026-07-29T01:05:00+00:00")
+    changed = row("City", "20", "20", 0.10, 0.30, "2026-07-29T01:00:00+00:00")
+    changed["opportunity_id"] = first["opportunity_id"]
+    changed["current_plus_1_plus_2_ladder"]["baskets"][0]["latest_quote"][
+        "captured_at_utc"
+    ] = "2026-07-29T01:10:00+00:00"
+
+    paper.process_cycle(state, {"rows": [changed]}, "2026-07-29T01:11:00+00:00")
+    count_after_first = len(state["observations"])
+    paper.process_cycle(state, {"rows": [changed]}, "2026-07-29T01:12:00+00:00")
+
+    assert len(state["observations"]) == count_after_first
+
+
+def test_old_state_migration_baselines_current_rows_without_mass_entries() -> None:
+    existing = row(
+        "Existing", "20", "20", 0.05, 0.30, "2026-07-29T01:00:00+00:00"
+    )
+    state = paper.initial_state({"rows": [existing]}, "2026-07-29T01:05:00+00:00")
+    del state["seen_observation_fingerprints"]
+
+    journal = paper.process_cycle(
+        state, {"rows": [existing]}, "2026-07-29T01:10:00+00:00"
+    )
+
+    assert state["positions"] == []
+    assert state["seen_observation_fingerprints"]
+    assert journal[0]["event"] == "observation_fingerprint_baseline"
+
+
+def test_settlement_transition_is_observed_but_never_reopened() -> None:
+    existing = row(
+        "Settled", "20", "20", 0.05, 0.30, "2026-07-29T01:00:00+00:00"
+    )
+    state = paper.initial_state({"rows": [existing]}, "2026-07-29T01:05:00+00:00")
+    settled = dict(existing)
+    settled["official_token_payout"] = 1.0
+
+    paper.process_cycle(
+        state, {"rows": [settled]}, "2026-07-30T01:00:00+00:00"
+    )
+
+    assert state["positions"] == []
+    assert state["observations"][-1]["paper_entry_reason"] == (
+        "official_market_already_settled"
+    )

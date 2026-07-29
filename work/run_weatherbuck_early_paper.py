@@ -9,6 +9,7 @@ It never sends Telegram messages or enables live, risk, or order paths.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from collections import Counter
@@ -110,6 +111,33 @@ def selected_basket(row: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def observation_fingerprint(row: dict[str, Any]) -> str:
+    basket = selected_basket(row) or {}
+    quote = basket.get("latest_quote")
+    quote = quote if isinstance(quote, dict) else {}
+    model = row.get("model_explanation")
+    model = model if isinstance(model, dict) else {}
+    comparison = row.get("old_vs_three_step_comparison")
+    comparison = comparison if isinstance(comparison, dict) else {}
+    material = {
+        "opportunity_id": opportunity_id(row),
+        "token_id": basket.get("token_id"),
+        "entry_ask": model.get("entry_ask"),
+        "entry_ask_depth_usd": row.get("entry_ask_depth_usd"),
+        "latest_quote_captured_at_utc": quote.get("captured_at_utc"),
+        "latest_best_bid": quote.get("best_bid"),
+        "latest_best_ask": quote.get("best_ask"),
+        "latest_bid_depth_usd": quote.get("bid_depth_usd"),
+        "latest_ask_depth_usd": quote.get("ask_depth_usd"),
+        "three_step_choice": comparison.get("new_model_choice_bucket"),
+        "physical_confirmation": row.get("physical_confirmation"),
+        "official_token_payout": row.get("official_token_payout"),
+    }
+    return hashlib.sha256(
+        json.dumps(material, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+
 def bucket_aliases(value: Any) -> set[str]:
     text = str(value or "")
     aliases = {text}
@@ -196,6 +224,11 @@ def latest_book(row: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def transition_entry_book(row: dict[str, Any]) -> dict[str, Any]:
+    """Use the newly observed quote, never the opportunity's old model price."""
+    return latest_book(row)
+
+
 def market_key(row: dict[str, Any]) -> str:
     return f"{row.get('city')}|{row.get('market_date')}"
 
@@ -213,6 +246,11 @@ def initial_state(source: dict[str, Any], started_at_utc: str) -> dict[str, Any]
             "updated_at_utc": started_at_utc,
             "seen_opportunity_ids": sorted(
                 opportunity_id(row)
+                for row in source.get("rows") or []
+                if isinstance(row, dict)
+            ),
+            "seen_observation_fingerprints": sorted(
+                observation_fingerprint(row)
                 for row in source.get("rows") or []
                 if isinstance(row, dict)
             ),
@@ -326,13 +364,17 @@ def update_existing_positions(
                 )
 
 
-def opening_reason(row: dict[str, Any]) -> str | None:
+def opening_reason(
+    row: dict[str, Any], book: dict[str, Any] | None = None
+) -> str | None:
+    if number(row.get("official_token_payout")) in {0.0, 1.0}:
+        return "official_market_already_settled"
     if not row_matches_three_step_choice(row):
         return "three_step_prefers_adjacent_without_entry_time_book"
     basket = selected_basket(row)
     if basket is None or not basket.get("token_id"):
         return "selected_token_missing"
-    book = entry_book(row)
+    book = book or entry_book(row)
     ask = number(book.get("best_ask"))
     depth = number(book.get("ask_depth"))
     if ask is None or not 0 < ask < 1:
@@ -348,8 +390,9 @@ def early_event(
     row: dict[str, Any],
     state: dict[str, Any],
     market_books: dict[str, dict[float, dict[str, Any]]],
+    book: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    book = entry_book(row)
+    book = book or entry_book(row)
     key = market_key(row)
     active_id = (state.get("active_exposures") or {}).get(key)
     active = next(
@@ -412,23 +455,58 @@ def process_cycle(
     update_existing_positions(state, rows, journal, cycle_at_utc)
     _, market_books, _ = build_latest_books(rows)
     seen = set(str(value) for value in state.get("seen_opportunity_ids") or [])
-    new_rows = [row for row in rows if opportunity_id(row) not in seen]
-    for row in new_rows:
+    if "seen_observation_fingerprints" not in state:
+        state["seen_observation_fingerprints"] = sorted(
+            observation_fingerprint(row) for row in rows
+        )
+        state["fingerprint_baselined_at_utc"] = cycle_at_utc
+        state["updated_at_utc"] = cycle_at_utc
+        journal.append(
+            {
+                "event": "observation_fingerprint_baseline",
+                "at_utc": cycle_at_utc,
+                "rows": len(rows),
+                "reason": "safe_state_migration_without_retroactive_entries",
+            }
+        )
+        return journal
+    fingerprints = set(
+        str(value) for value in state.get("seen_observation_fingerprints") or []
+    )
+    new_rows: list[tuple[dict[str, Any], bool, dict[str, Any]]] = []
+    for row in rows:
+        fingerprint = observation_fingerprint(row)
+        if fingerprint in fingerprints:
+            continue
+        fingerprints.add(fingerprint)
+        is_transition = opportunity_id(row) in seen
         seen.add(opportunity_id(row))
+        book = transition_entry_book(row) if is_transition else entry_book(row)
+        new_rows.append((row, is_transition, book))
 
-    grouped: dict[str, list[dict[str, Any]]] = {}
-    for row in new_rows:
-        reason = opening_reason(row)
+    grouped: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+    for row, is_transition, book in new_rows:
+        reason = opening_reason(row, book)
         observation = {
-            "event": "early_value_observed",
+            "event": (
+                "early_value_state_transition"
+                if is_transition
+                else "early_value_observed"
+            ),
             "at_utc": cycle_at_utc,
             "opportunity_id": opportunity_id(row),
             "city": row.get("city"),
             "market_date": row.get("market_date"),
             "bucket": row.get("bucket"),
             "opened_at_utc": row.get("opened_at_utc"),
-            "entry_ask": (row.get("model_explanation") or {}).get("entry_ask"),
-            "entry_ask_depth_usd": row.get("entry_ask_depth_usd"),
+            "source_entry_ask": (row.get("model_explanation") or {}).get("entry_ask"),
+            "entry_ask": book.get("best_ask"),
+            "entry_ask_depth_shares": book.get("ask_depth"),
+            "entry_price_source": (
+                "latest_verified_transition_quote"
+                if is_transition
+                else "entry_time_quote"
+            ),
             "model_probability": (row.get("model_explanation") or {}).get(
                 "bucket_probability"
             ),
@@ -441,17 +519,16 @@ def process_cycle(
         state.setdefault("observations", []).append(observation)
         journal.append(observation)
         if reason is None:
-            grouped.setdefault(market_key(row), []).append(row)
+            grouped.setdefault(market_key(row), []).append((row, book))
 
     for key, candidates in grouped.items():
-        selected = max(
+        selected, selected_book = max(
             candidates,
-            key=lambda row: (
-                model_edge(row),
-                -(number(entry_book(row).get("best_ask")) or 2.0),
+            key=lambda item: (
+                model_edge(item[0]),
+                -(number(item[1].get("best_ask")) or 2.0),
             ),
         )
-        selected_book = entry_book(selected)
         active_id = (state.get("active_exposures") or {}).get(key)
         active = next(
             (
@@ -477,7 +554,7 @@ def process_cycle(
             state.setdefault("observations", []).append(duplicate)
             journal.append(duplicate)
             continue
-        event = early_event(selected, state, market_books)
+        event = early_event(selected, state, market_books, selected_book)
         allocation = register_confirmed_flip(state, event, PAPER_STAKE_USD)
         allocation["source_opportunity_id"] = opportunity_id(selected)
         allocation["source_kind"] = "weatherbuck_early_probability_value"
@@ -496,7 +573,7 @@ def process_cycle(
                 "entry": deepcopy(allocation.get("entry")),
             }
         )
-        for alternate in candidates:
+        for alternate, _alternate_book in candidates:
             if alternate is selected:
                 continue
             state.setdefault("observations", []).append(
@@ -510,6 +587,7 @@ def process_cycle(
             )
 
     state["seen_opportunity_ids"] = sorted(seen)
+    state["seen_observation_fingerprints"] = sorted(fingerprints)
     state["updated_at_utc"] = cycle_at_utc
     if len(state.get("observations") or []) > 10000:
         state["observations"] = state["observations"][-10000:]

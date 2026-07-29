@@ -1,4 +1,5 @@
 from work.notify_weather_ready_telegram import (
+    build_paper_edge_message,
     build_message,
     fifth_layer_summary,
     ready_execution_blockers,
@@ -151,3 +152,43 @@ def test_fifth_layer_summary_keeps_the_warning_visible():
     assert summary.startswith("началось охлаждение")
     assert "максимум 29°C" in summary
     assert "после достигнутого максимума держится охлаждение" in summary
+
+
+def test_paper_edge_without_token_is_explicitly_not_ready_or_executable():
+    text = build_paper_edge_message(
+        {
+            "city": "Jeddah",
+            "side": "BUY YES",
+            "bucket": "40",
+            "price_cents": "6.5",
+            "execution_proof": "watch_only",
+            "_signal_book": {"signal_book_fetch_status": "missing_token"},
+            "_paper_edge_execution_verified": False,
+        },
+        total_edges=1,
+    )
+    assert "НЕ READY" in text
+    assert "Цена исходной идеи: 6.5" in text
+    assert "Исполнимая цена сейчас: не подтверждена" in text
+    assert "наблюдение без подтверждённого исполнения" in text
+
+
+def test_paper_edge_shows_fresh_verified_fill_separately_from_source_price():
+    text = build_paper_edge_message(
+        {
+            "city": "Jeddah",
+            "side": "BUY YES",
+            "bucket": "40",
+            "price_cents": "6.5",
+            "execution_proof": "fill_depth_ok",
+            "_signal_book": {
+                "signal_book_fetch_status": "ok",
+                "signal_book_simulated_fill": {"avg_price": 0.85},
+            },
+            "_paper_edge_execution_verified": True,
+        },
+        total_edges=1,
+    )
+    assert "Цена исходной идеи: 6.5" in text
+    assert "Исполнимая цена сейчас: 85.00c" in text
+    assert "исполнение на $1 подтверждено" in text

@@ -1317,26 +1317,65 @@ def build_paper_edge_message(row: dict[str, str], *, total_edges: int) -> str:
     side = row.get("side") or "?"
     bucket = row.get("bucket") or "?"
     price = row.get("price_cents") or "?"
+    signal_book = row.get("_signal_book")
+    signal_book = signal_book if isinstance(signal_book, dict) else {}
+    fill = signal_book.get("signal_book_simulated_fill")
+    fill = fill if isinstance(fill, dict) else {}
+    verified_ask = fnum(fill.get("avg_price"))
+    verified_ask_text = (
+        f"{verified_ask * 100:.2f}c"
+        if verified_ask is not None
+        else "не подтверждена свежим стаканом"
+    )
+    execution_status = (
+        "исполнение на $1 подтверждено"
+        if row.get("_paper_edge_execution_verified") is True
+        else "наблюдение без подтверждённого исполнения"
+    )
     proof = row.get("execution_proof") or "?"
     why = row.get("why") or row.get("next_action") or "paper edge"
     url = row.get("event_url") or ""
     lines = [
-        "🧪 FAST PAPER EDGE",
+        "🧪 PAPER EDGE — НЕ READY",
         "",
         f"{city}",
         f"{side} {bucket}",
-        f"Цена: {price}",
+        f"Цена исходной идеи: {price}",
+        f"Исполнимая цена сейчас: {verified_ask_text}",
+        f"Статус: {execution_status}",
         f"Стакан/пруф: {proof}",
         f"Всего paper-edge сейчас: {total_edges}",
         "",
         f"Почему: {why}",
         "",
-        "Это бумажная сделка и урок, не команда покупать.",
-        "Система должна записать её в paper и потом закрыть исход.",
+        "Это наблюдение и урок, не команда покупать.",
+        "Денежная бумажная позиция допустима только по подтверждённой цене стакана.",
     ]
     if url:
         lines.extend(["", url])
     return "\n".join(lines)
+
+
+def prepare_paper_edge_execution(row: dict[str, Any]) -> dict[str, Any]:
+    """Attach a contemporaneous book without hiding an unverified observation."""
+    prepared = dict(row)
+    signal_book = fetch_signal_book(str(row.get("token_id") or ""), budget_usd=1.0)
+    fill = signal_book.get("signal_book_simulated_fill")
+    fill = fill if isinstance(fill, dict) else {}
+    age = fnum(signal_book.get("signal_book_age_min"))
+    verified = bool(
+        signal_book.get("signal_book_fetch_status") == "ok"
+        and fill.get("fully_filled") is True
+        and fnum(fill.get("avg_price")) is not None
+        and age is not None
+        and age <= MAX_BOOK_AGE_MIN
+    )
+    prepared["_signal_book"] = signal_book
+    prepared["_paper_edge_execution_verified"] = verified
+    prepared["_paper_edge_execution_status"] = (
+        "verified_fresh_book" if verified else "unverified_observation_only"
+    )
+    return prepared
 
 
 def telegram_credentials() -> tuple[str, str]:
@@ -1495,6 +1534,7 @@ def main() -> int:
                     if any(old_key.startswith(legacy_prefix) for old_key in sent_keys):
                         sent_keys.add(key)
                         continue
+                    row = prepare_paper_edge_execution(row)
                     text = build_paper_edge_message(row, total_edges=len(paper_edges))
                     payload.update(
                         {
@@ -1508,7 +1548,7 @@ def main() -> int:
                     if args.dry_run:
                         payload.update({"status": "paper_edge_dry_run", "message": text})
                     else:
-                        signal_book = fetch_signal_book(str(row.get("token_id") or ""))
+                        signal_book = row.get("_signal_book")
                         response = send_telegram(text)
                         append_jsonl(
                             PROOF_JOURNAL,
