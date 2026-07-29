@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the paper-only sixth-layer peak-timing journal.
+"""Build the paper-only peak-timing journal.
 
 Input is the append-only fifth-layer weather journal.  Output is deliberately
 separate from trading, Telegram, risk, and order artifacts.
@@ -30,6 +30,7 @@ STATE_SCHEMA = "peak_timing_shadow_state_v2"
 DEFAULT_FIFTH_JOURNAL = ROOT / "outputs/aviation_weather_enriched_v1/journal.jsonl"
 DEFAULT_PROFILES = ROOT / "config/peak_timing_profiles.json"
 DEFAULT_OUTPUT_DIR = ROOT / "outputs/peak_timing_shadow_v2"
+DEFAULT_PAPER_CANDIDATES = ROOT / "outputs/next_degree_selector_shadow.json"
 DEFAULT_MARKET_BOOK_DIRS = (
     ROOT / "outputs/temperature_ladder_books",
     ROOT / "outputs/us_temperature_ladder_books",
@@ -198,6 +199,101 @@ def number(value: Any) -> float | None:
         return None
 
 
+def read_paper_candidates(
+    path: Path,
+    *,
+    not_after: datetime,
+) -> tuple[dict[tuple[str, str], list[dict[str, Any]]], dict[str, Any]]:
+    """Read causal paper entries without importing their trading decisions."""
+
+    payload = read_json(path)
+    source_rows = payload.get("scored_rows")
+    if not isinstance(source_rows, list):
+        source_rows = []
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    rejected_future = 0
+    rejected_invalid = 0
+    for source in source_rows:
+        if not isinstance(source, dict):
+            rejected_invalid += 1
+            continue
+        station = str(source.get("station") or "").upper()
+        local_date = str(source.get("date") or source.get("local_date") or "")
+        token = str(source.get("token_id") or "")
+        opened = parse_time(source.get("opened_at_utc"))
+        weather_event = parse_time(
+            source.get("wu_event_at_utc")
+            or source.get("weather_event_at_utc")
+        )
+        target_bucket = number(source.get("target_bucket"))
+        observed_max = number(source.get("observed_max_c"))
+        if (
+            not station
+            or not local_date
+            or not token
+            or opened is None
+            or target_bucket is None
+        ):
+            rejected_invalid += 1
+            continue
+        if opened > not_after or (weather_event is not None and weather_event > not_after):
+            rejected_future += 1
+            continue
+        compact = {
+            "candidate_key": source.get("candidate_key"),
+            "station": station,
+            "local_date": local_date,
+            "token_id": token,
+            "side": str(source.get("side") or "YES").upper(),
+            "target_bucket": target_bucket,
+            "observed_max_at_event": observed_max,
+            "role_at_event": (
+                "NEXT"
+                if observed_max is not None
+                and abs(target_bucket - observed_max - 1.0) < 1e-9
+                else "CURRENT"
+                if observed_max is not None
+                and abs(target_bucket - observed_max) < 1e-9
+                else "OTHER"
+            ),
+            "weather_event_at_utc": (
+                weather_event.isoformat() if weather_event is not None else None
+            ),
+            "opened_at_utc": opened.isoformat(),
+            "entry_best_bid": number(source.get("entry_best_bid")),
+            "entry_best_ask": number(source.get("entry_best_ask")),
+            "entry_book_hash": source.get("entry_book_hash"),
+            "entry_fill": (
+                dict(source.get("entry_fill"))
+                if isinstance(source.get("entry_fill"), dict)
+                else None
+            ),
+            "entry_taker_fee_usd": number(source.get("entry_taker_fee_usd")),
+            "selector_score": number(source.get("selector_score")),
+            "selector_band": source.get("selector_band"),
+            "source_status": source.get("status"),
+            "paper_only": True,
+            "advisory_only": True,
+            "decision_influence": False,
+        }
+        grouped.setdefault((station, local_date), []).append(compact)
+    for rows in grouped.values():
+        rows.sort(
+            key=lambda item: (
+                str(item.get("opened_at_utc") or ""),
+                str(item.get("candidate_key") or ""),
+            )
+        )
+    return grouped, {
+        "status": "loaded" if payload else "source_missing",
+        "source_path": str(path),
+        "source_generated_at_utc": payload.get("generated_at_utc"),
+        "rows_loaded": sum(len(rows) for rows in grouped.values()),
+        "future_rows_rejected": rejected_future,
+        "invalid_rows_rejected": rejected_invalid,
+    }
+
+
 def discover_recent_book_files(
     directories: tuple[Path, ...],
     *,
@@ -238,6 +334,7 @@ def compact_market_quote(row: dict[str, Any]) -> dict[str, Any] | None:
         "event_slug": row.get("event_slug"),
         "bucket_label": row.get("bucket_label"),
         "bucket_c": row.get("bucket_c"),
+        "market_unit": str(row.get("market_unit") or "C").upper(),
         "captured_at_utc": captured.isoformat(),
         "yes_mid": round((bid + ask) / 2.0, 8),
         "best_bid": bid,
@@ -548,6 +645,216 @@ def attach_market_evidence(
         }
 
 
+def time_vs_window(
+    value: Any,
+    *,
+    row: dict[str, Any],
+) -> tuple[str, str | None]:
+    at = parse_time(value)
+    target = parse_date(row.get("local_date"))
+    window = (
+        row.get("watch_window_local")
+        if isinstance(row.get("watch_window_local"), dict)
+        else {}
+    )
+    try:
+        zone = ZoneInfo(str(row.get("timezone") or ""))
+    except Exception:
+        return "unknown", None
+    if at is None or target is None:
+        return "unknown", None
+    local = at.astimezone(zone)
+    minute = local.hour * 60 + local.minute
+    start = clock_minutes(window.get("intensive_start"))
+    end = clock_minutes(window.get("intensive_end"))
+    review_end = clock_minutes(window.get("review_end"))
+    if local.date() < target or (
+        local.date() == target and start is not None and minute < start
+    ):
+        relation = "before_intensive_window"
+    elif local.date() > target or (
+        local.date() == target and review_end is not None and minute > review_end
+    ):
+        relation = "after_review_window"
+    elif end is not None and minute > end:
+        relation = "post_window_review"
+    else:
+        relation = "inside_intensive_window"
+    return relation, local.isoformat()
+
+
+def minutes_between(later: Any, earlier: Any) -> int | None:
+    left = parse_time(later)
+    right = parse_time(earlier)
+    if left is None or right is None:
+        return None
+    return int(round((left - right).total_seconds() / 60.0))
+
+
+def current_and_next_market_buckets(
+    reference_c: float,
+    quotes: list[dict[str, Any]],
+) -> list[tuple[str, float, str]]:
+    """Return current/+1/+2 market steps, respecting native °F ladders."""
+
+    units = {
+        str(quote.get("market_unit") or "C").upper()
+        for quote in quotes
+        if number(quote.get("bucket_c")) is not None
+    }
+    unit = "F" if "F" in units else "C"
+    available = sorted(
+        {
+            float(quote["bucket_c"])
+            for quote in quotes
+            if number(quote.get("bucket_c")) is not None
+            and str(quote.get("market_unit") or "C").upper() == unit
+        }
+    )
+    native_reference = (
+        reference_c * 9.0 / 5.0 + 32.0 if unit == "F" else reference_c
+    )
+    if available:
+        current = min(available, key=lambda value: (abs(value - native_reference), value))
+        index = available.index(current)
+        targets = available[index : index + 3]
+        while len(targets) < 3:
+            step = 2.0 if unit == "F" else 1.0
+            targets.append(targets[-1] + step)
+    else:
+        step = 2.0 if unit == "F" else 1.0
+        current = round(native_reference)
+        targets = [current, current + step, current + 2 * step]
+    return list(zip(("CURRENT", "PLUS_1", "PLUS_2"), targets, (unit,) * 3))
+
+
+def attach_candidate_timing(
+    rows: list[dict[str, Any]],
+    candidates_by_city: dict[tuple[str, str], list[dict[str, Any]]],
+    quotes_by_city: dict[tuple[str, str], list[dict[str, Any]]],
+    frozen_first: dict[str, dict[str, Any]],
+) -> None:
+    """Bind weather time, paper entry and the matching bucket movement."""
+
+    for row in rows:
+        key = (str(row.get("station") or ""), str(row.get("local_date") or ""))
+        candidates = candidates_by_city.get(key, [])
+        quotes = quotes_by_city.get(key, [])
+        latest_by_token: dict[str, dict[str, Any]] = {}
+        for quote in quotes:
+            token = str(quote.get("token_id") or "")
+            previous = latest_by_token.get(token)
+            if previous is None or str(quote.get("captured_at_utc") or "") > str(
+                previous.get("captured_at_utc") or ""
+            ):
+                latest_by_token[token] = quote
+
+        chains: list[dict[str, Any]] = []
+        for candidate in candidates:
+            token = str(candidate.get("token_id") or "")
+            movement = frozen_first.get("|".join((key[0], key[1], token)))
+            movement_at = (
+                movement.get("first_sustained_at_utc")
+                if isinstance(movement, dict)
+                else None
+            )
+            event_at = candidate.get("weather_event_at_utc")
+            entry_at = candidate.get("opened_at_utc")
+            event_relation, event_local = time_vs_window(event_at, row=row)
+            entry_relation, entry_local = time_vs_window(entry_at, row=row)
+            move_relation, move_local = time_vs_window(movement_at, row=row)
+            latest_quote = latest_by_token.get(token)
+            chains.append(
+                {
+                    **candidate,
+                    "weather_event_local": event_local,
+                    "weather_event_vs_window": event_relation,
+                    "entry_local": entry_local,
+                    "entry_vs_window": entry_relation,
+                    "matching_bucket_first_sustained_repricing": movement,
+                    "matching_bucket_move_local": move_local,
+                    "matching_bucket_move_vs_window": move_relation,
+                    "weather_event_to_entry_minutes": minutes_between(
+                        entry_at, event_at
+                    ),
+                    "entry_to_matching_bucket_move_minutes": minutes_between(
+                        movement_at, entry_at
+                    ),
+                    "weather_event_to_matching_bucket_move_minutes": minutes_between(
+                        movement_at, event_at
+                    ),
+                    "latest_matching_bucket_quote": latest_quote,
+                }
+            )
+
+        reference = number(row.get("observed_max_c"))
+        if reference is None:
+            reference = number(row.get("current_temp_c"))
+        ladder: list[dict[str, Any]] = []
+        if reference is not None:
+            for role, target, unit in current_and_next_market_buckets(
+                reference, quotes
+            ):
+                matching_candidates = [
+                    chain
+                    for chain in chains
+                    if number(chain.get("target_bucket")) is not None
+                    and abs(float(chain["target_bucket"]) - target) < 1e-9
+                ]
+                matching_quotes = [
+                    quote
+                    for quote in quotes
+                    if number(quote.get("bucket_c")) is not None
+                    and abs(float(quote["bucket_c"]) - target) < 1e-9
+                ]
+                token_ids = sorted(
+                    {
+                        str(item.get("token_id") or "")
+                        for item in matching_candidates + matching_quotes
+                        if item.get("token_id")
+                    }
+                )
+                ladder.append(
+                    {
+                        "role": role,
+                        "bucket": target,
+                        "market_unit": unit,
+                        "candidate_keys": [
+                            item.get("candidate_key") for item in matching_candidates
+                        ],
+                        "token_ids": token_ids,
+                        "quotes_retained": len(matching_quotes),
+                        "movements": [
+                            frozen_first.get("|".join((key[0], key[1], token)))
+                            for token in token_ids
+                            if isinstance(
+                                frozen_first.get(
+                                    "|".join((key[0], key[1], token))
+                                ),
+                                dict,
+                            )
+                        ],
+                        "paper_only": True,
+                        "advisory_only": True,
+                    }
+                )
+        row["paper_candidate_timing_chains"] = chains
+        row["paper_candidate_timing_status"] = (
+            "linked" if chains else "no_paper_candidate_yet"
+        )
+        row["current_plus_1_plus_2_timing"] = {
+            "reference_bucket": reference,
+            "rows": ladder,
+            "meaning": (
+                "Current, +1 and +2 buckets are observed independently. "
+                "This is a timing comparison, not an entry filter."
+            ),
+            "paper_only": True,
+            "advisory_only": True,
+            "decision_influence": False,
+        }
+
+
 def clock_minutes(value: Any) -> int | None:
     try:
         hour, minute = str(value or "").split(":", 1)
@@ -645,6 +952,55 @@ def is_active_monitoring_date(
     return local_today <= target <= local_today + timedelta(days=1)
 
 
+def baseline_city_passport(
+    *,
+    station: str,
+    city: str,
+    timezone_name: str | None,
+    profile: dict[str, Any],
+) -> dict[str, Any]:
+    """Create a safe baseline passport until a deep city review exists."""
+
+    basis = str(profile.get("profile_basis") or "regional_prior")
+    return {
+        "passport_version": 1,
+        "passport_scope": "generated_baseline",
+        "city": city,
+        "timezone": timezone_name,
+        "settlement_station": station,
+        "timing_basis": basis,
+        "evidence": {
+            "official_peak_days": int(profile.get("sample_count") or 0),
+            "source": "peak_timing_profiles",
+        },
+        "baseline_watch_window_local": {
+            "p10": profile.get("p10_local"),
+            "center": (
+                profile.get("p50_local")
+                or profile.get("median_peak_local")
+            ),
+            "p90": profile.get("p90_local"),
+        },
+        "weather_scenarios_to_record": [
+            "early_heating",
+            "late_heating",
+            "post_rain_reheating",
+            "cloud_or_precipitation_cooling",
+            "sea_breeze_or_cold_advection",
+        ],
+        "market_patterns_to_compare": [
+            "current_bucket_holds",
+            "next_bucket_wins",
+            "neighbor_bucket_temporary_flip",
+            "winner_recovers_after_deep_price_drop",
+        ],
+        "operator_note": (
+            "Baseline passport generated from past official timing only; "
+            "it remains wide until a dedicated city review is completed."
+        ),
+    }
+
+
 def build_rows(
     weather_rows: dict[tuple[str, str], dict[str, Any]],
     profiles_payload: dict[str, Any],
@@ -714,13 +1070,21 @@ def build_rows(
                     "profile_basis": "regional_prior",
                     "profile_region": region_name,
                 }
+        city = str(weather_row.get("city") or snapshot.get("city") or "")
+        explicit_passport = (
+            city_passports.get(station)
+            if isinstance(city_passports.get(station), dict)
+            else None
+        )
+        passport = explicit_passport or baseline_city_passport(
+            station=station,
+            city=city,
+            timezone_name=None,
+            profile=profile,
+        )
         profile = {
             **profile,
-            "city_passport": (
-                city_passports.get(station)
-                if isinstance(city_passports.get(station), dict)
-                else None
-            ),
+            "city_passport": passport,
             "source_end_local_date": source_end,
             "profile_generated_at_utc": profiles_generated_at,
             "official_clean": bool(
@@ -734,7 +1098,7 @@ def build_rows(
             advisory = build_peak_timing_advisory(
                 icao=station,
                 settlement_station=station,
-                city=str(weather_row.get("city") or snapshot.get("city") or ""),
+                city=city,
                 local_date=local_date,
                 as_of_utc=now,
                 source_cutoff_utc=cutoff or recorded,
@@ -755,6 +1119,8 @@ def build_rows(
             or snapshot.get("source_cutoff_utc")
         )
         advisory["fifth_layer_verdict"] = context.get("fifth_layer_verdict")
+        advisory["current_temp_c"] = context.get("current_temp_c")
+        advisory["observed_max_c"] = context.get("observed_max_c")
         advisory["weather_context_age_minutes"] = context.get(
             "weather_context_age_minutes"
         )
@@ -763,6 +1129,13 @@ def build_rows(
         advisory["weather_context_freshness"] = context.get(
             "weather_context_freshness"
         )
+        if (
+            isinstance(advisory.get("city_passport"), dict)
+            and advisory["city_passport"].get("passport_scope")
+            == "generated_baseline"
+            and not advisory["city_passport"].get("timezone")
+        ):
+            advisory["city_passport"]["timezone"] = advisory.get("timezone")
         result.append(advisory)
     return result
 
@@ -801,6 +1174,12 @@ def append_changed_rows(
                 json.dumps(row.get("expected_peak_local"), sort_keys=True),
                 json.dumps(row.get("watch_window_local"), sort_keys=True),
                 json.dumps(row.get("market_evidence"), sort_keys=True),
+                json.dumps(
+                    row.get("paper_candidate_timing_chains"), sort_keys=True
+                ),
+                json.dumps(
+                    row.get("current_plus_1_plus_2_timing"), sort_keys=True
+                ),
                 json.dumps(row.get("timing_anomalies"), sort_keys=True),
                 json.dumps(row.get("city_passport"), sort_keys=True),
                 tuple(row.get("uncertainty_reasons") or ()),
@@ -828,7 +1207,7 @@ def render_report(state: dict[str, Any]) -> str:
         status = str(row.get("watch_status") or "UNKNOWN")
         counts[status] = counts.get(status, 0) + 1
     lines = [
-        "# Шестой слой: время до пика",
+        "# Слой времени: окно температурного пика",
         "",
         f"- Сформировано: `{state.get('generated_at_utc')}`",
         f"- Городов: `{len(rows)}`",
@@ -870,6 +1249,7 @@ def run(
     output_dir: Path,
     now: datetime,
     market_book_dirs: tuple[Path, ...] = (),
+    paper_candidates: Path | None = None,
 ) -> dict[str, Any]:
     weather_rows, source_read = read_latest_weather_rows_incremental(
         fifth_journal,
@@ -891,6 +1271,19 @@ def run(
     else:
         market_quotes, frozen_first, market_read = {}, {}, {"status": "not_configured"}
     attach_market_evidence(rows, market_quotes, frozen_first)
+    if paper_candidates is not None:
+        candidates_by_city, candidate_read = read_paper_candidates(
+            paper_candidates,
+            not_after=now,
+        )
+    else:
+        candidates_by_city, candidate_read = {}, {"status": "not_configured"}
+    attach_candidate_timing(
+        rows,
+        candidates_by_city,
+        market_quotes,
+        frozen_first,
+    )
     priority_rows = [
         row for row in rows if bool(row.get("observation_priority"))
     ]
@@ -900,8 +1293,12 @@ def run(
         "mode": "shadow_only",
         "source_fifth_journal": str(fifth_journal),
         "source_profiles": str(profiles),
+        "source_paper_candidates": (
+            str(paper_candidates) if paper_candidates is not None else None
+        ),
         "source_read": source_read,
         "market_read": market_read,
+        "candidate_read": candidate_read,
         "data_quality": {
             "profiles_loaded": bool(profiles_payload),
             "profiles_declared_clean": (
@@ -915,6 +1312,25 @@ def run(
             ),
             "city_passport_rows": sum(
                 1 for row in rows if isinstance(row.get("city_passport"), dict)
+            ),
+            "deep_city_passport_rows": sum(
+                1
+                for row in rows
+                if isinstance(row.get("city_passport"), dict)
+                and row["city_passport"].get("passport_scope")
+                == "deep_city_review"
+            ),
+            "baseline_city_passport_rows": sum(
+                1
+                for row in rows
+                if isinstance(row.get("city_passport"), dict)
+                and row["city_passport"].get("passport_scope")
+                == "generated_baseline"
+            ),
+            "paper_candidate_linked_rows": sum(
+                1
+                for row in rows
+                if row.get("paper_candidate_timing_status") == "linked"
             ),
             "fallback_rows": sum(1 for row in rows if row.get("fallback_used")),
             "timezone_unknown_rows": sum(
@@ -963,6 +1379,11 @@ def main() -> int:
     parser.add_argument("--profiles", type=Path, default=DEFAULT_PROFILES)
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument(
+        "--paper-candidates",
+        type=Path,
+        default=DEFAULT_PAPER_CANDIDATES,
+    )
+    parser.add_argument(
         "--market-book-dir",
         action="append",
         type=Path,
@@ -980,6 +1401,7 @@ def main() -> int:
         output_dir=args.output_dir,
         now=now,
         market_book_dirs=tuple(args.market_book_dirs or DEFAULT_MARKET_BOOK_DIRS),
+        paper_candidates=args.paper_candidates,
     )
     print(
         json.dumps(

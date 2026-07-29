@@ -19,7 +19,7 @@ def write_jsonl(path: Path, rows: list[dict]) -> None:
     )
 
 
-def test_sixth_layer_has_no_trading_or_messaging_imports() -> None:
+def test_time_layer_has_no_trading_or_messaging_imports() -> None:
     forbidden = {
         "notify_weather_ready_telegram",
         "orders",
@@ -134,6 +134,201 @@ def test_shadow_builder_keeps_latest_cutoff_safe_row_and_is_non_blocking(
     report = (output / "report.md").read_text(encoding="utf-8")
     assert "| Паспорт |" in report
     assert "city_history" in report
+
+
+def test_baseline_passport_is_generated_for_every_observed_city(
+    tmp_path: Path,
+) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    profiles = tmp_path / "profiles.json"
+    output = tmp_path / "out"
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "RKPK",
+                "city": "Busan",
+                "local_date": "2026-07-29",
+                "recorded_at_utc": "2026-07-29T06:00:00Z",
+                "source_cutoff_utc": "2026-07-29T05:59:00Z",
+                "weather_snapshot": {},
+            }
+        ],
+    )
+    profiles.write_text(
+        json.dumps(
+            {
+                "source_window": {"end_local_date": "2026-07-28"},
+                "profiles_are_official_clean": True,
+                "generated_at_utc": "2026-07-29T00:00:00Z",
+                "stations": {
+                    "RKPK": {
+                        "sample_count": 3,
+                        "median_peak_local": "13:09",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    result = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        now=datetime(2026, 7, 29, 6, 5, tzinfo=timezone.utc),
+    )
+
+    passport = result["rows"][0]["city_passport"]
+    assert passport["passport_scope"] == "generated_baseline"
+    assert passport["settlement_station"] == "RKPK"
+    assert passport["timezone"] == "Asia/Seoul"
+    assert passport["decision_influence"] is False
+    assert result["data_quality"]["city_passport_rows"] == 1
+    assert result["data_quality"]["baseline_city_passport_rows"] == 1
+
+
+def test_candidate_timing_uses_matching_bucket_instead_of_other_first_move(
+    tmp_path: Path,
+) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    profiles = tmp_path / "profiles.json"
+    candidates = tmp_path / "candidates.json"
+    books = tmp_path / "books"
+    output = tmp_path / "out"
+    books.mkdir()
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "RKPK",
+                "city": "Busan",
+                "local_date": "2026-07-29",
+                "recorded_at_utc": "2026-07-29T06:09:40Z",
+                "source_cutoff_utc": "2026-07-29T06:09:34Z",
+                "weather_snapshot": {
+                    "current_temp_c": 38.0,
+                    "observed_max_c": 38.0,
+                },
+                "decision": {"verdict": "HEATING_CONTINUES"},
+            }
+        ],
+    )
+    profiles.write_text(
+        json.dumps(
+            {
+                "source_window": {"end_local_date": "2026-07-28"},
+                "profiles_are_official_clean": True,
+                "generated_at_utc": "2026-07-29T00:00:00Z",
+                "stations": {
+                    "RKPK": {
+                        "sample_count": 3,
+                        "median_peak_local": "13:09",
+                        "p10_local": "11:35",
+                        "p90_local": "13:42",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    candidates.write_text(
+        json.dumps(
+            {
+                "generated_at_utc": "2026-07-29T06:11:00Z",
+                "scored_rows": [
+                    {
+                        "candidate_key": "RKPK|2026-07-29|38|NEXT|39",
+                        "station": "RKPK",
+                        "date": "2026-07-29",
+                        "token_id": "bucket-39",
+                        "target_bucket": 39,
+                        "observed_max_c": 38,
+                        "wu_event_at_utc": "2026-07-29T06:09:34Z",
+                        "opened_at_utc": "2026-07-29T06:10:29Z",
+                        "entry_best_bid": 0.007,
+                        "entry_best_ask": 0.026,
+                        "selector_score": 70,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    quotes = []
+    for token, bucket, start, high in (
+        ("bucket-37", 37, "04", 0.60),
+        ("bucket-39", 39, "06", 0.70),
+    ):
+        for minute, mid in ((0, 0.20), (5, 0.21), (10, high), (15, high + 0.02)):
+            quotes.append(
+                {
+                    "icao": "RKPK",
+                    "local_date": "2026-07-29",
+                    "side": "YES",
+                    "token_id": token,
+                    "bucket_label": str(bucket),
+                    "bucket_c": bucket,
+                    "captured_at_utc": (
+                        f"2026-07-29T{start}:{minute:02d}:00Z"
+                    ),
+                    "fetch_status": "ok",
+                    "best_bid": max(0.001, mid - 0.01),
+                    "best_ask": mid + 0.01,
+                    "bid_depth_usd": 20,
+                    "ask_depth_usd": 20,
+                    "book_hash": f"{token}-{minute}",
+                }
+            )
+    write_jsonl(books / "books_2026-07-29.jsonl", quotes)
+
+    result = shadow.run(
+        fifth_journal=fifth,
+        profiles=profiles,
+        output_dir=output,
+        market_book_dirs=(books,),
+        paper_candidates=candidates,
+        now=datetime(2026, 7, 29, 6, 30, tzinfo=timezone.utc),
+    )
+
+    row = result["rows"][0]
+    assert row["market_evidence"]["first_sustained_repricing"][
+        "bucket_label"
+    ] == "37"
+    chain = row["paper_candidate_timing_chains"][0]
+    assert chain["target_bucket"] == 39
+    assert chain["matching_bucket_first_sustained_repricing"][
+        "bucket_label"
+    ] == "39"
+    assert chain["weather_event_to_entry_minutes"] == 1
+    ladder = row["current_plus_1_plus_2_timing"]["rows"]
+    assert [item["role"] for item in ladder] == [
+        "CURRENT",
+        "PLUS_1",
+        "PLUS_2",
+    ]
+    assert ladder[1]["candidate_keys"] == [
+        "RKPK|2026-07-29|38|NEXT|39"
+    ]
+    assert result["data_quality"]["paper_candidate_linked_rows"] == 1
+    assert result["safety"]["decision_influence"] is False
+
+
+def test_native_fahrenheit_ladder_uses_two_degree_market_steps() -> None:
+    rows = shadow.current_and_next_market_buckets(
+        36.8,
+        [
+            {"bucket_c": 96, "market_unit": "F"},
+            {"bucket_c": 98, "market_unit": "F"},
+            {"bucket_c": 100, "market_unit": "F"},
+            {"bucket_c": 102, "market_unit": "F"},
+        ],
+    )
+    assert rows == [
+        ("CURRENT", 98.0, "F"),
+        ("PLUS_1", 100.0, "F"),
+        ("PLUS_2", 102.0, "F"),
+    ]
 
 
 def test_shadow_builder_does_not_duplicate_unchanged_journal_rows(

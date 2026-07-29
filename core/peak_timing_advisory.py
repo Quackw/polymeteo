@@ -1,4 +1,4 @@
-"""Non-blocking sixth-layer advisory for local Tmax peak timing.
+"""Non-blocking time-layer advisory for local Tmax peak timing.
 
 The module deliberately does not expose a trading permission.  It estimates a
 time window, records uncertainty, and compares weather timing with a sustained
@@ -152,6 +152,7 @@ def _city_passport(profile: Mapping[str, Any]) -> dict[str, Any] | None:
         return None
     return {
         "passport_version": raw.get("passport_version"),
+        "passport_scope": raw.get("passport_scope") or "deep_city_review",
         "city": raw.get("city"),
         "timezone": raw.get("timezone"),
         "settlement_station": raw.get("settlement_station"),

@@ -1,5 +1,5 @@
 [Unit]
-Description=Non-blocking sixth-layer peak watch windows
+Description=Non-blocking time-layer peak watch windows
 After=network-online.target
 Wants=network-online.target
 
