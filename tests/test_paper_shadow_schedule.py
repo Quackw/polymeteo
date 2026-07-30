@@ -51,3 +51,23 @@ def test_official_outcomes_refresh_is_separate_from_heavy_reconciliation() -> No
     assert "pair_market_settlement_cache.json" in service
     assert "/run/weather-degree-transition/settlement.lock" in service
     assert "MemoryMax=512M" in service
+
+
+def test_light_cohort_reconciliation_is_read_only_and_frequent() -> None:
+    service = unit(
+        "weather-degree-transition-reconciliation-shadow.service"
+    )
+    timer = unit(
+        "weather-degree-transition-reconciliation-shadow.timer"
+    )
+
+    assert "audit_degree_transition_cohort.py" in service
+    assert "build_degree_transition_reconciliation.py" in service
+    assert "degree_transition_accounting_shadow_v5/report.json" in service
+    assert "ReadOnlyPaths=/opt/weather-hunt/new-chat/work" in service
+    assert (
+        "ReadWritePaths=/opt/weather-hunt/new-chat/outputs/"
+        "degree_transition_fee_v7"
+    ) in service
+    assert "PrivateNetwork=true" in service
+    assert "OnCalendar=*-*-* *:13,43:00" in timer

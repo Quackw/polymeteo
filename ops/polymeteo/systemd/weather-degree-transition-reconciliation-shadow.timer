@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh the honest degree-transition paper report every 30 minutes
+
+[Timer]
+OnCalendar=*-*-* *:13,43:00
+RandomizedDelaySec=30s
+AccuracySec=15s
+Persistent=true
+Unit=weather-degree-transition-reconciliation-shadow.service
+
+[Install]
+WantedBy=timers.target
