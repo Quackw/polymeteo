@@ -378,6 +378,16 @@ def test_passport_status_validates_frozen_evidence_not_only_ladder():
         "unit": "C",
         "side": "YES",
         "token_id": "yes19",
+        "event_slug": "highest-temperature-in-helsinki-on-july-23",
+        "event_url": (
+            "https://polymarket.com/event/"
+            "highest-temperature-in-helsinki-on-july-23"
+        ),
+    }
+    market_identity = {
+        "token_id": "yes19",
+        "event_slug": candidate["event_slug"],
+        "event_url": candidate["event_url"],
     }
     model = {"exact_bucket_probability": {"probability": 0.7}}
     weather = {"source": "official", "current_temp_c": 19.0}
@@ -392,6 +402,7 @@ def test_passport_status_validates_frozen_evidence_not_only_ladder():
         "adapter_code_sha256": "a" * 64,
         "captured_at_utc": "2026-07-23T10:01:00+00:00",
         "candidate": candidate,
+        "market_identity": market_identity,
         "model_snapshot": model,
         "model_snapshot_sha256": snapshot_hash(model),
         "weather_snapshot": weather,
@@ -402,6 +413,27 @@ def test_passport_status_validates_frozen_evidence_not_only_ladder():
         "comparison_ladder_snapshot_sha256": snapshot_hash(comparison),
     }
     assert entry_passport_status(passport) == "complete"
+
+    missing_market_identity = {
+        **passport,
+        "market_identity": {"token_id": "yes19"},
+    }
+    assert (
+        entry_passport_status(missing_market_identity)
+        == "incomplete_market_identity"
+    )
+
+    mismatched_market_identity = {
+        **passport,
+        "market_identity": {
+            **market_identity,
+            "event_slug": "highest-temperature-in-oslo-on-july-23",
+        },
+    }
+    assert (
+        entry_passport_status(mismatched_market_identity)
+        == "candidate_market_identity_mismatch"
+    )
 
     missing_version = {**passport, "adapter_code_sha256": None}
     assert (

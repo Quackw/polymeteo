@@ -346,6 +346,21 @@ def entry_passport_status(passport: Any) -> str:
         candidate.get(key) in (None, "") for key in candidate_required
     ):
         return "incomplete_candidate_identity"
+    market_identity = passport.get("market_identity")
+    if not isinstance(market_identity, dict):
+        return "incomplete_market_identity"
+    market_required = ("token_id", "event_slug", "event_url")
+    if any(
+        market_identity.get(key) in (None, "")
+        for key in market_required
+    ):
+        return "incomplete_market_identity"
+    if any(
+        str(candidate.get(key) or "")
+        != str(market_identity.get(key) or "")
+        for key in market_required
+    ):
+        return "candidate_market_identity_mismatch"
     snapshots = (
         ("model", "model_snapshot", "model_snapshot_sha256"),
         ("weather", "weather_snapshot", "weather_snapshot_sha256"),
