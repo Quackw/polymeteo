@@ -196,6 +196,12 @@ def build_reconciliation(
                 )
                 or {}
             ),
+            "passport_coverage": (
+                (cohort_audit.get("details") or {}).get(
+                    "frozen_passport_coverage"
+                )
+                or {}
+            ),
             "code_versions": cohort_report.get("cohort_code_versions") or {},
             "evidence_gate": gate,
             "frozen_evidence_cohort": frozen_evidence,

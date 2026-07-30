@@ -186,3 +186,19 @@ def test_reconciliation_surfaces_interim_exit_evidence():
     evidence = report["selected_positions"]["open_exit_evidence"]
     assert evidence["positions_considered"] == 16
     assert evidence["selected_position"]["tp25_depth_proven"] == 2
+
+
+def test_reconciliation_surfaces_passport_coverage():
+    cohort_audit = audit()
+    cohort_audit["details"]["frozen_passport_coverage"] = {
+        "passports_checked": 16,
+        "core_weather_complete": 16,
+        "core_model_complete": 16,
+        "core_book_complete": 16,
+    }
+
+    report = build_reconciliation(cohort(), cohort_audit, census())
+
+    coverage = report["selected_positions"]["passport_coverage"]
+    assert coverage["passports_checked"] == 16
+    assert coverage["core_weather_complete"] == 16

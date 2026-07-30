@@ -20,6 +20,45 @@ ROLES = {
     "higher_step_2_yes",
 }
 POLICIES = {"fast_tp25", "partial_25_75", "hold"}
+WEATHER_PASSPORT_CORE_FIELDS = (
+    "source",
+    "source_snapshot_utc",
+    "weather_snapshot_utc",
+    "current_temp_c",
+    "observed_max_c",
+    "dewpoint_c",
+    "observation_age_minutes",
+    "market_temperature_unit",
+    "fresh",
+    "date_aligned",
+)
+WEATHER_PASSPORT_DIAGNOSTIC_FIELDS = (
+    "local_time",
+    "observation_utc",
+    "observed_max_time_local",
+    "observed_max_observation_id",
+    "day_state",
+    "remaining_gain_c",
+    "temperature_phase",
+    "time_of_day_phase",
+)
+MODEL_PASSPORT_CORE_FIELDS = (
+    "exact_bucket_probability",
+    "aifs",
+    "ifs",
+    "herbie",
+)
+BOOK_PASSPORT_CORE_FIELDS = (
+    "best_ask",
+    "ask_depth_usd",
+    "asks_top",
+    "best_bid",
+    "bid_depth_usd",
+    "bids_top",
+    "book_hash",
+    "book_timestamp",
+    "captured_at_utc",
+)
 KNOWN_REPORTING_ONLY_ADAPTER_VERSION_SETS = {
     frozenset(
         {
@@ -226,6 +265,88 @@ def frozen_open_exit_evidence(
     }
 
 
+def frozen_passport_coverage(
+    rows: list[dict[str, Any]],
+    report: dict[str, Any],
+) -> dict[str, Any]:
+    """Expose evidence coverage separately from entry eligibility."""
+
+    selected_rows = frozen_evidence_rows(rows, report)
+    missing_weather: dict[str, list[str]] = {}
+    missing_model: dict[str, list[str]] = {}
+    missing_book: dict[str, list[str]] = {}
+    diagnostic_present = Counter()
+    passports_checked = 0
+
+    def missing_fields(
+        snapshot: dict[str, Any],
+        fields: tuple[str, ...],
+    ) -> list[str]:
+        return [
+            field
+            for field in fields
+            if snapshot.get(field) is None or snapshot.get(field) == ""
+        ]
+
+    for row in selected_rows:
+        passports = position_passports(row["position"])
+        for index, passport in enumerate(passports):
+            passports_checked += 1
+            suffix = f":{index}" if len(passports) > 1 else ""
+            key = f"{row['key']}{suffix}"
+            weather = passport.get("weather_snapshot") or {}
+            model = passport.get("model_snapshot") or {}
+            book = passport.get("book_snapshot") or {}
+            weather_missing = missing_fields(
+                weather,
+                WEATHER_PASSPORT_CORE_FIELDS,
+            )
+            model_missing = missing_fields(
+                model,
+                MODEL_PASSPORT_CORE_FIELDS,
+            )
+            book_missing = missing_fields(
+                book,
+                BOOK_PASSPORT_CORE_FIELDS,
+            )
+            if weather.get("fresh") is not True:
+                weather_missing.append("fresh=true")
+            if weather.get("date_aligned") is not True:
+                weather_missing.append("date_aligned=true")
+            if weather_missing:
+                missing_weather[key] = sorted(set(weather_missing))
+            if model_missing:
+                missing_model[key] = sorted(set(model_missing))
+            if book_missing:
+                missing_book[key] = sorted(set(book_missing))
+            for field in WEATHER_PASSPORT_DIAGNOSTIC_FIELDS:
+                if weather.get(field) is not None and weather.get(field) != "":
+                    diagnostic_present[field] += 1
+
+    return {
+        "scope": "frozen_evidence_cohort",
+        "positions_considered": len(selected_rows),
+        "passports_checked": passports_checked,
+        "core_weather_complete": passports_checked - len(missing_weather),
+        "core_model_complete": passports_checked - len(missing_model),
+        "core_book_complete": passports_checked - len(missing_book),
+        "missing_core_weather_by_passport": missing_weather,
+        "missing_core_model_by_passport": missing_model,
+        "missing_core_book_by_passport": missing_book,
+        "diagnostic_weather_field_coverage": {
+            field: {
+                "present": int(diagnostic_present[field]),
+                "total": passports_checked,
+            }
+            for field in WEATHER_PASSPORT_DIAGNOSTIC_FIELDS
+        },
+        "note": (
+            "diagnostic_fields_do_not_filter_entries_or_change_the_"
+            "frozen_cohort"
+        ),
+    }
+
+
 def audit_cohort(
     state: dict[str, Any],
     report: dict[str, Any],
@@ -381,6 +502,13 @@ def audit_cohort(
         max_age_seconds=max_entry_quote_age_seconds,
     )
     open_exit_evidence = frozen_open_exit_evidence(rows, report)
+    passport_coverage = frozen_passport_coverage(rows, report)
+    if (
+        passport_coverage["missing_core_weather_by_passport"]
+        or passport_coverage["missing_core_model_by_passport"]
+        or passport_coverage["missing_core_book_by_passport"]
+    ):
+        warnings.append("frozen_passport_core_evidence_incomplete")
     if entry_quote_age["missing"]:
         errors.append("frozen_entry_quote_age_missing")
     if entry_quote_age["stale"]:
@@ -469,6 +597,7 @@ def audit_cohort(
             ),
             "frozen_entry_quote_age": entry_quote_age,
             "frozen_open_exit_evidence": open_exit_evidence,
+            "frozen_passport_coverage": passport_coverage,
             "adapter_versions": dict(sorted(adapter_hashes.items())),
             "adapter_version_classification": (
                 adapter_version_classification

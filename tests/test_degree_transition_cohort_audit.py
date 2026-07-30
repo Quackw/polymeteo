@@ -5,6 +5,36 @@ def passport(adapter: str = "a", contract: str = "c"):
     return {
         "adapter_code_sha256": adapter * 64,
         "contract_code_sha256": contract * 64,
+        "weather_snapshot": {
+            "source": "test",
+            "source_snapshot_utc": "2026-07-30T15:59:00+00:00",
+            "weather_snapshot_utc": "2026-07-30T15:59:00+00:00",
+            "current_temp_c": 30.0,
+            "observed_max_c": 31.0,
+            "dewpoint_c": 20.0,
+            "observation_age_minutes": 1.0,
+            "market_temperature_unit": "C",
+            "fresh": True,
+            "date_aligned": True,
+            "local_time": "12:00",
+        },
+        "model_snapshot": {
+            "exact_bucket_probability": 0.4,
+            "aifs": {"temperature_c": 31.0},
+            "ifs": {"temperature_c": 31.0},
+            "herbie": {"temperature_c": 31.0},
+        },
+        "book_snapshot": {
+            "best_ask": 0.25,
+            "ask_depth_usd": 100.0,
+            "asks_top": [[0.25, 100.0]],
+            "best_bid": 0.24,
+            "bid_depth_usd": 100.0,
+            "bids_top": [[0.24, 100.0]],
+            "book_hash": "book",
+            "book_timestamp": "2026-07-30T16:00:00+00:00",
+            "captured_at_utc": "2026-07-30T16:00:00+00:00",
+        },
     }
 
 
@@ -232,6 +262,51 @@ def test_frozen_evidence_reports_live_tp25_without_calling_it_pnl():
         == 1
     )
     assert evidence["selected_position_hits"][0]["city"] == "Frozen"
+
+
+def test_frozen_passport_coverage_is_visible_but_not_a_filter():
+    frozen = position(city="Frozen")
+    frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"
+    frozen["entry_passport"]["weather_snapshot"]["local_time"] = None
+    frozen["entry_passport"]["weather_snapshot"]["day_state"] = None
+    frozen["entry_passport"]["comparison_ladder_snapshot"] = {
+        role: {
+            "availability_status": "captured",
+            "quote_age_seconds": 120.0,
+        }
+        for role in (
+            "current_yes",
+            "current_no",
+            "higher_step_1_yes",
+            "higher_step_2_yes",
+        )
+    }
+    state = {
+        "active": {"frozen": frozen},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report()
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    coverage = audit_result["details"]["frozen_passport_coverage"]
+    assert coverage["core_weather_complete"] == 1
+    assert coverage["core_model_complete"] == 1
+    assert coverage["core_book_complete"] == 1
+    assert coverage["diagnostic_weather_field_coverage"]["local_time"] == {
+        "present": 0,
+        "total": 1,
+    }
+    assert "frozen_passport_core_evidence_incomplete" not in audit_result[
+        "warnings"
+    ]
 
 
 def test_stale_or_missing_frozen_entry_quote_fails_audit():
