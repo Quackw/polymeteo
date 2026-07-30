@@ -43,6 +43,7 @@ def leg(rank: int, center: float, token: str, *, price: float = 0.2) -> dict:
         },
         "entry_weather_snapshot": {
             "date_aligned": True,
+            "current_temp_c": center - 1.0,
             "day_state": "BUILDING",
             "remaining_gain_c": 1.0,
         },
@@ -217,9 +218,19 @@ def test_new_case_keeps_execution_weather_and_control_baskets() -> None:
 
     assert case["entry_execution_passport"]["fully_filled"] is True
     assert case["entry_weather_diagnostic"] == "heating_supported"
+    assert case["entry_evidence_mode"] == "INTRADAY_SYNOPTIC"
     assert len(case["control_baskets"]) == 3
     assert case["latest_weather_snapshot"]["heating_diagnostic"] == "heating_supported"
     assert case["latest_weather_snapshot"]["non_blocking"] is True
+
+
+def test_entry_evidence_mode_keeps_forecast_observations_but_labels_them() -> None:
+    assert weatherbuck_v2.entry_evidence_mode(
+        {"date_aligned": False, "fresh": False, "current_temp_c": None}
+    ) == "FORECAST_OR_WEATHER_MISSING"
+    assert weatherbuck_v2.entry_evidence_mode(
+        {"date_aligned": True, "fresh": True, "current_temp_c": 28.0}
+    ) == "INTRADAY_SYNOPTIC"
 
 
 def test_parallel_exit_lanes_use_real_later_bid_and_hold_settlement() -> None:

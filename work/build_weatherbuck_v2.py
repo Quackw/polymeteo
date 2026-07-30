@@ -539,6 +539,22 @@ def weather_label(snapshot: dict[str, Any]) -> str:
     return "uncertain"
 
 
+def entry_evidence_mode(snapshot: dict[str, Any]) -> str:
+    """Label evidence without suppressing an observation or paper lane.
+
+    A forecast made before the market's local date has no physical weather for
+    that date yet.  It must not be mixed with an intraday aviation/synoptic
+    decision when we analyse results.
+    """
+    if (
+        snapshot.get("date_aligned") is True
+        and snapshot.get("fresh") is not False
+        and fnum(snapshot.get("current_temp_c")) is not None
+    ):
+        return "INTRADAY_SYNOPTIC"
+    return "FORECAST_OR_WEATHER_MISSING"
+
+
 def current_weather_snapshot(
     aviation: dict[str, Any],
     day_state: dict[str, Any],
@@ -1471,6 +1487,7 @@ def prospective_case(
     entry_weather = copy.deepcopy(selected.get("entry_weather_snapshot") or {})
     entry_weather["heating_diagnostic"] = weather_label(entry_weather)
     entry_weather["non_blocking"] = True
+    evidence_mode = entry_evidence_mode(entry_weather)
     target = {
         "schema_version": "weatherbuck_v2_case_v1",
         "case_key": source_key,
@@ -1492,6 +1509,7 @@ def prospective_case(
         ),
         "entry_weather_snapshot": entry_weather,
         "entry_weather_diagnostic": entry_weather.get("heating_diagnostic"),
+        "entry_evidence_mode": evidence_mode,
         "control_baskets": control_baskets(source_case, str(selected.get("token_id") or "")),
         "entry_portfolios": entry_portfolios(source_case, selected, bias),
         # Compatibility only: the old selected third basket remains present
@@ -1860,6 +1878,12 @@ def build(
                 ),
             },
         )
+        existing_entry_weather = cases[source_key].get("entry_weather_snapshot")
+        if isinstance(existing_entry_weather, dict):
+            cases[source_key].setdefault(
+                "entry_evidence_mode",
+                entry_evidence_mode(existing_entry_weather),
+            )
         expected_portfolios = {
             "market_rank_1_exact",
             "market_rank_2_exact",
@@ -1919,6 +1943,7 @@ def lane_pnl(case: dict[str, Any], lane_name: str) -> float | None:
 def grouped_hold_results(closed: list[dict[str, Any]]) -> dict[str, Any]:
     by_price: dict[str, list[float]] = defaultdict(list)
     by_weather: dict[str, list[float]] = defaultdict(list)
+    by_evidence_mode: dict[str, list[float]] = defaultdict(list)
     by_city: dict[str, list[float]] = defaultdict(list)
     for case in closed:
         pnl = lane_pnl(case, "hold")
@@ -1927,10 +1952,17 @@ def grouped_hold_results(closed: list[dict[str, Any]]) -> dict[str, Any]:
         selected = case.get("selected_leg") if isinstance(case.get("selected_leg"), dict) else {}
         by_price[price_band(fnum(selected.get("entry_avg_ask")))].append(pnl)
         by_weather[str(case.get("entry_weather_diagnostic") or "unknown")].append(pnl)
+        by_evidence_mode[
+            str(case.get("entry_evidence_mode") or "FORECAST_OR_WEATHER_MISSING")
+        ].append(pnl)
         by_city[str(case.get("city") or "unknown")].append(pnl)
     return {
         "by_entry_price": {key: pnl_stats(values) for key, values in sorted(by_price.items())},
         "by_entry_weather": {key: pnl_stats(values) for key, values in sorted(by_weather.items())},
+        "by_entry_evidence_mode": {
+            key: pnl_stats(values)
+            for key, values in sorted(by_evidence_mode.items())
+        },
         "by_city": {key: pnl_stats(values) for key, values in sorted(by_city.items())},
     }
 
@@ -2057,6 +2089,10 @@ def report(
         bool((case.get("entry_execution_passport") or {}).get("fully_filled"))
         for case in cases
     )
+    entry_evidence_counts = Counter(
+        str(case.get("entry_evidence_mode") or "FORECAST_OR_WEATHER_MISSING")
+        for case in cases
+    )
     portfolio_comparison = portfolio_results(closed)
     three_equal_names = (
         "market_rank_1_exact",
@@ -2098,6 +2134,7 @@ def report(
             "open_with_current_mark": len(open_marks),
             "entry_execution_proven": execution_proven,
             "entry_execution_missing": len(cases) - execution_proven,
+            "entry_evidence_modes": dict(sorted(entry_evidence_counts.items())),
             "observations_this_run": dict(observations),
         },
         "exit_comparison_officially_closed_cases": lane_results_official,
