@@ -266,6 +266,7 @@ def load_state(path: Path) -> dict[str, Any]:
             "passport_prospective_started_at_utc": utc_now(),
             "cursors": {},
             "active": {},
+            "awaiting_settlement": {},
             "closed": {},
             "seen_decisions": [],
             "rejected_cases": {},
@@ -282,7 +283,8 @@ def load_state(path: Path) -> dict[str, Any]:
         raise ValueError("unsupported state schema")
     payload.setdefault("max_evidence", {})
     payload.setdefault("passport_prospective_started_at_utc", utc_now())
-    for collection in ("active", "closed"):
+    payload.setdefault("awaiting_settlement", {})
+    for collection in ("active", "awaiting_settlement", "closed"):
         for position in (payload.get(collection) or {}).values():
             normalize_entry_passport_status(position)
     return payload
@@ -1295,8 +1297,13 @@ def comparison_portfolios(
 def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
     closed = list((state.get("closed") or {}).values())
     active = list((state.get("active") or {}).values())
+    awaiting_settlement = list(
+        (state.get("awaiting_settlement") or {}).values()
+    )
     all_positions = [
-        row for row in [*active, *closed] if isinstance(row, dict)
+        row
+        for row in [*active, *awaiting_settlement, *closed]
+        if isinstance(row, dict)
     ]
     final_closed = [
         row
@@ -1356,13 +1363,20 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
         passport_status_counts[status] += 1
     required_closed = 20
     required_days = 3
-    evidence_met = (
-        len(independent_keys) >= required_closed
-        and len(independent_days) >= required_days
+    passport_evidence_met = (
+        len(passport_independent_keys) >= required_closed
+        and len(passport_independent_days) >= required_days
     )
     policies = ("fast_tp25", "partial_25_75", "hold")
-    totals = {
+    legacy_totals = {
         policy: round(sum(float(row["pnl"][policy]) for row in final_closed), 6)
+        for policy in policies
+    }
+    totals = {
+        policy: round(
+            sum(float(row["pnl"][policy]) for row in passport_final_closed),
+            6,
+        )
         for policy in policies
     }
     provisional_totals = {
@@ -1371,16 +1385,24 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
         )
         for policy in policies
     }
+    legacy_without_largest = {}
     without_largest = {}
     for policy in policies:
-        values = sorted(
+        legacy_values = sorted(
             (float(row["pnl"][policy]) for row in final_closed), reverse=True
+        )
+        legacy_without_largest[policy] = (
+            round(sum(legacy_values[1:]), 6) if legacy_values else 0.0
+        )
+        values = sorted(
+            (float(row["pnl"][policy]) for row in passport_final_closed),
+            reverse=True,
         )
         without_largest[policy] = round(sum(values[1:]), 6) if values else 0.0
     execution = state.get("execution", {})
     snapshots = int(execution.get("decision_snapshots", 0))
     executable = int(execution.get("executable_selections", 0))
-    if not evidence_met:
+    if not passport_evidence_met:
         mechanic_decision = "insufficient_new_closed_cases"
     else:
         best_policy = max(totals, key=totals.get)
@@ -1394,17 +1416,24 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
         "schema_version": SCHEMA,
         "generated_at_utc": utc_now(),
         "prospective_started_at_utc": state["prospective_started_at_utc"],
-        "entries": len(state.get("active", {})) + len(closed),
+        "entries": (
+            len(state.get("active", {}))
+            + len(state.get("awaiting_settlement", {}))
+            + len(closed)
+        ),
         "open": len(state.get("active", {})),
+        "awaiting_official_settlement": len(
+            state.get("awaiting_settlement", {})
+        ),
         "closed": len(closed),
-        "officially_settled_closed": len(final_closed),
+        "officially_settled_closed": len(passport_final_closed),
         "provisional_replacement_closed": len(provisional_closed),
         "evidence_gate": {
             "required_independent_closed": required_closed,
-            "independent_closed": len(independent_keys),
+            "independent_closed": len(passport_independent_keys),
             "required_independent_days": required_days,
-            "independent_days": len(independent_days),
-            "met": evidence_met,
+            "independent_days": len(passport_independent_days),
+            "met": passport_evidence_met,
         },
         "passport_evidence_gate": {
             "started_at_utc": passport_started_at,
@@ -1412,10 +1441,22 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
             "independent_closed": len(passport_independent_keys),
             "required_independent_days": required_days,
             "independent_days": len(passport_independent_days),
-            "met": (
-                len(passport_independent_keys) >= required_closed
-                and len(passport_independent_days) >= required_days
-            ),
+            "met": passport_evidence_met,
+        },
+        "legacy_all_history": {
+            "officially_settled_closed": len(final_closed),
+            "pnl_after_costs": legacy_totals,
+            "pnl_without_largest_winner": legacy_without_largest,
+            "evidence_gate": {
+                "required_independent_closed": required_closed,
+                "independent_closed": len(independent_keys),
+                "required_independent_days": required_days,
+                "independent_days": len(independent_days),
+                "met": (
+                    len(independent_keys) >= required_closed
+                    and len(independent_days) >= required_days
+                ),
+            },
         },
         "entry_passports": {
             "positions_total": len(all_positions),
@@ -1474,7 +1515,51 @@ def update_active_positions(
                 continue
             for token, value in (event.get("token_settlements") or {}).items():
                 settlements[str(token)] = float(value)
-    for case_key, payload in list(state.get("active", {}).items()):
+    for collection_name in ("active", "awaiting_settlement"):
+        for case_key, payload in list(
+            state.get(collection_name, {}).items()
+        ):
+            _update_one_open_position(
+                state,
+                collection_name=collection_name,
+                case_key=case_key,
+                payload=payload,
+                by_token=by_token,
+                settlements=settlements,
+                journal=journal,
+                fee_rate=fee_rate,
+            )
+    # A settlement cache can receive the remaining ladder tokens one cycle
+    # after the selected token. Refresh already closed comparison tracks so
+    # an initially missing neighbour is not lost forever.
+    for payload in (state.get("closed") or {}).values():
+        if not isinstance(payload, dict):
+            continue
+        if not (
+            payload.get("official_result_confirmed") is True
+            and payload.get("local_day_finished") is True
+            and isinstance(payload.get("comparison_tracks"), dict)
+        ):
+            continue
+        payload["comparison_results"] = settle_comparison_tracks(
+            payload,
+            settlements,
+            fee_rate=fee_rate,
+        )
+
+
+def _update_one_open_position(
+    state: dict[str, Any],
+    *,
+    collection_name: str,
+    case_key: str,
+    payload: dict[str, Any],
+    by_token: dict[str, dict[str, Any]],
+    settlements: dict[str, float],
+    journal: Path,
+    fee_rate: float,
+) -> None:
+        """Update one active or settlement-only paper position."""
         update_comparison_tracks(
             payload,
             by_token,
@@ -1524,7 +1609,7 @@ def update_active_positions(
                     "safety": SAFETY,
                 })
             if len(settlement_values) != len(legs):
-                continue
+                return
             current_no = position_from_state({
                 **legs["current_no"],
                 "stake_usd": payload["stake_usd"],
@@ -1574,7 +1659,7 @@ def update_active_positions(
                 "local_day_finished": True,
             }
             state["closed"][f"{case_key}|{payload['market_date']}"] = closed
-            del state["active"][case_key]
+            del state[collection_name][case_key]
             append_event(journal, {
                 "schema_version": SCHEMA,
                 "at_utc": utc_now(),
@@ -1583,7 +1668,7 @@ def update_active_positions(
                 "result": closed,
                 "safety": SAFETY,
             })
-            continue
+            return
         token = str(payload.get("token_id") or "")
         quote_row = by_token.get(token)
         if quote_row is not None:
@@ -1614,7 +1699,7 @@ def update_active_positions(
                         "price": float(bid), "safety": SAFETY,
                     })
         if token not in settlements:
-            continue
+            return
         position = position_from_state(payload)
         pnl = exit_policy_pnl(
             position,
@@ -1637,28 +1722,11 @@ def update_active_positions(
         }
         closed_key = f"{case_key}|{payload['market_date']}"
         state["closed"][closed_key] = closed
-        del state["active"][case_key]
+        del state[collection_name][case_key]
         append_event(journal, {
             "schema_version": SCHEMA, "at_utc": utc_now(), "event": "closed",
             "case_key": case_key, "result": closed, "safety": SAFETY,
         })
-    # A settlement cache can receive the remaining ladder tokens one cycle
-    # after the selected token. Refresh already closed comparison tracks so
-    # an initially missing neighbour is not lost forever.
-    for payload in (state.get("closed") or {}).values():
-        if not isinstance(payload, dict):
-            continue
-        if not (
-            payload.get("official_result_confirmed") is True
-            and payload.get("local_day_finished") is True
-            and isinstance(payload.get("comparison_tracks"), dict)
-        ):
-            continue
-        payload["comparison_results"] = settle_comparison_tracks(
-            payload,
-            settlements,
-            fee_rate=fee_rate,
-        )
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -1701,7 +1769,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         )
     migrations = sum(
         migrate_probability_semantics(payload)
-        for payload in (state.get("active") or {}).values()
+        for collection in ("active", "awaiting_settlement")
+        for payload in (state.get(collection) or {}).values()
         if isinstance(payload, dict)
     )
     if migrations:
@@ -1755,6 +1824,43 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         ) + 1
         candidate = decision.candidate
         active_payload = state["active"].get(city_key)
+        if active_payload is not None:
+            active_market_date = str(
+                active_payload.get("market_date") or ""
+            )
+            candidate_market_date = str(candidate.market_date or "")
+            if candidate_market_date > active_market_date:
+                awaiting_key = f"{city_key}|{active_market_date}"
+                if awaiting_key in state["awaiting_settlement"]:
+                    awaiting_key = (
+                        f"{awaiting_key}|"
+                        f"{active_payload.get('token_id') or utc_now()}"
+                    )
+                state["awaiting_settlement"][awaiting_key] = (
+                    state["active"].pop(city_key)
+                )
+                append_event(args.journal, {
+                    "schema_version": SCHEMA,
+                    "at_utc": utc_now(),
+                    "event": "rolled_to_awaiting_settlement",
+                    "case_key": city_key,
+                    "old_market_date": active_market_date,
+                    "new_market_date": candidate_market_date,
+                    "position": state["awaiting_settlement"][awaiting_key],
+                    "safety": SAFETY,
+                })
+                active_payload = None
+            elif candidate_market_date < active_market_date:
+                append_event(args.journal, {
+                    "schema_version": SCHEMA,
+                    "at_utc": utc_now(),
+                    "event": "stale_market_date_ignored",
+                    "case_key": case_id,
+                    "active_market_date": active_market_date,
+                    "candidate_market_date": candidate_market_date,
+                    "safety": SAFETY,
+                })
+                continue
         pair = best_transition_pair(
             candidates,
             budget_usd=args.stake_usd,

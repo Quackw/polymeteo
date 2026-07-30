@@ -98,6 +98,23 @@ def test_prospective_open_tp_and_official_close(tmp_path):
     run(args(tmp_path, book, initialize=True))
     append(book, row(side="YES", token="yes19", captured="2026-07-23T10:01:00+00:00"))
     append(book, row(side="NO", token="no19", captured="2026-07-23T10:01:00+00:00", ask=0.8))
+    for bucket, probability, ask in ((20, 0.2, 0.3), (21, 0.1, 0.4)):
+        higher = row(
+            side="YES",
+            token=f"yes{bucket}",
+            captured="2026-07-23T10:01:00+00:00",
+            ask=ask,
+        )
+        higher["bucket_c"] = bucket
+        higher["bucket_interval_market_unit"] = {
+            "low": bucket - 0.5,
+            "high": bucket + 0.5,
+            "unit": "C",
+        }
+        higher["model_features"]["exact_bucket_probability"][
+            "probability"
+        ] = probability
+        append(book, higher)
     first = run(args(tmp_path, book))
     assert first["entries"] == 1
     assert first["open"] == 1
@@ -513,9 +530,21 @@ def test_legacy_closed_position_does_not_count_as_passport_cohort(tmp_path):
         "max_evidence": {}, "execution": {}, "safety": {},
     }
     report = build_report(state, tmp_path / "report.json")
-    assert report["evidence_gate"]["independent_closed"] == 1
+    assert report["evidence_gate"]["independent_closed"] == 0
     assert report["passport_evidence_gate"]["independent_closed"] == 0
     assert report["passport_evidence_gate"]["met"] is False
+    assert report["pnl_after_costs"] == {
+        "fast_tp25": 0,
+        "partial_25_75": 0,
+        "hold": 0,
+    }
+    assert (
+        report["legacy_all_history"]["evidence_gate"][
+            "independent_closed"
+        ]
+        == 1
+    )
+    assert report["legacy_all_history"]["pnl_after_costs"]["hold"] == 0.1
     assert report["entry_passports"] == {
         "positions_total": 1,
         "positions_complete": 0,
@@ -764,9 +793,104 @@ def test_evidence_gate_counts_unique_city_dates_and_requires_multiple_days(tmp_p
             "local_day_finished": True,
         }
     report = build_report(state, tmp_path / "report.json")
-    assert report["evidence_gate"]["independent_closed"] == 10
-    assert report["evidence_gate"]["independent_days"] == 1
-    assert report["evidence_gate"]["met"] is False
+    legacy_gate = report["legacy_all_history"]["evidence_gate"]
+    assert legacy_gate["independent_closed"] == 10
+    assert legacy_gate["independent_days"] == 1
+    assert legacy_gate["met"] is False
+    assert report["evidence_gate"]["independent_closed"] == 0
+
+
+def test_new_market_date_rolls_old_position_to_settlement_only(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+
+    old_at = "2026-07-29T10:00:00+00:00"
+    old_yes = row(
+        side="YES", token="yes-old", captured=old_at, bid=0.10, ask=0.20
+    )
+    old_no = row(
+        side="NO", token="no-old", captured=old_at, bid=0.70, ask=0.80
+    )
+    for payload in (old_yes, old_no):
+        payload["local_date"] = "2026-07-29"
+        append(book, payload)
+    first = run(args(tmp_path, book))
+    assert first["open"] == 1
+    assert first["awaiting_official_settlement"] == 0
+
+    new_at = "2026-07-30T10:00:00+00:00"
+    new_rows = [
+        row(
+            side="YES",
+            token="yes-new",
+            captured=new_at,
+            bid=0.10,
+            ask=0.20,
+        ),
+        row(
+            side="NO",
+            token="no-new",
+            captured=new_at,
+            bid=0.70,
+            ask=0.80,
+        ),
+    ]
+    for bucket, probability, bid, ask in (
+        (20, 0.20, 0.10, 0.30),
+        (21, 0.10, 0.05, 0.40),
+    ):
+        higher = row(
+            side="YES",
+            token=f"yes-new-{bucket}",
+            captured=new_at,
+            bid=bid,
+            ask=ask,
+        )
+        higher["bucket_c"] = bucket
+        higher["bucket_interval_market_unit"] = {
+            "low": bucket - 0.5,
+            "high": bucket + 0.5,
+            "unit": "C",
+        }
+        higher["model_features"]["exact_bucket_probability"][
+            "probability"
+        ] = probability
+        new_rows.append(higher)
+    for payload in new_rows:
+        payload["local_date"] = "2026-07-30"
+        append(book, payload)
+
+    second = run(args(tmp_path, book))
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert second["open"] == 1
+    assert second["awaiting_official_settlement"] == 1
+    assert state["active"]["EFHK"]["market_date"] == "2026-07-30"
+    assert (
+        state["active"]["EFHK"]["entry_passport_status"] == "complete"
+    )
+    waiting = next(iter(state["awaiting_settlement"].values()))
+    assert waiting["market_date"] == "2026-07-29"
+    assert waiting["token_id"] == "yes-old"
+
+    settlement = tmp_path / "settlement.json"
+    settlement.write_text(json.dumps({
+        "old": {
+            "resolution_status": "resolved",
+            "official_result_confirmed": True,
+            "local_day_finished": True,
+            "token_settlements": {"yes-old": 1.0},
+        }
+    }))
+    final = run(args(tmp_path, book, settlement=settlement))
+    state = json.loads((tmp_path / "state.json").read_text())
+    assert final["open"] == 1
+    assert final["awaiting_official_settlement"] == 0
+    assert state["active"]["EFHK"]["market_date"] == "2026-07-30"
+    assert any(
+        payload.get("market_date") == "2026-07-29"
+        for payload in state["closed"].values()
+    )
 
 
 def test_replacement_close_does_not_count_as_settled_evidence(tmp_path):
