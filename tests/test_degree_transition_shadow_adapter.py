@@ -118,6 +118,64 @@ def test_prospective_open_tp_and_official_close(tmp_path):
     assert final["safety"]["telegram_sent"] is False
 
 
+def test_new_position_freezes_model_weather_and_book_passport(tmp_path):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    snapshot = row(
+        side="YES", token="yes19", captured="2026-07-23T10:01:00+00:00"
+    )
+    snapshot["model_features"] = {
+        "exact_bucket_probability": {"probability": 0.7, "status": "test"},
+        "aifs": {"cycle_utc": "2026-07-23T00:00:00+00:00"},
+    }
+    snapshot["weather_facts"].update(
+        {"source": "official", "temperature_phase": "heating"}
+    )
+    snapshot["asks_top"] = [[0.2, 10.0]]
+    snapshot["bids_top"] = [[0.1, 10.0]]
+    snapshot["book_hash"] = "book-test"
+    append(book, snapshot)
+    append(book, row(
+        side="NO", token="no19", captured="2026-07-23T10:01:00+00:00", ask=0.8
+    ))
+    run(args(tmp_path, book))
+    state = json.loads((tmp_path / "state.json").read_text())
+    position = next(iter(state["active"].values()))
+    passport = position["entry_passport"]
+    assert position["entry_passport_status"] == "complete"
+    assert passport["schema_version"] == "degree_transition_entry_passport_v1"
+    assert passport["model_snapshot"]["aifs"]["cycle_utc"] == "2026-07-23T00:00:00+00:00"
+    assert passport["weather_snapshot"]["source"] == "official"
+    assert passport["book_snapshot"]["book_hash"] == "book-test"
+    assert passport["model_snapshot_sha256"]
+    assert passport["weather_snapshot_sha256"]
+    assert passport["book_snapshot_sha256"]
+
+
+def test_legacy_closed_position_does_not_count_as_passport_cohort(tmp_path):
+    state = {
+        "schema_version": "degree_transition_prospective_shadow_v1",
+        "prospective_started_at_utc": "2026-07-24T00:00:00+00:00",
+        "passport_prospective_started_at_utc": "2026-07-30T00:00:00+00:00",
+        "active": {},
+        "closed": {
+            "legacy": {
+                "city": "Helsinki", "market_date": "2026-07-24",
+                "opened_at_utc": "2026-07-24T10:00:00+00:00",
+                "official_result_confirmed": True, "local_day_finished": True,
+                "pnl": {"fast_tp25": 0.1, "partial_25_75": 0.1, "hold": 0.1},
+            }
+        },
+        "cursors": {}, "seen_decisions": [], "rejected_cases": {},
+        "max_evidence": {}, "execution": {}, "safety": {},
+    }
+    report = build_report(state, tmp_path / "report.json")
+    assert report["evidence_gate"]["independent_closed"] == 1
+    assert report["passport_evidence_gate"]["independent_closed"] == 0
+    assert report["passport_evidence_gate"]["met"] is False
+
+
 def test_preliminary_settlement_cannot_close_position(tmp_path):
     book = tmp_path / "books.jsonl"
     book.touch()

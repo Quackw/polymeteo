@@ -47,6 +47,7 @@ except ModuleNotFoundError:
     )
 
 SCHEMA = "degree_transition_prospective_shadow_v1"
+ENTRY_PASSPORT_SCHEMA = "degree_transition_entry_passport_v1"
 SAFETY = {
     "paper_only": True,
     "shadow_only": True,
@@ -249,6 +250,10 @@ def load_state(path: Path) -> dict[str, Any]:
         return {
             "schema_version": SCHEMA,
             "prospective_started_at_utc": utc_now(),
+            # This cohort begins only once every new position carries the
+            # immutable model/weather/book snapshot required for a fair
+            # forward comparison. It does not alter selection or execution.
+            "passport_prospective_started_at_utc": utc_now(),
             "cursors": {},
             "active": {},
             "closed": {},
@@ -266,6 +271,15 @@ def load_state(path: Path) -> dict[str, Any]:
     if payload.get("schema_version") != SCHEMA:
         raise ValueError("unsupported state schema")
     payload.setdefault("max_evidence", {})
+    payload.setdefault("passport_prospective_started_at_utc", utc_now())
+    for collection in ("active", "closed"):
+        for position in (payload.get(collection) or {}).values():
+            if not isinstance(position, dict):
+                continue
+            if position.get("entry_passport") is None:
+                position.setdefault("entry_passport_status", "legacy_unavailable")
+            else:
+                position.setdefault("entry_passport_status", "complete")
     return payload
 
 
@@ -720,6 +734,87 @@ def candidate_payload(candidate: Candidate) -> dict[str, Any]:
     }
 
 
+def row_for_candidate(
+    rows: Iterable[dict[str, Any]], candidate: Candidate
+) -> dict[str, Any] | None:
+    """Return the exact ladder snapshot that produced ``candidate``.
+
+    The decision object deliberately carries only the fields needed to make a
+    paper decision.  A separate lookup keeps the full evidence immutable in
+    the ledger without letting it influence ranking.
+    """
+
+    matches = [
+        row
+        for row in rows
+        if str(row.get("token_id") or "") == candidate.token_id
+        and str(row.get("side") or "").upper() == candidate.side
+        and str(row.get("market_unit") or "C").upper() == candidate.unit
+    ]
+    if not matches:
+        return None
+    return max(matches, key=lambda row: str(row.get("captured_at_utc") or ""))
+
+
+def snapshot_hash(payload: Any) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def entry_passport_from_row(
+    candidate: Candidate, row: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """Freeze the input evidence for a new paper position.
+
+    A missing source snapshot is recorded honestly as unavailable; it never
+    causes a rejection.  This preserves the no-new-filter contract while
+    allowing the new cohort to be audited separately from legacy entries.
+    """
+
+    if row is None:
+        return None
+    model_snapshot = row.get("model_features") or {}
+    weather_snapshot = row.get("weather_facts") or {}
+    book_snapshot = {
+        "token_id": row.get("token_id"),
+        "side": row.get("side"),
+        "best_bid": row.get("best_bid"),
+        "best_ask": row.get("best_ask"),
+        "bid_depth_usd": row.get("bid_depth_usd"),
+        "ask_depth_usd": row.get("ask_depth_usd"),
+        "asks_top": row.get("asks_top"),
+        "bids_top": row.get("bids_top"),
+        "spread": row.get("spread"),
+        "book_hash": row.get("book_hash"),
+        "book_timestamp": row.get("book_timestamp"),
+        "captured_at_utc": row.get("captured_at_utc"),
+    }
+    return {
+        "schema_version": ENTRY_PASSPORT_SCHEMA,
+        "adapter_schema_version": SCHEMA,
+        "captured_at_utc": row.get("captured_at_utc"),
+        "candidate": {
+            "city": candidate.city,
+            "market_date": candidate.market_date,
+            "bucket": candidate.bucket,
+            "unit": candidate.unit,
+            "side": candidate.side,
+            "token_id": candidate.token_id,
+        },
+        "model_snapshot": model_snapshot,
+        "model_snapshot_sha256": snapshot_hash(model_snapshot),
+        "weather_snapshot": weather_snapshot,
+        "weather_snapshot_sha256": snapshot_hash(weather_snapshot),
+        "book_snapshot": book_snapshot,
+        "book_snapshot_sha256": snapshot_hash(book_snapshot),
+    }
+
+
 def migrate_probability_semantics(payload: dict[str, Any]) -> bool:
     """Make legacy paper state explicit without rewriting the entry decision."""
 
@@ -771,7 +866,15 @@ def migrate_probability_semantics(payload: dict[str, Any]) -> bool:
     return changed
 
 
-def pair_payload(pair) -> dict[str, Any]:
+def pair_payload(
+    pair, *, source_rows: Iterable[dict[str, Any]] = ()
+) -> dict[str, Any]:
+    current_passport = entry_passport_from_row(
+        pair.current_no, row_for_candidate(source_rows, pair.current_no)
+    )
+    next_passport = entry_passport_from_row(
+        pair.next_yes, row_for_candidate(source_rows, pair.next_yes)
+    )
     return {
         "position_type": "transition_pair",
         "city": pair.current_no.city,
@@ -788,12 +891,35 @@ def pair_payload(pair) -> dict[str, Any]:
             "overshoot": pair.overshoot_pnl_usd,
         },
         "legs": {
-            "current_no": candidate_payload(pair.current_no),
-            "next_yes": candidate_payload(pair.next_yes),
+            "current_no": {
+                **candidate_payload(pair.current_no),
+                "entry_passport": current_passport,
+                "entry_passport_status": (
+                    "complete" if current_passport is not None else "unavailable"
+                ),
+            },
+            "next_yes": {
+                **candidate_payload(pair.next_yes),
+                "entry_passport": next_passport,
+                "entry_passport_status": (
+                    "complete" if next_passport is not None else "unavailable"
+                ),
+            },
         },
         "opened_at_utc": utc_now(),
         "tp_value_usd": None,
     }
+
+
+def position_has_complete_entry_passport(payload: dict[str, Any]) -> bool:
+    if payload.get("position_type") == "transition_pair":
+        legs = payload.get("legs") or {}
+        return bool(legs) and all(
+            isinstance(leg, dict)
+            and leg.get("entry_passport_status") == "complete"
+            for leg in legs.values()
+        )
+    return payload.get("entry_passport_status") == "complete"
 
 
 def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
@@ -819,6 +945,25 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
     }
     independent_days = {
         market_date for _, market_date in independent_keys if market_date
+    }
+    passport_started_at = str(
+        state.get("passport_prospective_started_at_utc")
+        or state.get("prospective_started_at_utc")
+        or ""
+    )
+    passport_final_closed = [
+        row
+        for row in final_closed
+        if position_has_complete_entry_passport(row)
+        and str(row.get("opened_at_utc") or "") >= passport_started_at
+    ]
+    passport_independent_keys = {
+        (str(row.get("city") or ""), str(row.get("market_date") or ""))
+        for row in passport_final_closed
+        if row.get("city") and row.get("market_date")
+    }
+    passport_independent_days = {
+        market_date for _, market_date in passport_independent_keys if market_date
     }
     required_closed = 20
     required_days = 3
@@ -871,6 +1016,17 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
             "required_independent_days": required_days,
             "independent_days": len(independent_days),
             "met": evidence_met,
+        },
+        "passport_evidence_gate": {
+            "started_at_utc": passport_started_at,
+            "required_independent_closed": required_closed,
+            "independent_closed": len(passport_independent_keys),
+            "required_independent_days": required_days,
+            "independent_days": len(passport_independent_days),
+            "met": (
+                len(passport_independent_keys) >= required_closed
+                and len(passport_independent_days) >= required_days
+            ),
         },
         "pnl_after_costs": totals,
         "pnl_without_largest_winner": without_largest,
@@ -1184,7 +1340,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 else 0.0
             )
             if pair.expected_pnl_usd > single_expected_pnl:
-                payload = pair_payload(pair)
+                payload = pair_payload(pair, source_rows=rows)
                 payload["entry_fee_usd"] = (
                     taker_fee(
                         pair.contracts,
@@ -1268,8 +1424,15 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             candidate.quote.ask,
             args.fee_rate,
         )
+        passport = entry_passport_from_row(
+            candidate, row_for_candidate(rows, candidate)
+        )
         state["active"][city_key] = {
             **candidate_payload(candidate),
+            "entry_passport": passport,
+            "entry_passport_status": (
+                "complete" if passport is not None else "unavailable"
+            ),
             "stake_usd": args.stake_usd,
             "entry_price": entry_price,
             "entry_fee_usd": entry_fee,
