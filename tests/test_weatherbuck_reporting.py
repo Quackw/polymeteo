@@ -368,8 +368,11 @@ def test_settlement_readiness_proves_completed_v7_position_is_discoverable(
 
     assert readiness == {
         "cohort_dir": "degree_transition_fee_v7",
+        "positions_considered": 2,
         "eligible_positions": 1,
+        "not_yet_eligible_positions": 1,
         "discoverable_positions": 1,
+        "invalid_market_date_positions": [],
         "missing_positions": [],
         "ready": True,
     }
@@ -405,6 +408,37 @@ def test_settlement_readiness_names_unrecoverable_v7_position(
     assert readiness["missing_positions"] == [
         "awaiting_settlement:unknown"
     ]
+
+
+def test_settlement_readiness_reports_invalid_market_date(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "degree_transition_fee_v7"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active": {
+                    "broken": {
+                        "market_date": "not-a-date",
+                        "token_id": "broken-token",
+                    }
+                },
+                "awaiting_settlement": {},
+                "closed": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    readiness = settlement_refresh.cohort_settlement_readiness(
+        tmp_path,
+        datetime(2026, 7, 31, tzinfo=timezone.utc).date(),
+    )
+
+    assert readiness["ready"] is False
+    assert readiness["positions_considered"] == 1
+    assert readiness["invalid_market_date_positions"] == ["active:broken"]
 
 
 def test_settlement_refresh_recovers_legacy_transition_slug_by_token(

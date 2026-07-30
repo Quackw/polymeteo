@@ -304,8 +304,11 @@ def cohort_settlement_readiness(
     identity_cache = read(
         out / cohort_dir / "settlement_identity_cache.json"
     )
+    considered = 0
     eligible = 0
     discoverable = 0
+    not_yet_eligible = 0
+    invalid_market_dates: list[str] = []
     missing: list[str] = []
     for lifecycle in ("active", "awaiting_settlement"):
         collection = state.get(lifecycle, {})
@@ -314,13 +317,16 @@ def cohort_settlement_readiness(
         for key, position in collection.items():
             if not isinstance(position, dict):
                 continue
+            considered += 1
             try:
                 market_day = date.fromisoformat(
                     str(position.get("market_date") or "")
                 )
             except ValueError:
+                invalid_market_dates.append(f"{lifecycle}:{key}")
                 continue
             if market_day >= today:
+                not_yet_eligible += 1
                 continue
             eligible += 1
             position_slugs = {
@@ -345,10 +351,13 @@ def cohort_settlement_readiness(
                 missing.append(f"{lifecycle}:{key}")
     return {
         "cohort_dir": str(cohort_dir),
+        "positions_considered": considered,
         "eligible_positions": eligible,
+        "not_yet_eligible_positions": not_yet_eligible,
         "discoverable_positions": discoverable,
+        "invalid_market_date_positions": sorted(invalid_market_dates),
         "missing_positions": sorted(missing),
-        "ready": not missing,
+        "ready": not missing and not invalid_market_dates,
     }
 
 
