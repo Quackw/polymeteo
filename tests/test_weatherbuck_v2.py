@@ -24,6 +24,22 @@ def test_jsonl_reader_keeps_only_bounded_fresh_tail(tmp_path: Path) -> None:
     assert [row["row"] for row in rows] == [5, 6, 7]
 
 
+def test_jsonl_reader_uses_byte_tail_before_row_tail(tmp_path: Path) -> None:
+    journal = tmp_path / "large-fifth.jsonl"
+    journal.write_text(
+        '{"row": 1, "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}\n'
+        '{"row": 2, "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}\n'
+        '{"row": 3, "padding": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}\n',
+        encoding="utf-8",
+    )
+
+    rows = weatherbuck_v2.read_jsonl(journal, max_rows=3, max_bytes=75)
+
+    # The partial first line is discarded.  The fresh complete observation is
+    # kept without reading the old archive portion.
+    assert [row["row"] for row in rows] == [3]
+
+
 def leg(rank: int, center: float, token: str, *, price: float = 0.2) -> dict:
     return {
         "rank": rank,

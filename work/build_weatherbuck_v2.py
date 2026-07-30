@@ -57,22 +57,20 @@ def read_jsonl(
     path: Path,
     *,
     max_rows: int = 512,
+    max_bytes: int = 8 * 1024 * 1024,
 ) -> list[dict[str, Any]]:
-    """Read only a bounded fresh tail so a paper observer stays lightweight."""
-    rows: deque[dict[str, Any]] = deque(maxlen=max_rows)
-    try:
-        handle = path.open("r", encoding="utf-8")
-    except OSError:
+    """Read a bounded *byte* and row tail of a JSONL journal.
+
+    Keeping only 512 rows was not enough by itself: the old version still
+    walked and decoded every row in a growing fifth-layer journal before
+    dropping the older ones.  That makes a five-minute paper calculation grow
+    with archive size.  The weather index only needs the recent observations;
+    case-level entry evidence is persisted in its own state.  Read the fresh
+    tail directly and retain the same last-row semantics for callers.
+    """
+    if max_rows <= 0 or max_bytes <= 0:
         return []
-    with handle:
-        for line in handle:
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(row, dict):
-                rows.append(row)
-    return list(rows)
+    return read_jsonl_tail_bytes(path, max_bytes=max_bytes)[-max_rows:]
 
 
 def read_jsonl_tail_bytes(path: Path, *, max_bytes: int = 8 * 1024 * 1024) -> list[dict[str, Any]]:
