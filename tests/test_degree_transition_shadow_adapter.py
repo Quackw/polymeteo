@@ -48,6 +48,11 @@ def row(*, side, token, captured, bid=0.10, ask=0.20):
         "bucket_interval_market_unit": {"low": 18.5, "high": 19.5, "unit": "C"},
         "side": side,
         "token_id": token,
+        "event_slug": "highest-temperature-in-helsinki-on-july-23",
+        "event_url": (
+            "https://polymarket.com/event/"
+            "highest-temperature-in-helsinki-on-july-23"
+        ),
         "best_bid": bid,
         "best_ask": ask,
         "bid_depth_usd": 10,
@@ -185,11 +190,19 @@ def test_new_position_freezes_model_weather_and_book_passport(tmp_path):
     position = next(iter(state["active"].values()))
     passport = position["entry_passport"]
     assert position["entry_passport_status"] == "complete"
+    assert (
+        position["event_slug"]
+        == "highest-temperature-in-helsinki-on-july-23"
+    )
     assert passport["schema_version"] == "degree_transition_entry_passport_v2"
     assert len(passport["adapter_code_sha256"]) == 64
     assert passport["model_snapshot"]["aifs"]["cycle_utc"] == "2026-07-23T00:00:00+00:00"
     assert passport["weather_snapshot"]["source"] == "official"
     assert passport["book_snapshot"]["book_hash"] == "book-test"
+    assert (
+        passport["market_identity"]["event_slug"]
+        == "highest-temperature-in-helsinki-on-july-23"
+    )
     assert passport["model_snapshot_sha256"]
     assert passport["weather_snapshot_sha256"]
     assert passport["book_snapshot_sha256"]

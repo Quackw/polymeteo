@@ -268,6 +268,75 @@ def test_settlement_refresh_includes_compact_executor_events(tmp_path: Path) -> 
     assert "temperature-in-ankara-on-july-24" in slugs
 
 
+def test_settlement_refresh_includes_degree_transition_event(tmp_path: Path) -> None:
+    state_dir = tmp_path / "degree_transition_fee_v4"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active": {},
+                "awaiting_settlement": {
+                    "case": {
+                        "market_date": "2026-07-24",
+                        "token_id": "yes-helsinki",
+                        "event_slug": (
+                            "highest-temperature-in-helsinki-on-july-24"
+                        ),
+                    }
+                },
+                "closed": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 7, 25, tzinfo=timezone.utc).date(),
+    )
+
+    assert "highest-temperature-in-helsinki-on-july-24" in slugs
+
+
+def test_settlement_refresh_recovers_legacy_transition_slug_by_token(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "degree_transition_fee_v4"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active": {},
+                "awaiting_settlement": {
+                    "case": {
+                        "market_date": "2026-07-24",
+                        "token_id": "legacy-token",
+                    }
+                },
+                "closed": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (state_dir / "prefilter_signals.jsonl").write_text(
+        json.dumps(
+            {
+                "token_id": "legacy-token",
+                "event_slug": "legacy-helsinki-july-24",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 7, 25, tzinfo=timezone.utc).date(),
+    )
+
+    assert "legacy-helsinki-july-24" in slugs
+
+
 def test_settlement_timezones_cover_istanbul_and_moscow() -> None:
     now = datetime(2026, 7, 25, 12, tzinfo=timezone.utc)
 

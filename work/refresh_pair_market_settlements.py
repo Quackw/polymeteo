@@ -28,10 +28,149 @@ COMPACT_SOURCE_FILES = (
     ("COMPACT_STRATEGY_PORTFOLIO_SHADOW.json", "selected"),
     ("compact_portfolio_execution_shadow_state.json", "orders"),
 )
+DEGREE_TRANSITION_STATE = Path("degree_transition_fee_v4/state.json")
+DEGREE_TRANSITION_PREFILTER = Path(
+    "degree_transition_fee_v4/prefilter_signals.jsonl"
+)
+DEGREE_TRANSITION_ARCHIVE = Path(
+    "degree_transition_fee_v4/census_archive"
+)
+DEGREE_TRANSITION_IDENTITY_CACHE = Path(
+    "degree_transition_fee_v4/settlement_identity_cache.json"
+)
 
 
 def row_event_slug(row: dict[str, Any]) -> str:
     return event_slug(row.get("event_url")) or str(row.get("event_slug") or "").strip("/")
+
+
+def nested_rows(value: Any):
+    """Yield dictionaries from a paper position without changing its state."""
+
+    if isinstance(value, dict):
+        yield value
+        for child in value.values():
+            yield from nested_rows(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from nested_rows(child)
+
+
+def transition_state_slugs(out: Path, today: date) -> set[str]:
+    """Discover completed markets owned by the degree-transition shadow.
+
+    New positions carry the event slug directly.  Older positions are
+    recoverable by matching their token ids against the immutable prefilter
+    census, so a deployment upgrade cannot strand them forever.
+    """
+
+    state = read(out / DEGREE_TRANSITION_STATE)
+    positions = []
+    for collection in ("active", "awaiting_settlement"):
+        values = state.get(collection, {})
+        if isinstance(values, dict):
+            positions.extend(
+                row for row in values.values() if isinstance(row, dict)
+            )
+
+    identity_path = out / DEGREE_TRANSITION_IDENTITY_CACHE
+    identity_cache = read(identity_path)
+    cache_changed = False
+    slugs: set[str] = set()
+    missing_tokens: set[str] = set()
+    for position in positions:
+        try:
+            market_day = date.fromisoformat(
+                str(position.get("market_date") or "")
+            )
+        except ValueError:
+            continue
+        if market_day >= today:
+            continue
+        position_has_slug = False
+        position_tokens: set[str] = set()
+        for row in nested_rows(position):
+            slug = row_event_slug(row)
+            if slug:
+                slugs.add(slug)
+                position_has_slug = True
+            token = str(row.get("token_id") or "").strip()
+            if token:
+                position_tokens.add(token)
+                cached_slug = str(identity_cache.get(token) or "").strip("/")
+                if cached_slug:
+                    slugs.add(cached_slug)
+                    position_has_slug = True
+            if slug and token and identity_cache.get(token) != slug:
+                identity_cache[token] = slug
+                cache_changed = True
+        if position_has_slug:
+            # The event resolves all token legs together.  No census fallback
+            # is necessary when at least one nested record identifies it.
+            continue
+        missing_tokens.update(position_tokens)
+
+    if not missing_tokens:
+        if cache_changed:
+            incoming = identity_path.with_name(identity_path.name + ".incoming")
+            incoming.write_text(
+                json.dumps(
+                    identity_cache,
+                    ensure_ascii=False,
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            os.replace(incoming, identity_path)
+        return slugs
+
+    census_paths = [out / DEGREE_TRANSITION_PREFILTER]
+    census_paths.extend(
+        sorted((out / DEGREE_TRANSITION_ARCHIVE).glob("*.jsonl"))
+    )
+    for path in census_paths:
+        try:
+            stream = path.open(encoding="utf-8")
+        except OSError:
+            continue
+        with stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(row, dict):
+                    continue
+                if str(row.get("token_id") or "").strip() not in missing_tokens:
+                    continue
+                slug = row_event_slug(row)
+                if slug:
+                    slugs.add(slug)
+                    token = str(row.get("token_id") or "").strip()
+                    if token and identity_cache.get(token) != slug:
+                        identity_cache[token] = slug
+                        cache_changed = True
+                    missing_tokens.discard(token)
+                    if not missing_tokens:
+                        break
+        if not missing_tokens:
+            break
+    if cache_changed:
+        incoming = identity_path.with_name(identity_path.name + ".incoming")
+        incoming.write_text(
+            json.dumps(
+                identity_cache,
+                ensure_ascii=False,
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        os.replace(incoming, identity_path)
+    return slugs
 
 
 def now_utc() -> str:
@@ -100,7 +239,7 @@ def fetch(slug: str) -> dict[str, Any]:
 
 
 def candidate_slugs(out: Path, today: date) -> set[str]:
-    slugs = set()
+    slugs = transition_state_slugs(out, today)
     for path in sorted(out.glob("weather_strategy_arbiter_*.json")):
         if not CANONICAL.fullmatch(path.name):
             continue

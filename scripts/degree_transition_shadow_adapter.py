@@ -1052,6 +1052,19 @@ def snapshot_hash(payload: Any) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def market_identity_from_row(row: dict[str, Any] | None) -> dict[str, str]:
+    """Keep settlement identity beside the immutable entry evidence."""
+
+    if row is None:
+        return {}
+    identity = {}
+    for key in ("event_slug", "event_url", "market_id"):
+        value = str(row.get(key) or "").strip()
+        if value:
+            identity[key] = value
+    return identity
+
+
 def entry_passport_from_row(
     candidate: Candidate,
     row: dict[str, Any] | None,
@@ -1067,6 +1080,7 @@ def entry_passport_from_row(
 
     if row is None:
         return None
+    market_identity = market_identity_from_row(row)
     model_snapshot = row.get("model_features") or {}
     weather_snapshot = row.get("weather_facts") or {}
     book_snapshot = {
@@ -1095,7 +1109,9 @@ def entry_passport_from_row(
             "unit": candidate.unit,
             "side": candidate.side,
             "token_id": candidate.token_id,
+            **market_identity,
         },
+        "market_identity": market_identity,
         "model_snapshot": model_snapshot,
         "model_snapshot_sha256": snapshot_hash(model_snapshot),
         "weather_snapshot": weather_snapshot,
@@ -1972,8 +1988,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             row_for_candidate(rows, candidate),
             comparison_ladder_snapshot=comparison_snapshot,
         )
+        market_identity = (
+            (passport or {}).get("market_identity") or {}
+        )
         state["active"][city_key] = {
             **candidate_payload(candidate),
+            **market_identity,
             "entry_passport": passport,
             "entry_passport_status": entry_passport_status(passport),
             "comparison_tracks": comparison_tracks_from_snapshot(
