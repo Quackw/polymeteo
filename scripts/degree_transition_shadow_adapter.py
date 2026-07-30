@@ -47,7 +47,7 @@ except ModuleNotFoundError:
     )
 
 SCHEMA = "degree_transition_prospective_shadow_v1"
-ENTRY_PASSPORT_SCHEMA = "degree_transition_entry_passport_v1"
+ENTRY_PASSPORT_SCHEMA = "degree_transition_entry_passport_v2"
 # The schema says how to read a passport; this fingerprint says exactly which
 # adapter code created it.  It is evidence only and never changes selection.
 ADAPTER_CODE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -294,10 +294,30 @@ def normalize_entry_passport_status(position: Any) -> None:
         for leg in (position.get("legs") or {}).values():
             normalize_entry_passport_status(leg)
         return
-    if position.get("entry_passport") is None:
-        position.setdefault("entry_passport_status", "legacy_unavailable")
-    else:
-        position.setdefault("entry_passport_status", "complete")
+    position["entry_passport_status"] = entry_passport_status(
+        position.get("entry_passport")
+    )
+
+
+def entry_passport_status(passport: Any) -> str:
+    """Classify evidence completeness without affecting paper selection."""
+
+    if not isinstance(passport, dict):
+        return "legacy_unavailable"
+    if passport.get("schema_version") != ENTRY_PASSPORT_SCHEMA:
+        return "legacy_incomplete_ladder"
+    comparison = passport.get("comparison_ladder_snapshot")
+    if not isinstance(comparison, dict):
+        return "incomplete_comparison_ladder"
+    required = (
+        "current_yes",
+        "current_no",
+        "higher_step_1_yes",
+        "higher_step_2_yes",
+    )
+    if any(not isinstance(comparison.get(key), dict) for key in required):
+        return "incomplete_comparison_ladder"
+    return "complete"
 
 
 def read_incremental(
@@ -751,6 +771,71 @@ def candidate_payload(candidate: Candidate) -> dict[str, Any]:
     }
 
 
+def comparison_ladder_snapshot(
+    candidates: Iterable[Candidate],
+) -> dict[str, Any]:
+    """Freeze the requested alternatives without changing selection.
+
+    Temperature markets do not always advance in literal one-degree buckets
+    (US ranges often advance by 2°F), so the two higher steps mean the next
+    two listed market buckets.
+    """
+
+    rows = list(candidates)
+    yes_rows = sorted(
+        (row for row in rows if row.side == "YES"),
+        key=lambda row: row.bucket,
+    )
+    current_yes = next(
+        (
+            row
+            for row in yes_rows
+            if row.observed_max is not None
+            and row.bucket_contains(row.observed_max)
+        ),
+        None,
+    )
+    current_no = None
+    higher: list[Candidate] = []
+    if current_yes is not None:
+        current_no = next(
+            (
+                row
+                for row in rows
+                if row.side == "NO" and row.bucket == current_yes.bucket
+            ),
+            None,
+        )
+        higher = [
+            row for row in yes_rows if row.bucket > current_yes.bucket
+        ][:2]
+
+    def frozen(row: Candidate | None) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        payload = candidate_payload(row)
+        payload["delta_market_unit"] = (
+            row.bucket - current_yes.bucket
+            if current_yes is not None
+            else None
+        )
+        return payload
+
+    return {
+        "schema_version": "degree_transition_comparison_ladder_v1",
+        "observed_max": (
+            current_yes.observed_max if current_yes is not None else None
+        ),
+        "market_unit": (
+            current_yes.unit if current_yes is not None else None
+        ),
+        "current_yes": frozen(current_yes),
+        "current_no": frozen(current_no),
+        "higher_step_1_yes": frozen(higher[0] if len(higher) > 0 else None),
+        "higher_step_2_yes": frozen(higher[1] if len(higher) > 1 else None),
+    }
+
+
 def row_for_candidate(
     rows: Iterable[dict[str, Any]], candidate: Candidate
 ) -> dict[str, Any] | None:
@@ -784,7 +869,10 @@ def snapshot_hash(payload: Any) -> str:
 
 
 def entry_passport_from_row(
-    candidate: Candidate, row: dict[str, Any] | None
+    candidate: Candidate,
+    row: dict[str, Any] | None,
+    *,
+    comparison_ladder_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Freeze the input evidence for a new paper position.
 
@@ -830,6 +918,10 @@ def entry_passport_from_row(
         "weather_snapshot_sha256": snapshot_hash(weather_snapshot),
         "book_snapshot": book_snapshot,
         "book_snapshot_sha256": snapshot_hash(book_snapshot),
+        "comparison_ladder_snapshot": comparison_ladder_snapshot,
+        "comparison_ladder_snapshot_sha256": snapshot_hash(
+            comparison_ladder_snapshot
+        ),
     }
 
 
@@ -885,13 +977,20 @@ def migrate_probability_semantics(payload: dict[str, Any]) -> bool:
 
 
 def pair_payload(
-    pair, *, source_rows: Iterable[dict[str, Any]] = ()
+    pair,
+    *,
+    source_rows: Iterable[dict[str, Any]] = (),
+    comparison_ladder_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     current_passport = entry_passport_from_row(
-        pair.current_no, row_for_candidate(source_rows, pair.current_no)
+        pair.current_no,
+        row_for_candidate(source_rows, pair.current_no),
+        comparison_ladder_snapshot=comparison_ladder_snapshot,
     )
     next_passport = entry_passport_from_row(
-        pair.next_yes, row_for_candidate(source_rows, pair.next_yes)
+        pair.next_yes,
+        row_for_candidate(source_rows, pair.next_yes),
+        comparison_ladder_snapshot=comparison_ladder_snapshot,
     )
     return {
         "position_type": "transition_pair",
@@ -912,16 +1011,14 @@ def pair_payload(
             "current_no": {
                 **candidate_payload(pair.current_no),
                 "entry_passport": current_passport,
-                "entry_passport_status": (
-                    "complete" if current_passport is not None else "unavailable"
+                "entry_passport_status": entry_passport_status(
+                    current_passport
                 ),
             },
             "next_yes": {
                 **candidate_payload(pair.next_yes),
                 "entry_passport": next_passport,
-                "entry_passport_status": (
-                    "complete" if next_passport is not None else "unavailable"
-                ),
+                "entry_passport_status": entry_passport_status(next_passport),
             },
         },
         "opened_at_utc": utc_now(),
@@ -1338,6 +1435,7 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             rows,
             max_confirmation=max_confirmation,
         )
+        comparison_snapshot = comparison_ladder_snapshot(candidates)
         decision_key = "|".join(case_key) + "|" + str(max((r.get("captured_at_utc", "") for r in rows), default=""))
         if decision_key in state["seen_decisions"]:
             continue
@@ -1382,7 +1480,11 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 else 0.0
             )
             if pair.expected_pnl_usd > single_expected_pnl:
-                payload = pair_payload(pair, source_rows=rows)
+                payload = pair_payload(
+                    pair,
+                    source_rows=rows,
+                    comparison_ladder_snapshot=comparison_snapshot,
+                )
                 payload["entry_fee_usd"] = (
                     taker_fee(
                         pair.contracts,
@@ -1467,14 +1569,14 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             args.fee_rate,
         )
         passport = entry_passport_from_row(
-            candidate, row_for_candidate(rows, candidate)
+            candidate,
+            row_for_candidate(rows, candidate),
+            comparison_ladder_snapshot=comparison_snapshot,
         )
         state["active"][city_key] = {
             **candidate_payload(candidate),
             "entry_passport": passport,
-            "entry_passport_status": (
-                "complete" if passport is not None else "unavailable"
-            ),
+            "entry_passport_status": entry_passport_status(passport),
             "stake_usd": args.stake_usd,
             "entry_price": entry_price,
             "entry_fee_usd": entry_fee,

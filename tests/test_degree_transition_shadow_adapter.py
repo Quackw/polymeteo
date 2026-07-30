@@ -9,11 +9,16 @@ import pytest
 from scripts.degree_transition_shadow_adapter import (
     _prefilter_cohort_id,
     append_prefilter_census,
+    best_transition_pair,
     build_report,
     candidate_from_row,
     candidate_payload,
+    comparison_ladder_snapshot,
+    entry_passport_status,
+    ladder_candidates,
     load_state,
     migrate_probability_semantics,
+    pair_payload,
     run,
 )
 
@@ -140,12 +145,30 @@ def test_new_position_freezes_model_weather_and_book_passport(tmp_path):
     append(book, row(
         side="NO", token="no19", captured="2026-07-23T10:01:00+00:00", ask=0.8
     ))
+    for bucket, probability in ((20, 0.25), (21, 0.10)):
+        higher = row(
+            side="YES",
+            token=f"yes{bucket}",
+            captured="2026-07-23T10:01:00+00:00",
+            bid=0.10,
+            ask=0.40,
+        )
+        higher["bucket_c"] = bucket
+        higher["bucket_interval_market_unit"] = {
+            "low": bucket - 0.5,
+            "high": bucket + 0.5,
+            "unit": "C",
+        }
+        higher["model_features"]["exact_bucket_probability"][
+            "probability"
+        ] = probability
+        append(book, higher)
     run(args(tmp_path, book))
     state = json.loads((tmp_path / "state.json").read_text())
     position = next(iter(state["active"].values()))
     passport = position["entry_passport"]
     assert position["entry_passport_status"] == "complete"
-    assert passport["schema_version"] == "degree_transition_entry_passport_v1"
+    assert passport["schema_version"] == "degree_transition_entry_passport_v2"
     assert len(passport["adapter_code_sha256"]) == 64
     assert passport["model_snapshot"]["aifs"]["cycle_utc"] == "2026-07-23T00:00:00+00:00"
     assert passport["weather_snapshot"]["source"] == "official"
@@ -153,6 +176,150 @@ def test_new_position_freezes_model_weather_and_book_passport(tmp_path):
     assert passport["model_snapshot_sha256"]
     assert passport["weather_snapshot_sha256"]
     assert passport["book_snapshot_sha256"]
+    comparison = passport["comparison_ladder_snapshot"]
+    assert comparison["current_yes"]["token_id"] == "yes19"
+    assert comparison["current_no"]["token_id"] == "no19"
+    assert comparison["higher_step_1_yes"]["token_id"] == "yes20"
+    assert comparison["higher_step_2_yes"]["token_id"] == "yes21"
+    assert comparison["higher_step_1_yes"]["delta_market_unit"] == 1
+    assert comparison["higher_step_2_yes"]["delta_market_unit"] == 2
+    assert passport["comparison_ladder_snapshot_sha256"]
+
+
+def test_comparison_ladder_uses_native_fahrenheit_market_steps():
+    captured = "2026-07-23T10:01:00+00:00"
+    rows = []
+    for bucket, low, high, probability in (
+        (88, 87.5, 89.5, 0.60),
+        (90, 89.5, 91.5, 0.25),
+        (92, 91.5, 93.5, 0.10),
+    ):
+        payload = row(
+            side="YES",
+            token=f"yes{bucket}",
+            captured=captured,
+            bid=0.10,
+            ask=0.20,
+        )
+        payload.update(
+            {
+                "icao": "KBKF",
+                "city": "Denver",
+                "market_unit": "F",
+                "bucket_c": bucket,
+                "bucket_interval_market_unit": {
+                    "low": low,
+                    "high": high,
+                    "unit": "F",
+                },
+            }
+        )
+        payload["weather_facts"]["observed_max_market_unit"] = 88
+        payload["model_features"]["exact_bucket_probability"][
+            "probability"
+        ] = probability
+        rows.append(payload)
+    current_no = dict(rows[0])
+    current_no.update({"side": "NO", "token_id": "no88", "best_ask": 0.80})
+    rows.append(current_no)
+
+    snapshot = comparison_ladder_snapshot(ladder_candidates(rows))
+
+    assert snapshot["market_unit"] == "F"
+    assert snapshot["current_yes"]["bucket"] == 88
+    assert snapshot["current_no"]["token_id"] == "no88"
+    assert snapshot["higher_step_1_yes"]["bucket"] == 90
+    assert snapshot["higher_step_2_yes"]["bucket"] == 92
+    assert snapshot["higher_step_1_yes"]["delta_market_unit"] == 2
+    assert snapshot["higher_step_2_yes"]["delta_market_unit"] == 4
+
+
+def test_transition_pair_legs_freeze_the_same_comparison_ladder():
+    captured = "2026-07-23T13:25:00+00:00"
+    rows = [
+        ladder_row(
+            bucket=21,
+            side="YES",
+            token="yes21",
+            captured=captured,
+            probability=0.30,
+            bid=0.77,
+            ask=0.82,
+        ),
+        ladder_row(
+            bucket=21,
+            side="NO",
+            token="no21",
+            captured=captured,
+            probability=0.30,
+            bid=0.20,
+            ask=0.23,
+        ),
+        ladder_row(
+            bucket=22,
+            side="YES",
+            token="yes22",
+            captured=captured,
+            probability=0.55,
+            bid=0.20,
+            ask=0.23,
+        ),
+        ladder_row(
+            bucket=23,
+            side="YES",
+            token="yes23",
+            captured=captured,
+            probability=0.10,
+            bid=0.03,
+            ask=0.40,
+        ),
+    ]
+    candidates = ladder_candidates(rows)
+    snapshot = comparison_ladder_snapshot(candidates)
+    pair = best_transition_pair(
+        candidates,
+        budget_usd=1.0,
+        fee_rate=0.01,
+        max_age_seconds=10**9,
+    )
+
+    assert pair is not None
+    payload = pair_payload(
+        pair,
+        source_rows=rows,
+        comparison_ladder_snapshot=snapshot,
+    )
+    current = payload["legs"]["current_no"]["entry_passport"]
+    next_yes = payload["legs"]["next_yes"]["entry_passport"]
+    assert current["comparison_ladder_snapshot"] == snapshot
+    assert next_yes["comparison_ladder_snapshot"] == snapshot
+    assert (
+        current["comparison_ladder_snapshot_sha256"]
+        == next_yes["comparison_ladder_snapshot_sha256"]
+    )
+
+
+def test_old_or_partial_passport_cannot_enter_clean_evidence_cohort():
+    assert (
+        entry_passport_status(
+            {"schema_version": "degree_transition_entry_passport_v1"}
+        )
+        == "legacy_incomplete_ladder"
+    )
+    assert (
+        entry_passport_status(
+            {
+                "schema_version": "degree_transition_entry_passport_v2",
+                "comparison_ladder_snapshot": {
+                    "current_yes": {},
+                    "current_no": {},
+                    "higher_step_1_yes": {},
+                    "higher_step_2_yes": None,
+                },
+            }
+        )
+        == "incomplete_comparison_ladder"
+    )
 
 
 def test_legacy_closed_position_does_not_count_as_passport_cohort(tmp_path):
