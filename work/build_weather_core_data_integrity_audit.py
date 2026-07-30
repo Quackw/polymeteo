@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -40,6 +41,16 @@ SPECIAL_STATION_TIMEZONES = {
     # be evaluated against the market's local calendar date.
     "UUWW": "Europe/Moscow",
 }
+
+# Paper journals can legitimately contain serialized weather and order-book
+# passports larger than Python's conservative 128 KiB CSV default.
+_csv_field_limit = sys.maxsize
+while True:
+    try:
+        csv.field_size_limit(_csv_field_limit)
+        break
+    except OverflowError:
+        _csv_field_limit //= 10
 
 
 def latest_file(pattern: str) -> Path | None:

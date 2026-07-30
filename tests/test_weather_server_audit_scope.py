@@ -4,7 +4,10 @@ import json
 from pathlib import Path
 
 from work.build_active_market_coverage_reconciliation import build, runtime_source_stations
-from work.build_weather_core_data_integrity_audit import priority_board_identity_blockers
+from work.build_weather_core_data_integrity_audit import (
+    priority_board_identity_blockers,
+    read_csv,
+)
 
 
 def _write_json(path: Path, payload: object) -> None:
@@ -61,3 +64,13 @@ def test_short_priority_board_is_not_a_global_coverage_failure() -> None:
 
     assert priority_board_identity_blockers(rows, station_count=12) == []
     assert priority_board_identity_blockers([], station_count=0) == ["pult empty"]
+
+
+def test_integrity_audit_reads_large_paper_passports(tmp_path: Path) -> None:
+    path = tmp_path / "journal.csv"
+    payload = "x" * 200_000
+    path.write_text(f"station,passport\nAAAA,{payload}\n", encoding="utf-8")
+
+    rows = read_csv(path)
+
+    assert rows == [{"station": "AAAA", "passport": payload}]
