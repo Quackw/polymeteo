@@ -1248,7 +1248,7 @@ def position_has_complete_entry_passport(payload: dict[str, Any]) -> bool:
 def comparison_portfolios(
     positions: Iterable[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Aggregate only independent, officially settled comparison tracks."""
+    """Show the full clean comparison cohort and settled PnL separately."""
 
     policies = ("fast_tp25", "partial_25_75", "hold")
     output: dict[str, Any] = {
@@ -1263,10 +1263,19 @@ def comparison_portfolios(
         }
         for position in rows:
             result = (position.get("comparison_results") or {}).get(role)
-            if not isinstance(result, dict):
-                status_counts["missing_result"] += 1
-                continue
-            status = str(result.get("status") or "missing_status")
+            track = (position.get("comparison_tracks") or {}).get(role)
+            if isinstance(result, dict):
+                status = str(result.get("status") or "missing_status")
+            elif not isinstance(track, dict):
+                status = "missing_track"
+            elif track.get("entry_execution_status") != "executable":
+                status = "entry_unavailable"
+            elif position.get("_comparison_lifecycle") == "active":
+                status = "tracking_open"
+            elif position.get("_comparison_lifecycle") == "awaiting":
+                status = "awaiting_official_settlement"
+            else:
+                status = "missing_result"
             status_counts[status] += 1
             if status != "officially_settled":
                 continue
@@ -1293,11 +1302,22 @@ def comparison_portfolios(
             "total_stake_usd": round(
                 sum(
                     float(
-                        (
+                        ((
                             (position.get("comparison_results") or {})
                             .get(role, {})
                             .get("stake_usd")
-                        )
+                        ) or (
+                            (position.get("comparison_tracks") or {})
+                            .get(role, {})
+                            .get("stake_usd")
+                            if (
+                                (position.get("comparison_tracks") or {})
+                                .get(role, {})
+                                .get("entry_execution_status")
+                                == "executable"
+                            )
+                            else 0.0
+                        ))
                         or 0.0
                     )
                     for position in rows
@@ -1354,6 +1374,22 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
         if position_has_complete_entry_passport(row)
         and str(row.get("opened_at_utc") or "") >= passport_started_at
     ]
+    passport_comparison_positions: list[dict[str, Any]] = []
+    for lifecycle, lifecycle_rows in (
+        ("active", active),
+        ("awaiting", awaiting_settlement),
+        ("closed", passport_final_closed),
+    ):
+        for row in lifecycle_rows:
+            if not (
+                position_has_complete_entry_passport(row)
+                and str(row.get("opened_at_utc") or "")
+                >= passport_started_at
+            ):
+                continue
+            passport_comparison_positions.append(
+                {**row, "_comparison_lifecycle": lifecycle}
+            )
     passport_independent_keys = {
         (str(row.get("city") or ""), str(row.get("market_date") or ""))
         for row in passport_final_closed
@@ -1480,7 +1516,7 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
             "positions_by_status": dict(sorted(passport_status_counts.items())),
         },
         "comparison_portfolios": comparison_portfolios(
-            passport_final_closed
+            passport_comparison_positions
         ),
         "pnl_after_costs": totals,
         "pnl_without_largest_winner": without_largest,

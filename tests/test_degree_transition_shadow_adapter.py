@@ -431,6 +431,19 @@ def test_four_frozen_alternatives_are_tracked_and_settled_independently(
         "higher_step_1_yes": "yes22",
         "higher_step_2_yes": "yes23",
     }
+    open_portfolios = opened_report["comparison_portfolios"]["roles"]
+    assert all(
+        open_portfolios[role]["positions_considered"] == 1
+        for role in open_portfolios
+    )
+    assert all(
+        open_portfolios[role]["status_counts"] == {"tracking_open": 1}
+        for role in open_portfolios
+    )
+    assert all(
+        open_portfolios[role]["total_stake_usd"] == 1.0
+        for role in open_portfolios
+    )
 
     later = "2026-07-23T10:02:00+00:00"
     for payload in initial_rows:
