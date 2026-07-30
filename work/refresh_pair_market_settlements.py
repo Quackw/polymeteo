@@ -28,15 +28,9 @@ COMPACT_SOURCE_FILES = (
     ("COMPACT_STRATEGY_PORTFOLIO_SHADOW.json", "selected"),
     ("compact_portfolio_execution_shadow_state.json", "orders"),
 )
-DEGREE_TRANSITION_STATE = Path("degree_transition_fee_v4/state.json")
-DEGREE_TRANSITION_PREFILTER = Path(
-    "degree_transition_fee_v4/prefilter_signals.jsonl"
-)
-DEGREE_TRANSITION_ARCHIVE = Path(
-    "degree_transition_fee_v4/census_archive"
-)
-DEGREE_TRANSITION_IDENTITY_CACHE = Path(
-    "degree_transition_fee_v4/settlement_identity_cache.json"
+DEGREE_TRANSITION_COHORT_DIRS = (
+    Path("degree_transition_fee_v7"),
+    Path("degree_transition_fee_v4"),
 )
 LEGACY_EVENT_CITIES = {
     "EDDM": "munich",
@@ -112,7 +106,11 @@ def nested_rows(value: Any):
             yield from nested_rows(child)
 
 
-def transition_state_slugs(out: Path, today: date) -> set[str]:
+def cohort_transition_state_slugs(
+    out: Path,
+    today: date,
+    cohort_dir: Path,
+) -> set[str]:
     """Discover completed markets owned by the degree-transition shadow.
 
     New positions carry the event slug directly.  Older positions are
@@ -120,7 +118,7 @@ def transition_state_slugs(out: Path, today: date) -> set[str]:
     census, so a deployment upgrade cannot strand them forever.
     """
 
-    state = read(out / DEGREE_TRANSITION_STATE)
+    state = read(out / cohort_dir / "state.json")
     positions = []
     for collection in ("active", "awaiting_settlement"):
         values = state.get(collection, {})
@@ -129,7 +127,7 @@ def transition_state_slugs(out: Path, today: date) -> set[str]:
                 row for row in values.values() if isinstance(row, dict)
             )
 
-    identity_path = out / DEGREE_TRANSITION_IDENTITY_CACHE
+    identity_path = out / cohort_dir / "settlement_identity_cache.json"
     identity_cache = read(identity_path)
     cache_changed = False
     slugs: set[str] = set()
@@ -227,9 +225,9 @@ def transition_state_slugs(out: Path, today: date) -> set[str]:
             os.replace(incoming, identity_path)
         return slugs
 
-    census_paths = [out / DEGREE_TRANSITION_PREFILTER]
+    census_paths = [out / cohort_dir / "prefilter_signals.jsonl"]
     census_paths.extend(
-        sorted((out / DEGREE_TRANSITION_ARCHIVE).glob("*.jsonl"))
+        sorted((out / cohort_dir / "census_archive").glob("*.jsonl"))
     )
     for path in census_paths:
         try:
@@ -271,6 +269,17 @@ def transition_state_slugs(out: Path, today: date) -> set[str]:
             encoding="utf-8",
         )
         os.replace(incoming, identity_path)
+    return slugs
+
+
+def transition_state_slugs(out: Path, today: date) -> set[str]:
+    """Discover both the current evidence cohort and recoverable legacy rows."""
+
+    slugs: set[str] = set()
+    for cohort_dir in DEGREE_TRANSITION_COHORT_DIRS:
+        slugs.update(
+            cohort_transition_state_slugs(out, today, cohort_dir)
+        )
     return slugs
 
 

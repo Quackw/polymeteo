@@ -298,6 +298,41 @@ def test_settlement_refresh_includes_degree_transition_event(tmp_path: Path) -> 
     assert "highest-temperature-in-helsinki-on-july-24" in slugs
 
 
+def test_settlement_refresh_prioritizes_current_v7_cohort(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "degree_transition_fee_v7"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active": {},
+                "awaiting_settlement": {
+                    "case": {
+                        "market_date": "2026-07-30",
+                        "token_id": "yes-paris",
+                        "event_slug": (
+                            "highest-temperature-in-paris-on-july-30-2026"
+                        ),
+                    }
+                },
+                "closed": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 7, 31, tzinfo=timezone.utc).date(),
+    )
+
+    assert (
+        "highest-temperature-in-paris-on-july-30-2026"
+        in slugs
+    )
+
+
 def test_settlement_refresh_recovers_legacy_transition_slug_by_token(
     tmp_path: Path,
 ) -> None:
