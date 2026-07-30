@@ -57,6 +57,10 @@ MAX_QUOTE_AGE_MIN = float(os.environ.get("WEATHER_LIVE_MAX_QUOTE_AGE_MIN", "2.0"
 MAX_BOOK_AGE_MIN = float(os.environ.get("WEATHER_LIVE_MAX_BOOK_AGE_MIN", "2.5"))
 MIN_BOOK_DEPTH_USD = float(os.environ.get("WEATHER_LIVE_MIN_BOOK_DEPTH_USD", "1.0"))
 ALLOW_PREPRINT_TELEGRAM = os.environ.get("WEATHER_READY_ALLOW_PREPRINT_TELEGRAM", "false").lower() == "true"
+# The channel is for two useful manual-review cards only: an early WeatherBuck
+# hypothesis with a fresh re-check, or a separately proven fast paper event.
+# READY rows remain observable in the internal report, but are not sent.
+STRICT_TELEGRAM_ENABLED = False
 # Quiet observations stay in the launch pack and proof journal, but never go
 # to Telegram.  This is deliberately not an environment toggle: the channel
 # is reserved for actionable manual-review signals.
@@ -78,6 +82,9 @@ WEATHERBUCK2_REPORT = Path(
 )
 WEATHERBUCK2_MAX_REPORT_AGE_MIN = float(
     os.environ.get("WEATHERBUCK2_MAX_REPORT_AGE_MIN", "20")
+)
+WEATHERBUCK2_MAX_LATEST_MODEL_AGE_MIN = float(
+    os.environ.get("WEATHERBUCK2_MAX_LATEST_MODEL_AGE_MIN", "20")
 )
 WEATHERBUCK2_MIN_MODEL_PROBABILITY = float(
     os.environ.get("WEATHERBUCK2_MIN_MODEL_PROBABILITY", "0.25")
@@ -1438,8 +1445,11 @@ def prepare_weatherbuck2_rows(
             or ""
         )
         token = str(basket.get("token_id") or "")
+        latest_model_age = age_minutes(revision.get("latest_snapshot_at_utc"))
         if report_age is None or report_age > WEATHERBUCK2_MAX_REPORT_AGE_MIN:
             blockers.append("отчёт WeatherBuck 2 устарел")
+        if latest_model_age is None or latest_model_age > WEATHERBUCK2_MAX_LATEST_MODEL_AGE_MIN:
+            blockers.append("нет свежей повторной проверки прогноза")
         if str(source.get("market_date") or "") < datetime.now().astimezone().date().isoformat():
             blockers.append("рынок уже относится к прошлой дате")
         if probability is None or probability < WEATHERBUCK2_MIN_MODEL_PROBABILITY:
@@ -1761,8 +1771,11 @@ def main() -> int:
             all_pack_rows = enrich_fifth_layer_context(enrich_ready_model_context(
                 enrich_source_alignment(read_csv(Path(args.pack)), alignment_rows)
             ))
-            rows, raw_ready_rows, strict_rejected = ready_rows(all_pack_rows)
-            rows, preflight_rejected = preflight_ready_rows(rows)
+            strict_rows, raw_ready_rows, strict_rejected = ready_rows(all_pack_rows)
+            strict_rows, preflight_rejected = preflight_ready_rows(strict_rows)
+            # Preserve the complete internal census, but do not let a READY
+            # row consume the channel ahead of the two agreed card types.
+            rows = strict_rows if STRICT_TELEGRAM_ENABLED else []
             all_triage_rows = enrich_source_alignment(
                 enrich_market_identity(read_csv(TRIAGE_CSV), read_csv(EXECUTION_SNAPSHOT_CSV)),
                 alignment_rows,
@@ -1797,7 +1810,8 @@ def main() -> int:
                             "_cancellation_key": cancellation_key,
                         }
                     )
-            payload["ready_rows"] = len(rows)
+            payload["ready_rows"] = len(strict_rows)
+            payload["ready_telegram_enabled"] = STRICT_TELEGRAM_ENABLED
             payload["raw_ready_rows"] = raw_ready_rows
             payload["strict_rejected"] = strict_rejected[:10]
             payload["preflight_rejected"] = preflight_rejected[:10]

@@ -213,6 +213,13 @@ def weatherbuck2_row(**overrides):
         "old_vs_three_step_comparison": {
             "new_model_choice_bucket": "12",
         },
+        "early_vs_latest_model": {
+            "latest_snapshot_at_utc": notifier.now_utc(),
+            "latest_choice_bucket": "12",
+            "selected_bucket_latest_probability": 0.42,
+            "model_spread_c": 1.2,
+            "model_values_c": [11.8, 12.4, 12.6],
+        },
         "current_plus_1_plus_2_ladder": {
             "baskets": [
                 {
@@ -304,7 +311,14 @@ def test_weatherbuck2_weak_current_edge_is_kept_as_rejected_observation(monkeypa
                     "bucket_probability": 0.35,
                     "model_spread_c": 1.2,
                     "model_values_c": [11.8, 12.4, 12.6],
-                }
+                },
+                early_vs_latest_model={
+                    "latest_snapshot_at_utc": notifier.now_utc(),
+                    "latest_choice_bucket": "12",
+                    "selected_bucket_latest_probability": 0.35,
+                    "model_spread_c": 1.2,
+                    "model_values_c": [11.8, 12.4, 12.6],
+                },
             )
         ],
     }
@@ -312,3 +326,27 @@ def test_weatherbuck2_weak_current_edge_is_kept_as_rejected_observation(monkeypa
     assert accepted == []
     assert rejected[0]["city"] == "Wellington"
     assert "преимущество после расходов недостаточно" in rejected[0]["blockers"]
+
+
+def test_weatherbuck2_requires_a_fresh_recheck_before_telegram(monkeypatch):
+    monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        notifier, "fetch_signal_book", lambda *args, **kwargs: executable_book()
+    )
+    row = weatherbuck2_row(
+        early_vs_latest_model={
+            "latest_choice_bucket": "12",
+            "selected_bucket_latest_probability": 0.42,
+            "model_spread_c": 1.2,
+            "model_values_c": [11.8, 12.4],
+        }
+    )
+    accepted, rejected = prepare_weatherbuck2_rows(
+        {"generated_at_utc": notifier.now_utc(), "rows": [row]}
+    )
+    assert accepted == []
+    assert "нет свежей повторной проверки прогноза" in rejected[0]["blockers"]
+
+
+def test_ready_rows_stay_internal_by_default():
+    assert notifier.STRICT_TELEGRAM_ENABLED is False
