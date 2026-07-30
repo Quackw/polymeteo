@@ -364,6 +364,9 @@ def test_parallel_entry_portfolios_are_non_blocking_and_cost_normalized() -> Non
     portfolios = weatherbuck_v2.entry_portfolios(case, selected, bias)
 
     assert set(portfolios) == {
+        "market_rank_1_exact",
+        "market_rank_2_exact",
+        "market_rank_3_exact",
         "exact_hotter_rank_3",
         "adjacent_split",
         "leader_no_plus_hotter_yes",
@@ -381,6 +384,9 @@ def test_parallel_entry_portfolios_are_non_blocking_and_cost_normalized() -> Non
     )
     assert portfolios["upper_adjacent_exact"]["status"] == "ENTRY_UNAVAILABLE"
     assert len(portfolios["adjacent_split"]["legs"]) == 2
+    assert portfolios["market_rank_1_exact"]["paper_cash_usd"] == 1.0
+    assert portfolios["market_rank_2_exact"]["paper_cash_usd"] == 1.0
+    assert portfolios["market_rank_3_exact"]["paper_cash_usd"] == 1.0
     assert {leg["side"] for leg in portfolios["leader_no_plus_hotter_yes"]["legs"]} == {
         "YES",
         "NO",

@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""WeatherBuck 2: paper-only hotter edge of a market-defined corridor.
+"""WeatherBuck 2: paper-only comparison of a market-defined corridor.
 
-The existing WeatherBuck cohorts remain unchanged controls.  This cohort reads
-the already captured Market-First cases and follows exactly one $1 leg:
-the third-ranked leg, but only when it is hotter than the market's first-ranked
-leg.  The primary policy is hold to official settlement.  Historical reference
-statistics are reported separately and never mixed into the prospective result.
+The former single hotter-third-basket lane remains a legacy control.  New
+research never calls it the default money choice: the market leader, its next
+neighbour and the hotter third basket are saved as equal $1 paper lanes.  This
+keeps every observation visible while measuring which basket actually wins.
 """
 
 from __future__ import annotations
@@ -321,6 +320,7 @@ def entry_portfolios(
         else None
     )
     leader = ranked_leg(source_case, 1)
+    second = ranked_leg(source_case, 2)
     leader_no = (
         source_case.get("leader_no_control_leg")
         if isinstance(source_case.get("leader_no_control_leg"), dict)
@@ -384,6 +384,25 @@ def entry_portfolios(
         "exact_hotter_rank_3",
         "Одна точная более горячая корзина на $1.",
         [scaled_portfolio_leg(selected, 1.0, role="hotter_exact")],
+    )
+    rank_1_exact = make_portfolio(
+        "market_rank_1_exact",
+        "Текущая первая рыночная корзина на $1; параллельная проверка, не приказ.",
+        [scaled_portfolio_leg(leader, 1.0, role="market_rank_1")]
+        if leader is not None
+        else [],
+    )
+    rank_2_exact = make_portfolio(
+        "market_rank_2_exact",
+        "Вторая рыночная корзина на $1; параллельная проверка, не приказ.",
+        [scaled_portfolio_leg(second, 1.0, role="market_rank_2")]
+        if second is not None
+        else [],
+    )
+    rank_3_exact = make_portfolio(
+        "market_rank_3_exact",
+        "Более горячая третья корзина на $1; параллельная проверка, не приказ.",
+        [scaled_portfolio_leg(selected, 1.0, role="market_rank_3")],
     )
     adjacent = make_portfolio(
         "adjacent_split",
@@ -456,6 +475,9 @@ def entry_portfolios(
         ),
     )
     return {
+        rank_1_exact["name"]: rank_1_exact,
+        rank_2_exact["name"]: rank_2_exact,
+        rank_3_exact["name"]: rank_3_exact,
         exact["name"]: exact,
         adjacent["name"]: adjacent,
         paired["name"]: paired,
@@ -1472,7 +1494,16 @@ def prospective_case(
         "entry_weather_diagnostic": entry_weather.get("heating_diagnostic"),
         "control_baskets": control_baskets(source_case, str(selected.get("token_id") or "")),
         "entry_portfolios": entry_portfolios(source_case, selected, bias),
+        # Compatibility only: the old selected third basket remains present
+        # for legacy controls.  It is no longer the default research decision.
         "selected_leg": selected,
+        "basket_decision_policy": {
+            "mode": "THREE_EQUAL_PAPER_LANES",
+            "default_money_basket": None,
+            "lanes": ["market_rank_1_exact", "market_rank_2_exact", "market_rank_3_exact"],
+            "entry_filter": False,
+            "meaning_ru": "Первая, вторая и более горячая третья корзины сравниваются на равных; одиночного денежного выбора нет.",
+        },
         "exit_lanes": exit_lanes(),
         "dynamic_rotation_lane": initialize_dynamic_rotation_lane(
             selected,
@@ -1809,7 +1840,30 @@ def build(
                 entry_fifth,
             )
             opened.append(copy.deepcopy(cases[source_key]))
+        # Старые случаи тоже получают новую схему сравнения. Это не меняет
+        # ни входы, ни наблюдения: добавляет только три равных бумажных
+        # дорожки для честного последующего сравнения корзин.
+        cases[source_key].setdefault(
+            "basket_decision_policy",
+            {
+                "mode": "THREE_EQUAL_PAPER_LANES",
+                "default_money_basket": None,
+                "lanes": [
+                    "market_rank_1_exact",
+                    "market_rank_2_exact",
+                    "market_rank_3_exact",
+                ],
+                "entry_filter": False,
+                "meaning_ru": (
+                    "Первая, вторая и более горячая третья корзины "
+                    "сравниваются на равных; одиночного денежного выбора нет."
+                ),
+            },
+        )
         expected_portfolios = {
+            "market_rank_1_exact",
+            "market_rank_2_exact",
+            "market_rank_3_exact",
             "exact_hotter_rank_3",
             "adjacent_split",
             "leader_no_plus_hotter_yes",
@@ -1913,6 +1967,9 @@ def portfolio_results(closed: list[dict[str, Any]]) -> dict[str, Any]:
             else:
                 by_portfolio[name].append(value)
     names = (
+        "market_rank_1_exact",
+        "market_rank_2_exact",
+        "market_rank_3_exact",
         "exact_hotter_rank_3",
         "adjacent_split",
         "leader_no_plus_hotter_yes",
@@ -2000,6 +2057,12 @@ def report(
         bool((case.get("entry_execution_passport") or {}).get("fully_filled"))
         for case in cases
     )
+    portfolio_comparison = portfolio_results(closed)
+    three_equal_names = (
+        "market_rank_1_exact",
+        "market_rank_2_exact",
+        "market_rank_3_exact",
+    )
     return {
         "schema_version": "weatherbuck_v2_report_v1",
         "generated_at_utc": state["updated_at_utc"],
@@ -2008,9 +2071,17 @@ def report(
         "telegram_permission": False,
         "order_permission": False,
         "policy_ru": (
-            "Одна бумажная позиция $1 на город: третья по рыночному рангу корзина, "
-            "только если она горячее лидера; основной выход — официальный исход."
+            "Три равные бумажные корзины по $1 на город: первая рыночная, "
+            "соседняя вторая и более горячая третья. Старая третья корзина "
+            "сохранена только как контроль, а не как денежный выбор."
         ),
+        "basket_decision_policy": {
+            "mode": "THREE_EQUAL_PAPER_LANES",
+            "default_money_basket": None,
+            "lanes": list(three_equal_names),
+            "entry_filter": False,
+            "legacy_control": "exact_hotter_rank_3",
+        },
         "summary": {
             "prospective_cases": len(cases),
             "observed_city_cases": len(observed_cases),
@@ -2033,7 +2104,10 @@ def report(
         "exit_lanes_realized_so_far": lane_results_realized,
         "hold_result_breakdown": grouped_hold_results(closed),
         "control_basket_comparison": control_results(closed),
-        "entry_portfolio_comparison": portfolio_results(closed),
+        "three_equal_basket_comparison": {
+            name: portfolio_comparison[name] for name in three_equal_names
+        },
+        "entry_portfolio_comparison": portfolio_comparison,
         "dynamic_weather_rotation_comparison": {
             "attached_to_standard_weatherbuck_2": dynamic_rotation_results(cases),
             "independent_rapid_heating_lane": dynamic_rotation_results(
