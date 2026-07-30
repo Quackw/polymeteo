@@ -10,7 +10,8 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/build_weatherbuck_v2.py
 Nice=15
 CPUQuota=10%
-MemoryMax=250M
+MemoryMax=300M
+MemorySwapMax=0
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
