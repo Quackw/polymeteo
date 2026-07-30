@@ -413,9 +413,21 @@ def evaluate_replacement(
         else 0.0
     )
     if improvement < min_score_improvement:
-        return Decision(False, "insufficient_score_improvement")
+        return Decision(
+            False,
+            "insufficient_score_improvement",
+            challenger,
+            exit_value,
+            switch_cost,
+        )
     if expected_profit <= switch_cost:
-        return Decision(False, "edge_does_not_cover_switch_cost")
+        return Decision(
+            False,
+            "edge_does_not_cover_switch_cost",
+            challenger,
+            exit_value,
+            switch_cost,
+        )
     return Decision(
         True, "better_executable_candidate", challenger, exit_value, switch_cost
     )

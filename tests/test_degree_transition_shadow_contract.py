@@ -119,6 +119,8 @@ def test_istanbul_replacement_accounts_for_spread_depth_and_fees():
     decision = evaluate_replacement(active, weak_edge, fee_rate=0.01)
     assert not decision.accepted
     assert decision.reason == "edge_does_not_cover_switch_cost"
+    assert decision.exit_value_usd == pytest.approx(0.25)
+    assert decision.switch_cost_usd > 0
 
 
 def test_denver_native_f_uses_actual_two_fahrenheit_degree_steps():

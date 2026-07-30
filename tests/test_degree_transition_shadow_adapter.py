@@ -195,8 +195,9 @@ def test_new_position_freezes_model_weather_and_book_passport(tmp_path):
         position["event_slug"]
         == "highest-temperature-in-helsinki-on-july-23"
     )
-    assert passport["schema_version"] == "degree_transition_entry_passport_v2"
+    assert passport["schema_version"] == "degree_transition_entry_passport_v3"
     assert len(passport["adapter_code_sha256"]) == 64
+    assert len(passport["contract_code_sha256"]) == 64
     assert passport["model_snapshot"]["aifs"]["cycle_utc"] == "2026-07-23T00:00:00+00:00"
     assert passport["weather_snapshot"]["source"] == "official"
     assert passport["book_snapshot"]["book_hash"] == "book-test"
@@ -351,7 +352,7 @@ def test_old_or_partial_passport_cannot_enter_clean_evidence_cohort():
     assert (
         entry_passport_status(
             {
-                "schema_version": "degree_transition_entry_passport_v2",
+                "schema_version": "degree_transition_entry_passport_v3",
                 "comparison_ladder_snapshot": {
                     "current_yes": {},
                     "current_no": {},
@@ -398,8 +399,9 @@ def test_passport_status_validates_frozen_evidence_not_only_ladder():
         "captured_at_utc": "2026-07-23T10:01:00+00:00",
     }
     passport = {
-        "schema_version": "degree_transition_entry_passport_v2",
+        "schema_version": "degree_transition_entry_passport_v3",
         "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
         "captured_at_utc": "2026-07-23T10:01:00+00:00",
         "candidate": candidate,
         "market_identity": market_identity,
@@ -439,6 +441,14 @@ def test_passport_status_validates_frozen_evidence_not_only_ladder():
     assert (
         entry_passport_status(missing_version)
         == "incomplete_adapter_version"
+    )
+    missing_contract_version = {
+        **passport,
+        "contract_code_sha256": None,
+    }
+    assert (
+        entry_passport_status(missing_contract_version)
+        == "incomplete_contract_version"
     )
 
     changed_weather = {
@@ -675,6 +685,8 @@ def test_legacy_closed_position_does_not_count_as_passport_cohort(tmp_path):
         "distinct_versions": 0,
         "single_version": False,
         "positions_by_adapter_code_sha256": {},
+        "positions_by_contract_code_sha256": {},
+        "positions_by_code_bundle": {},
     }
 
 
@@ -959,6 +971,7 @@ def test_clean_passport_cohort_controls_decision_not_legacy_history(tmp_path):
             "entry_passport_status": "complete",
             "entry_passport": {
                 "adapter_code_sha256": "a" * 64,
+                "contract_code_sha256": "c" * 64,
             },
             "official_result_confirmed": True,
             "local_day_finished": True,
@@ -989,6 +1002,10 @@ def test_clean_passport_cohort_controls_decision_not_legacy_history(tmp_path):
         "distinct_versions": 1,
         "single_version": True,
         "positions_by_adapter_code_sha256": {"a" * 64: 20},
+        "positions_by_contract_code_sha256": {"c" * 64: 20},
+        "positions_by_code_bundle": {
+            f"{'a' * 64}:{'c' * 64}": 20,
+        },
     }
 
 
@@ -1001,12 +1018,18 @@ def test_clean_cohort_report_exposes_mixed_code_versions(tmp_path):
             "one": {
                 "opened_at_utc": "2026-07-30T10:00:00+00:00",
                 "entry_passport_status": "complete",
-                "entry_passport": {"adapter_code_sha256": "a" * 64},
+                "entry_passport": {
+                    "adapter_code_sha256": "a" * 64,
+                    "contract_code_sha256": "c" * 64,
+                },
             },
             "two": {
                 "opened_at_utc": "2026-07-30T11:00:00+00:00",
                 "entry_passport_status": "complete",
-                "entry_passport": {"adapter_code_sha256": "b" * 64},
+                "entry_passport": {
+                    "adapter_code_sha256": "b" * 64,
+                    "contract_code_sha256": "c" * 64,
+                },
             },
         },
         "awaiting_settlement": {},
@@ -1024,6 +1047,48 @@ def test_clean_cohort_report_exposes_mixed_code_versions(tmp_path):
     assert versions["positions_by_adapter_code_sha256"] == {
         "a" * 64: 1,
         "b" * 64: 1,
+    }
+
+
+def test_clean_cohort_report_detects_core_change_with_same_adapter(tmp_path):
+    state = {
+        "schema_version": "degree_transition_prospective_shadow_v1",
+        "prospective_started_at_utc": "2026-07-24T00:00:00+00:00",
+        "passport_prospective_started_at_utc": "2026-07-30T00:00:00+00:00",
+        "active": {
+            "one": {
+                "opened_at_utc": "2026-07-30T10:00:00+00:00",
+                "entry_passport_status": "complete",
+                "entry_passport": {
+                    "adapter_code_sha256": "a" * 64,
+                    "contract_code_sha256": "c" * 64,
+                },
+            },
+            "two": {
+                "opened_at_utc": "2026-07-30T11:00:00+00:00",
+                "entry_passport_status": "complete",
+                "entry_passport": {
+                    "adapter_code_sha256": "a" * 64,
+                    "contract_code_sha256": "d" * 64,
+                },
+            },
+        },
+        "awaiting_settlement": {},
+        "closed": {},
+        "execution": {},
+        "safety": {},
+    }
+
+    versions = build_report(
+        state, tmp_path / "report.json"
+    )["cohort_code_versions"]
+
+    assert versions["distinct_versions"] == 2
+    assert versions["single_version"] is False
+    assert versions["positions_by_adapter_code_sha256"] == {"a" * 64: 2}
+    assert versions["positions_by_contract_code_sha256"] == {
+        "c" * 64: 1,
+        "d" * 64: 1,
     }
 
 

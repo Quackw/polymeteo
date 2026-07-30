@@ -47,8 +47,9 @@ except ModuleNotFoundError:
     )
 
 SCHEMA = "degree_transition_prospective_shadow_v1"
-ENTRY_PASSPORT_SCHEMA = "degree_transition_entry_passport_v2"
+ENTRY_PASSPORT_SCHEMA = "degree_transition_entry_passport_v3"
 COMPARISON_TRACK_SCHEMA = "degree_transition_comparison_track_v1"
+CONTRACT_SCHEMA = "degree_transition_shadow_contract_v1"
 COMPARISON_ROLES = (
     "current_yes",
     "current_no",
@@ -58,6 +59,9 @@ COMPARISON_ROLES = (
 # The schema says how to read a passport; this fingerprint says exactly which
 # adapter code created it.  It is evidence only and never changes selection.
 ADAPTER_CODE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
+CONTRACT_CODE_SHA256 = hashlib.sha256(
+    (ROOT / "core" / "degree_transition_shadow_contract.py").read_bytes()
+).hexdigest()
 SAFETY = {
     "paper_only": True,
     "shadow_only": True,
@@ -331,6 +335,11 @@ def entry_passport_status(passport: Any) -> str:
         char not in "0123456789abcdef" for char in code_hash.lower()
     ):
         return "incomplete_adapter_version"
+    contract_hash = str(passport.get("contract_code_sha256") or "")
+    if len(contract_hash) != 64 or any(
+        char not in "0123456789abcdef" for char in contract_hash.lower()
+    ):
+        return "incomplete_contract_version"
     if parse_time(passport.get("captured_at_utc")) is None:
         return "incomplete_capture_time"
     candidate = passport.get("candidate")
@@ -1162,6 +1171,8 @@ def entry_passport_from_row(
         "schema_version": ENTRY_PASSPORT_SCHEMA,
         "adapter_schema_version": SCHEMA,
         "adapter_code_sha256": ADAPTER_CODE_SHA256,
+        "contract_schema_version": CONTRACT_SCHEMA,
+        "contract_code_sha256": CONTRACT_CODE_SHA256,
         "captured_at_utc": row.get("captured_at_utc"),
         "candidate": {
             "city": candidate.city,
@@ -1309,10 +1320,12 @@ def position_has_complete_entry_passport(payload: dict[str, Any]) -> bool:
 def cohort_code_versions(
     positions: Iterable[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Prove whether one immutable adapter version opened the clean cohort."""
+    """Prove whether one immutable adapter/core bundle opened the cohort."""
 
     rows = list(positions)
-    positions_by_hash: dict[str, int] = defaultdict(int)
+    positions_by_adapter_hash: dict[str, int] = defaultdict(int)
+    positions_by_contract_hash: dict[str, int] = defaultdict(int)
+    positions_by_bundle: dict[str, int] = defaultdict(int)
     positions_missing_version = 0
     positions_with_mixed_versions = 0
     for position in rows:
@@ -1324,20 +1337,26 @@ def cohort_code_versions(
             ]
         else:
             passports = [position.get("entry_passport")]
-        hashes = {
-            str(passport.get("adapter_code_sha256") or "")
+        bundles = {
+            (
+                str(passport.get("adapter_code_sha256") or ""),
+                str(passport.get("contract_code_sha256") or ""),
+            )
             for passport in passports
             if isinstance(passport, dict)
             and passport.get("adapter_code_sha256")
+            and passport.get("contract_code_sha256")
         }
-        if not hashes:
+        if not bundles:
             positions_missing_version += 1
             continue
-        if len(hashes) > 1:
+        if len(bundles) > 1:
             positions_with_mixed_versions += 1
-        for code_hash in hashes:
-            positions_by_hash[code_hash] += 1
-    distinct_versions = len(positions_by_hash)
+        for adapter_hash, contract_hash in bundles:
+            positions_by_adapter_hash[adapter_hash] += 1
+            positions_by_contract_hash[contract_hash] += 1
+            positions_by_bundle[f"{adapter_hash}:{contract_hash}"] += 1
+    distinct_versions = len(positions_by_bundle)
     single_version = (
         bool(rows)
         and positions_missing_version == 0
@@ -1352,7 +1371,13 @@ def cohort_code_versions(
         "distinct_versions": distinct_versions,
         "single_version": single_version,
         "positions_by_adapter_code_sha256": dict(
-            sorted(positions_by_hash.items())
+            sorted(positions_by_adapter_hash.items())
+        ),
+        "positions_by_contract_code_sha256": dict(
+            sorted(positions_by_contract_hash.items())
+        ),
+        "positions_by_code_bundle": dict(
+            sorted(positions_by_bundle.items())
         ),
     }
 
