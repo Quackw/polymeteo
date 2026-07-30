@@ -48,6 +48,9 @@ except ModuleNotFoundError:
 
 SCHEMA = "degree_transition_prospective_shadow_v1"
 ENTRY_PASSPORT_SCHEMA = "degree_transition_entry_passport_v1"
+# The schema says how to read a passport; this fingerprint says exactly which
+# adapter code created it.  It is evidence only and never changes selection.
+ADAPTER_CODE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 SAFETY = {
     "paper_only": True,
     "shadow_only": True,
@@ -797,6 +800,7 @@ def entry_passport_from_row(
     return {
         "schema_version": ENTRY_PASSPORT_SCHEMA,
         "adapter_schema_version": SCHEMA,
+        "adapter_code_sha256": ADAPTER_CODE_SHA256,
         "captured_at_utc": row.get("captured_at_utc"),
         "candidate": {
             "city": candidate.city,

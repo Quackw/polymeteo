@@ -145,6 +145,7 @@ def test_new_position_freezes_model_weather_and_book_passport(tmp_path):
     passport = position["entry_passport"]
     assert position["entry_passport_status"] == "complete"
     assert passport["schema_version"] == "degree_transition_entry_passport_v1"
+    assert len(passport["adapter_code_sha256"]) == 64
     assert passport["model_snapshot"]["aifs"]["cycle_utc"] == "2026-07-23T00:00:00+00:00"
     assert passport["weather_snapshot"]["source"] == "official"
     assert passport["book_snapshot"]["book_hash"] == "book-test"
