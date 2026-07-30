@@ -20,6 +20,7 @@ from scripts.degree_transition_shadow_adapter import (
     migrate_probability_semantics,
     pair_payload,
     run,
+    snapshot_hash,
 )
 
 
@@ -360,6 +361,64 @@ def test_old_or_partial_passport_cannot_enter_clean_evidence_cohort():
             }
         )
         == "incomplete_comparison_ladder"
+    )
+
+
+def test_passport_status_validates_frozen_evidence_not_only_ladder():
+    comparison = {
+        "current_yes": {"token_id": "yes19"},
+        "current_no": {"token_id": "no19"},
+        "higher_step_1_yes": {"token_id": "yes20"},
+        "higher_step_2_yes": {"token_id": "yes21"},
+    }
+    candidate = {
+        "city": "Helsinki",
+        "market_date": "2026-07-23",
+        "bucket": 19,
+        "unit": "C",
+        "side": "YES",
+        "token_id": "yes19",
+    }
+    model = {"exact_bucket_probability": {"probability": 0.7}}
+    weather = {"source": "official", "current_temp_c": 19.0}
+    book = {
+        "token_id": "yes19",
+        "best_ask": 0.2,
+        "ask_depth_usd": 10.0,
+        "captured_at_utc": "2026-07-23T10:01:00+00:00",
+    }
+    passport = {
+        "schema_version": "degree_transition_entry_passport_v2",
+        "adapter_code_sha256": "a" * 64,
+        "captured_at_utc": "2026-07-23T10:01:00+00:00",
+        "candidate": candidate,
+        "model_snapshot": model,
+        "model_snapshot_sha256": snapshot_hash(model),
+        "weather_snapshot": weather,
+        "weather_snapshot_sha256": snapshot_hash(weather),
+        "book_snapshot": book,
+        "book_snapshot_sha256": snapshot_hash(book),
+        "comparison_ladder_snapshot": comparison,
+        "comparison_ladder_snapshot_sha256": snapshot_hash(comparison),
+    }
+    assert entry_passport_status(passport) == "complete"
+
+    missing_version = {**passport, "adapter_code_sha256": None}
+    assert (
+        entry_passport_status(missing_version)
+        == "incomplete_adapter_version"
+    )
+
+    changed_weather = {
+        **passport,
+        "weather_snapshot": {
+            **weather,
+            "current_temp_c": 20.0,
+        },
+    }
+    assert (
+        entry_passport_status(changed_weather)
+        == "invalid_weather_snapshot_hash"
     )
 
 

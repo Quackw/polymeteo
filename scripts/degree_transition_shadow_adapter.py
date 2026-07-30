@@ -326,6 +326,52 @@ def entry_passport_status(passport: Any) -> str:
     )
     if any(not isinstance(comparison.get(key), dict) for key in required):
         return "incomplete_comparison_ladder"
+    code_hash = str(passport.get("adapter_code_sha256") or "")
+    if len(code_hash) != 64 or any(
+        char not in "0123456789abcdef" for char in code_hash.lower()
+    ):
+        return "incomplete_adapter_version"
+    if parse_time(passport.get("captured_at_utc")) is None:
+        return "incomplete_capture_time"
+    candidate = passport.get("candidate")
+    candidate_required = (
+        "city",
+        "market_date",
+        "bucket",
+        "unit",
+        "side",
+        "token_id",
+    )
+    if not isinstance(candidate, dict) or any(
+        candidate.get(key) in (None, "") for key in candidate_required
+    ):
+        return "incomplete_candidate_identity"
+    snapshots = (
+        ("model", "model_snapshot", "model_snapshot_sha256"),
+        ("weather", "weather_snapshot", "weather_snapshot_sha256"),
+        ("book", "book_snapshot", "book_snapshot_sha256"),
+        (
+            "comparison_ladder",
+            "comparison_ladder_snapshot",
+            "comparison_ladder_snapshot_sha256",
+        ),
+    )
+    for label, snapshot_key, hash_key in snapshots:
+        snapshot = passport.get(snapshot_key)
+        if not isinstance(snapshot, dict) or not snapshot:
+            return f"incomplete_{label}_snapshot"
+        if snapshot_hash(snapshot) != passport.get(hash_key):
+            return f"invalid_{label}_snapshot_hash"
+    book = passport["book_snapshot"]
+    if str(book.get("token_id") or "") != str(candidate["token_id"]):
+        return "book_candidate_token_mismatch"
+    book_required = (
+        "best_ask",
+        "ask_depth_usd",
+        "captured_at_utc",
+    )
+    if any(book.get(key) is None for key in book_required):
+        return "incomplete_book_execution"
     return "complete"
 
 
@@ -1058,7 +1104,7 @@ def market_identity_from_row(row: dict[str, Any] | None) -> dict[str, str]:
     if row is None:
         return {}
     identity = {}
-    for key in ("event_slug", "event_url", "market_id"):
+    for key in ("token_id", "event_slug", "event_url", "market_id"):
         value = str(row.get(key) or "").strip()
         if value:
             identity[key] = value
