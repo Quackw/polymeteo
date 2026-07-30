@@ -1450,11 +1450,7 @@ def comparison_portfolios(
             for policy, values in pnl_values.items()
         }
         without_largest = {
-            policy: (
-                round(sum(sorted(values, reverse=True)[1:]), 6)
-                if values
-                else 0.0
-            )
+            policy: pnl_without_largest_winner(values)
             for policy, values in pnl_values.items()
         }
         output["roles"][role] = {
@@ -1492,6 +1488,15 @@ def comparison_portfolios(
             "pnl_without_largest_winner": without_largest,
         }
     return output
+
+
+def pnl_without_largest_winner(values: Iterable[float]) -> float:
+    """Remove one largest positive winner, never remove a loss."""
+
+    ordered = sorted((float(value) for value in values), reverse=True)
+    if ordered and ordered[0] > 0:
+        ordered = ordered[1:]
+    return round(sum(ordered), 6)
 
 
 def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
@@ -1604,17 +1609,13 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
     legacy_without_largest = {}
     without_largest = {}
     for policy in policies:
-        legacy_values = sorted(
-            (float(row["pnl"][policy]) for row in final_closed), reverse=True
+        legacy_without_largest[policy] = pnl_without_largest_winner(
+            float(row["pnl"][policy]) for row in final_closed
         )
-        legacy_without_largest[policy] = (
-            round(sum(legacy_values[1:]), 6) if legacy_values else 0.0
+        without_largest[policy] = pnl_without_largest_winner(
+            float(row["pnl"][policy])
+            for row in passport_final_closed
         )
-        values = sorted(
-            (float(row["pnl"][policy]) for row in passport_final_closed),
-            reverse=True,
-        )
-        without_largest[policy] = round(sum(values[1:]), 6) if values else 0.0
     execution = state.get("execution", {})
     snapshots = int(execution.get("decision_snapshots", 0))
     executable = int(execution.get("executable_selections", 0))

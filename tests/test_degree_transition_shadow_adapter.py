@@ -1038,6 +1038,46 @@ def test_clean_passport_cohort_controls_decision_not_legacy_history(tmp_path):
     }
 
 
+def test_without_largest_winner_never_drops_a_loss(tmp_path):
+    state = {
+        "schema_version": "degree_transition_prospective_shadow_v1",
+        "prospective_started_at_utc": "2026-07-30T00:00:00+00:00",
+        "passport_prospective_started_at_utc": "2026-07-30T00:00:00+00:00",
+        "active": {},
+        "awaiting_settlement": {},
+        "closed": {},
+        "execution": {},
+        "safety": {},
+    }
+    for index, pnl in enumerate((-0.2, -0.4)):
+        state["closed"][str(index)] = {
+            "city": f"Loss {index}",
+            "market_date": f"2026-07-{30 + index}",
+            "opened_at_utc": f"2026-07-{30 + index}T10:00:00+00:00",
+            "entry_passport_status": "complete",
+            "entry_passport": {
+                "adapter_code_sha256": "a" * 64,
+                "contract_code_sha256": "c" * 64,
+            },
+            "official_result_confirmed": True,
+            "local_day_finished": True,
+            "pnl": {
+                "fast_tp25": pnl,
+                "partial_25_75": pnl,
+                "hold": pnl,
+            },
+        }
+
+    report = build_report(state, tmp_path / "report.json")
+
+    assert report["pnl_after_costs"]["hold"] == -0.6
+    assert report["pnl_without_largest_winner"]["hold"] == -0.6
+    assert (
+        report["legacy_all_history"]["pnl_without_largest_winner"]["hold"]
+        == -0.6
+    )
+
+
 def test_clean_cohort_report_exposes_mixed_code_versions(tmp_path):
     state = {
         "schema_version": "degree_transition_prospective_shadow_v1",
