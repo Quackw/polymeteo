@@ -874,28 +874,47 @@ def comparison_ladder_snapshot(
         ),
         None,
     )
+    current_anchor = current_yes or next(
+        (
+            row
+            for row in rows
+            if row.observed_max is not None
+            and row.bucket_contains(row.observed_max)
+        ),
+        None,
+    )
     current_no = None
     higher: list[Candidate] = []
-    if current_yes is not None:
+    if current_anchor is not None:
         current_no = next(
             (
                 row
                 for row in rows
-                if row.side == "NO" and row.bucket == current_yes.bucket
+                if row.side == "NO" and row.bucket == current_anchor.bucket
             ),
             None,
         )
         higher = [
-            row for row in yes_rows if row.bucket > current_yes.bucket
+            row for row in yes_rows if row.bucket > current_anchor.bucket
         ][:2]
 
-    def frozen(row: Candidate | None) -> dict[str, Any] | None:
+    def frozen(
+        row: Candidate | None,
+        *,
+        role: str,
+    ) -> dict[str, Any]:
         if row is None:
-            return None
+            return {
+                "availability_status": "unavailable",
+                "unavailable_reason": "missing_candidate",
+                "comparison_role": role,
+            }
         payload = candidate_payload(row)
+        payload["availability_status"] = "captured"
+        payload["comparison_role"] = role
         payload["delta_market_unit"] = (
-            row.bucket - current_yes.bucket
-            if current_yes is not None
+            row.bucket - current_anchor.bucket
+            if current_anchor is not None
             else None
         )
         return payload
@@ -903,15 +922,23 @@ def comparison_ladder_snapshot(
     return {
         "schema_version": "degree_transition_comparison_ladder_v1",
         "observed_max": (
-            current_yes.observed_max if current_yes is not None else None
+            current_anchor.observed_max
+            if current_anchor is not None
+            else None
         ),
         "market_unit": (
-            current_yes.unit if current_yes is not None else None
+            current_anchor.unit if current_anchor is not None else None
         ),
-        "current_yes": frozen(current_yes),
-        "current_no": frozen(current_no),
-        "higher_step_1_yes": frozen(higher[0] if len(higher) > 0 else None),
-        "higher_step_2_yes": frozen(higher[1] if len(higher) > 1 else None),
+        "current_yes": frozen(current_yes, role="current_yes"),
+        "current_no": frozen(current_no, role="current_no"),
+        "higher_step_1_yes": frozen(
+            higher[0] if len(higher) > 0 else None,
+            role="higher_step_1_yes",
+        ),
+        "higher_step_2_yes": frozen(
+            higher[1] if len(higher) > 1 else None,
+            role="higher_step_2_yes",
+        ),
     }
 
 

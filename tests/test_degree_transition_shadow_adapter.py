@@ -266,6 +266,35 @@ def test_comparison_ladder_uses_native_fahrenheit_market_steps():
     assert snapshot["higher_step_2_yes"]["delta_market_unit"] == 4
 
 
+def test_no_only_current_bucket_keeps_explicit_unavailable_ladder_roles():
+    current_no = ladder_row(
+        bucket=34,
+        side="NO",
+        token="no34",
+        captured="2026-07-30T14:44:44+00:00",
+        probability=0.24,
+        bid=0.002,
+        ask=0.008,
+    )
+    current_no["weather_facts"]["observed_max_market_unit"] = 34
+
+    snapshot = comparison_ladder_snapshot(
+        ladder_candidates([current_no])
+    )
+
+    assert snapshot["observed_max"] == 34
+    assert snapshot["market_unit"] == "C"
+    assert snapshot["current_no"]["token_id"] == "no34"
+    assert snapshot["current_no"]["availability_status"] == "captured"
+    assert snapshot["current_yes"] == {
+        "availability_status": "unavailable",
+        "unavailable_reason": "missing_candidate",
+        "comparison_role": "current_yes",
+    }
+    assert snapshot["higher_step_1_yes"]["availability_status"] == "unavailable"
+    assert snapshot["higher_step_2_yes"]["availability_status"] == "unavailable"
+
+
 def test_transition_pair_legs_freeze_the_same_comparison_ladder():
     captured = "2026-07-23T13:25:00+00:00"
     rows = [
