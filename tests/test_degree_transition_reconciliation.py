@@ -134,3 +134,34 @@ def test_unreviewed_adapter_mix_blocks_financial_claim_not_collection():
     assert report["financial_claims_allowed"] is False
     assert report["selected_positions"]["entries"] == 30
     assert report["selected_positions"]["pnl_after_costs"]["hold"] == 0
+
+
+def test_frozen_version_partition_allows_only_selected_cohort():
+    frozen = cohort(official_closed=2)
+    frozen["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+        "entries": 5,
+        "open": 3,
+        "awaiting_official_settlement": 0,
+        "closed": 2,
+        "officially_settled_closed": 2,
+        "provisional_replacement_closed": 0,
+        "excluded_historical_positions": 25,
+    }
+    report = build_reconciliation(
+        frozen,
+        audit(
+            "WARN",
+            ["multiple_historical_adapter_versions_partitioned"],
+        ),
+        census(),
+    )
+
+    assert report["status"] == "COLLECTING_MORE_OFFICIAL_CLOSES"
+    assert report["financial_claims_allowed"] is True
+    assert report["selected_positions"]["entries"] == 5
+    assert report["selected_positions"]["open"] == 3
+    assert report["selected_positions"]["closed"] == 2
+    assert report["selected_positions"]["pnl_after_costs"]["hold"] == 3.0

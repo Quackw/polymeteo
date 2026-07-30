@@ -54,9 +54,18 @@ def build_reconciliation(
     audit_status = str(cohort_audit.get("status") or "MISSING")
     audit_ok = audit_status in {"PASS", "WARN"}
     audit_warnings = set(cohort_audit.get("warnings") or [])
+    frozen_evidence = cohort_report.get("frozen_evidence_cohort") or {}
+    frozen_version_locked = (
+        frozen_evidence.get("version_locked") is True
+        and bool(frozen_evidence.get("adapter_code_sha256"))
+        and bool(frozen_evidence.get("contract_code_sha256"))
+    )
     version_review_ok = (
-        "multiple_exact_adapter_versions_unreviewed"
-        not in audit_warnings
+        frozen_version_locked
+        or (
+            "multiple_exact_adapter_versions_unreviewed"
+            not in audit_warnings
+        )
     )
     official_closed = int(
         cohort_report.get("officially_settled_closed") or 0
@@ -103,15 +112,52 @@ def build_reconciliation(
         ),
         "financial_claims_allowed": financial_claims_allowed,
         "selected_positions": {
-            "entries": int(cohort_report.get("entries") or 0),
-            "open": int(cohort_report.get("open") or 0),
-            "awaiting_official_settlement": int(
-                cohort_report.get("awaiting_official_settlement") or 0
+            "entries": int(
+                (
+                    frozen_evidence.get("entries")
+                    if frozen_version_locked
+                    else cohort_report.get("entries")
+                )
+                or 0
             ),
-            "closed": int(cohort_report.get("closed") or 0),
+            "open": int(
+                (
+                    frozen_evidence.get("open")
+                    if frozen_version_locked
+                    else cohort_report.get("open")
+                )
+                or 0
+            ),
+            "awaiting_official_settlement": int(
+                (
+                    frozen_evidence.get(
+                        "awaiting_official_settlement"
+                    )
+                    if frozen_version_locked
+                    else cohort_report.get(
+                        "awaiting_official_settlement"
+                    )
+                )
+                or 0
+            ),
+            "closed": int(
+                (
+                    frozen_evidence.get("closed")
+                    if frozen_version_locked
+                    else cohort_report.get("closed")
+                )
+                or 0
+            ),
             "officially_settled_closed": official_closed,
             "provisional_replacement_closed": int(
-                cohort_report.get("provisional_replacement_closed") or 0
+                (
+                    frozen_evidence.get("provisional_replacement_closed")
+                    if frozen_version_locked
+                    else cohort_report.get(
+                        "provisional_replacement_closed"
+                    )
+                )
+                or 0
             ),
             "pnl_after_costs": selected_pnl,
             "pnl_without_largest_winner": without_largest,
@@ -122,6 +168,7 @@ def build_reconciliation(
             "entry_passports": cohort_report.get("entry_passports") or {},
             "code_versions": cohort_report.get("cohort_code_versions") or {},
             "evidence_gate": gate,
+            "frozen_evidence_cohort": frozen_evidence,
             "decision": cohort_report.get("decision"),
         },
         "observation_census": {

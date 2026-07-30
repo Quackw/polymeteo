@@ -214,8 +214,21 @@ def audit_cohort(
     if incomplete_comparison_settlement:
         warnings.append("official_close_waiting_for_comparison_settlement")
     adapter_version_set = frozenset(adapter_hashes)
+    frozen_evidence = report.get("frozen_evidence_cohort") or {}
+    frozen_version_locked = (
+        frozen_evidence.get("version_locked") is True
+        and bool(frozen_evidence.get("adapter_code_sha256"))
+        and bool(frozen_evidence.get("contract_code_sha256"))
+    )
     if len(adapter_hashes) > 1:
-        if (
+        if frozen_version_locked:
+            warnings.append(
+                "multiple_historical_adapter_versions_partitioned"
+            )
+            adapter_version_classification = (
+                "frozen_evidence_version_locked"
+            )
+        elif (
             adapter_version_set
             in KNOWN_REPORTING_ONLY_ADAPTER_VERSION_SETS
         ):

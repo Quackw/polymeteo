@@ -262,6 +262,7 @@ def append_prefilter_census(
 
 def load_state(path: Path) -> dict[str, Any]:
     if not path.exists():
+        frozen_started_at = utc_now()
         return {
             "schema_version": SCHEMA,
             "prospective_started_at_utc": utc_now(),
@@ -269,6 +270,12 @@ def load_state(path: Path) -> dict[str, Any]:
             # immutable model/weather/book snapshot required for a fair
             # forward comparison. It does not alter selection or execution.
             "passport_prospective_started_at_utc": utc_now(),
+            # Financial evidence is allowed to accumulate only for one exact
+            # adapter/core bundle. Historical positions remain in the state
+            # for audit, but cannot silently enter the 20-case proof cohort.
+            "frozen_evidence_started_at_utc": frozen_started_at,
+            "frozen_evidence_adapter_code_sha256": ADAPTER_CODE_SHA256,
+            "frozen_evidence_contract_code_sha256": CONTRACT_CODE_SHA256,
             "cursors": {},
             "active": {},
             "awaiting_settlement": {},
@@ -288,6 +295,15 @@ def load_state(path: Path) -> dict[str, Any]:
         raise ValueError("unsupported state schema")
     payload.setdefault("max_evidence", {})
     payload.setdefault("passport_prospective_started_at_utc", utc_now())
+    payload.setdefault("frozen_evidence_started_at_utc", utc_now())
+    payload.setdefault(
+        "frozen_evidence_adapter_code_sha256",
+        ADAPTER_CODE_SHA256,
+    )
+    payload.setdefault(
+        "frozen_evidence_contract_code_sha256",
+        CONTRACT_CODE_SHA256,
+    )
     payload.setdefault("awaiting_settlement", {})
     for collection in ("active", "awaiting_settlement", "closed"):
         for position in (payload.get(collection) or {}).values():
@@ -1368,6 +1384,46 @@ def position_has_complete_entry_passport(payload: dict[str, Any]) -> bool:
     return payload.get("entry_passport_status") == "complete"
 
 
+def position_code_bundles(
+    position: dict[str, Any],
+) -> set[tuple[str, str]]:
+    """Return every exact adapter/core bundle recorded at entry."""
+
+    if position.get("position_type") == "transition_pair":
+        passports = [
+            leg.get("entry_passport")
+            for leg in (position.get("legs") or {}).values()
+            if isinstance(leg, dict)
+        ]
+    else:
+        passports = [position.get("entry_passport")]
+    return {
+        (
+            str(passport.get("adapter_code_sha256") or ""),
+            str(passport.get("contract_code_sha256") or ""),
+        )
+        for passport in passports
+        if isinstance(passport, dict)
+        and passport.get("adapter_code_sha256")
+        and passport.get("contract_code_sha256")
+    }
+
+
+def position_matches_frozen_evidence_version(
+    position: dict[str, Any],
+    *,
+    adapter_hash: str,
+    contract_hash: str,
+) -> bool:
+    """Require one exact bundle without changing paper selection."""
+
+    return (
+        position_has_complete_entry_passport(position)
+        and position_code_bundles(position)
+        == {(adapter_hash, contract_hash)}
+    )
+
+
 def cohort_code_versions(
     positions: Iterable[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -1380,24 +1436,7 @@ def cohort_code_versions(
     positions_missing_version = 0
     positions_with_mixed_versions = 0
     for position in rows:
-        if position.get("position_type") == "transition_pair":
-            passports = [
-                leg.get("entry_passport")
-                for leg in (position.get("legs") or {}).values()
-                if isinstance(leg, dict)
-            ]
-        else:
-            passports = [position.get("entry_passport")]
-        bundles = {
-            (
-                str(passport.get("adapter_code_sha256") or ""),
-                str(passport.get("contract_code_sha256") or ""),
-            )
-            for passport in passports
-            if isinstance(passport, dict)
-            and passport.get("adapter_code_sha256")
-            and passport.get("contract_code_sha256")
-        }
+        bundles = position_code_bundles(position)
         if not bundles:
             positions_missing_version += 1
             continue
@@ -1591,6 +1630,76 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
     passport_independent_days = {
         market_date for _, market_date in passport_independent_keys if market_date
     }
+    frozen_adapter_hash = str(
+        state.get("frozen_evidence_adapter_code_sha256") or ""
+    )
+    frozen_contract_hash = str(
+        state.get("frozen_evidence_contract_code_sha256") or ""
+    )
+    frozen_started_at = str(
+        state.get("frozen_evidence_started_at_utc")
+        or passport_started_at
+    )
+    frozen_version_locked = bool(
+        frozen_adapter_hash and frozen_contract_hash
+    )
+
+    def belongs_to_frozen_evidence(row: dict[str, Any]) -> bool:
+        if str(row.get("opened_at_utc") or "") < frozen_started_at:
+            return False
+        if not frozen_version_locked:
+            # Backward-compatible report construction for old fixtures and
+            # read-only historical files. Runtime state is migrated by
+            # ``load_state`` and always has an exact frozen bundle.
+            return position_has_complete_entry_passport(row)
+        return position_matches_frozen_evidence_version(
+            row,
+            adapter_hash=frozen_adapter_hash,
+            contract_hash=frozen_contract_hash,
+        )
+
+    frozen_final_closed = [
+        row for row in final_closed if belongs_to_frozen_evidence(row)
+    ]
+    frozen_provisional_closed = [
+        row for row in provisional_closed if belongs_to_frozen_evidence(row)
+    ]
+    if not frozen_version_locked:
+        frozen_provisional_closed = provisional_closed
+    frozen_comparison_positions: list[dict[str, Any]] = []
+    frozen_counts = {
+        "entries": 0,
+        "open": 0,
+        "awaiting_official_settlement": 0,
+        "closed": 0,
+    }
+    for lifecycle, lifecycle_rows in (
+        ("active", active),
+        ("awaiting", awaiting_settlement),
+        ("closed", closed),
+    ):
+        for row in lifecycle_rows:
+            if not belongs_to_frozen_evidence(row):
+                continue
+            frozen_counts["entries"] += 1
+            if lifecycle == "active":
+                frozen_counts["open"] += 1
+            elif lifecycle == "awaiting":
+                frozen_counts["awaiting_official_settlement"] += 1
+            else:
+                frozen_counts["closed"] += 1
+            if lifecycle != "closed" or row in frozen_final_closed:
+                frozen_comparison_positions.append(
+                    {**row, "_comparison_lifecycle": lifecycle}
+                )
+    frozen_independent_keys = {
+        (str(row.get("city") or ""), str(row.get("market_date") or ""))
+        for row in frozen_final_closed
+        if row.get("city") and row.get("market_date")
+    }
+    frozen_independent_days = {
+        market_date for _, market_date in frozen_independent_keys if market_date
+    }
     complete_passports = sum(
         position_has_complete_entry_passport(row) for row in all_positions
     )
@@ -1608,9 +1717,9 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
         passport_status_counts[status] += 1
     required_closed = 20
     required_days = 3
-    passport_evidence_met = (
-        len(passport_independent_keys) >= required_closed
-        and len(passport_independent_days) >= required_days
+    frozen_evidence_met = (
+        len(frozen_independent_keys) >= required_closed
+        and len(frozen_independent_days) >= required_days
     )
     policies = ("fast_tp25", "partial_25_75", "hold")
     legacy_totals = {
@@ -1619,14 +1728,18 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
     }
     totals = {
         policy: round(
-            sum(float(row["pnl"][policy]) for row in passport_final_closed),
+            sum(float(row["pnl"][policy]) for row in frozen_final_closed),
             6,
         )
         for policy in policies
     }
     provisional_totals = {
         policy: round(
-            sum(float(row["pnl"][policy]) for row in provisional_closed), 6
+            sum(
+                float(row["pnl"][policy])
+                for row in frozen_provisional_closed
+            ),
+            6,
         )
         for policy in policies
     }
@@ -1638,12 +1751,12 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
         )
         without_largest[policy] = pnl_without_largest_winner(
             float(row["pnl"][policy])
-            for row in passport_final_closed
+            for row in frozen_final_closed
         )
     execution = state.get("execution", {})
     snapshots = int(execution.get("decision_snapshots", 0))
     executable = int(execution.get("executable_selections", 0))
-    if not passport_evidence_met:
+    if not frozen_evidence_met:
         mechanic_decision = "insufficient_new_closed_cases"
     else:
         best_policy = max(totals, key=totals.get)
@@ -1667,14 +1780,14 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
             state.get("awaiting_settlement", {})
         ),
         "closed": len(closed),
-        "officially_settled_closed": len(passport_final_closed),
+        "officially_settled_closed": len(frozen_final_closed),
         "provisional_replacement_closed": len(provisional_closed),
         "evidence_gate": {
             "required_independent_closed": required_closed,
-            "independent_closed": len(passport_independent_keys),
+            "independent_closed": len(frozen_independent_keys),
             "required_independent_days": required_days,
-            "independent_days": len(passport_independent_days),
-            "met": passport_evidence_met,
+            "independent_days": len(frozen_independent_days),
+            "met": frozen_evidence_met,
         },
         "passport_evidence_gate": {
             "started_at_utc": passport_started_at,
@@ -1682,7 +1795,24 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
             "independent_closed": len(passport_independent_keys),
             "required_independent_days": required_days,
             "independent_days": len(passport_independent_days),
-            "met": passport_evidence_met,
+            "met": (
+                len(passport_independent_keys) >= required_closed
+                and len(passport_independent_days) >= required_days
+            ),
+        },
+        "frozen_evidence_cohort": {
+            "started_at_utc": frozen_started_at,
+            "adapter_code_sha256": frozen_adapter_hash or None,
+            "contract_code_sha256": frozen_contract_hash or None,
+            "version_locked": frozen_version_locked,
+            **frozen_counts,
+            "officially_settled_closed": len(frozen_final_closed),
+            "provisional_replacement_closed": len(
+                frozen_provisional_closed
+            ),
+            "excluded_historical_positions": (
+                len(all_positions) - frozen_counts["entries"]
+            ),
         },
         "legacy_all_history": {
             "officially_settled_closed": len(final_closed),
@@ -1705,10 +1835,10 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
             "positions_by_status": dict(sorted(passport_status_counts.items())),
         },
         "cohort_code_versions": cohort_code_versions(
-            passport_comparison_positions
+            frozen_comparison_positions
         ),
         "comparison_portfolios": comparison_portfolios(
-            passport_comparison_positions
+            frozen_comparison_positions
         ),
         "pnl_after_costs": totals,
         "pnl_without_largest_winner": without_largest,

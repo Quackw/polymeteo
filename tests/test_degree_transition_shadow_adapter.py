@@ -1265,6 +1265,69 @@ def test_clean_passport_cohort_controls_decision_not_legacy_history(tmp_path):
     }
 
 
+def test_frozen_exact_version_excludes_other_complete_passports(tmp_path):
+    frozen_adapter = "b" * 64
+    contract = "c" * 64
+    state = {
+        "schema_version": "degree_transition_prospective_shadow_v1",
+        "prospective_started_at_utc": "2026-07-24T00:00:00+00:00",
+        "passport_prospective_started_at_utc": "2026-07-30T00:00:00+00:00",
+        "frozen_evidence_started_at_utc": "2026-07-30T12:00:00+00:00",
+        "frozen_evidence_adapter_code_sha256": frozen_adapter,
+        "frozen_evidence_contract_code_sha256": contract,
+        "active": {},
+        "awaiting_settlement": {},
+        "closed": {},
+        "execution": {},
+        "safety": {},
+    }
+    for key, adapter, pnl in (
+        ("old", "a" * 64, 99.0),
+        ("frozen", frozen_adapter, 0.4),
+    ):
+        state["closed"][key] = {
+            "city": key,
+            "market_date": "2026-07-30",
+            "opened_at_utc": "2026-07-30T13:00:00+00:00",
+            "entry_passport_status": "complete",
+            "entry_passport": {
+                "adapter_code_sha256": adapter,
+                "contract_code_sha256": contract,
+            },
+            "official_result_confirmed": True,
+            "local_day_finished": True,
+            "pnl": {
+                "fast_tp25": pnl,
+                "partial_25_75": pnl,
+                "hold": pnl,
+            },
+        }
+
+    report = build_report(state, tmp_path / "report.json")
+
+    assert report["officially_settled_closed"] == 1
+    assert report["pnl_after_costs"]["hold"] == 0.4
+    assert report["evidence_gate"]["independent_closed"] == 1
+    assert report["passport_evidence_gate"]["independent_closed"] == 2
+    assert report["frozen_evidence_cohort"] == {
+        "started_at_utc": "2026-07-30T12:00:00+00:00",
+        "adapter_code_sha256": frozen_adapter,
+        "contract_code_sha256": contract,
+        "version_locked": True,
+        "entries": 1,
+        "open": 0,
+        "awaiting_official_settlement": 0,
+        "closed": 1,
+        "officially_settled_closed": 1,
+        "provisional_replacement_closed": 0,
+        "excluded_historical_positions": 1,
+    }
+    assert report["cohort_code_versions"]["single_version"] is True
+    assert report["cohort_code_versions"][
+        "positions_by_adapter_code_sha256"
+    ] == {frozen_adapter: 1}
+
+
 def test_without_largest_winner_never_drops_a_loss(tmp_path):
     state = {
         "schema_version": "degree_transition_prospective_shadow_v1",

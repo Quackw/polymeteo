@@ -107,6 +107,34 @@ def test_known_reporting_only_adapter_change_keeps_same_mechanics():
     )
 
 
+def test_frozen_evidence_partition_makes_old_versions_historical():
+    first = position(city="One")
+    second = position(city="Two")
+    second["entry_passport"] = passport(adapter="b")
+    state = {
+        "active": {"one": first, "two": second},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report(entries=2, open_positions=2)
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "adapter_code_sha256": "b" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    assert audit_result["status"] == "WARN"
+    assert audit_result["warnings"] == [
+        "multiple_historical_adapter_versions_partitioned"
+    ]
+    assert (
+        audit_result["details"]["adapter_version_classification"]
+        == "frozen_evidence_version_locked"
+    )
+
+
 def test_duplicate_city_date_and_missing_role_fail():
     first = position()
     second = position()
