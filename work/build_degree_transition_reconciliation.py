@@ -46,6 +46,26 @@ def policy_values(payload: Any) -> dict[str, float]:
     }
 
 
+def selected_entry_passports(
+    cohort_report: dict[str, Any],
+    frozen_evidence: dict[str, Any],
+    frozen_version_locked: bool,
+) -> dict[str, Any]:
+    if not frozen_version_locked:
+        return cohort_report.get("entry_passports") or {}
+
+    # Membership in the frozen evidence cohort already requires a complete,
+    # versioned entry passport.  Report only that selected cohort here rather
+    # than the passports from the full historical state.
+    entries = int(frozen_evidence.get("entries") or 0)
+    return {
+        "scope": "frozen_evidence_cohort",
+        "positions_by_status": {"complete": entries},
+        "positions_complete": entries,
+        "positions_total": entries,
+    }
+
+
 def build_reconciliation(
     cohort_report: dict[str, Any],
     cohort_audit: dict[str, Any],
@@ -165,7 +185,11 @@ def build_reconciliation(
                 "comparison_portfolios"
             )
             or {},
-            "entry_passports": cohort_report.get("entry_passports") or {},
+            "entry_passports": selected_entry_passports(
+                cohort_report,
+                frozen_evidence,
+                frozen_version_locked,
+            ),
             "code_versions": cohort_report.get("cohort_code_versions") or {},
             "evidence_gate": gate,
             "frozen_evidence_cohort": frozen_evidence,

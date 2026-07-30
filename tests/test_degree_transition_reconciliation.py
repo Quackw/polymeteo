@@ -165,3 +165,9 @@ def test_frozen_version_partition_allows_only_selected_cohort():
     assert report["selected_positions"]["open"] == 3
     assert report["selected_positions"]["closed"] == 2
     assert report["selected_positions"]["pnl_after_costs"]["hold"] == 3.0
+    assert report["selected_positions"]["entry_passports"] == {
+        "scope": "frozen_evidence_cohort",
+        "positions_by_status": {"complete": 5},
+        "positions_complete": 5,
+        "positions_total": 5,
+    }
