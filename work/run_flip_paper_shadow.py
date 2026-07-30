@@ -23,6 +23,7 @@ from work.flip_paper_contract import (
     empty_state,
     number,
     observe_snapshot,
+    reconcile_legacy_official_positions,
     report,
     settle_position_token,
     update_exit_comparisons,
@@ -684,9 +685,11 @@ def run(
         state = json.loads(state_path.read_text(encoding="utf-8"))
         compacted_events = compact_event_history(state)
         compact_state_weather(state)
+        legacy_official_positions_reconciled = reconcile_legacy_official_positions(state)
     else:
         state = empty_state()
         compacted_events = 0
+        legacy_official_positions_reconciled = 0
     snapshots: list[dict[str, Any]] = []
     aviation_decisions = latest_aviation_decisions(
         aviation_journal,
@@ -817,6 +820,9 @@ def run(
             "the order-book snapshot; otherwise the flip remains observation-only"
         ),
         "officially_closed_this_run": official_closed,
+        "legacy_official_positions_reconciled_this_run": (
+            legacy_official_positions_reconciled
+        ),
         "unprofitable_positions_demoted_this_run": demoted_unprofitable,
         "runtime_events_compacted_this_run": compacted_events,
     }

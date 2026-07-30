@@ -21,6 +21,8 @@ EXIT_LANES = {
 }
 POSITION_TIMELINE_LIMIT = 256
 EVENT_HISTORY_LIMIT = 5000
+PAPER_CONTRACT_VERSION = "flip-paper-contract-v2.2"
+DECISION_PASSPORT_VERSION = "paper-decision-passport-v1"
 EVENT_COUNT_KEYS = (
     "possible", "confirmed", "late", "false", "up", "down",
     "weather_backed_events", "weather_missing_or_date_misaligned_events",
@@ -297,6 +299,7 @@ def event_row(
         "captured_at_utc": captured,
         "city": snapshot.get("city"),
         "station": snapshot.get("station"),
+        "market_unit": str(snapshot.get("market_unit") or "C").upper(),
         "market_date": snapshot.get("market_date") or snapshot.get("date"),
         "old_leader_bucket": old_bucket,
         "new_neighbor_bucket": new_bucket,
@@ -328,6 +331,63 @@ def event_row(
         "telegram_permission": False,
         "order_permission": False,
         "live_permission": False,
+    }
+
+
+def decision_passport(event: dict[str, Any], fill: dict[str, Any]) -> dict[str, Any]:
+    """Create the immutable, compact evidence record for one paper entry.
+
+    This is intentionally descriptive: it never changes entry eligibility.
+    It lets later reports distinguish a real missing fact from a bad decision.
+    """
+    unit = str(event.get("market_unit") or "C").upper()
+    step = 2.0 if unit == "F" else 1.0
+    selected = number(event.get("new_neighbor_bucket"))
+    books = event.get("_ladder_books")
+    nearby: list[dict[str, Any]] = []
+    if isinstance(books, dict) and selected is not None:
+        for bucket in (selected - step, selected, selected + step):
+            row = books.get(bucket)
+            if not isinstance(row, dict):
+                continue
+            nearby.append({
+                "bucket": bucket,
+                "best_bid": number(row.get("best_bid")),
+                "best_ask": number(row.get("best_ask")),
+                "bid_depth": number(row.get("bid_depth")),
+                "ask_depth": number(row.get("ask_depth")),
+                "probability": number(row.get("probability")),
+                "token_id": row.get("token_id"),
+            })
+    return {
+        "schema_version": DECISION_PASSPORT_VERSION,
+        "paper_contract_version": PAPER_CONTRACT_VERSION,
+        "captured_at_utc": event.get("captured_at_utc"),
+        "city": event.get("city"),
+        "market_date": event.get("market_date"),
+        "settlement_station": event.get("station"),
+        "market_unit": unit,
+        "selected_bucket": selected,
+        "selection_reason": "confirmed_adjacent_market_leader_transition",
+        "event_key": event.get("event_key"),
+        "transition": {
+            "old_bucket": number(event.get("old_leader_bucket")),
+            "new_bucket": selected,
+            "kind": event.get("transition_kind"),
+            "confirmations": event.get("consecutive_confirmations"),
+        },
+        "weather_facts": compact_weather_facts(event.get("weather_facts")),
+        "entry_execution": {
+            key: deepcopy(fill.get(key))
+            for key in (
+                "executable", "entry_price", "best_ask", "shares",
+                "entry_cash_usd", "entry_fee_usd", "total_cost_usd",
+                "fee_rate", "visible_shares", "fill_method",
+            )
+            if key in fill
+        },
+        "neighbouring_buckets": nearby,
+        "paper_only": True,
     }
 
 
@@ -671,6 +731,9 @@ def register_confirmed_flip(
     position = {
         **allocation,
         "position_id": position_id,
+        "paper_contract_version": PAPER_CONTRACT_VERSION,
+        "decision_passport": decision_passport(event, fill),
+        "accounting_status": "open",
         "paper_size_usd": stake_usd,
         "allocation": (
             "active_replacement" if active_position is not None
@@ -940,8 +1003,17 @@ def settle_position(
         "payout_usd": round(payout, 8),
         "pnl_usd": round(payout - total_cost, 8),
     })
-    position["status"] = "closed_official"
-    position["closed_at_utc"] = settled_at_utc
+    position.update({
+        "status": "closed_official",
+        "closed_at_utc": settled_at_utc,
+        "close_reason": "official_bucket_settlement",
+        "official_winner_bucket": winner_bucket,
+        "official_payout_usd": round(payout, 8),
+        "realized_pnl_usd": round(payout - total_cost, 8),
+        "accounting_status": "official_reconciled",
+        "paper_contract_version": position.get("paper_contract_version")
+        or PAPER_CONTRACT_VERSION,
+    })
     key = f"{position.get('city')}|{position.get('market_date')}"
     if state.setdefault("active_exposures", {}).get(key) == position.get("position_id"):
         state["active_exposures"].pop(key, None)
@@ -978,11 +1050,72 @@ def settle_position_token(
         "pnl_usd": round(net_payout - total_cost, 8),
         "settlement_evidence": "official_exact_token_payout",
     })
-    position["status"] = "closed_official"
-    position["closed_at_utc"] = settled_at_utc
+    position.update({
+        "status": "closed_official",
+        "closed_at_utc": settled_at_utc,
+        "close_reason": "official_exact_token_payout",
+        "official_token_payout": token_payout,
+        "official_payout_usd": round(net_payout, 8),
+        "realized_pnl_usd": round(net_payout - total_cost, 8),
+        "accounting_status": "official_reconciled",
+        "paper_contract_version": position.get("paper_contract_version")
+        or PAPER_CONTRACT_VERSION,
+    })
     key = f"{position.get('city')}|{position.get('market_date')}"
     if state.setdefault("active_exposures", {}).get(key) == position.get("position_id"):
         state["active_exposures"].pop(key, None)
+
+
+def reconcile_legacy_official_positions(state: dict[str, Any]) -> int:
+    """Repair the old export shape from the durable official hold result.
+
+    The old runner correctly stored settlement PnL inside ``hold`` but left the
+    top-level position blank.  This migration copies only already-calculated
+    official values; it never invents prices, weather facts, or a model version.
+    """
+    repaired = 0
+    for position in [
+        *(state.get("positions") or []),
+        *(state.get("comparison_positions") or []),
+    ]:
+        if position.get("status") != "closed_official":
+            continue
+        hold = position.get("hold")
+        if not isinstance(hold, dict):
+            position["accounting_status"] = "official_close_missing_hold_evidence"
+            continue
+        pnl = number(hold.get("pnl_usd"))
+        payout = number(hold.get("payout_usd"))
+        if pnl is None or payout is None:
+            position["accounting_status"] = "official_close_missing_pnl_evidence"
+            continue
+        changed = False
+        for key, value in {
+            "realized_pnl_usd": round(pnl, 8),
+            "official_payout_usd": round(payout, 8),
+            "closed_at_utc": hold.get("closed_at_utc") or position.get("closed_at_utc"),
+            "close_reason": position.get("close_reason") or "official_legacy_hold_reconciliation",
+            "accounting_status": "official_reconciled_legacy",
+            "paper_contract_version": position.get("paper_contract_version") or "legacy_unversioned",
+        }.items():
+            if position.get(key) != value:
+                position[key] = value
+                changed = True
+        if position.get("decision_passport") is None:
+            position["decision_passport"] = {
+                "schema_version": "legacy_position_passport_v1",
+                "paper_contract_version": "legacy_unversioned",
+                "status": "not_captured_at_entry",
+                "city": position.get("city"),
+                "market_date": position.get("market_date"),
+                "selected_bucket": position.get("bucket"),
+                "settlement_station": position.get("settlement_station"),
+                "weather_facts": compact_weather_facts(position.get("weather_facts")),
+                "paper_only": True,
+            }
+            changed = True
+        repaired += int(changed)
+    return repaired
 
 
 def report(state: dict[str, Any]) -> dict[str, Any]:
@@ -996,6 +1129,16 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
         for position in positions
         if position.get("status") == "closed_replaced"
     ]
+    official_positions = [
+        position for position in positions
+        if position.get("status") == "closed_official"
+    ]
+    official_pnls = [
+        number(position.get("realized_pnl_usd"))
+        for position in official_positions
+    ]
+    reconciled_pnls = [pnl for pnl in official_pnls if pnl is not None]
+    largest_winner = max(reconciled_pnls, default=0.0)
     weather_backed_count = sum(
         (facts := row.get("weather_facts") or {}).get("date_aligned") is True
         and facts.get("fresh") is True
@@ -1051,6 +1194,17 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
                 number(position.get("realized_pnl_usd")) or 0.0
                 for position in replacements
             ), 8),
+            "officially_closed_positions": len(official_positions),
+            "officially_closed_positions_with_pnl": len(reconciled_pnls),
+            "officially_closed_positions_missing_pnl": (
+                len(official_positions) - len(reconciled_pnls)
+            ),
+            "official_realized_pnl_usd": round(sum(reconciled_pnls), 8),
+            "official_realized_pnl_without_largest_winner_usd": round(
+                sum(reconciled_pnls) - largest_winner,
+                8,
+            ),
+            "largest_official_winner_usd": round(largest_winner, 8),
         },
         "events": events,
         "event_history_contract": state.get("event_history_contract") or {

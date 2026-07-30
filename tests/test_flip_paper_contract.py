@@ -10,6 +10,7 @@ from work.flip_paper_contract import (
     demote_unprofitable_open_positions,
     empty_state,
     observe_snapshot,
+    reconcile_legacy_official_positions,
     report,
     settle_position,
     settle_position_token,
@@ -1035,6 +1036,25 @@ def test_singapore_early_entry_keeps_independent_hold_result() -> None:
     assert quick_pnl > 0
     assert position["hold"]["pnl_usd"] > quick_pnl
     assert position["hold"]["pnl_usd"] == pytest.approx(4.83235294)
+    assert position["realized_pnl_usd"] == pytest.approx(4.83235294)
+    assert position["accounting_status"] == "official_reconciled"
+    assert position["paper_contract_version"]
+
+
+def test_legacy_official_position_gets_audit_fields_without_inventing_history() -> None:
+    state, position = open_training_position("Manila", "RPLL", 32, 33)
+    settle_position_token(state, position, 1.0, "2026-07-30T20:00:00Z")
+    for key in (
+        "realized_pnl_usd", "official_payout_usd", "accounting_status",
+        "paper_contract_version", "decision_passport",
+    ):
+        position.pop(key, None)
+
+    assert reconcile_legacy_official_positions(state) == 1
+    assert position["realized_pnl_usd"] == position["hold"]["pnl_usd"]
+    assert position["official_payout_usd"] == position["hold"]["payout_usd"]
+    assert position["paper_contract_version"] == "legacy_unversioned"
+    assert position["decision_passport"]["status"] == "not_captured_at_entry"
 
 
 def test_legacy_position_station_is_backfilled_from_same_city_date_snapshot() -> None:
