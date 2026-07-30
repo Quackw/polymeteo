@@ -382,6 +382,22 @@ def test_runner_cursor_is_idempotent_and_reads_first_new_appended_line(tmp_path)
     assert len(journal) == 1
 
 
+def test_read_jsonl_bounded_batch_keeps_cursor_at_next_unread_row(tmp_path) -> None:
+    from work.run_flip_paper_shadow import read_jsonl
+
+    source = tmp_path / "bounded.jsonl"
+    rows = [{"row": value} for value in range(3)]
+    source.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+    first, cursor = read_jsonl(source, 0, max_rows=2)
+    second, final_cursor = read_jsonl(source, cursor, max_rows=2)
+    assert first == rows[:2]
+    assert second == rows[2:]
+    assert final_cursor == source.stat().st_size
+
+
 def test_live_book_bootstrap_seeds_leader_without_historical_positions(tmp_path) -> None:
     outputs = tmp_path / "outputs"
     books = tmp_path / "books"

@@ -37,6 +37,7 @@ from work.paper_weather_controls import degree_ceiling_scenario
 OUT = ROOT / "outputs"
 DEFAULT_BOOTSTRAP_BYTES = 8 * 1024 * 1024
 DEFAULT_BOOK_DAYS = 2
+DEFAULT_MAX_BOOK_ROWS_PER_FILE = 1200
 DEFAULT_AVIATION_TAIL_BYTES = 2 * 1024 * 1024
 MAX_CAUSAL_WEATHER_AGE_MINUTES = 35.0
 HKO_OFFICIAL_FILENAME = "hko_official_temperature_latest.json"
@@ -230,6 +231,7 @@ def read_jsonl(
     path: Path,
     offset: int | None,
     bootstrap_bytes: int = DEFAULT_BOOTSTRAP_BYTES,
+    max_rows: int | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     rows: list[dict[str, Any]] = []
     size = path.stat().st_size
@@ -254,6 +256,11 @@ def read_jsonl(
                 continue
             if isinstance(row, dict):
                 rows.append(row)
+                # A delayed cursor may otherwise load a full day of detailed
+                # order books before grouping. Advance in bounded batches;
+                # later real rows remain unread for the next timer run.
+                if max_rows is not None and len(rows) >= max(1, max_rows):
+                    return rows, stream.tell()
 
 
 def discover_book_files(book_dirs: list[Path], book_days: int) -> list[Path]:
@@ -681,6 +688,7 @@ def run(
     day_state: Path | None = None,
     hko_official_path: Path | None = None,
     compact_runtime_report: bool = False,
+    max_book_rows_per_file: int = DEFAULT_MAX_BOOK_ROWS_PER_FILE,
 ) -> dict[str, Any]:
     state_path = outputs / "flip_paper_contract_state.json"
     new_prospective_state = not state_path.exists()
@@ -720,7 +728,12 @@ def run(
         cursor_key = str(path.resolve())
         raw_cursor = book_cursors.get(cursor_key)
         cursor = int(raw_cursor) if raw_cursor is not None else None
-        rows, new_cursor = read_jsonl(path, cursor, bootstrap_bytes)
+        rows, new_cursor = read_jsonl(
+            path,
+            cursor,
+            bootstrap_bytes,
+            max_rows=max(1, max_book_rows_per_file),
+        )
         book_cursors[cursor_key] = new_cursor
         tail_bootstrap = (
             cursor is None
@@ -870,6 +883,12 @@ def main() -> int:
         help="repeat for temperature_ladder_books and us_temperature_ladder_books",
     )
     parser.add_argument("--book-days", type=int, default=DEFAULT_BOOK_DAYS)
+    parser.add_argument(
+        "--max-book-rows-per-file",
+        type=int,
+        default=DEFAULT_MAX_BOOK_ROWS_PER_FILE,
+        help="bounded rows per file; remaining rows are handled next run",
+    )
     parser.add_argument("--bootstrap-bytes", type=int, default=DEFAULT_BOOTSTRAP_BYTES)
     parser.add_argument(
         "--fee-rate",
@@ -920,6 +939,7 @@ def main() -> int:
         args.hko_official
         or (args.outputs / HKO_OFFICIAL_FILENAME),
         True,
+        max(1, args.max_book_rows_per_file),
     )
     print(json.dumps(payload["summary"], ensure_ascii=False, sort_keys=True))
     return 0
