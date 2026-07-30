@@ -173,6 +173,23 @@ def test_official_settlement_uses_hold_policy_after_costs() -> None:
     assert portfolios["exact_hotter_rank_3"]["hold_pnl_after_costs_usd"] == 3.96
     assert portfolios["adjacent_split"]["hold_pnl_after_costs_usd"] == 1.46
     assert portfolios["leader_no_plus_hotter_yes"]["status"] == "SETTLED"
+    assert portfolios["observed_current_yes_exact"]["hold_pnl_after_costs_usd"] == -1.04
+    assert portfolios["observed_plus_1_yes_exact"]["hold_pnl_after_costs_usd"] == 3.96
+    assert portfolios["observed_current_no_exact"]["status"] == "SETTLED"
+
+
+def test_observed_ladder_never_invents_missing_plus_or_no_book() -> None:
+    case = source_case("2026-07-27T10:05:00+00:00")
+    case.pop("leader_no_control_leg")
+    portfolios = weatherbuck_v2.observed_current_ladder_portfolios(
+        case,
+        {"current_temp_c": 30.0},
+    )
+
+    assert portfolios["observed_current_yes_exact"]["status"] == "OFFICIAL_PENDING"
+    assert portfolios["observed_plus_2_yes_exact"]["status"] == "ENTRY_UNAVAILABLE"
+    assert portfolios["observed_current_no_exact"]["status"] == "ENTRY_UNAVAILABLE"
+    assert portfolios["observed_current_no_exact"]["observed_ladder_anchor"]["entry_filter"] is False
 
 
 def test_historical_reference_is_separate_from_prospective_summary() -> None:
@@ -386,6 +403,10 @@ def test_parallel_entry_portfolios_are_non_blocking_and_cost_normalized() -> Non
         "cheap_upper_exact",
         "lower_adjacent_exact",
         "upper_adjacent_exact",
+        "observed_current_yes_exact",
+        "observed_plus_1_yes_exact",
+        "observed_plus_2_yes_exact",
+        "observed_current_no_exact",
     }
     assert all(portfolio["paper_only"] is True for portfolio in portfolios.values())
     assert all(
@@ -402,6 +423,11 @@ def test_parallel_entry_portfolios_are_non_blocking_and_cost_normalized() -> Non
         "YES",
         "NO",
     }
+    assert portfolios["observed_current_yes_exact"]["legs"][0]["token_id"] == "leader"
+    assert portfolios["observed_plus_1_yes_exact"]["legs"][0]["token_id"] == "third"
+    assert portfolios["observed_plus_2_yes_exact"]["status"] == "ENTRY_UNAVAILABLE"
+    assert portfolios["observed_current_no_exact"]["legs"][0]["token_id"] == "leader-no"
+    assert portfolios["observed_current_no_exact"]["observed_ladder_anchor"]["entry_filter"] is False
 
 
 def test_station_bias_uses_only_strictly_prior_official_cases() -> None:

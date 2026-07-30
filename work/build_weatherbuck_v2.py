@@ -301,6 +301,99 @@ def station_bias_context(
     }
 
 
+def observed_current_ladder_portfolios(
+    source_case: dict[str, Any],
+    weather_snapshot: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Paper comparisons for the observed basket, its two warmer neighbours,
+    and the NO complement of the observed basket.
+
+    This is intentionally a measurement lane, not an entry gate.  A weather
+    observation that is absent, outside the three captured baskets, or lacks
+    a real NO book produces an explicit unavailable comparison instead of
+    silently suppressing the underlying signal.
+    """
+    legs = sorted(
+        (
+            leg for leg in source_case.get("legs", [])
+            if isinstance(leg, dict) and leg_center(leg) is not None
+        ),
+        key=lambda leg: float(leg_center(leg)),
+    )
+    observed = fnum(weather_snapshot.get("observed_max_c"))
+    if observed is None:
+        observed = fnum(weather_snapshot.get("current_temp_c"))
+    anchor: dict[str, Any] = {
+        "reference_temperature_c": observed,
+        "reference_kind": (
+            "observed_max_c" if fnum(weather_snapshot.get("observed_max_c")) is not None
+            else "current_temp_c" if observed is not None else "missing"
+        ),
+        "mapping": "nearest_available_market_bucket_then_two_warmer_buckets",
+        "entry_filter": False,
+    }
+    selected: list[dict[str, Any]] = []
+    if observed is not None and legs:
+        current_index = min(
+            range(len(legs)),
+            key=lambda index: abs(float(leg_center(legs[index])) - observed),
+        )
+        selected = legs[current_index : current_index + 3]
+    roles = ("CURRENT", "PLUS_1", "PLUS_2")
+    portfolios: dict[str, dict[str, Any]] = {}
+    for index, role in enumerate(roles):
+        leg = selected[index] if index < len(selected) else None
+        portfolio = make_portfolio(
+            f"observed_{role.lower()}_yes_exact",
+            {
+                "CURRENT": "Наблюдаемая текущая корзина на $1; контроль без запрета входов.",
+                "PLUS_1": "Следующая более тёплая корзина на $1; контроль ошибки на один шаг.",
+                "PLUS_2": "Вторая более тёплая корзина на $1; контроль позднего прогрева.",
+            }[role],
+            [scaled_portfolio_leg(leg, 1.0, role=role)] if leg is not None else [],
+        )
+        portfolio["observed_ladder_anchor"] = copy.deepcopy(anchor)
+        portfolios[portfolio["name"]] = portfolio
+
+    current_leg = selected[0] if selected else None
+    no_by_yes = source_case.get("no_control_legs_by_yes_token")
+    no_leg = (
+        no_by_yes.get(str(current_leg.get("token_id") or ""))
+        if isinstance(no_by_yes, dict) and current_leg is not None
+        else None
+    )
+    # Older source records only preserved the leader complement.  It remains
+    # valid when the observed basket is that same leader, but never otherwise.
+    leader = ranked_leg(source_case, 1)
+    if (
+        no_leg is None
+        and current_leg is not None
+        and leader is not None
+        and str(current_leg.get("token_id") or "") == str(leader.get("token_id") or "")
+        and isinstance(source_case.get("leader_no_control_leg"), dict)
+    ):
+        no_leg = source_case["leader_no_control_leg"]
+    current_no = make_portfolio(
+        "observed_current_no_exact",
+        "NO по наблюдаемой текущей корзине на $1; только при сохранённом исполнимом стакане.",
+        (
+            [
+                scaled_portfolio_leg(
+                    no_leg,
+                    1.0,
+                    role="CURRENT_NO",
+                    complement_of_token_id=str(current_leg.get("token_id") or ""),
+                )
+            ]
+            if isinstance(no_leg, dict) and current_leg is not None
+            else []
+        ),
+    )
+    current_no["observed_ladder_anchor"] = copy.deepcopy(anchor)
+    portfolios[current_no["name"]] = current_no
+    return portfolios
+
+
 def entry_portfolios(
     source_case: dict[str, Any],
     selected: dict[str, Any],
@@ -474,7 +567,7 @@ def entry_portfolios(
             else []
         ),
     )
-    return {
+    portfolios = {
         rank_1_exact["name"]: rank_1_exact,
         rank_2_exact["name"]: rank_2_exact,
         rank_3_exact["name"]: rank_3_exact,
@@ -487,6 +580,13 @@ def entry_portfolios(
         lower_exact["name"]: lower_exact,
         upper_exact["name"]: upper_exact,
     }
+    entry_weather = (
+        selected.get("entry_weather_snapshot")
+        if isinstance(selected.get("entry_weather_snapshot"), dict)
+        else {}
+    )
+    portfolios.update(observed_current_ladder_portfolios(source_case, entry_weather))
+    return portfolios
 
 
 def settle_entry_portfolios(target: dict[str, Any]) -> None:
@@ -1896,6 +1996,10 @@ def build(
             "cheap_upper_exact",
             "lower_adjacent_exact",
             "upper_adjacent_exact",
+            "observed_current_yes_exact",
+            "observed_plus_1_yes_exact",
+            "observed_plus_2_yes_exact",
+            "observed_current_no_exact",
         }
         existing_portfolios = cases[source_key].get("entry_portfolios")
         if not isinstance(existing_portfolios, dict) or not expected_portfolios.issubset(
@@ -2010,6 +2114,10 @@ def portfolio_results(closed: list[dict[str, Any]]) -> dict[str, Any]:
         "cheap_upper_exact",
         "lower_adjacent_exact",
         "upper_adjacent_exact",
+        "observed_current_yes_exact",
+        "observed_plus_1_yes_exact",
+        "observed_plus_2_yes_exact",
+        "observed_current_no_exact",
     )
     return {
         name: {

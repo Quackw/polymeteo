@@ -285,12 +285,22 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
         leg["exposure_key"] = f"{date}|{station}|{leg['token_id']}|YES"
         leg["trace_id"] = f"weatherbuck-market-first|{date}|{station}|{leg['token_id']}"
     entry_fees = sum(float(leg["entry_taker_fee_usd"]) for leg in legs)
-    leader_no_control_leg = None
-    if selected:
-        leader_no_control_leg = control_leg_from_row(
-            companion_outcome_row(snapshot, selected[0]["row"], "NO"),
-            rank=1,
+    # Preserve the executable NO companion for every retained YES basket, not
+    # just for the market leader.  The next layer needs this to compare the
+    # observed current basket with its actual complement.  Missing companions
+    # are kept as missing evidence; they never turn into a made-up price.
+    no_control_legs_by_yes_token: dict[str, dict[str, Any]] = {}
+    for rank, item in enumerate(selected, 1):
+        yes_token = str(item["row"].get("token_id") or "")
+        no_leg = control_leg_from_row(
+            companion_outcome_row(snapshot, item["row"], "NO"),
+            rank=rank,
         )
+        if yes_token and no_leg is not None:
+            no_control_legs_by_yes_token[yes_token] = no_leg
+    leader_no_control_leg = no_control_legs_by_yes_token.get(
+        str(legs[0].get("token_id") or "")
+    ) if legs else None
     return {
         "schema_version": "weatherbuck_market_first_case_v1",
         "case_key": f"{station}|{date}",
@@ -316,6 +326,7 @@ def choose(snapshot: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, list[
         },
         "legs": legs,
         "leader_no_control_leg": leader_no_control_leg,
+        "no_control_legs_by_yes_token": no_control_legs_by_yes_token,
         "entry_cash_usd": len(legs) * STAKE_PER_LEG_USD,
         "entry_taker_fees_usd": entry_fees,
         "entry_total_cost_usd": len(legs) * STAKE_PER_LEG_USD + entry_fees,
@@ -477,6 +488,10 @@ def main() -> int:
     parser.add_argument("--outputs", type=Path, default=OUT)
     parser.add_argument("--date", action="append", dest="dates")
     parser.add_argument("--full-history", action="store_true")
+    # Kept for the systemd paper-observation service.  The market-first layer
+    # is paper-only in either mode; accepting the legacy switch prevents a
+    # harmless service-file mismatch from stopping fresh book collection.
+    parser.add_argument("--control-observation", action="store_true")
     args = parser.parse_args()
     today = datetime.now(timezone.utc).date()
     dates = set(args.dates or [(today + timedelta(days=offset)).isoformat() for offset in (0, 1, 2)])
