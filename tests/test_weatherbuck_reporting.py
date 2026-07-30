@@ -337,6 +337,52 @@ def test_settlement_refresh_recovers_legacy_transition_slug_by_token(
     assert "legacy-helsinki-july-24" in slugs
 
 
+def test_settlement_refresh_recovers_transition_slug_from_outcome_cache(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "degree_transition_fee_v4"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active": {
+                    "case": {
+                        "market_date": "2026-07-24",
+                        "token_id": "known-resolved-token",
+                    }
+                },
+                "awaiting_settlement": {},
+                "closed": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (tmp_path / "pair_market_settlement_cache.json").write_text(
+        json.dumps(
+            {
+                "known-event": {
+                    "resolution_status": "resolved",
+                    "token_settlements": {"known-resolved-token": 1.0},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 7, 25, tzinfo=timezone.utc).date(),
+    )
+
+    assert "known-event" in slugs
+    identity = json.loads(
+        (
+            state_dir / "settlement_identity_cache.json"
+        ).read_text(encoding="utf-8")
+    )
+    assert identity["known-resolved-token"] == "known-event"
+
+
 def test_settlement_timezones_cover_istanbul_and_moscow() -> None:
     now = datetime(2026, 7, 25, 12, tzinfo=timezone.utc)
 

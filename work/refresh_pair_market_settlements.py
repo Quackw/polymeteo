@@ -126,6 +126,45 @@ def transition_state_slugs(out: Path, today: date) -> set[str]:
             os.replace(incoming, identity_path)
         return slugs
 
+    # The canonical settlement cache may already know old token outcomes even
+    # when the entry census has rotated away.  Reverse that authoritative map
+    # before touching large historical JSONL files.
+    settlement_cache = read(out / CACHE_NAME)
+    for slug, payload in settlement_cache.items():
+        if not isinstance(payload, dict):
+            continue
+        tokens = payload.get("token_settlements") or {}
+        if not isinstance(tokens, dict):
+            continue
+        matches = missing_tokens.intersection(str(token) for token in tokens)
+        if not matches:
+            continue
+        clean_slug = str(slug or "").strip("/")
+        if not clean_slug:
+            continue
+        slugs.add(clean_slug)
+        for token in matches:
+            if identity_cache.get(token) != clean_slug:
+                identity_cache[token] = clean_slug
+                cache_changed = True
+            missing_tokens.discard(token)
+
+    if not missing_tokens:
+        if cache_changed:
+            incoming = identity_path.with_name(identity_path.name + ".incoming")
+            incoming.write_text(
+                json.dumps(
+                    identity_cache,
+                    ensure_ascii=False,
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            os.replace(incoming, identity_path)
+        return slugs
+
     census_paths = [out / DEGREE_TRANSITION_PREFILTER]
     census_paths.extend(
         sorted((out / DEGREE_TRANSITION_ARCHIVE).glob("*.jsonl"))
