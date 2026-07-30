@@ -333,6 +333,80 @@ def test_settlement_refresh_prioritizes_current_v7_cohort(
     )
 
 
+def test_settlement_readiness_proves_completed_v7_position_is_discoverable(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "degree_transition_fee_v7"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active": {
+                    "paris": {
+                        "market_date": "2026-07-30",
+                        "token_id": "yes-paris",
+                        "event_slug": (
+                            "highest-temperature-in-paris-on-july-30-2026"
+                        ),
+                    },
+                    "tomorrow": {
+                        "market_date": "2026-07-31",
+                        "token_id": "not-eligible-yet",
+                    },
+                },
+                "awaiting_settlement": {},
+                "closed": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    readiness = settlement_refresh.cohort_settlement_readiness(
+        tmp_path,
+        datetime(2026, 7, 31, tzinfo=timezone.utc).date(),
+    )
+
+    assert readiness == {
+        "cohort_dir": "degree_transition_fee_v7",
+        "eligible_positions": 1,
+        "discoverable_positions": 1,
+        "missing_positions": [],
+        "ready": True,
+    }
+
+
+def test_settlement_readiness_names_unrecoverable_v7_position(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "degree_transition_fee_v7"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active": {},
+                "awaiting_settlement": {
+                    "unknown": {
+                        "market_date": "2026-07-30",
+                        "token_id": "unknown-token",
+                    }
+                },
+                "closed": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    readiness = settlement_refresh.cohort_settlement_readiness(
+        tmp_path,
+        datetime(2026, 7, 31, tzinfo=timezone.utc).date(),
+    )
+
+    assert readiness["ready"] is False
+    assert readiness["missing_positions"] == [
+        "awaiting_settlement:unknown"
+    ]
+
+
 def test_settlement_refresh_recovers_legacy_transition_slug_by_token(
     tmp_path: Path,
 ) -> None:

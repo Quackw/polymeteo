@@ -283,6 +283,75 @@ def transition_state_slugs(out: Path, today: date) -> set[str]:
     return slugs
 
 
+def cohort_settlement_readiness(
+    out: Path,
+    today: date,
+    cohort_dir: Path = Path("degree_transition_fee_v7"),
+) -> dict[str, Any]:
+    """Report whether every completed cohort position has a discoverable event.
+
+    This is deliberately an accounting check, not a trading gate.  Current-day
+    positions are not eligible yet because the refresh loop only asks for an
+    official outcome after the UTC day boundary.
+    """
+
+    state = read(out / cohort_dir / "state.json")
+    discovered_slugs = cohort_transition_state_slugs(
+        out,
+        today,
+        cohort_dir,
+    )
+    identity_cache = read(
+        out / cohort_dir / "settlement_identity_cache.json"
+    )
+    eligible = 0
+    discoverable = 0
+    missing: list[str] = []
+    for lifecycle in ("active", "awaiting_settlement"):
+        collection = state.get(lifecycle, {})
+        if not isinstance(collection, dict):
+            continue
+        for key, position in collection.items():
+            if not isinstance(position, dict):
+                continue
+            try:
+                market_day = date.fromisoformat(
+                    str(position.get("market_date") or "")
+                )
+            except ValueError:
+                continue
+            if market_day >= today:
+                continue
+            eligible += 1
+            position_slugs = {
+                slug
+                for row in nested_rows(position)
+                if (slug := row_event_slug(row))
+            }
+            for row in nested_rows(position):
+                token = str(row.get("token_id") or "").strip()
+                cached_slug = str(
+                    identity_cache.get(token) or ""
+                ).strip("/")
+                if cached_slug:
+                    position_slugs.add(cached_slug)
+            if not position_slugs:
+                fallback = legacy_transition_event_slug(position)
+                if fallback:
+                    position_slugs.add(fallback)
+            if position_slugs & discovered_slugs:
+                discoverable += 1
+            else:
+                missing.append(f"{lifecycle}:{key}")
+    return {
+        "cohort_dir": str(cohort_dir),
+        "eligible_positions": eligible,
+        "discoverable_positions": discoverable,
+        "missing_positions": sorted(missing),
+        "ready": not missing,
+    }
+
+
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -395,7 +464,9 @@ def candidate_slugs(out: Path, today: date) -> set[str]:
 def refresh(out: Path, *, max_fetch: int = 50) -> dict[str, Any]:
     cache_path = out / CACHE_NAME
     cache = read(cache_path)
-    slugs = sorted(candidate_slugs(out, datetime.now(timezone.utc).date()))
+    today = datetime.now(timezone.utc).date()
+    slugs = sorted(candidate_slugs(out, today))
+    cohort_readiness = cohort_settlement_readiness(out, today)
     unresolved = [
         slug for slug in slugs
         if (cache.get(slug) or {}).get("resolution_status") != "resolved"
@@ -413,6 +484,7 @@ def refresh(out: Path, *, max_fetch: int = 50) -> dict[str, Any]:
         "open_or_unconfirmed_events": sum((cache.get(slug) or {}).get("resolution_status") != "resolved" for slug in slugs),
         "fetched_this_run": len(fetched),
         "deferred_fetches": max(0, len(unresolved) - len(fetched)),
+        "degree_transition_v7": cohort_readiness,
     }
     health_path = out / "PAIR_SETTLEMENT_HEALTH.json"
     health_incoming = health_path.with_name(health_path.name + ".incoming")
