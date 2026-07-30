@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import tempfile
 from collections import Counter
@@ -66,9 +67,98 @@ def position_passports(position: dict[str, Any]) -> list[dict[str, Any]]:
     return [passport] if isinstance(passport, dict) else []
 
 
+def frozen_evidence_rows(
+    rows: list[dict[str, Any]],
+    report: dict[str, Any],
+) -> list[dict[str, Any]]:
+    frozen = report.get("frozen_evidence_cohort") or {}
+    if frozen.get("version_locked") is not True:
+        return []
+    started_at = str(frozen.get("started_at_utc") or "")
+    adapter_hash = str(frozen.get("adapter_code_sha256") or "")
+    contract_hash = str(frozen.get("contract_code_sha256") or "")
+    if not started_at or not adapter_hash or not contract_hash:
+        return []
+
+    selected: list[dict[str, Any]] = []
+    for row in rows:
+        position = row["position"]
+        if str(position.get("opened_at_utc") or "") < started_at:
+            continue
+        passports = position_passports(position)
+        if not passports:
+            continue
+        if all(
+            str(passport.get("adapter_code_sha256") or "")
+            == adapter_hash
+            and str(passport.get("contract_code_sha256") or "")
+            == contract_hash
+            for passport in passports
+        ):
+            selected.append(row)
+    return selected
+
+
+def frozen_entry_quote_age_audit(
+    rows: list[dict[str, Any]],
+    report: dict[str, Any],
+    *,
+    max_age_seconds: float,
+) -> dict[str, Any]:
+    ages: list[float] = []
+    missing: list[str] = []
+    stale: dict[str, list[dict[str, Any]]] = {}
+
+    for row in frozen_evidence_rows(rows, report):
+        key = row["key"]
+        for passport in position_passports(row["position"]):
+            ladder = passport.get("comparison_ladder_snapshot")
+            if not isinstance(ladder, dict):
+                missing.append(key)
+                continue
+            for role in sorted(ROLES):
+                track = ladder.get(role)
+                if not isinstance(track, dict):
+                    missing.append(f"{key}:{role}")
+                    continue
+                if track.get("availability_status") != "captured":
+                    continue
+                age = track.get("quote_age_seconds")
+                if age is None:
+                    missing.append(f"{key}:{role}")
+                    continue
+                try:
+                    age_seconds = float(age)
+                except (TypeError, ValueError):
+                    missing.append(f"{key}:{role}")
+                    continue
+                if not math.isfinite(age_seconds) or age_seconds < 0:
+                    missing.append(f"{key}:{role}")
+                    continue
+                ages.append(age_seconds)
+                if age_seconds > max_age_seconds:
+                    stale.setdefault(key, []).append(
+                        {
+                            "role": str(role),
+                            "quote_age_seconds": age_seconds,
+                        }
+                    )
+
+    return {
+        "max_allowed_seconds": max_age_seconds,
+        "captured_quotes_checked": len(ages),
+        "minimum_seconds": min(ages) if ages else None,
+        "maximum_seconds": max(ages) if ages else None,
+        "missing": sorted(set(missing)),
+        "stale": stale,
+    }
+
+
 def audit_cohort(
     state: dict[str, Any],
     report: dict[str, Any],
+    *,
+    max_entry_quote_age_seconds: float = 300.0,
 ) -> dict[str, Any]:
     collections = {
         name: state.get(name) or {}
@@ -213,6 +303,15 @@ def audit_cohort(
         errors.append("official_close_missing_exit_policy")
     if incomplete_comparison_settlement:
         warnings.append("official_close_waiting_for_comparison_settlement")
+    entry_quote_age = frozen_entry_quote_age_audit(
+        rows,
+        report,
+        max_age_seconds=max_entry_quote_age_seconds,
+    )
+    if entry_quote_age["missing"]:
+        errors.append("frozen_entry_quote_age_missing")
+    if entry_quote_age["stale"]:
+        errors.append("frozen_entry_quote_stale")
     adapter_version_set = frozenset(adapter_hashes)
     frozen_evidence = report.get("frozen_evidence_cohort") or {}
     frozen_version_locked = (
@@ -295,6 +394,7 @@ def audit_cohort(
             "closed_waiting_comparison_settlement": (
                 incomplete_comparison_settlement
             ),
+            "frozen_entry_quote_age": entry_quote_age,
             "adapter_versions": dict(sorted(adapter_hashes.items())),
             "adapter_version_classification": (
                 adapter_version_classification
@@ -312,12 +412,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--output", type=Path)
+    parser.add_argument(
+        "--max-entry-quote-age-seconds",
+        type=float,
+        default=300.0,
+    )
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    audit = audit_cohort(load_json(args.state), load_json(args.report))
+    audit = audit_cohort(
+        load_json(args.state),
+        load_json(args.report),
+        max_entry_quote_age_seconds=args.max_entry_quote_age_seconds,
+    )
     if args.output is not None:
         atomic_json(args.output, audit)
     print(json.dumps(audit, ensure_ascii=False, sort_keys=True))

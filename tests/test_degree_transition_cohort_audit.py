@@ -135,6 +135,82 @@ def test_frozen_evidence_partition_makes_old_versions_historical():
     )
 
 
+def test_frozen_evidence_audits_immutable_entry_quote_age():
+    frozen = position(city="Frozen")
+    frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"
+    frozen["entry_passport"]["comparison_ladder_snapshot"] = {
+        role: {
+            "availability_status": "captured",
+            "quote_age_seconds": 120.0,
+        }
+        for role in (
+            "current_yes",
+            "current_no",
+            "higher_step_1_yes",
+            "higher_step_2_yes",
+        )
+    }
+    state = {
+        "active": {"frozen": frozen},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report()
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    assert audit_result["status"] == "PASS"
+    quote_age = audit_result["details"]["frozen_entry_quote_age"]
+    assert quote_age["captured_quotes_checked"] == 4
+    assert quote_age["maximum_seconds"] == 120.0
+    assert quote_age["stale"] == {}
+
+
+def test_stale_or_missing_frozen_entry_quote_fails_audit():
+    frozen = position(city="Frozen")
+    frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"
+    frozen["entry_passport"]["comparison_ladder_snapshot"] = {
+        "current_yes": {
+            "availability_status": "captured",
+            "quote_age_seconds": 301.0,
+        },
+        "current_no": {
+            "availability_status": "captured",
+        },
+        "higher_step_2_yes": {
+            "availability_status": "captured",
+            "quote_age_seconds": "not-a-number",
+        },
+    }
+    state = {
+        "active": {"frozen": frozen},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report()
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    assert audit_result["status"] == "FAIL"
+    assert "frozen_entry_quote_stale" in audit_result["errors"]
+    assert "frozen_entry_quote_age_missing" in audit_result["errors"]
+    quote_age = audit_result["details"]["frozen_entry_quote_age"]
+    assert "frozen:higher_step_1_yes" in quote_age["missing"]
+    assert "frozen:higher_step_2_yes" in quote_age["missing"]
+
+
 def test_duplicate_city_date_and_missing_role_fail():
     first = position()
     second = position()
