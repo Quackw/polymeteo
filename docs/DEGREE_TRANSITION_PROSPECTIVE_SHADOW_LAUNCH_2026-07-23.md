@@ -72,14 +72,19 @@ The control replay is marked `replay_only=true` and
 - Host: `68.183.9.4:/opt/weather-hunt/new-chat`
 - Timer: `weather-degree-transition-prospective-shadow.timer`
 - Interval: 15 minutes with randomized delay.
-- Limits: `Nice=19`, `CPUQuota=5%`, `MemoryMax=96M`.
+- Limits: `Nice=19`, `CPUQuota=20%`, `MemoryMax=384M`.
 - Initial successful normal cycle used approximately `0.207` CPU seconds.
 
 ## Evidence Gate and Report
 
 The machine-readable report is:
 
-`outputs/degree_transition_hardening_prospective/report.json`
+`outputs/degree_transition_fee_v4/report.json`
+
+Это канонический отчёт работающего бумажного контура. Каталог
+`outputs/degree_transition_hardening_prospective` оставлен только как
+исторический снимок раннего запуска и не должен использоваться для текущих
+PnL, числа закрытий или проверки свежести службы.
 
 The hardened cohort starts at the current input EOF and is intentionally
 separate from `outputs/degree_transition_prospective`. Positions opened by the
