@@ -64,6 +64,31 @@ def test_weather_snapshot_rejects_future_or_stale_observation():
     assert fact["fresh"] is False
 
 
+def test_weather_snapshot_uses_parser_age_when_observation_datetime_is_absent():
+    target = {"icao": "KSFO", "local_date": "2026-07-30", "market_unit": "F"}
+    states = {
+        "KSFO": {
+            "date": "2026-07-30",
+            "day_max": 15.6,
+            "day_max_time_local": "00:00",
+            "last_good_metar": {
+                "obs_dt": None,
+                "obs_age_min": 21,
+                "temp_c": 15.0,
+            },
+        }
+    }
+    fact = MODULE.weather_snapshot(
+        target,
+        states,
+        "2026-07-30T14:24:00+00:00",
+        "2026-07-30T14:23:00+00:00",
+    )
+    assert fact["fresh"] is True
+    assert fact["observation_age_minutes"] == 21.0
+    assert fact["observed_max_market_unit"] == 60.08
+
+
 def test_fahrenheit_new_local_day_uses_fresh_current_as_running_max_floor():
     target = {
         "icao": "KAUS", "local_date": "2026-07-24", "market_unit": "F"

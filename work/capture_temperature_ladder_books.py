@@ -213,7 +213,11 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     phase = state.get("last_day_state_info") if isinstance(state.get("last_day_state_info"), dict) else {}
     qc = state.get("last_source_qc_info") if isinstance(state.get("last_source_qc_info"), dict) else {}
     captured, observed = parse_time(captured_at), parse_time(metar.get("obs_dt"))
-    age_minutes = (captured - observed).total_seconds() / 60 if captured and observed else None
+    age_minutes = (
+        (captured - observed).total_seconds() / 60
+        if captured and observed
+        else fnum(metar.get("obs_age_min"))
+    )
     date_aligned = str(state.get("date") or "") == str(target.get("local_date") or "")
     fresh = bool(date_aligned and age_minutes is not None and -5 <= age_minutes <= 90)
     official = (us_official or {}).get(station)
