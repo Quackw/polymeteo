@@ -19,6 +19,16 @@ ROLES = {
     "higher_step_2_yes",
 }
 POLICIES = {"fast_tp25", "partial_25_75", "hold"}
+KNOWN_REPORTING_ONLY_ADAPTER_VERSION_SETS = {
+    frozenset(
+        {
+            # 9943617b: comparison entry-unavailable reporting.
+            "59274f61d9df992be9e1be9ffc96020ad6c938808d446290b7caeb69747e42f2",
+            # 4685b448: correct "without largest winner" aggregation.
+            "7b38847e198c325b091d7c8c9f3b9b58a02a6890cecaa2e1272ac4da026b46af",
+        }
+    )
+}
 
 
 def load_json(path: Path) -> dict[str, Any]:
@@ -203,8 +213,27 @@ def audit_cohort(
         errors.append("official_close_missing_exit_policy")
     if incomplete_comparison_settlement:
         warnings.append("official_close_waiting_for_comparison_settlement")
+    adapter_version_set = frozenset(adapter_hashes)
     if len(adapter_hashes) > 1:
-        warnings.append("multiple_exact_adapter_versions")
+        if (
+            adapter_version_set
+            in KNOWN_REPORTING_ONLY_ADAPTER_VERSION_SETS
+        ):
+            warnings.append(
+                "multiple_exact_adapter_versions_reporting_only"
+            )
+            adapter_version_classification = (
+                "same_trading_mechanics_reporting_only_change"
+            )
+        else:
+            warnings.append(
+                "multiple_exact_adapter_versions_unreviewed"
+            )
+            adapter_version_classification = "review_required"
+    elif adapter_hashes:
+        adapter_version_classification = "single_exact_version"
+    else:
+        adapter_version_classification = "missing_version_evidence"
 
     safety = report.get("safety") or {}
     unsafe = {
@@ -254,6 +283,9 @@ def audit_cohort(
                 incomplete_comparison_settlement
             ),
             "adapter_versions": dict(sorted(adapter_hashes.items())),
+            "adapter_version_classification": (
+                adapter_version_classification
+            ),
             "trading_contract_versions": dict(
                 sorted(contract_hashes.items())
             ),

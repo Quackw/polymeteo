@@ -53,15 +53,26 @@ def build_reconciliation(
 ) -> dict[str, Any]:
     audit_status = str(cohort_audit.get("status") or "MISSING")
     audit_ok = audit_status in {"PASS", "WARN"}
+    audit_warnings = set(cohort_audit.get("warnings") or [])
+    version_review_ok = (
+        "multiple_exact_adapter_versions_unreviewed"
+        not in audit_warnings
+    )
     official_closed = int(
         cohort_report.get("officially_settled_closed") or 0
     )
     gate = cohort_report.get("evidence_gate") or {}
     gate_met = gate.get("met") is True
-    financial_claims_allowed = audit_ok and official_closed > 0
+    financial_claims_allowed = (
+        audit_ok
+        and version_review_ok
+        and official_closed > 0
+    )
 
     if not audit_ok:
         status = "INTEGRITY_FAILED"
+    elif not version_review_ok:
+        status = "VERSION_REVIEW_REQUIRED"
     elif gate_met:
         status = "EVIDENCE_GATE_MET"
     elif official_closed:
@@ -139,6 +150,11 @@ def build_reconciliation(
             "errors": cohort_audit.get("errors") or [],
             "warnings": cohort_audit.get("warnings") or [],
             "positions": cohort_audit.get("positions") or {},
+            "adapter_version_classification": (
+                (cohort_audit.get("details") or {}).get(
+                    "adapter_version_classification"
+                )
+            ),
         },
         "safety": cohort_report.get("safety") or {},
     }

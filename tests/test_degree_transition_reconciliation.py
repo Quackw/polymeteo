@@ -43,12 +43,15 @@ def cohort(*, official_closed=0, gate_met=False):
     }
 
 
-def audit(status="PASS"):
+def audit(status="PASS", warnings=None):
     return {
         "status": status,
         "errors": [] if status != "FAIL" else ["broken"],
-        "warnings": [],
+        "warnings": warnings or [],
         "positions": {"total": 30},
+        "details": {
+            "adapter_version_classification": "single_exact_version"
+        },
     }
 
 
@@ -115,3 +118,19 @@ def test_gate_met_is_explicit():
 
     assert report["status"] == "EVIDENCE_GATE_MET"
     assert report["financial_claims_allowed"] is True
+
+
+def test_unreviewed_adapter_mix_blocks_financial_claim_not_collection():
+    report = build_reconciliation(
+        cohort(official_closed=2),
+        audit(
+            "WARN",
+            ["multiple_exact_adapter_versions_unreviewed"],
+        ),
+        census(),
+    )
+
+    assert report["status"] == "VERSION_REVIEW_REQUIRED"
+    assert report["financial_claims_allowed"] is False
+    assert report["selected_positions"]["entries"] == 30
+    assert report["selected_positions"]["pnl_after_costs"]["hold"] == 0

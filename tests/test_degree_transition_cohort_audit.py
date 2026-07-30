@@ -70,8 +70,41 @@ def test_mixed_adapter_is_warning_but_mixed_contract_is_error():
     )
 
     assert audit["status"] == "FAIL"
-    assert "multiple_exact_adapter_versions" in audit["warnings"]
+    assert (
+        "multiple_exact_adapter_versions_unreviewed"
+        in audit["warnings"]
+    )
     assert "mixed_trading_contract_versions" in audit["errors"]
+
+
+def test_known_reporting_only_adapter_change_keeps_same_mechanics():
+    first = position(city="One")
+    second = position(city="Two")
+    first["entry_passport"]["adapter_code_sha256"] = (
+        "59274f61d9df992be9e1be9ffc96020ad6c938808d446290b7caeb69747e42f2"
+    )
+    second["entry_passport"]["adapter_code_sha256"] = (
+        "7b38847e198c325b091d7c8c9f3b9b58a02a6890cecaa2e1272ac4da026b46af"
+    )
+    state = {
+        "active": {"one": first, "two": second},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+
+    audit_result = audit_cohort(
+        state,
+        report(entries=2, open_positions=2),
+    )
+
+    assert audit_result["status"] == "WARN"
+    assert audit_result["warnings"] == [
+        "multiple_exact_adapter_versions_reporting_only"
+    ]
+    assert (
+        audit_result["details"]["adapter_version_classification"]
+        == "same_trading_mechanics_reporting_only_change"
+    )
 
 
 def test_duplicate_city_date_and_missing_role_fail():
