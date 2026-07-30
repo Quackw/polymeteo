@@ -800,6 +800,60 @@ def test_evidence_gate_counts_unique_city_dates_and_requires_multiple_days(tmp_p
     assert report["evidence_gate"]["independent_closed"] == 0
 
 
+def test_clean_passport_cohort_controls_decision_not_legacy_history(tmp_path):
+    state = {
+        "schema_version": "degree_transition_prospective_shadow_v1",
+        "prospective_started_at_utc": "2026-07-24T00:00:00+00:00",
+        "passport_prospective_started_at_utc": "2026-07-30T00:00:00+00:00",
+        "active": {},
+        "awaiting_settlement": {},
+        "closed": {
+            "legacy-loss": {
+                "city": "Legacy",
+                "market_date": "2026-07-24",
+                "opened_at_utc": "2026-07-24T10:00:00+00:00",
+                "official_result_confirmed": True,
+                "local_day_finished": True,
+                "pnl": {
+                    "fast_tp25": -100,
+                    "partial_25_75": -100,
+                    "hold": -100,
+                },
+            }
+        },
+        "execution": {},
+        "safety": {},
+    }
+    dates = ("2026-07-30", "2026-07-31", "2026-08-01")
+    for index in range(20):
+        state["closed"][f"clean-{index}"] = {
+            "city": f"Clean {index}",
+            "market_date": dates[index % len(dates)],
+            "opened_at_utc": f"{dates[index % len(dates)]}T10:00:00+00:00",
+            "entry_passport_status": "complete",
+            "official_result_confirmed": True,
+            "local_day_finished": True,
+            "pnl": {
+                "fast_tp25": 0.1,
+                "partial_25_75": 0.2,
+                "hold": 0.3,
+            },
+        }
+
+    report = build_report(state, tmp_path / "report.json")
+    assert report["evidence_gate"] == {
+        "required_independent_closed": 20,
+        "independent_closed": 20,
+        "required_independent_days": 3,
+        "independent_days": 3,
+        "met": True,
+    }
+    assert report["pnl_after_costs"]["hold"] == 6.0
+    assert report["pnl_without_largest_winner"]["hold"] == 5.7
+    assert report["decision"] == "keep"
+    assert report["legacy_all_history"]["pnl_after_costs"]["hold"] == -94.0
+
+
 def test_new_market_date_rolls_old_position_to_settlement_only(tmp_path):
     book = tmp_path / "books.jsonl"
     book.touch()
