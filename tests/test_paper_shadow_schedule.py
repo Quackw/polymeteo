@@ -17,11 +17,13 @@ def test_heavy_accounting_does_not_hold_prospective_census_lock() -> None:
     assert "/run/weather-degree-transition/census.lock" not in accounting
     assert "/run/weather-degree-transition/census.lock" in prospective
     assert "paper_signal_settlement_reconciler.py" not in accounting
-    assert "degree_transition_fee_v4" in accounting
-    assert "degree_transition_accounting_shadow_v2" in accounting
+    assert "degree_transition_fee_v5" in accounting
+    assert "degree_transition_accounting_shadow_v3" in accounting
     assert "degree_transition_price_guard_v3" not in accounting
-    assert "degree_transition_accounting_shadow_v1" not in accounting
-    assert "degree_transition_fee_v4" in prospective
+    assert "degree_transition_accounting_shadow_v2" not in accounting
+    assert "degree_transition_fee_v5" in prospective
+    assert "/scripts/degree_transition_shadow_adapter.py" in prospective
+    assert "/work/degree_transition_shadow_adapter.py" not in prospective
     assert "--fee-rate 0.05" in prospective
 
 
