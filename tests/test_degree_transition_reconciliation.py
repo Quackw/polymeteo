@@ -171,3 +171,18 @@ def test_frozen_version_partition_allows_only_selected_cohort():
         "positions_complete": 5,
         "positions_total": 5,
     }
+
+
+def test_reconciliation_surfaces_interim_exit_evidence():
+    cohort_audit = audit()
+    cohort_audit["details"]["frozen_open_exit_evidence"] = {
+        "status": "interim_open_evidence_not_realized_pnl",
+        "positions_considered": 16,
+        "selected_position": {"tp25_depth_proven": 2},
+    }
+
+    report = build_reconciliation(cohort(), cohort_audit, census())
+
+    evidence = report["selected_positions"]["open_exit_evidence"]
+    assert evidence["positions_considered"] == 16
+    assert evidence["selected_position"]["tp25_depth_proven"] == 2

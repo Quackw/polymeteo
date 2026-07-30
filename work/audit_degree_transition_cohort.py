@@ -154,6 +154,78 @@ def frozen_entry_quote_age_audit(
     }
 
 
+def frozen_open_exit_evidence(
+    rows: list[dict[str, Any]],
+    report: dict[str, Any],
+) -> dict[str, Any]:
+    """Summarize live TP25 evidence without presenting it as realized PnL."""
+
+    selected_rows = frozen_evidence_rows(rows, report)
+    role_summary = {
+        role: {
+            "positions_considered": 0,
+            "executable_entries": 0,
+            "unavailable_entries": 0,
+            "tp25_depth_proven": 0,
+        }
+        for role in sorted(ROLES)
+    }
+    selected_hits: list[dict[str, Any]] = []
+    comparison_hits: list[dict[str, Any]] = []
+
+    for row in selected_rows:
+        position = row["position"]
+        case = {
+            "case_key": row["key"],
+            "city": position.get("city"),
+            "market_date": position.get("market_date"),
+        }
+        if (
+            position.get("tp_price") is not None
+            or position.get("tp_value_usd") is not None
+        ):
+            selected_hits.append(
+                {
+                    **case,
+                    "tp_at_utc": position.get("tp_at_utc"),
+                }
+            )
+
+        tracks = position.get("comparison_tracks") or {}
+        for role in sorted(ROLES):
+            summary = role_summary[role]
+            summary["positions_considered"] += 1
+            track = tracks.get(role)
+            if not isinstance(track, dict):
+                summary["unavailable_entries"] += 1
+                continue
+            if track.get("entry_execution_status") == "executable":
+                summary["executable_entries"] += 1
+            else:
+                summary["unavailable_entries"] += 1
+            if track.get("tp_price") is not None:
+                summary["tp25_depth_proven"] += 1
+                comparison_hits.append(
+                    {
+                        **case,
+                        "comparison_role": role,
+                        "tp_at_utc": track.get("tp_at_utc"),
+                    }
+                )
+
+    return {
+        "scope": "frozen_evidence_cohort",
+        "status": "interim_open_evidence_not_realized_pnl",
+        "positions_considered": len(selected_rows),
+        "selected_position": {
+            "tp25_depth_proven": len(selected_hits),
+        },
+        "comparison_roles": role_summary,
+        "selected_position_hits": selected_hits,
+        "comparison_role_hits": comparison_hits,
+    }
+
+
 def audit_cohort(
     state: dict[str, Any],
     report: dict[str, Any],
@@ -308,6 +380,7 @@ def audit_cohort(
         report,
         max_age_seconds=max_entry_quote_age_seconds,
     )
+    open_exit_evidence = frozen_open_exit_evidence(rows, report)
     if entry_quote_age["missing"]:
         errors.append("frozen_entry_quote_age_missing")
     if entry_quote_age["stale"]:
@@ -395,6 +468,7 @@ def audit_cohort(
                 incomplete_comparison_settlement
             ),
             "frozen_entry_quote_age": entry_quote_age,
+            "frozen_open_exit_evidence": open_exit_evidence,
             "adapter_versions": dict(sorted(adapter_hashes.items())),
             "adapter_version_classification": (
                 adapter_version_classification

@@ -172,6 +172,68 @@ def test_frozen_evidence_audits_immutable_entry_quote_age():
     assert quote_age["stale"] == {}
 
 
+def test_frozen_evidence_reports_live_tp25_without_calling_it_pnl():
+    frozen = position(city="Frozen")
+    frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"
+    frozen["tp_price"] = 0.40
+    frozen["tp_at_utc"] = "2026-07-30T17:00:00+00:00"
+    frozen["entry_passport"]["comparison_ladder_snapshot"] = {
+        role: {
+            "availability_status": "captured",
+            "quote_age_seconds": 120.0,
+        }
+        for role in (
+            "current_yes",
+            "current_no",
+            "higher_step_1_yes",
+            "higher_step_2_yes",
+        )
+    }
+    for role, track in frozen["comparison_tracks"].items():
+        track["entry_execution_status"] = (
+            "unavailable" if role == "current_no" else "executable"
+        )
+    frozen["comparison_tracks"]["higher_step_1_yes"].update(
+        {
+            "tp_price": 0.50,
+            "tp_at_utc": "2026-07-30T17:05:00+00:00",
+        }
+    )
+    historical = position(city="Historical")
+    historical["opened_at_utc"] = "2026-07-30T15:00:00+00:00"
+    historical["tp_price"] = 0.90
+    state = {
+        "active": {"frozen": frozen, "historical": historical},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report(entries=2, open_positions=2)
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    evidence = audit_result["details"]["frozen_open_exit_evidence"]
+    assert evidence["status"] == "interim_open_evidence_not_realized_pnl"
+    assert evidence["positions_considered"] == 1
+    assert evidence["selected_position"]["tp25_depth_proven"] == 1
+    assert (
+        evidence["comparison_roles"]["higher_step_1_yes"][
+            "tp25_depth_proven"
+        ]
+        == 1
+    )
+    assert (
+        evidence["comparison_roles"]["current_no"]["unavailable_entries"]
+        == 1
+    )
+    assert evidence["selected_position_hits"][0]["city"] == "Frozen"
+
+
 def test_stale_or_missing_frozen_entry_quote_fails_audit():
     frozen = position(city="Frozen")
     frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"

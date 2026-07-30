@@ -190,6 +190,12 @@ def build_reconciliation(
                 frozen_evidence,
                 frozen_version_locked,
             ),
+            "open_exit_evidence": (
+                (cohort_audit.get("details") or {}).get(
+                    "frozen_open_exit_evidence"
+                )
+                or {}
+            ),
             "code_versions": cohort_report.get("cohort_code_versions") or {},
             "evidence_gate": gate,
             "frozen_evidence_cohort": frozen_evidence,
