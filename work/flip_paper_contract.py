@@ -23,6 +23,14 @@ POSITION_TIMELINE_LIMIT = 256
 EVENT_HISTORY_LIMIT = 5000
 PAPER_CONTRACT_VERSION = "flip-paper-contract-v2.2"
 DECISION_PASSPORT_VERSION = "paper-decision-passport-v1"
+CLOSED_POSITION_EXECUTION_LIMIT = 6
+OPEN_POSITION_EXECUTION_LIMIT = 24
+CLOSED_COMPARISON_EXECUTION_LIMIT = 4
+OPEN_COMPARISON_EXECUTION_LIMIT = 8
+CLOSED_POSITION_MANAGEMENT_LIMIT = 24
+OPEN_POSITION_MANAGEMENT_LIMIT = 64
+BOOK_LEVEL_HISTORY_LIMIT = 8
+EXECUTION_TIMELINE_LEVEL_LIMIT = 2
 EVENT_COUNT_KEYS = (
     "possible", "confirmed", "late", "false", "up", "down",
     "weather_backed_events", "weather_missing_or_date_misaligned_events",
@@ -68,6 +76,95 @@ def compact_state_weather(state: dict[str, Any]) -> None:
                 if key != "weather_facts":
                     visit(item)
     visit(state)
+
+
+def compact_position_history(state: dict[str, Any]) -> int:
+    """Bound historical book copies without removing trade evidence.
+
+    Entry evidence, every selected exit and official settlement live in their
+    own fields.  Keeping hundreds of intermediate full order books for a
+    closed paper position only makes the observer exceed its VPS memory cap.
+    """
+    compacted = 0
+    for position in [
+        *(state.get("positions") or []),
+        *(state.get("comparison_positions") or []),
+    ]:
+        status = str(position.get("status") or "")
+        comparison = bool(position.get("non_portfolio_comparison"))
+        if comparison:
+            execution_limit = (
+                OPEN_COMPARISON_EXECUTION_LIMIT
+                if status == "open" else CLOSED_COMPARISON_EXECUTION_LIMIT
+            )
+        else:
+            execution_limit = (
+                OPEN_POSITION_EXECUTION_LIMIT
+                if status == "open" else CLOSED_POSITION_EXECUTION_LIMIT
+            )
+        management_limit = (
+            OPEN_POSITION_MANAGEMENT_LIMIT
+            if status == "open" else CLOSED_POSITION_MANAGEMENT_LIMIT
+        )
+        for key, limit in (
+            ("execution_timeline", execution_limit),
+            ("management_timeline", management_limit),
+        ):
+            timeline = position.get(key)
+            if not isinstance(timeline, list) or len(timeline) <= limit:
+                continue
+            archived = len(timeline) - limit
+            del timeline[:-limit]
+            history = position.setdefault("history_compaction", {})
+            history[key] = int(history.get(key) or 0) + archived
+            compacted += archived
+        for snapshot in position.get("execution_timeline") or []:
+            if not isinstance(snapshot, dict):
+                continue
+            for key in ("bids", "asks"):
+                levels = snapshot.get(key)
+                if isinstance(levels, list) and len(levels) > EXECUTION_TIMELINE_LEVEL_LIMIT:
+                    compacted += len(levels) - EXECUTION_TIMELINE_LEVEL_LIMIT
+                    snapshot[key] = levels[:EXECUTION_TIMELINE_LEVEL_LIMIT]
+        position["history_contract"] = {
+            "entry": "entry and decision_passport retained in full",
+            "selected_exits": "each exit lane and official hold retained in full",
+            "closed_execution_tail": CLOSED_POSITION_EXECUTION_LIMIT,
+            "open_execution_tail": OPEN_POSITION_EXECUTION_LIMIT,
+            "comparison_execution_tail": OPEN_COMPARISON_EXECUTION_LIMIT,
+            "execution_quote_levels": EXECUTION_TIMELINE_LEVEL_LIMIT,
+        }
+    return compacted
+
+
+def compact_historical_order_books(state: dict[str, Any]) -> int:
+    """Keep enough visible levels to audit a fill, not the whole raw archive.
+
+    Aggregate depth, executed average price and the original JSONL book archive
+    remain available.  Keeping every historical level in every comparison is
+    redundant and can make a 1 GB observer unable to start.
+    """
+    trimmed = 0
+    book_keys = {"bids", "asks", "bids_top", "asks_top"}
+
+    def visit(value: Any) -> None:
+        nonlocal trimmed
+        if isinstance(value, list):
+            for item in value:
+                visit(item)
+            return
+        if not isinstance(value, dict):
+            return
+        for key, item in list(value.items()):
+            if key in book_keys and isinstance(item, list):
+                if len(item) > BOOK_LEVEL_HISTORY_LIMIT:
+                    trimmed += len(item) - BOOK_LEVEL_HISTORY_LIMIT
+                    value[key] = item[:BOOK_LEVEL_HISTORY_LIMIT]
+                continue
+            visit(item)
+
+    visit(state)
+    return trimmed
 
 
 def compact_event_history(
@@ -1118,7 +1215,44 @@ def reconcile_legacy_official_positions(state: dict[str, Any]) -> int:
     return repaired
 
 
-def report(state: dict[str, Any]) -> dict[str, Any]:
+def _report_position_card(position: dict[str, Any]) -> dict[str, Any]:
+    """Return a small, audit-friendly position view for the runtime report.
+
+    The authoritative entry, execution and weather evidence stay in the state
+    file and append-only journals.  Duplicating all of them in the report made
+    a one-gigabyte observer decode the same order books twice.
+    """
+    entry = position.get("entry") if isinstance(position.get("entry"), dict) else {}
+    passport = (
+        position.get("decision_passport")
+        if isinstance(position.get("decision_passport"), dict)
+        else {}
+    )
+    return {
+        "position_id": position.get("position_id"),
+        "city": position.get("city"),
+        "market_date": position.get("market_date"),
+        "bucket": position.get("bucket"),
+        "status": position.get("status"),
+        "allocation": position.get("allocation"),
+        "paper_contract_version": position.get("paper_contract_version"),
+        "accounting_status": position.get("accounting_status"),
+        "realized_pnl_usd": position.get("realized_pnl_usd"),
+        "entry": {
+            key: entry.get(key)
+            for key in ("price", "avg_price", "total_cost_usd", "shares", "executable")
+            if key in entry
+        },
+        "passport_status": passport.get("status"),
+        "weather_summary": passport.get("weather_facts"),
+    }
+
+
+def report(
+    state: dict[str, Any],
+    *,
+    include_records: bool = True,
+) -> dict[str, Any]:
     events = state.get("events") or []
     archived = state.get("event_archive_totals") or {}
     positions = state.get("positions") or []
@@ -1144,7 +1278,7 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
         and facts.get("fresh") is True
         for row in events
     )
-    return {
+    payload = {
         "schema_version": "flip_paper_contract_report_v1",
         "paper_only": True,
         "summary": {
@@ -1206,16 +1340,35 @@ def report(state: dict[str, Any]) -> dict[str, Any]:
             ),
             "largest_official_winner_usd": round(largest_winner, 8),
         },
-        "events": events,
+        "events": events if include_records else [],
         "event_history_contract": state.get("event_history_contract") or {
             "full_history": "flip_paper_journal.jsonl",
             "runtime_tail_limit": EVENT_HISTORY_LIMIT,
             "archived_rows": int(archived.get("rows") or 0),
         },
-        "positions": positions,
-        "comparison_positions": comparison_positions,
-        "observations": observations,
+        "positions": positions if include_records else [],
+        "comparison_positions": comparison_positions if include_records else [],
+        "observations": observations if include_records else [],
         "telegram_permission": False,
         "order_permission": False,
         "live_permission": False,
     }
+    if not include_records:
+        payload["record_contract"] = {
+            "mode": "compact_runtime_report",
+            "full_state": "flip_paper_contract_state.json",
+            "full_event_history": "flip_paper_journal.jsonl",
+            "positions_export": "FLIP_PAPER_LEARNING_POSITIONS.json",
+            "reason": "avoid duplicating historical order books in RAM and disk",
+        }
+        payload["recent_positions"] = [
+            _report_position_card(position)
+            for position in positions[-50:]
+            if isinstance(position, dict)
+        ]
+        payload["recent_comparison_positions"] = [
+            _report_position_card(position)
+            for position in comparison_positions[-50:]
+            if isinstance(position, dict)
+        ]
+    return payload

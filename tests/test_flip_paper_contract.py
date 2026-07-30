@@ -6,6 +6,8 @@ import pytest
 
 from work.flip_paper_contract import (
     compact_event_history,
+    compact_historical_order_books,
+    compact_position_history,
     POSITION_TIMELINE_LIMIT,
     demote_unprofitable_open_positions,
     empty_state,
@@ -1055,6 +1057,44 @@ def test_legacy_official_position_gets_audit_fields_without_inventing_history() 
     assert position["official_payout_usd"] == position["hold"]["payout_usd"]
     assert position["paper_contract_version"] == "legacy_unversioned"
     assert position["decision_passport"]["status"] == "not_captured_at_entry"
+
+
+def test_closed_positions_keep_selected_evidence_but_bound_raw_book_history() -> None:
+    state, position = open_training_position("Seoul", "RKSS", 30, 31)
+    for minute in range(40):
+        update_exit_comparisons(
+            position,
+            {
+                "best_bid": 0.60,
+                "best_ask": 0.62,
+                "bid_depth": 100,
+                "ask_depth": 100,
+                "bids": [{"price": 0.60, "size": 100}],
+                "asks": [{"price": 0.62, "size": 100}],
+            },
+            f"2026-07-30T10:{minute:02d}:00Z",
+        )
+    settle_position_token(state, position, 1.0, "2026-07-30T20:00:00Z")
+
+    assert compact_position_history(state) >= 34
+    assert len(position["execution_timeline"]) == 6
+    assert position["entry"]["book_evidence"]["best_ask"] == pytest.approx(0.51)
+    assert position["hold"]["status"] == "closed_official"
+
+
+def test_historical_book_compaction_keeps_best_visible_levels_and_fill_result() -> None:
+    state, position = open_training_position("Seoul", "RKSS", 30, 31)
+    evidence = position["entry"]["book_evidence"]
+    evidence["asks"] = [
+        {"price": 0.51 + index / 1000, "size": 1.0}
+        for index in range(12)
+    ]
+    position["entry"]["entry_price"] = 0.51
+
+    assert compact_historical_order_books(state) == 4
+    assert len(evidence["asks"]) == 8
+    assert evidence["asks"][0] == {"price": 0.51, "size": 1.0}
+    assert position["entry"]["entry_price"] == pytest.approx(0.51)
 
 
 def test_legacy_position_station_is_backfilled_from_same_city_date_snapshot() -> None:

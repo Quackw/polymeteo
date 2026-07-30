@@ -18,6 +18,8 @@ if str(ROOT) not in sys.path:
 
 from work.flip_paper_contract import (
     compact_event_history,
+    compact_historical_order_books,
+    compact_position_history,
     demote_unprofitable_open_positions,
     compact_state_weather,
     empty_state,
@@ -678,6 +680,7 @@ def run(
     aviation_tail_bytes: int = DEFAULT_AVIATION_TAIL_BYTES,
     day_state: Path | None = None,
     hko_official_path: Path | None = None,
+    compact_runtime_report: bool = False,
 ) -> dict[str, Any]:
     state_path = outputs / "flip_paper_contract_state.json"
     new_prospective_state = not state_path.exists()
@@ -799,7 +802,9 @@ def run(
     demoted_unprofitable = demote_unprofitable_open_positions(state)
     official_closed = apply_official_settlements(state, settlement_cache)
     compacted_events += compact_event_history(state)
-    payload = report(state)
+    compacted_position_snapshots = compact_position_history(state)
+    compacted_book_levels = compact_historical_order_books(state)
+    payload = report(state, include_records=not compact_runtime_report)
     payload["input_contract"] = {
         "probability": (
             "YES midpoint bid/ask; labelled one-sided executable quote "
@@ -825,6 +830,8 @@ def run(
         ),
         "unprofitable_positions_demoted_this_run": demoted_unprofitable,
         "runtime_events_compacted_this_run": compacted_events,
+        "position_book_snapshots_compacted_this_run": compacted_position_snapshots,
+        "historical_order_book_levels_compacted_this_run": compacted_book_levels,
     }
     payload["important_weather_book_events_this_run"] = len(weather_book_events)
     # The full state includes every raw market event and is intentionally large.
@@ -912,6 +919,7 @@ def main() -> int:
         args.day_state,
         args.hko_official
         or (args.outputs / HKO_OFFICIAL_FILENAME),
+        True,
     )
     print(json.dumps(payload["summary"], ensure_ascii=False, sort_keys=True))
     return 0
