@@ -12,6 +12,7 @@ from scripts.degree_transition_shadow_adapter import (
     build_report,
     candidate_from_row,
     candidate_payload,
+    load_state,
     migrate_probability_semantics,
     run,
 )
@@ -180,6 +181,26 @@ def test_legacy_closed_position_does_not_count_as_passport_cohort(tmp_path):
         "positions_complete": 0,
         "positions_by_status": {"missing": 1},
     }
+
+
+def test_legacy_pair_legs_are_labelled_not_missing(tmp_path):
+    state_path = tmp_path / "state.json"
+    state_path.write_text(json.dumps({
+        "schema_version": "degree_transition_prospective_shadow_v1",
+        "prospective_started_at_utc": "2026-07-24T00:00:00+00:00",
+        "active": {"city": {
+            "position_type": "transition_pair",
+            "legs": {"current_no": {}, "next_yes": {}},
+        }},
+        "closed": {}, "cursors": {}, "seen_decisions": [],
+        "rejected_cases": {}, "max_evidence": {}, "execution": {},
+    }))
+    loaded = load_state(state_path)
+    statuses = [
+        leg["entry_passport_status"]
+        for leg in loaded["active"]["city"]["legs"].values()
+    ]
+    assert statuses == ["legacy_unavailable", "legacy_unavailable"]
 
 
 def test_preliminary_settlement_cannot_close_position(tmp_path):

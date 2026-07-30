@@ -277,13 +277,27 @@ def load_state(path: Path) -> dict[str, Any]:
     payload.setdefault("passport_prospective_started_at_utc", utc_now())
     for collection in ("active", "closed"):
         for position in (payload.get(collection) or {}).values():
-            if not isinstance(position, dict):
-                continue
-            if position.get("entry_passport") is None:
-                position.setdefault("entry_passport_status", "legacy_unavailable")
-            else:
-                position.setdefault("entry_passport_status", "complete")
+            normalize_entry_passport_status(position)
     return payload
+
+
+def normalize_entry_passport_status(position: Any) -> None:
+    """Label old entries without treating them as new evidence.
+
+    Pair entries hold their immutable evidence per leg.  Their legacy legs
+    need the same explicit label as a single old entry, otherwise reports
+    misleadingly show an unexplained ``missing`` category.
+    """
+    if not isinstance(position, dict):
+        return
+    if position.get("position_type") == "transition_pair":
+        for leg in (position.get("legs") or {}).values():
+            normalize_entry_passport_status(leg)
+        return
+    if position.get("entry_passport") is None:
+        position.setdefault("entry_passport_status", "legacy_unavailable")
+    else:
+        position.setdefault("entry_passport_status", "complete")
 
 
 def read_incremental(
