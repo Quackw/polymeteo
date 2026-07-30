@@ -48,6 +48,13 @@ except ModuleNotFoundError:
 
 SCHEMA = "degree_transition_prospective_shadow_v1"
 ENTRY_PASSPORT_SCHEMA = "degree_transition_entry_passport_v2"
+COMPARISON_TRACK_SCHEMA = "degree_transition_comparison_track_v1"
+COMPARISON_ROLES = (
+    "current_yes",
+    "current_no",
+    "higher_step_1_yes",
+    "higher_step_2_yes",
+)
 # The schema says how to read a passport; this fingerprint says exactly which
 # adapter code created it.  It is evidence only and never changes selection.
 ADAPTER_CODE_SHA256 = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
@@ -836,6 +843,181 @@ def comparison_ladder_snapshot(
     }
 
 
+def comparison_tracks_from_snapshot(
+    snapshot: dict[str, Any] | None,
+    *,
+    stake_usd: float,
+    fee_rate: float,
+    max_age_seconds: float,
+) -> dict[str, dict[str, Any]]:
+    """Create normalized paper tracks for every requested alternative.
+
+    These tracks never participate in candidate selection or replacement.
+    They only answer the counterfactual question: what would the same $1
+    paper stake have earned from the simultaneous executable ask?
+    """
+
+    tracks: dict[str, dict[str, Any]] = {}
+    for role in COMPARISON_ROLES:
+        frozen = snapshot.get(role) if isinstance(snapshot, dict) else None
+        if not isinstance(frozen, dict):
+            tracks[role] = {
+                "schema_version": COMPARISON_TRACK_SCHEMA,
+                "comparison_role": role,
+                "entry_execution_status": "unavailable",
+                "entry_rejection": "missing_candidate",
+            }
+            continue
+        track = {
+            **frozen,
+            "schema_version": COMPARISON_TRACK_SCHEMA,
+            "comparison_role": role,
+            "stake_usd": float(stake_usd),
+            "entry_price": frozen.get("latest_ask"),
+            "entry_fee_usd": 0.0,
+            "tp_price": None,
+        }
+        ask = frozen.get("latest_ask")
+        age = float(frozen.get("quote_age_seconds") or 0.0)
+        depth = float(frozen.get("latest_ask_depth_usd") or 0.0)
+        if ask is None:
+            rejection = "missing_ask"
+        elif not 0.0 < float(ask) < 1.0:
+            rejection = "invalid_ask"
+        elif age > max_age_seconds:
+            rejection = "stale_quote"
+        elif depth < stake_usd:
+            rejection = "insufficient_ask_depth"
+        else:
+            rejection = None
+        if rejection is not None:
+            track["entry_execution_status"] = "unavailable"
+            track["entry_rejection"] = rejection
+        else:
+            entry_price = float(ask)
+            shares = float(stake_usd) / entry_price
+            track["entry_price"] = entry_price
+            track["entry_fee_usd"] = taker_fee(
+                shares, entry_price, fee_rate
+            )
+            track["entry_execution_status"] = "executable"
+            track["entry_rejection"] = None
+        tracks[role] = track
+    return tracks
+
+
+def update_comparison_tracks(
+    payload: dict[str, Any],
+    by_token: dict[str, dict[str, Any]],
+    *,
+    journal: Path,
+    case_key: str,
+) -> None:
+    """Update independent TP25 evidence without changing the real paper leg."""
+
+    for role, track in (payload.get("comparison_tracks") or {}).items():
+        if not isinstance(track, dict):
+            continue
+        if track.get("entry_execution_status") != "executable":
+            continue
+        token = str(track.get("token_id") or "")
+        quote_row = by_token.get(token)
+        if quote_row is None:
+            continue
+        track["latest_bid"] = quote_row.get("best_bid")
+        track["latest_ask"] = quote_row.get("best_ask")
+        track["latest_bid_depth_usd"] = float(
+            quote_row.get("bid_depth_usd") or 0.0
+        )
+        track["latest_ask_depth_usd"] = float(
+            quote_row.get("ask_depth_usd") or 0.0
+        )
+        captured = parse_time(quote_row.get("captured_at_utc"))
+        track["quote_age_seconds"] = (
+            max(0.0, (datetime.now(timezone.utc) - captured).total_seconds())
+            if captured is not None
+            else 1e9
+        )
+        bid = quote_row.get("best_bid")
+        if (
+            track.get("tp_price") is None
+            and bid is not None
+            and float(bid) >= float(track["entry_price"]) * 1.25
+        ):
+            shares = float(track["stake_usd"]) / float(track["entry_price"])
+            proceeds = shares * float(bid)
+            if float(quote_row.get("bid_depth_usd") or 0.0) >= proceeds:
+                track["tp_price"] = float(bid)
+                track["tp_at_utc"] = quote_row.get("captured_at_utc")
+                append_event(
+                    journal,
+                    {
+                        "schema_version": SCHEMA,
+                        "at_utc": utc_now(),
+                        "event": "comparison_tp25_depth_proven",
+                        "case_key": case_key,
+                        "comparison_role": role,
+                        "token_id": token,
+                        "price": float(bid),
+                        "safety": SAFETY,
+                    },
+                )
+
+
+def settle_comparison_tracks(
+    payload: dict[str, Any],
+    settlements: dict[str, float],
+    *,
+    fee_rate: float,
+) -> dict[str, dict[str, Any]]:
+    """Settle all four frozen alternatives independently when possible."""
+
+    results: dict[str, dict[str, Any]] = {}
+    tracks = payload.get("comparison_tracks") or {}
+    for role in COMPARISON_ROLES:
+        track = tracks.get(role)
+        if not isinstance(track, dict):
+            results[role] = {
+                "status": "entry_unavailable",
+                "reason": "missing_track",
+            }
+            continue
+        if track.get("entry_execution_status") != "executable":
+            results[role] = {
+                "status": "entry_unavailable",
+                "reason": track.get("entry_rejection") or "not_executable",
+            }
+            continue
+        token = str(track.get("token_id") or "")
+        if token not in settlements:
+            results[role] = {
+                "status": "awaiting_official_settlement",
+                "token_id": token,
+            }
+            continue
+        position = position_from_state(track)
+        pnl = exit_policy_pnl(
+            position,
+            final_value_per_share=settlements[token],
+            tp_price=track.get("tp_price"),
+            fee_rate=fee_rate,
+        )
+        results[role] = {
+            "status": "officially_settled",
+            "token_id": token,
+            "bucket": track.get("bucket"),
+            "unit": track.get("unit"),
+            "side": track.get("side"),
+            "stake_usd": track.get("stake_usd"),
+            "entry_price": track.get("entry_price"),
+            "entry_fee_usd": track.get("entry_fee_usd"),
+            "tp_price": track.get("tp_price"),
+            "final_value_per_share": settlements[token],
+            "pnl": {key: round(value, 6) for key, value in pnl.items()},
+        }
+    return results
+
+
 def row_for_candidate(
     rows: Iterable[dict[str, Any]], candidate: Candidate
 ) -> dict[str, Any] | None:
@@ -981,6 +1163,8 @@ def pair_payload(
     *,
     source_rows: Iterable[dict[str, Any]] = (),
     comparison_ladder_snapshot: dict[str, Any] | None = None,
+    fee_rate: float = 0.0,
+    max_age_seconds: float = 180.0,
 ) -> dict[str, Any]:
     current_passport = entry_passport_from_row(
         pair.current_no,
@@ -1021,6 +1205,12 @@ def pair_payload(
                 "entry_passport_status": entry_passport_status(next_passport),
             },
         },
+        "comparison_tracks": comparison_tracks_from_snapshot(
+            comparison_ladder_snapshot,
+            stake_usd=pair.budget_usd,
+            fee_rate=fee_rate,
+            max_age_seconds=max_age_seconds,
+        ),
         "opened_at_utc": utc_now(),
         "tp_value_usd": None,
     }
@@ -1035,6 +1225,71 @@ def position_has_complete_entry_passport(payload: dict[str, Any]) -> bool:
             for leg in legs.values()
         )
     return payload.get("entry_passport_status") == "complete"
+
+
+def comparison_portfolios(
+    positions: Iterable[dict[str, Any]],
+) -> dict[str, Any]:
+    """Aggregate only independent, officially settled comparison tracks."""
+
+    policies = ("fast_tp25", "partial_25_75", "hold")
+    output: dict[str, Any] = {
+        "stake_basis": "same_stake_as_selected_position",
+        "roles": {},
+    }
+    rows = list(positions)
+    for role in COMPARISON_ROLES:
+        status_counts: dict[str, int] = defaultdict(int)
+        pnl_values: dict[str, list[float]] = {
+            policy: [] for policy in policies
+        }
+        for position in rows:
+            result = (position.get("comparison_results") or {}).get(role)
+            if not isinstance(result, dict):
+                status_counts["missing_result"] += 1
+                continue
+            status = str(result.get("status") or "missing_status")
+            status_counts[status] += 1
+            if status != "officially_settled":
+                continue
+            for policy in policies:
+                pnl_values[policy].append(float(result["pnl"][policy]))
+        totals = {
+            policy: round(sum(values), 6)
+            for policy, values in pnl_values.items()
+        }
+        without_largest = {
+            policy: (
+                round(sum(sorted(values, reverse=True)[1:]), 6)
+                if values
+                else 0.0
+            )
+            for policy, values in pnl_values.items()
+        }
+        output["roles"][role] = {
+            "positions_considered": len(rows),
+            "status_counts": dict(sorted(status_counts.items())),
+            "officially_settled": status_counts.get(
+                "officially_settled", 0
+            ),
+            "total_stake_usd": round(
+                sum(
+                    float(
+                        (
+                            (position.get("comparison_results") or {})
+                            .get(role, {})
+                            .get("stake_usd")
+                        )
+                        or 0.0
+                    )
+                    for position in rows
+                ),
+                6,
+            ),
+            "pnl_after_costs": totals,
+            "pnl_without_largest_winner": without_largest,
+        }
+    return output
 
 
 def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
@@ -1167,6 +1422,9 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
             "positions_complete": complete_passports,
             "positions_by_status": dict(sorted(passport_status_counts.items())),
         },
+        "comparison_portfolios": comparison_portfolios(
+            passport_final_closed
+        ),
         "pnl_after_costs": totals,
         "pnl_without_largest_winner": without_largest,
         "provisional_replacement_pnl_after_costs": provisional_totals,
@@ -1217,6 +1475,12 @@ def update_active_positions(
             for token, value in (event.get("token_settlements") or {}).items():
                 settlements[str(token)] = float(value)
     for case_key, payload in list(state.get("active", {}).items()):
+        update_comparison_tracks(
+            payload,
+            by_token,
+            journal=journal,
+            case_key=case_key,
+        )
         if payload.get("position_type") == "transition_pair":
             legs = payload.get("legs") or {}
             liquidation_value = 0.0
@@ -1301,6 +1565,11 @@ def update_active_positions(
                 "closed_at_utc": utc_now(),
                 "final_value_per_contract": sum(settlement_values),
                 "pnl": {key: round(value, 6) for key, value in pnl.items()},
+                "comparison_results": settle_comparison_tracks(
+                    payload,
+                    settlements,
+                    fee_rate=fee_rate,
+                ),
                 "official_result_confirmed": True,
                 "local_day_finished": True,
             }
@@ -1358,6 +1627,11 @@ def update_active_positions(
             "closed_at_utc": utc_now(),
             "final_value_per_share": settlements[token],
             "pnl": {key: round(value, 6) for key, value in pnl.items()},
+            "comparison_results": settle_comparison_tracks(
+                payload,
+                settlements,
+                fee_rate=fee_rate,
+            ),
             "official_result_confirmed": True,
             "local_day_finished": True,
         }
@@ -1368,6 +1642,23 @@ def update_active_positions(
             "schema_version": SCHEMA, "at_utc": utc_now(), "event": "closed",
             "case_key": case_key, "result": closed, "safety": SAFETY,
         })
+    # A settlement cache can receive the remaining ladder tokens one cycle
+    # after the selected token. Refresh already closed comparison tracks so
+    # an initially missing neighbour is not lost forever.
+    for payload in (state.get("closed") or {}).values():
+        if not isinstance(payload, dict):
+            continue
+        if not (
+            payload.get("official_result_confirmed") is True
+            and payload.get("local_day_finished") is True
+            and isinstance(payload.get("comparison_tracks"), dict)
+        ):
+            continue
+        payload["comparison_results"] = settle_comparison_tracks(
+            payload,
+            settlements,
+            fee_rate=fee_rate,
+        )
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
@@ -1484,6 +1775,8 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                     pair,
                     source_rows=rows,
                     comparison_ladder_snapshot=comparison_snapshot,
+                    fee_rate=args.fee_rate,
+                    max_age_seconds=args.max_age_seconds,
                 )
                 payload["entry_fee_usd"] = (
                     taker_fee(
@@ -1577,6 +1870,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
             **candidate_payload(candidate),
             "entry_passport": passport,
             "entry_passport_status": entry_passport_status(passport),
+            "comparison_tracks": comparison_tracks_from_snapshot(
+                comparison_snapshot,
+                stake_usd=args.stake_usd,
+                fee_rate=args.fee_rate,
+                max_age_seconds=args.max_age_seconds,
+            ),
             "stake_usd": args.stake_usd,
             "entry_price": entry_price,
             "entry_fee_usd": entry_fee,

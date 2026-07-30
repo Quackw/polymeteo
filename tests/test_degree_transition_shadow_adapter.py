@@ -288,6 +288,7 @@ def test_transition_pair_legs_freeze_the_same_comparison_ladder():
         pair,
         source_rows=rows,
         comparison_ladder_snapshot=snapshot,
+        max_age_seconds=10**9,
     )
     current = payload["legs"]["current_no"]["entry_passport"]
     next_yes = payload["legs"]["next_yes"]["entry_passport"]
@@ -296,6 +297,16 @@ def test_transition_pair_legs_freeze_the_same_comparison_ladder():
     assert (
         current["comparison_ladder_snapshot_sha256"]
         == next_yes["comparison_ladder_snapshot_sha256"]
+    )
+    assert set(payload["comparison_tracks"]) == {
+        "current_yes",
+        "current_no",
+        "higher_step_1_yes",
+        "higher_step_2_yes",
+    }
+    assert all(
+        track["entry_execution_status"] == "executable"
+        for track in payload["comparison_tracks"].values()
     )
 
 
@@ -320,6 +331,168 @@ def test_old_or_partial_passport_cannot_enter_clean_evidence_cohort():
         )
         == "incomplete_comparison_ladder"
     )
+
+
+def test_four_frozen_alternatives_are_tracked_and_settled_independently(
+    tmp_path,
+):
+    book = tmp_path / "books.jsonl"
+    book.touch()
+    run(args(tmp_path, book, initialize=True))
+    captured = "2026-07-23T10:01:00+00:00"
+    initial_rows = [
+        ladder_row(
+            bucket=21,
+            side="YES",
+            token="yes21",
+            captured=captured,
+            probability=0.70,
+            bid=0.10,
+            ask=0.20,
+        ),
+        ladder_row(
+            bucket=21,
+            side="NO",
+            token="no21",
+            captured=captured,
+            probability=0.70,
+            bid=0.10,
+            ask=0.80,
+        ),
+        ladder_row(
+            bucket=22,
+            side="YES",
+            token="yes22",
+            captured=captured,
+            probability=0.20,
+            bid=0.10,
+            ask=0.40,
+        ),
+        ladder_row(
+            bucket=23,
+            side="YES",
+            token="yes23",
+            captured=captured,
+            probability=0.10,
+            bid=0.05,
+            ask=0.50,
+        ),
+    ]
+    for payload in initial_rows:
+        append(book, payload)
+
+    opened_report = run(args(tmp_path, book))
+    opened_state = json.loads((tmp_path / "state.json").read_text())
+    position = opened_state["active"]["UUWW"]
+    assert opened_report["entries"] == 1
+    assert position["token_id"] == "yes21"
+    assert set(position["comparison_tracks"]) == {
+        "current_yes",
+        "current_no",
+        "higher_step_1_yes",
+        "higher_step_2_yes",
+    }
+    assert {
+        role: track["token_id"]
+        for role, track in position["comparison_tracks"].items()
+    } == {
+        "current_yes": "yes21",
+        "current_no": "no21",
+        "higher_step_1_yes": "yes22",
+        "higher_step_2_yes": "yes23",
+    }
+
+    later = "2026-07-23T10:02:00+00:00"
+    for payload in initial_rows:
+        refreshed = dict(payload)
+        refreshed["captured_at_utc"] = later
+        refreshed["best_bid"] = {
+            "yes21": 0.24,
+            "no21": 0.15,
+            "yes22": 0.55,
+            "yes23": 0.10,
+        }[payload["token_id"]]
+        append(book, refreshed)
+    run(args(tmp_path, book))
+
+    settlement = tmp_path / "settlement.json"
+    settlement.write_text(
+        json.dumps(
+            {
+                "event": {
+                    "resolution_status": "resolved",
+                    "official_result_confirmed": True,
+                    "local_day_finished": True,
+                    "token_settlements": {
+                        "yes21": 0.0,
+                        "no21": 1.0,
+                        "yes22": 1.0,
+                    },
+                }
+            }
+        )
+    )
+    first_close = run(args(tmp_path, book, settlement=settlement))
+    first_closed_state = json.loads(
+        (tmp_path / "state.json").read_text()
+    )
+    first_closed = next(iter(first_closed_state["closed"].values()))
+    assert first_close["closed"] == 1
+    assert (
+        first_closed["comparison_results"]["higher_step_2_yes"]["status"]
+        == "awaiting_official_settlement"
+    )
+
+    settlement.write_text(
+        json.dumps(
+            {
+                "event": {
+                    "resolution_status": "resolved",
+                    "official_result_confirmed": True,
+                    "local_day_finished": True,
+                    "token_settlements": {
+                        "yes21": 0.0,
+                        "no21": 1.0,
+                        "yes22": 1.0,
+                        "yes23": 0.0,
+                    },
+                }
+            }
+        )
+    )
+    final = run(args(tmp_path, book, settlement=settlement))
+    state = json.loads((tmp_path / "state.json").read_text())
+    closed = next(iter(state["closed"].values()))
+    results = closed["comparison_results"]
+
+    assert final["entries"] == 1
+    assert final["open"] == 0
+    assert final["closed"] == 1
+    assert all(
+        result["status"] == "officially_settled"
+        for result in results.values()
+    )
+    assert results["current_yes"]["pnl"]["hold"] < 0
+    assert results["current_no"]["pnl"]["hold"] > 0
+    assert results["higher_step_1_yes"]["pnl"]["hold"] > 0
+    assert results["higher_step_2_yes"]["pnl"]["hold"] < 0
+    assert results["higher_step_1_yes"]["tp_price"] == 0.55
+    assert (
+        results["higher_step_1_yes"]["pnl"]["hold"]
+        > results["higher_step_1_yes"]["pnl"]["fast_tp25"]
+    )
+
+    portfolios = final["comparison_portfolios"]["roles"]
+    assert all(
+        portfolios[role]["officially_settled"] == 1
+        for role in portfolios
+    )
+    assert portfolios["current_no"]["pnl_after_costs"]["hold"] > 0
+    assert (
+        portfolios["higher_step_1_yes"]["pnl_after_costs"]["hold"] > 0
+    )
+    assert final["safety"]["orders_sent"] is False
+    assert final["safety"]["telegram_sent"] is False
 
 
 def test_legacy_closed_position_does_not_count_as_passport_cohort(tmp_path):
