@@ -259,6 +259,9 @@ def initial_state(source: dict[str, Any], started_at_utc: str) -> dict[str, Any]
                 if isinstance(row, dict)
             ),
             "baseline_observations": len(source.get("rows") or []),
+            "observations_seen_after_baseline": 0,
+            "new_observations_last_cycle": 0,
+            "observation_counter_started_at_utc": started_at_utc,
             "paper_only": True,
             "live_permission": False,
             "telegram_permission": False,
@@ -456,6 +459,12 @@ def process_cycle(
 ) -> list[dict[str, Any]]:
     journal: list[dict[str, Any]] = []
     rows = [row for row in source.get("rows") or [] if isinstance(row, dict)]
+    if "observations_seen_after_baseline" not in state:
+        # A legacy state only retained a bounded tail, so its historical total
+        # cannot be reconstructed honestly. Begin a clearly labelled counter.
+        state["observations_seen_after_baseline"] = 0
+        state["new_observations_last_cycle"] = 0
+        state["observation_counter_started_at_utc"] = cycle_at_utc
     update_existing_positions(state, rows, journal, cycle_at_utc)
     _, market_books, _ = build_latest_books(rows)
     seen = set(str(value) for value in state.get("seen_opportunity_ids") or [])
@@ -487,6 +496,13 @@ def process_cycle(
         seen.add(opportunity_id(row))
         book = transition_entry_book(row) if is_transition else entry_book(row)
         new_rows.append((row, is_transition, book))
+
+    # Accounting only: a retained history tail must not be reported as newly
+    # observed opportunities on every cycle.  This does not affect selection.
+    state["new_observations_last_cycle"] = len(new_rows)
+    state["observations_seen_after_baseline"] = int(
+        state.get("observations_seen_after_baseline") or 0
+    ) + len(new_rows)
 
     grouped: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
     for row, is_transition, book in new_rows:
@@ -664,7 +680,16 @@ def build_report(state: dict[str, Any]) -> dict[str, Any]:
         "paper_only": True,
         "summary": {
             "baseline_observations_not_opened": state.get("baseline_observations", 0),
-            "new_observations": len(state.get("observations") or []),
+            "new_observations_last_cycle": int(
+                state.get("new_observations_last_cycle") or 0
+            ),
+            "observations_seen_after_baseline": int(
+                state.get("observations_seen_after_baseline") or 0
+            ),
+            "observation_counter_started_at_utc": state.get(
+                "observation_counter_started_at_utc"
+            ),
+            "observations_retained": len(state.get("observations") or []),
             "money_positions": len(positions),
             "exact_entry_quote_time_positions": len(exact_quote_time_positions),
             "legacy_positions_without_exact_quote_time": (
@@ -706,7 +731,11 @@ def render(report: dict[str, Any]) -> str:
         "",
         f"- начало новой выборки: `{report.get('prospective_started_at_utc')}`",
         f"- старых наблюдений только в базе: `{summary['baseline_observations_not_opened']}`",
-        f"- новых наблюдений: `{summary['new_observations']}`",
+        f"- новых наблюдений за последний цикл: `{summary['new_observations_last_cycle']}`",
+        "- наблюдений с начала точного счётчика: "
+        f"`{summary['observations_seen_after_baseline']}` "
+        f"(с `{summary['observation_counter_started_at_utc']}`)",
+        f"- сохранено последних наблюдений: `{summary['observations_retained']}`",
         f"- бумажных позиций: `{summary['money_positions']}`",
         (
             "- с точным временем исполнимой цены: "

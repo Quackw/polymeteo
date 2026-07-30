@@ -73,6 +73,25 @@ def test_initial_run_baselines_history_without_retroactive_entries() -> None:
     assert state["positions"] == []
 
 
+def test_observation_counts_distinguish_new_cycle_from_retained_history() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    source = {
+        "rows": [
+            row("Wellington", "12", "12", 0.02, 0.258, "2026-07-29T00:10:00+00:00")
+        ]
+    }
+    paper.process_cycle(state, source, "2026-07-29T00:15:00+00:00")
+    first = paper.build_report(state)["summary"]
+    assert first["new_observations_last_cycle"] == 1
+    assert first["observations_seen_after_baseline"] == 1
+
+    paper.process_cycle(state, source, "2026-07-29T00:20:00+00:00")
+    second = paper.build_report(state)["summary"]
+    assert second["new_observations_last_cycle"] == 0
+    assert second["observations_seen_after_baseline"] == 1
+    assert second["observations_retained"] >= 1
+
+
 def test_wellington_three_step_choice_opens_12_not_lower_alternate() -> None:
     state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
     source = {
