@@ -1,0 +1,169 @@
+#!/usr/bin/env python3
+"""Build one honest read-only reconciliation for the paper cohort."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+POLICIES = ("fast_tp25", "partial_25_75", "hold")
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ValueError(f"{path} must contain a JSON object")
+    return payload
+
+
+def atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(
+        prefix=f".{path.name}.",
+        dir=path.parent,
+    )
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def policy_values(payload: Any) -> dict[str, float]:
+    source = payload if isinstance(payload, dict) else {}
+    return {
+        policy: round(float(source.get(policy) or 0.0), 6)
+        for policy in POLICIES
+    }
+
+
+def build_reconciliation(
+    cohort_report: dict[str, Any],
+    cohort_audit: dict[str, Any],
+    census_report: dict[str, Any],
+) -> dict[str, Any]:
+    audit_status = str(cohort_audit.get("status") or "MISSING")
+    audit_ok = audit_status in {"PASS", "WARN"}
+    official_closed = int(
+        cohort_report.get("officially_settled_closed") or 0
+    )
+    gate = cohort_report.get("evidence_gate") or {}
+    gate_met = gate.get("met") is True
+    financial_claims_allowed = audit_ok and official_closed > 0
+
+    if not audit_ok:
+        status = "INTEGRITY_FAILED"
+    elif gate_met:
+        status = "EVIDENCE_GATE_MET"
+    elif official_closed:
+        status = "COLLECTING_MORE_OFFICIAL_CLOSES"
+    else:
+        status = "WAITING_FOR_FIRST_OFFICIAL_CLOSE"
+
+    selected_pnl = policy_values(
+        cohort_report.get("pnl_after_costs")
+        if financial_claims_allowed
+        else {}
+    )
+    without_largest = policy_values(
+        cohort_report.get("pnl_without_largest_winner")
+        if financial_claims_allowed
+        else {}
+    )
+
+    census_claims_ready = (
+        census_report.get("financial_claims_ready") is True
+    )
+    return {
+        "schema_version": "degree_transition_reconciliation_v1",
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "status": status,
+        "authoritative_financial_source": (
+            "prospective_passport_cohort_only"
+        ),
+        "financial_claims_allowed": financial_claims_allowed,
+        "selected_positions": {
+            "entries": int(cohort_report.get("entries") or 0),
+            "open": int(cohort_report.get("open") or 0),
+            "awaiting_official_settlement": int(
+                cohort_report.get("awaiting_official_settlement") or 0
+            ),
+            "closed": int(cohort_report.get("closed") or 0),
+            "officially_settled_closed": official_closed,
+            "provisional_replacement_closed": int(
+                cohort_report.get("provisional_replacement_closed") or 0
+            ),
+            "pnl_after_costs": selected_pnl,
+            "pnl_without_largest_winner": without_largest,
+            "comparison_portfolios": cohort_report.get(
+                "comparison_portfolios"
+            )
+            or {},
+            "entry_passports": cohort_report.get("entry_passports") or {},
+            "code_versions": cohort_report.get("cohort_code_versions") or {},
+            "evidence_gate": gate,
+            "decision": cohort_report.get("decision"),
+        },
+        "observation_census": {
+            "event_count": int(census_report.get("census_event_count") or 0),
+            "execution_status_counts": (
+                census_report.get("execution_status_counts") or {}
+            ),
+            "closed_scored": int(
+                census_report.get("all_signals_closed_scored") or 0
+            ),
+            "unscored_or_open": int(
+                census_report.get("all_signals_unscored_or_open") or 0
+            ),
+            "financial_claims_ready": census_claims_ready,
+            "financial_claims_blockers": (
+                census_report.get("financial_claims_blockers") or []
+            ),
+            "pnl_is_authoritative": False,
+            "note": (
+                "observations_are_not_trades_and_are_never_added_to_"
+                "prospective_pnl"
+            ),
+        },
+        "integrity": {
+            "status": audit_status,
+            "errors": cohort_audit.get("errors") or [],
+            "warnings": cohort_audit.get("warnings") or [],
+            "positions": cohort_audit.get("positions") or {},
+        },
+        "safety": cohort_report.get("safety") or {},
+    }
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--cohort-report", type=Path, required=True)
+    parser.add_argument("--cohort-audit", type=Path, required=True)
+    parser.add_argument("--census-report", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    report = build_reconciliation(
+        load_json(args.cohort_report),
+        load_json(args.cohort_audit),
+        load_json(args.census_report),
+    )
+    atomic_json(args.output, report)
+    print(json.dumps(report, ensure_ascii=False, sort_keys=True))
+    return 1 if report["status"] == "INTEGRITY_FAILED" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

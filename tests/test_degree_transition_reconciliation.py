@@ -1,0 +1,117 @@
+from work.build_degree_transition_reconciliation import (
+    build_reconciliation,
+)
+
+
+def cohort(*, official_closed=0, gate_met=False):
+    return {
+        "entries": 30,
+        "open": 30 - official_closed,
+        "awaiting_official_settlement": 0,
+        "closed": official_closed,
+        "officially_settled_closed": official_closed,
+        "provisional_replacement_closed": 0,
+        "pnl_after_costs": {
+            "fast_tp25": 1.0,
+            "partial_25_75": 2.0,
+            "hold": 3.0,
+        },
+        "pnl_without_largest_winner": {
+            "fast_tp25": 0.2,
+            "partial_25_75": 0.4,
+            "hold": 0.6,
+        },
+        "comparison_portfolios": {"roles": {}},
+        "entry_passports": {"positions_complete": 30},
+        "cohort_code_versions": {"single_version": True},
+        "evidence_gate": {
+            "independent_closed": official_closed,
+            "required_independent_closed": 20,
+            "independent_days": 1 if official_closed else 0,
+            "required_independent_days": 3,
+            "met": gate_met,
+        },
+        "decision": (
+            "keep" if gate_met else "insufficient_new_closed_cases"
+        ),
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "orders_sent": False,
+            "telegram_sent": False,
+        },
+    }
+
+
+def audit(status="PASS"):
+    return {
+        "status": status,
+        "errors": [] if status != "FAIL" else ["broken"],
+        "warnings": [],
+        "positions": {"total": 30},
+    }
+
+
+def census():
+    return {
+        "census_event_count": 999,
+        "execution_status_counts": {
+            "executable": 477,
+            "rejected": 522,
+        },
+        "all_signals_closed_scored": 0,
+        "all_signals_unscored_or_open": 999,
+        "financial_claims_ready": False,
+        "financial_claims_blockers": ["full_order_book_walk_not_verified"],
+        "normalized_one_usd_pnl": 999999,
+    }
+
+
+def test_open_observations_never_become_financial_claim():
+    report = build_reconciliation(cohort(), audit(), census())
+
+    assert report["status"] == "WAITING_FOR_FIRST_OFFICIAL_CLOSE"
+    assert report["financial_claims_allowed"] is False
+    assert report["selected_positions"]["pnl_after_costs"]["hold"] == 0
+    assert report["observation_census"]["event_count"] == 999
+    assert report["observation_census"]["pnl_is_authoritative"] is False
+    assert "normalized_one_usd_pnl" not in report["observation_census"]
+
+
+def test_official_cohort_pnl_is_preserved_and_census_is_not_added():
+    report = build_reconciliation(
+        cohort(official_closed=2),
+        audit("WARN"),
+        census(),
+    )
+
+    assert report["status"] == "COLLECTING_MORE_OFFICIAL_CLOSES"
+    assert report["financial_claims_allowed"] is True
+    assert report["selected_positions"]["pnl_after_costs"]["hold"] == 3.0
+    assert (
+        report["selected_positions"]["pnl_without_largest_winner"]["hold"]
+        == 0.6
+    )
+
+
+def test_integrity_failure_blocks_even_official_pnl():
+    report = build_reconciliation(
+        cohort(official_closed=20, gate_met=True),
+        audit("FAIL"),
+        census(),
+    )
+
+    assert report["status"] == "INTEGRITY_FAILED"
+    assert report["financial_claims_allowed"] is False
+    assert report["selected_positions"]["pnl_after_costs"]["hold"] == 0
+
+
+def test_gate_met_is_explicit():
+    report = build_reconciliation(
+        cohort(official_closed=20, gate_met=True),
+        audit(),
+        census(),
+    )
+
+    assert report["status"] == "EVIDENCE_GATE_MET"
+    assert report["financial_claims_allowed"] is True
