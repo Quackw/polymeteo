@@ -175,6 +175,11 @@ def test_legacy_closed_position_does_not_count_as_passport_cohort(tmp_path):
     assert report["evidence_gate"]["independent_closed"] == 1
     assert report["passport_evidence_gate"]["independent_closed"] == 0
     assert report["passport_evidence_gate"]["met"] is False
+    assert report["entry_passports"] == {
+        "positions_total": 1,
+        "positions_complete": 0,
+        "positions_by_status": {"missing": 1},
+    }
 
 
 def test_preliminary_settlement_cannot_close_position(tmp_path):

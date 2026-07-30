@@ -928,6 +928,10 @@ def position_has_complete_entry_passport(payload: dict[str, Any]) -> bool:
 
 def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
     closed = list((state.get("closed") or {}).values())
+    active = list((state.get("active") or {}).values())
+    all_positions = [
+        row for row in [*active, *closed] if isinstance(row, dict)
+    ]
     final_closed = [
         row
         for row in closed
@@ -969,6 +973,21 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
     passport_independent_days = {
         market_date for _, market_date in passport_independent_keys if market_date
     }
+    complete_passports = sum(
+        position_has_complete_entry_passport(row) for row in all_positions
+    )
+    passport_status_counts: dict[str, int] = defaultdict(int)
+    for row in all_positions:
+        if row.get("position_type") == "transition_pair":
+            statuses = [
+                str(leg.get("entry_passport_status") or "missing")
+                for leg in (row.get("legs") or {}).values()
+                if isinstance(leg, dict)
+            ]
+            status = "complete" if statuses and all(x == "complete" for x in statuses) else "+".join(sorted(set(statuses))) or "missing"
+        else:
+            status = str(row.get("entry_passport_status") or "missing")
+        passport_status_counts[status] += 1
     required_closed = 20
     required_days = 3
     evidence_met = (
@@ -1031,6 +1050,11 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
                 len(passport_independent_keys) >= required_closed
                 and len(passport_independent_days) >= required_days
             ),
+        },
+        "entry_passports": {
+            "positions_total": len(all_positions),
+            "positions_complete": complete_passports,
+            "positions_by_status": dict(sorted(passport_status_counts.items())),
         },
         "pnl_after_costs": totals,
         "pnl_without_largest_winner": without_largest,
