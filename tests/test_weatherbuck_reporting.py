@@ -383,6 +383,44 @@ def test_settlement_refresh_recovers_transition_slug_from_outcome_cache(
     assert identity["known-resolved-token"] == "known-event"
 
 
+def test_settlement_refresh_builds_untrusted_legacy_city_date_candidate(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "degree_transition_fee_v4"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active": {
+                    "case": {
+                        "city": "Munich 🇩🇪",
+                        "market_date": "2026-07-27",
+                        "token_id": "legacy-munich-token",
+                    }
+                },
+                "awaiting_settlement": {},
+                "closed": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    archive = state_dir / "census_archive"
+    archive.mkdir()
+    (archive / "large.jsonl").write_text("{not-json}\n", encoding="utf-8")
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 7, 30, tzinfo=timezone.utc).date(),
+    )
+
+    assert slugs == {
+        "highest-temperature-in-munich-on-july-27-2026"
+    }
+    # The address is only a candidate.  Identity is persisted later only when
+    # the official event contains the exact position token.
+    assert not (state_dir / "settlement_identity_cache.json").exists()
+
+
 def test_settlement_timezones_cover_istanbul_and_moscow() -> None:
     now = datetime(2026, 7, 25, 12, tzinfo=timezone.utc)
 

@@ -38,10 +38,66 @@ DEGREE_TRANSITION_ARCHIVE = Path(
 DEGREE_TRANSITION_IDENTITY_CACHE = Path(
     "degree_transition_fee_v4/settlement_identity_cache.json"
 )
+LEGACY_EVENT_CITIES = {
+    "EDDM": "munich",
+    "EFHK": "helsinki",
+    "EHAM": "amsterdam",
+    "EPWA": "warsaw",
+    "LIMC": "milan",
+    "LTFM": "istanbul",
+    "NZWN": "wellington",
+    "OEJN": "jeddah",
+    "OPKC": "karachi",
+    "RCSS": "taipei",
+    "RJTT": "tokyo",
+    "RKPK": "busan",
+    "RKSI": "seoul",
+    "RPLL": "manila",
+    "UUWW": "moscow",
+    "VILK": "lucknow",
+    "WMKK": "kuala-lumpur",
+    "WSSS": "singapore",
+    "ZBAA": "beijing",
+    "ZGGG": "guangzhou",
+    "ZGSZ": "shenzhen",
+    "ZHHH": "wuhan",
+    "ZSPD": "shanghai",
+    "ZSQD": "qingdao",
+    "ZUCK": "chongqing",
+    "ZUUU": "chengdu",
+}
 
 
 def row_event_slug(row: dict[str, Any]) -> str:
     return event_slug(row.get("event_url")) or str(row.get("event_slug") or "").strip("/")
+
+
+def legacy_transition_event_slug(position: dict[str, Any]) -> str:
+    """Build an untrusted event candidate for a pre-identity position.
+
+    The exact position token must still appear in the fetched official event
+    before the settlement adapter can close anything.
+    """
+
+    icao = str(position.get("icao") or "").upper()
+    city_slug = LEGACY_EVENT_CITIES.get(icao)
+    if not city_slug:
+        # The oldest rows stored only the display label, for example
+        # ``Munich 🇩🇪`` or ``Chengdu / Shuangliu 🇨🇳``.  The market city is
+        # the part before the optional station suffix.
+        city_label = str(position.get("city") or "").split("/", 1)[0]
+        city_slug = re.sub(r"[^a-z0-9]+", "-", city_label.lower()).strip("-")
+    try:
+        market_day = date.fromisoformat(str(position.get("market_date") or ""))
+    except ValueError:
+        return ""
+    if not city_slug:
+        return ""
+    month = market_day.strftime("%B").lower()
+    return (
+        f"highest-temperature-in-{city_slug}-on-"
+        f"{month}-{market_day.day}-{market_day.year}"
+    )
 
 
 def nested_rows(value: Any):
@@ -107,6 +163,12 @@ def transition_state_slugs(out: Path, today: date) -> set[str]:
         if position_has_slug:
             # The event resolves all token legs together.  No census fallback
             # is necessary when at least one nested record identifies it.
+            continue
+        candidate_slug = legacy_transition_event_slug(position)
+        if candidate_slug:
+            # Discovery only: do not persist an assumed identity.  A fetched
+            # event remains harmless unless it contains the exact token.
+            slugs.add(candidate_slug)
             continue
         missing_tokens.update(position_tokens)
 
