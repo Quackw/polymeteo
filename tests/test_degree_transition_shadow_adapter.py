@@ -7,6 +7,7 @@ import json
 import pytest
 
 from scripts.degree_transition_shadow_adapter import (
+    _update_one_open_position,
     _prefilter_cohort_id,
     append_prefilter_census,
     best_transition_pair,
@@ -15,6 +16,7 @@ from scripts.degree_transition_shadow_adapter import (
     candidate_payload,
     comparison_ladder_snapshot,
     entry_passport_status,
+    immutable_pair_leg_entry_price,
     ladder_candidates,
     load_state,
     migrate_probability_semantics,
@@ -22,6 +24,7 @@ from scripts.degree_transition_shadow_adapter import (
     run,
     snapshot_hash,
 )
+from core.degree_transition_shadow_contract import exit_policy_pair_pnl
 
 
 def args(tmp_path, book, *, initialize=False, settlement=None):
@@ -88,6 +91,44 @@ def ladder_row(*, bucket, side, token, captured, probability, bid, ask):
 def append(book, payload):
     with book.open("a", encoding="utf-8") as stream:
         stream.write(json.dumps(payload) + "\n")
+
+
+def pair_fixture():
+    captured = "2026-07-23T13:25:00+00:00"
+    rows = [
+        ladder_row(
+            bucket=21, side="YES", token="yes21", captured=captured,
+            probability=0.30, bid=0.77, ask=0.82,
+        ),
+        ladder_row(
+            bucket=21, side="NO", token="no21", captured=captured,
+            probability=0.30, bid=0.20, ask=0.23,
+        ),
+        ladder_row(
+            bucket=22, side="YES", token="yes22", captured=captured,
+            probability=0.55, bid=0.20, ask=0.23,
+        ),
+        ladder_row(
+            bucket=23, side="YES", token="yes23", captured=captured,
+            probability=0.10, bid=0.03, ask=0.40,
+        ),
+    ]
+    candidates = ladder_candidates(rows)
+    pair = best_transition_pair(
+        candidates,
+        budget_usd=1.0,
+        fee_rate=0.01,
+        max_age_seconds=10**9,
+    )
+    assert pair is not None
+    payload = pair_payload(
+        pair,
+        source_rows=rows,
+        comparison_ladder_snapshot=comparison_ladder_snapshot(candidates),
+        fee_rate=0.01,
+        max_age_seconds=10**9,
+    )
+    return pair, payload
 
 
 def test_initialize_at_eof_excludes_historical_rows(tmp_path):
@@ -368,6 +409,192 @@ def test_transition_pair_legs_freeze_the_same_comparison_ladder():
     assert all(
         track["entry_execution_status"] == "executable"
         for track in payload["comparison_tracks"].values()
+    )
+
+
+def test_transition_pair_stores_immutable_entry_price_per_leg():
+    pair, payload = pair_fixture()
+
+    assert payload["legs"]["current_no"]["entry_price"] == (
+        pair.current_no.quote.ask
+    )
+    assert payload["legs"]["next_yes"]["entry_price"] == (
+        pair.next_yes.quote.ask
+    )
+    assert immutable_pair_leg_entry_price(
+        payload["legs"]["current_no"]
+    ) == pair.current_no.quote.ask
+
+
+@pytest.mark.parametrize("later_ask", [None, 0.91])
+def test_pair_settlement_uses_passport_entry_ask_not_later_quote(
+    tmp_path, later_ask
+):
+    pair, payload = pair_fixture()
+    for leg in payload["legs"].values():
+        leg.pop("entry_price")
+        leg["latest_ask"] = later_ask
+    state = {"active": {"Moscow": payload}, "closed": {}}
+
+    _update_one_open_position(
+        state,
+        collection_name="active",
+        case_key="Moscow",
+        payload=payload,
+        by_token={},
+        settlements={"no21": 0.0, "yes22": 1.0},
+        journal=tmp_path / "journal.jsonl",
+        fee_rate=0.01,
+    )
+
+    expected = exit_policy_pair_pnl(
+        pair,
+        final_value_per_contract=1.0,
+        tp_value_usd=None,
+        fee_rate=0.01,
+    )
+    closed = state["closed"]["Moscow|2026-07-23"]
+    assert closed["pnl"]["hold"] == pytest.approx(expected["hold"])
+    assert closed["legs"]["current_no"]["entry_price"] == 0.23
+    assert closed["legs"]["next_yes"]["entry_price"] == 0.23
+
+
+def test_pair_tp_uses_bids_saved_at_tp_not_later_bids(tmp_path):
+    pair, payload = pair_fixture()
+    state = {"active": {"Moscow": payload}, "closed": {}}
+    tp_books = {
+        "no21": {
+            "best_bid": 0.40, "best_ask": 0.41,
+            "bid_depth_usd": 10, "ask_depth_usd": 10,
+        },
+        "yes22": {
+            "best_bid": 0.30, "best_ask": 0.31,
+            "bid_depth_usd": 10, "ask_depth_usd": 10,
+        },
+    }
+    _update_one_open_position(
+        state,
+        collection_name="active",
+        case_key="Moscow",
+        payload=payload,
+        by_token=tp_books,
+        settlements={},
+        journal=tmp_path / "journal.jsonl",
+        fee_rate=0.01,
+    )
+    assert payload["tp_leg_bids"] == {
+        "current_no": 0.40,
+        "next_yes": 0.30,
+    }
+
+    later_books = {
+        token: {
+            "best_bid": 0.05, "best_ask": 0.95,
+            "bid_depth_usd": 10, "ask_depth_usd": 10,
+        }
+        for token in ("no21", "yes22")
+    }
+    _update_one_open_position(
+        state,
+        collection_name="active",
+        case_key="Moscow",
+        payload=payload,
+        by_token=later_books,
+        settlements={"no21": 0.0, "yes22": 1.0},
+        journal=tmp_path / "journal.jsonl",
+        fee_rate=0.01,
+    )
+
+    expected_pair = type(pair)(
+        **{
+            **pair.__dict__,
+            "current_no": type(pair.current_no)(
+                **{
+                    **pair.current_no.__dict__,
+                    "quote": type(pair.current_no.quote)(
+                        0.40,
+                        pair.current_no.quote.ask,
+                        10,
+                        pair.current_no.quote.ask_depth_usd,
+                        pair.current_no.quote.age_seconds,
+                    ),
+                }
+            ),
+            "next_yes": type(pair.next_yes)(
+                **{
+                    **pair.next_yes.__dict__,
+                    "quote": type(pair.next_yes.quote)(
+                        0.30,
+                        pair.next_yes.quote.ask,
+                        10,
+                        pair.next_yes.quote.ask_depth_usd,
+                        pair.next_yes.quote.age_seconds,
+                    ),
+                }
+            ),
+        }
+    )
+    expected = exit_policy_pair_pnl(
+        expected_pair,
+        final_value_per_contract=1.0,
+        tp_value_usd=payload["tp_value_usd"],
+        fee_rate=0.01,
+    )
+    closed = state["closed"]["Moscow|2026-07-23"]
+    assert closed["pnl"]["fast_tp25"] == pytest.approx(
+        expected["fast_tp25"]
+    )
+    assert closed["pnl"]["partial_25_75"] == pytest.approx(
+        expected["partial_25_75"]
+    )
+
+
+def test_legacy_pair_tp_without_leg_bids_uses_safe_fallback(tmp_path):
+    _pair, payload = pair_fixture()
+    payload["tp_value_usd"] = 1.30
+    payload.pop("tp_leg_bids", None)
+    for leg in payload["legs"].values():
+        leg["latest_bid"] = 0.01
+    state = {"active": {"Moscow": payload}, "closed": {}}
+
+    _update_one_open_position(
+        state,
+        collection_name="active",
+        case_key="Moscow",
+        payload=payload,
+        by_token={},
+        settlements={"no21": 0.0, "yes22": 1.0},
+        journal=tmp_path / "journal.jsonl",
+        fee_rate=0.01,
+    )
+
+    closed = state["closed"]["Moscow|2026-07-23"]
+    assert closed["pnl"]["fast_tp25"] > 0
+    assert closed["pnl"]["partial_25_75"] > closed["pnl"]["fast_tp25"]
+
+
+def test_missing_pair_entry_evidence_waits_instead_of_crashing(tmp_path):
+    _pair, payload = pair_fixture()
+    for leg in payload["legs"].values():
+        leg.pop("entry_price")
+        leg.pop("entry_passport")
+        leg["latest_ask"] = None
+    state = {"active": {"Moscow": payload}, "closed": {}}
+
+    _update_one_open_position(
+        state,
+        collection_name="active",
+        case_key="Moscow",
+        payload=payload,
+        by_token={},
+        settlements={"no21": 0.0, "yes22": 1.0},
+        journal=tmp_path / "journal.jsonl",
+        fee_rate=0.01,
+    )
+
+    assert "Moscow" in state["active"]
+    assert payload["settlement_accounting_status"] == (
+        "missing_immutable_pair_entry_price"
     )
 
 

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import tempfile
 from collections import defaultdict
@@ -850,6 +851,27 @@ def candidate_payload(candidate: Candidate) -> dict[str, Any]:
     }
 
 
+def immutable_pair_leg_entry_price(leg: dict[str, Any]) -> float | None:
+    """Recover the actual entry ask without mistaking a later quote for it."""
+
+    candidates = [
+        leg.get("entry_price"),
+        (
+            (leg.get("entry_passport") or {}).get("book_snapshot") or {}
+        ).get("best_ask"),
+        # Compatibility only for old paper fixtures without a passport.
+        leg.get("latest_ask"),
+    ]
+    for value in candidates:
+        try:
+            price = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(price) and 0.0 < price <= 1.0:
+            return price
+    return None
+
+
 def comparison_ladder_snapshot(
     candidates: Iterable[Candidate],
 ) -> dict[str, Any]:
@@ -1311,6 +1333,7 @@ def pair_payload(
         "legs": {
             "current_no": {
                 **candidate_payload(pair.current_no),
+                "entry_price": pair.current_no.quote.ask,
                 "entry_passport": current_passport,
                 "entry_passport_status": entry_passport_status(
                     current_passport
@@ -1318,6 +1341,7 @@ def pair_payload(
             },
             "next_yes": {
                 **candidate_payload(pair.next_yes),
+                "entry_price": pair.next_yes.quote.ask,
                 "entry_passport": next_passport,
                 "entry_passport_status": entry_passport_status(next_passport),
             },
@@ -1790,8 +1814,15 @@ def _update_one_open_position(
             legs = payload.get("legs") or {}
             liquidation_value = 0.0
             depth_proven = True
+            executable_leg_bids: dict[str, float] = {}
+            executable_leg_bid_depth: dict[str, float] = {}
             settlement_values: list[float] = []
-            for leg in legs.values():
+            for leg_name, leg in legs.items():
+                entry_price = immutable_pair_leg_entry_price(leg)
+                if entry_price is not None:
+                    # Safe migration of accounting evidence for the current
+                    # cohort. It does not alter selection or open a position.
+                    leg["entry_price"] = entry_price
                 token = str(leg.get("token_id") or "")
                 quote_row = by_token.get(token)
                 if quote_row is not None:
@@ -1809,8 +1840,14 @@ def _update_one_open_position(
                 else:
                     leg_value = float(payload["contracts"]) * float(bid)
                     liquidation_value += leg_value
-                    if float(leg.get("latest_bid_depth_usd") or 0.0) < leg_value:
+                    bid_depth = float(
+                        leg.get("latest_bid_depth_usd") or 0.0
+                    )
+                    if bid_depth < leg_value:
                         depth_proven = False
+                    else:
+                        executable_leg_bids[leg_name] = float(bid)
+                        executable_leg_bid_depth[leg_name] = bid_depth
                 if token in settlements:
                     settlement_values.append(settlements[token])
             if (
@@ -1820,6 +1857,8 @@ def _update_one_open_position(
             ):
                 payload["tp_value_usd"] = liquidation_value
                 payload["tp_at_utc"] = utc_now()
+                payload["tp_leg_bids"] = executable_leg_bids
+                payload["tp_leg_bid_depth_usd"] = executable_leg_bid_depth
                 append_event(journal, {
                     "schema_version": SCHEMA,
                     "at_utc": utc_now(),
@@ -1830,16 +1869,53 @@ def _update_one_open_position(
                 })
             if len(settlement_values) != len(legs):
                 return
+            entry_prices = {
+                leg_name: immutable_pair_leg_entry_price(leg)
+                for leg_name, leg in legs.items()
+            }
+            if any(value is None for value in entry_prices.values()):
+                status = "missing_immutable_pair_entry_price"
+                if payload.get("settlement_accounting_status") != status:
+                    payload["settlement_accounting_status"] = status
+                    append_event(journal, {
+                        "schema_version": SCHEMA,
+                        "at_utc": utc_now(),
+                        "event": "pair_settlement_accounting_wait",
+                        "case_key": case_key,
+                        "reason": status,
+                        "safety": SAFETY,
+                    })
+                return
+            payload.pop("settlement_accounting_status", None)
+            saved_tp_bids = payload.get("tp_leg_bids")
+            if isinstance(saved_tp_bids, dict):
+                accounting_bids = {
+                    leg_name: saved_tp_bids.get(leg_name)
+                    for leg_name in legs
+                }
+            elif payload.get("tp_value_usd") is not None:
+                # Older TP evidence stores the executable total only. Passing
+                # no leg bids activates the documented weighted fallback.
+                accounting_bids = {leg_name: None for leg_name in legs}
+            else:
+                accounting_bids = {
+                    leg_name: leg.get("latest_bid")
+                    for leg_name, leg in legs.items()
+                }
             current_no = position_from_state({
                 **legs["current_no"],
                 "stake_usd": payload["stake_usd"],
-                "entry_price": legs["current_no"]["latest_ask"],
+                "latest_bid": accounting_bids["current_no"],
+                "latest_ask": entry_prices["current_no"],
+                "entry_price": entry_prices["current_no"],
                 "entry_fee_usd": 0.0,
             }).candidate
             next_yes = position_from_state({
                 **legs["next_yes"],
                 "stake_usd": payload["stake_usd"],
-                "entry_price": legs["next_yes"]["latest_ask"],
+                "latest_bid": accounting_bids["next_yes"],
+                "latest_ask": entry_prices["next_yes"],
+                "entry_price": entry_prices["next_yes"],
                 "entry_fee_usd": 0.0,
             }).candidate
             pair = TransitionPair(
