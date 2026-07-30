@@ -635,6 +635,15 @@ def test_legacy_closed_position_does_not_count_as_passport_cohort(tmp_path):
         "positions_complete": 0,
         "positions_by_status": {"missing": 1},
     }
+    assert report["cohort_code_versions"] == {
+        "positions_considered": 0,
+        "positions_with_version": 0,
+        "positions_missing_version": 0,
+        "positions_with_mixed_versions": 0,
+        "distinct_versions": 0,
+        "single_version": False,
+        "positions_by_adapter_code_sha256": {},
+    }
 
 
 def test_legacy_pair_legs_are_labelled_not_missing(tmp_path):
@@ -916,6 +925,9 @@ def test_clean_passport_cohort_controls_decision_not_legacy_history(tmp_path):
             "market_date": dates[index % len(dates)],
             "opened_at_utc": f"{dates[index % len(dates)]}T10:00:00+00:00",
             "entry_passport_status": "complete",
+            "entry_passport": {
+                "adapter_code_sha256": "a" * 64,
+            },
             "official_result_confirmed": True,
             "local_day_finished": True,
             "pnl": {
@@ -937,6 +949,50 @@ def test_clean_passport_cohort_controls_decision_not_legacy_history(tmp_path):
     assert report["pnl_without_largest_winner"]["hold"] == 5.7
     assert report["decision"] == "keep"
     assert report["legacy_all_history"]["pnl_after_costs"]["hold"] == -94.0
+    assert report["cohort_code_versions"] == {
+        "positions_considered": 20,
+        "positions_with_version": 20,
+        "positions_missing_version": 0,
+        "positions_with_mixed_versions": 0,
+        "distinct_versions": 1,
+        "single_version": True,
+        "positions_by_adapter_code_sha256": {"a" * 64: 20},
+    }
+
+
+def test_clean_cohort_report_exposes_mixed_code_versions(tmp_path):
+    state = {
+        "schema_version": "degree_transition_prospective_shadow_v1",
+        "prospective_started_at_utc": "2026-07-24T00:00:00+00:00",
+        "passport_prospective_started_at_utc": "2026-07-30T00:00:00+00:00",
+        "active": {
+            "one": {
+                "opened_at_utc": "2026-07-30T10:00:00+00:00",
+                "entry_passport_status": "complete",
+                "entry_passport": {"adapter_code_sha256": "a" * 64},
+            },
+            "two": {
+                "opened_at_utc": "2026-07-30T11:00:00+00:00",
+                "entry_passport_status": "complete",
+                "entry_passport": {"adapter_code_sha256": "b" * 64},
+            },
+        },
+        "awaiting_settlement": {},
+        "closed": {},
+        "execution": {},
+        "safety": {},
+    }
+
+    report = build_report(state, tmp_path / "report.json")
+
+    versions = report["cohort_code_versions"]
+    assert versions["positions_considered"] == 2
+    assert versions["distinct_versions"] == 2
+    assert versions["single_version"] is False
+    assert versions["positions_by_adapter_code_sha256"] == {
+        "a" * 64: 1,
+        "b" * 64: 1,
+    }
 
 
 def test_new_market_date_rolls_old_position_to_settlement_only(tmp_path):

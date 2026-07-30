@@ -1291,6 +1291,57 @@ def position_has_complete_entry_passport(payload: dict[str, Any]) -> bool:
     return payload.get("entry_passport_status") == "complete"
 
 
+def cohort_code_versions(
+    positions: Iterable[dict[str, Any]],
+) -> dict[str, Any]:
+    """Prove whether one immutable adapter version opened the clean cohort."""
+
+    rows = list(positions)
+    positions_by_hash: dict[str, int] = defaultdict(int)
+    positions_missing_version = 0
+    positions_with_mixed_versions = 0
+    for position in rows:
+        if position.get("position_type") == "transition_pair":
+            passports = [
+                leg.get("entry_passport")
+                for leg in (position.get("legs") or {}).values()
+                if isinstance(leg, dict)
+            ]
+        else:
+            passports = [position.get("entry_passport")]
+        hashes = {
+            str(passport.get("adapter_code_sha256") or "")
+            for passport in passports
+            if isinstance(passport, dict)
+            and passport.get("adapter_code_sha256")
+        }
+        if not hashes:
+            positions_missing_version += 1
+            continue
+        if len(hashes) > 1:
+            positions_with_mixed_versions += 1
+        for code_hash in hashes:
+            positions_by_hash[code_hash] += 1
+    distinct_versions = len(positions_by_hash)
+    single_version = (
+        bool(rows)
+        and positions_missing_version == 0
+        and positions_with_mixed_versions == 0
+        and distinct_versions == 1
+    )
+    return {
+        "positions_considered": len(rows),
+        "positions_with_version": len(rows) - positions_missing_version,
+        "positions_missing_version": positions_missing_version,
+        "positions_with_mixed_versions": positions_with_mixed_versions,
+        "distinct_versions": distinct_versions,
+        "single_version": single_version,
+        "positions_by_adapter_code_sha256": dict(
+            sorted(positions_by_hash.items())
+        ),
+    }
+
+
 def comparison_portfolios(
     positions: Iterable[dict[str, Any]],
 ) -> dict[str, Any]:
@@ -1561,6 +1612,9 @@ def build_report(state: dict[str, Any], path: Path) -> dict[str, Any]:
             "positions_complete": complete_passports,
             "positions_by_status": dict(sorted(passport_status_counts.items())),
         },
+        "cohort_code_versions": cohort_code_versions(
+            passport_comparison_positions
+        ),
         "comparison_portfolios": comparison_portfolios(
             passport_comparison_positions
         ),
