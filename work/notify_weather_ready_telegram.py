@@ -1640,6 +1640,27 @@ def weatherbuck2_cancellation_key(row: dict[str, Any]) -> str:
     )
 
 
+def weatherbuck2_cancellation_is_current(row: dict[str, Any]) -> bool:
+    """Never send a late cancellation for an already historical idea.
+
+    A cancelled manual card is useful only while the market date and the
+    repeated model check are current.  Historical rows remain in the report
+    with their blockers, but must not create Telegram noise when the notifier
+    is restarted or its sent-key journal is rebuilt.
+    """
+    blockers = row.get("blockers")
+    blockers = blockers if isinstance(blockers, list) else []
+    if str(row.get("date") or "") < datetime.now().astimezone().date().isoformat():
+        return False
+    return not any(
+        reason in {
+            "отчёт WeatherBuck 2 устарел",
+            "нет свежей повторной проверки прогноза",
+        }
+        for reason in blockers
+    )
+
+
 def build_weatherbuck2_cancellation_message(row: dict[str, Any]) -> str:
     return "\n".join(
         [
@@ -1796,6 +1817,8 @@ def main() -> int:
                 original_key = weatherbuck2_alert_key(rejected_row)
                 cancellation_key = weatherbuck2_cancellation_key(rejected_row)
                 if (
+                    weatherbuck2_cancellation_is_current(rejected_row)
+                    and
                     any(
                         str(reason).startswith("свежий прогноз сменил лидера:")
                         for reason in blockers

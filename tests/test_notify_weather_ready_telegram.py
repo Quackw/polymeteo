@@ -296,6 +296,29 @@ def test_weatherbuck2_rejects_stale_bucket_when_latest_model_changes_leader(
     assert "свежий прогноз сменил лидера: 12 → 13" in rejected[0]["blockers"]
 
 
+def test_weatherbuck2_cancellation_requires_current_market_and_model() -> None:
+    current = {
+        "date": notifier.datetime.now().astimezone().date().isoformat(),
+        "blockers": ["свежий прогноз сменил лидера: 12 → 13"],
+    }
+    assert notifier.weatherbuck2_cancellation_is_current(current) is True
+
+    old_date = {
+        **current,
+        "date": "2026-07-01",
+    }
+    assert notifier.weatherbuck2_cancellation_is_current(old_date) is False
+
+    stale_model = {
+        **current,
+        "blockers": [
+            "свежий прогноз сменил лидера: 12 → 13",
+            "нет свежей повторной проверки прогноза",
+        ],
+    }
+    assert notifier.weatherbuck2_cancellation_is_current(stale_model) is False
+
+
 def test_weatherbuck2_weak_current_edge_is_kept_as_rejected_observation(monkeypatch):
     monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
     monkeypatch.setattr(
