@@ -20,6 +20,6 @@ PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
 RestrictAddressFamilies=AF_UNIX
-ReadOnlyPaths=/opt/weather-hunt/new-chat/scripts /opt/weather-hunt/new-chat/outputs/temperature_ladder_books /opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/scripts /opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/outputs/temperature_ladder_books /opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/degree_transition_fee_v5
 InaccessiblePaths=/root/.ssh /root/.config
