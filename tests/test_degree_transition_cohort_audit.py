@@ -39,16 +39,38 @@ def passport(adapter: str = "a", contract: str = "c"):
 
 
 def position(*, city="City", market_date="2026-07-30"):
+    entry_passport = passport()
+    entry_passport["comparison_ladder_snapshot"] = {
+        role: {
+            "availability_status": "captured",
+            "quote_age_seconds": 120.0,
+        }
+        for role in (
+            "current_yes",
+            "current_no",
+            "higher_step_1_yes",
+            "higher_step_2_yes",
+        )
+    }
     return {
         "city": city,
         "market_date": market_date,
+        "opened_at_utc": "2026-07-30T16:02:00+00:00",
+        "quote_age_seconds": 120.0,
         "entry_passport_status": "complete",
-        "entry_passport": passport(),
+        "entry_passport": entry_passport,
         "comparison_tracks": {
-            "current_yes": {},
-            "current_no": {},
-            "higher_step_1_yes": {},
-            "higher_step_2_yes": {},
+            role: {
+                "entry_execution_status": "executable",
+                "entry_rejection": None,
+                "quote_age_seconds": 120.0,
+            }
+            for role in (
+                "current_yes",
+                "current_no",
+                "higher_step_1_yes",
+                "higher_step_2_yes",
+            )
         },
     }
 
@@ -197,7 +219,47 @@ def test_frozen_evidence_audits_immutable_entry_quote_age():
 
     assert audit_result["status"] == "PASS"
     quote_age = audit_result["details"]["frozen_entry_quote_age"]
-    assert quote_age["captured_quotes_checked"] == 4
+    assert quote_age["captured_quotes_checked"] == 5
+    assert quote_age["selected_quotes_checked"] == 1
+    assert quote_age["executable_comparison_quotes_checked"] == 4
+    assert quote_age["maximum_seconds"] == 120.0
+    assert quote_age["stale"] == {}
+
+
+def test_mutable_latest_quote_age_does_not_rewrite_entry_evidence():
+    frozen = position(city="Frozen")
+    frozen["quote_age_seconds"] = 999.0
+    for track in frozen["comparison_tracks"].values():
+        track["quote_age_seconds"] = 999.0
+    frozen["entry_passport"]["comparison_ladder_snapshot"] = {
+        role: {
+            "availability_status": "captured",
+            "quote_age_seconds": 120.0,
+        }
+        for role in (
+            "current_yes",
+            "current_no",
+            "higher_step_1_yes",
+            "higher_step_2_yes",
+        )
+    }
+    state = {
+        "active": {"frozen": frozen},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report()
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    assert audit_result["status"] == "PASS"
+    quote_age = audit_result["details"]["frozen_entry_quote_age"]
     assert quote_age["maximum_seconds"] == 120.0
     assert quote_age["stale"] == {}
 
@@ -309,21 +371,98 @@ def test_frozen_passport_coverage_is_visible_but_not_a_filter():
     ]
 
 
+def test_empty_bid_side_is_complete_frozen_book_evidence():
+    frozen = position(city="Frozen")
+    frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"
+    book = frozen["entry_passport"]["book_snapshot"]
+    book["best_bid"] = None
+    book["bid_depth_usd"] = 0
+    book["bids_top"] = []
+    frozen["entry_passport"]["comparison_ladder_snapshot"] = {
+        role: {
+            "availability_status": "captured",
+            "quote_age_seconds": 120.0,
+        }
+        for role in (
+            "current_yes",
+            "current_no",
+            "higher_step_1_yes",
+            "higher_step_2_yes",
+        )
+    }
+    state = {
+        "active": {"frozen": frozen},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report()
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    coverage = audit_result["details"]["frozen_passport_coverage"]
+    assert coverage["core_book_complete"] == 1
+    assert coverage["missing_core_book_by_passport"] == {}
+    assert "frozen_passport_core_evidence_incomplete" not in audit_result[
+        "warnings"
+    ]
+
+
+def test_missing_bid_field_is_incomplete_frozen_book_evidence():
+    frozen = position(city="Frozen")
+    frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"
+    del frozen["entry_passport"]["book_snapshot"]["best_bid"]
+    frozen["entry_passport"]["comparison_ladder_snapshot"] = {
+        role: {
+            "availability_status": "captured",
+            "quote_age_seconds": 120.0,
+        }
+        for role in (
+            "current_yes",
+            "current_no",
+            "higher_step_1_yes",
+            "higher_step_2_yes",
+        )
+    }
+    state = {
+        "active": {"frozen": frozen},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report()
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    coverage = audit_result["details"]["frozen_passport_coverage"]
+    assert coverage["core_book_complete"] == 0
+    assert coverage["missing_core_book_by_passport"] == {
+        "frozen": ["best_bid"]
+    }
+    assert "frozen_passport_core_evidence_incomplete" in audit_result[
+        "warnings"
+    ]
+
+
 def test_stale_or_missing_frozen_entry_quote_fails_audit():
     frozen = position(city="Frozen")
     frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"
+    frozen["entry_quote_age_seconds"] = 301.0
     frozen["entry_passport"]["comparison_ladder_snapshot"] = {
-        "current_yes": {
-            "availability_status": "captured",
-            "quote_age_seconds": 301.0,
-        },
-        "current_no": {
-            "availability_status": "captured",
-        },
-        "higher_step_2_yes": {
-            "availability_status": "captured",
-            "quote_age_seconds": "not-a-number",
-        },
+        "current_yes": {"quote_age_seconds": 120.0},
+        "current_no": {},
+        "higher_step_1_yes": {"quote_age_seconds": 120.0},
+        "higher_step_2_yes": {"quote_age_seconds": "not-a-number"},
     }
     state = {
         "active": {"frozen": frozen},
@@ -344,8 +483,44 @@ def test_stale_or_missing_frozen_entry_quote_fails_audit():
     assert "frozen_entry_quote_stale" in audit_result["errors"]
     assert "frozen_entry_quote_age_missing" in audit_result["errors"]
     quote_age = audit_result["details"]["frozen_entry_quote_age"]
-    assert "frozen:higher_step_1_yes" in quote_age["missing"]
+    assert "frozen:current_no" in quote_age["missing"]
     assert "frozen:higher_step_2_yes" in quote_age["missing"]
+
+
+def test_unavailable_stale_comparison_is_reported_without_failing():
+    frozen = position(city="Frozen")
+    frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"
+    frozen["comparison_tracks"]["current_no"] = {
+        "entry_execution_status": "unavailable",
+        "entry_rejection": "stale_quote",
+        "quote_age_seconds": 424.0,
+    }
+    state = {
+        "active": {"frozen": frozen},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report()
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    assert audit_result["status"] == "PASS"
+    quote_age = audit_result["details"]["frozen_entry_quote_age"]
+    assert quote_age["stale"] == {}
+    assert quote_age["unavailable_comparisons"]["frozen"] == [
+        {
+            "role": "current_no",
+            "entry_execution_status": "unavailable",
+            "entry_rejection": "stale_quote",
+            "quote_age_seconds": 424.0,
+        }
+    ]
 
 
 def test_duplicate_city_date_and_missing_role_fail():

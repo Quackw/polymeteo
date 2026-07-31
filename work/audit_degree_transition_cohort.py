@@ -9,6 +9,7 @@ import math
 import os
 import tempfile
 from collections import Counter
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -52,7 +53,6 @@ BOOK_PASSPORT_CORE_FIELDS = (
     "best_ask",
     "ask_depth_usd",
     "asks_top",
-    "best_bid",
     "bid_depth_usd",
     "bids_top",
     "book_hash",
@@ -145,51 +145,165 @@ def frozen_entry_quote_age_audit(
     max_age_seconds: float,
 ) -> dict[str, Any]:
     ages: list[float] = []
+    selected_ages: list[float] = []
+    comparison_ages: list[float] = []
     missing: list[str] = []
     stale: dict[str, list[dict[str, Any]]] = {}
+    unavailable_comparisons: dict[str, list[dict[str, Any]]] = {}
+
+    def parse_timestamp(value: Any) -> datetime | None:
+        text = str(value or "").strip()
+        if not text:
+            return None
+        try:
+            return datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+
+    def derived_entry_age(
+        *,
+        opened_at: Any,
+        captured_at: Any,
+    ) -> float | None:
+        opened = parse_timestamp(opened_at)
+        captured = parse_timestamp(captured_at)
+        if opened is None or captured is None:
+            return None
+        try:
+            return max(0.0, (opened - captured).total_seconds())
+        except TypeError:
+            return None
+
+    def selected_entry_age(
+        position: dict[str, Any],
+        entry: dict[str, Any],
+    ) -> float | None:
+        explicit = entry.get("entry_quote_age_seconds")
+        if explicit is not None:
+            return explicit
+        passport = entry.get("entry_passport") or {}
+        book = passport.get("book_snapshot") or {}
+        return derived_entry_age(
+            opened_at=position.get("opened_at_utc"),
+            captured_at=(
+                entry.get("entry_quote_captured_at_utc")
+                or book.get("captured_at_utc")
+            ),
+        )
+
+    def comparison_entry_age(
+        position: dict[str, Any],
+        role: str,
+        track: dict[str, Any],
+    ) -> float | None:
+        explicit = track.get("entry_quote_age_seconds")
+        if explicit is not None:
+            return explicit
+        passports = position_passports(position)
+        for passport in passports:
+            ladder = passport.get("comparison_ladder_snapshot") or {}
+            frozen = ladder.get(role)
+            if not isinstance(frozen, dict):
+                continue
+            frozen_age = frozen.get("quote_age_seconds")
+            if frozen_age is not None:
+                return frozen_age
+            derived = derived_entry_age(
+                opened_at=position.get("opened_at_utc"),
+                captured_at=frozen.get("captured_at_utc"),
+            )
+            if derived is not None:
+                return derived
+        return None
+
+    def record_age(
+        *,
+        key: str,
+        role: str,
+        value: Any,
+        kind: str,
+    ) -> None:
+        if value is None:
+            missing.append(f"{key}:{role}")
+            return
+        try:
+            age_seconds = float(value)
+        except (TypeError, ValueError):
+            missing.append(f"{key}:{role}")
+            return
+        if not math.isfinite(age_seconds) or age_seconds < 0:
+            missing.append(f"{key}:{role}")
+            return
+        ages.append(age_seconds)
+        if kind == "selected":
+            selected_ages.append(age_seconds)
+        else:
+            comparison_ages.append(age_seconds)
+        if age_seconds > max_age_seconds:
+            stale.setdefault(key, []).append(
+                {
+                    "role": str(role),
+                    "quote_age_seconds": age_seconds,
+                    "quote_kind": kind,
+                }
+            )
 
     for row in frozen_evidence_rows(rows, report):
         key = row["key"]
-        for passport in position_passports(row["position"]):
-            ladder = passport.get("comparison_ladder_snapshot")
-            if not isinstance(ladder, dict):
-                missing.append(key)
+        position = row["position"]
+        if position.get("position_type") == "transition_pair":
+            selected_entries = [
+                (str(role), leg)
+                for role, leg in (position.get("legs") or {}).items()
+                if isinstance(leg, dict)
+            ]
+        else:
+            selected_entries = [("selected_position", position)]
+        for role, entry in selected_entries:
+            record_age(
+                key=key,
+                role=role,
+                value=selected_entry_age(position, entry),
+                kind="selected",
+            )
+
+        tracks = position.get("comparison_tracks")
+        if not isinstance(tracks, dict):
+            continue
+        for role in sorted(ROLES):
+            track = tracks.get(role)
+            if not isinstance(track, dict):
                 continue
-            for role in sorted(ROLES):
-                track = ladder.get(role)
-                if not isinstance(track, dict):
-                    missing.append(f"{key}:{role}")
-                    continue
-                if track.get("availability_status") != "captured":
-                    continue
-                age = track.get("quote_age_seconds")
-                if age is None:
-                    missing.append(f"{key}:{role}")
-                    continue
-                try:
-                    age_seconds = float(age)
-                except (TypeError, ValueError):
-                    missing.append(f"{key}:{role}")
-                    continue
-                if not math.isfinite(age_seconds) or age_seconds < 0:
-                    missing.append(f"{key}:{role}")
-                    continue
-                ages.append(age_seconds)
-                if age_seconds > max_age_seconds:
-                    stale.setdefault(key, []).append(
-                        {
-                            "role": str(role),
-                            "quote_age_seconds": age_seconds,
-                        }
-                    )
+            status = str(track.get("entry_execution_status") or "")
+            if status != "executable":
+                unavailable_comparisons.setdefault(key, []).append(
+                    {
+                        "role": role,
+                        "entry_execution_status": status or "unavailable",
+                        "entry_rejection": track.get("entry_rejection"),
+                        "quote_age_seconds": track.get(
+                            "quote_age_seconds"
+                        ),
+                    }
+                )
+                continue
+            record_age(
+                key=key,
+                role=role,
+                value=comparison_entry_age(position, role, track),
+                kind="comparison",
+            )
 
     return {
         "max_allowed_seconds": max_age_seconds,
         "captured_quotes_checked": len(ages),
+        "selected_quotes_checked": len(selected_ages),
+        "executable_comparison_quotes_checked": len(comparison_ages),
         "minimum_seconds": min(ages) if ages else None,
         "maximum_seconds": max(ages) if ages else None,
         "missing": sorted(set(missing)),
         "stale": stale,
+        "unavailable_comparisons": unavailable_comparisons,
     }
 
 
@@ -288,6 +402,24 @@ def frozen_passport_coverage(
             if snapshot.get(field) is None or snapshot.get(field) == ""
         ]
 
+    def missing_book_fields(snapshot: dict[str, Any]) -> list[str]:
+        """Validate captured evidence without inventing an opposite bid.
+
+        A selected YES entry requires an ask.  The bid side can legitimately
+        be empty; ``best_bid=None`` with zero depth and an empty ladder is
+        complete evidence of that market state, not a missing field.
+        """
+
+        missing = missing_fields(snapshot, BOOK_PASSPORT_CORE_FIELDS)
+        if "best_bid" not in snapshot:
+            missing.append("best_bid")
+        elif snapshot.get("best_bid") is None:
+            if snapshot.get("bid_depth_usd") != 0:
+                missing.append("best_bid")
+            if snapshot.get("bids_top") != []:
+                missing.append("best_bid")
+        return sorted(set(missing))
+
     for row in selected_rows:
         passports = position_passports(row["position"])
         for index, passport in enumerate(passports):
@@ -305,10 +437,7 @@ def frozen_passport_coverage(
                 model,
                 MODEL_PASSPORT_CORE_FIELDS,
             )
-            book_missing = missing_fields(
-                book,
-                BOOK_PASSPORT_CORE_FIELDS,
-            )
+            book_missing = missing_book_fields(book)
             if weather.get("fresh") is not True:
                 weather_missing.append("fresh=true")
             if weather.get("date_aligned") is not True:
