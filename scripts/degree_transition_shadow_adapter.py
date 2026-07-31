@@ -867,6 +867,21 @@ def candidate_payload(candidate: Candidate) -> dict[str, Any]:
     }
 
 
+def immutable_entry_quote_evidence(
+    candidate: Candidate,
+    *,
+    captured_at_utc: Any = None,
+) -> dict[str, Any]:
+    """Keep entry-time quote evidence separate from mutable latest quotes."""
+
+    return {
+        "entry_quote_age_seconds": candidate.quote.age_seconds,
+        "entry_quote_captured_at_utc": captured_at_utc,
+        "entry_ask_depth_usd": candidate.quote.ask_depth_usd,
+        "entry_bid_depth_usd": candidate.quote.bid_depth_usd,
+    }
+
+
 def immutable_pair_leg_entry_price(leg: dict[str, Any]) -> float | None:
     """Recover the actual entry ask without mistaking a later quote for it."""
 
@@ -1011,6 +1026,10 @@ def comparison_tracks_from_snapshot(
             "comparison_role": role,
             "stake_usd": float(stake_usd),
             "entry_price": frozen.get("latest_ask"),
+            "entry_quote_age_seconds": frozen.get("quote_age_seconds"),
+            "entry_quote_captured_at_utc": frozen.get("captured_at_utc"),
+            "entry_ask_depth_usd": frozen.get("latest_ask_depth_usd"),
+            "entry_bid_depth_usd": frozen.get("latest_bid_depth_usd"),
             "entry_fee_usd": 0.0,
             "tp_price": None,
         }
@@ -1349,6 +1368,12 @@ def pair_payload(
         "legs": {
             "current_no": {
                 **candidate_payload(pair.current_no),
+                **immutable_entry_quote_evidence(
+                    pair.current_no,
+                    captured_at_utc=(
+                        (current_passport or {}).get("book_snapshot") or {}
+                    ).get("captured_at_utc"),
+                ),
                 "entry_price": pair.current_no.quote.ask,
                 "entry_passport": current_passport,
                 "entry_passport_status": entry_passport_status(
@@ -1357,6 +1382,12 @@ def pair_payload(
             },
             "next_yes": {
                 **candidate_payload(pair.next_yes),
+                **immutable_entry_quote_evidence(
+                    pair.next_yes,
+                    captured_at_utc=(
+                        (next_passport or {}).get("book_snapshot") or {}
+                    ).get("captured_at_utc"),
+                ),
                 "entry_price": pair.next_yes.quote.ask,
                 "entry_passport": next_passport,
                 "entry_passport_status": entry_passport_status(next_passport),
@@ -2403,6 +2434,12 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         )
         state["active"][city_key] = {
             **candidate_payload(candidate),
+            **immutable_entry_quote_evidence(
+                candidate,
+                captured_at_utc=(
+                    (passport or {}).get("book_snapshot") or {}
+                ).get("captured_at_utc"),
+            ),
             **market_identity,
             "entry_passport": passport,
             "entry_passport_status": entry_passport_status(passport),

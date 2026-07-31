@@ -232,6 +232,12 @@ def test_new_position_freezes_model_weather_and_book_passport(tmp_path):
     position = next(iter(state["active"].values()))
     passport = position["entry_passport"]
     assert position["entry_passport_status"] == "complete"
+    assert position["entry_quote_age_seconds"] >= 0
+    assert (
+        position["entry_quote_captured_at_utc"]
+        == snapshot["captured_at_utc"]
+    )
+    assert position["entry_ask_depth_usd"] == snapshot["ask_depth_usd"]
     assert (
         position["event_slug"]
         == "highest-temperature-in-helsinki-on-july-23"
@@ -410,6 +416,10 @@ def test_transition_pair_legs_freeze_the_same_comparison_ladder():
         track["entry_execution_status"] == "executable"
         for track in payload["comparison_tracks"].values()
     )
+    assert all(
+        track["entry_quote_age_seconds"] is not None
+        for track in payload["comparison_tracks"].values()
+    )
 
 
 def test_transition_pair_stores_immutable_entry_price_per_leg():
@@ -424,6 +434,12 @@ def test_transition_pair_stores_immutable_entry_price_per_leg():
     assert immutable_pair_leg_entry_price(
         payload["legs"]["current_no"]
     ) == pair.current_no.quote.ask
+    assert payload["legs"]["current_no"]["entry_quote_age_seconds"] == (
+        pair.current_no.quote.age_seconds
+    )
+    assert payload["legs"]["next_yes"]["entry_quote_age_seconds"] == (
+        pair.next_yes.quote.age_seconds
+    )
 
 
 @pytest.mark.parametrize("later_ask", [None, 0.91])
