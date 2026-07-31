@@ -20,6 +20,7 @@ from typing import Any, Iterable
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs"
 SCHEMA = "weatherbuck_early_value_board_v3"
+DAY_STATE_FILENAME = "weather_day_state_full_shadow.json"
 
 
 def number(value: Any) -> float | None:
@@ -387,6 +388,79 @@ def latest_model_context_lookup(
     return lookup
 
 
+def live_model_context_lookup(
+    payload: dict[str, Any],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Extract the current per-city model snapshot from the shared day state.
+
+    The day-state file is refreshed independently of paper entries.  Using it
+    here prevents the latest WeatherBuck recheck from depending on another
+    paper position having opened for the same city and date.
+    """
+    rows = payload.get("stations")
+    rows = rows if isinstance(rows, dict) else payload
+    lookup: dict[tuple[str, str], dict[str, Any]] = {}
+    for raw_station, raw_state in rows.items():
+        if not isinstance(raw_state, dict):
+            continue
+        station = str(raw_station or raw_state.get("station") or "").upper()
+        date = str(raw_state.get("date") or "")
+        captured = str(raw_state.get("model_cycle_updated_at") or "")
+        raw_models = raw_state.get("model_maxes")
+        raw_models = raw_models if isinstance(raw_models, dict) else {}
+        snapshot = [
+            {"model": str(name), "value_c": value}
+            for name, raw_value in sorted(raw_models.items())
+            if (value := number(raw_value)) is not None
+        ]
+        values = [float(row["value_c"]) for row in snapshot]
+        if not station or not date or not captured or not values:
+            continue
+        center = number(raw_state.get("model_max_avg"))
+        spread = number(raw_state.get("model_max_range"))
+        qc = raw_state.get("last_source_qc_info")
+        qc = qc if isinstance(qc, dict) else {}
+        lookup[(station, date)] = {
+            "snapshot_at_utc": captured,
+            "model_values_c": values,
+            "model_center_c": (
+                center if center is not None else sum(values) / len(values)
+            ),
+            "model_spread_c": (
+                spread if spread is not None else max(values) - min(values)
+            ),
+            "model_snapshot": snapshot,
+            "model_family_contract": {
+                "source": DAY_STATE_FILENAME,
+                "model_names": [row["model"] for row in snapshot],
+                "model_count": len(snapshot),
+                "source_quality_grade": qc.get("source_quality_grade"),
+            },
+            "weather_source_evidence": {
+                "source": DAY_STATE_FILENAME,
+                "date_aligned": True,
+                "freshness_checked_downstream": True,
+            },
+            "model_source": "live_day_state",
+        }
+    return lookup
+
+
+def merge_latest_model_contexts(
+    historical: dict[tuple[str, str], dict[str, Any]],
+    live: dict[tuple[str, str], dict[str, Any]],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Prefer the newest timestamp while retaining historical coverage."""
+    merged = dict(historical)
+    for key, context in live.items():
+        current = merged.get(key)
+        if not isinstance(current, dict) or str(context.get("snapshot_at_utc") or "") > str(
+            current.get("snapshot_at_utc") or ""
+        ):
+            merged[key] = context
+    return merged
+
+
 def model_candidates_for_context(
     context: dict[str, Any],
     ladder: dict[str, Any],
@@ -693,6 +767,8 @@ def make_row(
         "early_vs_latest_model": revision,
         "source_layers": {
             "early_entry": "EdgeLab/WeatherBuck probability value",
+            "latest_model_source": latest_context.get("model_source")
+            or "historical_paper_entry",
             "weatherbuck_case_joined": bool(joined),
             "physical_confirmation_joined": bool(confirmation),
             "market_timeline_joined": bool(timing),
@@ -710,13 +786,17 @@ def build(
     weatherbuck_payload: dict[str, Any],
     flip_payload: dict[str, Any],
     market_timing_payload: dict[str, Any] | None = None,
+    day_state_payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     wb = weatherbuck_lookup(weatherbuck_payload)
     confirmations = physical_confirmation_lookup(flip_payload)
     timing = market_timing_lookup(market_timing_payload or {})
     ladders = market_ladder_lookup(market_timing_payload or {})
     trades = list(edge_trades(edge_payload))
-    latest_models = latest_model_context_lookup(trades)
+    latest_models = merge_latest_model_contexts(
+        latest_model_context_lookup(trades),
+        live_model_context_lookup(day_state_payload or {}),
+    )
     rows = [
         make_row(trade, wb, confirmations, timing, ladders, latest_models)
         for trade in trades
@@ -769,6 +849,12 @@ def build(
         )
         is True
     ]
+    live_rechecks = [
+        row
+        for row in rows
+        if row.get("source_layers", {}).get("latest_model_source")
+        == "live_day_state"
+    ]
     return {
         "schema_version": SCHEMA,
         "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
@@ -784,6 +870,7 @@ def build(
             "old_vs_three_step_compared": len(compared),
             "three_step_model_choice_changed": len(changed),
             "direct_bottom_value_visible": len(direct_bottom_value),
+            "live_model_rechecks_joined": len(live_rechecks),
             "latest_executable_pnl_usd": round(
                 sum(number(row.get("latest_executable_pnl_usd")) or 0.0 for row in rows),
                 6,
@@ -848,6 +935,7 @@ def main() -> int:
         # learning export preserves positions and physical confirmations.
         read_json(args.outputs / "FLIP_PAPER_LEARNING_POSITIONS.json"),
         read_json(args.outputs / "peak_timing_shadow_v2" / "market_cache.json"),
+        read_json(args.outputs / DAY_STATE_FILENAME),
     )
     atomic_json(args.outputs / "WEATHERBUCK_EARLY_VALUE.json", payload)
     atomic_text(args.outputs / "WEATHERBUCK_EARLY_VALUE.md", render(payload))

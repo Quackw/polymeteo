@@ -347,6 +347,43 @@ def test_early_row_is_rechecked_with_latest_model_snapshot() -> None:
     assert revision["center_shift_c"] > 1.0
 
 
+def test_live_day_state_supersedes_stale_paper_snapshot() -> None:
+    edge = edge_payload()
+    edge["trades"]["nzwn"]["entry_model_context"]["snapshot_at_utc"] = (
+        "2026-07-28T00:10:00+00:00"
+    )
+    day_state = {
+        "NZWN": {
+            "date": "2026-07-29",
+            "model_cycle_updated_at": "2026-07-29T01:55:00+00:00",
+            "model_maxes": {
+                "ecmwf_ifs025": 13.2,
+                "gfs_seamless": 13.4,
+                "icon_seamless": 13.3,
+            },
+            "model_max_avg": 13.3,
+            "model_max_range": 0.2,
+            "last_source_qc_info": {"source_quality_grade": "A"},
+        }
+    }
+
+    payload = board.build(
+        edge,
+        {},
+        {},
+        timing_payload(),
+        day_state,
+    )
+    row = payload["rows"][0]
+    revision = row["early_vs_latest_model"]
+
+    assert revision["latest_snapshot_at_utc"] == "2026-07-29T01:55:00+00:00"
+    assert revision["latest_choice_bucket"] == "13"
+    assert revision["model_values_c"] == [13.2, 13.4, 13.3]
+    assert row["source_layers"]["latest_model_source"] == "live_day_state"
+    assert payload["summary"]["live_model_rechecks_joined"] == 1
+
+
 def test_official_exact_token_payout_is_forwarded_to_early_paper() -> None:
     weatherbuck = weatherbuck_payload()
     case = weatherbuck["cases"]["NZWN|2026-07-29"]
