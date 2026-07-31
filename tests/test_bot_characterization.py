@@ -544,6 +544,50 @@ class BotCharacterizationTests(BotCharacterizationTestBase, unittest.TestCase):
         key, price = pm._market_odds_price_for_outcome(live_odds, "≥58°F", "KSEA")
         self.assertEqual((key, price), ("≥58", 0.9745))
 
+    def test_market_outcome_follows_live_celsius_ladder_not_legacy_thresholds(self):
+        original_odds = pm.state["RJTT"].get("live_odds")
+        original_updated_at = pm.state["RJTT"].get("odds_updated_at")
+        try:
+            pm.state["RJTT"]["live_odds"] = {
+                "34°C": 0.25,
+                "35°C": 0.50,
+                "36°C or higher": 0.25,
+            }
+            pm.state["RJTT"]["odds_updated_at"] = datetime.now(timezone.utc)
+            self.assertEqual(pm.get_outcome(35.1, "RJTT"), "35°C")
+            self.assertEqual(pm.get_outcome(36.2, "RJTT"), "36°C or higher")
+            self.assertNotIn("≥23°C", {pm.get_outcome(35.1, "RJTT"), pm.get_outcome(36.2, "RJTT")})
+        finally:
+            pm.state["RJTT"]["live_odds"] = original_odds
+            pm.state["RJTT"]["odds_updated_at"] = original_updated_at
+
+    def test_market_outcome_ignores_unstamped_saved_ladder(self):
+        original_odds = pm.state["EGLC"].get("live_odds")
+        original_updated_at = pm.state["EGLC"].get("odds_updated_at")
+        try:
+            pm.state["EGLC"]["live_odds"] = {"≥12°C": 0.99}
+            pm.state["EGLC"]["odds_updated_at"] = None
+            self.assertEqual(pm.get_outcome(16.0, "EGLC"), "16°C")
+        finally:
+            pm.state["EGLC"]["live_odds"] = original_odds
+            pm.state["EGLC"]["odds_updated_at"] = original_updated_at
+
+    def test_market_bucket_parser_accepts_plain_language_tails(self):
+        upper = pm._parse_market_bucket_label("34°C or higher")
+        lower = pm._parse_market_bucket_label("27°C or below")
+
+        self.assertEqual(upper["operator"], "exceed")
+        self.assertTrue(pm._market_bucket_contains_value(upper, 35.0))
+        self.assertEqual(lower["operator"], "below")
+        self.assertTrue(pm._market_bucket_contains_value(lower, 26.0))
+
+    def test_san_francisco_market_is_explicitly_fahrenheit(self):
+        self.assertEqual(pm._station_market_unit("KSFO"), "F")
+        self.assertEqual(
+            pm._format_market_outcome_from_c(20.0, "KSFO", live_odds={"68-69°F": 0.5}),
+            "68-69°F",
+        )
+
     def test_telegram_active_roster_keeps_all_shadow_city_buttons(self):
         expected = (
             "LLBG",

@@ -1475,6 +1475,7 @@ STATIONS = {
         "source": "Weather Underground (KSFO)",
         "source_url": "https://www.wunderground.com/history/daily/us/ca/san-francisco/KSFO",
         "resolution_note": "🟡 Shadow-only: San Francisco/KSFO onboarded from live Polymarket topology; trade alerts remain gated.",
+        "market_temperature_unit": "F",
         "wu_location": "KSFO:9:US",
         "wu_api_key": WU_API_KEY,
         "lat": 37.6213, "lon": -122.3790,
@@ -3070,9 +3071,10 @@ def _parse_market_bucket_label(label):
     numbers = [float(match.replace(",", ".")) for match in re.findall(r"-?\d+(?:[.,]\d+)?", raw)]
     if not numbers:
         return None
-    if raw.startswith(("≥", ">=")):
+    raw_lower = raw.lower()
+    if raw.startswith(("≥", ">=")) or "or higher" in raw_lower or "or above" in raw_lower:
         return {"operator": "exceed", "low": numbers[0], "high": None, "unit": unit}
-    if raw.startswith(("≤", "<=")):
+    if raw.startswith(("≤", "<=")) or "or below" in raw_lower or "or lower" in raw_lower:
         return {"operator": "below", "low": None, "high": numbers[0], "unit": unit}
     return {"operator": "exact", "low": numbers[0], "high": numbers[0], "unit": unit}
 
@@ -3103,16 +3105,52 @@ def _format_market_label(label, icao):
     return f"{text}°{_station_market_unit(icao)}"
 
 
+def _fresh_market_odds_for_outcome(icao, *, max_age_sec=None):
+    """Return only a recent, timestamped market ladder for bucket mapping.
+
+    Persisted or test state can contain a ladder left over from another market
+    date.  Such a ladder is useful for diagnostics, but it must not redefine
+    today's temperature buckets unless it has a trustworthy refresh time.
+    """
+    station_icao = str(icao or "").upper()
+    station_state = state.get(station_icao) or {}
+    odds = station_state.get("live_odds")
+    if not isinstance(odds, dict) or not odds:
+        return {}
+
+    updated_at = station_state.get("odds_updated_at")
+    if not isinstance(updated_at, datetime):
+        return {}
+    if updated_at.tzinfo is None:
+        updated_at = updated_at.replace(tzinfo=timezone.utc)
+    else:
+        updated_at = updated_at.astimezone(timezone.utc)
+
+    allowed_age_sec = max(
+        60,
+        int(max_age_sec or SOURCE_STALE_AFTER_SEC.get("odds", 1800)),
+    )
+    age_sec = (datetime.now(timezone.utc) - updated_at).total_seconds()
+    if age_sec < -300 or age_sec > allowed_age_sec:
+        return {}
+    return odds
+
+
 def _format_market_outcome_from_c(value_c, icao, *, live_odds=None):
-    market_value = _station_market_value_from_c(icao, value_c)
+    station_icao = str(icao or "").upper()
+    market_value = _station_market_value_from_c(station_icao, value_c)
     if market_value is None:
         return "?"
-    odds = live_odds if isinstance(live_odds, dict) else (state.get(icao, {}).get("live_odds") or {})
+    odds = (
+        live_odds
+        if isinstance(live_odds, dict)
+        else _fresh_market_odds_for_outcome(station_icao)
+    )
     for label in odds:
         parsed = _parse_market_bucket_label(label)
         if _market_bucket_contains_value(parsed, market_value):
-            return _format_market_label(label, icao)
-    return _format_market_value(round_half_up(market_value), icao)
+            return _format_market_label(label, station_icao)
+    return _format_market_value(round_half_up(market_value), station_icao)
 
 
 def _distance_to_market_boundary(value_c, icao):
@@ -10465,16 +10503,33 @@ def format_forecast_section(forecast_choice, icao, model_maxes, outlier_info, ho
 
 def get_outcome(temp, icao):
     """Возвращает исход (может быть диапазон или точное значение)."""
-    if temp is None: return "?"
-    if _station_market_unit(icao) == "F":
-        return _format_market_outcome_from_c(temp, icao)
+    if temp is None:
+        return "?"
+    station_icao = str(icao or "").upper()
+    fresh_odds = _fresh_market_odds_for_outcome(station_icao)
+    if fresh_odds:
+        # Canonical production mapping follows the current market topology.
+        # Legacy alert thresholds are notification boundaries and can lag a
+        # newly listed ladder by many degrees.
+        return _format_market_outcome_from_c(temp, station_icao, live_odds=fresh_odds)
+
+    if _station_market_unit(station_icao) == "F":
+        # Native Fahrenheit cities still need a correctly converted fallback
+        # even before the first fresh order-book snapshot arrives.
+        return _format_market_outcome_from_c(temp, station_icao, live_odds={})
+
+    # Preserve the established offline/unstamped-state behaviour.  This keeps
+    # old reports deterministic while preventing a stale saved ladder from
+    # silently remapping today's market.
     r = round_half_up(temp)
-    cfg = STATIONS[icao]
+    cfg = STATIONS[station_icao]
     thresholds = sorted(cfg["alert_thresholds"])
     min_val = int(thresholds[0] - 0.5)
     max_val = int(thresholds[-1] + 0.5)
-    if r <= min_val: return f"≤{min_val}°C"
-    if r >= max_val: return f"≥{max_val}°C"
+    if r <= min_val:
+        return f"≤{min_val}°C"
+    if r >= max_val:
+        return f"≥{max_val}°C"
     return f"{r}°C"
 
 def rounding_risk_str(ref_temp, thresholds, icao=None):
@@ -11204,10 +11259,7 @@ def build_station_analysis(icao, detailed=False):
     market_reference_state = _current_market_reference_state(icao, current_temp=temp, day_max=dm)
     thrs    = cfg["alert_thresholds"]
     ref_t   = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
-    dist = _distance_to_market_boundary(ref_t, icao) if _station_market_unit(icao) == "F" else None
-    if dist is None:
-        nearest = min(thrs, key=lambda x: abs(ref_t - x))
-        dist = abs(ref_t - nearest)
+    dist = _distance_to_market_boundary(ref_t, icao)
     dist_str = rounding_risk_str(ref_t, thrs, icao)
 
     # Твое время и местное время города
@@ -14168,10 +14220,7 @@ def build_morning_forecast(icao):
         outcome  = get_outcome(final_pred, icao)
         # Дистанция до порога
         thrs    = cfg["alert_thresholds"]
-        dist = _distance_to_market_boundary(final_pred, icao) if _station_market_unit(icao) == "F" else None
-        if dist is None:
-            nearest = min(thrs, key=lambda x: abs(final_pred - x))
-            dist = abs(final_pred - nearest)
+        dist = _distance_to_market_boundary(final_pred, icao)
 
         lines.append(f"  🎯 <b>{final_pred:.1f}°C → {outcome}</b>{pen_str}")
 
@@ -15567,13 +15616,9 @@ def print_console():
         thrs = cfg["alert_thresholds"]
         ref_t = market_reference_state["reference_temp"] if market_reference_state["reference_temp"] is not None else (dm if dm is not None else temp)
         if ref_t is not None:
-            if _station_market_unit(icao) == "F":
-                dist = _distance_to_market_boundary(ref_t, icao)
-                dist_str = f"{dist:.2f}°F" if dist is not None else "—"
-            else:
-                nearest = min(thrs, key=lambda x: abs(ref_t - x))
-                dist = abs(ref_t - nearest)
-                dist_str = f"{dist:.2f}°C"
+            dist = _distance_to_market_boundary(ref_t, icao)
+            unit = "°F" if _station_market_unit(icao) == "F" else "°C"
+            dist_str = f"{dist:.2f}{unit}" if dist is not None else "—"
             warn = " 🚨" if dist is not None and dist < 0.4 else ""
         else:
             dist_str = "—"
