@@ -218,6 +218,99 @@ def test_repeat_signal_for_same_token_does_not_replace_position() -> None:
     )
 
 
+def test_calculated_replacement_uses_real_bid_ask_and_keeps_one_exposure() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    first = row("City", "20", "20", 0.20, 0.40, "2026-07-29T01:00:00+00:00")
+    paper.process_cycle(state, {"rows": [first]}, "2026-07-29T01:01:00+00:00")
+
+    old_book = row(
+        "City", "20", "21", 0.20, 0.40, "2026-07-29T01:10:00+00:00", bid=0.18
+    )
+    old_book["opportunity_id"] = first["opportunity_id"]
+    challenger = row(
+        "City", "21", "21", 0.05, 0.80, "2026-07-29T01:10:01+00:00", bid=0.04
+    )
+    paper.process_cycle(
+        state,
+        {"rows": [old_book, challenger]},
+        "2026-07-29T01:11:00+00:00",
+    )
+
+    assert len([position for position in state["positions"] if position["status"] == "open"]) == 1
+    assert state["positions"][0]["status"] == "closed_replaced"
+    assert state["positions"][1]["bucket"] == 21.0
+    decision = next(
+        observation
+        for observation in reversed(state["observations"])
+        if observation.get("event") == "calculated_replacement_evaluated"
+    )
+    assert decision["accepted"] is True
+    assert decision["old_real_bid"] == 0.18
+    assert decision["new_real_ask"] == 0.05
+
+
+def test_calculated_replacement_is_rejected_without_real_exit_bid() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    first = row("City", "20", "20", 0.20, 0.40, "2026-07-29T01:00:00+00:00")
+    paper.process_cycle(state, {"rows": [first]}, "2026-07-29T01:01:00+00:00")
+
+    old_book = row("City", "20", "21", 0.20, 0.40, "2026-07-29T01:10:00+00:00")
+    old_book["opportunity_id"] = first["opportunity_id"]
+    old_book["current_plus_1_plus_2_ladder"]["baskets"][0]["latest_quote"]["best_bid"] = None
+    challenger = row(
+        "City", "21", "21", 0.05, 0.80, "2026-07-29T01:10:01+00:00", bid=0.04
+    )
+    paper.process_cycle(
+        state,
+        {"rows": [old_book, challenger]},
+        "2026-07-29T01:11:00+00:00",
+    )
+
+    assert len(state["positions"]) == 1
+    assert state["positions"][0]["status"] == "open"
+    decision = next(
+        observation
+        for observation in reversed(state["observations"])
+        if observation.get("event") == "calculated_replacement_evaluated"
+    )
+    assert decision["accepted"] is False
+    assert decision["reason"] == "active_exit_missing_bid"
+
+
+def test_provisional_weather_max_is_warning_not_replacement_order() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    first = row("City", "20", "20", 0.20, 0.40, "2026-07-29T01:00:00+00:00")
+    paper.process_cycle(state, {"rows": [first]}, "2026-07-29T01:01:00+00:00")
+
+    old_book = row(
+        "City", "20", "21", 0.20, 0.40, "2026-07-29T01:10:00+00:00", bid=0.18
+    )
+    old_book["opportunity_id"] = first["opportunity_id"]
+    challenger = row(
+        "City", "21", "21", 0.05, 0.80, "2026-07-29T01:10:01+00:00", bid=0.04
+    )
+    challenger["physical_confirmation"] = {
+        "observed_max": 21.0,
+        "confirmation_level": "provisional",
+        "physically_confirmed": False,
+    }
+    paper.process_cycle(
+        state,
+        {"rows": [old_book, challenger]},
+        "2026-07-29T01:11:00+00:00",
+    )
+
+    assert len(state["positions"]) == 1
+    assert state["positions"][0]["status"] == "open"
+    decision = next(
+        observation
+        for observation in reversed(state["observations"])
+        if observation.get("event") == "calculated_replacement_evaluated"
+    )
+    assert decision["accepted"] is False
+    assert decision["reason"] == "provisional_max_warning_only"
+
+
 def test_baselined_opportunity_is_reconsidered_after_fresh_quote_transition() -> None:
     stale = row(
         "Jeddah", "40", "40", 0.065, 0.40, "2026-07-29T09:55:00+00:00"

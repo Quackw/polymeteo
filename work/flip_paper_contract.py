@@ -417,6 +417,11 @@ def event_row(
             else None
         ),
         "physical_confirmed": bool(snapshot.get("physical_confirmed")),
+        "ladder_integrity": deepcopy(
+            snapshot.get("ladder_integrity")
+            if isinstance(snapshot.get("ladder_integrity"), dict)
+            else None
+        ),
         "diagnostic_reason": reason,
         "old_probability": number((old_row or {}).get("probability")),
         "new_probability": number((new_row or {}).get("probability")),
@@ -484,6 +489,7 @@ def decision_passport(event: dict[str, Any], fill: dict[str, Any]) -> dict[str, 
             if key in fill
         },
         "neighbouring_buckets": nearby,
+        "ladder_integrity": deepcopy(event.get("ladder_integrity")),
         "paper_only": True,
     }
 
@@ -1037,7 +1043,12 @@ def update_exit_comparisons(
             **deepcopy(physical_confirmation),
             "weather_facts": compact_weather_facts(weather_facts),
         }
-        if confirmation.get("settlement_station_match") is False:
+        invalid_physical_reference = bool(
+            confirmation.get("settlement_station_match") is not True
+            or confirmation.get("weather_date_aligned") is not True
+            or confirmation.get("weather_fresh") is not True
+        )
+        if invalid_physical_reference:
             append_bounded_unique(
                 position,
                 "physical_reference_rejections",

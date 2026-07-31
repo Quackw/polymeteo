@@ -12,12 +12,26 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# systemd executes this file by its absolute path, which otherwise puts only
+# ``work/`` on sys.path. Add the project root before importing the shared
+# paper contract so local tests and the real timer use the same module graph.
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.degree_transition_shadow_contract import (
+    Candidate,
+    Position,
+    Quote,
+    evaluate_replacement,
+)
 from flip_paper_contract import (
     empty_state,
     number,
@@ -26,8 +40,6 @@ from flip_paper_contract import (
     update_exit_comparisons,
 )
 
-
-ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs"
 SOURCE_FILENAME = "WEATHERBUCK_EARLY_VALUE.json"
 STATE_FILENAME = "weatherbuck_early_paper_state.json"
@@ -37,6 +49,8 @@ JOURNAL_FILENAME = "weatherbuck_early_paper_journal.jsonl"
 SCHEMA = "weatherbuck_early_paper_v1"
 PAPER_STAKE_USD = 1.0
 FEE_RATE = 0.05
+REPLACEMENT_MAX_QUOTE_AGE_SECONDS = 300.0
+REPLACEMENT_MIN_SCORE_IMPROVEMENT = 0.15
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -238,7 +252,167 @@ def market_key(row: dict[str, Any]) -> str:
 
 
 def model_edge(row: dict[str, Any]) -> float:
-    return number((row.get("model_explanation") or {}).get("probability_minus_ask")) or -2.0
+    value = number(
+        (row.get("model_explanation") or {}).get("probability_minus_ask")
+    )
+    return value if value is not None else -2.0
+
+
+def quote_age_seconds(book: dict[str, Any], cycle_at_utc: str) -> float:
+    captured = parse_time(
+        book.get("quote_captured_at_utc") or book.get("_captured_at_utc")
+    )
+    cycle = parse_time(cycle_at_utc)
+    if captured is None or cycle is None:
+        return REPLACEMENT_MAX_QUOTE_AGE_SECONDS + 1.0
+    return max(0.0, (cycle - captured).total_seconds())
+
+
+def quote_for_replacement(book: dict[str, Any], cycle_at_utc: str) -> Quote:
+    bid = number(book.get("best_bid"))
+    ask = number(book.get("best_ask"))
+    bid_shares = number(book.get("bid_depth")) or 0.0
+    ask_shares = number(book.get("ask_depth")) or 0.0
+    return Quote(
+        bid=bid,
+        ask=ask,
+        bid_depth_usd=bid_shares * bid if bid is not None else 0.0,
+        ask_depth_usd=ask_shares * ask if ask is not None else 0.0,
+        age_seconds=quote_age_seconds(book, cycle_at_utc),
+    )
+
+
+def weather_max_evidence(row: dict[str, Any]) -> tuple[float | None, bool, str]:
+    confirmation = row.get("physical_confirmation")
+    confirmation = confirmation if isinstance(confirmation, dict) else {}
+    weather = confirmation.get("weather_facts")
+    weather = weather if isinstance(weather, dict) else {}
+    observed = next(
+        (
+            value
+            for value in (
+                number(confirmation.get("observed_max")),
+                number(confirmation.get("current_max")),
+                number(weather.get("observed_max")),
+                number(weather.get("current_max")),
+            )
+            if value is not None
+        ),
+        None,
+    )
+    status = str(
+        confirmation.get("max_confirmation")
+        or confirmation.get("confirmation_level")
+        or "provisional"
+    ).lower()
+    if status not in {"provisional", "repeated", "official"}:
+        status = "provisional"
+    physically_confirmed = bool(
+        confirmation.get("physically_confirmed") is True
+        or confirmation.get("bucket_reached") is True
+        or row.get("physically_confirmed_later") is True
+    )
+    return observed, physically_confirmed, status
+
+
+def replacement_candidate(
+    row: dict[str, Any],
+    book: dict[str, Any],
+    cycle_at_utc: str,
+    *,
+    score: float,
+) -> Candidate:
+    bucket = number(book.get("bucket")) or 0.0
+    observed, physically_confirmed, confirmation = weather_max_evidence(row)
+    unit = str(
+        (row.get("current_plus_1_plus_2_ladder") or {}).get("market_unit")
+        or "C"
+    ).upper()
+    half_width = 1.0 if unit == "F" else 0.5
+    return Candidate(
+        city=str(row.get("city") or ""),
+        market_date=str(row.get("market_date") or ""),
+        bucket=bucket,
+        unit=unit,
+        side="YES",
+        quote=quote_for_replacement(book, cycle_at_utc),
+        expected_probability=number(
+            (row.get("model_explanation") or {}).get("bucket_probability")
+        ),
+        observed_max=observed,
+        physically_confirmed=physically_confirmed,
+        bucket_low=bucket - half_width,
+        bucket_high=bucket + half_width,
+        token_id=str(book.get("token_id") or ""),
+        score=score,
+        reason="weatherbuck_early_candidate",
+        max_confirmation=confirmation,
+    )
+
+
+def calculated_replacement(
+    active: dict[str, Any],
+    selected: dict[str, Any],
+    selected_book: dict[str, Any],
+    market_books: dict[float, dict[str, Any]],
+    cycle_at_utc: str,
+):
+    active_bucket = number(active.get("bucket"))
+    active_book = market_books.get(active_bucket) if active_bucket is not None else None
+    if not isinstance(active_book, dict):
+        active_book = {}
+    unit = str(
+        (selected.get("current_plus_1_plus_2_ladder") or {}).get("market_unit")
+        or "C"
+    ).upper()
+    half_width = 1.0 if unit == "F" else 0.5
+    active_candidate = Candidate(
+        city=str(active.get("city") or ""),
+        market_date=str(active.get("market_date") or ""),
+        bucket=active_bucket or 0.0,
+        unit=unit,
+        side="YES",
+        quote=quote_for_replacement(active_book, cycle_at_utc),
+        expected_probability=number(active.get("weatherbuck_model_probability")),
+        observed_max=number(active.get("weatherbuck_observed_max")),
+        physically_confirmed=bool(active.get("weatherbuck_physically_confirmed")),
+        bucket_low=(active_bucket - half_width) if active_bucket is not None else None,
+        bucket_high=(active_bucket + half_width) if active_bucket is not None else None,
+        token_id=str(active.get("token_id") or ""),
+        score=number(active.get("weatherbuck_model_edge")) or 0.0,
+        reason="active_weatherbuck_position",
+        max_confirmation=str(active.get("weatherbuck_max_confirmation") or "provisional"),
+    )
+    entry = active.get("entry") if isinstance(active.get("entry"), dict) else {}
+    entry_price = number(entry.get("entry_price")) or 1.0
+    entry_shares = number(entry.get("shares"))
+    entry_notional = (
+        entry_shares * entry_price
+        if entry_shares is not None and entry_shares > 0
+        else number(entry.get("entry_cash_usd"))
+        or number(entry.get("total_cost_usd"))
+        or PAPER_STAKE_USD
+    )
+    active_position = Position(
+        candidate=active_candidate,
+        stake_usd=entry_notional,
+        entry_price=entry_price,
+        entry_fee_usd=number(entry.get("entry_fee_usd")) or 0.0,
+    )
+    challenger = replacement_candidate(
+        selected,
+        selected_book,
+        cycle_at_utc,
+        score=model_edge(selected),
+    )
+    return evaluate_replacement(
+        active_position,
+        challenger,
+        budget_usd=PAPER_STAKE_USD,
+        fee_rate=FEE_RATE,
+        min_score_improvement=REPLACEMENT_MIN_SCORE_IMPROVEMENT,
+        max_age_seconds=REPLACEMENT_MAX_QUOTE_AGE_SECONDS,
+    )
 
 
 def initial_state(source: dict[str, Any], started_at_utc: str) -> dict[str, Any]:
@@ -341,6 +515,12 @@ def update_existing_positions(
             continue
         before = lane_statuses(position)
         confirmation = row.get("physical_confirmation")
+        observed_max, physically_confirmed, max_confirmation = weather_max_evidence(
+            row
+        )
+        position["weatherbuck_observed_max"] = observed_max
+        position["weatherbuck_physically_confirmed"] = physically_confirmed
+        position["weatherbuck_max_confirmation"] = max_confirmation
         update_exit_comparisons(
             position,
             book,
@@ -574,10 +754,51 @@ def process_cycle(
             state.setdefault("observations", []).append(duplicate)
             journal.append(duplicate)
             continue
+        if active is not None:
+            decision = calculated_replacement(
+                active,
+                selected,
+                selected_book,
+                market_books.get(key) or {},
+                cycle_at_utc,
+            )
+            replacement_observation = {
+                "event": "calculated_replacement_evaluated",
+                "at_utc": cycle_at_utc,
+                "opportunity_id": opportunity_id(selected),
+                "active_position_id": active.get("position_id"),
+                "old_bucket": active.get("bucket"),
+                "new_bucket": selected_book.get("bucket"),
+                "accepted": decision.accepted,
+                "reason": decision.reason,
+                "exit_value_usd": round(decision.exit_value_usd, 8),
+                "switch_cost_usd": round(decision.switch_cost_usd, 8),
+                "old_real_bid": (
+                    market_books.get(key) or {}
+                ).get(number(active.get("bucket")), {}).get("best_bid"),
+                "new_real_ask": selected_book.get("best_ask"),
+                "model_edge": model_edge(selected),
+                "legacy_aggressive_would_replace": True,
+                "paper_only": True,
+            }
+            state.setdefault("observations", []).append(replacement_observation)
+            journal.append(replacement_observation)
+            if not decision.accepted:
+                continue
         event = early_event(selected, state, market_books, selected_book)
         allocation = register_confirmed_flip(state, event, PAPER_STAKE_USD)
         allocation["source_opportunity_id"] = opportunity_id(selected)
         allocation["source_kind"] = "weatherbuck_early_probability_value"
+        allocation["weatherbuck_model_probability"] = number(
+            (selected.get("model_explanation") or {}).get("bucket_probability")
+        )
+        allocation["weatherbuck_model_edge"] = model_edge(selected)
+        observed_max, physically_confirmed, max_confirmation = weather_max_evidence(
+            selected
+        )
+        allocation["weatherbuck_observed_max"] = observed_max
+        allocation["weatherbuck_physically_confirmed"] = physically_confirmed
+        allocation["weatherbuck_max_confirmation"] = max_confirmation
         allocation["three_step_choice"] = (
             selected.get("old_vs_three_step_comparison") or {}
         ).get("new_model_choice_bucket")

@@ -358,6 +358,28 @@ def ladder_snapshot(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
         })
     if not ladder:
         return None
+    unit = str(anchor.get("market_unit") or "C").upper()
+    expected_step = 2.0 if unit == "F" else 1.0
+    buckets = sorted(
+        bucket
+        for bucket in (number(row.get("bucket")) for row in ladder)
+        if bucket is not None
+    )
+    duplicate_buckets = sorted({
+        bucket for bucket in buckets if buckets.count(bucket) > 1
+    })
+    missing_intervals = [
+        {"after_bucket": left, "before_bucket": right}
+        for left, right in zip(buckets, buckets[1:])
+        if right - left > expected_step + 1e-9
+    ]
+    integrity_warnings = []
+    if not str(anchor.get("icao") or "").strip():
+        integrity_warnings.append("missing_settlement_station_metadata")
+    if duplicate_buckets:
+        integrity_warnings.append("duplicate_temperature_buckets")
+    if missing_intervals:
+        integrity_warnings.append("non_contiguous_temperature_ladder")
     observed_max = number(facts.get("observed_max_market_unit"))
     market_leader = max(ladder, key=lambda item: item["probability"])
     return {
@@ -367,6 +389,15 @@ def ladder_snapshot(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
         "market_date": anchor.get("local_date"),
         "event_slug": anchor.get("event_slug"),
         "market_unit": anchor.get("market_unit"),
+        "ladder_integrity": {
+            "status": "complete" if not integrity_warnings else "warning",
+            "expected_step": expected_step,
+            "bucket_count": len(buckets),
+            "duplicate_buckets": duplicate_buckets,
+            "missing_intervals": missing_intervals,
+            "warnings": integrity_warnings,
+            "policy": "audit_only_never_hide_market_observation",
+        },
         "weather_reason": weather_reason(facts),
         "weather_facts": facts,
         "management_signal": (
@@ -375,7 +406,10 @@ def ladder_snapshot(rows: list[dict[str, Any]]) -> dict[str, Any] | None:
             else None
         ),
         "physical_confirmed": bool(
-            observed_max is not None and observed_max >= market_leader["bucket"]
+            observed_max is not None
+            and observed_max >= market_leader["bucket"]
+            and facts.get("date_aligned") is True
+            and facts.get("fresh") is True
         ),
         "probability_contract": (
             "midpoint of executable YES bid/ask; if only one side exists, "
@@ -391,7 +425,7 @@ def group_book_rows(
     *,
     drop_first_group: bool = False,
 ) -> list[dict[str, Any]]:
-    grouped: dict[tuple[str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    grouped: dict[tuple[str, str, str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         if not isinstance(row, dict) or str(row.get("side") or "").upper() != "YES":
             continue
@@ -400,6 +434,8 @@ def group_book_rows(
             str(row.get("local_date") or ""),
             str(row.get("event_slug") or row.get("condition_id") or ""),
             str(row.get("captured_at_utc") or ""),
+            str(row.get("icao") or "__UNKNOWN_STATION__").upper(),
+            str(row.get("market_unit") or "C").upper(),
         )
         if all(key):
             grouped[key].append(row)
@@ -616,10 +652,19 @@ def update_open_positions(state: dict[str, Any], snapshot: dict[str, Any]) -> No
         )
         observed_max = number(weather_facts.get("observed_max_market_unit"))
         position_bucket = number(position.get("bucket"))
+        settlement_station_match = bool(
+            position.get("settlement_station")
+            and snapshot.get("station") == position.get("settlement_station")
+        )
+        weather_date_aligned = weather_facts.get("date_aligned") is True
+        weather_fresh = weather_facts.get("fresh") is True
         position_physically_confirmed = bool(
             observed_max is not None
             and position_bucket is not None
             and observed_max >= position_bucket
+            and settlement_station_match
+            and weather_date_aligned
+            and weather_fresh
         )
         update_exit_comparisons(
             position,
@@ -637,10 +682,18 @@ def update_open_positions(state: dict[str, Any], snapshot: dict[str, Any]) -> No
                 "confirmed": position_physically_confirmed,
                 "settlement_station": position.get("settlement_station"),
                 "observation_station": snapshot.get("station"),
-                "settlement_station_match": bool(
-                    position.get("settlement_station")
-                    and snapshot.get("station") == position.get("settlement_station")
-                ),
+                "settlement_station_match": settlement_station_match,
+                "weather_date_aligned": weather_date_aligned,
+                "weather_fresh": weather_fresh,
+                "rejection_reasons": [
+                    reason
+                    for reason, accepted in (
+                        ("wrong_observation_station", settlement_station_match),
+                        ("weather_date_misaligned", weather_date_aligned),
+                        ("stale_weather_snapshot", weather_fresh),
+                    )
+                    if not accepted
+                ],
                 "source": "weather_facts_captured_with_book",
             },
             management_signal=(

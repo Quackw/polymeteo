@@ -224,8 +224,16 @@ def weatherbuck2_row(**overrides):
             "baskets": [
                 {
                     "selected_entry_token": True,
+                    "bucket_label": "12",
+                    "bucket_center_native": 12.0,
                     "token_id": "token-12",
-                }
+                },
+                {
+                    "selected_entry_token": False,
+                    "bucket_label": "13",
+                    "bucket_center_native": 13.0,
+                    "token_id": "token-13",
+                },
             ]
         },
     }
@@ -265,7 +273,7 @@ def test_weatherbuck2_siren_rechecks_probability_edge_and_current_book(monkeypat
     assert "Решение и покупка только вручную" in text
 
 
-def test_weatherbuck2_rejects_stale_bucket_when_latest_model_changes_leader(
+def test_weatherbuck2_rechecks_fresh_leader_and_never_sends_stale_bucket(
     monkeypatch,
 ):
     monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
@@ -292,8 +300,88 @@ def test_weatherbuck2_rejects_stale_bucket_when_latest_model_changes_leader(
         {"generated_at_utc": notifier.now_utc(), "rows": [row]}
     )
 
-    assert accepted == []
+    assert len(accepted) == 1
+    assert accepted[0]["bucket"] == "13"
+    assert accepted[0]["token_id"] == "token-13"
+    assert accepted[0]["model_probability"] == 0.45
+    assert accepted[0]["replaces_bucket"] == "12"
     assert "свежий прогноз сменил лидера: 12 → 13" in rejected[0]["blockers"]
+    text = build_weatherbuck2_message(accepted[0])
+    assert "BUY YES 13" in text
+    assert "Свежая замена: 12 → 13" in text
+
+
+def test_weatherbuck2_does_not_send_changed_leader_without_its_own_book_token(
+    monkeypatch,
+):
+    monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        notifier, "fetch_signal_book", lambda *args, **kwargs: executable_book()
+    )
+    row = weatherbuck2_row(
+        current_plus_1_plus_2_ladder={
+            "baskets": [
+                {
+                    "selected_entry_token": True,
+                    "bucket_label": "12",
+                    "token_id": "token-12",
+                }
+            ]
+        },
+        early_vs_latest_model={
+            "model_values_c": [13.2, 13.4],
+            "model_spread_c": 0.2,
+            "latest_choice_bucket": "13",
+            "choice_probability": 0.45,
+            "latest_snapshot_at_utc": notifier.now_utc(),
+            "candidates": [
+                {"bucket_label": "12", "model_probability_proxy": 0.18},
+                {"bucket_label": "13", "model_probability_proxy": 0.45},
+            ],
+        },
+    )
+
+    accepted, rejected = prepare_weatherbuck2_rows(
+        {"generated_at_utc": notifier.now_utc(), "rows": [row]}
+    )
+
+    assert accepted == []
+    assert any("нет токена выбранной корзины" in item["blockers"] for item in rejected)
+
+
+def test_weatherbuck2_prioritizes_actionable_replacement_before_cancellation():
+    signal = {"bucket": "13"}
+    cancellation = {"bucket": "12", "_cancellation": True}
+    assert notifier.prioritized_weatherbuck2_rows([signal], [cancellation]) == [
+        signal,
+        cancellation,
+    ]
+
+
+def test_weatherbuck2_treats_numeric_bucket_alias_as_same_leader(monkeypatch):
+    monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        notifier, "fetch_signal_book", lambda *args, **kwargs: executable_book()
+    )
+    row = weatherbuck2_row(
+        early_vs_latest_model={
+            "model_values_c": [12.1, 12.2],
+            "model_spread_c": 0.1,
+            "latest_choice_bucket": "12.0",
+            "selected_bucket_latest_probability": 0.45,
+            "choice_probability": 0.45,
+            "latest_snapshot_at_utc": notifier.now_utc(),
+        }
+    )
+
+    accepted, rejected = prepare_weatherbuck2_rows(
+        {"generated_at_utc": notifier.now_utc(), "rows": [row]}
+    )
+
+    assert len(accepted) == 1
+    assert accepted[0]["bucket"] == "12"
+    assert accepted[0]["replaces_bucket"] is None
+    assert rejected == []
 
 
 def test_weatherbuck2_cancellation_requires_current_market_and_model() -> None:

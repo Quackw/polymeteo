@@ -463,6 +463,8 @@ def test_real_ladder_book_rows_form_yes_snapshot_with_share_depth_and_weather() 
             "wind_speed_knots": 3,
             "source_quality_grade": "B",
             "source_conflict_flags": [],
+            "date_aligned": True,
+            "fresh": True,
         },
     }
     rows = [
@@ -812,6 +814,8 @@ def test_forecast_warning_preserves_hold_and_all_exit_results_are_independent(
             "settlement_station": station,
             "observation_station": station,
             "settlement_station_match": True,
+            "weather_date_aligned": True,
+            "weather_fresh": True,
         },
         weather_facts={
             "day_state": "HEATING_CONTINUES",
@@ -868,6 +872,8 @@ def test_hong_kong_nearby_vhhh_cannot_trigger_hko_physical_exit() -> None:
             "weather_facts": {
                 "observed_max_market_unit": 30,
                 "day_state": "HEATING_CONTINUES",
+                "date_aligned": True,
+                "fresh": True,
             },
             "ladder": [{
                 "bucket": 28,
@@ -898,6 +904,8 @@ def test_hong_kong_nearby_vhhh_cannot_trigger_hko_physical_exit() -> None:
             "weather_facts": {
                 "observed_max_market_unit": 28,
                 "day_state": "HEATING_LIMITED",
+                "date_aligned": True,
+                "fresh": True,
             },
             "ladder": [{
                 "bucket": 28,
@@ -1128,6 +1136,8 @@ def test_legacy_position_station_is_backfilled_from_same_city_date_snapshot() ->
             "weather_facts": {
                 "observed_max_market_unit": 32,
                 "day_state": "HEATING_CONTINUES",
+                "date_aligned": True,
+                "fresh": True,
             },
             "ladder": [{
                 "bucket": 32,
@@ -1166,6 +1176,8 @@ def test_legacy_physical_lane_is_backfilled_on_later_cycle_too() -> None:
             "weather_facts": {
                 "observed_max_market_unit": 32,
                 "day_state": "HEATING_CONTINUES",
+                "date_aligned": True,
+                "fresh": True,
             },
             "ladder": [{
                 "bucket": 32,

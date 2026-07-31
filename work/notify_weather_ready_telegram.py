@@ -1401,6 +1401,50 @@ def selected_weatherbuck2_basket(row: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def bucket_aliases(value: Any) -> set[str]:
+    """Return stable text aliases for native temperature bucket labels."""
+    text = str(value or "").strip()
+    aliases = {text} if text else set()
+    parsed = fnum(value)
+    if parsed is not None:
+        aliases.add(str(parsed))
+        if parsed.is_integer():
+            aliases.add(str(int(parsed)))
+    return aliases
+
+
+def weatherbuck2_basket_for_bucket(
+    row: dict[str, Any], bucket: Any
+) -> dict[str, Any]:
+    ladder = row.get("current_plus_1_plus_2_ladder")
+    ladder = ladder if isinstance(ladder, dict) else {}
+    baskets = ladder.get("baskets")
+    baskets = baskets if isinstance(baskets, list) else []
+    wanted = bucket_aliases(bucket)
+    for basket in baskets:
+        if not isinstance(basket, dict):
+            continue
+        aliases = bucket_aliases(basket.get("bucket_label"))
+        aliases.update(bucket_aliases(basket.get("bucket_center_native")))
+        if wanted & aliases:
+            return basket
+    return {}
+
+
+def weatherbuck2_probability_for_bucket(
+    revision: dict[str, Any], bucket: Any
+) -> float | None:
+    wanted = bucket_aliases(bucket)
+    for candidate in revision.get("candidates") or []:
+        if not isinstance(candidate, dict):
+            continue
+        aliases = bucket_aliases(candidate.get("bucket_label"))
+        aliases.update(bucket_aliases(candidate.get("bucket_center_native")))
+        if wanted & aliases:
+            return fnum(candidate.get("model_probability_proxy"))
+    return None
+
+
 def prepare_weatherbuck2_rows(
     report: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1438,12 +1482,39 @@ def prepare_weatherbuck2_rows(
         if not isinstance(model_values, list):
             model_values = explanation.get("model_values_c")
         model_values = model_values if isinstance(model_values, list) else []
-        bucket = str(source.get("bucket") or "")
+        original_bucket = str(source.get("bucket") or "")
+        bucket = original_bucket
         choice = str(
             revision.get("latest_choice_bucket")
             or comparison.get("new_model_choice_bucket")
             or ""
         )
+        changed_leader = bool(
+            choice
+            and not (bucket_aliases(choice) & bucket_aliases(original_bucket))
+        )
+        if changed_leader:
+            rejected.append(
+                {
+                    "station": source.get("station", ""),
+                    "city": source.get("city", ""),
+                    "date": source.get("market_date", ""),
+                    "bucket": original_bucket,
+                    "token_id": str(basket.get("token_id") or ""),
+                    "latest_choice_bucket": choice,
+                    "latest_snapshot_at_utc": revision.get(
+                        "latest_snapshot_at_utc"
+                    ),
+                    "blockers": [
+                        f"свежий прогноз сменил лидера: {original_bucket} → {choice}"
+                    ],
+                }
+            )
+            bucket = choice
+            basket = weatherbuck2_basket_for_bucket(source, bucket)
+            probability = weatherbuck2_probability_for_bucket(revision, bucket)
+            if probability is None:
+                probability = fnum(revision.get("choice_probability"))
         token = str(basket.get("token_id") or "")
         latest_model_age = age_minutes(revision.get("latest_snapshot_at_utc"))
         if report_age is None or report_age > WEATHERBUCK2_MAX_REPORT_AGE_MIN:
@@ -1458,10 +1529,6 @@ def prepare_weatherbuck2_rows(
             blockers.append("недостаточно независимых моделей")
         if spread is None or spread > WEATHERBUCK2_MAX_MODEL_SPREAD_C:
             blockers.append("модели слишком расходятся")
-        if choice and choice != bucket:
-            blockers.append(
-                f"свежий прогноз сменил лидера: {bucket} → {choice}"
-            )
         if source.get("fifth_layer_verdict") == "COOLING_STARTED":
             blockers.append("пятый слой видит устойчивое охлаждение")
         if not token:
@@ -1517,6 +1584,7 @@ def prepare_weatherbuck2_rows(
         prepared = {
             **source,
             "date": source.get("market_date", ""),
+            "bucket": bucket,
             "side": "BUY YES",
             "token_id": token,
             "best_ask": ask,
@@ -1527,6 +1595,7 @@ def prepare_weatherbuck2_rows(
             "early_model_probability": early_probability,
             "latest_model_probability": probability,
             "early_vs_latest_model": revision,
+            "replaces_bucket": original_bucket if changed_leader else None,
             "net_probability_edge": edge,
             "probability_to_price_ratio": ratio,
             "event_url": (
@@ -1567,6 +1636,14 @@ def prepare_weatherbuck2_rows(
     return accepted, rejected
 
 
+def prioritized_weatherbuck2_rows(
+    signals: list[dict[str, Any]],
+    cancellations: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Send the fresh actionable basket before explaining an obsolete one."""
+    return [*signals, *cancellations]
+
+
 def build_weatherbuck2_message(row: dict[str, Any]) -> str:
     probability = (fnum(row.get("model_probability")) or 0.0) * 100
     ask = (fnum(row.get("best_ask")) or 0.0) * 100
@@ -1599,6 +1676,10 @@ def build_weatherbuck2_message(row: dict[str, Any]) -> str:
         ),
         f"Исполнимо на $1 · глубина ${depth:.0f}",
     ]
+    if row.get("replaces_bucket"):
+        lines.append(
+            f"Свежая замена: {row.get('replaces_bucket')} → {row.get('bucket')}"
+        )
     if revision:
         lines.append(
             f"Рано было {early_probability:.0f}% · свежий лидер "
@@ -1888,7 +1969,9 @@ def main() -> int:
                     sent_keys.add(key)
                 break
             else:
-                for row in weatherbuck2_cancellations + weatherbuck2:
+                for row in prioritized_weatherbuck2_rows(
+                    weatherbuck2, weatherbuck2_cancellations
+                ):
                     is_cancellation = row.get("_cancellation") is True
                     key = (
                         str(row.get("_cancellation_key") or "")
