@@ -109,6 +109,14 @@ def test_wellington_three_step_choice_opens_12_not_lower_alternate() -> None:
     assert position["bucket"] == 12.0
     assert position["entry"]["entry_price"] == 0.02
     assert position["paper_only"] is True
+    trace = position["decision_passport"]["decision_trace"]
+    assert trace["schema_version"] == "paper_decision_trace_v1"
+    assert trace["case_trace_id"]
+    assert trace["stages"]["model_at_utc"] == "2026-07-29T00:10:02Z"
+    assert trace["stages"]["book_source_at_utc"] == "2026-07-29T00:10:02Z"
+    assert trace["stages"]["paper_at_utc"] == "2026-07-29T00:15:00Z"
+    assert trace["observation_only"] is True
+    assert trace["changes_eligibility"] is False
     reasons = {
         observation.get("paper_entry_reason")
         for observation in state["observations"]

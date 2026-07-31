@@ -490,6 +490,7 @@ def decision_passport(event: dict[str, Any], fill: dict[str, Any]) -> dict[str, 
         },
         "neighbouring_buckets": nearby,
         "ladder_integrity": deepcopy(event.get("ladder_integrity")),
+        "decision_trace": deepcopy(event.get("decision_trace")),
         "paper_only": True,
     }
 

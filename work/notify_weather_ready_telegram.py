@@ -7,6 +7,7 @@ import fcntl
 import hashlib
 import json
 import os
+import sys
 import urllib.parse
 import urllib.request
 from collections import deque
@@ -16,6 +17,11 @@ from typing import Any
 
 
 ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path.cwd()))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.paper_decision_trace import build_decision_trace, weather_time
+
 OUT = ROOT / "outputs"
 RUN_DATE = datetime.now().astimezone().date().isoformat()
 PACK_CSV = OUT / f"weather_live_launch_pack_{RUN_DATE}.csv"
@@ -748,12 +754,13 @@ def proof_record(
     row: dict[str, str], *, key: str, lane: str, event: str, response: dict[str, Any] | None = None,
     signal_book: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    captured_at_utc = now_utc()
     entry = normalized_entry_price(row, lane)
     best_bid = fnum(row.get("best_bid")) or fnum(row.get("exit_bid"))
     mode, mode_reason = strategy_mode(row, lane)
     record: dict[str, Any] = {
         "schema_version": "weather_telegram_signal_proof_v2",
-        "captured_at_utc": now_utc(),
+        "captured_at_utc": captured_at_utc,
         "event": event,
         "alert_key": key,
         "lane": lane,
@@ -794,6 +801,29 @@ def proof_record(
     record.update(aifs_features(row))
     if signal_book is not None:
         record.update(signal_book)
+    existing_trace = row.get("_decision_trace")
+    existing_trace = existing_trace if isinstance(existing_trace, dict) else {}
+    stages = existing_trace.get("stages")
+    stages = stages if isinstance(stages, dict) else {}
+    record["decision_trace"] = build_decision_trace(
+        city=row.get("city"),
+        market_date=row.get("date"),
+        token_id=row.get("token_id"),
+        bucket=row.get("bucket"),
+        weather_at_utc=stages.get("weather_at_utc"),
+        model_at_utc=stages.get("model_at_utc"),
+        book_source_at_utc=(
+            (signal_book or {}).get("signal_book_source_timestamp_utc")
+            or stages.get("book_source_at_utc")
+        ),
+        book_captured_at_utc=(
+            (signal_book or {}).get("signal_book_captured_at_utc")
+            or stages.get("book_captured_at_utc")
+        ),
+        paper_at_utc=stages.get("paper_at_utc"),
+        telegram_at_utc=captured_at_utc,
+        telegram_status=event,
+    )
     return record
 
 
@@ -1609,6 +1639,26 @@ def prepare_weatherbuck2_rows(
                 )
             ),
             "_signal_book": signal_book,
+            "_decision_trace": build_decision_trace(
+                city=source.get("city"),
+                market_date=source.get("market_date"),
+                token_id=token,
+                bucket=bucket,
+                weather_at_utc=weather_time(
+                    explanation.get("entry_weather_evidence")
+                ),
+                model_at_utc=(
+                    revision.get("latest_snapshot_at_utc")
+                    or explanation.get("snapshot_at_utc")
+                    or source.get("opened_at_utc")
+                ),
+                book_source_at_utc=signal_book.get(
+                    "signal_book_source_timestamp_utc"
+                ),
+                book_captured_at_utc=signal_book.get(
+                    "signal_book_captured_at_utc"
+                ),
+            ),
         }
         if blockers:
             rejected.append(

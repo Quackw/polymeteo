@@ -273,6 +273,38 @@ def test_weatherbuck2_siren_rechecks_probability_edge_and_current_book(monkeypat
     assert "Решение и покупка только вручную" in text
 
 
+def test_weatherbuck2_proof_keeps_one_trace_through_telegram(monkeypatch):
+    monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        notifier, "fetch_signal_book", lambda *args, **kwargs: executable_book()
+    )
+    report = {
+        "generated_at_utc": notifier.now_utc(),
+        "rows": [weatherbuck2_row()],
+    }
+    accepted, rejected = prepare_weatherbuck2_rows(report)
+    assert rejected == []
+
+    prepared = accepted[0]
+    prepared_trace = prepared["_decision_trace"]
+    proof = notifier.proof_record(
+        prepared,
+        key="weatherbuck2-test",
+        lane="weatherbuck2",
+        event="sent",
+        signal_book=prepared["_signal_book"],
+    )
+    sent_trace = proof["decision_trace"]
+
+    assert sent_trace["schema_version"] == "paper_decision_trace_v1"
+    assert sent_trace["case_trace_id"] == prepared_trace["case_trace_id"]
+    assert sent_trace["stages"]["model_at_utc"]
+    assert sent_trace["stages"]["telegram_at_utc"]
+    assert sent_trace["telegram_status"] == "sent"
+    assert sent_trace["observation_only"] is True
+    assert sent_trace["changes_eligibility"] is False
+
+
 def test_weatherbuck2_rechecks_fresh_leader_and_never_sends_stale_bucket(
     monkeypatch,
 ):

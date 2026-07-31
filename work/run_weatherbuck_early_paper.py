@@ -32,6 +32,7 @@ from core.degree_transition_shadow_contract import (
     Quote,
     evaluate_replacement,
 )
+from core.paper_decision_trace import build_decision_trace, weather_time
 from flip_paper_contract import (
     empty_state,
     number,
@@ -578,6 +579,7 @@ def early_event(
     state: dict[str, Any],
     market_books: dict[str, dict[float, dict[str, Any]]],
     book: dict[str, Any] | None = None,
+    paper_at_utc: str | None = None,
 ) -> dict[str, Any]:
     book = book or entry_book(row)
     key = market_key(row)
@@ -594,6 +596,27 @@ def early_event(
     old_bucket = number((active or {}).get("bucket"))
     new_bucket = number(book.get("bucket"))
     opened = str(row.get("opened_at_utc") or "")
+    explanation = row.get("model_explanation") or {}
+    revision = row.get("early_vs_latest_model") or {}
+    weather_facts = deepcopy(explanation.get("entry_weather_evidence") or {})
+    decision_trace = build_decision_trace(
+        city=row.get("city"),
+        market_date=row.get("market_date"),
+        token_id=book.get("token_id"),
+        bucket=book.get("bucket"),
+        weather_at_utc=weather_time(weather_facts),
+        model_at_utc=(
+            revision.get("latest_snapshot_at_utc")
+            or explanation.get("snapshot_at_utc")
+            or opened
+        ),
+        book_source_at_utc=book.get("quote_captured_at_utc"),
+        book_captured_at_utc=(
+            book.get("_captured_at_utc")
+            or book.get("quote_captured_at_utc")
+        ),
+        paper_at_utc=paper_at_utc,
+    )
     event = {
         "event_key": f"weatherbuck-early|{opportunity_id(row)}",
         "source_opportunity_id": opportunity_id(row),
@@ -614,9 +637,8 @@ def early_event(
         "stage": "prospective_early_value",
         "fee_rate": FEE_RATE,
         "fee_rate_source": "paper_contract_fixed_5pct",
-        "weather_facts": deepcopy(
-            (row.get("model_explanation") or {}).get("entry_weather_evidence") or {}
-        ),
+        "weather_facts": weather_facts,
+        "decision_trace": decision_trace,
         "execution": {
             "buy_new_ask": book.get("best_ask"),
             "buy_new_depth_shares": book.get("ask_depth"),
@@ -715,6 +737,31 @@ def process_cycle(
                 row.get("old_vs_three_step_comparison") or {}
             ).get("new_model_choice_bucket"),
             "paper_entry_reason": reason or "eligible",
+            "decision_trace": build_decision_trace(
+                city=row.get("city"),
+                market_date=row.get("market_date"),
+                token_id=book.get("token_id"),
+                bucket=book.get("bucket"),
+                weather_at_utc=weather_time(
+                    (row.get("model_explanation") or {}).get(
+                        "entry_weather_evidence"
+                    )
+                ),
+                model_at_utc=(
+                    (row.get("early_vs_latest_model") or {}).get(
+                        "latest_snapshot_at_utc"
+                    )
+                    or (row.get("model_explanation") or {}).get(
+                        "snapshot_at_utc"
+                    )
+                    or row.get("opened_at_utc")
+                ),
+                book_source_at_utc=book.get("quote_captured_at_utc"),
+                book_captured_at_utc=(
+                    book.get("_captured_at_utc")
+                    or book.get("quote_captured_at_utc")
+                ),
+            ),
         }
         state.setdefault("observations", []).append(observation)
         journal.append(observation)
@@ -780,12 +827,46 @@ def process_cycle(
                 "model_edge": model_edge(selected),
                 "legacy_aggressive_would_replace": True,
                 "paper_only": True,
+                "decision_trace": build_decision_trace(
+                    city=selected.get("city"),
+                    market_date=selected.get("market_date"),
+                    token_id=selected_book.get("token_id"),
+                    bucket=selected_book.get("bucket"),
+                    weather_at_utc=weather_time(
+                        (selected.get("model_explanation") or {}).get(
+                            "entry_weather_evidence"
+                        )
+                    ),
+                    model_at_utc=(
+                        (selected.get("early_vs_latest_model") or {}).get(
+                            "latest_snapshot_at_utc"
+                        )
+                        or (selected.get("model_explanation") or {}).get(
+                            "snapshot_at_utc"
+                        )
+                        or selected.get("opened_at_utc")
+                    ),
+                    book_source_at_utc=selected_book.get(
+                        "quote_captured_at_utc"
+                    ),
+                    book_captured_at_utc=(
+                        selected_book.get("_captured_at_utc")
+                        or selected_book.get("quote_captured_at_utc")
+                    ),
+                    paper_at_utc=cycle_at_utc,
+                ),
             }
             state.setdefault("observations", []).append(replacement_observation)
             journal.append(replacement_observation)
             if not decision.accepted:
                 continue
-        event = early_event(selected, state, market_books, selected_book)
+        event = early_event(
+            selected,
+            state,
+            market_books,
+            selected_book,
+            paper_at_utc=cycle_at_utc,
+        )
         allocation = register_confirmed_flip(state, event, PAPER_STAKE_USD)
         allocation["source_opportunity_id"] = opportunity_id(selected)
         allocation["source_kind"] = "weatherbuck_early_probability_value"
@@ -802,6 +883,7 @@ def process_cycle(
         allocation["three_step_choice"] = (
             selected.get("old_vs_three_step_comparison") or {}
         ).get("new_model_choice_bucket")
+        allocation["decision_trace"] = deepcopy(event.get("decision_trace"))
         journal.append(
             {
                 "event": "paper_entry_result",
@@ -812,6 +894,7 @@ def process_cycle(
                 "reason": allocation.get("reason"),
                 "position_id": allocation.get("position_id"),
                 "entry": deepcopy(allocation.get("entry")),
+                "decision_trace": deepcopy(event.get("decision_trace")),
             }
         )
         for alternate, _alternate_book in candidates:
