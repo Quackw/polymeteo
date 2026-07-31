@@ -596,6 +596,18 @@ def test_weatherbuck_timers_follow_each_five_minute_book_capture() -> None:
     assert "OnCalendar=*-*-* *:04/5:00" in v2_timer
 
 
+def test_market_first_service_is_canonical_paper_only_and_network_isolated() -> None:
+    root = Path(__file__).resolve().parents[1]
+    service = (
+        root / "ops/polymeteo/systemd/weather-weatherbuck-market-first.service"
+    ).read_text(encoding="utf-8")
+
+    assert "build_weatherbuck_market_first.py --control-observation" in service
+    assert "PrivateNetwork=true" in service
+    assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs" in service
+    assert "MemoryMax=700M" in service
+
+
 def test_fast_clear_heating_measures_30_60_90_minute_rates_without_filtering() -> None:
     timeline = [
         {
