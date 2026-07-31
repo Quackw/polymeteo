@@ -384,6 +384,39 @@ def test_live_day_state_supersedes_stale_paper_snapshot() -> None:
     assert payload["summary"]["live_model_rechecks_joined"] == 1
 
 
+def test_live_day_state_joins_tomorrow_and_day_after_model_snapshots() -> None:
+    day_state = {
+        "NZWN": {
+            "date": "2026-07-29",
+            "model_cycle_updated_at": "2026-07-29T01:55:00+00:00",
+            "model_maxes": {"gfs_seamless": 12.0},
+            "model_maxes_by_day": {
+                "0": {"gfs_seamless": 12.0},
+                "1": {"gfs_seamless": 13.0, "icon_seamless": 13.4},
+                "2": {"gfs_seamless": 14.0, "icon_seamless": 14.6},
+            },
+        }
+    }
+
+    lookup = board.live_model_context_lookup(day_state)
+
+    assert lookup[("NZWN", "2026-07-29")]["model_values_c"] == [12.0]
+    assert lookup[("NZWN", "2026-07-30")]["model_values_c"] == [13.0, 13.4]
+    assert lookup[("NZWN", "2026-07-31")]["model_values_c"] == [14.0, 14.6]
+    assert (
+        lookup[("NZWN", "2026-07-30")]["model_family_contract"][
+            "forecast_day_offset"
+        ]
+        == 1
+    )
+    assert (
+        lookup[("NZWN", "2026-07-31")]["weather_source_evidence"][
+            "forecast_day_offset"
+        ]
+        == 2
+    )
+
+
 def test_official_exact_token_payout_is_forwarded_to_early_paper() -> None:
     weatherbuck = weatherbuck_payload()
     case = weatherbuck["cases"]["NZWN|2026-07-29"]

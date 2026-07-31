@@ -12,7 +12,7 @@ import argparse
 import json
 import math
 import os
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -404,45 +404,81 @@ def live_model_context_lookup(
         if not isinstance(raw_state, dict):
             continue
         station = str(raw_station or raw_state.get("station") or "").upper()
-        date = str(raw_state.get("date") or "")
+        base_date = str(raw_state.get("date") or "")
         captured = str(raw_state.get("model_cycle_updated_at") or "")
-        raw_models = raw_state.get("model_maxes")
-        raw_models = raw_models if isinstance(raw_models, dict) else {}
-        snapshot = [
-            {"model": str(name), "value_c": value}
-            for name, raw_value in sorted(raw_models.items())
-            if (value := number(raw_value)) is not None
-        ]
-        values = [float(row["value_c"]) for row in snapshot]
-        if not station or not date or not captured or not values:
+        if not station or not base_date or not captured:
             continue
-        center = number(raw_state.get("model_max_avg"))
-        spread = number(raw_state.get("model_max_range"))
+        try:
+            parsed_base_date = datetime.strptime(base_date, "%Y-%m-%d").date()
+        except ValueError:
+            continue
+
+        by_day = raw_state.get("model_maxes_by_day")
+        by_day = by_day if isinstance(by_day, dict) else {}
+        day_models: dict[int, dict[str, Any]] = {}
+        for raw_offset, raw_models in by_day.items():
+            try:
+                offset = int(raw_offset)
+            except (TypeError, ValueError):
+                continue
+            if offset < 0 or not isinstance(raw_models, dict):
+                continue
+            day_models[offset] = raw_models
+
+        current_models = raw_state.get("model_maxes")
+        if isinstance(current_models, dict):
+            day_models[0] = current_models
+        tomorrow_models = raw_state.get("model_maxes_tomorrow")
+        if isinstance(tomorrow_models, dict) and 1 not in day_models:
+            day_models[1] = tomorrow_models
+
         qc = raw_state.get("last_source_qc_info")
         qc = qc if isinstance(qc, dict) else {}
-        lookup[(station, date)] = {
-            "snapshot_at_utc": captured,
-            "model_values_c": values,
-            "model_center_c": (
-                center if center is not None else sum(values) / len(values)
-            ),
-            "model_spread_c": (
-                spread if spread is not None else max(values) - min(values)
-            ),
-            "model_snapshot": snapshot,
-            "model_family_contract": {
-                "source": DAY_STATE_FILENAME,
-                "model_names": [row["model"] for row in snapshot],
-                "model_count": len(snapshot),
-                "source_quality_grade": qc.get("source_quality_grade"),
-            },
-            "weather_source_evidence": {
-                "source": DAY_STATE_FILENAME,
-                "date_aligned": True,
-                "freshness_checked_downstream": True,
-            },
-            "model_source": "live_day_state",
-        }
+        for offset, raw_models in day_models.items():
+            snapshot = [
+                {"model": str(name), "value_c": value}
+                for name, raw_value in sorted(raw_models.items())
+                if (value := number(raw_value)) is not None
+            ]
+            values = [float(row["value_c"]) for row in snapshot]
+            if not values:
+                continue
+            market_date = (parsed_base_date + timedelta(days=offset)).isoformat()
+            center = (
+                number(raw_state.get("model_max_avg"))
+                if offset == 0
+                else None
+            )
+            spread = (
+                number(raw_state.get("model_max_range"))
+                if offset == 0
+                else None
+            )
+            lookup[(station, market_date)] = {
+                "snapshot_at_utc": captured,
+                "model_values_c": values,
+                "model_center_c": (
+                    center if center is not None else sum(values) / len(values)
+                ),
+                "model_spread_c": (
+                    spread if spread is not None else max(values) - min(values)
+                ),
+                "model_snapshot": snapshot,
+                "model_family_contract": {
+                    "source": DAY_STATE_FILENAME,
+                    "model_names": [row["model"] for row in snapshot],
+                    "model_count": len(snapshot),
+                    "source_quality_grade": qc.get("source_quality_grade"),
+                    "forecast_day_offset": offset,
+                },
+                "weather_source_evidence": {
+                    "source": DAY_STATE_FILENAME,
+                    "date_aligned": True,
+                    "freshness_checked_downstream": True,
+                    "forecast_day_offset": offset,
+                },
+                "model_source": "live_day_state",
+            }
     return lookup
 
 
