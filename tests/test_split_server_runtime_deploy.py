@@ -21,6 +21,13 @@ def test_executor_unit_explicitly_disables_every_external_action():
     assert "/opt/polymeteo_releases/current/polymeteo_unified.py" in unit
 
 
+def test_executor_unit_does_not_force_periodic_runtime_restarts():
+    unit = read("deploy/systemd/polymeteo-executor-174.service")
+    assert "RuntimeMaxSec=" not in unit
+    assert "MemoryHigh=2500M" in unit
+    assert "MemoryMax=4G" in unit
+
+
 def test_weather_hunt_observer_is_decoupled_from_executor_python():
     unit = read("deploy/systemd/weather-hunt.service")
     assert "WEATHER_HUNT_PYTHON=/usr/bin/python3" in unit
