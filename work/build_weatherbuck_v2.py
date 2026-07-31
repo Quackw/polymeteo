@@ -35,7 +35,12 @@ DAY_STATE_FILENAME = "weather_day_state_full_shadow.json"
 FIFTH_JOURNAL_FILENAME = "aviation_weather_enriched_v1/journal.jsonl"
 PEAK_TIMING_FILENAME = "peak_timing_shadow_v2/state.json"
 BOOK_DIRECTORY = "temperature_ladder_books"
-WEATHER_TIMELINE_LIMIT = 192
+# The operational calculation only uses changes over 30/60/90 minutes.  Keep
+# four hours of five-minute derived snapshots in the runtime state.  The raw
+# weather and fifth-layer journals remain the durable observation archive, so
+# this compacts duplicate cache data without hiding a signal or changing an
+# entry rule.
+WEATHER_TIMELINE_LIMIT = 48
 DYNAMIC_FEE_RATE = 0.05
 DYNAMIC_BOOK_MAX_AGE_MINUTES = 7.5
 EXIT_TARGETS = {
@@ -99,11 +104,68 @@ def read_jsonl_tail_bytes(path: Path, *, max_bytes: int = 8 * 1024 * 1024) -> li
 
 def atomic_json(path: Path, payload: dict[str, Any]) -> None:
     incoming = path.with_name(path.name + ".incoming")
-    incoming.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
-        encoding="utf-8",
+    encoder = json.JSONEncoder(
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
     )
+    with incoming.open("w", encoding="utf-8") as handle:
+        for chunk in encoder.iterencode(payload):
+            handle.write(chunk)
+        handle.write("\n")
     os.replace(incoming, path)
+
+
+def compact_runtime_state(state: dict[str, Any]) -> dict[str, int]:
+    """Compact duplicated runtime cache while preserving trade evidence.
+
+    Full raw weather observations live in their source journals.  WeatherBuck
+    only needs a recent detailed window to calculate 30/60/90-minute changes.
+    Entry passports, executions, replacements and settlements are never
+    removed here.
+    """
+    removed = Counter()
+    for group_name in ("cases", "dynamic_heating_cases"):
+        group = state.get(group_name)
+        if not isinstance(group, dict):
+            continue
+        for target in group.values():
+            if not isinstance(target, dict):
+                continue
+            for timeline_name in (
+                "weather_timeline",
+                "fifth_layer_management_timeline",
+            ):
+                timeline = target.get(timeline_name)
+                if not isinstance(timeline, list):
+                    continue
+                if len(timeline) > WEATHER_TIMELINE_LIMIT:
+                    removed[timeline_name] += len(timeline) - WEATHER_TIMELINE_LIMIT
+                    del timeline[:-WEATHER_TIMELINE_LIMIT]
+            weather_timeline = target.get("weather_timeline")
+            if isinstance(weather_timeline, list) and weather_timeline:
+                if weather_signature(weather_timeline[-1]) == weather_signature(
+                    target.get("latest_weather_snapshot") or {}
+                ):
+                    target["latest_weather_snapshot"] = weather_timeline[-1]
+            fifth_timeline = target.get("fifth_layer_management_timeline")
+            if isinstance(fifth_timeline, list) and fifth_timeline:
+                target["latest_fifth_layer_management"] = fifth_timeline[-1]
+            lane = target.get("dynamic_rotation_lane")
+            if not isinstance(lane, dict):
+                continue
+            observations = lane.get("observations")
+            if isinstance(observations, list) and len(observations) > WEATHER_TIMELINE_LIMIT:
+                removed["dynamic_rotation_observations"] += (
+                    len(observations) - WEATHER_TIMELINE_LIMIT
+                )
+                del observations[:-WEATHER_TIMELINE_LIMIT]
+    state["runtime_compaction"] = {
+        "detailed_history_limit": WEATHER_TIMELINE_LIMIT,
+        "raw_observations_preserved_in_source_journals": True,
+        "entry_or_settlement_evidence_removed": False,
+    }
+    return dict(removed)
 
 
 def atomic_text(path: Path, payload: str) -> None:
@@ -1105,7 +1167,10 @@ def fifth_layer_index(
         )
         if not station or not market_date or recorded_at is None:
             continue
-        normalized = copy.deepcopy(row)
+        # Nested weather evidence is read-only here.  A shallow envelope is
+        # enough for the two parsed timestamps and avoids duplicating the
+        # bounded journal tail in memory.
+        normalized = dict(row)
         normalized["_recorded_at"] = recorded_at
         normalized["_source_cutoff"] = source_cutoff
         index[(station, market_date)].append(normalized)
@@ -1194,7 +1259,7 @@ def append_fifth_layer_management(
     target: dict[str, Any],
     observation: dict[str, Any],
 ) -> None:
-    target["latest_fifth_layer_management"] = copy.deepcopy(observation)
+    target["latest_fifth_layer_management"] = observation
     timeline = target.setdefault("fifth_layer_management_timeline", [])
     signature = (
         observation.get("recorded_at_utc"),
@@ -1210,16 +1275,16 @@ def append_fifth_layer_management(
             last.get("paper_management_advisory"),
         )
     if signature != previous:
-        timeline.append(copy.deepcopy(observation))
+        timeline.append(observation)
         if len(timeline) > WEATHER_TIMELINE_LIMIT:
             del timeline[:-WEATHER_TIMELINE_LIMIT]
 
 
 def append_weather_snapshot(target: dict[str, Any], snapshot: dict[str, Any]) -> None:
-    target["latest_weather_snapshot"] = copy.deepcopy(snapshot)
+    target["latest_weather_snapshot"] = snapshot
     timeline = target.setdefault("weather_timeline", [])
     if not timeline or weather_signature(timeline[-1]) != weather_signature(snapshot):
-        timeline.append(copy.deepcopy(snapshot))
+        timeline.append(snapshot)
         if len(timeline) > WEATHER_TIMELINE_LIMIT:
             del timeline[:-WEATHER_TIMELINE_LIMIT]
 
@@ -1406,7 +1471,7 @@ def update_dynamic_rotation_lane(
         "hours_remaining_conservative": diagnostic.get(
             "hours_remaining_conservative"
         ),
-        "ladder": copy.deepcopy(ladder),
+        "ladder": ladder,
         "rotation_attempted": False,
         "rotation_executed": False,
     }
@@ -2354,6 +2419,10 @@ def main() -> int:
     args = parser.parse_args()
     source = read_json(args.outputs / SOURCE_FILENAME)
     prior = read_json(args.outputs / STATE_FILENAME)
+    # Release old duplicate cache rows before loading the other weather and
+    # order-book inputs.  This is what keeps the service below its fixed memory
+    # budget without increasing the limit.
+    compact_runtime_state(prior)
     aviation = read_json(args.outputs / AVIATION_FILENAME)
     day_state = read_json(args.outputs / DAY_STATE_FILENAME)
     fifth_rows = read_jsonl(args.outputs / FIFTH_JOURNAL_FILENAME)
@@ -2371,6 +2440,7 @@ def main() -> int:
         peak_timing=peak_timing,
         book_rows=book_rows,
     )
+    compact_runtime_state(state)
     payload = report(state, source, opened, observations)
     write(args.outputs, state, payload, opened)
     # Learning passports consume reports already produced by the paper system.

@@ -40,6 +40,75 @@ def test_jsonl_reader_uses_byte_tail_before_row_tail(tmp_path: Path) -> None:
     assert [row["row"] for row in rows] == [3]
 
 
+def test_atomic_json_streams_compact_valid_payload(tmp_path: Path) -> None:
+    output = tmp_path / "state.json"
+    payload = {"rows": [{"city": "Київ", "value": number} for number in range(20)]}
+
+    weatherbuck_v2.atomic_json(output, payload)
+
+    assert weatherbuck_v2.read_json(output) == payload
+    assert "\n  " not in output.read_text(encoding="utf-8")
+    assert not output.with_name(output.name + ".incoming").exists()
+
+
+def test_runtime_compaction_keeps_recent_window_and_trade_evidence() -> None:
+    weather_rows = [
+        {
+            "captured_at_utc": f"2026-07-29T10:{minute:02d}:00+00:00",
+            "current_temp_c": 30.0 + minute / 100.0,
+        }
+        for minute in range(60)
+    ]
+    fifth_rows = [
+        {"recorded_at_utc": f"2026-07-29T10:{minute:02d}:00+00:00"}
+        for minute in range(60)
+    ]
+    rotation_rows = [
+        {"captured_at_utc": f"2026-07-29T10:{minute:02d}:00+00:00"}
+        for minute in range(60)
+    ]
+    last_weather = dict(weather_rows[-1])
+    state = {
+        "cases": {
+            "case": {
+                "weather_timeline": weather_rows,
+                "latest_weather_snapshot": last_weather,
+                "fifth_layer_management_timeline": fifth_rows,
+                "latest_fifth_layer_management": dict(fifth_rows[-1]),
+                "entry_execution_passport": {"fully_filled": True},
+                "settlement_evidence": {"official": True},
+                "dynamic_rotation_lane": {
+                    "observations": rotation_rows,
+                    "replacements": [{"old_exit": {"net_proceeds_usd": 1.2}}],
+                },
+            }
+        }
+    }
+
+    removed = weatherbuck_v2.compact_runtime_state(state)
+    case = state["cases"]["case"]
+
+    assert len(case["weather_timeline"]) == weatherbuck_v2.WEATHER_TIMELINE_LIMIT
+    assert len(case["fifth_layer_management_timeline"]) == (
+        weatherbuck_v2.WEATHER_TIMELINE_LIMIT
+    )
+    assert len(case["dynamic_rotation_lane"]["observations"]) == (
+        weatherbuck_v2.WEATHER_TIMELINE_LIMIT
+    )
+    assert case["latest_weather_snapshot"] is case["weather_timeline"][-1]
+    assert case["entry_execution_passport"]["fully_filled"] is True
+    assert case["settlement_evidence"]["official"] is True
+    assert case["dynamic_rotation_lane"]["replacements"] == [
+        {"old_exit": {"net_proceeds_usd": 1.2}}
+    ]
+    assert removed == {
+        "weather_timeline": 12,
+        "fifth_layer_management_timeline": 12,
+        "dynamic_rotation_observations": 12,
+    }
+    assert state["runtime_compaction"]["entry_or_settlement_evidence_removed"] is False
+
+
 def leg(rank: int, center: float, token: str, *, price: float = 0.2) -> dict:
     return {
         "rank": rank,
