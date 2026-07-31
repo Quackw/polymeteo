@@ -3102,7 +3102,15 @@ def _format_market_label(label, icao):
         return "?"
     if "°C" in text or "°F" in text:
         return text
-    return f"{text}°{_station_market_unit(icao)}"
+    unit = _station_market_unit(icao)
+    plain_tail = re.fullmatch(
+        r"\s*(-?\d+(?:[.,]\d+)?)\s+(or\s+(?:higher|above|below|lower))\s*",
+        text,
+        flags=re.IGNORECASE,
+    )
+    if plain_tail:
+        return f"{plain_tail.group(1)}°{unit} {plain_tail.group(2)}"
+    return f"{text}°{unit}"
 
 
 def _fresh_market_odds_for_outcome(icao, *, max_age_sec=None):

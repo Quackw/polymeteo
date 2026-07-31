@@ -580,6 +580,8 @@ class BotCharacterizationTests(BotCharacterizationTestBase, unittest.TestCase):
         self.assertTrue(pm._market_bucket_contains_value(upper, 35.0))
         self.assertEqual(lower["operator"], "below")
         self.assertTrue(pm._market_bucket_contains_value(lower, 26.0))
+        self.assertEqual(pm._format_market_label("36 or higher", "RJTT"), "36°C or higher")
+        self.assertEqual(pm._format_market_label("27 or below", "RJTT"), "27°C or below")
 
     def test_san_francisco_market_is_explicitly_fahrenheit(self):
         self.assertEqual(pm._station_market_unit("KSFO"), "F")
