@@ -1475,6 +1475,54 @@ def weatherbuck2_probability_for_bucket(
     return None
 
 
+def canonical_weatherbuck2_revisions(
+    rows: list[dict[str, Any]],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Choose one fresh model conclusion for every station and market date.
+
+    The early board can contain overlapping three-basket windows for the same
+    market (for example 28/29/30 and 29/30/31).  Treating those windows as
+    independent model conclusions can incorrectly call the upper edge of the
+    lower window the fresh leader.  Prefer the newest revision, then the
+    revision whose available candidate set contains the strongest leader.
+    Observations remain separate; only their shared current model conclusion
+    is canonicalised.
+    """
+    selected: dict[tuple[str, str], tuple[tuple[str, float, int], dict[str, Any]]] = {}
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        revision = row.get("early_vs_latest_model")
+        if not isinstance(revision, dict):
+            continue
+        station = str(row.get("station") or "").strip()
+        market_date = str(row.get("market_date") or row.get("date") or "").strip()
+        if not station or not market_date:
+            continue
+        candidates = revision.get("candidates")
+        candidates = candidates if isinstance(candidates, list) else []
+        choice_probability = fnum(revision.get("choice_probability"))
+        if choice_probability is None:
+            choice_probability = max(
+                (
+                    fnum(candidate.get("model_probability_proxy")) or 0.0
+                    for candidate in candidates
+                    if isinstance(candidate, dict)
+                ),
+                default=0.0,
+            )
+        score = (
+            str(revision.get("latest_snapshot_at_utc") or ""),
+            choice_probability,
+            len(candidates),
+        )
+        key = (station, market_date)
+        previous = selected.get(key)
+        if previous is None or score > previous[0]:
+            selected[key] = (score, revision)
+    return {key: revision for key, (_, revision) in selected.items()}
+
+
 def prepare_weatherbuck2_rows(
     report: dict[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -1490,6 +1538,7 @@ def prepare_weatherbuck2_rows(
             if isinstance(row, dict)
         ]
     )
+    canonical_revisions = canonical_weatherbuck2_revisions(rows)
     for source in rows:
         if not isinstance(source, dict) or source.get("priority") != "strong_early_value":
             continue
@@ -1498,8 +1547,15 @@ def prepare_weatherbuck2_rows(
         explanation = explanation if isinstance(explanation, dict) else {}
         comparison = source.get("old_vs_three_step_comparison")
         comparison = comparison if isinstance(comparison, dict) else {}
-        revision = source.get("early_vs_latest_model")
-        revision = revision if isinstance(revision, dict) else {}
+        source_revision = source.get("early_vs_latest_model")
+        source_revision = source_revision if isinstance(source_revision, dict) else {}
+        revision = canonical_revisions.get(
+            (
+                str(source.get("station") or "").strip(),
+                str(source.get("market_date") or source.get("date") or "").strip(),
+            ),
+            source_revision,
+        )
         basket = selected_weatherbuck2_basket(source)
         early_probability = fnum(explanation.get("bucket_probability"))
         probability = fnum(revision.get("selected_bucket_latest_probability"))

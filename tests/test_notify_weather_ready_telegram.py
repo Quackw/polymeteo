@@ -343,6 +343,70 @@ def test_weatherbuck2_rechecks_fresh_leader_and_never_sends_stale_bucket(
     assert "Свежая замена: 12 → 13" in text
 
 
+def test_weatherbuck2_uses_one_canonical_leader_across_overlapping_windows(
+    monkeypatch,
+):
+    monkeypatch.setattr(notifier, "latest_fifth_layer_rows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        notifier, "fetch_signal_book", lambda *args, **kwargs: executable_book()
+    )
+    snapshot = notifier.now_utc()
+    lower_window = weatherbuck2_row(
+        bucket="11",
+        early_vs_latest_model={
+            "model_values_c": [12.6, 13.0, 13.0],
+            "model_spread_c": 0.4,
+            "latest_choice_bucket": "12",
+            "choice_probability": 0.28,
+            "latest_snapshot_at_utc": snapshot,
+            "candidates": [
+                {"bucket_label": "11", "model_probability_proxy": 0.03},
+                {"bucket_label": "12", "model_probability_proxy": 0.28},
+            ],
+        },
+        current_plus_1_plus_2_ladder={
+            "baskets": [
+                {"bucket_label": "11", "token_id": "token-11"},
+                {"bucket_label": "12", "token_id": "token-12"},
+            ]
+        },
+    )
+    upper_window = weatherbuck2_row(
+        bucket="12",
+        early_vs_latest_model={
+            "model_values_c": [12.6, 13.0, 13.0],
+            "model_spread_c": 0.4,
+            "latest_choice_bucket": "13",
+            "choice_probability": 0.49,
+            "latest_snapshot_at_utc": snapshot,
+            "candidates": [
+                {"bucket_label": "12", "model_probability_proxy": 0.28},
+                {"bucket_label": "13", "model_probability_proxy": 0.49},
+            ],
+        },
+        current_plus_1_plus_2_ladder={
+            "baskets": [
+                {"bucket_label": "12", "token_id": "token-12"},
+                {"bucket_label": "13", "token_id": "token-13"},
+            ]
+        },
+    )
+
+    accepted, rejected = prepare_weatherbuck2_rows(
+        {
+            "generated_at_utc": notifier.now_utc(),
+            "rows": [lower_window, upper_window],
+        }
+    )
+
+    assert [row["bucket"] for row in accepted] == ["13"]
+    assert accepted[0]["token_id"] == "token-13"
+    assert any(
+        "свежий прогноз сменил лидера: 11 → 13" in item["blockers"]
+        for item in rejected
+    )
+
+
 def test_weatherbuck2_does_not_send_changed_leader_without_its_own_book_token(
     monkeypatch,
 ):
