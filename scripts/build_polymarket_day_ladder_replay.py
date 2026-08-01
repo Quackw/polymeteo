@@ -6,6 +6,7 @@ import argparse
 import csv
 import json
 import math
+import re
 from collections import defaultdict
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
@@ -53,21 +54,77 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def load_official_token_settlements(path: Path) -> dict[str, float]:
+    """Flatten resolved token outcomes for post-decision scoring only."""
+
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    settlements: dict[str, float] = {}
+    for event in payload.values() if isinstance(payload, dict) else []:
+        if not isinstance(event, dict) or event.get("resolution_status") != "resolved":
+            continue
+        token_rows = event.get("token_settlements")
+        if not isinstance(token_rows, dict):
+            continue
+        for token_id, value in token_rows.items():
+            parsed = fnum(value)
+            if parsed in {0.0, 1.0}:
+                settlements[str(token_id)] = parsed
+    return settlements
+
+
 def read_ladder_for_market_date(
     out_dir: Path,
     date: str,
+    *,
+    book_dirs: Iterable[str] = (
+        "temperature_ladder_books",
+        "us_temperature_ladder_books",
+    ),
+    stations: set[str] | None = None,
 ) -> Iterator[dict[str, Any]]:
     market_date = datetime.fromisoformat(date).date()
-    for capture_date in (market_date - timedelta(days=1), market_date):
-        path = out_dir / "temperature_ladder_books" / f"books_{capture_date.isoformat()}.jsonl"
-        if not path.exists(): continue
-        with path.open(encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                try: row = json.loads(line)
-                except json.JSONDecodeError: continue
-                if isinstance(row, dict) and str(row.get("local_date")) == date:
-                    fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
-                    yield {key: row.get(key) for key in ("captured_at_utc", "icao", "city", "local_date", "side", "bucket_label", "bucket_c", "token_id", "best_ask", "best_bid", "ask_depth_usd", "event_url")} | {"fill_1usd": {"fully_filled": fill.get("fully_filled"), "avg_price": fill.get("avg_price")}}
+    wanted = {station.upper() for station in stations or set()}
+    station_markers = tuple(
+        marker
+        for station in wanted
+        for marker in (f'"icao":"{station}"', f'"icao": "{station}"')
+    )
+    for directory in book_dirs:
+        # A station's local market day can extend into the following UTC date
+        # (Americas) or begin on the preceding UTC date (Asia-Pacific).  Read
+        # the full three-file envelope, then retain only rows whose immutable
+        # local_date matches the requested market day.
+        for capture_date in (
+            market_date - timedelta(days=1),
+            market_date,
+            market_date + timedelta(days=1),
+        ):
+            path = out_dir / directory / f"books_{capture_date.isoformat()}.jsonl"
+            if not path.exists():
+                continue
+            with path.open(encoding="utf-8", errors="replace") as handle:
+                for line in handle:
+                    if station_markers and not any(
+                        marker in line for marker in station_markers
+                    ):
+                        continue
+                    try:
+                        row = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    station = str(row.get("icao") or "").upper() if isinstance(row, dict) else ""
+                    if (
+                        isinstance(row, dict)
+                        and str(row.get("local_date")) == date
+                        and (not wanted or station in wanted)
+                    ):
+                        fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
+                        yield {key: row.get(key) for key in ("captured_at_utc", "icao", "city", "local_date", "side", "bucket_label", "bucket_c", "token_id", "best_ask", "best_bid", "ask_depth_usd", "event_url")} | {"fill_1usd": {"fully_filled": fill.get("fully_filled"), "avg_price": fill.get("avg_price")}}
 
 
 def normalize_bucket(value: Any) -> str:
@@ -80,7 +137,7 @@ def observation_from_execution(row: dict[str, Any]) -> dict[str, Any] | None:
     ask = fnum(row.get("best_ask"))
     if not token or not timestamp or ask is None:
         return None
-    return {
+    result = {
         "timestamp": timestamp,
         "station": str(row.get("station") or "").upper(),
         "city": row.get("city") or "",
@@ -95,6 +152,7 @@ def observation_from_execution(row: dict[str, Any]) -> dict[str, Any] | None:
         "event_url": row.get("event_url") or "",
         "source": "execution_snapshot",
     }
+    return result
 
 
 def observation_from_bottom(row: dict[str, Any]) -> dict[str, Any] | None:
@@ -191,7 +249,7 @@ def classify(
         pattern = "OBSERVED_MOVE"
     else:
         pattern = "NO_MATERIAL_MOVE"
-    return {
+    result = {
         "station": first["station"], "city": first["city"], "date": first["date"],
         "side": side, "bucket": bucket, "token_id": first["token_id"],
         "first_seen_utc": first["timestamp"], "last_seen_utc": last["timestamp"],
@@ -206,6 +264,7 @@ def classify(
         "paper_return_at_peak_pct": round((peak / entry - 1) * 100, 2) if entry > 0 and len(executable) >= 2 else None,
         "event_url": first["event_url"],
     }
+    return result
 
 
 def update_summary(
@@ -234,6 +293,7 @@ def classify_summaries(
     *,
     latest_observed_bucket: str = "",
     truth_status: str = "open_or_provisional",
+    official_final_value: float | None = None,
 ) -> dict[str, Any]:
     proof = summaries.get("executable") or summaries["all"]
     first, last = proof["first"], proof["last"]
@@ -265,7 +325,7 @@ def classify_summaries(
     else:
         pattern = "NO_MATERIAL_MOVE"
     executable_count = (summaries.get("executable") or {}).get("count", 0)
-    return {
+    result = {
         "station": first["station"], "city": first["city"], "date": first["date"],
         "side": side, "bucket": bucket, "token_id": first["token_id"],
         "first_seen_utc": first["timestamp"], "last_seen_utc": last["timestamp"],
@@ -289,9 +349,12 @@ def classify_summaries(
         ),
         "event_url": first["event_url"],
     }
+    if official_final_value is not None:
+        result["official_final_value_per_share"] = official_final_value
+    return result
 
 
-def build(date: str, execution: Iterable[dict[str, Any]], bottom: Iterable[dict[str, Any]], outcomes: list[dict[str, Any]], ladder: Iterable[dict[str, Any]] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def build(date: str, execution: Iterable[dict[str, Any]], bottom: Iterable[dict[str, Any]], outcomes: list[dict[str, Any]], ladder: Iterable[dict[str, Any]] | None = None, *, stations: set[str] | None = None, official_token_settlements: dict[str, float] | None = None) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     grouped: dict[tuple[str, str, str], dict[str, Any]] = {}
     # Exact duplicates are normally adjacent inside each capture source. Keep
     # only the last fingerprint per token/source instead of retaining hundreds
@@ -302,6 +365,8 @@ def build(date: str, execution: Iterable[dict[str, Any]], bottom: Iterable[dict[
     def add(item: dict[str, Any] | None) -> None:
         nonlocal observation_count
         if not item or item["date"] != date:
+            return
+        if stations and str(item.get("station") or "").upper() not in stations:
             return
         fingerprint = (
             item["timestamp"], item["token_id"], item["ask"], item["source"]
@@ -327,14 +392,31 @@ def build(date: str, execution: Iterable[dict[str, Any]], bottom: Iterable[dict[
         add(observation_from_ladder(row))
     # The actual traded token is the identity. Synthetic bucket labels never create extra trades.
     outcomes_by_city = outcome_index(outcomes)
+    official_token_settlements = official_token_settlements or {}
+    official_winning_buckets: dict[tuple[str, str], str] = {}
+    for key, summaries in grouped.items():
+        first = summaries["all"]["first"]
+        if (
+            official_token_settlements.get(key[2]) == 1.0
+            and "YES" in str(first.get("side") or "").upper()
+        ):
+            official_winning_buckets[(key[0], key[1])] = str(first["bucket"])
     rows = []
     for key, summaries in grouped.items():
         outcome = outcomes_by_city.get((key[0], key[1]), {})
+        official_value = official_token_settlements.get(key[2])
+        cache_official = official_value in {0.0, 1.0}
         rows.append(classify_summaries(
             summaries,
-            outcome.get("official_final_bucket", ""),
+            official_winning_buckets.get((key[0], key[1]))
+            or outcome.get("official_final_bucket", ""),
             latest_observed_bucket=outcome.get("latest_observed_bucket", ""),
-            truth_status=outcome.get("truth_status", "open_or_provisional"),
+            truth_status=(
+                "official_token_settlement"
+                if cache_official
+                else outcome.get("truth_status", "open_or_provisional")
+            ),
+            official_final_value=official_value if cache_official else None,
         ))
     rows.sort(key=lambda row: (row["pattern"] not in {"UPPER_BUCKET_EARLY", "FALSE_MIDDLE"}, -row["max_move"], row["station"], row["bucket"]))
     cities = sorted({row["station"] for row in rows})
@@ -355,8 +437,17 @@ def build(date: str, execution: Iterable[dict[str, Any]], bottom: Iterable[dict[
     return rows, summary
 
 
-def write_reports(date: str, rows: list[dict[str, Any]], summary: dict[str, Any], out_dir: Path) -> None:
-    stem = out_dir / f"polymarket_day_ladder_replay_{date}"
+def write_reports(
+    date: str,
+    rows: list[dict[str, Any]],
+    summary: dict[str, Any],
+    out_dir: Path,
+    *,
+    report_suffix: str = "",
+) -> None:
+    safe_suffix = re.sub(r"[^a-zA-Z0-9_-]+", "-", report_suffix).strip("-_")
+    suffix = f"_{safe_suffix}" if safe_suffix else ""
+    stem = out_dir / f"polymarket_day_ladder_replay_{date}{suffix}"
     fields = list(rows[0]) if rows else ["station", "city", "date", "pattern"]
     with stem.with_suffix(".csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields); writer.writeheader(); writer.writerows(rows)
@@ -373,9 +464,42 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--date", default=datetime.now(timezone.utc).date().isoformat())
     parser.add_argument("--outputs", type=Path, default=OUT)
+    parser.add_argument("--station", action="append", dest="stations")
+    parser.add_argument("--book-dir", action="append", dest="book_dirs")
+    parser.add_argument("--report-suffix", default="")
+    parser.add_argument(
+        "--settlement-cache",
+        type=Path,
+        default=None,
+        help="resolved token outcomes used only after the replayed quote path",
+    )
     args = parser.parse_args()
-    rows, summary = build(args.date, read_csv(args.outputs / f"weather_execution_snapshot_{args.date}.csv"), read_jsonl(args.outputs / "weather_bottom_entry_journal.jsonl"), read_csv(args.outputs / f"weather_case_outcome_tracker_{args.date}.csv"), read_ladder_for_market_date(args.outputs, args.date))
-    write_reports(args.date, rows, summary, args.outputs)
+    stations = {value.upper() for value in args.stations or []}
+    rows, summary = build(
+        args.date,
+        read_csv(args.outputs / f"weather_execution_snapshot_{args.date}.csv"),
+        read_jsonl(args.outputs / "weather_bottom_entry_journal.jsonl"),
+        read_csv(args.outputs / f"weather_case_outcome_tracker_{args.date}.csv"),
+        read_ladder_for_market_date(
+            args.outputs,
+            args.date,
+            book_dirs=args.book_dirs
+            or ("temperature_ladder_books", "us_temperature_ladder_books"),
+            stations=stations,
+        ),
+        stations=stations,
+        official_token_settlements=load_official_token_settlements(
+            args.settlement_cache
+            or args.outputs / "pair_market_settlement_cache.json"
+        ),
+    )
+    write_reports(
+        args.date,
+        rows,
+        summary,
+        args.outputs,
+        report_suffix=args.report_suffix,
+    )
     print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
     return 0
 

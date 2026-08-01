@@ -3,8 +3,12 @@ from scripts.build_polymarket_day_ladder_replay import (
     classify,
     classify_summaries,
     outcome_index,
+    load_official_token_settlements,
+    read_ladder_for_market_date,
     update_summary,
+    write_reports,
 )
+import json
 
 
 def outcome(*, status, bucket="35", settlement_source=""):
@@ -87,3 +91,134 @@ def test_online_summary_matches_point_classification():
     expected = classify(points, "35", truth_status="official")
     actual = classify_summaries(summaries, "35", truth_status="official")
     assert actual == expected
+
+
+def test_targeted_replay_reads_celsius_and_us_book_archives(tmp_path):
+    for directory, station in (
+        ("temperature_ladder_books", "ZGSZ"),
+        ("us_temperature_ladder_books", "KSFO"),
+    ):
+        path = tmp_path / directory / "books_2026-07-31.jsonl"
+        path.parent.mkdir()
+        path.write_text(
+            json.dumps({
+                "captured_at_utc": "2026-07-31T10:00:00+00:00",
+                "icao": station,
+                "city": station,
+                "local_date": "2026-07-31",
+                "side": "YES",
+                "bucket_label": "30",
+                "token_id": station + "-30",
+                "best_ask": 0.2,
+                "best_bid": 0.18,
+                "ask_depth_usd": 3.0,
+                "fill_1usd": {"fully_filled": True, "avg_price": 0.2},
+            }) + "\n",
+            encoding="utf-8",
+        )
+
+    rows = list(read_ladder_for_market_date(
+        tmp_path,
+        "2026-07-31",
+        stations={"KSFO"},
+    ))
+
+    assert [row["icao"] for row in rows] == ["KSFO"]
+
+
+def test_replay_reads_following_utc_file_for_american_local_day(tmp_path):
+    path = tmp_path / "us_temperature_ladder_books" / "books_2026-08-01.jsonl"
+    path.parent.mkdir()
+    path.write_text(
+        json.dumps({
+            "captured_at_utc": "2026-08-01T00:15:00+00:00",
+            "icao": "KSFO",
+            "city": "San Francisco",
+            "local_date": "2026-07-31",
+            "side": "YES",
+            "bucket_label": "72-73°F",
+            "token_id": "ksfo-72-73",
+            "best_ask": 0.2,
+            "best_bid": 0.18,
+            "ask_depth_usd": 3.0,
+            "fill_1usd": {"fully_filled": True, "avg_price": 0.2},
+        }) + "\n",
+        encoding="utf-8",
+    )
+
+    rows = list(read_ladder_for_market_date(
+        tmp_path,
+        "2026-07-31",
+        stations={"KSFO"},
+    ))
+
+    assert len(rows) == 1
+    assert rows[0]["captured_at_utc"] == "2026-08-01T00:15:00+00:00"
+
+
+def test_build_station_filter_excludes_unrequested_city():
+    other = {**execution(), "station": "EPWA", "token_id": "epwa"}
+    rows, summary = build(
+        "2026-07-24",
+        [execution(), other],
+        [],
+        [],
+        stations={"ZGSZ"},
+    )
+
+    assert {row["station"] for row in rows} == {"ZGSZ"}
+    assert summary["cities"] == 1
+
+
+def test_write_reports_suffix_preserves_canonical_report(tmp_path):
+    canonical = tmp_path / "polymarket_day_ladder_replay_2026-07-31.json"
+    canonical.write_text("original\n", encoding="utf-8")
+    summary = {
+        "cities": 0,
+        "tokens": 0,
+        "observations": 0,
+        "upper_bucket_early": 0,
+        "false_middle": 0,
+        "full_executable_series": 0,
+    }
+
+    write_reports(
+        "2026-07-31",
+        [],
+        summary,
+        tmp_path,
+        report_suffix="screenshot 18/control",
+    )
+
+    assert canonical.read_text(encoding="utf-8") == "original\n"
+    assert (
+        tmp_path / "polymarket_day_ladder_replay_2026-07-31_screenshot-18-control.json"
+    ).exists()
+
+
+def test_resolved_token_cache_scores_replay_only_after_quote_path(tmp_path):
+    cache = tmp_path / "settlements.json"
+    cache.write_text(json.dumps({
+        "event": {
+            "resolution_status": "resolved",
+            "token_settlements": {"yes35": 1, "no35": 0},
+        },
+        "open-event": {
+            "resolution_status": "open",
+            "token_settlements": {"ignored": 1},
+        },
+    }), encoding="utf-8")
+    settlements = load_official_token_settlements(cache)
+
+    rows, _ = build(
+        "2026-07-24",
+        [execution()],
+        [],
+        [],
+        official_token_settlements=settlements,
+    )
+
+    assert settlements == {"yes35": 1.0, "no35": 0.0}
+    assert rows[0]["final_bucket"] == "35"
+    assert rows[0]["outcome_truth_status"] == "official_token_settlement"
+    assert rows[0]["official_final_value_per_share"] == 1.0
