@@ -34,7 +34,7 @@ AVIATION_FILENAME = "aviation_weather_enrichment/latest.json"
 DAY_STATE_FILENAME = "weather_day_state_full_shadow.json"
 FIFTH_JOURNAL_FILENAME = "aviation_weather_enriched_v1/journal.jsonl"
 PEAK_TIMING_FILENAME = "peak_timing_shadow_v2/state.json"
-BOOK_DIRECTORY = "temperature_ladder_books"
+BOOK_DIRECTORIES = ("temperature_ladder_books", "us_temperature_ladder_books")
 # The operational calculation only uses changes over 30/60/90 minutes.  Keep
 # four hours of five-minute derived snapshots in the runtime state.  The raw
 # weather and fifth-layer journals remain the durable observation archive, so
@@ -203,6 +203,27 @@ def leg_center(leg: dict[str, Any]) -> float | None:
     if high is not None:
         return high
     return None
+
+
+def book_center_c(book: dict[str, Any]) -> float | None:
+    """Return the physical Celsius centre carried by a ladder-book row."""
+    interval = book.get("bucket_interval_c")
+    if isinstance(interval, dict):
+        low = fnum(interval.get("low"))
+        high = fnum(interval.get("high"))
+        if low is not None and high is not None:
+            return (low + high) / 2.0
+        if low is not None:
+            return low
+        if high is not None:
+            return high
+    normalized = fnum(book.get("bucket_c_normalized"))
+    if normalized is not None:
+        return normalized
+    value = fnum(book.get("bucket_c"))
+    if value is None:
+        return None
+    return (value - 32.0) * 5.0 / 9.0 if str(book.get("market_unit") or "C").upper() == "F" else value
 
 
 def ranked_leg(case: dict[str, Any], rank: int) -> dict[str, Any] | None:
@@ -1307,15 +1328,109 @@ def exit_lanes() -> dict[str, dict[str, Any]]:
     return lanes
 
 
+def _dynamic_ladder_candidates(
+    source_case: dict[str, Any],
+    books: dict[tuple[str, str, str], dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Use every current YES ladder book, with frozen entry fallback only.
+
+    Entry legs are immutable execution evidence, but they are not necessarily
+    the live current/+1/+2 topology.  Fresh book rows are therefore allowed to
+    replace the frozen topology while matching entry fields remain available
+    as probability fallbacks.  Frozen legs are used only before the complete
+    current-book generation exists.
+    """
+    station = str(source_case.get("station") or "").upper()
+    market_date = str(source_case.get("date") or "")
+    entry_candidates: dict[str, dict[str, Any]] = {}
+    for leg in source_case.get("legs", []):
+        if not isinstance(leg, dict) or leg_center(leg) is None:
+            continue
+        token = str(leg.get("token_id") or "")
+        if token:
+            entry_candidates[token] = copy.deepcopy(leg)
+    book_candidates: dict[str, dict[str, Any]] = {}
+    for (book_station, book_date, token), book in books.items():
+        if book_station != station or book_date != market_date:
+            continue
+        if str(book.get("side") or book.get("outcome") or "YES").upper() != "YES":
+            continue
+        center = book_center_c(book)
+        if not token or center is None:
+            continue
+        candidate = copy.deepcopy(entry_candidates.get(token, {}))
+        candidate.update({
+            "token_id": token,
+            "bucket": book.get("bucket_label") or book.get("bucket_c"),
+            "interval_low_c": (
+                (book.get("bucket_interval_c") or {}).get("low")
+                if isinstance(book.get("bucket_interval_c"), dict)
+                else center
+            ),
+            "interval_high_c": (
+                (book.get("bucket_interval_c") or {}).get("high")
+                if isinstance(book.get("bucket_interval_c"), dict)
+                else center
+            ),
+            "market_unit": str(book.get("market_unit") or "C").upper(),
+            "latest_book": copy.deepcopy(book),
+        })
+        probability = fnum(
+            ((book.get("model_features") or {}).get("exact_bucket_probability") or {}).get(
+                "probability"
+            )
+        )
+        if probability is not None:
+            candidate["latest_model_probability"] = probability
+        book_candidates[token] = candidate
+    candidates = book_candidates or entry_candidates
+    return sorted(
+        candidates.values(),
+        key=lambda candidate: float(leg_center(candidate) or -999.0),
+    )
+
+
+def _dynamic_book_evidence(
+    book: dict[str, Any],
+    *,
+    now: datetime,
+) -> dict[str, Any]:
+    captured = parse_time(book.get("captured_at_utc"))
+    age_minutes = (
+        (now - captured).total_seconds() / 60.0 if captured is not None else None
+    )
+    ask = fnum(book.get("best_ask"))
+    bid = fnum(book.get("best_bid"))
+    spread = fnum(book.get("spread"))
+    if spread is None and ask is not None and bid is not None:
+        spread = ask - bid
+    buy = _sequential_buy(
+        book.get("asks_top") or [],
+        PAPER_STAKE_USD * (1.0 + DYNAMIC_FEE_RATE),
+    )
+    return {
+        "captured_at_utc": book.get("captured_at_utc"),
+        "age_minutes": round(age_minutes, 6) if age_minutes is not None else None,
+        "fresh": _book_fresh(book, now),
+        "best_bid": bid,
+        "best_ask": ask,
+        "spread": round(spread, 8) if spread is not None else None,
+        "bid_depth_usd": fnum(book.get("bid_depth_usd")),
+        "ask_depth_usd": fnum(book.get("ask_depth_usd")),
+        "paper_buy_1usd": buy,
+    }
+
+
 def dynamic_ladder(
     source_case: dict[str, Any],
     diagnostic: dict[str, Any],
     weather: dict[str, Any],
+    books: dict[tuple[str, str, str], dict[str, Any]] | None = None,
+    *,
+    now: datetime | None = None,
 ) -> list[dict[str, Any]]:
-    legs = [
-        leg for leg in source_case.get("legs", [])
-        if isinstance(leg, dict) and leg_center(leg) is not None
-    ]
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    legs = _dynamic_ladder_candidates(source_case, books or {})
     if not legs:
         return []
     reference = fnum(weather.get("observed_max_c"))
@@ -1329,8 +1444,6 @@ def dynamic_ladder(
         key=lambda index: abs(float(leg_center(ordered[index])) - reference),
     )
     selected = ordered[current_index : current_index + 3]
-    if len(selected) < 3:
-        selected = ordered[max(0, len(ordered) - 3) :]
     projected = max(
         reference,
         float(fnum(weather.get("current_temp_c")) or reference)
@@ -1342,7 +1455,14 @@ def dynamic_ladder(
     ]
     physical_total = sum(physical_raw) or 1.0
     baseline_raw = [
-        max(0.0, float(fnum(leg.get("entry_model_probability")) or 0.0))
+        max(
+            0.0,
+            float(
+                fnum(leg.get("latest_model_probability"))
+                if fnum(leg.get("latest_model_probability")) is not None
+                else fnum(leg.get("entry_model_probability")) or 0.0
+            ),
+        )
         for leg in selected
     ]
     baseline_total = sum(baseline_raw) or 1.0
@@ -1351,6 +1471,7 @@ def dynamic_ladder(
         baseline = baseline_raw[index] / baseline_total
         physical = physical_raw[index] / physical_total
         adjusted = 0.5 * baseline + 0.5 * physical
+        book = leg.get("latest_book") if isinstance(leg.get("latest_book"), dict) else {}
         result.append({
             "role": ("CURRENT", "PLUS_1", "PLUS_2")[index],
             "bucket": leg.get("bucket"),
@@ -1359,10 +1480,36 @@ def dynamic_ladder(
             "baseline_probability_within_three": round(baseline, 6),
             "physical_probability_proxy": round(physical, 6),
             "adjusted_probability_shadow": round(adjusted, 6),
+            "book_evidence": _dynamic_book_evidence(book, now=now) if book else {
+                "captured_at_utc": None,
+                "fresh": False,
+                "paper_buy_1usd": {
+                    "executable": False,
+                    "reason": "book_missing",
+                },
+            },
             "probability_method": (
                 "equal_blend_of_entry_model_distribution_and_live_heating_projection"
             ),
             "not_calibrated_for_live_trading": True,
+            "observation_preserved": True,
+            "entry_filter": False,
+        })
+    for index in range(len(result), 3):
+        result.append({
+            "role": ("CURRENT", "PLUS_1", "PLUS_2")[index],
+            "available": False,
+            "reason": "market_bucket_or_book_missing",
+            "book_evidence": {
+                "captured_at_utc": None,
+                "fresh": False,
+                "paper_buy_1usd": {
+                    "executable": False,
+                    "reason": "book_missing",
+                },
+            },
+            "observation_preserved": True,
+            "entry_filter": False,
         })
     return result
 
@@ -1454,7 +1601,13 @@ def update_dynamic_rotation_lane(
     )
     diagnostic = dynamic_heating_diagnostic(timeline, peak_timing)
     latest_weather = timeline[-1] if timeline else {}
-    ladder = dynamic_ladder(source_case, diagnostic, latest_weather)
+    ladder = dynamic_ladder(
+        source_case,
+        diagnostic,
+        latest_weather,
+        books,
+        now=now,
+    )
     diagnostic["current_plus_1_plus_2"] = ladder
     target["latest_dynamic_heating"] = diagnostic
     lane = target.get("dynamic_rotation_lane")
@@ -1472,6 +1625,28 @@ def update_dynamic_rotation_lane(
             "hours_remaining_conservative"
         ),
         "ladder": ladder,
+        "three_book_contract": {
+            "roles": [row.get("role") for row in ladder],
+            "books_present": sum(
+                bool((row.get("book_evidence") or {}).get("captured_at_utc"))
+                for row in ladder
+            ),
+            "books_fresh": sum(
+                (row.get("book_evidence") or {}).get("fresh") is True
+                for row in ladder
+            ),
+            "paper_buys_executable": sum(
+                ((row.get("book_evidence") or {}).get("paper_buy_1usd") or {}).get(
+                    "executable"
+                )
+                is True
+                for row in ladder
+            ),
+            "all_observations_preserved": all(
+                row.get("observation_preserved") is True for row in ladder
+            ),
+            "entry_filter": False,
+        },
         "rotation_attempted": False,
         "rotation_executed": False,
     }
@@ -1563,6 +1738,50 @@ def update_dynamic_rotation_lane(
                 )
                 observation["old_exit"] = sold
                 observation["new_entry"] = bought
+                old_bid = fnum(old_book.get("best_bid"))
+                old_ask = fnum(old_book.get("best_ask"))
+                new_bid = fnum(new_book.get("best_bid"))
+                new_ask = fnum(new_book.get("best_ask"))
+                old_spread = fnum(old_book.get("spread"))
+                if old_spread is None and old_bid is not None and old_ask is not None:
+                    old_spread = old_ask - old_bid
+                new_spread = fnum(new_book.get("spread"))
+                if new_spread is None and new_bid is not None and new_ask is not None:
+                    new_spread = new_ask - new_bid
+                entry_basis = (
+                    float(fnum(active.get("shares")) or 0.0)
+                    * float(fnum(active.get("average_ask")) or 0.0)
+                )
+                observation["replacement_economics"] = {
+                    "old_best_bid": old_bid,
+                    "old_best_ask": old_ask,
+                    "old_spread": round(old_spread, 8) if old_spread is not None else None,
+                    "new_best_bid": new_bid,
+                    "new_best_ask": new_ask,
+                    "new_spread": round(new_spread, 8) if new_spread is not None else None,
+                    "old_position_entry_basis_usd": round(entry_basis, 8),
+                    "old_exit_gross_usd": sold.get("gross_proceeds_usd"),
+                    "old_exit_fee_usd": sold.get("fee_usd"),
+                    "old_exit_net_usd": sold.get("net_proceeds_usd"),
+                    "new_entry_cash_spent_usd": bought.get("cash_spent_usd"),
+                    "new_entry_fee_usd": bought.get("fee_usd"),
+                    "new_entry_total_cost_usd": bought.get("total_cost_usd"),
+                    "total_switch_fees_usd": round(
+                        float(fnum(sold.get("fee_usd")) or 0.0)
+                        + float(fnum(bought.get("fee_usd")) or 0.0),
+                        8,
+                    ),
+                    "realized_old_position_pnl_after_exit_fee_usd": round(
+                        float(fnum(sold.get("net_proceeds_usd")) or 0.0)
+                        - entry_basis,
+                        8,
+                    ),
+                    "uses_real_bid_ask": old_bid is not None and new_ask is not None,
+                    "uses_visible_depth": bool(
+                        sold.get("levels_used") and bought.get("levels_used")
+                    ),
+                    "entry_filter": False,
+                }
                 if sold.get("executable") and bought.get("executable"):
                     replacement = {
                         "at_utc": now.replace(microsecond=0).isoformat(),
@@ -1573,6 +1792,9 @@ def update_dynamic_rotation_lane(
                         "weather_diagnostic": copy.deepcopy(diagnostic),
                         "old_exit": sold,
                         "new_entry": bought,
+                        "replacement_economics": copy.deepcopy(
+                            observation["replacement_economics"]
+                        ),
                     }
                     lane.setdefault("replacements", []).append(replacement)
                     lane["active_position"] = {
@@ -2428,9 +2650,15 @@ def main() -> int:
     fifth_rows = read_jsonl(args.outputs / FIFTH_JOURNAL_FILENAME)
     peak_timing = read_json(args.outputs / PEAK_TIMING_FILENAME)
     book_rows: list[dict[str, Any]] = []
-    book_paths = sorted((args.outputs / BOOK_DIRECTORY).glob("books_*.jsonl"))[-2:]
-    for book_path in book_paths:
-        book_rows.extend(read_jsonl_tail_bytes(book_path))
+    for directory in BOOK_DIRECTORIES:
+        latest = read_json(args.outputs / directory / "latest.json")
+        latest_rows = latest.get("rows") if isinstance(latest, dict) else None
+        if isinstance(latest_rows, list):
+            book_rows.extend(row for row in latest_rows if isinstance(row, dict))
+            continue
+        book_paths = sorted((args.outputs / directory).glob("books_*.jsonl"))[-2:]
+        for book_path in book_paths:
+            book_rows.extend(read_jsonl_tail_bytes(book_path))
     state, opened, observations = build(
         source,
         prior,

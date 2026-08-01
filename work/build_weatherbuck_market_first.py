@@ -32,6 +32,7 @@ MAX_CORRIDOR_SIZE = 4
 NARROW_CORRIDOR_COVERAGE = 0.75
 EXTREME_MODEL_PROBABILITY = 0.01
 FAST_TAIL_BYTES = 32 * 1024 * 1024
+LATEST_BOOK_SNAPSHOT = "temperature_ladder_books/latest.json"
 
 
 def _json_copy(value: Any) -> Any:
@@ -54,6 +55,15 @@ def recent_complete_rows(path: Path, max_bytes: int) -> list[dict[str, Any]]:
         return rows
     first_key = base.minute_key(rows[0])
     return [row for row in rows if base.minute_key(row) != first_key]
+
+
+def latest_complete_rows(outputs: Path, fallback_journal: Path) -> list[dict[str, Any]]:
+    """Prefer the capture service's complete atomic generation."""
+    snapshot = base.read_json(outputs / LATEST_BOOK_SNAPSHOT)
+    rows = snapshot.get("rows") if isinstance(snapshot, dict) else None
+    if isinstance(rows, list):
+        return [row for row in rows if isinstance(row, dict)]
+    return recent_complete_rows(fallback_journal, FAST_TAIL_BYTES)
 
 
 def _visible_depth_shares(levels: Any) -> float | None:
@@ -509,9 +519,11 @@ def main() -> int:
         )
     else:
         rows = iter(
-            recent_complete_rows(
-                args.outputs / "temperature_ladder_books" / f"books_{today.isoformat()}.jsonl",
-                FAST_TAIL_BYTES,
+            latest_complete_rows(
+                args.outputs,
+                args.outputs
+                / "temperature_ladder_books"
+                / f"books_{today.isoformat()}.jsonl",
             )
         )
     prior = base.read_json(args.outputs / STATE_FILENAME)

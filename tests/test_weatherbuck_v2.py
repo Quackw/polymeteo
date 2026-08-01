@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -583,6 +584,26 @@ def test_fast_tail_drops_possibly_partial_first_capture(tmp_path, monkeypatch) -
     assert recent == [rows[2]]
 
 
+def test_market_first_prefers_complete_atomic_book_generation(tmp_path) -> None:
+    book_dir = tmp_path / "temperature_ladder_books"
+    book_dir.mkdir()
+    latest_rows = [
+        {"token_id": "current"},
+        {"token_id": "plus-1"},
+        {"token_id": "plus-2"},
+    ]
+    (book_dir / "latest.json").write_text(
+        json.dumps({"rows": latest_rows}),
+        encoding="utf-8",
+    )
+    fallback = book_dir / "books_2026-07-31.jsonl"
+    fallback.write_text('{"token_id":"stale-only"}\n', encoding="utf-8")
+
+    rows = market_first.latest_complete_rows(tmp_path, fallback)
+
+    assert rows == latest_rows
+
+
 def test_weatherbuck_timers_follow_each_five_minute_book_capture() -> None:
     root = Path(__file__).resolve().parents[1]
     market_timer = (
@@ -787,6 +808,170 @@ def test_dynamic_rotation_uses_real_bid_ask_depth_and_keeps_original_lane() -> N
     assert target["selected_leg"]["token_id"] == "32"
     assert target["exit_lanes"]["hold"]["status"] == "OFFICIAL_PENDING"
     assert target["latest_dynamic_heating"]["entry_filter"] is False
+
+
+def test_fresh_books_supply_contiguous_current_plus_one_plus_two_ladder() -> None:
+    source = source_case("2026-07-29T09:00:00+00:00")
+    source["date"] = "2026-07-29"
+    source["legs"] = [
+        leg(1, 31.0, "31", price=0.35),
+        leg(2, 34.0, "34", price=0.31),
+        leg(3, 36.0, "36", price=0.16),
+    ]
+    now = datetime(2026, 7, 29, 11, 0, tzinfo=timezone.utc)
+
+    def live_book(token: str, probability: float, bid: float, ask: float) -> dict:
+        center = float(token)
+        return {
+            "icao": "TEST",
+            "local_date": "2026-07-29",
+            "side": "YES",
+            "token_id": token,
+            "bucket_label": token,
+            "bucket_c_normalized": center,
+            "bucket_interval_c": {"low": center - 0.5, "high": center + 0.5},
+            "market_unit": "C",
+            "captured_at_utc": "2026-07-29T10:59:00+00:00",
+            "best_bid": bid,
+            "best_ask": ask,
+            "spread": ask - bid,
+            "bid_depth_usd": bid * 100.0,
+            "ask_depth_usd": ask * 100.0,
+            "bids_top": [{"price": bid, "size": 100.0}],
+            "asks_top": [{"price": ask, "size": 100.0}],
+            "model_features": {
+                "exact_bucket_probability": {"probability": probability}
+            },
+        }
+
+    books = weatherbuck_v2.latest_book_index(
+        [
+            live_book("31", 0.05, 0.30, 0.32),
+            live_book("32", 0.15, 0.34, 0.36),
+            live_book("33", 0.80, 0.38, 0.40),
+        ],
+        cutoff=now,
+    )
+    ladder = weatherbuck_v2.dynamic_ladder(
+        source,
+        {"projected_additional_heating_c_capped": 2.0},
+        {"current_temp_c": 31.0, "observed_max_c": 31.0},
+        books,
+        now=now,
+    )
+
+    assert [row["role"] for row in ladder] == ["CURRENT", "PLUS_1", "PLUS_2"]
+    assert [row["token_id"] for row in ladder] == ["31", "32", "33"]
+    assert [row["book_evidence"]["best_ask"] for row in ladder] == [
+        0.32,
+        0.36,
+        0.40,
+    ]
+    assert all(row["book_evidence"]["fresh"] is True for row in ladder)
+    assert all(
+        row["book_evidence"]["paper_buy_1usd"]["executable"] is True
+        for row in ladder
+    )
+    assert all(row["observation_preserved"] is True for row in ladder)
+    assert all(row["entry_filter"] is False for row in ladder)
+
+
+def test_replacement_records_real_spreads_depth_and_both_fees() -> None:
+    source = source_case("2026-07-29T09:00:00+00:00")
+    source["date"] = "2026-07-29"
+    source["legs"] = [
+        leg(1, 31.0, "31", price=0.35),
+        leg(2, 34.0, "34", price=0.31),
+        leg(3, 36.0, "36", price=0.16),
+    ]
+    target = weatherbuck_v2.prospective_case(
+        "contiguous-live-ladder",
+        source,
+        source["legs"][0],
+        {},
+        {"median_model_error_c": 0.0},
+    )
+    target["weather_timeline"] = [
+        {
+            "captured_at_utc": "2026-07-29T10:00:00+00:00",
+            "current_temp_c": 29.0,
+            "observed_max_c": 29.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T11:00:00+00:00",
+            "current_temp_c": 31.0,
+            "observed_max_c": 31.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+    ]
+    now = datetime(2026, 7, 29, 11, 0, tzinfo=timezone.utc)
+
+    def live_book(token: str, probability: float, bid: float, ask: float) -> dict:
+        center = float(token)
+        return {
+            "icao": "TEST",
+            "local_date": "2026-07-29",
+            "side": "YES",
+            "token_id": token,
+            "bucket_label": token,
+            "bucket_c_normalized": center,
+            "bucket_interval_c": {"low": center - 0.5, "high": center + 0.5},
+            "captured_at_utc": "2026-07-29T10:59:00+00:00",
+            "best_bid": bid,
+            "best_ask": ask,
+            "spread": ask - bid,
+            "bid_depth_usd": bid * 100.0,
+            "ask_depth_usd": ask * 100.0,
+            "bids_top": [{"price": bid, "size": 100.0}],
+            "asks_top": [{"price": ask, "size": 100.0}],
+            "model_features": {
+                "exact_bucket_probability": {"probability": probability}
+            },
+        }
+
+    books = weatherbuck_v2.latest_book_index(
+        [
+            live_book("31", 0.05, 0.30, 0.32),
+            live_book("32", 0.15, 0.34, 0.36),
+            live_book("33", 0.80, 0.38, 0.40),
+        ],
+        cutoff=now,
+    )
+    weatherbuck_v2.update_dynamic_rotation_lane(
+        target,
+        source,
+        books,
+        {"minutes_to_peak": {"p50": 60, "p90": 90}},
+        now=now,
+    )
+
+    lane = target["dynamic_rotation_lane"]
+    observation = lane["observations"][-1]
+    economics = lane["replacements"][0]["replacement_economics"]
+    assert lane["active_position"]["token_id"] == "33"
+    assert observation["three_book_contract"] == {
+        "roles": ["CURRENT", "PLUS_1", "PLUS_2"],
+        "books_present": 3,
+        "books_fresh": 3,
+        "paper_buys_executable": 3,
+        "all_observations_preserved": True,
+        "entry_filter": False,
+    }
+    assert economics["old_best_bid"] == 0.30
+    assert economics["old_spread"] == 0.02
+    assert economics["new_best_ask"] == 0.40
+    assert economics["new_spread"] == 0.02
+    assert economics["old_exit_fee_usd"] > 0
+    assert economics["new_entry_fee_usd"] > 0
+    assert economics["total_switch_fees_usd"] > 0
+    assert economics["uses_real_bid_ask"] is True
+    assert economics["uses_visible_depth"] is True
+    assert economics["entry_filter"] is False
 
 
 def test_dynamic_rotation_does_not_fire_on_single_rainy_or_slow_observation() -> None:
