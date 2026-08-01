@@ -1,0 +1,167 @@
+import importlib.util
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+PATH = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "verify_temperature_ladder_capture.py"
+)
+SPEC = importlib.util.spec_from_file_location("verify_ladder_capture", PATH)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+def market_row(side, token, bucket, low, high, generation="generation-a"):
+    return {
+        "icao": "CYYZ",
+        "local_date": "2026-08-01",
+        "market_unit": "C",
+        "side": side,
+        "token_id": token,
+        "bucket_c": bucket,
+        "bucket_interval_market_unit": {"low": low, "high": high, "unit": "C"},
+        "capture_generation_id": generation,
+        "evidence_builder_sha256": "a" * 64,
+        "captured_at_utc": "2026-08-01T07:00:00+00:00",
+        "fetch_status": "ok",
+        "best_bid": 0.1,
+        "best_ask": 0.2,
+        "bid_depth_usd": 10.0,
+        "ask_depth_usd": 20.0,
+        "spread": 0.1,
+        "fill_1usd": {"fully_filled": True, "cost_usd": 1.0},
+        "execution_cost_observation": {
+            "fee_status": "applied_by_versioned_paper_contract"
+        },
+        "weather_facts": {
+            "capture_generation_id": generation,
+            "observed_max_market_unit": 30.0,
+            "source_status": "available",
+            "observation_time_status": "available",
+        },
+        "evidence_status": {"decision_influence": False},
+    }
+
+
+def snapshot(tmp_path, generation="generation-a"):
+    rows = [
+        market_row("YES", "yes30", 30, 29.5, 30.5, generation),
+        market_row("NO", "no30", 30, 29.5, 30.5, generation),
+        market_row("YES", "yes31", 31, 30.5, 31.5, generation),
+        market_row("YES", "yes32", 32, 31.5, 32.5, generation),
+    ]
+    path = tmp_path / f"{generation}.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": "temperature_ladder_books_latest_v2",
+                "captured_at_utc": "2026-08-01T07:00:00+00:00",
+                "capture_generation_id": generation,
+                "evidence_builder_sha256": "a" * 64,
+                "row_count": len(rows),
+                "safety": MODULE.EXPECTED_SAFETY,
+                "rows": rows,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_verifier_proves_all_four_roles_and_cost_evidence(tmp_path):
+    path = snapshot(tmp_path)
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+    )
+
+    assert result["status"] == "PASS"
+    assert result["role_counts"] == {
+        "current_no:captured": 1,
+        "current_yes:captured": 1,
+        "higher_step_1_yes:captured": 1,
+        "higher_step_2_yes:captured": 1,
+    }
+    roles = result["role_observations"]["CYYZ|2026-08-01"]
+    assert all(roles[role]["execution_status"] == "executable" for role in MODULE.REQUIRED_ROLES)
+    assert all(
+        roles[role]["fee_status"] == "applied_by_versioned_paper_contract"
+        for role in MODULE.REQUIRED_ROLES
+    )
+
+
+def test_two_distinct_canary_generations_are_required(tmp_path, monkeypatch):
+    first = snapshot(tmp_path, "generation-a")
+    second = snapshot(tmp_path, "generation-b")
+    monkeypatch.setattr(MODULE, "datetime", type("FixedDateTime", (datetime,), {
+        "now": classmethod(lambda cls, tz=None: datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc))
+    }))
+
+    result = MODULE.verify(
+        [first, second],
+        max_age_minutes=10,
+        require_distinct_generations=2,
+    )
+
+    assert result["status"] == "PASS"
+    assert result["distinct_generations"] == 2
+
+
+def test_missing_role_is_saved_as_warning_not_a_scan_filter(tmp_path):
+    path = snapshot(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["rows"] = [row for row in payload["rows"] if row["token_id"] != "yes32"]
+    payload["row_count"] = len(payload["rows"])
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+    )
+
+    assert result["status"] == "PASS"
+    assert any("higher_step_2_yes" in warning for warning in result["warnings"])
+    assert result["role_observations"]["CYYZ|2026-08-01"]["higher_step_2_yes"] == {
+        "availability_status": "unavailable",
+        "reason": "missing_market_role",
+    }
+
+
+def test_fetch_error_fails_health_check_without_becoming_a_market_filter(tmp_path):
+    path = snapshot(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["rows"][0]["fetch_status"] = "error"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+    )
+
+    assert result["status"] == "FAIL"
+    assert "book_fetch_errors:1" in result["errors"]
+    assert result["safety"]["orders_sent"] is False
+
+
+def test_official_fallback_counts_as_available_weather_source(tmp_path):
+    path = snapshot(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for row in payload["rows"]:
+        row["weather_facts"]["source_status"] = "official_fallback_available"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+    )
+
+    assert result["status"] == "PASS"
+    assert result["weather_source_not_available"] == 0

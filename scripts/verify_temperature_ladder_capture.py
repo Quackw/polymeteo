@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Read-only structural health check for atomic temperature-ladder captures."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+REQUIRED_ROLES = (
+    "current_yes",
+    "current_no",
+    "higher_step_1_yes",
+    "higher_step_2_yes",
+)
+EXPECTED_SAFETY = {
+    "paper_only": True,
+    "live_enabled": False,
+    "orders_sent": False,
+    "telegram_sent": False,
+    "risk_changed": False,
+}
+
+
+def parse_time(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
+def fnum(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def contains(row: dict[str, Any], observed: float) -> bool:
+    interval = row.get("bucket_interval_market_unit")
+    if not isinstance(interval, dict):
+        return False
+    low, high = fnum(interval.get("low")), fnum(interval.get("high"))
+    return (low is None or observed >= low) and (high is None or observed < high)
+
+
+def role_statuses(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    yes_rows = sorted(
+        (row for row in rows if str(row.get("side") or "").upper() == "YES"),
+        key=lambda row: fnum(row.get("bucket_c")) or -9999,
+    )
+    weather = rows[0].get("weather_facts") if rows else {}
+    observed = fnum(
+        (weather or {}).get("observed_max_market_unit")
+        if isinstance(weather, dict)
+        else None
+    )
+    current_yes = (
+        next((row for row in yes_rows if contains(row, observed)), None)
+        if observed is not None
+        else None
+    )
+    current_no = None
+    higher: list[dict[str, Any]] = []
+    if current_yes is not None:
+        bucket = fnum(current_yes.get("bucket_c"))
+        current_no = next(
+            (
+                row
+                for row in rows
+                if str(row.get("side") or "").upper() == "NO"
+                and fnum(row.get("bucket_c")) == bucket
+            ),
+            None,
+        )
+        higher = [
+            row
+            for row in yes_rows
+            if fnum(row.get("bucket_c")) is not None
+            and bucket is not None
+            and fnum(row.get("bucket_c")) > bucket
+        ][:2]
+
+    mapping = {
+        "current_yes": current_yes,
+        "current_no": current_no,
+        "higher_step_1_yes": higher[0] if len(higher) > 0 else None,
+        "higher_step_2_yes": higher[1] if len(higher) > 1 else None,
+    }
+    result = {}
+    for role, row in mapping.items():
+        if row is None:
+            result[role] = {
+                "availability_status": "unavailable",
+                "reason": (
+                    "weather_anchor_unavailable"
+                    if observed is None
+                    else "missing_market_role"
+                ),
+            }
+            continue
+        fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
+        result[role] = {
+            "availability_status": "captured",
+            "execution_status": (
+                "executable" if fill.get("fully_filled") is True else "unavailable"
+            ),
+            "token_id": row.get("token_id"),
+            "best_bid": row.get("best_bid"),
+            "best_ask": row.get("best_ask"),
+            "bid_depth_usd": row.get("bid_depth_usd"),
+            "ask_depth_usd": row.get("ask_depth_usd"),
+            "spread": row.get("spread"),
+            "gross_book_cost_usd": fill.get("cost_usd"),
+            "fee_status": (row.get("execution_cost_observation") or {}).get(
+                "fee_status"
+            ),
+        }
+    return result
+
+
+def inspect_snapshot(path: Path, *, now: datetime, max_age_minutes: float) -> dict[str, Any]:
+    errors: list[str] = []
+    warnings: list[str] = []
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return {"path": str(path), "status": "FAIL", "errors": [f"unreadable:{exc}"], "warnings": []}
+    if not isinstance(payload, dict):
+        return {"path": str(path), "status": "FAIL", "errors": ["root_not_object"], "warnings": []}
+    rows = payload.get("rows")
+    if not isinstance(rows, list):
+        rows = []
+        errors.append("rows_missing")
+    generation_id = str(payload.get("capture_generation_id") or "")
+    builder_sha = str(payload.get("evidence_builder_sha256") or "")
+    captured = parse_time(payload.get("captured_at_utc"))
+    if payload.get("schema_version") != "temperature_ladder_books_latest_v2":
+        errors.append("snapshot_schema_not_v2")
+    if not generation_id:
+        errors.append("generation_id_missing")
+    if len(builder_sha) != 64:
+        errors.append("evidence_builder_sha256_invalid")
+    if payload.get("row_count") != len(rows):
+        errors.append("row_count_mismatch")
+    if payload.get("safety") != EXPECTED_SAFETY:
+        errors.append("safety_contract_mismatch")
+    if captured is None:
+        errors.append("captured_at_invalid")
+        age_minutes = None
+    else:
+        age_minutes = (now - captured.astimezone(timezone.utc)).total_seconds() / 60
+        if age_minutes < -1 or age_minutes > max_age_minutes:
+            errors.append("snapshot_stale")
+
+    row_generation_counts = Counter(str(row.get("capture_generation_id") or "") for row in rows if isinstance(row, dict))
+    row_builder_counts = Counter(str(row.get("evidence_builder_sha256") or "") for row in rows if isinstance(row, dict))
+    if set(row_generation_counts) != {generation_id}:
+        errors.append("mixed_or_missing_row_generation")
+    if set(row_builder_counts) != {builder_sha}:
+        errors.append("mixed_or_missing_builder_identity")
+    fetch_errors = sum(
+        row.get("fetch_status") != "ok"
+        for row in rows
+        if isinstance(row, dict)
+    )
+    if fetch_errors:
+        errors.append(f"book_fetch_errors:{fetch_errors}")
+    malformed = 0
+    weather_missing = 0
+    observation_time_missing = 0
+    for row in rows:
+        if not isinstance(row, dict):
+            malformed += 1
+            continue
+        evidence = row.get("evidence_status")
+        weather = row.get("weather_facts")
+        if not isinstance(evidence, dict) or evidence.get("decision_influence") is not False:
+            malformed += 1
+        if not isinstance(weather, dict) or weather.get("capture_generation_id") != generation_id:
+            malformed += 1
+        if isinstance(weather, dict) and weather.get("source_status") not in {
+            "available",
+            "official_fallback_available",
+        }:
+            weather_missing += 1
+        if isinstance(weather, dict) and weather.get("observation_time_status") != "available":
+            observation_time_missing += 1
+    if malformed:
+        errors.append(f"malformed_rows:{malformed}")
+    if weather_missing:
+        warnings.append(f"weather_source_not_available:{weather_missing}")
+    if observation_time_missing:
+        warnings.append(f"observation_time_not_available:{observation_time_missing}")
+
+    groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for row in rows:
+        if isinstance(row, dict):
+            groups[(str(row.get("icao") or ""), str(row.get("local_date") or ""))].append(row)
+    role_counts = Counter()
+    role_observations: dict[str, Any] = {}
+    for key, group in groups.items():
+        roles = role_statuses(group)
+        role_observations["|".join(key)] = roles
+        for role in REQUIRED_ROLES:
+            role_counts[f"{role}:{roles[role]['availability_status']}"] += 1
+            if roles[role].get("reason") == "missing_market_role":
+                warnings.append(f"market_role_unavailable:{'|'.join(key)}:{role}")
+    return {
+        "path": str(path),
+        "status": "PASS" if not errors else "FAIL",
+        "schema_version": payload.get("schema_version"),
+        "capture_generation_id": generation_id,
+        "evidence_builder_sha256": builder_sha,
+        "captured_at_utc": payload.get("captured_at_utc"),
+        "age_minutes": round(age_minutes, 3) if age_minutes is not None else None,
+        "rows": len(rows),
+        "fetch_ok": sum(row.get("fetch_status") == "ok" for row in rows if isinstance(row, dict)),
+        "fetch_errors": fetch_errors,
+        "weather_source_not_available": weather_missing,
+        "observation_time_not_available": observation_time_missing,
+        "role_counts": dict(sorted(role_counts.items())),
+        "role_observations": role_observations,
+        "errors": errors,
+        "warnings": sorted(set(warnings)),
+        "safety": EXPECTED_SAFETY,
+    }
+
+
+def verify(paths: list[Path], *, max_age_minutes: float, require_distinct_generations: int) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    snapshots = [inspect_snapshot(path, now=now, max_age_minutes=max_age_minutes) for path in paths]
+    generations = {item.get("capture_generation_id") for item in snapshots if item.get("capture_generation_id")}
+    errors = []
+    if len(generations) < require_distinct_generations:
+        errors.append(
+            f"distinct_generations:{len(generations)}<{require_distinct_generations}"
+        )
+    if any(item.get("status") != "PASS" for item in snapshots):
+        errors.append("snapshot_validation_failed")
+    return {
+        "schema_version": "temperature_ladder_capture_verification_v1",
+        "generated_at_utc": now.replace(microsecond=0).isoformat(),
+        "status": "PASS" if not errors else "FAIL",
+        "snapshots_checked": len(snapshots),
+        "distinct_generations": len(generations),
+        "required_distinct_generations": require_distinct_generations,
+        "errors": errors,
+        "snapshots": snapshots,
+        "safety": EXPECTED_SAFETY,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("snapshot", nargs="+", type=Path)
+    parser.add_argument("--max-age-minutes", type=float, default=10.0)
+    parser.add_argument("--require-distinct-generations", type=int, default=1)
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--quiet", action="store_true")
+    args = parser.parse_args()
+    report = verify(
+        args.snapshot,
+        max_age_minutes=args.max_age_minutes,
+        require_distinct_generations=max(1, args.require_distinct_generations),
+    )
+    if args.output:
+        atomic_json(args.output, report)
+    printed = report
+    if args.quiet:
+        printed = {
+            "schema_version": report["schema_version"],
+            "generated_at_utc": report["generated_at_utc"],
+            "status": report["status"],
+            "snapshots_checked": report["snapshots_checked"],
+            "distinct_generations": report["distinct_generations"],
+            "errors": report["errors"],
+            "safety": report["safety"],
+        }
+    print(json.dumps(printed, ensure_ascii=False, sort_keys=True))
+    return 0 if report["status"] == "PASS" else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

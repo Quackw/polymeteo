@@ -4,20 +4,28 @@ from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import json
 import math
 import os
 import re
+import tempfile
 import time
 import urllib.parse
 import urllib.request
+import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-
 ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents[1]))
+if str(ROOT) not in os.sys.path:
+    os.sys.path.insert(0, str(ROOT))
+
+from core.peak_timing_advisory import ICAO_TIMEZONES, ZoneInfo  # noqa: E402
+
+
 OUT = ROOT / "outputs" / "temperature_ladder_books"
 DEFAULT_CACHE = Path("/Users/mac/Projects/polymeteo/data/polymarket_connection_quote_cache.json")
 MODEL_DIR = ROOT / "outputs" / "models"
@@ -28,6 +36,16 @@ US_GUIDANCE_SNAPSHOTS = {
     "hrrr": ROOT / "outputs" / "us_hrrr_shadow_snapshot.json",
     "nbm": ROOT / "outputs" / "us_nbm_shadow_snapshot.json",
 }
+CAPTURE_SCHEMA_VERSION = "temperature_ladder_books_v2"
+LATEST_SCHEMA_VERSION = "temperature_ladder_books_latest_v2"
+EVIDENCE_SCHEMA_VERSION = "temperature_ladder_evidence_v1"
+
+
+def code_sha256(path: Path | None = None) -> str:
+    """Identify the exact evidence builder without changing paper decisions."""
+
+    source = path or Path(__file__).resolve()
+    return hashlib.sha256(source.read_bytes()).hexdigest()
 
 
 def now_utc() -> str:
@@ -76,6 +94,126 @@ def parse_time(value: Any) -> datetime | None:
     try:
         return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except (TypeError, ValueError):
+        return None
+
+
+def parse_observation_time(value: Any) -> datetime | None:
+    """Accept both ISO timestamps and official-source Unix epochs."""
+
+    number = fnum(value)
+    if number is not None and number > 1_000_000_000:
+        try:
+            if number > 10_000_000_000:
+                number /= 1000.0
+            return datetime.fromtimestamp(number, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return None
+    parsed = parse_time(value)
+    return parsed.astimezone(timezone.utc) if parsed else None
+
+
+def official_observation_time_utc(
+    official: dict[str, Any] | None,
+    captured_at: Any,
+) -> datetime | None:
+    """Recover the freshest timestamp carried by US official source rows."""
+
+    captured = parse_time(captured_at)
+    candidates: dict[str, datetime] = {}
+    for source_name in ("awc", "nws", "synoptic"):
+        source = official.get(source_name) if isinstance(official, dict) else None
+        if not isinstance(source, dict):
+            continue
+        observed = parse_observation_time(
+            source.get("observation_utc")
+            or source.get("observed_at_utc")
+            or source.get("valid_time_utc")
+        )
+        if observed is None:
+            continue
+        if captured is None or observed <= captured.astimezone(timezone.utc) + timedelta(minutes=5):
+            candidates[source_name] = observed
+    preferred = {
+        "aviationweather_metar": "awc",
+        "nws_madis_latest": "nws",
+        "synoptic": "synoptic",
+    }.get(str((official or {}).get("freshest_source") or ""))
+    if preferred in candidates:
+        return candidates[preferred]
+    return max(candidates.values()) if candidates else None
+
+
+def metar_observation_time_utc(
+    metar: dict[str, Any], captured_at: Any
+) -> datetime | None:
+    """Recover the actual METAR observation instant without using fetch time.
+
+    Some NOAA parser rows retain only the canonical DDHHMMZ group and leave
+    ``obs_dt`` empty.  Resolve that group against the nearby capture date so
+    month boundaries remain deterministic and the evidence passport keeps the
+    observation time that was actually available at entry.
+    """
+
+    for key in ("obs_dt", "timestamp_utc", "valid_time_utc"):
+        direct = parse_time(metar.get(key))
+        if direct is not None:
+            return direct.astimezone(timezone.utc)
+
+    captured = parse_time(captured_at)
+    if captured is None:
+        return None
+    captured = captured.astimezone(timezone.utc)
+
+    raw = str(metar.get("raw") or metar.get("_source_raw") or "")
+    match = re.search(r"(?:^|\s)(\d{2})(\d{2})(\d{2})Z(?:\s|$)", raw)
+    candidates: list[datetime] = []
+    if match:
+        day, hour, minute = (int(part) for part in match.groups())
+        for delta in range(-31, 32):
+            candidate_date = (captured + timedelta(days=delta)).date()
+            if candidate_date.day != day:
+                continue
+            candidates.append(
+                datetime(
+                    candidate_date.year,
+                    candidate_date.month,
+                    candidate_date.day,
+                    hour,
+                    minute,
+                    tzinfo=timezone.utc,
+                )
+            )
+    else:
+        clock = re.fullmatch(
+            r"\s*(\d{1,2}):(\d{2})Z?\s*", str(metar.get("time_utc") or "")
+        )
+        if clock:
+            hour, minute = (int(part) for part in clock.groups())
+            for delta in (-1, 0, 1):
+                candidate_date = (captured + timedelta(days=delta)).date()
+                candidates.append(
+                    datetime(
+                        candidate_date.year,
+                        candidate_date.month,
+                        candidate_date.day,
+                        hour,
+                        minute,
+                        tzinfo=timezone.utc,
+                    )
+                )
+
+    return min(candidates, key=lambda value: abs(value - captured)) if candidates else None
+
+
+def station_local_iso(icao: str, value: datetime | None) -> str | None:
+    """Return an offset-aware station-local timestamp only for known stations."""
+
+    timezone_name = ICAO_TIMEZONES.get(icao)
+    if value is None or not timezone_name or ZoneInfo is None:
+        return None
+    try:
+        return value.astimezone(ZoneInfo(timezone_name)).isoformat(timespec="seconds")
+    except Exception:
         return None
 
 
@@ -212,15 +350,27 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     metar = state.get("last_good_metar") if isinstance(state.get("last_good_metar"), dict) else {}
     phase = state.get("last_day_state_info") if isinstance(state.get("last_day_state_info"), dict) else {}
     qc = state.get("last_source_qc_info") if isinstance(state.get("last_source_qc_info"), dict) else {}
-    captured, observed = parse_time(captured_at), parse_time(metar.get("obs_dt"))
-    age_minutes = (
-        (captured - observed).total_seconds() / 60
-        if captured and observed
-        else fnum(metar.get("obs_age_min"))
-    )
-    date_aligned = str(state.get("date") or "") == str(target.get("local_date") or "")
-    fresh = bool(date_aligned and age_minutes is not None and -5 <= age_minutes <= 90)
+    captured = parse_time(captured_at)
+    observed = metar_observation_time_utc(metar, captured_at)
     official = (us_official or {}).get(station)
+    official_aligned = bool(
+        isinstance(official, dict)
+        and str(official.get("local_date") or "")
+        == str(target.get("local_date") or "")
+    )
+    official_observed = official_observation_time_utc(official, captured_at)
+    date_aligned = str(state.get("date") or "") == str(target.get("local_date") or "")
+    evidence_observed = (
+        observed if date_aligned else official_observed if official_aligned else None
+    )
+    age_minutes = (
+        (captured - evidence_observed).total_seconds() / 60
+        if captured and evidence_observed
+        else fnum(metar.get("obs_age_min")) if date_aligned else None
+    )
+    # Keep the frozen v9 eligibility meaning unchanged: an official fallback
+    # enriches the passport but does not turn a mismatched day-state fresh.
+    fresh = bool(date_aligned and age_minutes is not None and -5 <= age_minutes <= 90)
     guidance = (us_guidance or {}).get((station, str(target.get("local_date") or "")))
     market_unit = str(target.get("market_unit") or "C").upper()
     current_c = fnum(metar.get("temp_c")) if date_aligned else None
@@ -264,13 +414,23 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         if isinstance(source_row, dict):
             precision = source_row.get("temp_precision")
     wind_speed = first_number(metar.get("wind_speed_knots"), metar.get("wind_speed")) if date_aligned else None
+    capture_local_time = station_local_iso(station, captured)
+    observation_local_time = station_local_iso(station, evidence_observed)
+    evidence_source = (
+        metar.get("source")
+        if date_aligned and metar.get("source")
+        else official.get("freshest_source")
+        if official_aligned and isinstance(official, dict)
+        else None
+    )
     return {
         "captured_with_book": True,
         "weather_snapshot_utc": captured_at,
         "source_snapshot_utc": source_utc,
         "date_aligned": date_aligned,
         "fresh": fresh,
-        "observation_utc": metar.get("obs_dt") if date_aligned else None,
+        "observation_utc": evidence_observed.isoformat(timespec="seconds") if evidence_observed else None,
+        "observation_local_time": observation_local_time,
         "observation_age_minutes": round(age_minutes, 3) if age_minutes is not None else None,
         "current_temp_c": current_c,
         "observed_max_c": observed_c,
@@ -293,7 +453,9 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         "day_state": phase.get("state") if date_aligned else None,
         "temperature_phase": phase.get("temperature_phase") if date_aligned else None,
         "time_of_day_phase": phase.get("time_of_day_phase") if date_aligned else None,
-        "local_time": phase.get("local_time") if date_aligned else None,
+        "local_time": phase.get("local_time") or capture_local_time,
+        "capture_local_time": capture_local_time,
+        "station_timezone": ICAO_TIMEZONES.get(station),
         "remaining_gain_c": fnum(phase.get("remaining_gain")) if date_aligned else None,
         "closeout_mode": bool(phase.get("closeout_mode")) if date_aligned else None,
         "trading_bias": phase.get("trading_bias") if date_aligned else None,
@@ -307,7 +469,14 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         "dewpoint_c": first_number(
             metar.get("dewpoint_c_precise"), metar.get("dewpoint_c"), metar.get("dew_point_c")
         ) if date_aligned else None,
-        "source": metar.get("source") if date_aligned else None,
+        "source": evidence_source,
+        "source_role": (
+            "day_state_metar"
+            if date_aligned and metar.get("source")
+            else "us_official_fallback"
+            if evidence_source
+            else "unavailable"
+        ),
         "source_quality_grade": qc.get("source_quality_grade") if date_aligned else None,
         "observation_trust_score": fnum(qc.get("observation_trust_score")) if date_aligned else None,
         "source_consistency_score": fnum(qc.get("source_consistency_score")) if date_aligned else None,
@@ -461,7 +630,105 @@ def fetch(target: dict[str, Any], timeout: float) -> dict[str, Any]:
         received = datetime.now(timezone.utc)
         started_text = started.replace(microsecond=0).isoformat()
         received_text = received.replace(microsecond=0).isoformat()
-        return {**target, "request_started_at_utc": started_text, "received_at_utc": received_text, "captured_at_utc": received_text, "request_duration_ms": round((received - started).total_seconds() * 1000, 3), "fetch_status": "error", "error": f"{type(exc).__name__}: {exc}", "best_ask": None, "best_bid": None, "fill_1usd": {"fully_filled": False}}
+        return {**target, "request_started_at_utc": started_text, "received_at_utc": received_text, "captured_at_utc": received_text, "request_duration_ms": round((received - started).total_seconds() * 1000, 3), "fetch_status": "error", "error": f"{type(exc).__name__}: {exc}", "best_ask": None, "best_bid": None, "spread": None, "ask_depth_usd": 0.0, "bid_depth_usd": 0.0, "asks_top": [], "bids_top": [], "fill_1usd": {"fully_filled": False, "avg_price": None, "shares": 0.0, "cost_usd": 0.0}, "book_timestamp": None, "book_hash": None}
+
+
+def evidence_status(row: dict[str, Any]) -> dict[str, Any]:
+    """Describe evidence availability without filtering or inventing values."""
+
+    weather = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
+    fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
+    required = (
+        "capture_generation_id",
+        "captured_at_utc",
+        "fetch_status",
+        "best_ask",
+        "best_bid",
+        "ask_depth_usd",
+        "bid_depth_usd",
+        "asks_top",
+        "bids_top",
+        "spread",
+        "fill_1usd",
+        "book_timestamp",
+        "book_hash",
+        "weather_facts",
+    )
+    missing_structure = [field for field in required if field not in row]
+    has_ask = row.get("best_ask") is not None
+    has_bid = row.get("best_bid") is not None
+    if has_ask and has_bid:
+        market_status = "two_sided"
+    elif has_ask:
+        market_status = "ask_only"
+    elif has_bid:
+        market_status = "bid_only"
+    else:
+        market_status = "book_unavailable"
+    weather_status = str(weather.get("source_status") or "")
+    if not weather_status:
+        if weather.get("source"):
+            weather_status = "available"
+        elif weather.get("date_aligned") is not True:
+            weather_status = "date_misaligned"
+        else:
+            weather_status = "source_missing"
+    observation_time_status = (
+        "available" if weather.get("observation_utc") else "source_missing"
+    )
+    return {
+        "schema_version": EVIDENCE_SCHEMA_VERSION,
+        "decision_influence": False,
+        "structure_complete": not missing_structure,
+        "missing_structure_fields": missing_structure,
+        "market_status": market_status,
+        "spread_status": "available" if row.get("spread") is not None else "unavailable",
+        "entry_fill_status": "executable" if fill.get("fully_filled") is True else "unavailable",
+        "weather_source_status": weather_status,
+        "observation_time_status": observation_time_status,
+    }
+
+
+def add_generation_metadata(
+    rows: list[dict[str, Any]],
+    *,
+    generation_id: str,
+    builder_sha256: str,
+) -> None:
+    """Bind weather and every market book to one capture generation."""
+
+    for row in rows:
+        row["capture_schema_version"] = CAPTURE_SCHEMA_VERSION
+        row["capture_generation_id"] = generation_id
+        row["evidence_builder_sha256"] = builder_sha256
+        weather = row.get("weather_facts")
+        if not isinstance(weather, dict):
+            weather = {}
+            row["weather_facts"] = weather
+        weather["capture_schema_version"] = CAPTURE_SCHEMA_VERSION
+        weather["capture_generation_id"] = generation_id
+        weather["evidence_builder_sha256"] = builder_sha256
+        weather["source_status"] = (
+            "official_fallback_available"
+            if weather.get("source_role") == "us_official_fallback"
+            else "available"
+            if weather.get("source")
+            else "date_misaligned"
+            if weather.get("date_aligned") is not True
+            else "source_missing"
+        )
+        weather["observation_time_status"] = (
+            "available" if weather.get("observation_utc") else "source_missing"
+        )
+        row["execution_cost_observation"] = {
+            "decision_influence": False,
+            "stake_usd": 1.0,
+            "gross_book_cost_usd": (row.get("fill_1usd") or {}).get("cost_usd"),
+            "fee_rate": None,
+            "fee_usd": None,
+            "fee_status": "applied_by_versioned_paper_contract",
+        }
+        row["evidence_status"] = evidence_status(row)
 
 
 def append_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
@@ -469,6 +736,57 @@ def append_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     with path.open("a", encoding="utf-8") as handle:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def atomic_json(path: Path, payload: dict[str, Any], *, compact: bool = False) -> None:
+    """Publish JSON by same-directory replace so readers never see half a file."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(
+                payload,
+                stream,
+                ensure_ascii=False,
+                indent=None if compact else 2,
+                separators=(",", ":") if compact else None,
+            )
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def write_latest_snapshot(
+    path: Path,
+    rows: list[dict[str, Any]],
+    captured_at: str,
+    *,
+    generation_id: str | None = None,
+    builder_sha256: str | None = None,
+) -> None:
+    """Publish one complete capture generation for downstream paper layers."""
+    atomic_json(
+        path,
+        {
+            "schema_version": LATEST_SCHEMA_VERSION,
+            "captured_at_utc": captured_at,
+            "capture_generation_id": generation_id,
+            "evidence_builder_sha256": builder_sha256,
+            "row_count": len(rows),
+            "safety": {
+                "paper_only": True,
+                "live_enabled": False,
+                "orders_sent": False,
+                "telegram_sent": False,
+                "risk_changed": False,
+            },
+            "rows": rows,
+        },
+        compact=True,
+    )
 
 
 def read_state(path: Path) -> dict[str, Any]:
@@ -509,12 +827,30 @@ def capture(cache: Path, out_dir: Path, workers: int = 12, timeout: float = 8.0,
     previous = state.get("signatures", {}) if isinstance(state.get("signatures"), dict) else {}
     cycle = int(state.get("cycle", 0)) + 1
     heartbeat = cycle % 12 == 0
+    captured_at = now_utc()
+    generation_id = str(uuid.uuid4())
+    builder_sha256 = code_sha256()
+    add_generation_metadata(
+        rows,
+        generation_id=generation_id,
+        builder_sha256=builder_sha256,
+    )
     changed = [row for row in rows if heartbeat or previous.get(str(row.get("token_id"))) != compact_signature(row)]
     append_jsonl(out_dir / f"books_{date}.jsonl", changed)
+    # The journal intentionally records only changes.  A complete atomic
+    # snapshot is also required so WeatherBuck can hand current/+1/+2 books to
+    # one calculation even when one of those books did not change this cycle.
+    write_latest_snapshot(
+        out_dir / "latest.json",
+        rows,
+        captured_at,
+        generation_id=generation_id,
+        builder_sha256=builder_sha256,
+    )
     signatures = {str(row.get("token_id")): compact_signature(row) for row in rows}
-    state_path.write_text(json.dumps({"cycle": cycle, "updated_at_utc": now_utc(), "signatures": signatures}, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf-8")
-    summary = {"schema_version": "temperature_ladder_books_v1", "captured_at_utc": now_utc(), "cache": str(cache), "targets": len(targets), "ok": sum(row["fetch_status"] == "ok" for row in rows), "errors": sum(row["fetch_status"] != "ok" for row in rows), "written": len(changed), "heartbeat": heartbeat, "cities": len({row.get("icao") for row in rows}), "events": len({row.get("event_slug") for row in rows}), "dates": sorted({str(row.get("local_date")) for row in rows}), "journal": str(out_dir / f"books_{date}.jsonl")}
-    (out_dir / "status.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    atomic_json(state_path, {"cycle": cycle, "updated_at_utc": now_utc(), "capture_generation_id": generation_id, "signatures": signatures}, compact=True)
+    summary = {"schema_version": CAPTURE_SCHEMA_VERSION, "captured_at_utc": captured_at, "capture_generation_id": generation_id, "evidence_builder_sha256": builder_sha256, "cache": str(cache), "targets": len(targets), "ok": sum(row["fetch_status"] == "ok" for row in rows), "errors": sum(row["fetch_status"] != "ok" for row in rows), "written": len(changed), "heartbeat": heartbeat, "cities": len({row.get("icao") for row in rows}), "events": len({row.get("event_slug") for row in rows}), "dates": sorted({str(row.get("local_date")) for row in rows}), "journal": str(out_dir / f"books_{date}.jsonl"), "latest_snapshot": str(out_dir / "latest.json"), "latest_snapshot_rows": len(rows), "safety": {"paper_only": True, "live_enabled": False, "orders_sent": False, "telegram_sent": False, "risk_changed": False}}
+    atomic_json(out_dir / "status.json", summary)
     return summary
 
 

@@ -1,0 +1,24 @@
+[Unit]
+Description=Two-generation paper-only temperature ladder capture canary
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=WEATHER_HUNT_ROOT=/opt/weather-hunt/new-chat
+ExecStartPre=/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_canary/cycle_1
+ExecStartPre=/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_canary/cycle_2
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/.deploy-candidate/capture_temperature_ladder_books.py --cache /opt/polymeteo_executor/data/polymarket_connection_quote_cache.json --out-dir /opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_canary/cycle_1 --workers 8
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/.deploy-candidate/capture_temperature_ladder_books.py --cache /opt/polymeteo_executor/data/polymarket_connection_quote_cache.json --out-dir /opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_canary/cycle_2 --workers 8
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/.deploy-candidate/verify_temperature_ladder_capture.py /opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_canary/cycle_1/latest.json /opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_canary/cycle_2/latest.json --max-age-minutes 10 --require-distinct-generations 2 --output /opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_canary/verification.json --quiet
+Nice=19
+CPUQuota=15%
+MemoryMax=220M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/polymeteo_executor/data/polymarket_connection_quote_cache.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/.deploy-candidate
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_canary

@@ -1,5 +1,8 @@
 import importlib.util
 import json
+import subprocess
+import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 PATH = Path(__file__).resolve().parents[1] / "work" / "capture_temperature_ladder_books.py"
@@ -23,6 +26,92 @@ def test_one_dollar_fill_walks_real_asks():
     assert fill["fully_filled"] is True
     assert fill["cost_usd"] == 1.0
     assert fill["avg_price"] == 0.13333333
+
+
+def test_complete_latest_snapshot_keeps_unchanged_books_for_downstream(tmp_path):
+    path = tmp_path / "latest.json"
+    rows = [
+        {"token_id": "current", "best_ask": 0.2},
+        {"token_id": "plus-1", "best_ask": 0.3},
+        {"token_id": "plus-2", "best_ask": 0.4},
+    ]
+
+    MODULE.add_generation_metadata(
+        rows,
+        generation_id="generation-test",
+        builder_sha256="a" * 64,
+    )
+    MODULE.write_latest_snapshot(
+        path,
+        rows,
+        "2026-07-31T20:00:00+00:00",
+        generation_id="generation-test",
+        builder_sha256="a" * 64,
+    )
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    assert payload["schema_version"] == "temperature_ladder_books_latest_v2"
+    assert payload["capture_generation_id"] == "generation-test"
+    assert payload["evidence_builder_sha256"] == "a" * 64
+    assert payload["row_count"] == 3
+    assert payload["rows"] == rows
+    assert not path.with_name("latest.json.incoming").exists()
+    assert {
+        row["capture_generation_id"] for row in payload["rows"]
+    } == {"generation-test"}
+    assert all(
+        row["weather_facts"]["capture_generation_id"]
+        == "generation-test"
+        for row in payload["rows"]
+    )
+    assert payload["safety"] == {
+        "paper_only": True,
+        "live_enabled": False,
+        "orders_sent": False,
+        "telegram_sent": False,
+        "risk_changed": False,
+    }
+
+
+def test_missing_sources_are_explicit_observations_not_filters():
+    row = {
+        "capture_generation_id": "generation-test",
+        "captured_at_utc": "2026-07-31T20:00:00+00:00",
+        "fetch_status": "ok",
+        "best_ask": None,
+        "best_bid": None,
+        "ask_depth_usd": 0.0,
+        "bid_depth_usd": 0.0,
+        "asks_top": [],
+        "bids_top": [],
+        "spread": None,
+        "fill_1usd": {"fully_filled": False},
+        "book_timestamp": None,
+        "book_hash": None,
+        "weather_facts": {"date_aligned": True, "source": None},
+    }
+
+    status = MODULE.evidence_status(row)
+
+    assert status["decision_influence"] is False
+    assert status["structure_complete"] is True
+    assert status["market_status"] == "book_unavailable"
+    assert status["entry_fill_status"] == "unavailable"
+    assert status["weather_source_status"] == "source_missing"
+    assert status["observation_time_status"] == "source_missing"
+
+
+def test_capture_cli_starts_outside_repository(tmp_path):
+    result = subprocess.run(
+        [sys.executable, str(PATH), "--help"],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "--out-dir" in result.stdout
 
 
 def test_fahrenheit_bucket_is_normalized_before_model_relation():
@@ -55,6 +144,83 @@ def test_weather_snapshot_is_temporally_aligned_and_immutable():
     assert fact["source_quality_grade"] == "A"
     assert fact["wu_present"] is True
     assert fact["wu_metar_delta_c"] == .1
+    assert fact["observation_utc"] == "2026-07-12T10:00:00+00:00"
+    assert fact["observation_local_time"] == "2026-07-12T13:00:00+03:00"
+    assert fact["local_time"] == "2026-07-12T13:10:00+03:00"
+    assert fact["capture_local_time"] == "2026-07-12T13:10:00+03:00"
+    assert fact["station_timezone"] == "Europe/Helsinki"
+
+
+def test_weather_snapshot_recovers_noaa_metar_time_and_station_clock():
+    target = {"icao": "CYYZ", "local_date": "2026-07-31"}
+    states = {
+        "CYYZ": {
+            "date": "2026-07-31",
+            "day_max": 29,
+            "day_max_time_local": "14:00",
+            "last_good_metar": {
+                "obs_dt": None,
+                "obs_age_min": 65,
+                "time_utc": "17:00Z",
+                "raw": "CYYZ 311700Z 15008KT 15SM FEW035 28/14 A2997",
+                "temp_c": 28,
+            },
+        }
+    }
+
+    fact = MODULE.weather_snapshot(
+        target,
+        states,
+        "2026-07-31T22:05:08+00:00",
+        "2026-07-31T22:03:22+00:00",
+    )
+
+    assert fact["observation_utc"] == "2026-07-31T17:00:00+00:00"
+    assert fact["observation_local_time"] == "2026-07-31T13:00:00-04:00"
+    assert fact["local_time"] == "2026-07-31T18:05:08-04:00"
+    assert fact["station_timezone"] == "America/Toronto"
+
+
+def test_us_official_fallback_adds_source_time_without_changing_v9_freshness():
+    observed = datetime(2026, 8, 1, 6, 52, tzinfo=timezone.utc)
+    official = {
+        "KATL": {
+            "local_date": "2026-08-01",
+            "freshest_source": "aviationweather_metar",
+            "freshest_temp_c": 25.0,
+            "awc": {"observation_utc": observed.timestamp(), "temp_c": 25.0},
+            "nws": {
+                "observation_utc": "2026-08-01T06:50:00+00:00",
+                "temp_c": 25.0,
+            },
+        }
+    }
+
+    fact = MODULE.weather_snapshot(
+        {"icao": "KATL", "local_date": "2026-08-01", "market_unit": "F"},
+        {"KATL": {"date": "2026-07-31"}},
+        "2026-08-01T07:14:00+00:00",
+        "2026-08-01T07:13:00+00:00",
+        official,
+    )
+
+    assert fact["date_aligned"] is False
+    assert fact["fresh"] is False
+    assert fact["source"] == "aviationweather_metar"
+    assert fact["source_role"] == "us_official_fallback"
+    assert fact["observation_utc"] == "2026-08-01T06:52:00+00:00"
+    assert fact["observation_local_time"] == "2026-08-01T02:52:00-04:00"
+    assert fact["capture_local_time"] == "2026-08-01T03:14:00-04:00"
+    assert fact["observed_max_market_unit"] == 77.0
+
+
+def test_metar_time_reconstruction_handles_month_boundary():
+    observed = MODULE.metar_observation_time_utc(
+        {"raw": "METAR WSSS 312330Z 18004KT 9999 FEW018 29/25 Q1008"},
+        "2026-08-01T00:05:00+00:00",
+    )
+
+    assert observed.isoformat() == "2026-07-31T23:30:00+00:00"
 
 
 def test_weather_snapshot_rejects_future_or_stale_observation():
