@@ -1,0 +1,474 @@
+#!/usr/bin/env python3
+from __future__ import annotations
+
+"""Capture Hong Kong Observatory live and settlement temperature separately.
+
+HKO Regional Weather is the provisional intraday truth for the Hong Kong
+market.  HKO Daily Extract / Absolute Daily Max is the final settlement truth.
+VHHH is retained as nearby aviation context and can never set HKO temperature.
+"""
+
+import argparse
+import hashlib
+import html
+import json
+import math
+import os
+import re
+import tempfile
+import urllib.error
+import urllib.request
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+from zoneinfo import ZoneInfo
+
+
+ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents[1]))
+OUT = ROOT / "outputs"
+REGIONAL_URL = "https://www.weather.gov.hk/textonly/v2/forecast/text_readings_v2_e.htm"
+DAILY_EXTRACT_URL = "https://www.weather.gov.hk/cis/dailyExtract/dailyExtract_{year}{month:02d}.xml"
+HOURLY_RAINFALL_URL = "https://data.weather.gov.hk/weatherAPI/opendata/hourlyRainfall.php?lang=en"
+CURRENT_WEATHER_URL = "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rhrread&lang=en"
+VHHH_METAR_URL = "https://aviationweather.gov/api/data/metar?ids=VHHH&format=json"
+HKO_TZ = ZoneInfo("Asia/Hong_Kong")
+SCHEMA_VERSION = "hko_official_temperature_v2"
+COLLECTOR_VERSION = "hko_source_roles_v2"
+
+
+def collector_sha256(path: Path | None = None) -> str:
+    return hashlib.sha256((path or Path(__file__).resolve()).read_bytes()).hexdigest()
+
+
+def fetch_text(url: str, *, timeout: float = 15.0) -> str:
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "PolymeteoHKOCollector/2.0"}
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return response.read().decode("utf-8", errors="replace")
+
+
+def fetch_json(url: str, *, timeout: float = 15.0) -> Any:
+    return json.loads(fetch_text(url, timeout=timeout))
+
+
+def number(value: Any) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def parse_regional_weather(raw_html: str) -> dict[str, Any]:
+    text = html.unescape(re.sub(r"<[^>]+>", " ", raw_html)).replace("\r", "")
+    timestamp_match = re.search(
+        r"Latest readings recorded at\s+(\d{1,2}:\d{2})\s+Hong Kong Time\s+"
+        r"(\d{1,2}\s+[A-Za-z]+\s+\d{4})",
+        text,
+    )
+    row_match = re.search(
+        r"HK Observatory\s+(-?\d+(?:\.\d+)?)\s+(\d+|N/A)\s+"
+        r"(-?\d+(?:\.\d+)?)\s*/\s*(-?\d+(?:\.\d+)?)",
+        text,
+    )
+    if not timestamp_match or not row_match:
+        raise ValueError("HKO regional weather row or timestamp not found")
+    airport_match = re.search(
+        r"Chek Lap Kok\s+(-?\d+(?:\.\d+)?)\s+(\d+|N/A)\s+"
+        r"(-?\d+(?:\.\d+)?)\s*/\s*(-?\d+(?:\.\d+)?)",
+        text,
+    )
+    observed_local = datetime.strptime(
+        f"{timestamp_match.group(1)} {timestamp_match.group(2)}",
+        "%H:%M %d %B %Y",
+    ).replace(tzinfo=HKO_TZ)
+    return {
+        "date": observed_local.date().isoformat(),
+        "observed_at_local": observed_local.isoformat(),
+        "observed_at_utc": observed_local.astimezone(timezone.utc).isoformat(),
+        "current_temp_c": float(row_match.group(1)),
+        "relative_humidity_pct": (
+            float(row_match.group(2)) if row_match.group(2) != "N/A" else None
+        ),
+        "daily_max_c": float(row_match.group(3)),
+        "daily_min_c": float(row_match.group(4)),
+        "hka_current_temp_c": (
+            float(airport_match.group(1)) if airport_match else None
+        ),
+        "hka_daily_max_c": (
+            float(airport_match.group(3)) if airport_match else None
+        ),
+        "hka_daily_min_c": (
+            float(airport_match.group(4)) if airport_match else None
+        ),
+    }
+
+
+def parse_hourly_rainfall(payload: Any) -> dict[str, Any]:
+    if isinstance(payload, dict) and payload.get("_fetch_error"):
+        return {"status": "unavailable", "error": payload["_fetch_error"]}
+    rows = payload.get("hourlyRainfall") if isinstance(payload, dict) else []
+    row = next(
+        (
+            item
+            for item in rows or []
+            if isinstance(item, dict)
+            and (
+                str(item.get("automaticWeatherStationID") or "") == "RF023"
+                or str(item.get("automaticWeatherStation") or "")
+                == "Hong Kong Observatory"
+            )
+        ),
+        None,
+    )
+    if not isinstance(row, dict):
+        return {"status": "unavailable", "error": "HKO rainfall row absent"}
+    observed = datetime.fromisoformat(str(payload.get("obsTime") or ""))
+    rainfall = number(row.get("value"))
+    return {
+        "status": "available" if rainfall is not None else "unavailable",
+        "observed_at_utc": observed.astimezone(timezone.utc).isoformat(),
+        "rainfall_last_hour_mm": rainfall,
+        "source": "Hong Kong Observatory automatic weather station",
+        "source_url": HOURLY_RAINFALL_URL,
+        "provisional": True,
+    }
+
+
+def parse_current_weather(payload: Any) -> dict[str, Any]:
+    if isinstance(payload, dict) and payload.get("_fetch_error"):
+        return {"status": "unavailable", "error": payload["_fetch_error"]}
+    if not isinstance(payload, dict):
+        return {"status": "unavailable", "error": "invalid current weather"}
+    try:
+        observed = datetime.fromisoformat(str(payload.get("updateTime") or ""))
+    except ValueError:
+        return {"status": "unavailable", "error": "current weather time absent"}
+    warnings = [str(value) for value in payload.get("warningMessage") or [] if str(value)]
+    return {
+        "status": "available",
+        "observed_at_utc": observed.astimezone(timezone.utc).isoformat(),
+        "weather_icon_codes": [
+            int(value) for value in payload.get("icon") or [] if str(value).isdigit()
+        ],
+        "thunderstorm_warning": any("thunderstorm" in value.lower() for value in warnings),
+        "warning_messages": warnings,
+        "source": "Hong Kong Observatory current weather report",
+        "source_url": CURRENT_WEATHER_URL,
+    }
+
+
+def parse_vhhh_metar(payload: Any) -> dict[str, Any]:
+    unavailable = {
+        "station": "VHHH",
+        "role": "nearby_aviation_reference",
+        "decision_influence": False,
+        "cannot_set_hko_maximum": True,
+    }
+    if isinstance(payload, dict) and payload.get("_fetch_error"):
+        return {**unavailable, "status": "unavailable", "error": payload["_fetch_error"]}
+    row = payload[0] if isinstance(payload, list) and payload else None
+    if not isinstance(row, dict) or str(row.get("icaoId") or "").upper() != "VHHH":
+        return {**unavailable, "status": "unavailable", "error": "VHHH METAR absent"}
+    try:
+        observed = datetime.fromisoformat(
+            str(row.get("reportTime") or "").replace("Z", "+00:00")
+        )
+    except ValueError:
+        observed = None
+    return {
+        **unavailable,
+        "status": "available",
+        "observed_at_utc": (
+            observed.astimezone(timezone.utc).isoformat() if observed else None
+        ),
+        "temp_c": number(row.get("temp")),
+        "dew_point_c": number(row.get("dewp")),
+        "wind_direction_deg": number(row.get("wdir")),
+        "wind_speed_kt": number(row.get("wspd")),
+        "visibility": str(row.get("visib") or ""),
+        "pressure_hpa": number(row.get("altim")),
+        "phenomena": str(row.get("wxString") or ""),
+        "cloud_cover": str(row.get("cover") or ""),
+        "raw_metar": str(row.get("rawOb") or ""),
+        "source": "NOAA Aviation Weather global METAR",
+        "source_url": VHHH_METAR_URL,
+    }
+
+
+def parse_daily_extract(raw_json: str, target_date: date) -> float | None:
+    payload = json.loads(raw_json)
+    for month in payload.get("stn", {}).get("data", []):
+        if int(month.get("month", -1)) != target_date.month:
+            continue
+        for row in month.get("dayData", []):
+            if not isinstance(row, list) or len(row) < 3:
+                continue
+            if str(row[0]).strip().isdigit() and int(str(row[0]).strip()) == target_date.day:
+                return number(row[2])
+    return None
+
+
+def same_date_previous(previous: Any, target_date: date) -> dict[str, Any]:
+    if isinstance(previous, dict) and str(previous.get("date") or "") == target_date.isoformat():
+        return previous
+    return {}
+
+
+def build_snapshot(
+    target_date: date,
+    *,
+    regional_html: str | None,
+    daily_extract_json: str | None,
+    final_source_status: str,
+    source_errors: dict[str, str] | None = None,
+    hourly_rainfall_json: Any | None = None,
+    current_weather_json: Any | None = None,
+    vhhh_metar_json: Any | None = None,
+    previous_snapshot: dict[str, Any] | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    generated = (now or datetime.now(timezone.utc)).astimezone(timezone.utc).replace(microsecond=0)
+    previous = same_date_previous(previous_snapshot, target_date)
+    errors = dict(source_errors or {})
+    regional: dict[str, Any] = {}
+    if regional_html:
+        try:
+            regional = parse_regional_weather(regional_html)
+        except (TypeError, ValueError) as exc:
+            errors["hko_live"] = f"{type(exc).__name__}: {exc}"
+    same_live_date = regional.get("date") == target_date.isoformat()
+    observed_at = (
+        datetime.fromisoformat(str(regional["observed_at_utc"]))
+        if same_live_date and regional.get("observed_at_utc")
+        else None
+    )
+    age_minutes = (
+        round((generated - observed_at).total_seconds() / 60.0, 1)
+        if observed_at
+        else None
+    )
+    live_current = number(regional.get("current_temp_c")) if same_live_date else None
+    live_max = number(regional.get("daily_max_c")) if same_live_date else None
+    previous_hko_max = number(
+        previous.get("hko_running_daily_max_c", previous.get("provisional_daily_max_c"))
+    )
+    hko_running_max = max(
+        value for value in (live_max, live_current, previous_hko_max) if value is not None
+    ) if any(value is not None for value in (live_max, live_current, previous_hko_max)) else None
+
+    final_max = None
+    if daily_extract_json:
+        try:
+            final_max = parse_daily_extract(daily_extract_json, target_date)
+        except (json.JSONDecodeError, TypeError, ValueError) as exc:
+            errors["hko_final"] = f"{type(exc).__name__}: {exc}"
+            final_source_status = "final_fetch_error"
+    if final_max is not None:
+        final_source_status = "final_published"
+        hko_running_max = max(
+            value for value in (hko_running_max, final_max) if value is not None
+        )
+
+    if live_current is not None and age_minutes is not None and -5 <= age_minutes <= 35:
+        live_source_status = "live_provisional_available"
+    elif live_current is not None:
+        live_source_status = "live_provisional_stale"
+    else:
+        live_source_status = "live_source_missing"
+    selected_max = final_max if final_max is not None else hko_running_max
+    if final_max is not None:
+        settlement_status = "verified_final"
+    elif live_source_status == "live_provisional_available" and selected_max is not None:
+        settlement_status = "verified_live_provisional"
+    elif selected_max is not None:
+        settlement_status = "stale_live_provisional"
+    else:
+        settlement_status = "unavailable"
+
+    aviation = parse_vhhh_metar(vhhh_metar_json) if vhhh_metar_json is not None else {
+        "station": "VHHH",
+        "role": "nearby_aviation_reference",
+        "decision_influence": False,
+        "cannot_set_hko_maximum": True,
+        "status": "unavailable",
+    }
+    vhhh_current = number(aviation.get("temp_c"))
+    hka_regional_current = (
+        number(regional.get("hka_current_temp_c")) if same_live_date else None
+    )
+    hka_regional_max = (
+        number(regional.get("hka_daily_max_c")) if same_live_date else None
+    )
+    previous_vhhh_max = number(previous.get("vhhh_running_daily_max_c"))
+    vhhh_running_max = max(
+        value
+        for value in (vhhh_current, hka_regional_current, hka_regional_max, previous_vhhh_max)
+        if value is not None
+    ) if any(
+        value is not None
+        for value in (vhhh_current, hka_regional_current, hka_regional_max, previous_vhhh_max)
+    ) else None
+    current_delta = (
+        round(live_current - vhhh_current, 3)
+        if live_current is not None and vhhh_current is not None
+        else None
+    )
+    max_delta = (
+        round(hko_running_max - vhhh_running_max, 3)
+        if hko_running_max is not None and vhhh_running_max is not None
+        else None
+    )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "collector_version": COLLECTOR_VERSION,
+        "collector_sha256": collector_sha256(),
+        "generated_at_utc": generated.isoformat(),
+        "station": "HKO",
+        "market_station": "HKO",
+        "actual_observation_station": "HKO",
+        "physical_pass_station": "HKO",
+        "settlement_station": "HKO",
+        "nearby_aviation_reference": "VHHH",
+        "date": target_date.isoformat(),
+        "settlement_source_status": settlement_status,
+        "live_source_status": live_source_status,
+        "final_source_status": final_source_status,
+        "settlement_source": "Hong Kong Observatory Daily Extract / Absolute Daily Max",
+        "live_source": "Hong Kong Observatory Regional Weather",
+        "live_source_url": REGIONAL_URL,
+        "final_source_url": DAILY_EXTRACT_URL.format(year=target_date.year, month=target_date.month),
+        "observed_at_local": regional.get("observed_at_local") if same_live_date else None,
+        "observed_at_utc": regional.get("observed_at_utc") if same_live_date else None,
+        "age_minutes": age_minutes,
+        "hko_current_temp_c": live_current,
+        "hko_running_daily_max_c": hko_running_max,
+        "hko_final_daily_max_c": final_max,
+        "current_temp_c": live_current,
+        "relative_humidity_pct": regional.get("relative_humidity_pct") if same_live_date else None,
+        "daily_min_c": number(regional.get("daily_min_c")) if same_live_date else None,
+        "daily_max_c": selected_max,
+        "provisional_daily_max_c": hko_running_max,
+        "final_daily_max_c": final_max,
+        "market_bucket": math.floor(selected_max) if selected_max is not None else None,
+        "bucket_rule": "one_decimal_floor",
+        "final_published": final_max is not None,
+        "vhhh_current_temp_c": vhhh_current,
+        "vhhh_running_daily_max_c": vhhh_running_max,
+        "hka_regional_current_temp_c": hka_regional_current,
+        "hka_regional_daily_max_c": hka_regional_max,
+        "hko_vhhh_delta_c": current_delta,
+        "hko_vhhh_running_max_delta_c": max_delta,
+        "official_rainfall": parse_hourly_rainfall(hourly_rainfall_json) if hourly_rainfall_json is not None else {},
+        "official_current_weather": parse_current_weather(current_weather_json) if current_weather_json is not None else {},
+        "aviation_context": aviation,
+        "source_errors": errors,
+        "source_roles": {
+            "HKO": "live_temperature_and_final_settlement",
+            "VHHH": "nearby_aviation_reference_no_decision_influence",
+        },
+        "safety": {
+            "paper_only": True,
+            "live_enabled": False,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "risk_changed": False,
+        },
+    }
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def append_archive(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def collect_snapshot(
+    target_date: date,
+    *,
+    previous_snapshot: dict[str, Any] | None = None,
+    text_fetcher: Callable[..., str] = fetch_text,
+    json_fetcher: Callable[..., Any] = fetch_json,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    errors: dict[str, str] = {}
+    try:
+        regional_html = text_fetcher(REGIONAL_URL)
+    except Exception as exc:
+        regional_html = None
+        errors["hko_live"] = f"{type(exc).__name__}: {exc}"
+    try:
+        daily_extract_json = text_fetcher(
+            DAILY_EXTRACT_URL.format(year=target_date.year, month=target_date.month)
+        )
+        final_status = "final_not_published"
+    except urllib.error.HTTPError as exc:
+        daily_extract_json = None
+        final_status = "final_not_published" if exc.code == 404 else "final_fetch_error"
+        if exc.code != 404:
+            errors["hko_final"] = f"HTTPError: {exc}"
+    except Exception as exc:
+        daily_extract_json = None
+        final_status = "final_fetch_error"
+        errors["hko_final"] = f"{type(exc).__name__}: {exc}"
+
+    optional: dict[str, Any] = {}
+    for name, url in (
+        ("hourly_rainfall_json", HOURLY_RAINFALL_URL),
+        ("current_weather_json", CURRENT_WEATHER_URL),
+        ("vhhh_metar_json", VHHH_METAR_URL),
+    ):
+        try:
+            optional[name] = json_fetcher(url)
+        except Exception as exc:
+            optional[name] = {"_fetch_error": f"{type(exc).__name__}: {exc}"}
+    return build_snapshot(
+        target_date,
+        regional_html=regional_html,
+        daily_extract_json=daily_extract_json,
+        final_source_status=final_status,
+        source_errors=errors,
+        previous_snapshot=previous_snapshot,
+        now=now,
+        **optional,
+    )
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Capture official HKO live and final temperature.")
+    parser.add_argument("--date", default=datetime.now(HKO_TZ).date().isoformat())
+    parser.add_argument("--output", type=Path, default=OUT / "hko_official_temperature_latest.json")
+    parser.add_argument("--archive-dir", type=Path, default=OUT / "hko_official_temperature_archive")
+    args = parser.parse_args()
+    target_date = date.fromisoformat(args.date)
+    snapshot = collect_snapshot(target_date, previous_snapshot=read_json(args.output))
+    atomic_json(args.output, snapshot)
+    append_archive(args.archive_dir / f"snapshots_{target_date.isoformat()}.jsonl", snapshot)
+    print(json.dumps(snapshot, ensure_ascii=False, sort_keys=True))
+    return 0 if snapshot["settlement_source_status"] != "unavailable" else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

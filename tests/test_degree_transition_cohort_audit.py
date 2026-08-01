@@ -111,6 +111,94 @@ def test_clean_open_cohort_passes():
     assert audit["positions"]["total"] == 1
 
 
+def test_damaged_hko_passport_is_preserved_but_excluded_from_proof():
+    hko = position(city="Hong Kong")
+    hko["entry_passport"]["market_identity"] = {"station": "HKO"}
+    hko["entry_passport"]["weather_snapshot"].update(
+        {
+            "source": "AviationWX",
+            "observation_source_station": "VHHH",
+        }
+    )
+    hko.update(
+        {
+            "official_result_confirmed": True,
+            "local_day_finished": True,
+            "pnl": {
+                "fast_tp25": -1.0,
+                "partial_25_75": -1.0,
+                "hold": -1.0,
+            },
+        }
+    )
+    state = {"active": {}, "awaiting_settlement": {}, "closed": {"HKO|day": hko}}
+    frozen_report = report(entries=1, open_positions=0, closed=1)
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    assert audit_result["status"] == "WARN"
+    assert "frozen_hko_source_contract_invalid" in audit_result["warnings"]
+    contract = audit_result["details"]["frozen_hko_source_contract"]
+    assert contract["invalid_hko_positions"] == ["HKO|day"]
+    assert contract["raw_officially_settled_closed"] == 1
+    assert contract["eligible_officially_settled_closed"] == 0
+    assert contract["history_rewritten"] is False
+
+
+def test_repaired_hko_passport_is_eligible_for_proof():
+    hko = position(city="Hong Kong")
+    hko["entry_passport"]["market_identity"] = {"station": "HKO"}
+    hko["entry_passport"]["weather_snapshot"].update(
+        {
+            "source": "Hong Kong Observatory Regional Weather",
+            "market_station": "HKO",
+            "settlement_station": "HKO",
+            "physical_pass_station": "HKO",
+            "aviation_context_station": "VHHH",
+            "bucket_rule": "one_decimal_floor",
+            "observation_source_station": "HKO",
+            "source_station": "HKO",
+            "hko_running_daily_max_c": 28.9,
+            "aviation_context": {
+                "station": "VHHH",
+                "decision_influence": False,
+            },
+        }
+    )
+    hko.update(
+        {
+            "official_result_confirmed": True,
+            "local_day_finished": True,
+            "pnl": {
+                "fast_tp25": 1.0,
+                "partial_25_75": 2.0,
+                "hold": 3.0,
+            },
+        }
+    )
+    state = {"active": {}, "awaiting_settlement": {}, "closed": {"HKO|day": hko}}
+    frozen_report = report(entries=1, open_positions=0, closed=1)
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    contract = audit_result["details"]["frozen_hko_source_contract"]
+    assert contract["invalid_hko_positions"] == []
+    assert contract["eligible_officially_settled_closed"] == 1
+    assert contract["eligible_pnl_after_costs"]["hold"] == 3.0
+
+
 def test_mixed_adapter_is_warning_but_mixed_contract_is_error():
     first = position(city="One")
     second = position(city="Two")

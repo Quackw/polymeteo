@@ -87,10 +87,49 @@ def build_reconciliation(
             not in audit_warnings
         )
     )
-    official_closed = int(
+    raw_official_closed = int(
         cohort_report.get("officially_settled_closed") or 0
     )
-    gate = cohort_report.get("evidence_gate") or {}
+    hko_contract = (
+        (cohort_audit.get("details") or {}).get(
+            "frozen_hko_source_contract"
+        )
+        or {}
+    )
+    hko_contract_applies = hko_contract.get("applicable") is True
+    official_closed = int(
+        hko_contract.get(
+            "eligible_officially_settled_closed",
+            raw_official_closed,
+        )
+        if hko_contract_applies
+        else raw_official_closed
+        or 0
+    )
+    raw_gate = cohort_report.get("evidence_gate") or {}
+    gate = dict(raw_gate)
+    if hko_contract_applies:
+        gate["independent_closed"] = int(
+            hko_contract.get(
+                "eligible_independent_closed",
+                gate.get("independent_closed") or 0,
+            )
+        )
+        gate["independent_days"] = int(
+            hko_contract.get(
+                "eligible_independent_days",
+                gate.get("independent_days") or 0,
+            )
+        )
+        gate["met"] = bool(
+            gate["independent_closed"]
+            >= int(gate.get("required_independent_closed") or 20)
+            and gate["independent_days"]
+            >= int(gate.get("required_independent_days") or 3)
+        )
+        gate["excluded_hko_source_contract_positions"] = len(
+            hko_contract.get("invalid_officially_closed_hko_positions") or []
+        )
     gate_met = gate.get("met") is True
     financial_claims_allowed = (
         audit_ok
@@ -109,16 +148,21 @@ def build_reconciliation(
     else:
         status = "WAITING_FOR_FIRST_OFFICIAL_CLOSE"
 
-    selected_pnl = policy_values(
-        cohort_report.get("pnl_after_costs")
-        if financial_claims_allowed
-        else {}
-    )
-    without_largest = policy_values(
-        cohort_report.get("pnl_without_largest_winner")
-        if financial_claims_allowed
-        else {}
-    )
+    if not financial_claims_allowed:
+        pnl_source: dict[str, Any] = {}
+        without_largest_source: dict[str, Any] = {}
+    elif hko_contract_applies:
+        pnl_source = hko_contract.get("eligible_pnl_after_costs") or {}
+        without_largest_source = (
+            hko_contract.get("eligible_pnl_without_largest_winner") or {}
+        )
+    else:
+        pnl_source = cohort_report.get("pnl_after_costs") or {}
+        without_largest_source = (
+            cohort_report.get("pnl_without_largest_winner") or {}
+        )
+    selected_pnl = policy_values(pnl_source)
+    without_largest = policy_values(without_largest_source)
 
     census_claims_ready = (
         census_report.get("financial_claims_ready") is True
@@ -169,6 +213,8 @@ def build_reconciliation(
                 or 0
             ),
             "officially_settled_closed": official_closed,
+            "raw_officially_settled_closed": raw_official_closed,
+            "hko_source_contract": hko_contract,
             "provisional_replacement_closed": int(
                 (
                     frozen_evidence.get("provisional_replacement_closed")

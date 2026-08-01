@@ -13,6 +13,9 @@ class MarketSourcePassport:
     physical_pass_station: str
     nearby_aviation_references: tuple[str, ...] = ()
     strict_source_identity: bool = True
+    live_temperature_station: str | None = None
+    settlement_source: str | None = None
+    bucket_rule: str = "centered_whole_degree"
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -26,6 +29,9 @@ MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
         settlement_station="HKO",
         physical_pass_station="HKO",
         nearby_aviation_references=("VHHH",),
+        live_temperature_station="HKO",
+        settlement_source="HKO Daily Extract / Absolute Daily Max",
+        bucket_rule="one_decimal_floor",
     ),
     "ZGGG": MarketSourcePassport(
         market_station="ZGGG",

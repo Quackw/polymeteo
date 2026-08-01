@@ -146,6 +146,144 @@ def frozen_evidence_rows(
     return selected
 
 
+def hko_source_contract_audit(
+    rows: list[dict[str, Any]],
+    report: dict[str, Any],
+) -> dict[str, Any]:
+    """Partition damaged pre-repair HKO passports from proof accounting.
+
+    Positions stay in state and journals.  This audit only controls which
+    officially closed rows may support the 20-case evidence claim.
+    """
+
+    frozen = report.get("frozen_evidence_cohort") or {}
+    applicable = bool(
+        frozen.get("version_locked") is True
+        and frozen.get("started_at_utc")
+        and frozen.get("adapter_code_sha256")
+        and frozen.get("contract_code_sha256")
+    )
+    if not applicable:
+        return {
+            "scope": "frozen_evidence_cohort",
+            "applicable": False,
+            "reason": "frozen_evidence_identity_unavailable",
+            "invalid_hko_positions": [],
+            "history_rewritten": False,
+        }
+
+    def is_hko(row: dict[str, Any]) -> bool:
+        position = row["position"]
+        if str(row["key"]).upper().startswith("HKO"):
+            return True
+        if "hong kong" in str(position.get("city") or "").lower():
+            return True
+        return any(
+            str((passport.get("market_identity") or {}).get("station") or "").upper()
+            == "HKO"
+            for passport in position_passports(position)
+        )
+
+    def passport_is_valid(passport: dict[str, Any]) -> bool:
+        weather = passport.get("weather_snapshot") or {}
+        source = str(weather.get("source") or "").lower()
+        hko_max = weather.get("hko_final_daily_max_c")
+        if hko_max is None:
+            hko_max = weather.get("hko_running_daily_max_c")
+        return bool(
+            isinstance(weather, dict)
+            and weather.get("market_station") == "HKO"
+            and weather.get("settlement_station") == "HKO"
+            and weather.get("physical_pass_station") == "HKO"
+            and weather.get("aviation_context_station") == "VHHH"
+            and weather.get("bucket_rule") == "one_decimal_floor"
+            and weather.get("observation_source_station") == "HKO"
+            and weather.get("source_station") == "HKO"
+            and "hong kong observatory" in source
+            and hko_max is not None
+            and (weather.get("aviation_context") or {}).get(
+                "decision_influence"
+            )
+            is False
+        )
+
+    selected = frozen_evidence_rows(rows, report)
+    official = [
+        row
+        for row in selected
+        if row["lifecycle"] == "closed"
+        and row["position"].get("official_result_confirmed") is True
+        and row["position"].get("local_day_finished") is True
+    ]
+    invalid = [
+        row
+        for row in selected
+        if is_hko(row)
+        and (
+            not position_passports(row["position"])
+            or not all(
+                passport_is_valid(passport)
+                for passport in position_passports(row["position"])
+            )
+        )
+    ]
+    invalid_keys = {row["key"] for row in invalid}
+    eligible_official = [row for row in official if row["key"] not in invalid_keys]
+    official_invalid = [row for row in official if row["key"] in invalid_keys]
+    independent_keys = {
+        (
+            str(row["position"].get("city") or ""),
+            str(row["position"].get("market_date") or ""),
+        )
+        for row in eligible_official
+        if row["position"].get("city") and row["position"].get("market_date")
+    }
+    independent_days = {market_date for _, market_date in independent_keys}
+
+    def values(policy: str) -> list[float]:
+        result = []
+        for row in eligible_official:
+            value = (row["position"].get("pnl") or {}).get(policy)
+            if isinstance(value, (int, float)):
+                result.append(float(value))
+        return result
+
+    def without_largest_winner(items: list[float]) -> float:
+        ordered = sorted(items, reverse=True)
+        if ordered and ordered[0] > 0:
+            ordered = ordered[1:]
+        return round(sum(ordered), 6)
+
+    policies = sorted(POLICIES)
+    return {
+        "scope": "frozen_evidence_cohort",
+        "applicable": True,
+        "contract": "HKO official temperature and settlement; VHHH context only",
+        "hko_positions_checked": sum(is_hko(row) for row in selected),
+        "invalid_hko_positions": sorted(invalid_keys),
+        "invalid_hko_positions_by_lifecycle": {
+            lifecycle: sorted(
+                row["key"] for row in invalid if row["lifecycle"] == lifecycle
+            )
+            for lifecycle in ("active", "awaiting_settlement", "closed")
+        },
+        "invalid_officially_closed_hko_positions": sorted(
+            row["key"] for row in official_invalid
+        ),
+        "raw_officially_settled_closed": len(official),
+        "eligible_officially_settled_closed": len(eligible_official),
+        "eligible_independent_closed": len(independent_keys),
+        "eligible_independent_days": len(independent_days),
+        "eligible_pnl_after_costs": {
+            policy: round(sum(values(policy)), 6) for policy in policies
+        },
+        "eligible_pnl_without_largest_winner": {
+            policy: without_largest_winner(values(policy)) for policy in policies
+        },
+        "history_rewritten": False,
+    }
+
+
 def frozen_entry_quote_age_audit(
     rows: list[dict[str, Any]],
     report: dict[str, Any],
@@ -742,6 +880,9 @@ def audit_cohort(
     )
     open_exit_evidence = frozen_open_exit_evidence(rows, report)
     passport_coverage = frozen_passport_coverage(rows, report)
+    hko_source_contract = hko_source_contract_audit(rows, report)
+    if hko_source_contract.get("invalid_hko_positions"):
+        warnings.append("frozen_hko_source_contract_invalid")
     if (
         passport_coverage["missing_core_weather_by_passport"]
         or passport_coverage["missing_core_model_by_passport"]
@@ -842,6 +983,7 @@ def audit_cohort(
             "frozen_entry_quote_age": entry_quote_age,
             "frozen_open_exit_evidence": open_exit_evidence,
             "frozen_passport_coverage": passport_coverage,
+            "frozen_hko_source_contract": hko_source_contract,
             "adapter_versions": dict(sorted(adapter_hashes.items())),
             "adapter_version_classification": (
                 adapter_version_classification

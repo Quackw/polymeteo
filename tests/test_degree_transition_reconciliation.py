@@ -202,3 +202,35 @@ def test_reconciliation_surfaces_passport_coverage():
     coverage = report["selected_positions"]["passport_coverage"]
     assert coverage["passports_checked"] == 16
     assert coverage["core_weather_complete"] == 16
+
+
+def test_reconciliation_excludes_damaged_hko_from_twenty_case_gate():
+    cohort_report = cohort(official_closed=20, gate_met=True)
+    cohort_audit = audit("WARN", ["frozen_hko_source_contract_invalid"])
+    cohort_audit["details"]["frozen_hko_source_contract"] = {
+        "applicable": True,
+        "eligible_officially_settled_closed": 19,
+        "eligible_independent_closed": 19,
+        "eligible_independent_days": 3,
+        "invalid_officially_closed_hko_positions": ["HKO|2026-08-01"],
+        "eligible_pnl_after_costs": {
+            "fast_tp25": 0.5,
+            "partial_25_75": 1.0,
+            "hold": 1.5,
+        },
+        "eligible_pnl_without_largest_winner": {
+            "fast_tp25": 0.1,
+            "partial_25_75": 0.2,
+            "hold": 0.3,
+        },
+        "history_rewritten": False,
+    }
+
+    reconciled = build_reconciliation(cohort_report, cohort_audit, census())
+
+    assert reconciled["status"] == "COLLECTING_MORE_OFFICIAL_CLOSES"
+    selected = reconciled["selected_positions"]
+    assert selected["raw_officially_settled_closed"] == 20
+    assert selected["officially_settled_closed"] == 19
+    assert selected["evidence_gate"]["met"] is False
+    assert selected["pnl_after_costs"]["hold"] == 1.5

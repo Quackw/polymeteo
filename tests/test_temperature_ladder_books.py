@@ -132,6 +132,123 @@ def test_exact_bucket_probability_respects_fahrenheit_width():
     assert c["probability"] > f["probability"] > 0
 
 
+def test_hko_decimal_bucket_uses_floor_ranges_not_half_degree_rounding():
+    exact = MODULE.bucket_interval_c({
+        "icao": "HKO", "bucket_c": 28, "bucket_label": "28°C", "market_unit": "C"
+    })
+    lower = MODULE.bucket_interval_c({
+        "icao": "HKO", "bucket_c": 22, "bucket_label": "22°C or below", "market_unit": "C"
+    })
+    upper = MODULE.bucket_interval_c({
+        "icao": "HKO", "bucket_c": 32, "bucket_label": "32°C or higher", "market_unit": "C"
+    })
+
+    assert exact == (28.0, 29.0)
+    assert lower == (None, 23.0)
+    assert upper == (32.0, None)
+    assert MODULE.interval_contains(28.9, exact) is True
+    assert MODULE.interval_contains(29.0, exact) is False
+
+
+def test_hko_atomic_enrichment_overlays_city_truth_and_nests_vhhh(monkeypatch, tmp_path):
+    official_path = tmp_path / "hko.json"
+    official_path.write_text(json.dumps({
+        "station": "HKO",
+        "actual_observation_station": "HKO",
+        "date": "2026-08-01",
+        "generated_at_utc": "2026-08-01T07:00:00+00:00",
+        "observed_at_utc": "2026-08-01T06:55:00+00:00",
+        "age_minutes": 5,
+        "hko_current_temp_c": 27.3,
+        "hko_running_daily_max_c": 28.9,
+        "hko_final_daily_max_c": None,
+        "vhhh_current_temp_c": 30.5,
+        "vhhh_running_daily_max_c": 30.5,
+        "hko_vhhh_delta_c": -3.2,
+        "daily_max_c": 28.9,
+        "market_bucket": 28,
+        "settlement_source_status": "verified_live_provisional",
+        "live_source_status": "live_provisional_available",
+        "final_source_status": "final_not_published",
+        "live_source": "Hong Kong Observatory Regional Weather",
+        "settlement_source": "HKO Daily Extract",
+        "aviation_context": {"station": "VHHH", "temp_c": 30.5, "decision_influence": False},
+    }), encoding="utf-8")
+    monkeypatch.setattr(MODULE, "latest_model", lambda _path: {})
+    monkeypatch.setattr(MODULE, "latest_herbie", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_guidance", lambda _paths: {})
+    monkeypatch.setattr(MODULE, "now_utc", lambda: "2026-08-01T07:00:00+00:00")
+    monkeypatch.setattr(MODULE, "load_day_state", lambda _path: {
+        "HKO": {
+            "date": "2026-08-01",
+            "day_max": 30.5,
+            "day_max_time_local": "11:14",
+            "last_good_metar": {
+                "obs_dt": "2026-08-01T06:50:00+00:00",
+                "temp_c": 30.0,
+                "source": "AviationWX",
+                "phenomena": ["TSRA"],
+            },
+            "last_day_state_info": {
+                "state": "PEAK_LOCKED",
+                "temperature_phase": "past_peak",
+                "remaining_gain": 0.0,
+            },
+        }
+    })
+
+    rows = MODULE.enrich_targets([{
+        "icao": "HKO",
+        "city": "Hong Kong",
+        "local_date": "2026-08-01",
+        "market_unit": "C",
+        "bucket_c": 28,
+        "bucket_label": "28°C",
+        "side": "YES",
+    }], hko_official_path=official_path)
+
+    assert rows[0]["bucket_interval_c"] == {"low": 28.0, "high": 29.0}
+    facts = rows[0]["weather_facts"]
+    assert facts["current_temp_c"] == 27.3
+    assert facts["observed_max_c"] == 28.9
+    assert facts["observation_source_station"] == "HKO"
+    assert facts["temperature_phase"] is None
+    assert facts["aviation_context"]["station"] == "VHHH"
+    assert facts["aviation_context"]["decision_influence"] is False
+
+
+def test_hko_four_book_observations_share_one_generation():
+    rows = [
+        {"side": "YES", "bucket_label": "28°C", "weather_facts": {}},
+        {"side": "NO", "bucket_label": "28°C", "weather_facts": {}},
+        {"side": "YES", "bucket_label": "29°C", "weather_facts": {}},
+        {"side": "YES", "bucket_label": "30°C", "weather_facts": {}},
+    ]
+    for row in rows:
+        row.update({
+            "captured_at_utc": "2026-08-01T07:00:00+00:00",
+            "fetch_status": "ok",
+            "best_ask": 0.1,
+            "best_bid": 0.09,
+            "ask_depth_usd": 100,
+            "bid_depth_usd": 100,
+            "asks_top": [],
+            "bids_top": [],
+            "spread": 0.01,
+            "fill_1usd": {"fully_filled": True, "cost_usd": 1.0},
+            "book_timestamp": "1",
+            "book_hash": "hash",
+        })
+    MODULE.add_generation_metadata(rows, generation_id="hko-generation", builder_sha256="a" * 64)
+
+    assert {row["capture_generation_id"] for row in rows} == {"hko-generation"}
+    assert {row["weather_facts"]["capture_generation_id"] for row in rows} == {"hko-generation"}
+    assert {(row["side"], row["bucket_label"]) for row in rows} == {
+        ("YES", "28°C"), ("NO", "28°C"), ("YES", "29°C"), ("YES", "30°C")
+    }
+
+
 def test_weather_snapshot_is_temporally_aligned_and_immutable():
     target = {"icao": "EFHK", "local_date": "2026-07-12"}
     states = {"EFHK": {"date": "2026-07-12", "day_max": 27, "day_max_time_local": "13:10", "last_good_metar": {"obs_dt": "2026-07-12T10:00:00+00:00", "temp_c": 26, "phenomena": ["TSRA"]}, "last_day_state_info": {"state": "STALLING", "temperature_phase": "past_peak", "remaining_gain": .3, "trading_bias": "cancel_upper_tail"}, "last_source_qc_info": {"source_quality_grade": "A", "observation_trust_score": .9, "source_consistency_score": .95, "verification_ready_flag": True, "wu_present": True, "wu_age_min": 2, "wu_metar_delta": 0.1}}}

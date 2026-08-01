@@ -24,6 +24,7 @@ if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
 from core.peak_timing_advisory import ICAO_TIMEZONES, ZoneInfo  # noqa: E402
+from work.hko_source_roles import apply_hko_official_weather  # noqa: E402
 
 
 OUT = ROOT / "outputs" / "temperature_ladder_books"
@@ -32,6 +33,7 @@ MODEL_DIR = ROOT / "outputs" / "models"
 HERBIE_FUSION = ROOT / "outputs" / "weather_herbie_live_fusion.csv"
 DAY_STATE = Path(os.environ.get("WEATHER_DAY_STATE_PATH", ROOT / "outputs" / "weather_day_state_full_shadow.json"))
 US_OFFICIAL_SNAPSHOT = ROOT / "outputs" / "us_official_source_snapshot.json"
+HKO_OFFICIAL_SNAPSHOT = ROOT / "outputs" / "hko_official_temperature_latest.json"
 US_GUIDANCE_SNAPSHOTS = {
     "hrrr": ROOT / "outputs" / "us_hrrr_shadow_snapshot.json",
     "nbm": ROOT / "outputs" / "us_nbm_shadow_snapshot.json",
@@ -326,6 +328,14 @@ def load_us_official(path: Path) -> dict[str, dict[str, Any]]:
     return {str(row.get("station") or "").upper(): row for row in rows if isinstance(row, dict) and row.get("station")}
 
 
+def load_hko_official(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
 def load_us_guidance(paths: dict[str, Path]) -> dict[tuple[str, str], dict[str, Any]]:
     guidance: dict[tuple[str, str], dict[str, Any]] = {}
     for model, path in paths.items():
@@ -518,6 +528,17 @@ def bucket_interval_c(target: dict[str, Any]) -> tuple[float | None, float | Non
         return None
     lower_tail = label.startswith(("<=", "<", "≤")) or "or below" in label
     upper_tail = label.startswith((">=", ">", "≥")) or "or higher" in label
+    # Hong Kong resolves from HKO Absolute Daily Max reported to 0.1 C.  Its
+    # integer labels are decimal ranges: 28 means [28.0, 29.0), not 28 +/- .5.
+    hko_decimal_floor = (
+        str(target.get("icao") or "").upper() == "HKO" and unit == "C"
+    )
+    if hko_decimal_floor:
+        if lower_tail:
+            return None, round(normalized + 1.0, 6)
+        if upper_tail:
+            return round(normalized, 6), None
+        return round(normalized, 6), round(normalized + 1.0, 6)
     if lower_tail:
         return None, round(normalized + half_step, 6)
     if upper_tail:
@@ -594,10 +615,14 @@ def fresh_relation(tmax: float | None, strike: float | None, side: str, interval
     return model_relation(tmax, strike, side, interval), age
 
 
-def enrich_targets(targets: list[dict[str,Any]]) -> list[dict[str,Any]]:
+def enrich_targets(
+    targets: list[dict[str, Any]],
+    *,
+    hko_official_path: Path = HKO_OFFICIAL_SNAPSHOT,
+) -> list[dict[str, Any]]:
     ifs=latest_model(MODEL_DIR/"ifs_tmax_shadow.jsonl");aifs=latest_model(MODEL_DIR/"aifs_tmax_shadow.jsonl");herbie=latest_herbie(HERBIE_FUSION)
     hm=datetime.fromtimestamp(HERBIE_FUSION.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if HERBIE_FUSION.exists() else None
-    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); weather_time=now_utc()
+    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); hko_official=load_hko_official(hko_official_path); weather_time=now_utc()
     dm=datetime.fromtimestamp(DAY_STATE.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if DAY_STATE.exists() else None
     out=[]
     for target in targets:
@@ -608,7 +633,16 @@ def enrich_targets(targets: list[dict[str,Any]]) -> list[dict[str,Any]]:
         interval_payload=None if not interval else {"low":interval[0],"high":interval[1]}
         native_interval = bucket_interval_market_unit(target, interval)
         features={"captured_with_book":True,"bucket_interval_c":interval_payload,"exact_bucket_probability":probability,"ifs":{"tmax_c":iv,"relation":ir,"cycle_age_hours":ia,"cycle_utc":i.get("cycle_utc"),"generated_at_utc":i.get("generated_at_utc")},"aifs":{"tmax_c":av,"relation":ar,"cycle_age_hours":aa,"cycle_utc":a.get("cycle_utc"),"generated_at_utc":a.get("generated_at_utc")},"herbie":{"adjusted_tmax_c":hv,"relation":hr,"cycle_age_hours":ha,"cycle_utc":h.get("cycle_utc"),"source_snapshot_utc":hm,"fusion_status":h.get("fusion_status")}}
-        out.append({**target,"bucket_c_normalized":strike,"bucket_interval_c":interval_payload,"bucket_interval_market_unit":native_interval,"model_features":features,"weather_facts":weather_snapshot(target,states,weather_time,dm,official,guidance)})
+        facts = weather_snapshot(target,states,weather_time,dm,official,guidance)
+        if key[0] == "HKO":
+            facts = apply_hko_official_weather(
+                facts,
+                station="HKO",
+                market_date=key[1],
+                official_payload=hko_official,
+                reference_utc=weather_time,
+            )
+        out.append({**target,"bucket_c_normalized":strike,"bucket_interval_c":interval_payload,"bucket_interval_market_unit":native_interval,"model_features":features,"weather_facts":facts})
     return out
 
 

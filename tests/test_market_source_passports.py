@@ -43,6 +43,8 @@ def test_hong_kong_market_uses_hko_exclusively() -> None:
     assert passport.settlement_station == "HKO"
     assert passport.physical_pass_station == "HKO"
     assert passport.nearby_aviation_references == ("VHHH",)
+    assert passport.live_temperature_station == "HKO"
+    assert passport.bucket_rule == "one_decimal_floor"
 
 
 def test_vhhh_cannot_declare_hong_kong_bucket_physically_passed() -> None:

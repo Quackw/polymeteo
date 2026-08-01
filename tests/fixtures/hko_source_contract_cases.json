@@ -1,0 +1,55 @@
+[
+  {
+    "case_id": "hong_kong_2026-07-07",
+    "market_date": "2026-07-07",
+    "hko_final_daily_max_c": 28.6,
+    "hko_running_daily_max_c": 28.6,
+    "vhhh_running_daily_max_c": 30.0,
+    "expected_bucket": 28,
+    "expected_status": "official_final",
+    "evidence": "HKO Daily Extract fetched 2026-08-01; preserved server source-mapping lesson"
+  },
+  {
+    "case_id": "hong_kong_2026-07-27",
+    "market_date": "2026-07-27",
+    "hko_final_daily_max_c": 28.7,
+    "hko_running_daily_max_c": 28.7,
+    "vhhh_running_daily_max_c": 30.0,
+    "expected_bucket": 28,
+    "expected_status": "official_final",
+    "evidence": "HKO Daily Extract fetched 2026-08-01; preserved PHYSICALLY_PASSED incident"
+  },
+  {
+    "case_id": "hong_kong_2026-07-30",
+    "market_date": "2026-07-30",
+    "hko_final_daily_max_c": 28.8,
+    "hko_running_daily_max_c": 28.8,
+    "vhhh_running_daily_max_c": 30.0,
+    "expected_bucket": 28,
+    "expected_status": "official_final",
+    "evidence": "HKO Daily Extract fetched 2026-08-01; preserved 29->30->29->28 contour"
+  },
+  {
+    "case_id": "hong_kong_2026-07-31",
+    "market_date": "2026-07-31",
+    "hko_final_daily_max_c": null,
+    "hko_running_daily_max_c": null,
+    "vhhh_running_daily_max_c": 28.0,
+    "market_visible_bucket": 27,
+    "expected_bucket": null,
+    "expected_status": "await_official_source",
+    "evidence": "Screenshot shows market-visible 27C; HKO Daily Extract was not published at replay time"
+  },
+  {
+    "case_id": "hong_kong_2026-08-01",
+    "market_date": "2026-08-01",
+    "hko_current_temp_c": 27.3,
+    "hko_running_daily_max_c": 28.9,
+    "hko_final_daily_max_c": null,
+    "vhhh_current_temp_c": 28.0,
+    "vhhh_running_daily_max_c": 30.5,
+    "expected_bucket": 28,
+    "expected_status": "official_live_provisional",
+    "evidence": "HKO Regional Weather live capture 2026-08-01; HKA/VHHH maximum 30.5C"
+  }
+]
