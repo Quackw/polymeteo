@@ -61,6 +61,18 @@ POST_REPAIR_WEATHER_IDENTITY_FIELDS = (
     "source_status",
     "observation_time_status",
 )
+COMPARISON_EXECUTABLE_ENTRY_FIELDS = (
+    "entry_price",
+    "entry_fee_usd",
+    "entry_ask_depth_usd",
+    "entry_bid_depth_usd",
+    "entry_quote_age_seconds",
+    "entry_quote_captured_at_utc",
+    "token_id",
+    "side",
+    "bucket",
+    "unit",
+)
 MODEL_PASSPORT_CORE_FIELDS = (
     "exact_bucket_probability",
     "aifs",
@@ -359,6 +371,98 @@ def post_repair_evidence_gate(
             reasons.append("weather:date_aligned=true")
         return sorted(set(reasons))
 
+    def comparison_reasons(position: dict[str, Any]) -> list[str]:
+        reasons: list[str] = []
+        passports = position_passports(position)
+        frozen_snapshots = [
+            passport.get("comparison_ladder_snapshot") or {}
+            for passport in passports
+        ]
+        tracks = position.get("comparison_tracks") or {}
+        if not isinstance(tracks, dict):
+            return ["comparison_tracks:not_object"]
+        actual_roles = set(tracks)
+        for role in sorted(ROLES - actual_roles):
+            reasons.append(f"comparison_track:{role}:missing")
+        for role in sorted(actual_roles - ROLES):
+            reasons.append(f"comparison_track:{role}:unexpected")
+
+        track_capture_times: set[str] = set()
+        for role in sorted(ROLES & actual_roles):
+            track = tracks.get(role) or {}
+            if not isinstance(track, dict):
+                reasons.append(f"comparison_track:{role}:not_object")
+                continue
+            if track.get("comparison_role") != role:
+                reasons.append(f"comparison_track:{role}:role_mismatch")
+            execution = str(track.get("entry_execution_status") or "")
+            if execution == "executable":
+                for field in COMPARISON_EXECUTABLE_ENTRY_FIELDS:
+                    if track.get(field) is None or track.get(field) == "":
+                        reasons.append(
+                            f"comparison_track:{role}:{field}"
+                        )
+            elif execution == "unavailable":
+                if not track.get("entry_rejection"):
+                    reasons.append(
+                        f"comparison_track:{role}:entry_rejection"
+                    )
+            else:
+                reasons.append(
+                    f"comparison_track:{role}:entry_execution_status"
+                )
+            captured = str(track.get("entry_quote_captured_at_utc") or "")
+            if captured:
+                track_capture_times.add(captured)
+
+        if len(track_capture_times) > 1:
+            reasons.append("comparison_tracks:mixed_capture_times")
+
+        for index, snapshot in enumerate(frozen_snapshots):
+            suffix = f":{index}" if len(frozen_snapshots) > 1 else ""
+            if not isinstance(snapshot, dict):
+                reasons.append(f"comparison_snapshot{suffix}:not_object")
+                continue
+            if snapshot.get("schema_version") != (
+                "degree_transition_comparison_ladder_v1"
+            ):
+                reasons.append(f"comparison_snapshot{suffix}:schema_version")
+            snapshot_times: set[str] = set()
+            for role in sorted(ROLES):
+                item = snapshot.get(role)
+                if not isinstance(item, dict):
+                    reasons.append(
+                        f"comparison_snapshot{suffix}:{role}:missing"
+                    )
+                    continue
+                availability = str(item.get("availability_status") or "")
+                if availability not in {"captured", "unavailable"}:
+                    reasons.append(
+                        f"comparison_snapshot{suffix}:{role}:availability_status"
+                    )
+                captured = str(item.get("captured_at_utc") or "")
+                if captured:
+                    snapshot_times.add(captured)
+            if len(snapshot_times) > 1:
+                reasons.append(
+                    f"comparison_snapshot{suffix}:mixed_capture_times"
+                )
+            book_time = str(
+                (passports[index].get("book_snapshot") or {}).get(
+                    "captured_at_utc"
+                )
+                or ""
+            )
+            if snapshot_times and book_time not in snapshot_times:
+                reasons.append(
+                    f"comparison_snapshot{suffix}:selected_book_time_mismatch"
+                )
+            if track_capture_times and snapshot_times != track_capture_times:
+                reasons.append(
+                    f"comparison_snapshot{suffix}:track_time_mismatch"
+                )
+        return sorted(set(reasons))
+
     for row in selected:
         reasons: list[str] = []
         passports = position_passports(row["position"])
@@ -370,6 +474,7 @@ def post_repair_evidence_gate(
                 f"passport{suffix}:{reason}"
                 for reason in passport_reasons(passport)
             )
+        reasons.extend(comparison_reasons(row["position"]))
         if row["key"] in invalid_hko_keys:
             reasons.append("hko_source_contract:invalid")
         if reasons:

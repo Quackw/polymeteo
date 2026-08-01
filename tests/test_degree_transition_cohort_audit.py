@@ -551,6 +551,29 @@ def test_post_repair_gate_counts_only_complete_atomic_passports():
         policy: 0.5
         for policy in ("fast_tp25", "partial_25_75", "hold")
     }
+    for role, track in repaired["comparison_tracks"].items():
+        track.update(
+            {
+                "comparison_role": role,
+                "entry_price": 0.25,
+                "entry_fee_usd": 0.01,
+                    "entry_ask_depth_usd": 100.0,
+                    "entry_bid_depth_usd": 100.0,
+                    "entry_quote_age_seconds": 120.0,
+                "token_id": f"token-{role}",
+                "side": "NO" if role == "current_no" else "YES",
+                "bucket": 31.0,
+                "unit": "C",
+            }
+        )
+    comparison = repaired["entry_passport"]["comparison_ladder_snapshot"]
+    comparison.update(
+        {
+            "schema_version": "degree_transition_comparison_ladder_v1",
+            "market_unit": "C",
+            "observed_max": 31.0,
+        }
+    )
 
     state = {
         "active": {},
@@ -577,6 +600,99 @@ def test_post_repair_gate_counts_only_complete_atomic_passports():
     assert gate["entry_eligibility_changed"] is False
     assert gate["observations_removed"] is False
     assert "old" in gate["ineligible_positions"]
+
+
+def test_post_repair_gate_rejects_missing_comparison_role():
+    repaired = position(city="Repaired", market_date="2026-07-31")
+    weather = repaired["entry_passport"]["weather_snapshot"]
+    weather.update(
+        {
+            "capture_generation_id": "generation-a",
+            "evidence_builder_sha256": "b" * 64,
+            "capture_schema_version": "temperature_ladder_books_v2",
+            "capture_local_time": "2026-07-31T12:00:00+00:00",
+            "local_time": "2026-07-31T12:00:00+00:00",
+            "station_timezone": "UTC",
+            "source_status": "available",
+            "observation_time_status": "available",
+        }
+    )
+    del repaired["comparison_tracks"]["higher_step_2_yes"]
+    state = {
+        "active": {"repaired": repaired},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report()
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    gate = audit_cohort(state, frozen_report)["details"][
+        "post_repair_evidence_gate"
+    ]
+
+    assert gate["eligible_positions"] == 0
+    assert "comparison_track:higher_step_2_yes:missing" in (
+        gate["ineligible_positions"]["repaired"]
+    )
+
+
+def test_post_repair_gate_preserves_explicit_unavailable_observation():
+    repaired = position(city="Repaired", market_date="2026-07-31")
+    weather = repaired["entry_passport"]["weather_snapshot"]
+    weather.update(
+        {
+            "capture_generation_id": "generation-a",
+            "evidence_builder_sha256": "b" * 64,
+            "capture_schema_version": "temperature_ladder_books_v2",
+            "capture_local_time": "2026-07-31T12:00:00+00:00",
+            "local_time": "2026-07-31T12:00:00+00:00",
+            "station_timezone": "UTC",
+            "source_status": "available",
+            "observation_time_status": "available",
+        }
+    )
+    comparison = repaired["entry_passport"]["comparison_ladder_snapshot"]
+    comparison.update(
+        {
+            "schema_version": "degree_transition_comparison_ladder_v1",
+            "market_unit": "C",
+            "observed_max": 31.0,
+        }
+    )
+    for role, track in repaired["comparison_tracks"].items():
+        track.update(
+            {
+                "comparison_role": role,
+                "entry_execution_status": "unavailable",
+                "entry_rejection": "missing_ask",
+            }
+        )
+
+    state = {
+        "active": {"repaired": repaired},
+        "awaiting_settlement": {},
+        "closed": {},
+    }
+    frozen_report = report()
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    gate = audit_cohort(state, frozen_report)["details"][
+        "post_repair_evidence_gate"
+    ]
+
+    assert gate["eligible_positions"] == 1
+    assert gate["entry_eligibility_changed"] is False
+    assert gate["observations_removed"] is False
 
 
 def test_empty_bid_side_is_complete_frozen_book_evidence():
