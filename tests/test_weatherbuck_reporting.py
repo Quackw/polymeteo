@@ -298,10 +298,10 @@ def test_settlement_refresh_includes_degree_transition_event(tmp_path: Path) -> 
     assert "highest-temperature-in-helsinki-on-july-24" in slugs
 
 
-def test_settlement_refresh_prioritizes_current_v7_cohort(
+def test_settlement_refresh_prioritizes_current_v9_cohort(
     tmp_path: Path,
 ) -> None:
-    state_dir = tmp_path / "degree_transition_fee_v7"
+    state_dir = tmp_path / "degree_transition_fee_v9"
     state_dir.mkdir()
     (state_dir / "state.json").write_text(
         json.dumps(
@@ -333,10 +333,10 @@ def test_settlement_refresh_prioritizes_current_v7_cohort(
     )
 
 
-def test_settlement_readiness_proves_completed_v7_position_is_discoverable(
+def test_settlement_readiness_proves_completed_v9_position_is_discoverable(
     tmp_path: Path,
 ) -> None:
-    state_dir = tmp_path / "degree_transition_fee_v7"
+    state_dir = tmp_path / "degree_transition_fee_v9"
     state_dir.mkdir()
     (state_dir / "state.json").write_text(
         json.dumps(
@@ -367,7 +367,7 @@ def test_settlement_readiness_proves_completed_v7_position_is_discoverable(
     )
 
     assert readiness == {
-        "cohort_dir": "degree_transition_fee_v7",
+        "cohort_dir": "degree_transition_fee_v9",
         "positions_considered": 2,
         "eligible_positions": 1,
         "not_yet_eligible_positions": 1,
@@ -378,10 +378,10 @@ def test_settlement_readiness_proves_completed_v7_position_is_discoverable(
     }
 
 
-def test_settlement_readiness_names_unrecoverable_v7_position(
+def test_settlement_readiness_names_unrecoverable_v9_position(
     tmp_path: Path,
 ) -> None:
-    state_dir = tmp_path / "degree_transition_fee_v7"
+    state_dir = tmp_path / "degree_transition_fee_v9"
     state_dir.mkdir()
     (state_dir / "state.json").write_text(
         json.dumps(
@@ -413,7 +413,7 @@ def test_settlement_readiness_names_unrecoverable_v7_position(
 def test_settlement_readiness_reports_invalid_market_date(
     tmp_path: Path,
 ) -> None:
-    state_dir = tmp_path / "degree_transition_fee_v7"
+    state_dir = tmp_path / "degree_transition_fee_v9"
     state_dir.mkdir()
     (state_dir / "state.json").write_text(
         json.dumps(
@@ -439,6 +439,24 @@ def test_settlement_readiness_reports_invalid_market_date(
     assert readiness["ready"] is False
     assert readiness["positions_considered"] == 1
     assert readiness["invalid_market_date_positions"] == ["active:broken"]
+
+
+def test_settlement_refresh_health_names_current_v9_cohort(
+    tmp_path: Path,
+) -> None:
+    summary = settlement_refresh.refresh(tmp_path, max_fetch=0)
+
+    assert summary["degree_transition_v9"] == {
+        "cohort_dir": "degree_transition_fee_v9",
+        "positions_considered": 0,
+        "eligible_positions": 0,
+        "not_yet_eligible_positions": 0,
+        "discoverable_positions": 0,
+        "invalid_market_date_positions": [],
+        "missing_positions": [],
+        "ready": True,
+    }
+    assert "degree_transition_v8" not in summary
 
 
 def test_settlement_refresh_recovers_legacy_transition_slug_by_token(

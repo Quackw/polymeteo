@@ -74,6 +74,7 @@ class Candidate:
     score: float = 0.0
     reason: str = ""
     max_confirmation: str = "provisional"
+    captured_at_utc: Optional[str] = None
 
     def __post_init__(self) -> None:
         unit = self.unit.upper()

@@ -1,14 +1,17 @@
 [Unit]
 Description=Audit and reconcile the prospective degree-transition paper cohort
 After=weather-degree-transition-prospective-shadow.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/degree_transition_fee_v9/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/degree_transition_fee_v9/report.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v7/report.json
 
 [Service]
 Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/audit_degree_transition_cohort.py --state /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v7/state.json --report /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v7/report.json --output /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v7/cohort_audit.json
-ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_degree_transition_reconciliation.py --cohort-report /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v7/report.json --cohort-audit /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v7/cohort_audit.json --census-report /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v5/report.json --output /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v7/reconciliation.json
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/audit_degree_transition_cohort.py --state /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v9/state.json --report /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v9/report.json --output /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v9/cohort_audit.json
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_degree_transition_reconciliation.py --cohort-report /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v9/report.json --cohort-audit /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v9/cohort_audit.json --census-report /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v7/report.json --output /opt/weather-hunt/new-chat/outputs/degree_transition_fee_v9/reconciliation.json
 Nice=19
 IOSchedulingClass=idle
 CPUQuota=5%
@@ -19,6 +22,6 @@ PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
 RestrictAddressFamilies=AF_UNIX
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v5
-ReadWritePaths=/opt/weather-hunt/new-chat/outputs/degree_transition_fee_v7
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v7
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/degree_transition_fee_v9
 InaccessiblePaths=/root/.ssh /root/.config

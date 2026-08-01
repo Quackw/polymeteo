@@ -36,6 +36,14 @@ WEATHER_PASSPORT_CORE_FIELDS = (
 WEATHER_PASSPORT_DIAGNOSTIC_FIELDS = (
     "local_time",
     "observation_utc",
+    "observation_local_time",
+    "capture_local_time",
+    "station_timezone",
+    "source_status",
+    "observation_time_status",
+    "capture_schema_version",
+    "capture_generation_id",
+    "evidence_builder_sha256",
     "observed_max_time_local",
     "observed_max_observation_id",
     "day_state",
@@ -148,6 +156,11 @@ def frozen_entry_quote_age_audit(
     selected_ages: list[float] = []
     comparison_ages: list[float] = []
     missing: list[str] = []
+    timestamps_checked: list[str] = []
+    selected_timestamps_checked: list[str] = []
+    comparison_timestamps_checked: list[str] = []
+    missing_timestamps: list[str] = []
+    invalid_timestamps: list[str] = []
     stale: dict[str, list[dict[str, Any]]] = {}
     unavailable_comparisons: dict[str, list[dict[str, Any]]] = {}
 
@@ -216,6 +229,50 @@ def frozen_entry_quote_age_audit(
                 return derived
         return None
 
+    def selected_entry_timestamp(entry: dict[str, Any]) -> Any:
+        passport = entry.get("entry_passport") or {}
+        book = passport.get("book_snapshot") or {}
+        return (
+            entry.get("entry_quote_captured_at_utc")
+            or book.get("captured_at_utc")
+        )
+
+    def comparison_entry_timestamp(
+        position: dict[str, Any],
+        role: str,
+        track: dict[str, Any],
+    ) -> Any:
+        direct = track.get("entry_quote_captured_at_utc")
+        if direct:
+            return direct
+        for passport in position_passports(position):
+            ladder = passport.get("comparison_ladder_snapshot") or {}
+            frozen = ladder.get(role)
+            if isinstance(frozen, dict) and frozen.get("captured_at_utc"):
+                return frozen["captured_at_utc"]
+        return None
+
+    def record_timestamp(
+        *,
+        key: str,
+        role: str,
+        value: Any,
+        kind: str,
+    ) -> None:
+        identity = f"{key}:{role}"
+        if value is None or str(value).strip() == "":
+            missing_timestamps.append(identity)
+            return
+        parsed = parse_timestamp(value)
+        if parsed is None or parsed.utcoffset() is None:
+            invalid_timestamps.append(identity)
+            return
+        timestamps_checked.append(identity)
+        if kind == "selected":
+            selected_timestamps_checked.append(identity)
+        else:
+            comparison_timestamps_checked.append(identity)
+
     def record_age(
         *,
         key: str,
@@ -260,6 +317,12 @@ def frozen_entry_quote_age_audit(
         else:
             selected_entries = [("selected_position", position)]
         for role, entry in selected_entries:
+            record_timestamp(
+                key=key,
+                role=role,
+                value=selected_entry_timestamp(entry),
+                kind="selected",
+            )
             record_age(
                 key=key,
                 role=role,
@@ -275,6 +338,18 @@ def frozen_entry_quote_age_audit(
             if not isinstance(track, dict):
                 continue
             status = str(track.get("entry_execution_status") or "")
+            if (
+                track.get("availability_status") == "captured"
+                or track.get("token_id")
+            ):
+                record_timestamp(
+                    key=key,
+                    role=role,
+                    value=comparison_entry_timestamp(
+                        position, role, track
+                    ),
+                    kind="comparison",
+                )
             if status != "executable":
                 unavailable_comparisons.setdefault(key, []).append(
                     {
@@ -302,6 +377,15 @@ def frozen_entry_quote_age_audit(
         "minimum_seconds": min(ages) if ages else None,
         "maximum_seconds": max(ages) if ages else None,
         "missing": sorted(set(missing)),
+        "timestamps_checked": len(timestamps_checked),
+        "selected_timestamps_checked": len(
+            selected_timestamps_checked
+        ),
+        "comparison_timestamps_checked": len(
+            comparison_timestamps_checked
+        ),
+        "missing_timestamps": sorted(set(missing_timestamps)),
+        "invalid_timestamps": sorted(set(invalid_timestamps)),
         "stale": stale,
         "unavailable_comparisons": unavailable_comparisons,
     }
@@ -390,6 +474,9 @@ def frozen_passport_coverage(
     missing_model: dict[str, list[str]] = {}
     missing_book: dict[str, list[str]] = {}
     diagnostic_present = Counter()
+    evidence_epochs = Counter()
+    capture_generations = Counter()
+    evidence_builders = Counter()
     passports_checked = 0
 
     def missing_fields(
@@ -451,6 +538,17 @@ def frozen_passport_coverage(
             for field in WEATHER_PASSPORT_DIAGNOSTIC_FIELDS:
                 if weather.get(field) is not None and weather.get(field) != "":
                     diagnostic_present[field] += 1
+            generation_id = str(weather.get("capture_generation_id") or "")
+            builder_sha = str(weather.get("evidence_builder_sha256") or "")
+            if generation_id:
+                capture_generations[generation_id] += 1
+            if builder_sha:
+                evidence_builders[builder_sha] += 1
+            evidence_epochs[
+                "post_atomic_capture_passport"
+                if generation_id and len(builder_sha) == 64
+                else "pre_atomic_capture_passport"
+            ] += 1
 
     return {
         "scope": "frozen_evidence_cohort",
@@ -468,6 +566,18 @@ def frozen_passport_coverage(
                 "total": passports_checked,
             }
             for field in WEATHER_PASSPORT_DIAGNOSTIC_FIELDS
+        },
+        "capture_passport_epochs": dict(sorted(evidence_epochs.items())),
+        "capture_generation_coverage": {
+            "present": sum(capture_generations.values()),
+            "total": passports_checked,
+            "distinct": len(capture_generations),
+        },
+        "evidence_builder_coverage": {
+            "present": sum(evidence_builders.values()),
+            "total": passports_checked,
+            "distinct": len(evidence_builders),
+            "sha256_counts": dict(sorted(evidence_builders.items())),
         },
         "note": (
             "diagnostic_fields_do_not_filter_entries_or_change_the_"
@@ -640,6 +750,11 @@ def audit_cohort(
         warnings.append("frozen_passport_core_evidence_incomplete")
     if entry_quote_age["missing"]:
         errors.append("frozen_entry_quote_age_missing")
+    if (
+        entry_quote_age["missing_timestamps"]
+        or entry_quote_age["invalid_timestamps"]
+    ):
+        errors.append("frozen_entry_quote_timestamp_missing_or_invalid")
     if entry_quote_age["stale"]:
         errors.append("frozen_entry_quote_stale")
     adapter_version_set = frozenset(adapter_hashes)

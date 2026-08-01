@@ -663,6 +663,7 @@ def candidate_from_row(
         token_id=str(row.get("token_id") or ""),
         score=score,
         reason=f"prospective_ladder_snapshot:{peak_state}",
+        captured_at_utc=captured_at.isoformat(),
     )
 
 
@@ -831,6 +832,15 @@ def position_from_state(payload: dict[str, Any]) -> Position:
         bucket_high=payload.get("bucket_high"),
         token_id=payload.get("token_id", ""),
         score=score,
+        captured_at_utc=(
+            payload.get("entry_quote_captured_at_utc")
+            or payload.get("captured_at_utc")
+            or (
+                (payload.get("entry_passport") or {})
+                .get("book_snapshot", {})
+                .get("captured_at_utc")
+            )
+        ),
     )
     return Position(
         candidate,
@@ -864,6 +874,7 @@ def candidate_payload(candidate: Candidate) -> dict[str, Any]:
         "latest_bid_depth_usd": candidate.quote.bid_depth_usd,
         "latest_ask_depth_usd": candidate.quote.ask_depth_usd,
         "quote_age_seconds": candidate.quote.age_seconds,
+        "captured_at_utc": candidate.captured_at_utc,
     }
 
 

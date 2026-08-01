@@ -29,6 +29,8 @@ COMPACT_SOURCE_FILES = (
     ("compact_portfolio_execution_shadow_state.json", "orders"),
 )
 DEGREE_TRANSITION_COHORT_DIRS = (
+    Path("degree_transition_fee_v9"),
+    Path("degree_transition_fee_v8"),
     Path("degree_transition_fee_v7"),
     Path("degree_transition_fee_v4"),
 )
@@ -286,7 +288,7 @@ def transition_state_slugs(out: Path, today: date) -> set[str]:
 def cohort_settlement_readiness(
     out: Path,
     today: date,
-    cohort_dir: Path = Path("degree_transition_fee_v7"),
+    cohort_dir: Path = Path("degree_transition_fee_v9"),
 ) -> dict[str, Any]:
     """Report whether every completed cohort position has a discoverable event.
 
@@ -493,7 +495,7 @@ def refresh(out: Path, *, max_fetch: int = 50) -> dict[str, Any]:
         "open_or_unconfirmed_events": sum((cache.get(slug) or {}).get("resolution_status") != "resolved" for slug in slugs),
         "fetched_this_run": len(fetched),
         "deferred_fetches": max(0, len(unresolved) - len(fetched)),
-        "degree_transition_v7": cohort_readiness,
+        "degree_transition_v9": cohort_readiness,
     }
     health_path = out / "PAIR_SETTLEMENT_HEALTH.json"
     health_incoming = health_path.with_name(health_path.name + ".incoming")

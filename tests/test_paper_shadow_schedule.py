@@ -17,11 +17,12 @@ def test_heavy_accounting_does_not_hold_prospective_census_lock() -> None:
     assert "/run/weather-degree-transition/census.lock" not in accounting
     assert "/run/weather-degree-transition/census.lock" in prospective
     assert "paper_signal_settlement_reconciler.py" not in accounting
-    assert "degree_transition_fee_v5" in accounting
-    assert "degree_transition_accounting_shadow_v3" in accounting
+    assert "degree_transition_fee_v9" in accounting
+    assert "degree_transition_accounting_shadow_v7" in accounting
+    assert accounting.count("ConditionPathExists=") == 2
     assert "degree_transition_price_guard_v3" not in accounting
     assert "degree_transition_accounting_shadow_v2" not in accounting
-    assert "degree_transition_fee_v5" in prospective
+    assert "degree_transition_fee_v9" in prospective
     assert "/scripts/degree_transition_shadow_adapter.py" in prospective
     assert "/work/degree_transition_shadow_adapter.py" not in prospective
     assert "--fee-rate 0.05" in prospective
@@ -63,11 +64,12 @@ def test_light_cohort_reconciliation_is_read_only_and_frequent() -> None:
 
     assert "audit_degree_transition_cohort.py" in service
     assert "build_degree_transition_reconciliation.py" in service
-    assert "degree_transition_accounting_shadow_v5/report.json" in service
+    assert "degree_transition_accounting_shadow_v7/report.json" in service
+    assert service.count("ConditionPathExists=") == 3
     assert "ReadOnlyPaths=/opt/weather-hunt/new-chat/work" in service
     assert (
         "ReadWritePaths=/opt/weather-hunt/new-chat/outputs/"
-        "degree_transition_fee_v7"
+        "degree_transition_fee_v9"
     ) in service
     assert "PrivateNetwork=true" in service
     assert "OnCalendar=*-*-* *:13,43:00" in timer

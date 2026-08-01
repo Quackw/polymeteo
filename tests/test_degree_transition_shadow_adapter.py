@@ -260,6 +260,16 @@ def test_new_position_freezes_model_weather_and_book_passport(tmp_path):
     assert comparison["current_no"]["token_id"] == "no19"
     assert comparison["higher_step_1_yes"]["token_id"] == "yes20"
     assert comparison["higher_step_2_yes"]["token_id"] == "yes21"
+    assert all(
+        comparison[role]["captured_at_utc"]
+        == "2026-07-23T10:01:00+00:00"
+        for role in (
+            "current_yes",
+            "current_no",
+            "higher_step_1_yes",
+            "higher_step_2_yes",
+        )
+    )
     assert comparison["higher_step_1_yes"]["delta_market_unit"] == 1
     assert comparison["higher_step_2_yes"]["delta_market_unit"] == 2
     assert passport["comparison_ladder_snapshot_sha256"]
@@ -311,6 +321,16 @@ def test_comparison_ladder_uses_native_fahrenheit_market_steps():
     assert snapshot["higher_step_2_yes"]["bucket"] == 92
     assert snapshot["higher_step_1_yes"]["delta_market_unit"] == 2
     assert snapshot["higher_step_2_yes"]["delta_market_unit"] == 4
+    assert all(
+        snapshot[role]["captured_at_utc"]
+        == "2026-07-23T10:01:00+00:00"
+        for role in (
+            "current_yes",
+            "current_no",
+            "higher_step_1_yes",
+            "higher_step_2_yes",
+        )
+    )
 
 
 def test_no_only_current_bucket_keeps_explicit_unavailable_ladder_roles():
@@ -418,6 +438,10 @@ def test_transition_pair_legs_freeze_the_same_comparison_ladder():
     )
     assert all(
         track["entry_quote_age_seconds"] is not None
+        for track in payload["comparison_tracks"].values()
+    )
+    assert all(
+        track["entry_quote_captured_at_utc"] == captured
         for track in payload["comparison_tracks"].values()
     )
 
@@ -804,6 +828,10 @@ def test_four_frozen_alternatives_are_tracked_and_settled_independently(
         "higher_step_1_yes": "yes22",
         "higher_step_2_yes": "yes23",
     }
+    assert all(
+        track["entry_quote_captured_at_utc"] == captured
+        for track in position["comparison_tracks"].values()
+    )
     open_portfolios = opened_report["comparison_portfolios"]["roles"]
     assert all(
         open_portfolios[role]["positions_considered"] == 1
