@@ -522,6 +522,63 @@ def test_atomic_capture_identity_is_reported_without_changing_eligibility():
     assert audit_result["status"] == "PASS"
 
 
+def test_post_repair_gate_counts_only_complete_atomic_passports():
+    old = position(city="Old", market_date="2026-07-30")
+    old["official_result_confirmed"] = True
+    old["local_day_finished"] = True
+    old["pnl"] = {
+        policy: -1.0
+        for policy in ("fast_tp25", "partial_25_75", "hold")
+    }
+
+    repaired = position(city="Repaired", market_date="2026-07-31")
+    repaired_weather = repaired["entry_passport"]["weather_snapshot"]
+    repaired_weather.update(
+        {
+            "capture_generation_id": "generation-a",
+            "evidence_builder_sha256": "b" * 64,
+            "capture_schema_version": "temperature_ladder_books_latest_v2",
+            "capture_local_time": "2026-07-31T12:00:00+00:00",
+            "local_time": "2026-07-31T12:00:00+00:00",
+            "station_timezone": "UTC",
+            "source_status": "available",
+            "observation_time_status": "available",
+        }
+    )
+    repaired["official_result_confirmed"] = True
+    repaired["local_day_finished"] = True
+    repaired["pnl"] = {
+        policy: 0.5
+        for policy in ("fast_tp25", "partial_25_75", "hold")
+    }
+
+    state = {
+        "active": {},
+        "awaiting_settlement": {},
+        "closed": {"old": old, "repaired": repaired},
+    }
+    frozen_report = report(entries=2, open_positions=0, closed=2)
+    frozen_report["frozen_evidence_cohort"] = {
+        "version_locked": True,
+        "started_at_utc": "2026-07-30T15:51:54+00:00",
+        "adapter_code_sha256": "a" * 64,
+        "contract_code_sha256": "c" * 64,
+    }
+
+    audit_result = audit_cohort(state, frozen_report)
+
+    gate = audit_result["details"]["post_repair_evidence_gate"]
+    assert gate["positions_considered"] == 2
+    assert gate["eligible_positions"] == 1
+    assert gate["independent_closed"] == 1
+    assert gate["independent_days"] == 1
+    assert gate["pnl_after_costs"]["hold"] == 0.5
+    assert gate["reporting_only"] is True
+    assert gate["entry_eligibility_changed"] is False
+    assert gate["observations_removed"] is False
+    assert "old" in gate["ineligible_positions"]
+
+
 def test_empty_bid_side_is_complete_frozen_book_evidence():
     frozen = position(city="Frozen")
     frozen["opened_at_utc"] = "2026-07-30T16:00:00+00:00"

@@ -204,6 +204,26 @@ def test_reconciliation_surfaces_passport_coverage():
     assert coverage["core_weather_complete"] == 16
 
 
+def test_post_repair_gate_controls_completion_without_changing_legacy_gate():
+    cohort_report = cohort(official_closed=20, gate_met=True)
+    cohort_audit = audit()
+    cohort_audit["details"]["post_repair_evidence_gate"] = {
+        "independent_closed": 2,
+        "required_independent_closed": 20,
+        "independent_days": 1,
+        "required_independent_days": 3,
+        "met": False,
+        "reporting_only": True,
+    }
+
+    reconciled = build_reconciliation(cohort_report, cohort_audit, census())
+
+    assert reconciled["status"] == "COLLECTING_MORE_OFFICIAL_CLOSES"
+    selected = reconciled["selected_positions"]
+    assert selected["evidence_gate"]["met"] is True
+    assert selected["post_repair_evidence_gate"]["met"] is False
+
+
 def test_reconciliation_excludes_damaged_hko_from_twenty_case_gate():
     cohort_report = cohort(official_closed=20, gate_met=True)
     cohort_audit = audit("WARN", ["frozen_hko_source_contract_invalid"])

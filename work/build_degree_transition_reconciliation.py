@@ -130,7 +130,14 @@ def build_reconciliation(
         gate["excluded_hko_source_contract_positions"] = len(
             hko_contract.get("invalid_officially_closed_hko_positions") or []
         )
-    gate_met = gate.get("met") is True
+    post_repair_gate = (
+        (cohort_audit.get("details") or {}).get(
+            "post_repair_evidence_gate"
+        )
+        or {}
+    )
+    completion_gate = post_repair_gate if post_repair_gate else gate
+    gate_met = completion_gate.get("met") is True
     financial_claims_allowed = (
         audit_ok
         and version_review_ok
@@ -250,6 +257,7 @@ def build_reconciliation(
             ),
             "code_versions": cohort_report.get("cohort_code_versions") or {},
             "evidence_gate": gate,
+            "post_repair_evidence_gate": post_repair_gate,
             "frozen_evidence_cohort": frozen_evidence,
             "decision": cohort_report.get("decision"),
         },

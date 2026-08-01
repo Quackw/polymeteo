@@ -51,6 +51,16 @@ WEATHER_PASSPORT_DIAGNOSTIC_FIELDS = (
     "temperature_phase",
     "time_of_day_phase",
 )
+POST_REPAIR_WEATHER_IDENTITY_FIELDS = (
+    "capture_generation_id",
+    "evidence_builder_sha256",
+    "capture_schema_version",
+    "capture_local_time",
+    "local_time",
+    "station_timezone",
+    "source_status",
+    "observation_time_status",
+)
 MODEL_PASSPORT_CORE_FIELDS = (
     "exact_bucket_probability",
     "aifs",
@@ -281,6 +291,151 @@ def hko_source_contract_audit(
             policy: without_largest_winner(values(policy)) for policy in policies
         },
         "history_rewritten": False,
+    }
+
+
+def post_repair_evidence_gate(
+    rows: list[dict[str, Any]],
+    report: dict[str, Any],
+    *,
+    invalid_hko_keys: set[str] | None = None,
+) -> dict[str, Any]:
+    """Count fully repaired passports without changing entry eligibility.
+
+    The frozen mechanics cohort may contain positions opened before atomic
+    weather/book capture was deployed.  Those rows remain valid historical
+    observations and may still support mechanics-level PnL, but they cannot
+    prove the end-to-end repaired passport requested for the final 20-case
+    acceptance gate.
+    """
+
+    selected = frozen_evidence_rows(rows, report)
+    invalid_hko_keys = invalid_hko_keys or set()
+    ineligible: dict[str, list[str]] = {}
+    eligible: list[dict[str, Any]] = []
+
+    def missing_values(
+        snapshot: dict[str, Any],
+        fields: tuple[str, ...],
+    ) -> list[str]:
+        return [
+            field
+            for field in fields
+            if snapshot.get(field) is None or snapshot.get(field) == ""
+        ]
+
+    def passport_reasons(passport: dict[str, Any]) -> list[str]:
+        weather = passport.get("weather_snapshot") or {}
+        model = passport.get("model_snapshot") or {}
+        book = passport.get("book_snapshot") or {}
+        reasons = [
+            f"weather:{field}"
+            for field in missing_values(
+                weather,
+                WEATHER_PASSPORT_CORE_FIELDS
+                + POST_REPAIR_WEATHER_IDENTITY_FIELDS,
+            )
+        ]
+        reasons.extend(
+            f"model:{field}"
+            for field in missing_values(model, MODEL_PASSPORT_CORE_FIELDS)
+        )
+        reasons.extend(
+            f"book:{field}"
+            for field in missing_values(book, BOOK_PASSPORT_CORE_FIELDS)
+        )
+        builder = str(weather.get("evidence_builder_sha256") or "")
+        if builder and len(builder) != 64:
+            reasons.append("weather:evidence_builder_sha256_invalid")
+        if "best_bid" not in book:
+            reasons.append("book:best_bid")
+        elif book.get("best_bid") is None and (
+            book.get("bid_depth_usd") != 0 or book.get("bids_top") != []
+        ):
+            reasons.append("book:best_bid_inconsistent_empty_side")
+        if weather.get("fresh") is not True:
+            reasons.append("weather:fresh=true")
+        if weather.get("date_aligned") is not True:
+            reasons.append("weather:date_aligned=true")
+        return sorted(set(reasons))
+
+    for row in selected:
+        reasons: list[str] = []
+        passports = position_passports(row["position"])
+        if not passports:
+            reasons.append("entry_passport:missing")
+        for index, passport in enumerate(passports):
+            suffix = f":{index}" if len(passports) > 1 else ""
+            reasons.extend(
+                f"passport{suffix}:{reason}"
+                for reason in passport_reasons(passport)
+            )
+        if row["key"] in invalid_hko_keys:
+            reasons.append("hko_source_contract:invalid")
+        if reasons:
+            ineligible[row["key"]] = sorted(set(reasons))
+        else:
+            eligible.append(row)
+
+    official = [
+        row
+        for row in eligible
+        if row["lifecycle"] == "closed"
+        and row["position"].get("official_result_confirmed") is True
+        and row["position"].get("local_day_finished") is True
+    ]
+    independent_keys = {
+        (
+            str(row["position"].get("city") or ""),
+            str(row["position"].get("market_date") or ""),
+        )
+        for row in official
+        if row["position"].get("city")
+        and row["position"].get("market_date")
+    }
+    independent_days = {market_date for _, market_date in independent_keys}
+
+    def policy_values(policy: str) -> list[float]:
+        values: list[float] = []
+        for row in official:
+            value = (row["position"].get("pnl") or {}).get(policy)
+            if isinstance(value, (int, float)):
+                values.append(float(value))
+        return values
+
+    def without_largest_winner(values: list[float]) -> float:
+        ordered = sorted(values, reverse=True)
+        if ordered and ordered[0] > 0:
+            ordered = ordered[1:]
+        return round(sum(ordered), 6)
+
+    required_closed = 20
+    required_days = 3
+    return {
+        "scope": "frozen_evidence_cohort",
+        "contract": "post_atomic_complete_passport_and_valid_source_contract",
+        "reporting_only": True,
+        "entry_eligibility_changed": False,
+        "observations_removed": False,
+        "positions_considered": len(selected),
+        "eligible_positions": len(eligible),
+        "ineligible_positions": ineligible,
+        "independent_closed": len(independent_keys),
+        "independent_days": len(independent_days),
+        "required_independent_closed": required_closed,
+        "required_independent_days": required_days,
+        "met": (
+            len(independent_keys) >= required_closed
+            and len(independent_days) >= required_days
+        ),
+        "pnl_after_costs": {
+            policy: round(sum(policy_values(policy)), 6)
+            for policy in sorted(POLICIES)
+        },
+        "pnl_without_largest_winner": {
+            policy: without_largest_winner(policy_values(policy))
+            for policy in sorted(POLICIES)
+        },
     }
 
 
@@ -881,6 +1036,13 @@ def audit_cohort(
     open_exit_evidence = frozen_open_exit_evidence(rows, report)
     passport_coverage = frozen_passport_coverage(rows, report)
     hko_source_contract = hko_source_contract_audit(rows, report)
+    repaired_evidence_gate = post_repair_evidence_gate(
+        rows,
+        report,
+        invalid_hko_keys=set(
+            hko_source_contract.get("invalid_hko_positions") or []
+        ),
+    )
     if hko_source_contract.get("invalid_hko_positions"):
         warnings.append("frozen_hko_source_contract_invalid")
     if (
@@ -984,6 +1146,7 @@ def audit_cohort(
             "frozen_open_exit_evidence": open_exit_evidence,
             "frozen_passport_coverage": passport_coverage,
             "frozen_hko_source_contract": hko_source_contract,
+            "post_repair_evidence_gate": repaired_evidence_gate,
             "adapter_versions": dict(sorted(adapter_hashes.items())),
             "adapter_version_classification": (
                 adapter_version_classification
