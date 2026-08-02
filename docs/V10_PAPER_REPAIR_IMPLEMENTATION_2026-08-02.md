@@ -139,11 +139,11 @@ before official settlement.
 The code and automatic paper chain are verified. The full stabilization goal is
 not complete until the forward cohort is verified.
 
-## Station-specific forward journal and official accounting candidate
+## Station-specific forward journal and official accounting
 
-The next v10 layer has been implemented locally and is awaiting the server-68
-canary described below. It does not change the degree-selection formula. The
-formula remains `best_executable_expected_pnl_after_entry_costs`.
+The station-specific v10 layer is committed, pushed, and running on server 68.
+It does not change the degree-selection formula. The formula remains
+`best_executable_expected_pnl_after_entry_costs`.
 
 - The v10 board now freezes the builder, selection contract, source evidence
   producer, stake, and fee rate in a verifiable version manifest.
@@ -174,13 +174,51 @@ formula remains `best_executable_expected_pnl_after_entry_costs`.
   v10 forward output directory. Its safety contract explicitly reports no
   orders, Telegram sends, live changes, risk changes, or decision influence.
 
-Local candidate verification: 23 targeted tests passed, Python compilation
-passed, and `git diff --check` passed. A fresh 68 snapshot produced 18
+Local verification: 23 targeted tests and the full suite of `4482 passed, 21
+skipped` passed. Python compilation and `git diff --check` also passed. A fresh
+68 snapshot produced 18
 station/date positions: 15 complete passports and three partial passports for
 actually missing upper markets. HKO was keyed by `HKO`, not VHHH, and retained
 VHHH only inside its non-decision aviation context. No current 2 August case
 was officially settled, so the new frozen cohort remained `0/20` and `0/3`.
 
-The station-specific accounting candidate is not accepted until the full local
-suite, commit/push, server-68 canary, an automatic subsequent cycle, and the
-isolated server-174 compatibility check all succeed.
+Deployment evidence:
+
+- Canonical commit `a81db73a` was pushed to
+  `origin/codex/time-to-peak-layer`.
+- Server 68 received only the v10 selection metadata, board builder,
+  accountant, and its new service/timer. The replaced board files were backed
+  up with `.pre-forward-a81db73a`; the intentionally dirty runtime tree was not
+  pulled or cleaned.
+- Installed selector, builder, and accountant hashes are respectively
+  `2842a5ff8a4e9dcf8096de571e222b3b40bf13277a80f8886507cb54dd5c7396`,
+  `0ca8c51cc92a9024f43697a1c9c0fb1d1b79f527f28a8acf167fbd901b4edfd1`,
+  and `b9630dc9966d427d79059b867ffd14f433f1f00b2dc3d4dfcb5e971155106392`.
+- The frozen board bundle is
+  `1749f060ec38f7df458b3cd9a2e697e8f0bdb1510be618fc6f4a34c5d85b3600`;
+  the full accounting bundle is
+  `408b308aab314356e75a1ef85dcb7b6c270dde36d4d74e07ba1875e050311bf3`.
+- The first manual cycle opened 18 positions with 15 complete and three
+  partial passports. HKO opened as `HKO|2026-08-02`, while VHHH remained
+  context-only.
+- The next automatic chain used capture generation
+  `cf4ffe6f-6c22-404a-bfde-da3e0ef41e91`: 1738/1738 books, zero fetch errors,
+  79 board cases, 18 retained monetary positions, and 61 observation-only
+  cases. Board and accounting hashes both matched the frozen cohort; version
+  mismatch remained zero.
+- All three paper timers are active and server 68 has zero failed units. v9
+  continued independently with its existing frozen code bundle and paper-only
+  safety flags.
+- Server 174 reproduced the identical board and accounting bundles from
+  `/tmp` at low priority. No installed executor file changed. Its existing
+  unified process remains live, but its legacy detailed health check reports a
+  stale heartbeat owner while the minute runtime reports healthy; this
+  pre-existing observability issue was not repaired or restarted as part of
+  v10.
+- The v10 report confirms `orders_sent=false`, `telegram_sent=false`,
+  `live_changed=false`, `risk_changed=false`, and
+  `decision_influence=false`.
+
+The implementation and automatic paper chain are accepted. The stabilization
+goal itself is not complete: the new frozen cohort still needs 20 officially
+closed complete passports over at least three independent days.
