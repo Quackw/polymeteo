@@ -45,20 +45,52 @@ must not change v9 until new official evidence is collected.
 
 ## Verification completed locally
 
-- Full test suite: `4460 passed, 21 skipped, 178 subtests passed`.
+- Full test suite after final date-alignment repair:
+  `4462 passed, 21 skipped, 178 subtests passed`.
 - HKO source-contract replay: `5/5` passed for 7, 27, 30, 31 July and 1 August.
 - Screenshot control registry: `16` registered records, no validation errors.
 - Targeted source/capture/v10/replacement tests pass.
 - Python compilation and `git diff --check` pass.
 
+## Server canary completed
+
+- Git candidate: `55b90507` (`codex/time-to-peak-layer`).
+- Server 68 ran two isolated generations:
+  - `e5c48e27-2c2f-4241-8a05-8f2f1a6e1487`;
+  - `ceaddb18-f985-4900-8064-1ae1858af2b5`.
+- Restricted canary scope: KLAX (WU), HKO (HKO/VHHH), NZWN (WU),
+  110 books per generation, zero fetch errors.
+- Every latest row has one shared generation id and a versioned source
+  contract. Three current city/dates have all four roles; two future dates are
+  preserved as missing/date-mismatched observations.
+- High-water state contains only aligned dates. A canary-found defect that
+  seeded a future date from today's WU summary was fixed before acceptance.
+- The WU Daily Summary cache is an independent producer. Its old copies were
+  stale (68: 29 July; 174: 31 July), so an isolated local-date-aware refresh
+  was used for the canary. METAR was not substituted for missing WU truth.
+- The same 110-row snapshot produced an identical 5-case/3-selection board
+  from `/tmp` on server 174.
+- Server 68 and 174 reported zero failed systemd units. Server 68 remained in
+  collector safe mode with live trading and every Telegram flag disabled.
+
+## Control replay after canary
+
+- 13 cases for 31 July were freshly replayed from 25,044 observations and 253
+  real tokens.
+- Five cases for 30 July were revalidated from the preserved official replay;
+  their raw book file had already been compacted away.
+- Market coverage remains 18/18. Official settlement remains 17/18 because
+  HKO for 31 July is still open/unconfirmed and is not inferred from the chart.
+
 ## Remaining acceptance work
 
-- Run a canary capture and v10 board on server 68 for at least two complete
-  generations.
-- Check hashes, freshness, services, and logs on server 68.
-- Prove read-only compatibility on executor 174.
-- Re-run the 18 market controls against the deployed capture generation.
-- Freeze the candidate version only after the canary evidence is clean.
+- Install an automatic, local-date-aware WU settlement-cache producer; the
+  isolated canary refresh is not yet a durable production schedule.
+- Decide whether to connect the v10 board to a timer. It remains isolated and
+  does not affect v9.
+- Obtain the missing official HKO 31 July settlement if it is published.
+- Freeze the candidate version only after the automatic source producer is
+  proven fresh.
 - Collect at least 20 new officially closed source-aligned cases over at least
   three independent days. Old 23 cases remain diagnostic and do not count.
 
