@@ -194,6 +194,28 @@ def test_missing_source_does_not_inherit_previous_running_max():
     ] is None
 
 
+def test_date_mismatch_cannot_seed_future_day_high_water():
+    rows = [{
+        "icao": "NZWN",
+        "local_date": "2026-08-03",
+        "weather_facts": {
+            "market_source_contract_v10": {
+                "date_aligned": False,
+                "market_running_daily_max_c": 13.0,
+                "market_reference_max_c": 13.0,
+                "source_status": "date_mismatch",
+            }
+        },
+    }]
+
+    high_water = MODULE.enforce_monotonic_market_max(rows, {})
+
+    assert high_water == {}
+    assert rows[0]["weather_facts"]["market_source_contract_v10"][
+        "market_reference_max_c"
+    ] == 13.0
+
+
 def test_source_contract_change_is_part_of_journal_signature():
     base = {
         "fetch_status": "ok",

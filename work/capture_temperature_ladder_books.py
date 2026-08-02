@@ -908,6 +908,10 @@ def enforce_monotonic_market_max(
         contract = facts.get("market_source_contract_v10") or {}
         if not isinstance(contract, dict):
             continue
+        if contract.get("date_aligned") is not True:
+            # Preserve the mismatched source in the passport, but never seed
+            # another local day's high-water mark from it.
+            continue
         case_key = f"{str(row.get('icao') or '').upper()}|{row.get('local_date')}"
         reported_c = fnum(contract.get("market_running_daily_max_c"))
         if reported_c is None:
