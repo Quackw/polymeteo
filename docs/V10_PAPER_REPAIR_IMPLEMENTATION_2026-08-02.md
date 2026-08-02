@@ -138,3 +138,49 @@ before official settlement.
 
 The code and automatic paper chain are verified. The full stabilization goal is
 not complete until the forward cohort is verified.
+
+## Station-specific forward journal and official accounting candidate
+
+The next v10 layer has been implemented locally and is awaiting the server-68
+canary described below. It does not change the degree-selection formula. The
+formula remains `best_executable_expected_pnl_after_entry_costs`.
+
+- The v10 board now freezes the builder, selection contract, source evidence
+  producer, stake, and fee rate in a verifiable version manifest.
+- Every alternative retains its exchange identity and the captured bid/ask,
+  depth ladders, spread, book hash, timestamp, and capture generation.
+- `account_degree_transition_v10_forward.py` creates one immutable monetary
+  paper position per `settlement_station|market_date` and preserves all four
+  entry alternatives: current YES, current NO, +1 YES, and +2 YES.
+- A missing alternative is recorded as `missing_observation` and does not stop
+  an otherwise executable selected position. Such a passport is marked
+  `partial` and is excluded from the 20-case evidence gate. A captured but
+  unexecutable alternative remains a complete observation because its real
+  liquidity failure is part of the evidence.
+- Later generations append observations but cannot replace the first monetary
+  position for the same station and date. A changed board or accountant hash is
+  retained as a version-mismatch observation and cannot be mixed into the
+  frozen cohort.
+- Token results are read only from the existing resolved settlement cache. A
+  case is counted as officially settled only after an explicit official/day
+  confirmation or a resolved Polymarket event with a close time. The evidence
+  basis is written beside the result; no station maximum is fabricated.
+- Hold PnL is calculated independently for the selected position and for every
+  executable current YES/current NO/+1 YES/+2 YES counterfactual.
+- The append-only JSONL journal records complete position-open and settlement
+  events plus one compact observation event per capture generation. State and
+  reports are written atomically.
+- The service has no network, is resource-bounded, and can write only to the
+  v10 forward output directory. Its safety contract explicitly reports no
+  orders, Telegram sends, live changes, risk changes, or decision influence.
+
+Local candidate verification: 23 targeted tests passed, Python compilation
+passed, and `git diff --check` passed. A fresh 68 snapshot produced 18
+station/date positions: 15 complete passports and three partial passports for
+actually missing upper markets. HKO was keyed by `HKO`, not VHHH, and retained
+VHHH only inside its non-decision aviation context. No current 2 August case
+was officially settled, so the new frozen cohort remained `0/20` and `0/3`.
+
+The station-specific accounting candidate is not accepted until the full local
+suite, commit/push, server-68 canary, an automatic subsequent cycle, and the
+isolated server-174 compatibility check all succeed.

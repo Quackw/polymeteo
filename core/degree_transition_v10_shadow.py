@@ -96,6 +96,48 @@ def _contract(row: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _market_identity(row: dict[str, Any]) -> dict[str, Any]:
+    """Retain the immutable exchange identity beside every alternative."""
+
+    return {
+        key: row.get(key)
+        for key in (
+            "token_id",
+            "condition_id",
+            "market_slug",
+            "event_slug",
+            "event_url",
+            "local_date",
+            "icao",
+        )
+        if row.get(key) not in (None, "")
+    }
+
+
+def _book_snapshot(row: dict[str, Any]) -> dict[str, Any]:
+    """Freeze both top-of-book summaries and the executable depth ladders."""
+
+    return {
+        key: row.get(key)
+        for key in (
+            "token_id",
+            "side",
+            "best_bid",
+            "best_ask",
+            "bid_depth_usd",
+            "ask_depth_usd",
+            "bids_top",
+            "asks_top",
+            "spread",
+            "book_hash",
+            "book_timestamp",
+            "captured_at_utc",
+            "capture_generation_id",
+            "fetch_status",
+        )
+    }
+
+
 def _bucket_state(row: dict[str, Any]) -> str:
     return str(((_contract(row).get("physical_bucket_state") or {}).get("state")) or "source_missing")
 
@@ -421,6 +463,8 @@ def build_v10_case_observation(
             "token_id": row.get("token_id"),
             "bucket": row.get("bucket_c"),
             "side": row.get("side"),
+            "market_identity": _market_identity(row),
+            "book_snapshot": _book_snapshot(row),
             "source_contract": _contract(row),
             "execution": execution_observation(
                 row,

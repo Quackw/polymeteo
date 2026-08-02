@@ -1,0 +1,13 @@
+[Unit]
+Description=Account frozen v10 paper positions after each shadow board
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:02,07,12,17,22,27,32,37,42,47,52,57
+RandomizedDelaySec=10
+AccuracySec=20s
+Persistent=true
+Unit=weather-degree-transition-v10-forward.service
+
+[Install]
+WantedBy=timers.target

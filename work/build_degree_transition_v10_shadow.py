@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import tempfile
@@ -17,6 +18,7 @@ ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents
 if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
+import core.degree_transition_v10_shadow as v10_contract  # noqa: E402
 from core.degree_transition_v10_shadow import (  # noqa: E402
     SCHEMA_VERSION,
     build_v10_case_observation,
@@ -29,6 +31,53 @@ DEFAULT_OUTPUT = ROOT / "outputs" / "degree_transition_v10_shadow" / "latest.jso
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def payload_sha256(payload: Any) -> str:
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def version_manifest(
+    source: dict[str, Any],
+    *,
+    stake_usd: float,
+    fee_rate: float,
+) -> dict[str, Any]:
+    """Freeze the exact evidence and selection code without changing logic."""
+
+    manifest = {
+        "schema_version": "degree_transition_v10_version_manifest_v1",
+        "board_builder_code_sha256": file_sha256(Path(__file__).resolve()),
+        "selection_contract_code_sha256": file_sha256(
+            Path(v10_contract.__file__).resolve()
+        ),
+        "source_evidence_builder_sha256": source.get(
+            "evidence_builder_sha256"
+        ),
+        "source_capture_schema_version": source.get("schema_version"),
+        "selection_formula": "best_executable_expected_pnl_after_entry_costs",
+        "selection_formula_changed": False,
+        "stake_usd": float(stake_usd),
+        "fee_rate": float(fee_rate),
+    }
+    return {
+        **manifest,
+        "version_bundle_sha256": payload_sha256(manifest),
+    }
 
 
 def atomic_json(path: Path, payload: Any) -> None:
@@ -71,11 +120,21 @@ def build_payload(
         )
         for _, case_rows in sorted(grouped.items())
     ]
+    frozen_version = version_manifest(
+        source,
+        stake_usd=stake_usd,
+        fee_rate=fee_rate,
+    )
     return {
         "schema_version": "degree_transition_v10_shadow_board_v1",
         "case_schema_version": SCHEMA_VERSION,
+        "version_manifest": frozen_version,
+        "version_bundle_sha256": frozen_version["version_bundle_sha256"],
         "generated_at_utc": utc_now(),
         "source_capture_generation_id": source.get("capture_generation_id"),
+        "source_evidence_builder_sha256": source.get(
+            "evidence_builder_sha256"
+        ),
         "source_schema_version": source.get("schema_version"),
         "source_row_count": len(rows) if isinstance(rows, list) else 0,
         "cases": cases,

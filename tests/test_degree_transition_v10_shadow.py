@@ -89,6 +89,12 @@ def test_v10_compares_four_roles_and_selects_only_one_monetary_observation():
     assert result["alternatives"]["current_yes"]["execution"][
         "intent_type"
     ] == "repricing"
+    assert result["alternatives"]["current_yes"]["market_identity"][
+        "token_id"
+    ] == "yes25"
+    assert result["alternatives"]["current_yes"]["book_snapshot"][
+        "bids_top"
+    ] == [{"price": .54, "size": 100.0}]
 
 
 def test_v10_keeps_unexecutable_alternative_without_blocking_other_observations():
@@ -161,6 +167,7 @@ def test_v10_builder_writes_atomic_board_and_preserves_all_rows(tmp_path):
         {
             "schema_version": "temperature_ladder_books_latest_v2",
             "capture_generation_id": "generation-1",
+            "evidence_builder_sha256": "e" * 64,
             "rows": rows,
         },
         stake_usd=1.0,
@@ -174,6 +181,9 @@ def test_v10_builder_writes_atomic_board_and_preserves_all_rows(tmp_path):
     assert written["summary"]["cases_with_one_monetary_selection"] == 1
     assert written["summary"]["observations_preserved"] == 4
     assert written["summary"]["market_favorite_one_share_hypotheses"] == 1
+    assert len(written["version_bundle_sha256"]) == 64
+    assert written["version_manifest"]["selection_formula_changed"] is False
+    assert written["version_manifest"]["source_evidence_builder_sha256"] == "e" * 64
     assert written["decision_influence"] is False
     assert not list(tmp_path.glob(".board.json.*"))
 
