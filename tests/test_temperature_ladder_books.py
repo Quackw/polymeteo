@@ -369,6 +369,7 @@ def test_wu_market_contract_keeps_saez_summary_separate_from_metar_v9(monkeypatc
     monkeypatch.setattr(MODULE, "load_us_official", lambda _path: {})
     monkeypatch.setattr(MODULE, "load_us_guidance", lambda _paths: {})
     monkeypatch.setattr(MODULE, "load_hko_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_wu_history_confirm", lambda _path: {})
     monkeypatch.setattr(MODULE, "now_utc", lambda: "2026-07-31T18:10:00+00:00")
     monkeypatch.setattr(MODULE, "load_day_state", lambda _path: {
         "SAEZ": {
@@ -424,6 +425,7 @@ def test_wu_contract_preserves_missing_and_date_mismatch_as_observations(monkeyp
     monkeypatch.setattr(MODULE, "load_us_official", lambda _path: {})
     monkeypatch.setattr(MODULE, "load_us_guidance", lambda _paths: {})
     monkeypatch.setattr(MODULE, "load_hko_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_wu_history_confirm", lambda _path: {})
     monkeypatch.setattr(MODULE, "now_utc", lambda: "2026-08-01T18:10:00+00:00")
     monkeypatch.setattr(MODULE, "load_day_state", lambda _path: {
         "SAEZ": {
@@ -456,6 +458,58 @@ def test_wu_contract_preserves_missing_and_date_mismatch_as_observations(monkeyp
     assert contract["physical_bucket_state"]["state"] == "date_mismatch"
     assert contract["aviation_context"]["running_daily_max_c"] == 24.0
     assert contract["decision_influence"] is False
+
+
+def test_independent_wu_cache_supplies_contract_when_day_state_lacks_it(monkeypatch, tmp_path):
+    wu_path = tmp_path / "wu_daily_history_confirm.json"
+    wu_path.write_text(json.dumps({
+        "generated_at_utc": "2026-07-31T18:06:00Z",
+        "cities": {
+            "SAEZ": {
+                "target_local_date": "2026-07-31",
+                "source_confirmed_intraday": True,
+                "source_summary_max_c": 25.0,
+                "source_summary_bucket": 25,
+                "confirm_status": "current_day_summary_open",
+                "finalized": False,
+                "fetched_at_utc": "2026-07-31T18:06:00Z",
+            }
+        },
+    }), encoding="utf-8")
+    monkeypatch.setattr(MODULE, "latest_model", lambda _path: {})
+    monkeypatch.setattr(MODULE, "latest_herbie", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_guidance", lambda _paths: {})
+    monkeypatch.setattr(MODULE, "load_hko_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "now_utc", lambda: "2026-07-31T18:10:00+00:00")
+    monkeypatch.setattr(MODULE, "load_day_state", lambda _path: {
+        "SAEZ": {
+            "date": "2026-07-31",
+            "day_max": 21.0,
+            "last_good_metar": {
+                "obs_dt": "2026-07-31T18:00:00+00:00",
+                "temp_c": 21.0,
+                "source": "NOAA",
+            },
+        }
+    })
+
+    result = MODULE.enrich_targets([{
+        "icao": "SAEZ",
+        "city": "Buenos Aires",
+        "local_date": "2026-07-31",
+        "market_unit": "C",
+        "bucket_c": 25,
+        "bucket_label": "25°C",
+        "side": "YES",
+    }], wu_history_path=wu_path)[0]
+    contract = result["weather_facts"]["market_source_contract_v10"]
+
+    assert contract["market_reference_max_c"] == 25.0
+    assert contract["source_roles"]["official_settlement"] == (
+        "weather_underground_daily_history_summary"
+    )
+    assert contract["physical_bucket_state"]["state"] == "inside_bucket"
 
 
 def test_weather_snapshot_is_temporally_aligned_and_immutable():

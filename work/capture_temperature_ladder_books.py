@@ -38,6 +38,12 @@ HERBIE_FUSION = ROOT / "outputs" / "weather_herbie_live_fusion.csv"
 DAY_STATE = Path(os.environ.get("WEATHER_DAY_STATE_PATH", ROOT / "outputs" / "weather_day_state_full_shadow.json"))
 US_OFFICIAL_SNAPSHOT = ROOT / "outputs" / "us_official_source_snapshot.json"
 HKO_OFFICIAL_SNAPSHOT = ROOT / "outputs" / "hko_official_temperature_latest.json"
+WU_HISTORY_SNAPSHOT = Path(
+    os.environ.get(
+        "WEATHER_WU_HISTORY_CONFIRM_PATH",
+        ROOT / "runtime" / "wu_daily_history_confirm.json",
+    )
+)
 US_GUIDANCE_SNAPSHOTS = {
     "hrrr": ROOT / "outputs" / "us_hrrr_shadow_snapshot.json",
     "nbm": ROOT / "outputs" / "us_nbm_shadow_snapshot.json",
@@ -340,6 +346,23 @@ def load_hko_official(path: Path) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+def load_wu_history_confirm(path: Path) -> dict[str, dict[str, Any]]:
+    """Load the independent WU settlement-source cache, if available."""
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+    cities = payload.get("cities") if isinstance(payload, dict) else None
+    if not isinstance(cities, dict):
+        return {}
+    return {
+        str(station).upper(): row
+        for station, row in cities.items()
+        if isinstance(row, dict)
+    }
+
+
 def load_us_guidance(paths: dict[str, Path]) -> dict[tuple[str, str], dict[str, Any]]:
     guidance: dict[tuple[str, str], dict[str, Any]] = {}
     for model, path in paths.items():
@@ -623,10 +646,11 @@ def enrich_targets(
     targets: list[dict[str, Any]],
     *,
     hko_official_path: Path = HKO_OFFICIAL_SNAPSHOT,
+    wu_history_path: Path = WU_HISTORY_SNAPSHOT,
 ) -> list[dict[str, Any]]:
     ifs=latest_model(MODEL_DIR/"ifs_tmax_shadow.jsonl");aifs=latest_model(MODEL_DIR/"aifs_tmax_shadow.jsonl");herbie=latest_herbie(HERBIE_FUSION)
     hm=datetime.fromtimestamp(HERBIE_FUSION.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if HERBIE_FUSION.exists() else None
-    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); hko_official=load_hko_official(hko_official_path); weather_time=now_utc()
+    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); hko_official=load_hko_official(hko_official_path); wu_history=load_wu_history_confirm(wu_history_path); weather_time=now_utc()
     dm=datetime.fromtimestamp(DAY_STATE.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if DAY_STATE.exists() else None
     out=[]
     for target in targets:
@@ -646,9 +670,12 @@ def enrich_targets(
                 official_payload=hko_official,
                 reference_utc=weather_time,
             )
+        source_state = dict(states.get(key[0], {}))
+        if key[0] in wu_history:
+            source_state["last_wu_history_confirm"] = wu_history[key[0]]
         facts["market_source_contract_v10"] = build_weather_market_source_contract(
             target,
-            states.get(key[0], {}),
+            source_state,
             facts,
             interval_market_unit=native_interval,
             captured_at_utc=weather_time,
