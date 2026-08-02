@@ -2,8 +2,10 @@
 
 ## Status
 
-Implemented locally as an observation-only parallel layer. It does not alter
-v9 selection, live trading, Telegram, risk limits, or order handling.
+Implemented locally and installed on server 68 as an observation-only parallel
+layer. The WU source snapshot, atomic ladder capture, and v10 board now run on
+separate timers. The installed layer does not alter v9 selection, live trading,
+Telegram, risk limits, or order handling.
 
 ## Implemented
 
@@ -45,8 +47,8 @@ must not change v9 until new official evidence is collected.
 
 ## Verification completed locally
 
-- Full test suite after final date-alignment repair:
-  `4462 passed, 21 skipped, 178 subtests passed`.
+- Full test suite after the final source producer and systemd contracts:
+  `4470 passed, 21 skipped, 10 warnings`.
 - HKO source-contract replay: `5/5` passed for 7, 27, 30, 31 July and 1 August.
 - Screenshot control registry: `16` registered records, no validation errors.
 - Targeted source/capture/v10/replacement tests pass.
@@ -73,6 +75,48 @@ must not change v9 until new official evidence is collected.
 - Server 68 and 174 reported zero failed systemd units. Server 68 remained in
   collector safe mode with live trading and every Telegram flag disabled.
 
+## Automatic server chain accepted
+
+- Canonical branch commit: `db624d5b` (`codex/time-to-peak-layer`), pushed to
+  `origin`.
+- Server 68 keeps its intentionally dirty runtime tree; the repair was copied
+  narrowly and the previous capture script was preserved as
+  `capture_temperature_ladder_books.py.pre-v10-dbf364b7`.
+- The installed capture script hash is
+  `e71c817bae19fa0e7ef423e754ea0102a72f48c9f5fbeefa387933ee1adf1b7b`.
+- Three consecutive full canonical captures after installation succeeded:
+  - `9972edca-6be0-4c20-8478-581efced5d04`: 1760/1760 books, zero errors;
+  - `e9e297c2-d9fe-4843-a922-3496503ad6ed`: 1738/1738 books, zero errors;
+  - `dadd1d9b-0885-4d70-be74-783a91b5ffac`: 1738/1738 books, zero errors.
+- The v10 board consumed the matching generation after each capture and
+  preserved every observation. The latest automatic board contains 79 cases,
+  1738 observations, and 7 one-position paper selections.
+- The current HKO case has all four roles from one generation: current YES,
+  current NO, +1 YES, and +2 YES. Its contract records HKO current/running max
+  separately from VHHH aviation context, uses `one_decimal_floor`, and keeps
+  VHHH at `decision_influence=false`.
+- The current HKO observation was 26.0 C with a monotonic HKO running maximum
+  of 28.9 C; VHHH was retained separately at 28.0 C with dew point 25.0 C,
+  SCT, VCSH, and 9 kt wind. VHHH cannot set or advance the HKO bucket.
+- The high-water state contains only seven aligned city/date keys and no future
+  3 August seed.
+- The automatic WU producer completed two successful installed cycles. The
+  fresh 05:18 UTC cycle retained all 44 stations: 6
+  `current_day_summary_open` and 38 `row_missing` observations.
+- The next full capture consumed that fresh WU source timestamp
+  (`2026-08-02T05:18:20Z`), and the automatic v10 board waited for capture
+  completion and published the identical `dadd1d9b-...` generation id.
+- Server 174 built the exact same 80-case/1760-observation board from the first
+  fresh full snapshot in an isolated low-priority `/tmp` run. No installed
+  executor file was changed.
+- A fresh v9 cycle on server 68 retained its frozen adapter and contract hashes,
+  its 28 entries, and its historical PnL. Only the snapshot counters advanced.
+- Final server checks showed no failed units. Server 174 health returned `ok`
+  after refreshing its lagging go/no-go report; strict Telegram remained
+  `selected=0`, `sent=0`, `failed=0`, `enabled=false`.
+- Every new artifact reports paper-only safety with zero orders, Telegram sends,
+  live changes, or risk changes.
+
 ## Control replay after canary
 
 - 13 cases for 31 July were freshly replayed from 25,044 observations and 253
@@ -84,15 +128,13 @@ must not change v9 until new official evidence is collected.
 
 ## Remaining acceptance work
 
-- Install an automatic, local-date-aware WU settlement-cache producer; the
-  isolated canary refresh is not yet a durable production schedule.
-- Decide whether to connect the v10 board to a timer. It remains isolated and
-  does not affect v9.
 - Obtain the missing official HKO 31 July settlement if it is published.
-- Freeze the candidate version only after the automatic source producer is
-  proven fresh.
 - Collect at least 20 new officially closed source-aligned cases over at least
   three independent days. Old 23 cases remain diagnostic and do not count.
 
-The repair is not complete until the server cycle and forward cohort are
-verified.
+The post-install source-aligned forward cohort is currently `0/20` officially
+closed cases and `0/3` independent days. Open 2 August observations do not count
+before official settlement.
+
+The code and automatic paper chain are verified. The full stabilization goal is
+not complete until the forward cohort is verified.
