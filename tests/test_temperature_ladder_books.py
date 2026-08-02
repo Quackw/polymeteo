@@ -99,6 +99,120 @@ def test_missing_sources_are_explicit_observations_not_filters():
     assert status["entry_fill_status"] == "unavailable"
     assert status["weather_source_status"] == "source_missing"
     assert status["observation_time_status"] == "source_missing"
+    assert status["market_source_contract_status"] == "source_missing"
+    assert status["physical_bucket_state"] == "source_missing"
+
+
+def test_evidence_status_exposes_v10_source_state_without_filtering():
+    row = {
+        "capture_generation_id": "generation-test",
+        "captured_at_utc": "2026-07-31T20:00:00+00:00",
+        "fetch_status": "ok",
+        "best_ask": .20,
+        "best_bid": .18,
+        "ask_depth_usd": 10.0,
+        "bid_depth_usd": 10.0,
+        "asks_top": [],
+        "bids_top": [],
+        "spread": .02,
+        "fill_1usd": {"fully_filled": True},
+        "book_timestamp": "1",
+        "book_hash": "hash",
+        "weather_facts": {
+            "date_aligned": True,
+            "source": "NOAA",
+            "market_source_contract_v10": {
+                "source_status": "current_day_summary_open",
+                "decision_influence": False,
+                "physical_bucket_state": {"state": "inside_bucket"},
+            },
+        },
+    }
+
+    status = MODULE.evidence_status(row)
+
+    assert status["market_source_contract_status"] == "current_day_summary_open"
+    assert status["physical_bucket_state"] == "inside_bucket"
+    assert status["market_source_contract_decision_influence"] is False
+    assert status["entry_fill_status"] == "executable"
+
+
+def test_market_running_max_cannot_decrease_but_revision_is_preserved():
+    rows = [{
+        "icao": "SAEZ",
+        "local_date": "2026-07-31",
+        "market_unit": "C",
+        "bucket_interval_market_unit": {"low": 25.0, "high": 26.0},
+        "weather_facts": {
+            "market_source_contract_v10": {
+                "market_temperature_unit": "C",
+                "market_running_daily_max_c": 24.0,
+                "market_final_daily_max_c": None,
+                "market_reference_max_c": 24.0,
+                "market_reference_max_market_unit": 24.0,
+                "date_aligned": True,
+                "source_status": "current_day_summary_open",
+            }
+        },
+    }]
+
+    high_water = MODULE.enforce_monotonic_market_max(
+        rows, {"SAEZ|2026-07-31": 25.0}
+    )
+    contract = rows[0]["weather_facts"]["market_source_contract_v10"]
+
+    assert high_water == {"SAEZ|2026-07-31": 25.0}
+    assert contract["source_reported_running_daily_max_c"] == 24.0
+    assert contract["market_running_daily_max_c"] == 25.0
+    assert contract["market_reference_max_c"] == 25.0
+    assert contract["physical_bucket_state"]["state"] == "inside_bucket"
+    assert contract["monotonic_max_status"] == (
+        "lower_source_revision_retained_as_observation"
+    )
+
+
+def test_missing_source_does_not_inherit_previous_running_max():
+    rows = [{
+        "icao": "SAEZ",
+        "local_date": "2026-08-01",
+        "weather_facts": {
+            "market_source_contract_v10": {
+                "market_running_daily_max_c": None,
+                "market_reference_max_c": None,
+                "source_status": "fetch_failed",
+            }
+        },
+    }]
+
+    high_water = MODULE.enforce_monotonic_market_max(
+        rows, {"SAEZ|2026-07-31": 25.0}
+    )
+
+    assert high_water == {"SAEZ|2026-07-31": 25.0}
+    assert rows[0]["weather_facts"]["market_source_contract_v10"][
+        "market_reference_max_c"
+    ] is None
+
+
+def test_source_contract_change_is_part_of_journal_signature():
+    base = {
+        "fetch_status": "ok",
+        "best_ask": .2,
+        "best_bid": .18,
+        "fill_1usd": {"fully_filled": True, "avg_price": .2},
+        "model_features": {},
+        "weather_facts": {
+            "market_source_contract_v10": {
+                "market_running_daily_max_c": 24.0
+            }
+        },
+    }
+    changed = json.loads(json.dumps(base))
+    changed["weather_facts"]["market_source_contract_v10"][
+        "market_running_daily_max_c"
+    ] = 25.0
+
+    assert MODULE.compact_signature(base) != MODULE.compact_signature(changed)
 
 
 def test_capture_cli_starts_outside_repository(tmp_path):
@@ -247,6 +361,101 @@ def test_hko_four_book_observations_share_one_generation():
     assert {(row["side"], row["bucket_label"]) for row in rows} == {
         ("YES", "28°C"), ("NO", "28°C"), ("YES", "29°C"), ("YES", "30°C")
     }
+
+
+def test_wu_market_contract_keeps_saez_summary_separate_from_metar_v9(monkeypatch):
+    monkeypatch.setattr(MODULE, "latest_model", lambda _path: {})
+    monkeypatch.setattr(MODULE, "latest_herbie", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_guidance", lambda _paths: {})
+    monkeypatch.setattr(MODULE, "load_hko_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "now_utc", lambda: "2026-07-31T18:10:00+00:00")
+    monkeypatch.setattr(MODULE, "load_day_state", lambda _path: {
+        "SAEZ": {
+            "date": "2026-07-31",
+            "day_max": 21.0,
+            "wu_temp": 24.0,
+            "wu_time_utc": "2026-07-31T18:05:00+00:00",
+            "last_good_metar": {
+                "obs_dt": "2026-07-31T18:00:00+00:00",
+                "temp_c": 21.0,
+                "source": "NOAA",
+            },
+            "last_wu_history_confirm": {
+                "target_local_date": "2026-07-31",
+                "source_confirmed_intraday": True,
+                "source_summary_max_c": 25.0,
+                "source_summary_bucket": 25,
+                "confirm_status": "current_day_summary_open",
+                "finalized": False,
+                "fetched_at_utc": "2026-07-31T18:06:00+00:00",
+            },
+        }
+    })
+
+    row = MODULE.enrich_targets([{
+        "icao": "SAEZ",
+        "city": "Buenos Aires",
+        "local_date": "2026-07-31",
+        "market_unit": "C",
+        "bucket_c": 25,
+        "bucket_label": "25°C",
+        "side": "YES",
+    }])[0]
+
+    facts = row["weather_facts"]
+    contract = facts["market_source_contract_v10"]
+    assert facts["observed_max_c"] == 21.0  # frozen v9 is not silently changed
+    assert contract["decision_influence"] is False
+    assert contract["market_station"] == "SAEZ"
+    assert contract["market_running_daily_max_c"] == 25.0
+    assert contract["market_reference_max_c"] == 25.0
+    assert contract["source_roles"]["official_settlement"] == (
+        "weather_underground_daily_history_summary"
+    )
+    assert contract["physical_bucket_state"]["state"] == "inside_bucket"
+    assert contract["aviation_context"]["running_daily_max_c"] == 21.0
+    assert contract["aviation_context"]["decision_influence"] is False
+
+
+def test_wu_contract_preserves_missing_and_date_mismatch_as_observations(monkeypatch):
+    monkeypatch.setattr(MODULE, "latest_model", lambda _path: {})
+    monkeypatch.setattr(MODULE, "latest_herbie", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_guidance", lambda _paths: {})
+    monkeypatch.setattr(MODULE, "load_hko_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "now_utc", lambda: "2026-08-01T18:10:00+00:00")
+    monkeypatch.setattr(MODULE, "load_day_state", lambda _path: {
+        "SAEZ": {
+            "date": "2026-08-01",
+            "day_max": 24.0,
+            "last_good_metar": {"temp_c": 24.0, "source": "NOAA"},
+            "last_wu_history_confirm": {
+                "target_local_date": "2026-07-31",
+                "source_confirmed_intraday": False,
+                "source_summary_max_c": None,
+                "confirm_status": "fetch_failed",
+                "fetched_at_utc": "2026-08-01T18:06:00+00:00",
+            },
+        }
+    })
+
+    row = MODULE.enrich_targets([{
+        "icao": "SAEZ",
+        "city": "Buenos Aires",
+        "local_date": "2026-08-01",
+        "market_unit": "C",
+        "bucket_c": 25,
+        "bucket_label": "25°C",
+        "side": "YES",
+    }])[0]
+    contract = row["weather_facts"]["market_source_contract_v10"]
+
+    assert contract["source_status"] == "date_mismatch"
+    assert contract["market_reference_max_c"] is None
+    assert contract["physical_bucket_state"]["state"] == "date_mismatch"
+    assert contract["aviation_context"]["running_daily_max_c"] == 24.0
+    assert contract["decision_influence"] is False
 
 
 def test_weather_snapshot_is_temporally_aligned_and_immutable():

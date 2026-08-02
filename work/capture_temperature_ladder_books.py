@@ -24,6 +24,10 @@ if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
 from core.peak_timing_advisory import ICAO_TIMEZONES, ZoneInfo  # noqa: E402
+from core.weather_market_source_contract import (  # noqa: E402
+    build_weather_market_source_contract,
+    classify_physical_bucket_state,
+)
 from work.hko_source_roles import apply_hko_official_weather  # noqa: E402
 
 
@@ -642,6 +646,13 @@ def enrich_targets(
                 official_payload=hko_official,
                 reference_utc=weather_time,
             )
+        facts["market_source_contract_v10"] = build_weather_market_source_contract(
+            target,
+            states.get(key[0], {}),
+            facts,
+            interval_market_unit=native_interval,
+            captured_at_utc=weather_time,
+        )
         out.append({**target,"bucket_c_normalized":strike,"bucket_interval_c":interval_payload,"bucket_interval_market_unit":native_interval,"model_features":features,"weather_facts":facts})
     return out
 
@@ -671,6 +682,16 @@ def evidence_status(row: dict[str, Any]) -> dict[str, Any]:
     """Describe evidence availability without filtering or inventing values."""
 
     weather = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
+    market_contract = (
+        weather.get("market_source_contract_v10")
+        if isinstance(weather.get("market_source_contract_v10"), dict)
+        else {}
+    )
+    physical_state = (
+        market_contract.get("physical_bucket_state")
+        if isinstance(market_contract.get("physical_bucket_state"), dict)
+        else {}
+    )
     fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
     required = (
         "capture_generation_id",
@@ -720,6 +741,15 @@ def evidence_status(row: dict[str, Any]) -> dict[str, Any]:
         "entry_fill_status": "executable" if fill.get("fully_filled") is True else "unavailable",
         "weather_source_status": weather_status,
         "observation_time_status": observation_time_status,
+        "market_source_contract_status": (
+            str(market_contract.get("source_status") or "source_missing")
+        ),
+        "physical_bucket_state": (
+            str(physical_state.get("state") or "source_missing")
+        ),
+        "market_source_contract_decision_influence": market_contract.get(
+            "decision_influence"
+        ),
     }
 
 
@@ -831,6 +861,55 @@ def read_state(path: Path) -> dict[str, Any]:
         return {}
 
 
+def enforce_monotonic_market_max(
+    rows: list[dict[str, Any]],
+    previous_by_case: dict[str, Any],
+) -> dict[str, float]:
+    """Keep a same-day running maximum monotonic without hiding revisions.
+
+    Missing sources remain missing.  If a source later reports a lower maximum,
+    both the lower revision and the retained high-water mark are recorded.
+    """
+
+    updated = {
+        str(key): float(value)
+        for key, value in previous_by_case.items()
+        if fnum(value) is not None
+    }
+    for row in rows:
+        facts = row.get("weather_facts") or {}
+        contract = facts.get("market_source_contract_v10") or {}
+        if not isinstance(contract, dict):
+            continue
+        case_key = f"{str(row.get('icao') or '').upper()}|{row.get('local_date')}"
+        reported_c = fnum(contract.get("market_running_daily_max_c"))
+        if reported_c is None:
+            continue
+        previous_c = fnum(updated.get(case_key))
+        retained_c = max(reported_c, previous_c) if previous_c is not None else reported_c
+        if retained_c > reported_c:
+            contract["source_reported_running_daily_max_c"] = reported_c
+            contract["market_running_daily_max_c"] = retained_c
+            if contract.get("market_final_daily_max_c") is None:
+                contract["market_reference_max_c"] = retained_c
+                unit = str(contract.get("market_temperature_unit") or row.get("market_unit") or "C").upper()
+                retained_market = c_to_market_unit(retained_c, unit)
+                contract["market_reference_max_market_unit"] = retained_market
+                interval = row.get("bucket_interval_market_unit") or {}
+                contract["physical_bucket_state"] = classify_physical_bucket_state(
+                    retained_market,
+                    low=interval.get("low"),
+                    high=interval.get("high"),
+                    date_aligned=contract.get("date_aligned") is True,
+                    source_status=str(contract.get("source_status") or ""),
+                )
+            contract["monotonic_max_status"] = "lower_source_revision_retained_as_observation"
+        else:
+            contract["monotonic_max_status"] = "monotonic"
+        updated[case_key] = retained_c
+    return updated
+
+
 def compact_signature(row: dict[str, Any]) -> str:
     fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
     features = row.get("model_features") if isinstance(row.get("model_features"), dict) else {}
@@ -840,7 +919,7 @@ def compact_signature(row: dict[str, Any]) -> str:
         model_signal.extend([item.get("relation"), item.get("adjusted_tmax_c") if model == "herbie" else item.get("tmax_c"), item.get("cycle_utc")])
     model_signal.append(features.get("exact_bucket_probability"))
     weather = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
-    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow")]
+    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow", "market_source_contract_v10")]
     # Level sizes fluctuate constantly. Price/model changes trigger an immediate
     # snapshot; the hourly heartbeat preserves unchanged full depth.
     values = [row.get("fetch_status"), row.get("best_ask"), row.get("best_bid"), fill.get("fully_filled"), fill.get("avg_price"), model_signal, weather_signal]
@@ -848,7 +927,15 @@ def compact_signature(row: dict[str, Any]) -> str:
 
 
 def capture(cache: Path, out_dir: Path, workers: int = 12, timeout: float = 8.0, dates: set[str] | None = None, stations: set[str] | None = None) -> dict[str, Any]:
+    state_path = out_dir / "state.json"
+    state = read_state(state_path)
     targets = enrich_targets(load_targets(cache, dates, stations))
+    market_max_by_case = enforce_monotonic_market_max(
+        targets,
+        state.get("market_max_by_case", {})
+        if isinstance(state.get("market_max_by_case"), dict)
+        else {},
+    )
     rows = []
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
         futures = [pool.submit(fetch, target, timeout) for target in targets]
@@ -856,8 +943,6 @@ def capture(cache: Path, out_dir: Path, workers: int = 12, timeout: float = 8.0,
             rows.append(future.result())
     rows.sort(key=lambda row: (str(row.get("local_date")), str(row.get("icao")), fnum(row.get("bucket_c")) or -999, str(row.get("side"))))
     date = datetime.now(timezone.utc).date().isoformat()
-    state_path = out_dir / "state.json"
-    state = read_state(state_path)
     previous = state.get("signatures", {}) if isinstance(state.get("signatures"), dict) else {}
     cycle = int(state.get("cycle", 0)) + 1
     heartbeat = cycle % 12 == 0
@@ -882,7 +967,7 @@ def capture(cache: Path, out_dir: Path, workers: int = 12, timeout: float = 8.0,
         builder_sha256=builder_sha256,
     )
     signatures = {str(row.get("token_id")): compact_signature(row) for row in rows}
-    atomic_json(state_path, {"cycle": cycle, "updated_at_utc": now_utc(), "capture_generation_id": generation_id, "signatures": signatures}, compact=True)
+    atomic_json(state_path, {"cycle": cycle, "updated_at_utc": now_utc(), "capture_generation_id": generation_id, "signatures": signatures, "market_max_by_case": market_max_by_case}, compact=True)
     summary = {"schema_version": CAPTURE_SCHEMA_VERSION, "captured_at_utc": captured_at, "capture_generation_id": generation_id, "evidence_builder_sha256": builder_sha256, "cache": str(cache), "targets": len(targets), "ok": sum(row["fetch_status"] == "ok" for row in rows), "errors": sum(row["fetch_status"] != "ok" for row in rows), "written": len(changed), "heartbeat": heartbeat, "cities": len({row.get("icao") for row in rows}), "events": len({row.get("event_slug") for row in rows}), "dates": sorted({str(row.get("local_date")) for row in rows}), "journal": str(out_dir / f"books_{date}.jsonl"), "latest_snapshot": str(out_dir / "latest.json"), "latest_snapshot_rows": len(rows), "safety": {"paper_only": True, "live_enabled": False, "orders_sent": False, "telegram_sent": False, "risk_changed": False}}
     atomic_json(out_dir / "status.json", summary)
     return summary

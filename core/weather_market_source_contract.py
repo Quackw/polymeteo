@@ -1,0 +1,253 @@
+"""Source-aligned weather passport for paper temperature markets.
+
+The contract is deliberately observation-only in its first version.  It
+describes which source owns the market temperature, the physical pass and
+settlement, while retaining METAR/aviation evidence as context.  Frozen v9
+selection continues to read the legacy fields until a causal replay promotes
+this contract.
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import datetime, timezone
+from typing import Any
+
+
+SCHEMA_VERSION = "weather_market_source_contract_v1"
+BUCKET_STATE_SCHEMA_VERSION = "physical_bucket_state_v1"
+
+
+def _number(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_utc(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _c_to_market(value_c: Any, unit: Any) -> float | None:
+    value = _number(value_c)
+    if value is None:
+        return None
+    if str(unit or "C").upper() == "F":
+        return round(value * 9.0 / 5.0 + 32.0, 4)
+    return round(value, 4)
+
+
+def classify_physical_bucket_state(
+    value: Any,
+    *,
+    low: Any,
+    high: Any,
+    date_aligned: bool,
+    source_status: str,
+) -> dict[str, Any]:
+    """Classify a running maximum without suppressing missing observations."""
+
+    observed = _number(value)
+    lower = _number(low)
+    upper = _number(high)
+    if not date_aligned:
+        state = "date_mismatch"
+    elif observed is None:
+        state = "source_missing"
+    elif lower is not None and observed < lower:
+        state = "below_bucket"
+    elif upper is not None and observed >= upper:
+        state = "passed_above"
+    else:
+        state = "inside_bucket"
+    return {
+        "schema_version": BUCKET_STATE_SCHEMA_VERSION,
+        "decision_influence": False,
+        "state": state,
+        "observed_max_market_unit": observed,
+        "bucket_low": lower,
+        "bucket_high": upper,
+        "boundary_semantics": "low_inclusive_high_exclusive",
+        "date_aligned": bool(date_aligned),
+        "source_status": source_status,
+    }
+
+
+def _context_from_legacy(weather: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "station": weather.get("observation_source_station"),
+        "source": weather.get("source"),
+        "current_temp_c": weather.get("current_temp_c"),
+        "running_daily_max_c": weather.get("observed_max_c"),
+        "observation_utc": weather.get("observation_utc"),
+        "phenomena": deepcopy(weather.get("phenomena") or []),
+        "cloud_cover_category": weather.get("cloud_cover_category"),
+        "dewpoint_c": weather.get("dewpoint_c"),
+        "wind_speed_knots": weather.get("wind_speed_knots"),
+        "wind_gust_knots": weather.get("wind_gust_knots"),
+        "wind_direction_deg": weather.get("wind_direction_deg"),
+        "decision_influence": False,
+    }
+
+
+def build_weather_market_source_contract(
+    target: dict[str, Any],
+    station_state: dict[str, Any],
+    weather: dict[str, Any],
+    *,
+    interval_market_unit: dict[str, Any] | None,
+    captured_at_utc: Any,
+) -> dict[str, Any]:
+    """Build an explicit WU/HKO/METAR role passport.
+
+    The returned values are not copied into the frozen v9 fields.  Consumers
+    can therefore replay the new truth contract beside v9 before promotion.
+    """
+
+    station = str(target.get("icao") or "").upper()
+    market_date = str(target.get("local_date") or "")
+    unit = str(target.get("market_unit") or "C").upper()
+    interval = interval_market_unit or {}
+    captured = _parse_utc(captured_at_utc)
+    legacy_context = _context_from_legacy(weather)
+
+    if station == "HKO":
+        aligned = bool(weather.get("date_aligned"))
+        running_c = _number(weather.get("hko_running_daily_max_c"))
+        final_c = _number(weather.get("hko_final_daily_max_c"))
+        reference_c = final_c if final_c is not None else running_c
+        current_c = _number(weather.get("hko_current_temp_c"))
+        status = str(weather.get("hko_official_status") or "")
+        if not aligned:
+            status = status or "date_mismatch"
+        elif reference_c is None:
+            status = status or "source_missing"
+        elif final_c is not None:
+            status = status or "final_published"
+        else:
+            status = status or "live_provisional_available"
+        context = deepcopy(weather.get("aviation_context") or {})
+        context["decision_influence"] = False
+        roles = {
+            "operational_temperature": "hko_regional_weather",
+            "running_daily_max": "hko_regional_weather",
+            "official_settlement": "hko_daily_extract_absolute_daily_max",
+            "aviation_context": "vhhh_metar",
+        }
+        market_station = physical_station = settlement_station = "HKO"
+        nearby_station = "VHHH"
+        bucket_rule = "one_decimal_floor"
+        observed_at = weather.get("observation_utc")
+        source_snapshot = weather.get("source_snapshot_utc")
+    else:
+        confirm = (
+            station_state.get("last_wu_history_confirm")
+            if isinstance(station_state.get("last_wu_history_confirm"), dict)
+            else {}
+        )
+        wu_market = bool(confirm) or any(
+            station_state.get(key) is not None
+            for key in ("wu_temp", "wu_time_utc", "last_wu_obs")
+        )
+        if wu_market:
+            confirm_date = str(confirm.get("target_local_date") or "")
+            aligned = confirm_date == market_date
+            current_c = _number(station_state.get("wu_temp"))
+            running_c = _number(confirm.get("source_summary_max_c"))
+            final_c = running_c if confirm.get("finalized") is True else None
+            reference_c = running_c
+            status = str(confirm.get("confirm_status") or "source_missing")
+            if not aligned:
+                status = "date_mismatch"
+            elif not confirm.get("source_confirmed_intraday") or running_c is None:
+                status = status or "source_missing"
+            roles = {
+                "operational_temperature": "weather_underground_station_current",
+                "running_daily_max": "weather_underground_daily_history_summary",
+                "official_settlement": "weather_underground_daily_history_summary",
+                "aviation_context": "metar",
+            }
+            market_station = physical_station = settlement_station = station
+            nearby_station = station
+            bucket_rule = "nearest_integer"
+            observed_at = station_state.get("wu_time_utc")
+            source_snapshot = confirm.get("fetched_at_utc")
+            context = legacy_context
+        else:
+            aligned = bool(weather.get("date_aligned"))
+            current_c = _number(weather.get("current_temp_c"))
+            running_c = _number(weather.get("observed_max_c"))
+            final_c = None
+            reference_c = running_c
+            status = (
+                "metar_running_max_available"
+                if aligned and running_c is not None
+                else "date_mismatch"
+                if not aligned
+                else "source_missing"
+            )
+            roles = {
+                "operational_temperature": "metar",
+                "running_daily_max": "accumulated_metar",
+                "official_settlement": "market_station_contract",
+                "aviation_context": "metar",
+            }
+            market_station = physical_station = settlement_station = station
+            nearby_station = station
+            bucket_rule = "nearest_integer"
+            observed_at = weather.get("observation_utc")
+            source_snapshot = weather.get("source_snapshot_utc")
+            context = legacy_context
+
+    reference_market = _c_to_market(reference_c, unit)
+    age_minutes = None
+    source_time = _parse_utc(source_snapshot or observed_at)
+    if captured is not None and source_time is not None:
+        age_minutes = round((captured - source_time).total_seconds() / 60.0, 3)
+    physical_state = classify_physical_bucket_state(
+        reference_market,
+        low=interval.get("low"),
+        high=interval.get("high"),
+        date_aligned=aligned,
+        source_status=status,
+    )
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "decision_influence": False,
+        "market_date": market_date,
+        "market_temperature_unit": unit,
+        "market_station": market_station,
+        "physical_pass_station": physical_station,
+        "settlement_station": settlement_station,
+        "nearby_aviation_reference": nearby_station,
+        "bucket_rule": bucket_rule,
+        "source_roles": roles,
+        "source_status": status,
+        "date_aligned": bool(aligned),
+        "source_observed_at_utc": observed_at,
+        "source_snapshot_utc": source_snapshot,
+        "source_age_minutes": age_minutes,
+        "market_current_temp_c": current_c,
+        "market_running_daily_max_c": running_c,
+        "market_final_daily_max_c": final_c,
+        "market_reference_max_c": reference_c,
+        "market_reference_max_market_unit": reference_market,
+        "aviation_context": context,
+        "physical_bucket_state": physical_state,
+        "legacy_v9_weather_reference": {
+            "current_temp_c": weather.get("current_temp_c"),
+            "observed_max_c": weather.get("observed_max_c"),
+            "source": weather.get("source"),
+            "decision_influence": True,
+        },
+    }
