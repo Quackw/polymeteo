@@ -1,0 +1,24 @@
+[Unit]
+Description=Build source-aligned Polymeteo v10 paper shadow board
+After=weather-temperature-ladder-books.service weather-wu-history-source-shadow.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-degree-transition-v10
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/flock --wait 60 /run/weather-degree-transition-v10/board.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_degree_transition_v10_shadow.py --input /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json --output /opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow/latest.json --fee-rate 0.05
+Nice=19
+CPUQuota=15%
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work/build_degree_transition_v10_shadow.py /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow
+InaccessiblePaths=/root/.ssh /root/.config
+

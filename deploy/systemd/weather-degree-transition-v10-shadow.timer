@@ -1,0 +1,14 @@
+[Unit]
+Description=Build source-aligned v10 paper board after ladder capture
+
+[Timer]
+OnBootSec=4min
+OnCalendar=*:01,06,11,16,21,26,31,36,41,46,51,56
+RandomizedDelaySec=10
+AccuracySec=20s
+Persistent=true
+Unit=weather-degree-transition-v10-shadow.service
+
+[Install]
+WantedBy=timers.target
+
