@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh paper-only WU daily-history source every 15 minutes
+
+[Timer]
+OnBootSec=2min
+OnCalendar=*:03,18,33,48
+RandomizedDelaySec=20
+AccuracySec=30s
+Persistent=true
+Unit=weather-wu-history-source-shadow.service
+
+[Install]
+WantedBy=timers.target
