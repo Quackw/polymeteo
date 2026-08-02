@@ -14,6 +14,9 @@ def test_wu_source_service_is_paper_only_and_resource_bounded():
     assert "MemoryMax=256M" in text
     assert "NoNewPrivileges=true" in text
     assert "ProtectSystem=strict" in text
+    assert "RuntimeDirectory=weather-wu-history-source" in text
+    assert "/run/weather-wu-history-source/refresh.lock" in text
+    assert "/run/lock/weather-wu-history-source-shadow.lock" not in text
     assert "ReadOnlyPaths=/opt/polymeteo_executor" in text
     assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs/wu_history_source" in text
     assert "telegram" not in text.lower()
