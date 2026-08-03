@@ -32,6 +32,7 @@ NON_FATAL_STEPS = {
     "refresh_hko_official_source",
     "build_project_integrity_audit",
 }
+WARNING_STATUSES = {"warning", "warning_observation_incomplete"}
 
 
 def run_date() -> str:
@@ -90,18 +91,24 @@ def run_step(name: str, args: list[str], *, timeout: int) -> dict[str, Any]:
     except subprocess.TimeoutExpired as exc:
         return {
             "name": name,
-            "status": "degraded" if name in NON_FATAL_STEPS else "error",
+            "status": "warning" if name in NON_FATAL_STEPS else "error",
             "returncode": None,
             "duration_sec": round(time.monotonic() - started, 3),
             "stdout_tail": (exc.stdout or "")[-1200:] if isinstance(exc.stdout, str) else "",
             "stderr_tail": f"TimeoutExpired: {exc}",
         }
     ok_codes = {0}
-    if name in {"build_project_integrity_audit"}:
-        ok_codes.add(2)
     status = "ok" if completed.returncode in ok_codes else "error"
+    details: dict[str, Any] = {}
+    if name == "refresh_weather_cycle" and completed.returncode == 2:
+        try:
+            details = json.loads(completed.stdout.strip().splitlines()[-1])
+        except (IndexError, json.JSONDecodeError):
+            details = {}
+        if details.get("status") == "degraded" and not details.get("source_failures"):
+            status = "warning"
     if status == "error" and name in NON_FATAL_STEPS:
-        status = "degraded"
+        status = "warning"
     return {
         "name": name,
         "status": status,
@@ -109,7 +116,18 @@ def run_step(name: str, args: list[str], *, timeout: int) -> dict[str, Any]:
         "duration_sec": round(time.monotonic() - started, 3),
         "stdout_tail": completed.stdout[-1200:],
         "stderr_tail": completed.stderr[-1200:],
+        "source_failures": details.get("source_failures", []),
+        "non_source_failures": details.get("non_source_failures", []),
     }
+
+
+def aggregate_cycle_status(steps: list[dict[str, Any]]) -> str:
+    """A later green consumer can never mask an earlier failed producer."""
+    if any(step.get("status") == "error" for step in steps):
+        return "degraded_weather_refresh"
+    if any(step.get("status") in WARNING_STATUSES for step in steps):
+        return "warning_observation_incomplete"
+    return "ok"
 
 
 def write_md(payload: dict[str, Any], paths: dict[str, Path], date_str: str) -> None:
@@ -210,8 +228,13 @@ def main() -> None:
                         timeout=240,
                     )
                 )
-                if steps[-1]["status"] == "ok":
-                    last_weather_refresh = now_monotonic
+                weather_refresh_status = steps[-1]["status"]
+                # Record the attempt cadence independently from success.  A
+                # failed weather producer must stay visible, but retrying it on
+                # every fast market loop would create avoidable load.
+                last_weather_refresh = now_monotonic
+                if weather_refresh_status != "ok":
+                    status = "degraded_weather_refresh"
                 steps.append(
                     run_step(
                         "refresh_market_topology",
@@ -242,7 +265,11 @@ def main() -> None:
                 # Continue with the last good weather board and try weather again later.
                 last_weather_refresh = now_monotonic
 
-            if status in {"ok", "degraded_weather_refresh"}:
+            # Never let a later successful market/topology step erase an
+            # earlier producer failure from the same cycle.
+            status = aggregate_cycle_status(steps)
+
+            if status in {"ok", "warning_observation_incomplete", "degraded_weather_refresh"}:
                 next_steps = [
                     ("guard_day_state_full_snapshot", [str(WORK / "guard_day_state_full_snapshot.py")], 30),
                     ("check_weather_active_code_syntax", [str(WORK / "check_weather_active_code_syntax.py")], 30),
@@ -508,6 +535,8 @@ def main() -> None:
         cycles_completed += 1
         date_str = run_date()
         paths = report_paths(date_str)
+        if status != "error":
+            status = aggregate_cycle_status(steps)
         payload = {
             "schema_version": 1,
             "run_date": date_str,
@@ -517,6 +546,10 @@ def main() -> None:
             "weather_refresh_sec": args.weather_refresh_sec,
             "cycles_completed": cycles_completed,
             "last_steps": steps,
+            "warning_steps": [
+                step.get("name") for step in steps if step.get("status") in WARNING_STATUSES
+            ],
+            "failed_steps": [step.get("name") for step in steps if step.get("status") == "error"],
         }
         write_json(paths["report_json"], payload)
         write_md(payload, paths, date_str)

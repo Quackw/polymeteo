@@ -388,6 +388,84 @@ def test_shadow_builder_does_not_duplicate_unchanged_journal_rows(
     assert len((output / "journal.jsonl").read_text().splitlines()) == 1
 
 
+def test_market_cache_is_bounded_after_first_movement_is_frozen(tmp_path: Path) -> None:
+    books = tmp_path / "books"
+    books.mkdir()
+    cache = tmp_path / "market_cache.json"
+    rows = []
+    for minute in range(40):
+        rows.append(
+            {
+                "icao": "KDAL",
+                "local_date": "2026-07-28",
+                "side": "YES",
+                "token_id": "winner",
+                "bucket_label": "98-99°F",
+                "bucket_c": 98,
+                "captured_at_utc": f"2026-07-28T18:{minute:02d}:00Z",
+                "fetch_status": "ok",
+                "best_bid": 0.19 if minute < 10 else 0.59,
+                "best_ask": 0.21 if minute < 10 else 0.61,
+                "bid_depth_usd": 20,
+                "ask_depth_usd": 20,
+                "book_hash": f"hash-{minute}",
+            }
+        )
+    write_jsonl(books / "books_2026-07-28.jsonl", rows)
+
+    shadow.read_market_quotes_incremental(
+        (books,),
+        cache_path=cache,
+        not_after=datetime(2026, 7, 28, 19, 0, tzinfo=timezone.utc),
+    )
+
+    payload = json.loads(cache.read_text())
+    retained = next(iter(payload["quotes_by_token"].values()))
+    assert len(retained) == shadow.MARKET_QUOTES_PER_TOKEN == 16
+    assert payload["first_sustained_repricing_by_token"]
+
+
+def test_ladder_fallback_retains_station_without_physics_verdict(tmp_path: Path) -> None:
+    latest = tmp_path / "latest.json"
+    latest.write_text(
+        json.dumps(
+            {
+                "captured_at_utc": "2026-08-03T11:50:00Z",
+                "rows": [
+                    {
+                        "icao": "ZBAA",
+                        "city": "Beijing",
+                        "local_date": "2026-08-03",
+                        "captured_at_utc": "2026-08-03T11:50:00Z",
+                        "weather_facts": {
+                            "date_aligned": True,
+                            "current_temp_c": 26.0,
+                            "observed_max_c": 36.0,
+                            "observation_utc": "2026-08-03T11:40:00Z",
+                            "temperature_phase": "past_peak",
+                            "remaining_gain_c": 0.0,
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    weather = {}
+
+    added = shadow.supplement_weather_rows_from_ladder(
+        weather,
+        latest,
+        not_after=datetime(2026, 8, 3, 12, 0, tzinfo=timezone.utc),
+    )
+
+    assert added == 1
+    retained = weather[("ZBAA", "2026-08-03")]
+    assert retained["weather_snapshot"]["current_temp_c"] == 26.0
+    assert retained["weather_snapshot"]["observed_max_c"] == 36.0
+    assert retained["decision_influence"] is False
+
+
 def test_shadow_attaches_causal_executable_market_movement(tmp_path: Path) -> None:
     fifth = tmp_path / "fifth.jsonl"
     profiles = tmp_path / "profiles.json"

@@ -24,6 +24,27 @@ FILES = (
     "runtime/polymeteo_minute_state.json",
 )
 
+# The long-running weather producer executes from the immutable current release,
+# while market-topology collectors write to the shared executor directory.  A
+# single source root silently published stale weather with fresh market files.
+RUNTIME_OWNED_FILES = {
+    "data/day_state.json",
+    "data/day_state_floor.json",
+    "data/forecast_history.json",
+    "data/trading_consensus_dashboard.json",
+    "runtime/polymeteo_healthcheck.txt",
+    "runtime/polymeteo_minute_state.json",
+}
+
+
+def source_path(
+    relative: str,
+    *,
+    runtime_root: Path,
+    shared_root: Path,
+) -> Path:
+    return (runtime_root if relative in RUNTIME_OWNED_FILES else shared_root) / relative
+
 
 def sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -43,7 +64,12 @@ def atomic_json(path: Path, payload: dict[str, object]) -> None:
 
 
 def main() -> int:
-    source_root = Path("/opt/polymeteo_executor")
+    shared_root = Path(
+        os.environ.get("POLYMETEO_EXECUTOR_SHARED_ROOT", "/opt/polymeteo_executor")
+    )
+    runtime_root = Path(
+        os.environ.get("POLYMETEO_EXECUTOR_RUNTIME_ROOT", "/opt/polymeteo_releases/current")
+    )
     publish_root = Path("/srv/weather-compute/app/executor_state")
     ready_path = Path("/srv/weather-compute/ready/executor_state.json")
     completed = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
@@ -53,7 +79,11 @@ def main() -> int:
     rows: list[dict[str, object]] = []
 
     for relative in FILES:
-        source = source_root / relative
+        source = source_path(
+            relative,
+            runtime_root=runtime_root,
+            shared_root=shared_root,
+        )
         if not source.is_file() or source.stat().st_size <= 0:
             raise FileNotFoundError(f"missing executor state: {source}")
         destination = generation_root / relative
@@ -67,6 +97,9 @@ def main() -> int:
                 "remote_path": str(destination.relative_to(publish_root.parent)),
                 "bytes": destination.stat().st_size,
                 "sha256": sha256(destination),
+                "source_owner": (
+                    "executor_runtime" if relative in RUNTIME_OWNED_FILES else "shared_market_state"
+                ),
             }
         )
 

@@ -31,12 +31,18 @@ DEFAULT_FIFTH_JOURNAL = ROOT / "outputs/aviation_weather_enriched_v1/journal.jso
 DEFAULT_PROFILES = ROOT / "config/peak_timing_profiles.json"
 DEFAULT_OUTPUT_DIR = ROOT / "outputs/peak_timing_shadow_v2"
 DEFAULT_PAPER_CANDIDATES = ROOT / "outputs/next_degree_selector_shadow.json"
+DEFAULT_LADDER_LATEST = ROOT / "outputs/temperature_ladder_books/latest.json"
 DEFAULT_MARKET_BOOK_DIRS = (
     ROOT / "outputs/temperature_ladder_books",
     ROOT / "outputs/us_temperature_ladder_books",
 )
 MARKET_BOOTSTRAP_BYTES = 16 * 1024 * 1024
-MARKET_QUOTES_PER_TOKEN = 48
+# The first sustained movement is frozen separately.  Keeping 48 full quote
+# dictionaries for nearly two thousand tokens inflated the JSON cache to 53 MB
+# and its Python object graph beyond the 192 MB service limit.  Sixteen recent
+# quotes are enough for new sustained-move detection while frozen historical
+# movements remain intact.
+MARKET_QUOTES_PER_TOKEN = 16
 
 
 def parse_time(value: Any) -> datetime | None:
@@ -190,6 +196,88 @@ def read_latest_weather_rows_incremental(
         "offset": offset,
         "source_size": stat.st_size,
     }
+
+
+def supplement_weather_rows_from_ladder(
+    weather_rows: dict[tuple[str, str], dict[str, Any]],
+    ladder_latest: Path | None,
+    *,
+    not_after: datetime,
+) -> int:
+    """Retain timing observations when the physics layer has no verdict.
+
+    Fifth-layer rows remain authoritative.  The atomic ladder only supplies a
+    non-decision placeholder for otherwise missing station/date cases.
+    """
+
+    if ladder_latest is None:
+        return 0
+    payload = read_json(ladder_latest)
+    source_rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    added = 0
+    for row in source_rows:
+        if not isinstance(row, dict):
+            continue
+        station = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        key = (station, local_date)
+        if not station or not local_date or key in weather_rows:
+            continue
+        captured = parse_time(row.get("captured_at_utc") or payload.get("captured_at_utc"))
+        if captured is None or captured > not_after:
+            continue
+        facts = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
+        contract = (
+            facts.get("market_source_contract_v10")
+            if isinstance(facts.get("market_source_contract_v10"), dict)
+            else {}
+        )
+        date_aligned = facts.get("date_aligned") is True or contract.get("date_aligned") is True
+        current = (
+            facts.get("hko_current_temp_c")
+            if station == "HKO"
+            else facts.get("current_temp_c")
+        )
+        maximum = (
+            facts.get("hko_running_daily_max_c")
+            if station == "HKO"
+            else facts.get("observed_max_c")
+        )
+        cutoff = parse_time(
+            facts.get("observation_utc")
+            or contract.get("source_observed_at_utc")
+            or captured
+        )
+        snapshot = {
+            "city": row.get("city") or station,
+            "current_temp_c": current if date_aligned else None,
+            "observed_max_c": maximum if date_aligned else None,
+            "source_cutoff_utc": cutoff.isoformat() if cutoff else captured.isoformat(),
+            "temperature_phase": facts.get("temperature_phase") if date_aligned else None,
+            "remaining_gain_c": facts.get("remaining_gain_c") if date_aligned else None,
+            "cloud_change_signal": facts.get("cloud_change_signal") if date_aligned else None,
+            "precip_mm_h": facts.get("precip_mm_h") if date_aligned else None,
+            "recent_precipitation_60m": facts.get("recent_precipitation_60m") if date_aligned else None,
+            "sea_breeze_arrived": facts.get("sea_breeze_arrived") if date_aligned else None,
+            "cold_advection": facts.get("cold_advection") if date_aligned else None,
+            "timing_source": "atomic_ladder_fallback",
+            "decision_influence": False,
+        }
+        weather_rows[key] = {
+            "schema_version": "peak_timing_ladder_fallback_v1",
+            "recorded_at_utc": captured.isoformat(),
+            "source_cutoff_utc": snapshot["source_cutoff_utc"],
+            "city": row.get("city") or station,
+            "icao": station,
+            "local_date": local_date,
+            "weather_snapshot": snapshot,
+            "decision": {},
+            "source_status": "physics_verdict_missing_ladder_observation_retained",
+            "paper_only": True,
+            "decision_influence": False,
+        }
+        added += 1
+    return added
 
 
 def number(value: Any) -> float | None:
@@ -415,9 +503,22 @@ def read_market_quotes_incremental(
         deduplicated = {
             str(item.get("captured_at_utc") or ""): item for item in rows
         }
-        by_token[token_key] = list(deduplicated.values())[
-            -MARKET_QUOTES_PER_TOKEN:
-        ]
+        ordered = list(deduplicated.values())
+        # Freeze the movement before pruning the old baseline.  Otherwise a
+        # long post-move sequence can leave only high quotes and erase the
+        # causal repricing evidence from the bounded cache.
+        if token_key not in frozen_first:
+            detection = detect_first_sustained_repricing(ordered)
+            if detection.get("status") == "detected":
+                frozen_first[token_key] = {
+                    **detection,
+                    "token_id": str(quote.get("token_id") or ""),
+                    "bucket_label": quote.get("bucket_label"),
+                    "bucket_c": quote.get("bucket_c"),
+                    "history_scope": quote.get("history_scope") or "incremental",
+                    "frozen_at_utc": not_after.astimezone(timezone.utc).isoformat(),
+                }
+        by_token[token_key] = ordered[-MARKET_QUOTES_PER_TOKEN:]
         return True
 
     for pending in pending_quotes:
@@ -1250,10 +1351,16 @@ def run(
     now: datetime,
     market_book_dirs: tuple[Path, ...] = (),
     paper_candidates: Path | None = None,
+    ladder_latest: Path | None = None,
 ) -> dict[str, Any]:
     weather_rows, source_read = read_latest_weather_rows_incremental(
         fifth_journal,
         cache_path=output_dir / "source_cache.json",
+        not_after=now,
+    )
+    ladder_fallback_rows = supplement_weather_rows_from_ladder(
+        weather_rows,
+        ladder_latest,
         not_after=now,
     )
     profiles_payload = read_json(profiles)
@@ -1345,6 +1452,7 @@ def run(
                 if row.get("weather_context_freshness")
                 == "hourly_station_usable"
             ),
+            "ladder_fallback_rows": ladder_fallback_rows,
         },
         "safety": {
             "paper_only": True,
@@ -1391,6 +1499,7 @@ def main() -> int:
         help="append-only temperature book directory; may be repeated",
     )
     parser.add_argument("--now")
+    parser.add_argument("--ladder-latest", type=Path, default=DEFAULT_LADDER_LATEST)
     args = parser.parse_args()
     now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
     if now is None:
@@ -1402,6 +1511,7 @@ def main() -> int:
         now=now,
         market_book_dirs=tuple(args.market_book_dirs or DEFAULT_MARKET_BOOK_DIRS),
         paper_candidates=args.paper_candidates,
+        ladder_latest=args.ladder_latest,
     )
     print(
         json.dumps(

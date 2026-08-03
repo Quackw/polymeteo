@@ -41,7 +41,8 @@ def test_project_integrity_timeout_is_degraded_not_fatal(monkeypatch, filename: 
         timeout=60,
     )
 
-    assert result["status"] == "degraded"
+    expected = "warning" if filename == "run_live_preprint_pult_loop.py" else "degraded"
+    assert result["status"] == expected
     assert result["returncode"] is None
 
 
