@@ -7,10 +7,12 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/run_flip_paper_shadow.py --outputs /opt/weather-hunt/new-chat/outputs --book-dir /opt/weather-hunt/new-chat/outputs/temperature_ladder_books --book-dir /opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books --book-days 2 --fee-rate 0.05 --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/run_flip_paper_shadow.py --outputs /opt/weather-hunt/new-chat/outputs --book-dir /opt/weather-hunt/new-chat/outputs/temperature_ladder_books --book-dir /opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books --book-days 2 --fee-rate 0.05 --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --aviation-journal /opt/weather-hunt/new-chat/outputs/aviation_weather_shadow/journal.jsonl --day-state /opt/weather-hunt/new-chat/outputs/weather_day_state_full_shadow.json
 Nice=18
 CPUQuota=15%
-MemoryMax=160M
+MemoryMax=1G
+MemorySwapMax=256M
+OOMPolicy=stop
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

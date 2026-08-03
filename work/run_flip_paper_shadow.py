@@ -10,17 +10,21 @@ import json
 import os
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from work.flip_paper_contract import (
+    archive_inactive_comparison_positions,
     compact_event_history,
+    compact_active_comparison_positions,
     compact_historical_order_books,
+    compact_money_positions,
     compact_position_history,
     demote_unprofitable_open_positions,
+    compact_weather_facts,
     compact_state_weather,
     empty_state,
     number,
@@ -227,6 +231,65 @@ def append_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
             stream.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
 
 
+def atomic_jsonl_batch(directory: Path, rows: list[dict[str, Any]]) -> str | None:
+    """Persist one deterministic archive batch without duplicate appends."""
+    if not rows:
+        return None
+    import hashlib
+
+    directory.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    incoming = directory / ".batch.incoming"
+    with incoming.open("wb") as stream:
+        for row in rows:
+            encoded = (
+                json.dumps(
+                    row,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                    sort_keys=True,
+                )
+                + "\n"
+            ).encode("utf-8")
+            stream.write(encoded)
+            digest.update(encoded)
+    batch_id = digest.hexdigest()[:20]
+    destination = directory / f"batch_{batch_id}.jsonl"
+    if destination.exists():
+        incoming.unlink()
+        return destination.name
+    os.replace(incoming, destination)
+    return destination.name
+
+
+def learning_position_card(position: dict[str, Any]) -> dict[str, Any]:
+    """Export only facts used by the city board, not full quote timelines."""
+    entry = position.get("entry") if isinstance(position.get("entry"), dict) else {}
+    book = entry.get("book_evidence") if isinstance(entry.get("book_evidence"), dict) else {}
+    best_exit = None
+    for sample in position.get("execution_timeline") or []:
+        exit_data = sample.get("executable_exit") if isinstance(sample, dict) else None
+        if not isinstance(exit_data, dict) or exit_data.get("executable") is not True:
+            continue
+        proceeds = number(exit_data.get("net_proceeds_usd"))
+        if proceeds is not None:
+            best_exit = proceeds if best_exit is None else max(best_exit, proceeds)
+    return {
+        "position_id": position.get("position_id"),
+        "city": position.get("city"),
+        "settlement_station": position.get("settlement_station"),
+        "market_date": position.get("market_date"),
+        "status": position.get("status"),
+        "weather_facts": compact_weather_facts(position.get("weather_facts")),
+        "entry": {
+            "executable": entry.get("executable"),
+            "book_evidence": {"best_bid": book.get("best_bid")},
+        },
+        "hold": deepcopy(position.get("hold") or {}),
+        "best_visible_exit_net_proceeds_usd": best_exit,
+    }
+
+
 def read_jsonl(
     path: Path,
     offset: int | None,
@@ -271,6 +334,60 @@ def discover_book_files(book_dirs: list[Path], book_days: int) -> list[Path]:
         candidates = sorted(directory.glob("books_*.jsonl"))
         paths.extend(candidates[-max(1, book_days):])
     return paths
+
+
+def iter_snapshot_batches(
+    state: dict[str, Any],
+    *,
+    source: Path | None,
+    book_dirs: list[Path],
+    book_days: int,
+    bootstrap_bytes: int,
+    max_book_rows_per_file: int,
+    bootstrap_live: bool = False,
+) -> Iterator[list[dict[str, Any]]]:
+    """Yield bounded chronological batches without accumulating all books.
+
+    Global and US book directories contain disjoint city sets. Each source
+    file is append-only and chronological, so processing one bounded file
+    batch at a time preserves per-market causality while releasing raw books
+    before reading the next file.
+    """
+    if source is not None:
+        cursor_key = str(source.resolve())
+        cursors = state.setdefault("cursors", {})
+        raw_cursor = cursors.get(cursor_key)
+        cursor = int(raw_cursor) if raw_cursor is not None else None
+        rows, new_cursor = read_jsonl(source, cursor, bootstrap_bytes)
+        cursors[cursor_key] = new_cursor
+        if rows:
+            yield rows
+
+    book_cursors = state.setdefault("book_cursors", {})
+    for path in discover_book_files(book_dirs, book_days):
+        cursor_key = str(path.resolve())
+        raw_cursor = book_cursors.get(cursor_key)
+        cursor = int(raw_cursor) if raw_cursor is not None else None
+        rows, new_cursor = read_jsonl(
+            path,
+            cursor,
+            bootstrap_bytes,
+            max_rows=(None if bootstrap_live else max(1, max_book_rows_per_file)),
+        )
+        book_cursors[cursor_key] = new_cursor
+        if bootstrap_live:
+            # The initial tail exists only to seed the latest leader. No row
+            # from before the prospective start may become a later position.
+            book_cursors[cursor_key] = path.stat().st_size
+        tail_bootstrap = (
+            cursor is None
+            and bootstrap_bytes > 0
+            and path.stat().st_size > bootstrap_bytes
+        )
+        snapshots = group_book_rows(rows, drop_first_group=tail_bootstrap)
+        del rows
+        if snapshots:
+            yield snapshots
 
 
 def level_depth_shares(levels: Any) -> float | None:
@@ -754,7 +871,6 @@ def run(
         state = empty_state()
         compacted_events = 0
         legacy_official_positions_reconciled = 0
-    snapshots: list[dict[str, Any]] = []
     aviation_decisions = latest_aviation_decisions(
         aviation_journal,
         aviation_tail_bytes,
@@ -768,32 +884,15 @@ def run(
                 hko_official = payload
         except (OSError, json.JSONDecodeError):
             hko_official = {}
-    if source is not None:
-        cursor_key = str(source.resolve())
-        raw_cursor = state.setdefault("cursors", {}).get(cursor_key)
-        cursor = int(raw_cursor) if raw_cursor is not None else None
-        rows, new_cursor = read_jsonl(source, cursor, bootstrap_bytes)
-        state["cursors"][cursor_key] = new_cursor
-        snapshots.extend(rows)
-
-    book_cursors = state.setdefault("book_cursors", {})
-    for path in discover_book_files(book_dirs or [], book_days):
-        cursor_key = str(path.resolve())
-        raw_cursor = book_cursors.get(cursor_key)
-        cursor = int(raw_cursor) if raw_cursor is not None else None
-        rows, new_cursor = read_jsonl(
-            path,
-            cursor,
-            bootstrap_bytes,
-            max_rows=max(1, max_book_rows_per_file),
-        )
-        book_cursors[cursor_key] = new_cursor
-        tail_bootstrap = (
-            cursor is None
-            and bootstrap_bytes > 0
-            and path.stat().st_size > bootstrap_bytes
-        )
-        snapshots.extend(group_book_rows(rows, drop_first_group=tail_bootstrap))
+    snapshot_batches = iter_snapshot_batches(
+        state,
+        source=source,
+        book_dirs=book_dirs or [],
+        book_days=book_days,
+        bootstrap_bytes=bootstrap_bytes,
+        max_book_rows_per_file=max_book_rows_per_file,
+        bootstrap_live=new_prospective_state and source is None and bool(book_dirs),
+    )
 
     # A live observer must never convert its bootstrap history into paper
     # positions. The first run consumes old rows only to establish the latest
@@ -801,11 +900,12 @@ def run(
     # historical behaviour for deterministic tests.
     if new_prospective_state and source is None and book_dirs:
         latest_by_market: dict[str, dict[str, Any]] = {}
-        for snapshot in snapshots:
-            city = str(snapshot.get("city") or "").strip()
-            market_date = str(snapshot.get("market_date") or "").strip()
-            if city and market_date:
-                latest_by_market[f"{city}|{market_date}"] = snapshot
+        for batch in snapshot_batches:
+            for snapshot in batch:
+                city = str(snapshot.get("city") or "").strip()
+                market_date = str(snapshot.get("market_date") or "").strip()
+                if city and market_date:
+                    latest_by_market[f"{city}|{market_date}"] = snapshot
         for key, snapshot in latest_by_market.items():
             ladder = [
                 row
@@ -830,7 +930,7 @@ def run(
             "historical_positions_created": False,
             "seeded_markets": len(latest_by_market),
         }
-        snapshots = []
+        snapshot_batches = iter(())
 
     new_events: list[dict[str, Any]] = []
     # Keep only the latest material snapshot per market in memory. A delayed
@@ -838,35 +938,44 @@ def run(
     # ladder until the end of the run can exhaust the small VPS.
     weather_book_events: dict[str, dict[str, Any]] = {}
     weather_event_cutoff = datetime.now(timezone.utc) - timedelta(minutes=6)
-    snapshots.sort(key=lambda row: (
-        str(row.get("captured_at_utc") or ""),
-        str(row.get("city") or ""),
-        str(row.get("event_slug") or ""),
-    ))
-    for snapshot in snapshots:
-        snapshot = attach_causal_weather_facts(snapshot, day_states, hko_official)
-        snapshot = attach_aviation_decision(snapshot, aviation_decisions)
-        snapshot_time = parse_time(snapshot.get("captured_at_utc"))
-        fresh_for_weather_event = bool(
-            snapshot_time is not None and snapshot_time >= weather_event_cutoff
-        )
-        snapshot["fee_rate"] = max(0.0, fee_rate)
-        snapshot["fee_rate_source"] = "configured_fallback_unverified"
-        new_events.extend(observe_snapshot(state, snapshot))
-        update_open_positions(state, snapshot)
-        weather_event = (
-            important_weather_book_event(state, snapshot)
-            if fresh_for_weather_event
-            else None
-        )
-        if weather_event is not None:
-            event_key = "|".join(
-                str(weather_event.get(key) or "")
-                for key in ("city", "market_date", "event_slug")
+    for batch in snapshot_batches:
+        batch.sort(key=lambda row: (
+            str(row.get("captured_at_utc") or ""),
+            str(row.get("city") or ""),
+            str(row.get("event_slug") or ""),
+        ))
+        for snapshot in batch:
+            snapshot = attach_causal_weather_facts(snapshot, day_states, hko_official)
+            snapshot = attach_aviation_decision(snapshot, aviation_decisions)
+            snapshot_time = parse_time(snapshot.get("captured_at_utc"))
+            fresh_for_weather_event = bool(
+                snapshot_time is not None and snapshot_time >= weather_event_cutoff
             )
-            weather_book_events[event_key] = weather_event
+            snapshot["fee_rate"] = max(0.0, fee_rate)
+            snapshot["fee_rate_source"] = "configured_fallback_unverified"
+            new_events.extend(observe_snapshot(state, snapshot))
+            update_open_positions(state, snapshot)
+            weather_event = (
+                important_weather_book_event(state, snapshot)
+                if fresh_for_weather_event
+                else None
+            )
+            if weather_event is not None:
+                event_key = "|".join(
+                    str(weather_event.get(key) or "")
+                    for key in ("city", "market_date", "event_slug")
+                )
+                weather_book_events[event_key] = weather_event
+        del batch
     demoted_unprofitable = demote_unprofitable_open_positions(state)
     official_closed = apply_official_settlements(state, settlement_cache)
+    archived_comparisons = archive_inactive_comparison_positions(state)
+    comparison_archive_batch = atomic_jsonl_batch(
+        outputs / "flip_paper_comparison_archive",
+        archived_comparisons,
+    )
+    compacted_active_comparisons = compact_active_comparison_positions(state)
+    compacted_money_positions = compact_money_positions(state)
     compacted_events += compact_event_history(state)
     compacted_position_snapshots = compact_position_history(state)
     compacted_book_levels = compact_historical_order_books(state)
@@ -898,6 +1007,10 @@ def run(
         "runtime_events_compacted_this_run": compacted_events,
         "position_book_snapshots_compacted_this_run": compacted_position_snapshots,
         "historical_order_book_levels_compacted_this_run": compacted_book_levels,
+        "comparison_positions_archived_this_run": len(archived_comparisons),
+        "comparison_archive_batch": comparison_archive_batch,
+        "active_comparison_cards_compacted_this_run": compacted_active_comparisons,
+        "money_position_cards_compacted_this_run": compacted_money_positions,
     }
     payload["important_weather_book_events_this_run"] = len(weather_book_events)
     # The full state includes every raw market event and is intentionally large.
@@ -907,7 +1020,11 @@ def run(
         "schema_version": "flip_paper_learning_positions_v1",
         "generated_at_utc": payload.get("generated_at_utc"),
         "paper_only": True,
-        "positions": state.get("positions") or [],
+        "positions": [
+            learning_position_card(position)
+            for position in state.get("positions") or []
+            if isinstance(position, dict)
+        ],
     }
     atomic_json(outputs / "FLIP_PAPER_LEARNING_POSITIONS.json", learning_positions)
     atomic_json(state_path, state)

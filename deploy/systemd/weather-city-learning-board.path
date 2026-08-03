@@ -1,0 +1,9 @@
+[Unit]
+Description=Refresh paper-only city learning board after compact position export
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/FLIP_PAPER_LEARNING_POSITIONS.json
+Unit=weather-city-learning-board.service
+
+[Install]
+WantedBy=multi-user.target

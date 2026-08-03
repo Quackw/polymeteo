@@ -137,6 +137,147 @@ def compact_position_history(state: dict[str, Any]) -> int:
     return compacted
 
 
+def compact_active_comparison_position(position: dict[str, Any]) -> dict[str, Any]:
+    """Return the complete operational card for one open alternative.
+
+    Full pre-compaction evidence is kept in the migration backup/archive. The
+    hot card retains every field used for quote management and settlement, but
+    not repeated historical payloads which are irrelevant to future updates.
+    """
+    scalar_keys = (
+        "position_id", "event_key", "city", "settlement_station",
+        "settlement_station_provenance", "settlement_station_backfilled_at_utc",
+        "market_date", "bucket", "token_id", "direction", "captured_at_utc",
+        "requested_stake_usd", "paper_only", "weather_evidence_status",
+        "paper_size_usd", "comparison_notional_usd", "allocation", "status",
+        "blocked_by_position_id", "non_portfolio_comparison", "last_mark_at_utc",
+        "accounting_status", "paper_contract_version",
+    )
+    card = {
+        key: deepcopy(position[key])
+        for key in scalar_keys
+        if key in position
+    }
+    card["weather_evidence_warnings"] = list(
+        position.get("weather_evidence_warnings") or []
+    )
+    card["weather_facts"] = compact_weather_facts(position.get("weather_facts"))
+    entry = position.get("entry") if isinstance(position.get("entry"), dict) else {}
+    book = entry.get("book_evidence") if isinstance(entry.get("book_evidence"), dict) else {}
+    card["entry"] = {
+        key: deepcopy(value)
+        for key, value in entry.items()
+        if key != "book_evidence"
+    }
+    card["entry"]["book_evidence"] = {
+        key: deepcopy(value[:EXECUTION_TIMELINE_LEVEL_LIMIT])
+        if key in {"bids", "asks", "bids_top", "asks_top"}
+        and isinstance(value, list)
+        else deepcopy(value)
+        for key, value in book.items()
+        if key not in {"weather_facts", "management_signal", "ladder"}
+    }
+    card["exit_lanes"] = deepcopy(position.get("exit_lanes") or {})
+    card["hold"] = deepcopy(position.get("hold") or {
+        "name": "hold",
+        "status": "official_pending",
+        "official_settlement_only": True,
+    })
+    warnings = card["hold"].get("forecast_warnings_ignored")
+    if isinstance(warnings, list) and len(warnings) > 8:
+        card["hold"]["forecast_warnings_ignored"] = warnings[-8:]
+    for key, limit in (
+        ("execution_timeline", OPEN_COMPARISON_EXECUTION_LIMIT),
+        ("management_timeline", 8),
+        ("physical_reference_rejections", 8),
+    ):
+        timeline = position.get(key)
+        card[key] = deepcopy(timeline[-limit:]) if isinstance(timeline, list) else []
+    for key in ("physical_confirmation", "latest_executable_quote"):
+        if key in position:
+            card[key] = deepcopy(position[key])
+    card["runtime_compaction_contract"] = {
+        "full_pre_compaction_evidence": (
+            "flip_paper_comparison_archive/active_evidence/*.jsonl"
+        ),
+        "hot_state": "fields required for future quotes and official settlement",
+    }
+    return card
+
+
+def compact_money_position(position: dict[str, Any]) -> dict[str, Any]:
+    """Keep the complete accounting/passport card without repeated books."""
+    card = compact_active_comparison_position(position)
+    status = str(position.get("status") or "")
+    execution_limit = (
+        OPEN_POSITION_EXECUTION_LIMIT
+        if status == "open" else CLOSED_POSITION_EXECUTION_LIMIT
+    )
+    management_limit = (
+        OPEN_POSITION_MANAGEMENT_LIMIT
+        if status == "open" else CLOSED_POSITION_MANAGEMENT_LIMIT
+    )
+    for key, limit in (
+        ("execution_timeline", execution_limit),
+        ("management_timeline", management_limit),
+    ):
+        timeline = position.get(key)
+        card[key] = deepcopy(timeline[-limit:]) if isinstance(timeline, list) else []
+    for key in (
+        "closed_at_utc", "close_reason", "official_winner_bucket",
+        "official_token_payout", "official_payout_usd", "realized_pnl_usd",
+        "replacement_exit", "replaced_by_position_id", "replaced_by_event_key",
+        "replaces_position_id", "replacement_entry_after_exit",
+        "settlement_station_provenance", "history_compaction",
+    ):
+        if key in position:
+            card[key] = deepcopy(position[key])
+    passport = position.get("decision_passport")
+    card["decision_passport"] = (
+        deepcopy(passport) if isinstance(passport, dict) else passport
+    )
+    card["runtime_compaction_contract"] = {
+        "full_pre_compaction_evidence": (
+            "flip_paper_position_evidence_archive/*.jsonl"
+        ),
+        "hot_state": (
+            "official accounting, immutable decision passport, selected exits, "
+            "and fields required for future quotes/settlement"
+        ),
+    }
+    return card
+
+
+def compact_money_positions(state: dict[str, Any]) -> int:
+    compacted: list[dict[str, Any]] = []
+    changed = 0
+    for position in state.get("positions") or []:
+        if not isinstance(position, dict):
+            continue
+        card = compact_money_position(position)
+        changed += int(card != position)
+        compacted.append(card)
+    state["positions"] = compacted
+    return changed
+
+
+def compact_active_comparison_positions(state: dict[str, Any]) -> int:
+    positions = state.get("comparison_positions") or []
+    compacted: list[dict[str, Any]] = []
+    changed = 0
+    for position in positions:
+        if not isinstance(position, dict):
+            continue
+        if str(position.get("status") or "") in ACTIVE_STATUSES:
+            card = compact_active_comparison_position(position)
+            changed += int(card != position)
+            compacted.append(card)
+        else:
+            compacted.append(position)
+    state["comparison_positions"] = compacted
+    return changed
+
+
 def compact_historical_order_books(state: dict[str, Any]) -> int:
     """Keep enough visible levels to audit a fill, not the whole raw archive.
 
@@ -219,6 +360,58 @@ def compact_event_history(
         "archived_rows": int(totals.get("rows") or 0),
     }
     return len(archived)
+
+
+def archive_inactive_comparison_positions(
+    state: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Move finished alternative positions out of the hot runtime state.
+
+    The returned rows must be written to the append-only archive before the
+    compact state is committed. Open alternatives remain available for quote
+    updates and official settlement. Aggregate counters keep reports stable.
+    """
+    retained: list[dict[str, Any]] = []
+    archived_rows: list[dict[str, Any]] = []
+    for position in state.get("comparison_positions") or []:
+        if not isinstance(position, dict):
+            continue
+        if str(position.get("status") or "") in ACTIVE_STATUSES:
+            retained.append(position)
+        else:
+            archived_rows.append(position)
+    if not archived_rows:
+        state["comparison_positions"] = retained
+        return []
+
+    totals = state.setdefault("comparison_archive_totals", {})
+    totals["rows"] = int(totals.get("rows") or 0) + len(archived_rows)
+    status_counts = totals.setdefault("status_counts", {})
+    for position in archived_rows:
+        status = str(position.get("status") or "unknown")
+        status_counts[status] = int(status_counts.get(status) or 0) + 1
+    officially_closed = [
+        row for row in archived_rows
+        if row.get("status") == "closed_official"
+    ]
+    totals["officially_closed"] = (
+        int(totals.get("officially_closed") or 0) + len(officially_closed)
+    )
+    totals["official_hold_pnl_usd"] = round(
+        (number(totals.get("official_hold_pnl_usd")) or 0.0)
+        + sum(
+            number((row.get("hold") or {}).get("pnl_usd")) or 0.0
+            for row in officially_closed
+        ),
+        8,
+    )
+    state["comparison_positions"] = retained
+    state["comparison_history_contract"] = {
+        "runtime": "active alternatives only",
+        "archive": "flip_paper_comparison_archive/*.jsonl",
+        "policy": "all finished alternatives archived; no observation discarded",
+    }
+    return archived_rows
 
 
 def append_bounded_unique(
@@ -1269,6 +1462,7 @@ def report(
     archived = state.get("event_archive_totals") or {}
     positions = state.get("positions") or []
     comparison_positions = state.get("comparison_positions") or []
+    comparison_archived = state.get("comparison_archive_totals") or {}
     observations = state.get("observations") or []
     replacements = [
         position
@@ -1310,16 +1504,26 @@ def report(
             "down": int(archived.get("down") or 0)
             + sum(row.get("direction") == "down" for row in events),
             "money_positions": len(positions),
-            "one_city_rule_comparisons": len(comparison_positions),
-            "one_city_rule_comparisons_officially_closed": sum(
+            "one_city_rule_comparisons": (
+                int(comparison_archived.get("rows") or 0)
+                + len(comparison_positions)
+            ),
+            "one_city_rule_comparisons_officially_closed": (
+                int(comparison_archived.get("officially_closed") or 0)
+                + sum(
                 row.get("status") == "closed_official"
                 for row in comparison_positions
+                )
             ),
-            "one_city_rule_comparison_hold_pnl_usd": round(sum(
-                number((row.get("hold") or {}).get("pnl_usd")) or 0.0
-                for row in comparison_positions
-                if row.get("status") == "closed_official"
-            ), 8),
+            "one_city_rule_comparison_hold_pnl_usd": round(
+                (number(comparison_archived.get("official_hold_pnl_usd")) or 0.0)
+                + sum(
+                    number((row.get("hold") or {}).get("pnl_usd")) or 0.0
+                    for row in comparison_positions
+                    if row.get("status") == "closed_official"
+                ),
+                8,
+            ),
             "zero_dollar_observations": len(observations),
             "weather_backed_events": int(
                 archived.get("weather_backed_events") or 0
@@ -1360,6 +1564,10 @@ def report(
         },
         "positions": positions if include_records else [],
         "comparison_positions": comparison_positions if include_records else [],
+        "comparison_history_contract": state.get("comparison_history_contract") or {
+            "runtime": "legacy full history",
+            "archive": None,
+        },
         "observations": observations if include_records else [],
         "telegram_permission": False,
         "order_permission": False,
