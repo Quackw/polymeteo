@@ -1,0 +1,157 @@
+from __future__ import annotations
+
+from core.project_paper_master_ledger import (
+    build_master,
+    normalize_degree_state,
+    normalize_full_passports,
+    normalize_telegram_reconciliation,
+)
+
+
+def test_telegram_settlement_closes_loser_and_open_is_not_zero_pnl() -> None:
+    rows = normalize_telegram_reconciliation(
+        {
+            "rows": [
+                {
+                    "alert_key": "loss",
+                    "station": "KAAA",
+                    "market_date": "2026-08-01",
+                    "token_id": "1",
+                    "side": "BUY YES",
+                    "bucket": 30,
+                    "result": "settlement_loss",
+                    "executable_entry": True,
+                    "pnl_usd": -1.04,
+                },
+                {
+                    "alert_key": "open",
+                    "station": "KBBB",
+                    "market_date": "2026-08-01",
+                    "token_id": "2",
+                    "side": "BUY YES",
+                    "bucket": 31,
+                    "result": "open_unpriced",
+                    "executable_entry": True,
+                    "pnl_usd": None,
+                },
+            ]
+        }
+    )
+    summary = build_master(rows)["summary"]["all_versioned_positions"]
+    assert summary == {
+        "positions": 2,
+        "closed": 1,
+        "open_or_unscored": 1,
+        "wins": 0,
+        "losses": 1,
+        "flat": 0,
+        "pnl_after_costs_usd": -1.04,
+    }
+
+
+def test_degree_versions_are_retained_but_exposure_overlap_is_reported() -> None:
+    base = {
+        "closed": {
+            "KAAA|2026-08-01": {
+                "market_date": "2026-08-01",
+                "token_id": "token",
+                "side": "NO",
+                "bucket": 30,
+                "entry_price": 0.4,
+                "stake_usd": 1.0,
+                "official_result_confirmed": True,
+                "entry_passport_status": "complete",
+                "pnl": {"hold": 1.45},
+            }
+        }
+    }
+    rows = normalize_degree_state(base, model_version="v7")
+    rows += normalize_degree_state(base, model_version="v9")
+    payload = build_master(rows)
+    assert payload["summary"]["all_versioned_positions"]["positions"] == 2
+    assert payload["summary"]["unique_exchange_exposures"] == 1
+    assert payload["summary"]["overlapping_exchange_exposures"] == 1
+    assert payload["accounting_policy"]["cross_version_pnl_is_not_additive"] is True
+
+
+def test_legacy_hko_is_preserved_but_not_clean_evidence() -> None:
+    rows = normalize_degree_state(
+        {
+            "closed": {
+                "HKO|2026-08-02": {
+                    "market_date": "2026-08-02",
+                    "token_id": "hko-token",
+                    "side": "NO",
+                    "bucket": 28,
+                    "entry_price": 0.68,
+                    "official_result_confirmed": True,
+                    "entry_passport_status": "complete",
+                    "pnl": {"hold": 0.45},
+                }
+            }
+        },
+        model_version="v9",
+    )
+    payload = build_master(rows)
+    assert payload["rows"][0]["source_anomaly"] == "hko_source_day_epoch_unconfirmed"
+    assert payload["summary"]["all_versioned_positions"]["wins"] == 1
+    assert payload["summary"]["clean_evidence_positions"]["wins"] == 0
+
+
+def test_replacement_is_not_counted_as_an_independent_trade() -> None:
+    rows = normalize_degree_state(
+        {
+            "closed": {
+                "KAAA|replacement": {
+                    "market_date": "2026-08-01",
+                    "close_reason": "replacement",
+                    "pnl": {"hold": 0.5},
+                }
+            }
+        },
+        model_version="v9",
+    )
+    assert rows == []
+
+
+def test_full_passport_requires_main_assessment_lane() -> None:
+    payload = {
+        "rows": [
+            {
+                "assessment_lane": "main_assessment_ready",
+                "passport_case_key": "ready",
+                "icao": "KLAX",
+                "local_date": "2026-07-04",
+                "no_token_id": "no",
+                "side": "NO",
+                "strategy_bucket": 74,
+                "entry_no_price": 0.017,
+                "paper_pnl_usd": 57.8235,
+                "closeout_status": "raw_watch_win",
+            },
+            {
+                "assessment_lane": "research_only",
+                "passport_case_key": "research",
+                "paper_pnl_usd": 999,
+            },
+        ]
+    }
+    rows = normalize_full_passports(payload)
+    assert len(rows) == 1
+    assert rows[0]["pnl_after_costs_usd"] == 57.8235
+
+
+def test_duplicate_model_rows_are_removed_without_dropping_observation_identity() -> None:
+    row = {
+        "model_position_key": "lane|one",
+        "exposure_key": "KAAA|date|token|YES",
+        "lane": "lane",
+        "model_version": "v1",
+        "proof_tier": "execution_and_exit_or_settlement_proven",
+        "source_anomaly": None,
+        "closed": True,
+        "pnl_after_costs_usd": 1.0,
+    }
+    payload = build_master([dict(row), dict(row)])
+    assert len(payload["rows"]) == 1
+    assert payload["summary"]["duplicate_model_position_rows_removed"] == 1

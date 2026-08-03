@@ -1,5 +1,22 @@
 # Polymeteo: актуальная передача задачи
 
+## Дополнение 2026-08-03: единая бумажная бухгалтерия v1
+
+Winner-only Telegram headline reconciled against frozen Polymarket
+settlements and replaced by a canonical read-only master. Fresh server-68
+truth: 482 Telegram signals, 456 executable entries, 434 closed, 36 wins / 398
+losses, `-$1,585.250378`, with 22 executable entries still open/unpriced. The
+full master currently has 830 versioned positions, 708 closed, 79 wins / 629
+losses; cross-version PnL is explicitly non-additive. The clean-evidence layer
+is 49 wins / 473 losses and `-$1,589.756086`.
+
+Canonical files, proof policy, and canary acceptance are recorded in
+`docs/PROJECT_PAPER_ACCOUNTING_V1_2026-08-03.md`. The isolated accounting
+timer is enabled on server 68. Server 174 was compatibility-tested only from
+`/tmp`. Live, Telegram, risk, orders, and the frozen v11 formula were not
+changed. Full local verification: 4,507 passed, 21 skipped, 178 subtests
+passed.
+
 ## Дополнение 2026-08-03: отдельная post-peak upper-NO v11
 
 После провала v10 собрана новая, изолированная бумажная гипотеза. Она не
