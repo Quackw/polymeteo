@@ -204,6 +204,21 @@ def apply_hko_official_weather(
         "hko_running_daily_max_c": number(
             official_payload.get("hko_running_daily_max_c")
         ),
+        "hko_reported_running_daily_max_c": number(
+            official_payload.get("hko_reported_running_daily_max_c")
+        ),
+        "hko_observation_derived_daily_max_c": number(
+            official_payload.get("hko_observation_derived_daily_max_c")
+        ),
+        "hko_rollover_baseline_reported_max_c": number(
+            official_payload.get("hko_rollover_baseline_reported_max_c")
+        ),
+        "hko_source_day_epoch_status": official_payload.get(
+            "hko_source_day_epoch_status"
+        ),
+        "hko_source_day_epoch_confirmed": official_payload.get(
+            "hko_source_day_epoch_confirmed"
+        ),
         "hko_final_daily_max_c": number(
             official_payload.get("hko_final_daily_max_c")
         ),
@@ -212,6 +227,18 @@ def apply_hko_official_weather(
         ),
         "vhhh_running_daily_max_c": number(
             official_payload.get("vhhh_running_daily_max_c")
+        ),
+        "vhhh_reported_running_daily_max_c": number(
+            official_payload.get("vhhh_reported_running_daily_max_c")
+        ),
+        "vhhh_observation_derived_daily_max_c": number(
+            official_payload.get("vhhh_observation_derived_daily_max_c")
+        ),
+        "vhhh_source_day_epoch_status": official_payload.get(
+            "vhhh_source_day_epoch_status"
+        ),
+        "vhhh_source_day_epoch_confirmed": official_payload.get(
+            "vhhh_source_day_epoch_confirmed"
         ),
         "hko_vhhh_delta_c": number(official_payload.get("hko_vhhh_delta_c")),
         "observation_utc": official_payload.get("observed_at_utc"),

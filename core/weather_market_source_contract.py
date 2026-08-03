@@ -149,7 +149,28 @@ def build_weather_market_source_contract(
         bucket_rule = "one_decimal_floor"
         observed_at = weather.get("observation_utc")
         source_snapshot = weather.get("source_snapshot_utc")
+        hko_day_epoch = {
+            "reported_running_daily_max_c": _number(
+                weather.get("hko_reported_running_daily_max_c")
+            ),
+            "observation_derived_daily_max_c": _number(
+                weather.get("hko_observation_derived_daily_max_c")
+            ),
+            "decision_running_daily_max_c": running_c,
+            "final_daily_max_c": final_c,
+            "rollover_baseline_reported_max_c": _number(
+                weather.get("hko_rollover_baseline_reported_max_c")
+            ),
+            "source_day_epoch_status": weather.get(
+                "hko_source_day_epoch_status"
+            ),
+            "source_day_epoch_confirmed": weather.get(
+                "hko_source_day_epoch_confirmed"
+            ),
+            "raw_observation_retained": True,
+        }
     else:
+        hko_day_epoch = None
         confirm = (
             station_state.get("last_wu_history_confirm")
             if isinstance(station_state.get("last_wu_history_confirm"), dict)
@@ -242,6 +263,7 @@ def build_weather_market_source_contract(
         "market_final_daily_max_c": final_c,
         "market_reference_max_c": reference_c,
         "market_reference_max_market_unit": reference_market,
+        "hko_day_epoch": hko_day_epoch,
         "aviation_context": context,
         "physical_bucket_state": physical_state,
         "legacy_v9_weather_reference": {

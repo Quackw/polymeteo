@@ -29,6 +29,11 @@ def payload(*, age: float = 5, generated: str = "2026-08-01T07:00:00+00:00") -> 
         "age_minutes": age,
         "hko_current_temp_c": 27.3,
         "hko_running_daily_max_c": 28.9,
+        "hko_reported_running_daily_max_c": 28.9,
+        "hko_observation_derived_daily_max_c": 27.4,
+        "hko_rollover_baseline_reported_max_c": 28.9,
+        "hko_source_day_epoch_status": "rollover_unconfirmed_raw_retained",
+        "hko_source_day_epoch_confirmed": False,
         "vhhh_current_temp_c": 30.5,
         "vhhh_running_daily_max_c": 30.5,
         "hko_vhhh_delta_c": -3.2,
@@ -59,6 +64,9 @@ def test_hko_overlay_replaces_airport_temperature_and_phase() -> None:
     assert facts["fresh"] is True
     assert facts["current_temp_c"] == 27.3
     assert facts["observed_max_c"] == 28.9
+    assert facts["hko_reported_running_daily_max_c"] == 28.9
+    assert facts["hko_observation_derived_daily_max_c"] == 27.4
+    assert facts["hko_source_day_epoch_confirmed"] is False
     assert facts["official_market_bucket"] == 28
     assert facts["observation_source_station"] == "HKO"
     assert facts["source"] == "Hong Kong Observatory Regional Weather"

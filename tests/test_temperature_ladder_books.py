@@ -297,6 +297,11 @@ def test_hko_atomic_enrichment_overlays_city_truth_and_nests_vhhh(monkeypatch, t
         "age_minutes": 5,
         "hko_current_temp_c": 27.3,
         "hko_running_daily_max_c": 28.9,
+        "hko_reported_running_daily_max_c": 28.9,
+        "hko_observation_derived_daily_max_c": 28.9,
+        "hko_rollover_baseline_reported_max_c": None,
+        "hko_source_day_epoch_status": "confirmed_outside_rollover_guard",
+        "hko_source_day_epoch_confirmed": True,
         "hko_final_daily_max_c": None,
         "vhhh_current_temp_c": 30.5,
         "vhhh_running_daily_max_c": 30.5,
@@ -352,6 +357,17 @@ def test_hko_atomic_enrichment_overlays_city_truth_and_nests_vhhh(monkeypatch, t
     assert facts["temperature_phase"] is None
     assert facts["aviation_context"]["station"] == "VHHH"
     assert facts["aviation_context"]["decision_influence"] is False
+    contract = facts["market_source_contract_v10"]
+    assert contract["hko_day_epoch"] == {
+        "reported_running_daily_max_c": 28.9,
+        "observation_derived_daily_max_c": 28.9,
+        "decision_running_daily_max_c": 28.9,
+        "final_daily_max_c": None,
+        "rollover_baseline_reported_max_c": None,
+        "source_day_epoch_status": "confirmed_outside_rollover_guard",
+        "source_day_epoch_confirmed": True,
+        "raw_observation_retained": True,
+    }
 
 
 def test_hko_four_book_observations_share_one_generation():
