@@ -106,6 +106,7 @@ def build_probability_surfaces(payload: Mapping[str, Any]) -> List[Dict[str, Any
             calibration_sample_size=sample_size,
             calibration_method=method,
             ensemble_values=ensemble_values,
+            bucket_rule="one_decimal_floor" if icao == "HKO" else "nearest_integer",
         )
         surfaces.append(
             {
@@ -140,6 +141,10 @@ def build_probability_surfaces(payload: Mapping[str, Any]) -> List[Dict[str, Any
                 "calibration_method": surface.calibration_method,
                 "ensemble_count": surface.ensemble_count,
                 "ensemble_spread_c": surface.ensemble_spread_c,
+                "bucket_rule": surface.bucket_rule,
+                "lower_tail_probability": surface.lower_tail_probability,
+                "upper_tail_probability": surface.upper_tail_probability,
+                "decision_influence": False,
                 "probability_rows": surface_to_rows(surface),
             }
         )

@@ -124,6 +124,7 @@ def build_probability_surfaces(snapshots: Iterable[Mapping[str, Any]]) -> List[D
             calibration_sample_size=sample_size,
             calibration_method=method,
             ensemble_values=_ensemble_values(snapshot),
+            bucket_rule="one_decimal_floor" if icao == "HKO" else "nearest_integer",
         )
         surfaces.append(
             {
@@ -159,6 +160,10 @@ def write_csv(surfaces: List[Mapping[str, Any]], path: Path) -> None:
         "calibration_method",
         "ensemble_count",
         "ensemble_spread_c",
+        "bucket_rule",
+        "lower_tail_probability",
+        "upper_tail_probability",
+        "decision_influence",
         "best_bucket_c",
         "best_probability",
     ]
@@ -200,6 +205,10 @@ def write_json(surfaces: List[Mapping[str, Any]], path: Path, source_path: Path)
                 "calibration_method": item["surface"].calibration_method,
                 "ensemble_count": item["surface"].ensemble_count,
                 "ensemble_spread_c": item["surface"].ensemble_spread_c,
+                "bucket_rule": item["surface"].bucket_rule,
+                "lower_tail_probability": item["surface"].lower_tail_probability,
+                "upper_tail_probability": item["surface"].upper_tail_probability,
+                "decision_influence": False,
             }
             for item in surfaces
         ],

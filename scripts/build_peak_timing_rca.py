@@ -3,14 +3,20 @@ from __future__ import annotations
 import csv
 import json
 import math
+import sys
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 from zoneinfo import ZoneInfo
 
-
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.thermal_peak_physics import thermal_lag_prior  # noqa: E402
+
+
 SNAPSHOT_DIR = ROOT / "data" / "backtest_snapshots"
 VERIFICATION_PATH = ROOT / "data" / "source_verification.jsonl"
 OUT_DIR = ROOT / "reports" / "analysis"
@@ -142,10 +148,11 @@ def calc_dynamic_peak(cfg: Dict[str, object], anchor_utc: datetime) -> Dict[str,
     while solar_noon_h >= 24:
         solar_noon_h -= 24
 
-    seasonal_factor = 0.5 * (1 + math.cos(2 * math.pi * (day_of_year - 172) / 365.25))
-    base_lag = 0.8 + 1.2 * (1 - seasonal_factor)
-    lat_factor = 1.0 + 0.3 * abs(float(cfg["lat"])) / 60.0
-    thermal_lag_h = base_lag * lat_factor
+    lag_prior = thermal_lag_prior(
+        latitude=float(cfg["lat"]),
+        local_datetime=local_anchor,
+    )
+    thermal_lag_h = lag_prior.thermal_lag_h
     peak_local_h = solar_noon_h + thermal_lag_h
     while peak_local_h >= 24:
         peak_local_h -= 24
@@ -153,6 +160,7 @@ def calc_dynamic_peak(cfg: Dict[str, object], anchor_utc: datetime) -> Dict[str,
         "dynamic_offset_h": round(actual_offset, 2),
         "solar_noon_local_h": round(solar_noon_h, 2),
         "thermal_lag_h": round(thermal_lag_h, 2),
+        "thermal_lag_prior": lag_prior.as_dict(),
         "dynamic_peak_local_h": round(peak_local_h, 2),
         "dynamic_peak_local": float_hour_to_hhmm(peak_local_h),
     }

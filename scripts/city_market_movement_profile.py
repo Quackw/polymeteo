@@ -43,6 +43,19 @@ def quote_mark(row: Mapping[str, Any]) -> float | None:
     return None
 
 
+def comparable_two_sided_mark(row: Mapping[str, Any]) -> float | None:
+    """Return a comparable mark only when both executable sides exist."""
+
+    try:
+        bid = float(row["best_bid"])
+        ask = float(row["best_ask"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (0.0 <= bid <= ask <= 1.0):
+        return None
+    return (bid + ask) / 2.0
+
+
 def iter_rows(path: Path) -> Iterable[Mapping[str, Any]]:
     with path.open(encoding="utf-8") as handle:
         for line in handle:
@@ -97,12 +110,34 @@ def build_profile(rows: Iterable[Mapping[str, Any]], *, local_date: str) -> dict
             generation_rows = {}
             current_generation = generation
         icao = str(row.get("icao") or "").upper()
-        mark = quote_mark(row)
+        raw_mark = quote_mark(row)
+        mark = comparable_two_sided_mark(row)
         if not icao or mark is None:
+            if icao and raw_mark is not None:
+                item = stats.setdefault(
+                    icao,
+                    {
+                        "icao": icao,
+                        "city": row.get("city") or icao,
+                        "points": 0,
+                        "one_sided_points": 0,
+                        "bucket_ranges": {},
+                    },
+                )
+                item["one_sided_points"] += 1
             continue
         bucket = str(row.get("bucket_label") or row.get("bucket_c") or "")
         generation_rows.setdefault(icao, []).append((bucket, mark))
-        item = stats.setdefault(icao, {"icao": icao, "city": row.get("city") or icao, "points": 0, "bucket_ranges": {}})
+        item = stats.setdefault(
+            icao,
+            {
+                "icao": icao,
+                "city": row.get("city") or icao,
+                "points": 0,
+                "one_sided_points": 0,
+                "bucket_ranges": {},
+            },
+        )
         item["points"] += 1
         band = item["bucket_ranges"].setdefault(bucket, [1.0, 0.0])
         band[0] = min(band[0], mark)
@@ -121,6 +156,7 @@ def build_profile(rows: Iterable[Mapping[str, Any]], *, local_date: str) -> dict
             "local_date": local_date,
             "snapshot_count": snapshots,
             "quote_point_count": item["points"],
+            "one_sided_quote_point_count": item.get("one_sided_points", 0),
             "leader_bucket_switches": leader_switches,
             "max_single_bucket_mark_move": maximum,
             "movement_class": movement_class(
@@ -128,7 +164,7 @@ def build_profile(rows: Iterable[Mapping[str, Any]], *, local_date: str) -> dict
                 leader_switches=leader_switches,
                 max_bucket_move=maximum,
             ),
-            "measurement_note": "book mark uses midpoint, bid-only bid, or ask-only ask; not Polymarket chart last trade",
+            "measurement_note": "movement uses two-sided bid/ask midpoint only; one-sided quotes are retained separately and cannot create a leader switch",
             "decision_influence": False,
         })
     return {
@@ -144,13 +180,97 @@ def build_profile(rows: Iterable[Mapping[str, Any]], *, local_date: str) -> dict
     }
 
 
+def historical_character(days: int, reversal_days: int, quiet_days: int, directional_days: int) -> str:
+    """Describe repeated behaviour without promoting a one-day label."""
+
+    if days < 3:
+        return "insufficient_multiday_coverage"
+    if reversal_days / days >= 0.5:
+        return "repeated_reversal_prone"
+    if quiet_days / days >= 0.6:
+        return "repeated_quiet"
+    if directional_days / days >= 0.5:
+        return "repeated_directional_repricing"
+    return "mixed_multiday_character"
+
+
+def build_historical_profile(rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    retained = [row for row in rows if isinstance(row, Mapping)]
+    dates = sorted(
+        {
+            str(row.get("local_date") or "")
+            for row in retained
+            if str(row.get("local_date") or "")
+        }
+    )
+    daily_rows: list[dict[str, Any]] = []
+    for local_date in dates:
+        daily_rows.extend(build_profile(retained, local_date=local_date)["rows"])
+
+    by_city: dict[str, list[Mapping[str, Any]]] = {}
+    for row in daily_rows:
+        by_city.setdefault(str(row.get("icao") or ""), []).append(row)
+
+    city_rows = []
+    for icao, city_days in sorted(by_city.items()):
+        covered = [
+            row
+            for row in city_days
+            if row.get("movement_class") != "insufficient_intraday_coverage"
+        ]
+        counts = Counter(str(row.get("movement_class") or "") for row in covered)
+        reversal_days = counts["high_reversal_day"] + counts["frequent_leader_flip"]
+        quiet_days = counts["quiet_day"]
+        directional_days = counts["large_directional_repricing"]
+        city_rows.append(
+            {
+                "icao": icao,
+                "city": city_days[-1].get("city") or icao,
+                "dates_seen": sorted(str(row.get("local_date")) for row in city_days),
+                "days_seen": len(city_days),
+                "days_with_sufficient_intraday_coverage": len(covered),
+                "by_movement_class": dict(counts),
+                "reversal_or_flip_days": reversal_days,
+                "directional_repricing_days": directional_days,
+                "quiet_days": quiet_days,
+                "historical_character": historical_character(
+                    len(covered), reversal_days, quiet_days, directional_days
+                ),
+                "coverage_note": "character requires at least three sufficiently sampled dates",
+                "decision_influence": False,
+            }
+        )
+    return {
+        "schema_version": "city_market_movement_history_v1",
+        "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "observation_only": True,
+        "dates": dates,
+        "summary": {
+            "dates": len(dates),
+            "cities": len(city_rows),
+            "by_historical_character": dict(
+                Counter(row["historical_character"] for row in city_rows)
+            ),
+        },
+        "rows": city_rows,
+        "daily_rows": daily_rows,
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
-    parser.add_argument("--date", required=True)
+    parser.add_argument("--date")
+    parser.add_argument("--history", action="store_true")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     args = parser.parse_args()
-    payload = build_profile(iter_rows(args.input), local_date=args.date)
+    if not args.history and not args.date:
+        parser.error("--date is required unless --history is used")
+    payload = (
+        build_historical_profile(iter_rows(args.input))
+        if args.history
+        else build_profile(iter_rows(args.input), local_date=args.date)
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(json.dumps(payload["summary"], ensure_ascii=False, sort_keys=True))
