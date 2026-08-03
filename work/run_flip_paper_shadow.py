@@ -97,8 +97,24 @@ def attach_causal_weather_facts(
     """
     merged = dict(snapshot)
     station = str(merged.get("station") or "").upper()
+    captured = parse_time(merged.get("captured_at_utc"))
     existing = merged.get("weather_facts")
-    if isinstance(existing, dict) and existing.get("date_aligned") is True and existing.get("fresh") is True:
+    existing_source_at = parse_time(
+        (existing or {}).get("observation_utc")
+        or (existing or {}).get("weather_snapshot_utc")
+    ) if isinstance(existing, dict) else None
+    existing_age = (
+        round((captured - existing_source_at).total_seconds() / 60.0, 3)
+        if captured is not None and existing_source_at is not None else None
+    )
+    existing_is_causal = bool(
+        isinstance(existing, dict)
+        and existing.get("date_aligned") is True
+        and existing.get("fresh") is True
+        and existing_age is not None
+        and 0 <= existing_age <= MAX_CAUSAL_WEATHER_AGE_MINUTES
+    )
+    if existing_is_causal:
         if station != "HKO":
             return merged
         from work.hko_source_roles import apply_hko_official_weather
@@ -122,10 +138,33 @@ def attach_causal_weather_facts(
             "hko_official_status", "hko_official_overlay"
         )
         return merged
+    rejected_existing = None
+    if isinstance(existing, dict) and not existing_is_causal:
+        rejected_existing = {
+            "weather_snapshot_utc": (
+                existing_source_at.isoformat() if existing_source_at else None
+            ),
+            "observation_age_minutes": existing_age,
+            "date_aligned": existing.get("date_aligned"),
+            "fresh": existing.get("fresh"),
+            "current_temp_c": number(existing.get("current_temp_c")),
+            "observed_max_c": number(existing.get("observed_max_c")),
+            "source": existing.get("source"),
+            "decision_influence": False,
+        }
     state = day_states.get(station)
-    captured = parse_time(merged.get("captured_at_utc"))
     if not state or captured is None:
         merged["weather_linkage_status"] = "missing_daily_weather_state"
+        if rejected_existing is not None:
+            merged["weather_facts"] = {
+                "captured_with_book": True,
+                "date_aligned": False,
+                "fresh": False,
+                "causal_snapshot_status": "embedded_weather_not_causal",
+                "decision_influence": False,
+                "rejection_reasons": ["embedded_weather_timestamp_not_causal"],
+                "rejected_observation": rejected_existing,
+            }
         return merged
 
     source_at = parse_time(state.get("last_good_metar_at"))
@@ -141,7 +180,13 @@ def attach_causal_weather_facts(
         round((captured - source_at).total_seconds() / 60.0, 3)
         if source_at is not None else None
     )
-    causal = source_at is not None and 0 <= age_minutes <= MAX_CAUSAL_WEATHER_AGE_MINUTES
+    date_aligned = bool(state_date and state_date == market_date)
+    causal = bool(
+        date_aligned
+        and source_at is not None
+        and age_minutes is not None
+        and 0 <= age_minutes <= MAX_CAUSAL_WEATHER_AGE_MINUTES
+    )
     unit = str(merged.get("market_unit") or "C").upper()
     observed_max_c = number(state.get("day_max"))
     observed_max_time_local = str(state.get("day_max_time_local") or "")
@@ -151,9 +196,28 @@ def attach_causal_weather_facts(
         and observed_max_time_local
         else None
     )
+    rejected_state_observation = {
+        "weather_snapshot_utc": source_at.isoformat() if source_at else None,
+        "observation_age_minutes": age_minutes,
+        "source_state_date": state_date or None,
+        "current_temp_c": number(last_metar.get("temp_c")),
+        "observed_max_c": observed_max_c,
+        "observed_max_time_local": observed_max_time_local or None,
+        "source": last_metar.get("source"),
+        "decision_influence": False,
+    }
+    rejection_reasons = []
+    if not date_aligned:
+        rejection_reasons.append("weather_date_not_aligned")
+    if source_at is None:
+        rejection_reasons.append("weather_timestamp_missing")
+    elif age_minutes is not None and age_minutes < 0:
+        rejection_reasons.append("future_weather_snapshot")
+    elif age_minutes is None or age_minutes > MAX_CAUSAL_WEATHER_AGE_MINUTES:
+        rejection_reasons.append("stale_weather_snapshot")
     facts = {
         "captured_with_book": True,
-        "date_aligned": bool(state_date and state_date == market_date),
+        "date_aligned": date_aligned,
         "fresh": causal,
         "causal_snapshot_status": "causal_fresh" if causal else (
             "future_weather_snapshot" if age_minutes is not None and age_minutes < 0
@@ -161,23 +225,37 @@ def attach_causal_weather_facts(
         ),
         "weather_snapshot_utc": source_at.isoformat() if source_at else None,
         "observation_age_minutes": age_minutes,
+        "source_state_date": state_date or None,
+        "decision_influence": causal,
+        "rejection_reasons": rejection_reasons,
+        "rejected_observation": (
+            rejected_state_observation if not causal else rejected_existing
+        ),
         "verification_ready": bool(source_qc.get("verification_ready_flag")),
-        "current_temp_c": number(last_metar.get("temp_c")),
-        "current_temp_market_unit": market_temperature(last_metar.get("temp_c"), unit),
-        "observed_max_c": observed_max_c,
-        "observed_max_market_unit": market_temperature(observed_max_c, unit),
-        "observed_max_time_local": observed_max_time_local or None,
-        "observed_max_observation_id": observed_max_observation_id,
-        "observed_max_semantic_key": state.get("last_max_alert_semantic_key"),
-        "remaining_gain_c": number((day_info or {}).get("remaining_gain")),
-        "day_state": day_info.get("state"),
-        "temperature_phase": day_info.get("temperature_phase"),
-        "time_of_day_phase": day_info.get("time_of_day_phase"),
-        "cloud_cover_category": last_metar.get("cloud_cover_category"),
-        "dewpoint_c": number(last_metar.get("dewpoint_c")),
-        "wind_speed_knots": number(last_metar.get("wind_kt")),
-        "wind_gust_knots": number(last_metar.get("wind_gust")),
-        "phenomena": last_metar.get("phenomena") or [],
+        "current_temp_c": number(last_metar.get("temp_c")) if causal else None,
+        "current_temp_market_unit": (
+            market_temperature(last_metar.get("temp_c"), unit) if causal else None
+        ),
+        "observed_max_c": observed_max_c if causal else None,
+        "observed_max_market_unit": (
+            market_temperature(observed_max_c, unit) if causal else None
+        ),
+        "observed_max_time_local": observed_max_time_local or None if causal else None,
+        "observed_max_observation_id": observed_max_observation_id if causal else None,
+        "observed_max_semantic_key": (
+            state.get("last_max_alert_semantic_key") if causal else None
+        ),
+        "remaining_gain_c": (
+            number((day_info or {}).get("remaining_gain")) if causal else None
+        ),
+        "day_state": day_info.get("state") if causal else None,
+        "temperature_phase": day_info.get("temperature_phase") if causal else None,
+        "time_of_day_phase": day_info.get("time_of_day_phase") if causal else None,
+        "cloud_cover_category": last_metar.get("cloud_cover_category") if causal else None,
+        "dewpoint_c": number(last_metar.get("dewpoint_c")) if causal else None,
+        "wind_speed_knots": number(last_metar.get("wind_kt")) if causal else None,
+        "wind_gust_knots": number(last_metar.get("wind_gust")) if causal else None,
+        "phenomena": (last_metar.get("phenomena") or []) if causal else [],
         "source": last_metar.get("source"),
         "source_quality_grade": source_qc.get("source_quality_grade"),
         "source_conflict_flags": source_qc.get("source_conflict_flags") or [],

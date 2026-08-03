@@ -120,6 +120,9 @@ def build_weather_market_source_contract(
     interval = interval_market_unit or {}
     captured = _parse_utc(captured_at_utc)
     legacy_context = _context_from_legacy(weather)
+    operational_running_c = None
+    history_running_for_contract = None
+    source_provenance: dict[str, Any] = {}
 
     if station == "HKO":
         aligned = bool(weather.get("date_aligned"))
@@ -169,47 +172,135 @@ def build_weather_market_source_contract(
             ),
             "raw_observation_retained": True,
         }
+        operational_running_c = running_c
     else:
         hko_day_epoch = None
+        fast = (
+            weather.get("wu_fast_current")
+            if isinstance(weather.get("wu_fast_current"), dict)
+            else {}
+        )
         confirm = (
             station_state.get("last_wu_history_confirm")
             if isinstance(station_state.get("last_wu_history_confirm"), dict)
             else {}
         )
-        wu_market = bool(confirm) or any(
+        fast_station = str(fast.get("station") or "").upper()
+        fast_date = str(fast.get("local_date") or "")
+        fast_status = str(fast.get("source_status") or "source_missing")
+        raw_fast_running_c = _number(
+            fast.get("effective_running_daily_max_c")
+        )
+        if raw_fast_running_c is None:
+            raw_fast_running_c = _number(fast.get("running_daily_max_c"))
+        fast_has_observation = bool(
+            _number(fast.get("temp_c")) is not None
+            or raw_fast_running_c is not None
+            or fast.get("observed_at_utc")
+        )
+        fast_day_aligned = bool(
+            fast_station == station
+            and fast_date == market_date
+            and fast_has_observation
+            and fast_status not in {"source_missing", "date_mismatch"}
+        )
+        fast_wrong_date = bool(
+            fast_station == station
+            and fast_date
+            and fast_date != market_date
+            and fast_has_observation
+        )
+        fast_running_c = raw_fast_running_c if fast_day_aligned else None
+        history_date = str(confirm.get("target_local_date") or "")
+        history_aligned = bool(confirm) and history_date == market_date
+        history_running_c = (
+            _number(confirm.get("source_summary_max_c"))
+            if history_aligned else None
+        )
+        operational_running_c = fast_running_c
+        history_running_for_contract = history_running_c
+        source_provenance = {
+            "wu_fast_current": deepcopy(fast),
+            "wu_daily_history_confirm": deepcopy(confirm),
+            "metar_context_decision_influence": False,
+        }
+        wu_market = fast_station == station or bool(confirm) or any(
             station_state.get(key) is not None
             for key in ("wu_temp", "wu_time_utc", "last_wu_obs")
         )
         if wu_market:
-            confirm_date = str(confirm.get("target_local_date") or "")
-            aligned = confirm_date == market_date
-            current_c = _number(station_state.get("wu_temp"))
-            running_c = _number(confirm.get("source_summary_max_c"))
-            final_c = running_c if confirm.get("finalized") is True else None
-            reference_c = running_c
-            status = str(confirm.get("confirm_status") or "source_missing")
-            if not aligned:
+            aligned = fast_day_aligned or history_aligned
+            current_c = (
+                _number(fast.get("temp_c"))
+                if fast_day_aligned else _number(station_state.get("wu_temp"))
+            )
+            available_maxima = [
+                value for value in (fast_running_c, history_running_c)
+                if value is not None
+            ]
+            running_c = max(available_maxima) if available_maxima else None
+            final_c = (
+                history_running_c
+                if history_aligned and confirm.get("finalized") is True else None
+            )
+            reference_c = final_c if final_c is not None else running_c
+            if final_c is not None:
+                reference_source = "wu_daily_history_final"
+            elif fast_running_c is not None and (
+                history_running_c is None or fast_running_c >= history_running_c
+            ):
+                reference_source = "wu_fast_station_day_high_water"
+            elif history_running_c is not None:
+                reference_source = "wu_daily_history_running_max"
+            else:
+                reference_source = "source_missing"
+            history_status = str(confirm.get("confirm_status") or "source_missing")
+            if final_c is not None:
+                status = "final_published"
+            elif fast_day_aligned and fast_running_c is not None:
+                status = (
+                    "operational_fast_available_history_confirmed"
+                    if history_running_c is not None
+                    else "operational_fast_available_history_pending"
+                    if fast_status == "available"
+                    else f"operational_fast_{fast_status}"
+                )
+            elif history_running_c is not None:
+                status = history_status or "history_running_max_available"
+            elif not aligned and (fast_wrong_date or (bool(confirm) and not history_aligned)):
                 status = "date_mismatch"
-            elif not confirm.get("source_confirmed_intraday") or running_c is None:
-                status = status or "source_missing"
+            else:
+                status = "source_missing"
             roles = {
                 "operational_temperature": "weather_underground_station_current",
-                "running_daily_max": "weather_underground_daily_history_summary",
+                "running_daily_max": "weather_underground_fast_station_day_high_water",
                 "official_settlement": "weather_underground_daily_history_summary",
                 "aviation_context": "metar",
             }
             market_station = physical_station = settlement_station = station
             nearby_station = station
             bucket_rule = "nearest_integer"
-            observed_at = station_state.get("wu_time_utc")
-            source_snapshot = confirm.get("fetched_at_utc")
+            observed_at = (
+                fast.get("observed_at_utc")
+                if fast_day_aligned else station_state.get("wu_time_utc")
+            )
+            source_snapshot = (
+                confirm.get("fetched_at_utc")
+                if reference_source in {
+                    "wu_daily_history_final",
+                    "wu_daily_history_running_max",
+                }
+                else observed_at
+            )
             context = legacy_context
         else:
             aligned = bool(weather.get("date_aligned"))
             current_c = _number(weather.get("current_temp_c"))
             running_c = _number(weather.get("observed_max_c"))
+            operational_running_c = running_c
             final_c = None
             reference_c = running_c
+            reference_source = "accumulated_metar"
             status = (
                 "metar_running_max_available"
                 if aligned and running_c is not None
@@ -263,6 +354,14 @@ def build_weather_market_source_contract(
         "market_final_daily_max_c": final_c,
         "market_reference_max_c": reference_c,
         "market_reference_max_market_unit": reference_market,
+        "market_reference_source": (
+            "hko_daily_extract_final" if station == "HKO" and final_c is not None
+            else "hko_regional_weather_running_max" if station == "HKO"
+            else reference_source
+        ),
+        "operational_running_daily_max_c": operational_running_c,
+        "official_history_running_daily_max_c": history_running_for_contract,
+        "source_provenance": source_provenance,
         "hko_day_epoch": hko_day_epoch,
         "aviation_context": context,
         "physical_bucket_state": physical_state,

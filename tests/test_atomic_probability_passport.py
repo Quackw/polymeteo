@@ -43,6 +43,21 @@ def row(label, bucket, side, low, high, *, generation="g1", station="HKO", obser
             "bucket_rule": "one_decimal_floor" if station == "HKO" else None,
             "market_station": station,
             "settlement_station": station,
+            "market_source_contract_v10": {
+                "source_status": "live_provisional_available",
+                "date_aligned": True,
+                "source_age_minutes": 5.0,
+                "market_current_temp_c": observed,
+                "market_running_daily_max_c": observed,
+                "market_reference_max_c": observed,
+                "market_final_daily_max_c": None,
+                "market_reference_source": "official_operational_source",
+                "market_station": station,
+                "settlement_station": station,
+                "bucket_rule": "one_decimal_floor" if station == "HKO" else "nearest_integer",
+                "aviation_context": {"decision_influence": False},
+                "legacy_v9_weather_reference": {"observed_max_c": observed},
+            },
         },
     }
 
@@ -87,7 +102,8 @@ def test_generation_mismatch_is_preserved_not_silently_green() -> None:
 
 def test_stale_future_and_missing_quotes_remain_observations() -> None:
     stale = payload(captured="2026-08-03T12:00:00+00:00")
-    stale["rows"][0]["weather_facts"]["fresh"] = False
+    for item in stale["rows"]:
+        item["weather_facts"]["market_source_contract_v10"]["source_age_minutes"] = 120.0
     stale["rows"] = [r for r in stale["rows"] if not (r["bucket_label"] == "29" and r["side"] == "YES")]
     result = build_atomic_probability_passport(stale, calibration_loader=calibration, reference_utc=NOW)
     assert "snapshot_freshness" in result["source_missing"]
@@ -111,9 +127,59 @@ def test_top_bucket_missing_hotter_steps_is_structural_not_source_failure() -> N
     source = payload()
     for item in source["rows"]:
         item["weather_facts"]["observed_max_c"] = 30.5
+        item["weather_facts"]["market_source_contract_v10"]["market_reference_max_c"] = 30.5
+        item["weather_facts"]["market_source_contract_v10"]["market_running_daily_max_c"] = 30.5
     result = build_atomic_probability_passport(source, calibration_loader=calibration, reference_utc=NOW)
     event = result["events"][0]
     assert event["source_status"] == "complete"
     assert event["ladder_roles"]["higher_step_1_yes"]["status"] == "market_bucket_not_listed"
     assert event["ladder_roles"]["higher_step_2_yes"]["status"] == "market_bucket_not_listed"
     assert event["market_unavailable_roles"] == ["higher_step_1_yes", "higher_step_2_yes"]
+
+
+def test_settlement_source_max_selects_amsterdam_31_not_legacy_32() -> None:
+    rows = []
+    intervals = [
+        ("≤29", 29, None, 29.5),
+        ("30", 30, 29.5, 30.5),
+        ("31", 31, 30.5, 31.5),
+        ("32", 32, 31.5, 32.5),
+        ("≥33", 33, 32.5, None),
+    ]
+    for label, bucket, low, high in intervals:
+        for side in ("YES", "NO"):
+            item = row(
+                label, bucket, side, low, high,
+                station="EHAM", observed=32.0,
+            )
+            contract = item["weather_facts"]["market_source_contract_v10"]
+            contract["market_reference_max_c"] = 31.0
+            contract["market_running_daily_max_c"] = 31.0
+            contract["market_reference_source"] = "wu_fast_station_day_high_water"
+            item["weather_facts"]["observed_max_c"] = 32.0
+            rows.append(item)
+    source = {
+        "schema_version": "temperature_ladder_books_latest_v2",
+        "captured_at_utc": "2026-08-03T13:55:00+00:00",
+        "capture_generation_id": "g1",
+        "rows": rows,
+    }
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW
+    )
+    event = result["events"][0]
+
+    assert event["weather"]["running_daily_max_c"] == 31.0
+    assert event["weather"]["legacy_weather_reference"]["observed_max_c"] == 32.0
+    assert event["ladder_roles"]["current_yes"]["bucket_label"] == "31"
+    assert event["ladder_roles"]["current_no"]["bucket_label"] == "31"
+    assert event["ladder_roles"]["higher_step_1_yes"]["bucket_label"] == "32"
+    probabilities = {
+        item["bucket_label"]: item["probability"]
+        for item in event["probability_surface"]["rows"]
+    }
+    assert probabilities["≤29"] == 0.0
+    assert probabilities["30"] == 0.0
+    assert abs(sum(probabilities.values()) - 1.0) < 1e-6
+    assert event["probability_surface"]["conditioning_floor_c"] == 31.0

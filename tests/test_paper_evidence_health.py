@@ -18,6 +18,8 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["weather_to_book_generation"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["evidence"]["missing_entry_execution_proof"] == 0
+    assert checks["v12_four_way_shadow"]["state"] == "NO_EVIDENCE"
+    assert checks["v12_promotion_gate"]["state"] == "NO_EVIDENCE"
 
 
 def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) -> None:
@@ -33,6 +35,24 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "operational_control": {"new_position_mode": "observation_only"},
         "evidence_gate": {"eligible_officially_closed": 1, "required_closed": 20, "independent_days": 1},
     })
+    write_json(tmp_path / "source_aligned_v12_shadow/latest.json", {
+        "summary": {"replay_ready": 1, "shadow_selections": 1},
+        "events": [{
+            "capture_generation_id": "generation-1",
+            "all_observations_retained": True,
+            "alternatives": {
+                "current_yes": {}, "current_no": {},
+                "higher_step_1_yes": {}, "higher_step_2_yes": {},
+            },
+        }],
+    })
     report = build(tmp_path)
-    assert report["overall_status"] == "PROVEN"
-    assert all(row["state"] == "PROVEN" for row in report["checks"])
+    assert report["overall_status"] == "NEEDS_EVIDENCE"
+    checks = {row["invariant"]: row for row in report["checks"]}
+    assert checks["v12_four_way_shadow"]["state"] == "PROVEN"
+    assert checks["v12_promotion_gate"]["state"] == "NO_EVIDENCE"
+    assert all(
+        row["state"] == "PROVEN"
+        for row in report["checks"]
+        if row["invariant"] != "v12_promotion_gate"
+    )

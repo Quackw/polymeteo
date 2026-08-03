@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh source-aligned v12 shadow comparison
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:04,09,14,19,24,29,34,39,44,49,54,59
+RandomizedDelaySec=10
+AccuracySec=20s
+Persistent=true
+Unit=weather-source-aligned-v12-shadow.service
+
+[Install]
+WantedBy=timers.target

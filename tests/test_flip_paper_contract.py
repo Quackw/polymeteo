@@ -58,6 +58,65 @@ def test_causal_weather_preserves_single_maximum_observation_identity() -> None:
     assert facts["observed_max_semantic_key"] == "market_confirmed_max|31"
 
 
+def test_future_weather_is_diagnostic_only_and_not_entry_evidence() -> None:
+    snapshot = {
+        "captured_at_utc": "2026-08-02T08:00:00+00:00",
+        "station": "LIMC",
+        "market_date": "2026-08-03",
+        "market_unit": "C",
+    }
+    state = {
+        "LIMC": {
+            "date": "2026-08-03",
+            "day_max": 36,
+            "day_max_time_local": "16:50",
+            "last_good_metar_at": "2026-08-03T14:50:00+00:00",
+            "last_good_metar": {
+                "temp_c": 36,
+                "dewpoint_c": 15,
+                "source": "NOAA txt",
+            },
+            "last_source_qc_info": {"verification_ready_flag": True},
+            "last_day_state_info": {"state": "STALLING"},
+        }
+    }
+
+    enriched = attach_causal_weather_facts(snapshot, state)
+    facts = enriched["weather_facts"]
+
+    assert facts["causal_snapshot_status"] == "future_weather_snapshot"
+    assert facts["decision_influence"] is False
+    assert facts["current_temp_c"] is None
+    assert facts["observed_max_c"] is None
+    assert facts["day_state"] is None
+    assert facts["rejected_observation"]["current_temp_c"] == 36
+    assert facts["rejected_observation"]["observed_max_c"] == 36
+
+
+def test_embedded_fresh_flags_do_not_override_future_timestamp() -> None:
+    snapshot = {
+        "captured_at_utc": "2026-08-02T08:00:00+00:00",
+        "station": "LIMC",
+        "market_date": "2026-08-03",
+        "weather_facts": {
+            "date_aligned": True,
+            "fresh": True,
+            "weather_snapshot_utc": "2026-08-03T14:50:00+00:00",
+            "current_temp_c": 36,
+            "observed_max_c": 36,
+            "source": "NOAA txt",
+        },
+    }
+
+    enriched = attach_causal_weather_facts(snapshot, {})
+    facts = enriched["weather_facts"]
+
+    assert facts["causal_snapshot_status"] == "embedded_weather_not_causal"
+    assert facts["decision_influence"] is False
+    assert "current_temp_c" not in facts
+    assert facts["rejected_observation"]["current_temp_c"] == 36
+
+
 def snap(
     timestamp: str,
     first: int,

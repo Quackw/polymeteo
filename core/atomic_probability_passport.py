@@ -45,6 +45,25 @@ def _interval_probability(low: float | None, high: float | None, mean: float, st
     return max(0.0, min(1.0, upper - lower))
 
 
+def _conditional_interval_probability(
+    low: float | None,
+    high: float | None,
+    mean: float,
+    std: float,
+    observed_running_max_c: float | None,
+) -> float:
+    """Condition final Tmax on the already observed monotonic daily maximum."""
+
+    if observed_running_max_c is None:
+        return _interval_probability(low, high, mean, std)
+    clipped_low = observed_running_max_c if low is None else max(low, observed_running_max_c)
+    if high is not None and clipped_low >= high:
+        return 0.0
+    survival = max(1.0 - normal_cdf(observed_running_max_c, mean, std), 1e-12)
+    numerator = _interval_probability(clipped_low, high, mean, std)
+    return max(0.0, min(1.0, numerator / survival))
+
+
 def _inside(value: float, low: float | None, high: float | None) -> bool:
     return (low is None or value >= low) and (high is None or value < high)
 
@@ -90,7 +109,12 @@ def _quote(
         "execution_cost_observation": row.get("execution_cost_observation"),
         "book_hash": row.get("book_hash"),
         "book_timestamp": row.get("book_timestamp"),
+        "captured_at_utc": row.get("captured_at_utc"),
+        "capture_generation_id": row.get("capture_generation_id"),
         "fetch_status": row.get("fetch_status"),
+        "fill_1usd": row.get("fill_1usd"),
+        "asks_top": row.get("asks_top") or [],
+        "bids_top": row.get("bids_top") or [],
     }
 
 
@@ -122,6 +146,17 @@ def build_atomic_probability_passport(
     for (icao, local_date, event_slug), event_rows in sorted(groups.items()):
         first = event_rows[0]
         weather = first.get("weather_facts") or {}
+        source_contract = (
+            weather.get("market_source_contract_v10")
+            if isinstance(weather.get("market_source_contract_v10"), Mapping)
+            else {}
+        )
+        source_status = str(source_contract.get("source_status") or "source_missing")
+        source_aligned = source_contract.get("date_aligned") is True
+        observed_c = (
+            _num(source_contract.get("market_reference_max_c"))
+            if source_aligned else None
+        )
         values = _model_values(first)
         calibration = calibration_loader(icao, local_date)
         if calibration is None:
@@ -157,7 +192,13 @@ def build_atomic_probability_passport(
                         "bucket_market_unit": row.get("bucket_c"),
                         "interval_c": {"low": low, "high": high},
                         "probability": round(
-                            _interval_probability(low, high, base.mean_true_tmax_c, base.std_true_tmax_c),
+                            _conditional_interval_probability(
+                                low,
+                                high,
+                                base.mean_true_tmax_c,
+                                base.std_true_tmax_c,
+                                observed_c,
+                            ),
                             8,
                         ),
                     }
@@ -165,7 +206,6 @@ def build_atomic_probability_passport(
         mass = sum(float(row["probability"]) for row in surface_rows)
         topology = "complete" if surface_rows and abs(mass - 1.0) <= 0.001 else "gap_or_overlap"
 
-        observed_c = _num(weather.get("observed_max_c"))
         current_index = None
         if observed_c is not None:
             for index, row in enumerate(yes_rows):
@@ -189,9 +229,17 @@ def build_atomic_probability_passport(
         missing = []
         if len(values) < 2:
             missing.append("model_values")
-        if weather.get("date_aligned") is not True:
+        if not source_contract:
+            missing.append("market_source_contract")
+        if not source_aligned:
             missing.append("weather_date_alignment")
-        if weather.get("fresh") is not True:
+        if source_status in {
+            "source_missing", "row_missing", "date_mismatch", "date_misaligned",
+            "missing_or_date_mismatch", "fetch_failed",
+        }:
+            missing.append("settlement_source")
+        source_age = _num(source_contract.get("source_age_minutes"))
+        if source_age is not None and (source_age < -5.0 or source_age > 90.0):
             missing.append("weather_freshness")
         if current_index is None:
             missing.append("current_bucket")
@@ -209,20 +257,23 @@ def build_atomic_probability_passport(
                 "local_date": local_date,
                 "event_slug": event_slug,
                 "market_unit": first.get("market_unit"),
-                "bucket_rule": weather.get("bucket_rule") or ("one_decimal_floor" if icao == "HKO" else "market_intervals"),
+                "bucket_rule": source_contract.get("bucket_rule") or ("one_decimal_floor" if icao == "HKO" else "market_intervals"),
                 "source_status": "complete" if not missing else "source_missing",
                 "source_missing": missing,
                 "weather": {
-                    "source": weather.get("source"),
-                    "source_status": weather.get("source_status"),
-                    "date_aligned": weather.get("date_aligned"),
-                    "fresh": weather.get("fresh"),
-                    "current_temp_c": weather.get("current_temp_c"),
-                    "running_daily_max_c": weather.get("observed_max_c"),
-                    "official_final_c": weather.get("official_temp_c_precise"),
-                    "market_station": weather.get("market_station"),
-                    "settlement_station": weather.get("settlement_station"),
-                    "aviation_context": weather.get("aviation_context"),
+                    "source": source_contract.get("market_reference_source"),
+                    "source_status": source_status,
+                    "date_aligned": source_aligned,
+                    "source_age_minutes": source_age,
+                    "current_temp_c": source_contract.get("market_current_temp_c"),
+                    "running_daily_max_c": observed_c,
+                    "operational_running_daily_max_c": source_contract.get("operational_running_daily_max_c"),
+                    "official_history_running_daily_max_c": source_contract.get("official_history_running_daily_max_c"),
+                    "official_final_c": source_contract.get("market_final_daily_max_c"),
+                    "market_station": source_contract.get("market_station"),
+                    "settlement_station": source_contract.get("settlement_station"),
+                    "aviation_context": source_contract.get("aviation_context"),
+                    "legacy_weather_reference": source_contract.get("legacy_v9_weather_reference"),
                 },
                 "model": {
                     "values_c": values,
@@ -236,6 +287,8 @@ def build_atomic_probability_passport(
                     "status": "available" if surface_rows else "source_missing",
                     "interval_topology": topology,
                     "total_probability_mass": round(mass, 8),
+                    "conditioning": "final_tmax_at_or_above_observed_running_max",
+                    "conditioning_floor_c": observed_c,
                     "rows": surface_rows,
                 },
                 "ladder_roles": roles,

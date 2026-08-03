@@ -48,6 +48,7 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     forward = read_json(outputs / "degree_transition_v10_forward" / "report.json")
     state = read_json(outputs / "degree_transition_v10_forward" / "state.json")
     atomic = read_json(outputs / "atomic_probability_passport" / "latest.json")
+    v12 = read_json(outputs / "source_aligned_v12_shadow" / "latest.json")
     cases = board.get("cases") if isinstance(board.get("cases"), list) else []
     atomic_cases = sum(case.get("atomic_generation_status") == "complete" for case in cases if isinstance(case, dict))
     selections = [
@@ -76,12 +77,50 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     gate = forward.get("evidence_gate") if isinstance(forward.get("evidence_gate"), dict) else {}
     closed = int(gate.get("eligible_officially_closed") or 0)
     safety = board.get("safety") if isinstance(board.get("safety"), dict) else {}
+    v12_events = v12.get("events") if isinstance(v12.get("events"), list) else []
+    v12_four_way = sum(
+        set((event.get("alternatives") or {}))
+        == {"current_yes", "current_no", "higher_step_1_yes", "higher_step_2_yes"}
+        for event in v12_events if isinstance(event, dict)
+    )
+    v12_generation_linked = sum(
+        bool(event.get("capture_generation_id"))
+        for event in v12_events if isinstance(event, dict)
+    )
+    v12_retained = sum(
+        event.get("all_observations_retained") is True
+        for event in v12_events if isinstance(event, dict)
+    )
+    v12_replay_ready = int((v12.get("summary") or {}).get("replay_ready") or 0)
+    v12_shadow_selections = int((v12.get("summary") or {}).get("shadow_selections") or 0)
     checks = [
         check(
             "weather_to_book_generation",
             "PROVEN" if atomic_cases else "NO_EVIDENCE",
             "atomic_generation_complete" if atomic_cases else "no_complete_weather_and_four_book_generation",
             {"atomic_complete_cases": atomic_cases, "atomic_rows": atomic.get("summary", {}).get("complete_events")},
+        ),
+        check(
+            "v12_four_way_shadow",
+            "PROVEN" if v12_events and v12_four_way == len(v12_events) and v12_retained == len(v12_events) and v12_generation_linked else "NO_EVIDENCE",
+            "current_yes_no_plus1_plus2_retained_from_atomic_generation" if v12_generation_linked else "no_generation_linked_v12_four_way_shadow_evidence",
+            {
+                "events": len(v12_events),
+                "four_way_events": v12_four_way,
+                "generation_linked_events": v12_generation_linked,
+                "all_observations_retained_events": v12_retained,
+                "shadow_selections": v12_shadow_selections,
+            },
+        ),
+        check(
+            "v12_promotion_gate",
+            "NO_EVIDENCE",
+            "shadow_only_requires_replay_and_20_new_official_closures",
+            {
+                "causal_replay_ready_events": v12_replay_ready,
+                "required_new_official_closures": 20,
+                "paper_version_created": False,
+            },
         ),
         check(
             "book_to_entry",
@@ -104,7 +143,7 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         check(
             "safety_boundary",
             "PROVEN" if safety == {"paper_only": True, "telegram_sent": False, "orders_sent": False, "live_changed": False, "risk_changed": False} else "BROKEN",
-            "paper_shadow_only" if safety else "missing_or_changed_paper_safety_declaration",
+            "paper_shadow_only" if safety == {"paper_only": True, "telegram_sent": False, "orders_sent": False, "live_changed": False, "risk_changed": False} else "missing_or_changed_paper_safety_declaration",
             safety,
         ),
         check(

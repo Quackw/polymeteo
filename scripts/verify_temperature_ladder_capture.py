@@ -189,6 +189,8 @@ def inspect_snapshot(path: Path, *, now: datetime, max_age_minutes: float) -> di
     malformed = 0
     weather_missing = 0
     observation_time_missing = 0
+    wu_fast_missing = 0
+    wu_fast_generation_mismatch = 0
     for row in rows:
         if not isinstance(row, dict):
             malformed += 1
@@ -206,12 +208,32 @@ def inspect_snapshot(path: Path, *, now: datetime, max_age_minutes: float) -> di
             weather_missing += 1
         if isinstance(weather, dict) and weather.get("observation_time_status") != "available":
             observation_time_missing += 1
+        if isinstance(weather, dict):
+            contract = weather.get("market_source_contract_v10")
+            roles = contract.get("source_roles") if isinstance(contract, dict) else {}
+            wu_settled = (
+                isinstance(roles, dict)
+                and roles.get("official_settlement")
+                == "weather_underground_daily_history_summary"
+            )
+            if wu_settled:
+                wu_fast = weather.get("wu_fast_current")
+                if not isinstance(wu_fast, dict) or not wu_fast.get("source_status"):
+                    wu_fast_missing += 1
+                elif wu_fast.get("capture_generation_id") != generation_id:
+                    wu_fast_generation_mismatch += 1
     if malformed:
         errors.append(f"malformed_rows:{malformed}")
     if weather_missing:
         warnings.append(f"weather_source_not_available:{weather_missing}")
     if observation_time_missing:
         warnings.append(f"observation_time_not_available:{observation_time_missing}")
+    if wu_fast_missing:
+        warnings.append(f"wu_fast_current_no_evidence:{wu_fast_missing}")
+    if wu_fast_generation_mismatch:
+        errors.append(
+            f"wu_fast_current_generation_mismatch:{wu_fast_generation_mismatch}"
+        )
 
     groups: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for row in rows:

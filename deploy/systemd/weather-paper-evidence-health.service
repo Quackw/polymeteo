@@ -1,6 +1,6 @@
 [Unit]
 Description=Polymeteo daily paper evidence health summary
-After=weather-degree-transition-v10-forward.service weather-atomic-probability-passport.service
+After=weather-degree-transition-v10-forward.service weather-atomic-probability-passport.service weather-source-aligned-v12-shadow.service
 
 [Service]
 Type=oneshot
@@ -15,5 +15,5 @@ PrivateDevices=true
 PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_paper_evidence_health.py /opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow/latest.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/report.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/state.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_paper_evidence_health.py /opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow/latest.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/report.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/state.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/latest.json
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs

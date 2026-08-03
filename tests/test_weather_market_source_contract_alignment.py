@@ -1,0 +1,110 @@
+from core.weather_market_source_contract import build_weather_market_source_contract
+
+
+def target(station: str, bucket: int) -> dict:
+    return {
+        "icao": station,
+        "local_date": "2026-08-03",
+        "market_unit": "C",
+        "bucket_c": bucket,
+    }
+
+
+def weather(station: str, wu_max: float, legacy_max: float) -> dict:
+    return {
+        "date_aligned": True,
+        "current_temp_c": legacy_max,
+        "observed_max_c": legacy_max,
+        "source": "NOAA METAR",
+        "wu_fast_current": {
+            "station": station,
+            "local_date": "2026-08-03",
+            "source_status": "available",
+            "observed_at_utc": "2026-08-03T14:20:00+00:00",
+            "temp_c": wu_max,
+            "running_daily_max_c": wu_max,
+            "effective_running_daily_max_c": wu_max,
+            "decision_influence": False,
+        },
+    }
+
+
+def contract(station: str, bucket: int, wu_max: float, legacy_max: float) -> dict:
+    return build_weather_market_source_contract(
+        target(station, bucket),
+        {},
+        weather(station, wu_max, legacy_max),
+        interval_market_unit={"low": bucket - 0.5, "high": bucket + 0.5},
+        captured_at_utc="2026-08-03T14:25:00+00:00",
+    )
+
+
+def test_london_wu_29_controls_market_bucket_not_false_metar_31() -> None:
+    result = contract("EGLC", 29, 29.0, 31.0)
+
+    assert result["market_reference_max_c"] == 29.0
+    assert result["physical_bucket_state"]["state"] == "inside_bucket"
+    assert result["aviation_context"]["running_daily_max_c"] == 31.0
+    assert result["aviation_context"]["decision_influence"] is False
+    assert result["market_reference_source"] == "wu_fast_station_day_high_water"
+
+
+def test_amsterdam_wu_31_controls_market_bucket_not_nonsettlement_32() -> None:
+    result = contract("EHAM", 31, 31.0, 32.0)
+
+    assert result["market_reference_max_c"] == 31.0
+    assert result["physical_bucket_state"]["state"] == "inside_bucket"
+    assert result["legacy_v9_weather_reference"]["observed_max_c"] == 32.0
+
+
+def test_busan_reached_38_makes_current_38_not_a_higher_degree() -> None:
+    result = contract("RKPK", 38, 38.0, 37.0)
+
+    assert result["market_reference_max_c"] == 38.0
+    assert result["physical_bucket_state"]["state"] == "inside_bucket"
+    assert result["source_roles"]["official_settlement"] == (
+        "weather_underground_daily_history_summary"
+    )
+
+
+def test_wrong_date_wu_is_retained_but_cannot_move_milan_bucket() -> None:
+    facts = weather("LIMC", 36.0, 36.0)
+    facts["wu_fast_current"]["local_date"] = "2026-08-01"
+    result = build_weather_market_source_contract(
+        target("LIMC", 36),
+        {},
+        facts,
+        interval_market_unit={"low": 35.5, "high": 36.5},
+        captured_at_utc="2026-08-03T14:25:00+00:00",
+    )
+
+    assert result["source_status"] == "date_mismatch"
+    assert result["market_reference_max_c"] is None
+    assert result["physical_bucket_state"]["state"] == "date_mismatch"
+    assert result["source_provenance"]["wu_fast_current"]["local_date"] == "2026-08-01"
+
+
+def test_official_final_wins_without_erasing_higher_operational_observation() -> None:
+    facts = weather("EHAM", 32.0, 32.0)
+    result = build_weather_market_source_contract(
+        target("EHAM", 31),
+        {
+            "last_wu_history_confirm": {
+                "target_local_date": "2026-08-03",
+                "source_summary_max_c": 31.0,
+                "source_confirmed_intraday": True,
+                "finalized": True,
+                "confirm_status": "final_published",
+                "fetched_at_utc": "2026-08-03T20:00:00+00:00",
+            }
+        },
+        facts,
+        interval_market_unit={"low": 30.5, "high": 31.5},
+        captured_at_utc="2026-08-03T20:05:00+00:00",
+    )
+
+    assert result["market_final_daily_max_c"] == 31.0
+    assert result["market_reference_max_c"] == 31.0
+    assert result["operational_running_daily_max_c"] == 32.0
+    assert result["official_history_running_daily_max_c"] == 31.0
+    assert result["market_reference_source"] == "wu_daily_history_final"

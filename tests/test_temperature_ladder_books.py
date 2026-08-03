@@ -73,6 +73,95 @@ def test_complete_latest_snapshot_keeps_unchanged_books_for_downstream(tmp_path)
     }
 
 
+def test_limc_wu_fast_and_books_share_generation_without_selecting_bucket():
+    captured = "2026-08-03T14:35:25+00:00"
+    wu = MODULE.wu_fast_current_snapshot(
+        "LIMC",
+        "2026-08-03",
+        {("LIMC", "2026-08-03"): {
+            "station": "LIMC",
+            "observed_local_date": "2026-08-03",
+            "observed_at_utc": "2026-08-03T14:20:00+00:00",
+            "observed_local_time": "2026-08-03T16:20:00+02:00",
+            "native_unit": "C",
+            "temp_native": 35,
+            "temp_c": 35,
+            "temp_f": 95,
+            "local_day_max_native": 36,
+            "effective_local_day_max_native": 36,
+            "market_alignment_status": "aligned",
+            "source": "weather.com/Wunderground current API",
+            "collector_sha256": "c" * 64,
+        }},
+        captured,
+    )
+    rows = [{
+        "token_id": role,
+        "weather_facts": {
+            "wu_fast_current": dict(wu),
+            "market_source_contract_v10": {
+                "source_roles": {
+                    "official_settlement": "weather_underground_daily_history_summary"
+                }
+            },
+        },
+    } for role in ("current_yes", "current_no", "plus_1_yes", "plus_2_yes")]
+
+    MODULE.add_generation_metadata(
+        rows, generation_id="limc-generation", builder_sha256="b" * 64
+    )
+
+    assert {row["capture_generation_id"] for row in rows} == {"limc-generation"}
+    assert {
+        row["weather_facts"]["wu_fast_current"]["capture_generation_id"]
+        for row in rows
+    } == {"limc-generation"}
+    assert wu["temp_c"] == 35
+    assert wu["temp_f"] == 95
+    assert wu["running_daily_max_c"] == 36
+    assert wu["effective_running_daily_max_c"] == 36
+    assert wu["decision_influence"] is False
+    assert wu["collector_sha256"] == "c" * 64
+    assert wu["bucket_projection_status"] == "not_permitted"
+
+
+def test_wu_fast_us_native_fahrenheit_max_is_converted_to_celsius():
+    wu = MODULE.wu_fast_current_snapshot(
+        "KATL",
+        "2026-08-03",
+        {("KATL", "2026-08-03"): {
+            "station": "KATL",
+            "observed_local_date": "2026-08-03",
+            "observed_at_utc": "2026-08-03T18:00:00+00:00",
+            "native_unit": "F",
+            "temp_native": 95,
+            "temp_c": 35,
+            "temp_f": 95,
+            "local_day_max_native": 98,
+            "effective_local_day_max_native": 98,
+        }},
+        "2026-08-03T18:05:00+00:00",
+    )
+
+    assert wu["running_daily_max_native"] == 98
+    assert wu["running_daily_max_c"] == 36.6667
+    assert wu["effective_running_daily_max_c"] == 36.6667
+
+
+def test_wu_fast_wrong_date_is_explicit_source_missing_observation():
+    block = MODULE.wu_fast_current_snapshot(
+        "LIMC",
+        "2026-08-03",
+        {("LIMC", "2026-08-01"): {
+            "station": "LIMC", "observed_local_date": "2026-08-01"
+        }},
+        "2026-08-03T12:00:00+00:00",
+    )
+    assert block["source_status"] == "date_mismatch"
+    assert block["available_other_dates"] == ["2026-08-01"]
+    assert block["decision_influence"] is False
+
+
 def test_missing_sources_are_explicit_observations_not_filters():
     row = {
         "capture_generation_id": "generation-test",

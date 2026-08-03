@@ -8,6 +8,8 @@ replacement, official settlement and PnL.  Every invariant is `PROVEN`,
 | Invariant | Automatic evidence | Failure meaning |
 |---|---|---|
 | Weather → book | same atomic generation with weather and current YES/NO/+1/+2 | source/book proof missing |
+| v12 four-way shadow | current YES, current NO, +1 YES and +2 YES retained with an atomic generation id | comparison missing or not tied to a generation |
+| v12 promotion | causal replay plus 20 new official closures before a separate paper version | deliberately `NO_EVIDENCE` while v12 remains shadow-only |
 | Book → entry | fresh (<5 min) timed quote, ask/depth | quote stale, untimed, or incomplete |
 | Replacement | real exit bid + new ask/depth/spread/fee record | no completed evidence; missing bid stays explicit |
 | Official outcome → PnL | settlement cache and forward accounting | no newly official closed position |

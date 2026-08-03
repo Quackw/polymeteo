@@ -165,3 +165,49 @@ def test_official_fallback_counts_as_available_weather_source(tmp_path):
 
     assert result["status"] == "PASS"
     assert result["weather_source_not_available"] == 0
+
+
+def test_wu_settlement_contract_reports_missing_fast_current_evidence(tmp_path):
+    path = snapshot(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for row in payload["rows"]:
+        row["weather_facts"]["market_source_contract_v10"] = {
+            "source_roles": {
+                "official_settlement": "weather_underground_daily_history_summary"
+            }
+        }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+    )
+
+    assert result["status"] == "PASS"
+    assert "wu_fast_current_no_evidence:4" in result["warnings"]
+
+
+def test_wu_fast_current_must_share_book_generation(tmp_path):
+    path = snapshot(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for row in payload["rows"]:
+        row["weather_facts"]["market_source_contract_v10"] = {
+            "source_roles": {
+                "official_settlement": "weather_underground_daily_history_summary"
+            }
+        }
+        row["weather_facts"]["wu_fast_current"] = {
+            "source_status": "available",
+            "capture_generation_id": "different-generation",
+        }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+    )
+
+    assert result["status"] == "FAIL"
+    assert "wu_fast_current_generation_mismatch:4" in result["errors"]

@@ -1,0 +1,103 @@
+from __future__ import annotations
+
+import csv
+import importlib.util
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+PATH = Path(__file__).resolve().parents[1] / "work" / "capture_wu_fast_current.py"
+SPEC = importlib.util.spec_from_file_location("capture_wu_fast_current", PATH)
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+
+
+def _payload(epoch: int, temp_c: float) -> dict:
+    return {
+        "observation": {
+            "obs_time": epoch,
+            "metric": {
+                "temp": temp_c,
+                "temp_max_24hour": temp_c,
+            },
+            "imperial": {"temp": temp_c * 9 / 5 + 32},
+        }
+    }
+
+
+def _write_pult(path: Path, rows: list[dict]) -> None:
+    fields = sorted({key for row in rows for key in row})
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def test_wrong_market_date_is_detached_but_weather_continues(monkeypatch, tmp_path):
+    observed = datetime(2026, 8, 3, 10, 58, tzinfo=timezone.utc)
+    captured = datetime(2026, 8, 3, 11, 0, tzinfo=timezone.utc)
+    pult = tmp_path / "pult.csv"
+    state = tmp_path / "state.json"
+    _write_pult(pult, [{
+        "station": "LIMC",
+        "city": "Milan / Malpensa",
+        "date": "2026-08-01",
+        "market_timing_status": "after_market_end",
+        "distance_to_next_bucket": "1",
+        "remaining_gain_market": "0.2",
+        "event_url": "https://polymarket.test/milan-august-1",
+        "market_unit": "C",
+    }])
+    monkeypatch.setattr(MODULE, "OUT", tmp_path)
+    monkeypatch.setattr(MODULE, "now_utc", lambda: captured)
+    monkeypatch.setattr(
+        MODULE,
+        "fetch_current",
+        lambda station, api_key, timeout=10: (_payload(int(observed.timestamp()), 34), "ok"),
+    )
+    monkeypatch.setattr(MODULE, "load_api_key", lambda: "test")
+
+    report = MODULE.run("2026-08-03", pult, state, limit=1, timeout=1)
+    row = report["last_cycle"][0]
+
+    assert row["observed_local_date"] == "2026-08-03"
+    assert row["market_alignment_status"] == "date_mismatch"
+    assert row["market_date"] is None
+    assert row["event_url"] is None
+    assert row["mismatched_market_reference"]["market_date"] == "2026-08-01"
+    assert len(row["collector_sha256"]) == 64
+    assert len(report["collector_sha256"]) == 64
+    assert report["station_days"]["LIMC|2026-08-03"]["local_day_max_native"] == 34
+
+    # Even with no market row in the following cycle, an admitted same-day
+    # station remains observed and its running maximum can advance.
+    _write_pult(pult, [])
+    later = datetime(2026, 8, 3, 14, 50, tzinfo=timezone.utc)
+    monkeypatch.setattr(MODULE, "now_utc", lambda: later)
+    monkeypatch.setattr(
+        MODULE,
+        "fetch_current",
+        lambda station, api_key, timeout=10: (_payload(int(later.timestamp()), 36), "ok"),
+    )
+    report = MODULE.run("2026-08-03", pult, state, limit=1, timeout=1)
+    row = report["last_cycle"][0]
+    assert row["market_alignment_status"] == "source_missing"
+    assert row["weather_collection_status"] == "continued_without_aligned_market"
+    assert row["local_day_max_native"] == 36
+    assert report["station_days"]["LIMC|2026-08-03"]["local_day_max_native"] == 36
+
+
+def test_station_day_state_keeps_dates_separate():
+    previous = {
+        "observed_local_date": "2026-08-02",
+        "local_day_max_native": 38,
+    }
+    observation = {
+        "observed_local_date": "2026-08-03",
+        "temp_native": 27,
+        "captured_at_utc": "2026-08-03T06:00:00+00:00",
+    }
+    updated, is_new = MODULE.update_station_state(previous, observation)
+    assert is_new is True
+    assert updated["local_day_max_native"] == 27

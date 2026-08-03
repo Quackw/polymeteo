@@ -45,6 +45,8 @@ WEATHER_FACT_KEYS = (
     "cloud_cover_category", "dewpoint_c", "wind_speed_knots", "wind_gust_knots",
     "phenomena", "source", "source_quality_grade", "source_conflict_flags",
     "source_consistency_score", "observation_trust_score",
+    "source_state_date", "decision_influence", "rejection_reasons",
+    "rejected_observation",
 )
 
 

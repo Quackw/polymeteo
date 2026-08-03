@@ -44,6 +44,12 @@ WU_HISTORY_SNAPSHOT = Path(
         ROOT / "runtime" / "wu_daily_history_confirm.json",
     )
 )
+WU_FAST_CURRENT_STATE = Path(
+    os.environ.get(
+        "WEATHER_WU_FAST_CURRENT_PATH",
+        ROOT / "outputs" / "wu_fast_current_state.json",
+    )
+)
 US_GUIDANCE_SNAPSHOTS = {
     "hrrr": ROOT / "outputs" / "us_hrrr_shadow_snapshot.json",
     "nbm": ROOT / "outputs" / "us_nbm_shadow_snapshot.json",
@@ -56,8 +62,17 @@ EVIDENCE_SCHEMA_VERSION = "temperature_ladder_evidence_v1"
 def code_sha256(path: Path | None = None) -> str:
     """Identify the exact evidence builder without changing paper decisions."""
 
-    source = path or Path(__file__).resolve()
-    return hashlib.sha256(source.read_bytes()).hexdigest()
+    if path is not None:
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256()
+    for source in (
+        Path(__file__).resolve(),
+        ROOT / "core/weather_market_source_contract.py",
+        ROOT / "work/hko_source_roles.py",
+    ):
+        digest.update(source.name.encode("utf-8"))
+        digest.update(source.read_bytes())
+    return digest.hexdigest()
 
 
 def now_utc() -> str:
@@ -363,6 +378,106 @@ def load_wu_history_confirm(path: Path) -> dict[str, dict[str, Any]]:
     }
 
 
+def load_wu_fast_current(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    """Load station-day fast observations without granting decision influence."""
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    rows: list[dict[str, Any]] = []
+    station_days = payload.get("station_days")
+    if isinstance(station_days, dict):
+        rows.extend(row for row in station_days.values() if isinstance(row, dict))
+    stations = payload.get("stations")
+    if isinstance(stations, dict):
+        rows.extend(row for row in stations.values() if isinstance(row, dict))
+    result: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        key = (
+            str(row.get("station") or "").upper(),
+            str(row.get("observed_local_date") or ""),
+        )
+        if key[0] and key[1]:
+            result[key] = row
+    return result
+
+
+def wu_fast_current_snapshot(
+    station: str,
+    local_date: str,
+    rows: dict[tuple[str, str], dict[str, Any]],
+    captured_at: str,
+) -> dict[str, Any]:
+    """Describe WU current evidence separately from METAR and settlement.
+
+    The block is observation-only.  Raw C/F values are retained, while bucket
+    projection is explicitly forbidden because a station's settlement
+    precision belongs to its separate market-source contract.
+    """
+    row = rows.get((station, local_date))
+    captured = parse_time(captured_at)
+    if not isinstance(row, dict):
+        other_dates = sorted(date for code, date in rows if code == station)
+        return {
+            "schema_version": "wu_fast_current_capture_v1",
+            "decision_influence": False,
+            "source_status": "date_mismatch" if other_dates else "source_missing",
+            "station": station,
+            "local_date": local_date,
+            "available_other_dates": other_dates[-3:],
+            "bucket_projection_status": "not_permitted",
+        }
+    observed = parse_time(row.get("observed_at_utc"))
+    age_minutes = (
+        (captured - observed).total_seconds() / 60.0
+        if captured is not None and observed is not None else None
+    )
+    if observed is None:
+        status = "observation_time_missing"
+    elif age_minutes is not None and age_minutes < -5:
+        status = "future_observation"
+    elif age_minutes is None or age_minutes > 90:
+        status = "stale"
+    else:
+        status = "available"
+    native_unit = str(row.get("native_unit") or "").upper()
+    running_native = fnum(row.get("local_day_max_native"))
+    effective_running_native = fnum(row.get("effective_local_day_max_native"))
+
+    def native_to_c(value: float | None) -> float | None:
+        if value is None:
+            return None
+        return round((value - 32.0) * 5.0 / 9.0, 4) if native_unit == "F" else value
+
+    return {
+        "schema_version": "wu_fast_current_capture_v1",
+        "decision_influence": False,
+        "source_status": status,
+        "station": station,
+        "local_date": local_date,
+        "observed_at_utc": row.get("observed_at_utc"),
+        "observed_local_time": row.get("observed_local_time"),
+        "observation_age_minutes": (
+            round(age_minutes, 3) if age_minutes is not None else None
+        ),
+        "native_unit": row.get("native_unit"),
+        "temp_native": fnum(row.get("temp_native")),
+        "temp_c": fnum(row.get("temp_c")),
+        "temp_f": fnum(row.get("temp_f")),
+        "running_daily_max_native": running_native,
+        "running_daily_max_c": native_to_c(running_native),
+        "effective_running_daily_max_native": effective_running_native,
+        "effective_running_daily_max_c": native_to_c(effective_running_native),
+        "market_alignment_status": row.get("market_alignment_status"),
+        "source": row.get("source"),
+        "collector_sha256": row.get("collector_sha256"),
+        "bucket_projection_status": "not_permitted",
+        "settlement_role": "operational_observation_only",
+    }
+
+
 def load_us_guidance(paths: dict[str, Path]) -> dict[tuple[str, str], dict[str, Any]]:
     guidance: dict[tuple[str, str], dict[str, Any]] = {}
     for model, path in paths.items():
@@ -647,10 +762,11 @@ def enrich_targets(
     *,
     hko_official_path: Path = HKO_OFFICIAL_SNAPSHOT,
     wu_history_path: Path = WU_HISTORY_SNAPSHOT,
+    wu_fast_current_path: Path = WU_FAST_CURRENT_STATE,
 ) -> list[dict[str, Any]]:
     ifs=latest_model(MODEL_DIR/"ifs_tmax_shadow.jsonl");aifs=latest_model(MODEL_DIR/"aifs_tmax_shadow.jsonl");herbie=latest_herbie(HERBIE_FUSION)
     hm=datetime.fromtimestamp(HERBIE_FUSION.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if HERBIE_FUSION.exists() else None
-    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); hko_official=load_hko_official(hko_official_path); wu_history=load_wu_history_confirm(wu_history_path); weather_time=now_utc()
+    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); hko_official=load_hko_official(hko_official_path); wu_history=load_wu_history_confirm(wu_history_path); wu_fast_current=load_wu_fast_current(wu_fast_current_path); weather_time=now_utc()
     dm=datetime.fromtimestamp(DAY_STATE.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if DAY_STATE.exists() else None
     out=[]
     for target in targets:
@@ -662,6 +778,9 @@ def enrich_targets(
         native_interval = bucket_interval_market_unit(target, interval)
         features={"captured_with_book":True,"bucket_interval_c":interval_payload,"exact_bucket_probability":probability,"ifs":{"tmax_c":iv,"relation":ir,"cycle_age_hours":ia,"cycle_utc":i.get("cycle_utc"),"generated_at_utc":i.get("generated_at_utc")},"aifs":{"tmax_c":av,"relation":ar,"cycle_age_hours":aa,"cycle_utc":a.get("cycle_utc"),"generated_at_utc":a.get("generated_at_utc")},"herbie":{"adjusted_tmax_c":hv,"relation":hr,"cycle_age_hours":ha,"cycle_utc":h.get("cycle_utc"),"source_snapshot_utc":hm,"fusion_status":h.get("fusion_status")}}
         facts = weather_snapshot(target,states,weather_time,dm,official,guidance)
+        facts["wu_fast_current"] = wu_fast_current_snapshot(
+            key[0], key[1], wu_fast_current, weather_time
+        )
         if key[0] == "HKO":
             facts = apply_hko_official_weather(
                 facts,
@@ -799,6 +918,11 @@ def add_generation_metadata(
         weather["capture_schema_version"] = CAPTURE_SCHEMA_VERSION
         weather["capture_generation_id"] = generation_id
         weather["evidence_builder_sha256"] = builder_sha256
+        wu_fast = weather.get("wu_fast_current")
+        if isinstance(wu_fast, dict):
+            wu_fast["captured_with_book"] = True
+            wu_fast["capture_generation_id"] = generation_id
+            wu_fast["evidence_builder_sha256"] = builder_sha256
         weather["source_status"] = (
             "official_fallback_available"
             if weather.get("source_role") == "us_official_fallback"
@@ -950,7 +1074,7 @@ def compact_signature(row: dict[str, Any]) -> str:
         model_signal.extend([item.get("relation"), item.get("adjusted_tmax_c") if model == "herbie" else item.get("tmax_c"), item.get("cycle_utc")])
     model_signal.append(features.get("exact_bucket_probability"))
     weather = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
-    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow", "market_source_contract_v10")]
+    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow", "wu_fast_current", "market_source_contract_v10")]
     # Level sizes fluctuate constantly. Price/model changes trigger an immediate
     # snapshot; the hourly heartbeat preserves unchanged full depth.
     values = [row.get("fetch_status"), row.get("best_ask"), row.get("best_bid"), fill.get("fully_filled"), fill.get("avg_price"), model_signal, weather_signal]
