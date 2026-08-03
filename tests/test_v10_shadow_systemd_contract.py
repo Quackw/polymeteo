@@ -56,6 +56,8 @@ def test_v10_forward_accountant_is_offline_paper_only_and_bounded():
     assert "ReadOnlyPaths=" in text
     assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward" in text
     assert "--required-closed 20 --required-days 3" in text
+    assert "--new-position-mode observation_only" in text
+    assert "--quarantine-reason v10_unfitted_probability_forward_failure_0_of_26" in text
     assert "telegram" not in text.lower()
     assert "orders" not in text.lower()
     assert "risk" not in text.lower()

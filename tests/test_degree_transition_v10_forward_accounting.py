@@ -116,6 +116,37 @@ def args_for(tmp_path, board, settlement=None):
         report=tmp_path / "report.json",
         required_closed=20,
         required_days=3,
+        new_position_mode="open",
+        quarantine_reason="test_replay_explicit_open",
+    )
+
+
+def test_default_quarantine_retains_generation_without_opening_position(tmp_path):
+    board = make_board()
+    args = args_for(tmp_path, board)
+    args.new_position_mode = "observation_only"
+    args.quarantine_reason = "confirmed_forward_failure"
+
+    report = ACCOUNTANT.run(args)
+    state = json.loads(args.state.read_text(encoding="utf-8"))
+    events = [
+        json.loads(line)
+        for line in args.journal.read_text(encoding="utf-8").splitlines()
+    ]
+
+    assert state["active"] == {}
+    assert state["closed"] == {}
+    assert state["seen_capture_generation_ids"] == ["g1"]
+    assert report["operational_control"] == {
+        "new_position_mode": "observation_only",
+        "new_positions_quarantined": True,
+        "quarantine_reason": "confirmed_forward_failure",
+        "effective_at_utc": state["operational_control"]["effective_at_utc"],
+        "all_observations_retained": True,
+        "existing_positions_continue_settlement": True,
+    }
+    assert events[-1]["case_observations"][0]["action"] == (
+        "new_position_quarantined_observation_retained"
     )
 
 

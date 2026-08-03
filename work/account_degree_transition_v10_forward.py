@@ -31,6 +31,8 @@ ROLES = (
     "higher_step_1_yes",
     "higher_step_2_yes",
 )
+NEW_POSITION_MODES = ("observation_only", "open")
+DEFAULT_QUARANTINE_REASON = "v10_unfitted_probability_forward_failure_0_of_26"
 SAFETY = {
     "paper_only": True,
     "decision_influence": False,
@@ -504,6 +506,7 @@ def process_board(
     board: dict[str, Any],
     *,
     journal: Path,
+    new_position_mode: str,
 ) -> None:
     generation_id = str(board.get("source_capture_generation_id") or "")
     if not generation_id or generation_id in state["seen_capture_generation_ids"]:
@@ -539,6 +542,8 @@ def process_board(
         if case.get("single_monetary_paper_selection") is not None:
             if key in state["active"] or key in state["closed"]:
                 action = "existing_station_date_position_retained"
+            elif new_position_mode == "observation_only":
+                action = "new_position_quarantined_observation_retained"
             elif not version_match:
                 action = "version_mismatch_observed_not_mixed"
             else:
@@ -663,6 +668,7 @@ def build_report(
             ),
             "all_observations_preserved": True,
         },
+        "operational_control": state.get("operational_control") or {},
         "formula_changed": False,
         "decision_influence": False,
         "safety": SAFETY,
@@ -674,7 +680,35 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     if not isinstance(board, dict):
         raise ValueError("v10 board must be a JSON object")
     state = load_state(args.state, board)
-    process_board(state, board, journal=args.journal)
+    new_position_mode = str(
+        getattr(args, "new_position_mode", "observation_only")
+    )
+    if new_position_mode not in NEW_POSITION_MODES:
+        raise ValueError(f"unsupported new position mode: {new_position_mode}")
+    quarantine_reason = str(
+        getattr(args, "quarantine_reason", DEFAULT_QUARANTINE_REASON)
+    )
+    previous_control = state.get("operational_control") or {}
+    if previous_control.get("new_position_mode") != new_position_mode:
+        effective_at_utc = utc_now()
+    else:
+        effective_at_utc = previous_control.get("effective_at_utc") or utc_now()
+    state["operational_control"] = {
+        "new_position_mode": new_position_mode,
+        "new_positions_quarantined": new_position_mode == "observation_only",
+        "quarantine_reason": (
+            quarantine_reason if new_position_mode == "observation_only" else None
+        ),
+        "effective_at_utc": effective_at_utc,
+        "all_observations_retained": True,
+        "existing_positions_continue_settlement": True,
+    }
+    process_board(
+        state,
+        board,
+        journal=args.journal,
+        new_position_mode=new_position_mode,
+    )
     cache = read_json(args.settlement_cache, default={})
     settle_positions(state, settlement_index(cache), journal=args.journal)
     state["updated_at_utc"] = utc_now()
@@ -717,6 +751,16 @@ def main() -> int:
     )
     parser.add_argument("--required-closed", type=int, default=20)
     parser.add_argument("--required-days", type=int, default=3)
+    parser.add_argument(
+        "--new-position-mode",
+        choices=NEW_POSITION_MODES,
+        default="observation_only",
+        help="Keep v10 observation-only unless an explicit replay opens positions.",
+    )
+    parser.add_argument(
+        "--quarantine-reason",
+        default=DEFAULT_QUARANTINE_REASON,
+    )
     args = parser.parse_args()
     report = run(args)
     print(json.dumps(report, ensure_ascii=False, sort_keys=True))

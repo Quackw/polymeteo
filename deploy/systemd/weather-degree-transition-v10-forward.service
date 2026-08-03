@@ -9,7 +9,7 @@ WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-degree-transition-v10-forward
 RuntimeDirectoryPreserve=yes
-ExecStart=/usr/bin/flock --wait 60 /run/weather-degree-transition-v10-forward/account.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/account_degree_transition_v10_forward.py --board /opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow/latest.json --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --state /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/state.json --journal /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/journal.jsonl --report /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/report.json --required-closed 20 --required-days 3
+ExecStart=/usr/bin/flock --wait 60 /run/weather-degree-transition-v10-forward/account.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/account_degree_transition_v10_forward.py --board /opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow/latest.json --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --state /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/state.json --journal /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/journal.jsonl --report /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/report.json --required-closed 20 --required-days 3 --new-position-mode observation_only --quarantine-reason v10_unfitted_probability_forward_failure_0_of_26
 Nice=19
 CPUQuota=10%
 MemoryMax=192M
