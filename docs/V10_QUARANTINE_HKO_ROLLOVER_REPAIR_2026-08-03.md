@@ -92,3 +92,48 @@ canary with backups, followed by two complete cycles and verification of:
 Server 174 is compatibility/read-only verification only. The profitable-model
 hypothesis belongs to a separately versioned v11 shadow and cannot inherit the
 failed v10 evidence gate.
+
+## Installed canary acceptance
+
+Commits:
+
+- `4bdc01ad` — observation-only quarantine for new v10 paper openings;
+- `85a05839` — HKO local-day rollover repair and v3 source fields;
+- `f21f945f` — raw/derived/final HKO epoch evidence in every atomic passport.
+
+Local acceptance after the final passport propagation change:
+
+- full suite: `4486 passed, 21 skipped, 178 subtests passed`;
+- targeted HKO/atomic/source-contract checks: 30 passed;
+- compilation and `git diff --check`: passed;
+- live HKO v3 probe: current date aligned, HKO/VHHH separate, final not
+  fabricated, safety unchanged.
+
+Server 68 received only the accountant, its systemd unit, the HKO collector,
+the HKO overlay, and the source-contract helper. Every replaced file has a
+`pre-<commit>` backup. No server worktree pull or cleanup was performed.
+
+Two automatic forward cycles after the quarantine effective time retained the
+same 50 historical positions while capture generations advanced. At
+2026-08-03T06:57:03Z the report showed:
+
+- `new_position_mode=observation_only`;
+- `new_positions_quarantined=true`;
+- `all_observations_retained=true`;
+- 50 total positions, 35 settled and 15 pre-quarantine active;
+- 32 complete officially settled cases, still 0 wins / 32 losses and
+  `-$33.570070` hold PnL;
+- orders, Telegram, live, and risk changes all false.
+
+The first atomic generation after passport propagation contained 44 HKO rows
+under one capture ID. Every HKO row retained `market_station=HKO`,
+`nearby_aviation_reference=VHHH`, and the complete `hko_day_epoch` structure.
+
+Server 174 compiled and reproduced both v10 quarantine and HKO v3 from `/tmp`.
+Its installed files were not changed. Health was `ok`, Telegram remained
+disabled, and go/no-go remained `wait_supported_rows`.
+
+Server 68 still has the separate legacy `weather-city-learning-board` OOM
+failure. Memory pressure improved after the heavy legacy cycle finished, but
+that reader remains a follow-up reliability repair and is not part of the v10
+selection root cause.
