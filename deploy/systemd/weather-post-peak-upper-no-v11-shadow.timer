@@ -1,0 +1,13 @@
+[Unit]
+Description=Build post-peak upper-NO v11 observations after ladder and timing capture
+
+[Timer]
+OnBootSec=4min
+OnCalendar=*:03,08,13,18,23,28,33,38,43,48,53,58
+RandomizedDelaySec=10
+AccuracySec=20s
+Persistent=true
+Unit=weather-post-peak-upper-no-v11-shadow.service
+
+[Install]
+WantedBy=timers.target

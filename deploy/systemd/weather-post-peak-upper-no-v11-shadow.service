@@ -1,0 +1,24 @@
+[Unit]
+Description=Build causal post-peak upper-NO v11 paper shadow board
+After=weather-temperature-ladder-books.service weather-peak-timing-shadow.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-post-peak-upper-no-v11
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_shadow
+ExecStart=/usr/bin/flock --wait 60 /run/weather-post-peak-upper-no-v11/board.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_post_peak_upper_no_v11_shadow.py --input /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json --timing /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json --output /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_shadow/latest.json --stake-usd 1.0 --fee-rate 0.05
+Nice=19
+CPUQuota=15%
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work/build_post_peak_upper_no_v11_shadow.py /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_shadow
+InaccessiblePaths=/root/.ssh /root/.config

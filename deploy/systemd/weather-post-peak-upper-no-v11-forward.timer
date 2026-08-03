@@ -1,0 +1,13 @@
+[Unit]
+Description=Account post-peak upper-NO v11 paper positions after each board
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*:04,09,14,19,24,29,34,39,44,49,54,59
+RandomizedDelaySec=10
+AccuracySec=20s
+Persistent=true
+Unit=weather-post-peak-upper-no-v11-forward.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,24 @@
+[Unit]
+Description=Account frozen post-peak upper-NO v11 paper positions
+After=weather-post-peak-upper-no-v11-shadow.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-post-peak-upper-no-v11-forward
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward
+ExecStart=/usr/bin/flock --wait 60 /run/weather-post-peak-upper-no-v11-forward/account.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/account_post_peak_upper_no_v11_forward.py --board /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_shadow/latest.json --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --state /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json --journal /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/journal.jsonl --report /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/report.json --required-closed 20 --required-days 3 --new-position-mode open
+Nice=19
+CPUQuota=10%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/account_post_peak_upper_no_v11_forward.py /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_shadow/latest.json /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward
+InaccessiblePaths=/root/.ssh /root/.config
