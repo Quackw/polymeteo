@@ -22,6 +22,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
+from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -29,6 +30,7 @@ TEMPERATURE_CORE_JSON = ANALYSIS_DIR / "temperature_core_audit_board.json"
 WEATHER_IMPACT_JSON = ANALYSIS_DIR / "weather_variable_impact_board.json"
 HEATING_PATH_JSON = ANALYSIS_DIR / "heating_path_quality_board.json"
 BUCKET_PROBABILITY_JSON = ANALYSIS_DIR / "bucket_probability_core_board.json"
+PEAK_TIMING_JSON = BASE_DIR / "config" / "peak_timing_profiles.json"
 
 OUTPUT_JSON = ANALYSIS_DIR / "weather_brain_city_profile_board.json"
 OUTPUT_MD = ANALYSIS_DIR / "weather_brain_city_profile_board.md"
@@ -65,6 +67,7 @@ LAKE_OR_BIG_WATER_INFLUENCE = {"CYYZ", "EFHK", "KORD", "KLGA", "UUWW"}
 LOW_CLOUD_PRONE = {"EGLC", "EHAM", "EFHK", "KSEA", "KLAX", "KMIA", "NZWN", "RJTT", "RKSI", "WSSS"}
 CONVECTIVE_CLOUD_PRONE = {"KATL", "KHOU", "KMIA", "RPLL", "VILK", "WMKK", "WSSS", "ZGSZ", "ZHHH", "ZUCK", "ZUUU"}
 SEA_BREEZE_PRONE = {"EGLC", "FACT", "HKO", "KLAX", "KMIA", "KSEA", "NZWN", "RJTT", "RKPK", "RKSI", "WSSS", "ZGSZ", "ZSQD", "ZSPD"}
+FLIP_PRONE_WEATHER = CONVECTIVE_CLOUD_PRONE | SEA_BREEZE_PRONE | LAKE_OR_BIG_WATER_INFLUENCE
 
 
 def now_utc() -> str:
@@ -234,7 +237,56 @@ def confidence(profile: Mapping[str, Any], weather: Mapping[str, Any]) -> int:
     return max(0, min(100, score))
 
 
-def build_profile_row(icao: str, temp: Mapping[str, Any], heat: Mapping[str, Any], weather: Mapping[str, Any], probability: Mapping[str, Any]) -> dict[str, Any]:
+def peak_evidence(profile: Mapping[str, Any], static_peak: Any) -> dict[str, Any]:
+    sample_count = int(safe_float(profile.get("sample_count"), 0.0) or 0)
+    if sample_count >= 5:
+        tier = "measured_moderate"
+    elif sample_count >= 3:
+        tier = "measured_limited"
+    elif sample_count >= 1:
+        tier = "measured_too_small"
+    else:
+        tier = "regional_or_static_prior"
+    median = profile.get("median_peak_local") if sample_count >= 3 else None
+    return {
+        "configured_peak_local_hour": static_peak,
+        "measured_peak_median_local": median,
+        "measured_peak_min_local": profile.get("observed_min_peak_local") if sample_count else None,
+        "measured_peak_max_local": profile.get("observed_max_peak_local") if sample_count else None,
+        "peak_sample_count": sample_count,
+        "peak_timing_variability": profile.get("timing_variability") or "unknown",
+        "peak_evidence_tier": tier,
+        "peak_for_advisory": median or (f"{int(static_peak):02d}:00" if static_peak is not None else None),
+        "peak_advisory_decision_influence": False,
+    }
+
+
+def weather_market_personality(icao: str, peak: Mapping[str, Any]) -> tuple[str, str]:
+    variability = str(peak.get("peak_timing_variability") or "unknown")
+    if icao in FLIP_PRONE_WEATHER:
+        return "weather_reversal_prone", "cloud, convection or water/wind regime can restart or cap heating"
+    if icao in CONTINENTAL_FAST or icao in DRY_BASE:
+        return "directional_fast_heat", "usually more directional, but fronts/outflow can still reverse the upper tail"
+    if variability == "stable" and int(peak.get("peak_sample_count") or 0) >= 3:
+        return "quieter_timing", "observed peak timing is comparatively stable; edge depends more on price lag than surprise weather"
+    if int(peak.get("peak_sample_count") or 0) < 3:
+        return "insufficient_evidence", "too little clean peak history to call the city exciting or quiet"
+    return "mixed_opportunity", "neither a stable trend nor a single dominant reversal mechanism is proven"
+
+
+def build_profile_row(
+    icao: str,
+    temp: Mapping[str, Any],
+    heat: Mapping[str, Any],
+    weather: Mapping[str, Any],
+    probability: Mapping[str, Any],
+    *,
+    station_cfg: Mapping[str, Any] | None = None,
+    peak_profile: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    cfg = station_cfg or {}
+    peak = peak_evidence(peak_profile or {}, cfg.get("peak_local"))
+    personality, personality_reason = weather_market_personality(icao, peak)
     base = {
         "moisture_profile": base_moisture_profile(icao),
         "water_proximity": water_proximity(icao),
@@ -246,8 +298,12 @@ def build_profile_row(icao: str, temp: Mapping[str, Any], heat: Mapping[str, Any
     bias = head_bias({**base, "bucket_behavior": behavior})
     row = {
         "icao": icao,
-        "city": temp.get("city") or weather.get("city") or probability.get("city"),
+        "city": temp.get("city") or weather.get("city") or probability.get("city") or cfg.get("name") or icao,
         "local_date": temp.get("local_date") or weather.get("local_date") or probability.get("local_date"),
+        "timezone": cfg.get("tz"),
+        **peak,
+        "weather_market_personality": personality,
+        "weather_market_personality_reason": personality_reason,
         **base,
         "bucket_behavior": behavior,
         "head_bias": bias,
@@ -276,13 +332,19 @@ def build_payload(
     weather_impact_json: Path = WEATHER_IMPACT_JSON,
     heating_path_json: Path = HEATING_PATH_JSON,
     bucket_probability_json: Path = BUCKET_PROBABILITY_JSON,
+    peak_timing_json: Path = PEAK_TIMING_JSON,
+    include_registry: bool = False,
     generated_at_utc: str | None = None,
 ) -> dict[str, Any]:
     temp_map = by_icao(read_json(temperature_core_json))
     weather_map = by_icao(read_json(weather_impact_json))
     heat_map = by_icao(read_json(heating_path_json))
     probability_map = by_icao(read_json(bucket_probability_json))
-    all_icaos = sorted(set(temp_map) | set(weather_map) | set(heat_map) | set(probability_map))
+    assignments = read_station_assignments().get("STATIONS") if include_registry else {}
+    assignments = assignments if isinstance(assignments, Mapping) else {}
+    peak_payload = read_json(peak_timing_json)
+    peak_profiles = peak_payload.get("stations") if isinstance(peak_payload.get("stations"), Mapping) else {}
+    all_icaos = sorted(set(temp_map) | set(weather_map) | set(heat_map) | set(probability_map) | set(assignments))
     out_rows = [
         build_profile_row(
             icao,
@@ -290,6 +352,8 @@ def build_payload(
             heat_map.get(icao, {}),
             weather_map.get(icao, {}),
             probability_map.get(icao, {}),
+            station_cfg=assignments.get(icao, {}),
+            peak_profile=peak_profiles.get(icao, {}),
         )
         for icao in all_icaos
     ]
@@ -309,6 +373,8 @@ def build_payload(
             "by_thermal_style": dict(Counter(str(row.get("thermal_style")) for row in out_rows)),
             "by_head_bias": dict(Counter(str(row.get("head_bias")) for row in out_rows)),
             "low_confidence_icaos": [row["icao"] for row in out_rows if int(row.get("profile_confidence") or 0) < 50],
+            "by_weather_market_personality": dict(Counter(str(row.get("weather_market_personality")) for row in out_rows)),
+            "by_peak_evidence_tier": dict(Counter(str(row.get("peak_evidence_tier")) for row in out_rows)),
         },
         "rows": out_rows,
         "source_paths": {
@@ -316,6 +382,7 @@ def build_payload(
             "weather_impact_json": str(weather_impact_json),
             "heating_path_json": str(heating_path_json),
             "bucket_probability_json": str(bucket_probability_json),
+            "peak_timing_json": str(peak_timing_json),
         },
     }
 
@@ -333,16 +400,21 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- By moisture: `{summary.get('by_moisture_profile')}`",
         f"- By water: `{summary.get('by_water_proximity')}`",
         f"- By thermal style: `{summary.get('by_thermal_style')}`",
+        f"- By market personality: `{summary.get('by_weather_market_personality')}`",
+        f"- By peak evidence: `{summary.get('by_peak_evidence_tier')}`",
         "",
-        "| ICAO | Moisture | Water | Thermal | Cloud | Wind | Bucket behavior | Head bias | Confidence |",
+        "| ICAO | Peak | Peak proof | Personality | Moisture | Water | Thermal | Bucket behavior | Confidence |",
         "|---|---|---|---|---|---|---|---|---:|",
     ]
     for row in payload.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
         lines.append(
-            "| `{icao}` | {moisture} | {water} | {thermal} | {cloud} | {wind} | {bucket} | {bias} | {confidence} |".format(
+            "| `{icao}` | {peak} | {peak_proof} | {personality} | {moisture} | {water} | {thermal} | {bucket} | {confidence} |".format(
                 icao=row.get("icao"),
+                peak=row.get("peak_for_advisory"),
+                peak_proof=row.get("peak_evidence_tier"),
+                personality=row.get("weather_market_personality"),
                 moisture=row.get("moisture_profile"),
                 water=row.get("water_proximity"),
                 thermal=row.get("thermal_style"),
@@ -360,6 +432,17 @@ CSV_FIELDS = [
     "icao",
     "city",
     "local_date",
+    "timezone",
+    "configured_peak_local_hour",
+    "measured_peak_median_local",
+    "measured_peak_min_local",
+    "measured_peak_max_local",
+    "peak_sample_count",
+    "peak_timing_variability",
+    "peak_evidence_tier",
+    "peak_for_advisory",
+    "weather_market_personality",
+    "weather_market_personality_reason",
     "moisture_profile",
     "water_proximity",
     "thermal_style",
@@ -388,7 +471,7 @@ def write_outputs(payload: Mapping[str, Any]) -> None:
 
 
 def run_weather_brain_city_profile_board() -> dict[str, Any]:
-    payload = build_payload()
+    payload = build_payload(include_registry=True)
     write_outputs(payload)
     return payload
 

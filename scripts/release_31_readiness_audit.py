@@ -97,7 +97,14 @@ def build_payload(*, analysis_dir: Path = ANALYSIS_DIR, generated_at_utc: str | 
         add_blocker(blockers, "hub_not_ok", "Polymarket hub is not ok.", "Refresh/repair topology and quote hub.", "critical")
     if safe_float(hub_health.get("topology_age_sec"), 9999) > 180:
         add_blocker(blockers, "hub_stale", "Polymarket topology is stale.", "Restart hub loop before trusting prices.", "critical")
-    if int(settlement_summary.get("mismatches") or 0) or int(settlement_summary.get("needs_manual_review") or 0):
+    settlement_rows = int(settlement_summary.get("rows") or 0)
+    settlement_missing = int(settlement_summary.get("event_missing") or settlement_summary.get("missing") or 0)
+    if (
+        settlement_rows <= 0
+        or settlement_missing
+        or int(settlement_summary.get("mismatches") or 0)
+        or int(settlement_summary.get("needs_manual_review") or 0)
+    ):
         add_blocker(blockers, "settlement_not_clean", "Settlement/source audit is not clean.", "Block affected cities until rule source matches station.", "critical")
     if int(source_summary.get("actual_bucket_not_scanned") or 0):
         add_blocker(blockers, "actual_bucket_scan_gap", "Some active cities miss actual-bucket scans.", "Repair actual bucket scanner before promotion.", "high")

@@ -109,6 +109,22 @@ def safe_summary(payload: Any) -> Dict[str, Any]:
     return dict(summary) if isinstance(summary, Mapping) else {}
 
 
+def settlement_audit_health(summary: Mapping[str, Any]) -> str:
+    """Do not report a transport-successful but empty audit as green."""
+    rows = int(summary.get("rows") or 0)
+    missing = int(summary.get("event_missing") or 0)
+    mismatches = int(summary.get("mismatches") or 0)
+    review = int(summary.get("needs_manual_review") or 0)
+    matches = int(summary.get("matches") or 0)
+    if rows <= 0:
+        return "degraded_empty"
+    if missing >= rows:
+        return "degraded_all_events_missing"
+    if missing or mismatches or review or matches + missing + mismatches + review < rows:
+        return "degraded_incomplete"
+    return "ok"
+
+
 def run_cycle(
     *,
     topology_runner: Callable[[], Mapping[str, Any]] = run_polymarket_weather_topology_watchdog,
@@ -201,7 +217,7 @@ def run_cycle(
     try:
         settlement_payload = settlement_source_audit_runner()
         settlement_source_audit_summary = safe_summary(settlement_payload)
-        settlement_source_audit_status = "ok"
+        settlement_source_audit_status = settlement_audit_health(settlement_source_audit_summary)
     except Exception as exc:  # pragma: no cover - defensive runtime guard
         settlement_source_audit_status = "failed"
         settlement_source_audit_error = f"{type(exc).__name__}: {exc}"

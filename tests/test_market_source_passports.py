@@ -76,6 +76,29 @@ def test_guangzhou_uses_zggg_for_settlement_and_physical_pass() -> None:
     assert check["physical_pass_allowed"] is True
 
 
+def test_generic_wu_city_has_strict_explicit_settlement_passport() -> None:
+    passport = market_source_passport("SAEZ", city="Buenos Aires")
+    assert passport.strict_source_identity is True
+    assert passport.live_temperature_station == "SAEZ"
+    assert passport.settlement_source == "Weather Underground daily history / SAEZ"
+    assert passport.bucket_rule == "reported_whole_degree"
+
+
+def test_noaa_city_has_strict_explicit_settlement_passport() -> None:
+    passport = market_source_passport("LTFM", city="Istanbul")
+    assert passport.strict_source_identity is True
+    assert passport.settlement_source == "NOAA WRH timeseries Temp / LTFM"
+
+
+def test_missing_station_identity_cannot_physically_pass_known_wu_city() -> None:
+    source_row = row("SAEZ", 25.0, city="Buenos Aires")
+    source_row["weather_facts"].pop("observation_source_station", None)
+    source_row.pop("icao")
+    check = physical_pass_source_check(source_row, market_station="SAEZ")
+    assert check["physical_pass_allowed"] is False
+    assert check["observation_source_role"] == "unverified_observation_source"
+
+
 def test_shenzhen_passport_refuses_neighboring_zggg() -> None:
     check = physical_pass_source_check(row("ZGGG", 36.0, city="Shenzhen"))
     assert check["settlement_station"] == "ZGSZ"

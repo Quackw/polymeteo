@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any, Mapping
 
+from work.wu_registry import wu_stations
+
 
 @dataclass(frozen=True)
 class MarketSourcePassport:
@@ -37,14 +39,23 @@ MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
         market_station="ZGGG",
         settlement_station="ZGGG",
         physical_pass_station="ZGGG",
+        live_temperature_station="ZGGG",
+        settlement_source="Weather Underground daily history / ZGGG",
+        bucket_rule="reported_whole_degree",
     ),
     "ZGSZ": MarketSourcePassport(
         market_station="ZGSZ",
         settlement_station="ZGSZ",
         physical_pass_station="ZGSZ",
         nearby_aviation_references=("VHHH", "HKO", "ZGGG"),
+        live_temperature_station="ZGSZ",
+        settlement_source="Weather Underground daily history / ZGSZ",
+        bucket_rule="reported_whole_degree",
     ),
 }
+
+NOAA_WRH_SETTLEMENT_STATIONS = frozenset({"UUWW", "LLBG", "LTFM"})
+WU_SETTLEMENT_STATIONS = frozenset(wu_stations())
 
 _CITY_TO_MARKET_STATION: Mapping[str, str] = {
     "hong kong": "HKO",
@@ -82,11 +93,31 @@ def market_source_passport(
     passport = MARKET_SOURCE_PASSPORTS.get(market_station)
     if passport is not None:
         return passport
+    if market_station in WU_SETTLEMENT_STATIONS:
+        return MarketSourcePassport(
+            market_station=market_station,
+            settlement_station=market_station,
+            physical_pass_station=market_station,
+            strict_source_identity=True,
+            live_temperature_station=market_station,
+            settlement_source=f"Weather Underground daily history / {market_station}",
+            bucket_rule="reported_whole_degree",
+        )
+    if market_station in NOAA_WRH_SETTLEMENT_STATIONS:
+        return MarketSourcePassport(
+            market_station=market_station,
+            settlement_station=market_station,
+            physical_pass_station=market_station,
+            strict_source_identity=True,
+            live_temperature_station=market_station,
+            settlement_source=f"NOAA WRH timeseries Temp / {market_station}",
+            bucket_rule="reported_whole_degree",
+        )
     return MarketSourcePassport(
         market_station=market_station,
         settlement_station=market_station,
         physical_pass_station=market_station,
-        strict_source_identity=False,
+        strict_source_identity=True,
     )
 
 

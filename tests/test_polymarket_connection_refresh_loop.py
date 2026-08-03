@@ -2,7 +2,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from scripts.polymarket_connection_refresh_loop import run_cycle
+from scripts.polymarket_connection_refresh_loop import run_cycle, settlement_audit_health
+
+
+def test_settlement_audit_transport_success_is_not_green_when_events_are_missing() -> None:
+    assert settlement_audit_health({"rows": 48, "matches": 0, "event_missing": 48}) == "degraded_all_events_missing"
+    assert settlement_audit_health({"rows": 48, "matches": 47, "event_missing": 1}) == "degraded_incomplete"
+    assert settlement_audit_health({"rows": 48, "matches": 48, "event_missing": 0}) == "ok"
 
 
 def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
@@ -51,7 +57,7 @@ def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
 
     def settlement_source_audit_runner() -> dict:
         calls.append("settlement_source_audit")
-        return {"summary": {"mismatches": 0}}
+        return {"summary": {"rows": 48, "matches": 48, "mismatches": 0, "event_missing": 0}}
 
     def bucket_flip_simulator_runner() -> dict:
         calls.append("bucket_flip_simulator")
@@ -149,7 +155,7 @@ def test_refresh_loop_still_runs_hub_after_topology_failure(tmp_path: Path) -> N
 
     def settlement_source_audit_runner() -> dict:
         calls.append("settlement_source_audit")
-        return {"summary": {"mismatches": 0}}
+        return {"summary": {"rows": 48, "matches": 48, "mismatches": 0, "event_missing": 0}}
 
     def city_group_review_runner() -> dict:
         calls.append("city_group_review")

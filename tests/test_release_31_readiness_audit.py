@@ -13,7 +13,7 @@ def write_json(path: Path, payload: dict) -> None:
 
 def test_release_31_readiness_reports_ready_waiting_for_clean_trade(tmp_path: Path) -> None:
     write_json(tmp_path / "polymarket_connection_hub.json", {"health": {"status": "ok", "quote_city_count": 45, "quote_rows": 100, "topology_age_sec": 5}})
-    write_json(tmp_path / "polymarket_settlement_source_audit.json", {"summary": {"mismatches": 0, "needs_manual_review": 0}})
+    write_json(tmp_path / "polymarket_settlement_source_audit.json", {"summary": {"rows": 48, "matches": 48, "event_missing": 0, "mismatches": 0, "needs_manual_review": 0}})
     write_json(tmp_path / "source_response_integrity_audit.json", {"summary": {"actual_bucket_not_scanned": 0, "status_counts": {"warning": 45}}})
     write_json(tmp_path / "city_passport_matrix.json", {"summary": {"active_market_cities": 45, "by_rating": {"B": 3, "C": 42}}})
     write_json(tmp_path / "live_pool_builder.json", {"summary": {"auto_live_allowed": 0, "shadow_only": 5, "watch_only": 40}})
@@ -39,7 +39,7 @@ def test_release_31_readiness_reports_ready_waiting_for_clean_trade(tmp_path: Pa
 
 def test_release_31_readiness_marks_critical_hub_or_settlement_blocker(tmp_path: Path) -> None:
     write_json(tmp_path / "polymarket_connection_hub.json", {"health": {"status": "stale", "topology_age_sec": 999}})
-    write_json(tmp_path / "polymarket_settlement_source_audit.json", {"summary": {"mismatches": 1, "needs_manual_review": 0}})
+    write_json(tmp_path / "polymarket_settlement_source_audit.json", {"summary": {"rows": 48, "matches": 47, "event_missing": 0, "mismatches": 1, "needs_manual_review": 0}})
     write_json(tmp_path / "source_response_integrity_audit.json", {"summary": {"actual_bucket_not_scanned": 0, "status_counts": {}}})
     write_json(tmp_path / "city_passport_matrix.json", {"summary": {}})
     write_json(tmp_path / "live_pool_builder.json", {"summary": {"auto_live_allowed": 0}})
@@ -63,7 +63,7 @@ def test_release_31_readiness_marks_critical_hub_or_settlement_blocker(tmp_path:
 
 def test_release_31_readiness_does_not_global_block_isolated_source_cities(tmp_path: Path) -> None:
     write_json(tmp_path / "polymarket_connection_hub.json", {"health": {"status": "ok", "quote_city_count": 45, "quote_rows": 100, "topology_age_sec": 5}})
-    write_json(tmp_path / "polymarket_settlement_source_audit.json", {"summary": {"mismatches": 0, "needs_manual_review": 0}})
+    write_json(tmp_path / "polymarket_settlement_source_audit.json", {"summary": {"rows": 48, "matches": 48, "event_missing": 0, "mismatches": 0, "needs_manual_review": 0}})
     write_json(tmp_path / "source_response_integrity_audit.json", {"summary": {"actual_bucket_not_scanned": 0, "status_counts": {"critical": 2, "warning": 43}}})
     write_json(tmp_path / "city_passport_matrix.json", {"summary": {"active_market_cities": 45, "by_rating": {"B": 2, "C": 40, "D": 3}}})
     write_json(tmp_path / "live_pool_builder.json", {"summary": {"auto_live_allowed": 0, "shadow_only": 20, "watch_only": 20}})

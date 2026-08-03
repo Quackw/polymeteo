@@ -14,18 +14,23 @@ import json
 import re
 import sys
 import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional, Sequence
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from market.project_polymarket_client import GAMMA_API_BASE, make_weather_slug  # noqa: E402
+from core.market_source_passports import market_source_passport  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
 from project_runtime import fetch_text  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
+from work.temperature_units import market_unit_for_station  # noqa: E402
+from work.wu_registry import WU_META  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -43,6 +48,12 @@ CSV_FIELDS = [
     "event_active",
     "event_closed",
     "market_unit",
+    "configured_market_unit",
+    "configured_timezone",
+    "timezone_status",
+    "passport_strict_source_identity",
+    "passport_settlement_source",
+    "passport_bucket_rule",
     "polymarket_resolution_family",
     "polymarket_station_hint",
     "configured_source_family",
@@ -126,12 +137,14 @@ def event_rule_text(event: Mapping[str, Any]) -> str:
 
 def infer_family(text: str) -> str:
     low = text.lower()
+    # Check HKO first: weather.gov.hk contains the weather.gov substring but
+    # is not the US NOAA/WRH source family.
+    if "weather.gov.hk" in low or "hong kong observatory" in low or "hko daily extract" in low:
+        return "HKO"
     if "weather.gov" in low or "noaa" in low or "national weather service" in low:
         return "NOAA_WRH"
     if "wunderground" in low or "weather underground" in low:
         return "WU"
-    if "weather.gov.hk" in low or "hong kong observatory" in low or "hko" in low:
-        return "HKO"
     if "aviationweather" in low or "metar" in low:
         return "METAR"
     return "UNKNOWN"
@@ -209,10 +222,19 @@ def infer_unit(event: Mapping[str, Any], cfg: Mapping[str, Any], rule_text: str)
             str(cfg.get("resolution_note") or ""),
         ]
     ).lower()
-    if "fahrenheit" in low or "°f" in low:
-        return "F"
-    if "celsius" in low or "°c" in low:
+    # Resolution rules often mention both units in a UI instruction such as
+    # "toggle between Fahrenheit and Celsius".  Prefer the explicit unit of
+    # the temperature being resolved, not any later help text.
+    explicit = re.search(
+        r"(?:highest|max(?:imum)?)\s+temperature.{0,160}?\b(degrees?\s+)?(celsius|fahrenheit)\b",
+        low,
+    )
+    if explicit:
+        return "C" if explicit.group(2) == "celsius" else "F"
+    if re.search(r"(?:recorded|temperature|range).{0,80}?°\s*c\b", low):
         return "C"
+    if re.search(r"(?:recorded|temperature|range).{0,80}?°\s*f\b", low):
+        return "F"
     return "unknown"
 
 
@@ -223,6 +245,28 @@ def build_row(icao: str, cfg: Mapping[str, Any], local_date: date, event: Option
     configured_text = " ".join([source_url, str(cfg.get("resolution_note") or ""), str(cfg.get("source") or "")])
     configured_family = infer_family(configured_text)
     configured_station = station_hint(configured_text, icao)
+    if configured_family == "HKO":
+        configured_station = "HKO"
+    configured_unit = market_unit_for_station(icao)
+    configured_timezone = str(cfg.get("tz") or "")
+    passport = market_source_passport(icao, city=cfg.get("name"), event_url=f"https://polymarket.com/event/{slug}")
+    timezone_issues: list[str] = []
+    try:
+        ZoneInfo(configured_timezone)
+    except (ZoneInfoNotFoundError, ValueError):
+        timezone_issues.append(f"timezone_invalid:{configured_timezone or 'missing'}")
+    wu_meta = WU_META.get(icao)
+    if wu_meta and configured_timezone != wu_meta.get("timezone"):
+        timezone_issues.append(f"wu_timezone_mismatch:{configured_timezone}!={wu_meta.get('timezone')}")
+    timezone_status = "match" if not timezone_issues else "mismatch"
+    passport_fields = {
+        "configured_market_unit": configured_unit,
+        "configured_timezone": configured_timezone,
+        "timezone_status": timezone_status,
+        "passport_strict_source_identity": passport.strict_source_identity,
+        "passport_settlement_source": passport.settlement_source,
+        "passport_bucket_rule": passport.bucket_rule,
+    }
 
     if not event:
         return {
@@ -236,15 +280,19 @@ def build_row(icao: str, cfg: Mapping[str, Any], local_date: date, event: Option
             "configured_source_family": configured_family,
             "configured_station_hint": configured_station,
             "configured_source_url": source_url,
+            **passport_fields,
             "source_match_status": "event_missing",
             "hard_override_required": True,
-            "issues": ["event_missing"],
+            "issues": ["event_missing", *timezone_issues],
         }
 
     rules = event_rule_text(event)
     poly_family = infer_family(rules)
     poly_station = station_hint(rules, "")
-    issues: list[str] = []
+    if poly_family == "HKO":
+        poly_station = "HKO"
+    poly_unit = infer_unit(event, cfg, rules)
+    issues: list[str] = list(timezone_issues)
     if poly_family == "UNKNOWN":
         issues.append("polymarket_resolution_family_unknown")
     if configured_family == "UNKNOWN":
@@ -253,10 +301,19 @@ def build_row(icao: str, cfg: Mapping[str, Any], local_date: date, event: Option
         issues.append(f"source_family_mismatch:{configured_family}!={poly_family}")
     if poly_station and configured_station and poly_station != configured_station:
         issues.append(f"station_mismatch:{configured_station}!={poly_station}")
+    if poly_unit != "unknown" and configured_unit != poly_unit:
+        issues.append(f"unit_mismatch:{configured_unit}!={poly_unit}")
+    if not passport.strict_source_identity:
+        issues.append("passport_source_identity_not_strict")
+    if not passport.settlement_source:
+        issues.append("passport_settlement_source_missing")
 
     if not issues:
         match = "match"
-    elif any(item.startswith("station_mismatch") or item.startswith("source_family_mismatch") for item in issues):
+    elif any(
+        item.startswith(("station_mismatch", "source_family_mismatch", "unit_mismatch"))
+        for item in issues
+    ):
         match = "mismatch"
     else:
         match = "needs_manual_review"
@@ -270,7 +327,8 @@ def build_row(icao: str, cfg: Mapping[str, Any], local_date: date, event: Option
         "event_found": True,
         "event_active": _safe_bool(event.get("active")),
         "event_closed": _safe_bool(event.get("closed")),
-        "market_unit": infer_unit(event, cfg, rules),
+        "market_unit": poly_unit,
+        **passport_fields,
         "polymarket_resolution_family": poly_family,
         "polymarket_station_hint": poly_station,
         "configured_source_family": configured_family,
@@ -351,13 +409,23 @@ def build_audit(
     stations = read_station_assignments().get("STATIONS")
     if not isinstance(stations, Mapping):
         stations = {}
-    rows: list[dict[str, Any]] = []
+    requests: list[tuple[str, Mapping[str, Any], date, str]] = []
     for icao, cfg in stations.items():
         if not isinstance(cfg, Mapping) or not cfg.get("polymarket_city"):
             continue
         for target_date in target_dates:
             slug = make_weather_slug(str(cfg.get("polymarket_city")), target_date)
-            rows.append(build_row(str(icao).upper(), cfg, target_date, fetch_event(slug, fetcher)))
+            requests.append((str(icao).upper(), cfg, target_date, slug))
+    # Each event is independent. A bounded pool keeps the 48-city audit short
+    # enough to run every cycle instead of leaving a stale green report behind.
+    # Keep requests serialized: Gamma can temporarily refuse even small bursts,
+    # and a slow truthful audit is better than a fast all-missing false green.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        events = list(pool.map(lambda item: fetch_event(item[3], fetcher), requests))
+    rows = [
+        build_row(icao, cfg, target_date, event)
+        for (icao, cfg, target_date, _slug), event in zip(requests, events)
+    ]
     rows.sort(key=lambda row: (str(row.get("local_date") or ""), str(row.get("city_slug") or "")))
     summary = {
         "rows": len(rows),
