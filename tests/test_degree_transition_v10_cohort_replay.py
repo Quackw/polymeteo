@@ -73,7 +73,9 @@ def test_old_cohort_is_diagnostic_and_r3_scores_only_realized_roles():
     assert payload["summary"]["official_cases"] == 1
     assert payload["summary"]["pre_repair_diagnostic_cases"] == 1
     assert payload["summary"]["source_aligned_v10_cases"] == 0
-    assert payload["summary"]["r3_cases_with_realized_comparison"] == 1
+    # Legacy positions lack immutable quote timestamps. They remain visible but
+    # cannot become executable evidence under the five-minute quote contract.
+    assert payload["summary"]["r3_cases_with_realized_comparison"] == 0
     assert payload["summary"]["market_favorite_one_share_cases"] == 1
     assert payload["cases"][0]["market_favorite_one_share"]["shares"] == 1.0
     assert payload["cases"][0]["market_favorite_one_share"]["hard_price_filter"] is False

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import gc
 import json
 import math
 import os
@@ -1372,6 +1373,42 @@ def append_weather_snapshot(target: dict[str, Any], snapshot: dict[str, Any]) ->
             del timeline[:-WEATHER_TIMELINE_LIMIT]
 
 
+def dynamic_book_view(book: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the executable evidence used by the dynamic $1 check.
+
+    The canonical ladder snapshot remains the immutable full book archive.  A
+    WeatherBuck 2 pass only needs enough asks to price its fixed $1 buy plus
+    the top-level bid/ask/depth diagnostics.  Carrying every raw level into a
+    candidate for every open case multiplied the runtime memory footprint.
+    """
+    required_cash = PAPER_STAKE_USD * (1.0 + DYNAMIC_FEE_RATE)
+    asks: list[dict[str, float]] = []
+    remaining = required_cash / (1.0 + DYNAMIC_FEE_RATE)
+    for level in sorted(
+        (row for row in book.get("asks_top") or [] if isinstance(row, dict)),
+        key=lambda row: fnum(row.get("price")) or 2.0,
+    ):
+        price, size = fnum(level.get("price")), fnum(level.get("size"))
+        if price is None or size is None or price <= 0 or size <= 0:
+            continue
+        used = min(size, remaining / price)
+        asks.append({"price": price, "size": used})
+        remaining -= used * price
+        if remaining <= 1e-9:
+            break
+    return {
+        key: book.get(key)
+        for key in (
+            "captured_at_utc",
+            "best_bid",
+            "best_ask",
+            "spread",
+            "bid_depth_usd",
+            "ask_depth_usd",
+        )
+    } | {"asks_top": asks}
+
+
 def exit_lanes() -> dict[str, dict[str, Any]]:
     lanes = {
         name: {
@@ -1420,7 +1457,9 @@ def _dynamic_ladder_candidates(
         center = book_center_c(book)
         if not token or center is None:
             continue
-        candidate = copy.deepcopy(entry_candidates.get(token, {}))
+        # Keep immutable entry evidence by reference until it is copied into a
+        # newly opened case.  The dynamic view below is deliberately compact.
+        candidate = dict(entry_candidates.get(token, {}))
         candidate.update({
             "token_id": token,
             "bucket": book.get("bucket_label") or book.get("bucket_c"),
@@ -1435,7 +1474,7 @@ def _dynamic_ladder_candidates(
                 else center
             ),
             "market_unit": str(book.get("market_unit") or "C").upper(),
-            "latest_book": copy.deepcopy(book),
+            "latest_book": dynamic_book_view(book),
         })
         probability = fnum(
             ((book.get("model_features") or {}).get("exact_bucket_probability") or {}).get(
@@ -2507,10 +2546,19 @@ def dynamic_rotation_results(cases: list[dict[str, Any]]) -> dict[str, Any]:
 
 def report(
     state: dict[str, Any],
-    source: dict[str, Any],
+    source_or_historical: dict[str, Any],
     opened: list[dict[str, Any]],
     observations: Counter,
 ) -> dict[str, Any]:
+    historical = (
+        source_or_historical
+        if "groups" in source_or_historical and "cases" not in source_or_historical
+        else historical_reference(
+            source_or_historical.get("cases")
+            if isinstance(source_or_historical.get("cases"), dict)
+            else {}
+        )
+    )
     cases = list(state.get("cases", {}).values())
     dynamic_cases = list((state.get("dynamic_heating_cases") or {}).values())
     observed_cases = list((state.get("observed_cases") or {}).values())
@@ -2613,9 +2661,7 @@ def report(
                 "the standard WeatherBuck 2 entry rule."
             ),
         },
-        "historical_reference": historical_reference(
-            source.get("cases") if isinstance(source.get("cases"), dict) else {}
-        ),
+        "historical_reference": historical,
         "cases": sorted(cases, key=lambda case: (str(case.get("date")), str(case.get("city")))),
         "observation_census": sorted(
             observed_cases,
@@ -2704,6 +2750,12 @@ def main() -> int:
     parser.add_argument("--outputs", type=Path, default=OUT)
     args = parser.parse_args()
     source = read_json(args.outputs / SOURCE_FILENAME)
+    # Historical results are a compact reference, not an input to the live
+    # pass.  Build it before state mutation so the original 17 MB source tree
+    # can be released before report serialization.
+    historical = historical_reference(
+        source.get("cases") if isinstance(source.get("cases"), dict) else {}
+    )
     prior = read_json(args.outputs / STATE_FILENAME)
     # Release old duplicate cache rows before loading the other weather and
     # order-book inputs.  This is what keeps the service below its fixed memory
@@ -2734,8 +2786,14 @@ def main() -> int:
         book_rows=book_rows,
         hko_official=hko_official,
     )
+    # Each input may contain many full book levels or weather rows.  The
+    # durable evidence is now in ``state`` and canonical journals; retaining
+    # all inputs while encoding both state and report caused avoidable peaks on
+    # the 1 GB observer.  This is cache release, not evidence deletion.
+    del source, prior, aviation, day_state, fifth_rows, peak_timing, book_rows
+    gc.collect()
     compact_runtime_state(state)
-    payload = report(state, source, opened, observations)
+    payload = report(state, historical, opened, observations)
     write(args.outputs, state, payload, opened)
     # Learning passports consume reports already produced by the paper system.
     # They are intentionally written after the canonical state and cannot feed

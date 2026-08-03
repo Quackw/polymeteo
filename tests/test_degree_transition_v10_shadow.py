@@ -24,6 +24,8 @@ BUILDER_SPEC.loader.exec_module(BUILDER)
 def row(*, bucket, side, state, bid, ask, probability, token):
     return {
         "capture_generation_id": "generation-1",
+        "captured_at_utc": "2026-07-31T12:05:00+00:00",
+        "book_timestamp": "2026-07-31T12:04:00+00:00",
         "fetch_status": "ok",
         "icao": "SAEZ",
         "city": "Buenos Aires",
@@ -36,7 +38,7 @@ def row(*, bucket, side, state, bid, ask, probability, token):
         "best_ask": ask,
         "bid_depth_usd": 50.0,
         "ask_depth_usd": 50.0,
-        "spread": ask - bid,
+        "spread": ask - bid if ask is not None and bid is not None else None,
         "fill_1usd": {
             "fully_filled": True,
             "avg_price": ask,
@@ -242,3 +244,31 @@ def test_replacement_uses_real_exit_bid_new_ask_depth_and_both_fees():
     assert result["challenger_entry_fee_usd"] > 0
     assert result["expected_value_improvement_usd"] is not None
     assert result["all_observations_retained"] is True
+
+
+def test_stale_quote_is_retained_but_never_marked_executable():
+    from core.degree_transition_v10_shadow import execution_observation
+
+    item = row(
+        bucket=25, side="YES", state="inside_bucket", bid=.54, ask=.56,
+        probability=.60, token="yes25",
+    )
+    item["book_timestamp"] = "2026-07-31T11:59:59+00:00"
+    result = execution_observation(item, reference_utc=item["captured_at_utc"])
+    assert result["entry_execution_status"] == "unavailable"
+    assert result["entry_rejection"] == "stale_quote"
+    assert result["quote_freshness"]["age_seconds"] > 300
+
+
+def test_missing_bid_is_honest_exit_status_not_synthetic_fill():
+    item = row(
+        bucket=25, side="YES", state="inside_bucket", bid=None, ask=.56,
+        probability=.60, token="yes25",
+    )
+    position = {"entry_price": .20, "stake_usd": 1.0, "side": "YES"}
+    result = real_bid_exit_observation(
+        position, item, reference_utc=item["captured_at_utc"]
+    )
+    assert result["exit_status"] == "unavailable"
+    assert result["reason"] == "missing_bid"
+    assert result["exit_bid_status"] == "missing_bid"

@@ -5,6 +5,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 
 WORK = Path(__file__).resolve().parents[1] / "work"
 sys.path.insert(0, str(WORK))
@@ -124,6 +126,35 @@ def test_partial_depth_is_preserved_without_executing_a_full_replacement() -> No
     assert bought["shares"] == 4.0
     assert bought["unspent_cash_usd"] > 0.0
     assert bought["levels_used"] == [{"price": 0.08, "shares": 4.0}]
+
+
+def test_dynamic_book_view_keeps_fixed_stake_fill_proof_not_full_ladder() -> None:
+    view = weatherbuck_v2.dynamic_book_view(
+        {
+            "captured_at_utc": "2026-08-03T12:00:00+00:00",
+            "best_bid": 0.3,
+            "best_ask": 0.4,
+            "spread": 0.1,
+            "bid_depth_usd": 30.0,
+            "ask_depth_usd": 50.0,
+            "asks_top": [
+                {"price": 0.4, "size": 1.0},
+                {"price": 0.41, "size": 99.0},
+                {"price": 0.9, "size": 999.0},
+            ],
+            "unrelated_large_field": "must not enter WeatherBuck state",
+        }
+    )
+
+    assert view["best_ask"] == 0.4
+    assert view["asks_top"] == [
+        {"price": 0.4, "size": 1.0},
+        {"price": 0.41, "size": pytest.approx((1.0 - 0.4) / 0.41)},
+    ]
+    assert "unrelated_large_field" not in view
+    assert weatherbuck_v2._dynamic_book_evidence(
+        view, now=datetime(2026, 8, 3, 12, 1, tzinfo=timezone.utc)
+    )["paper_buy_1usd"]["executable"] is True
 
 
 def test_jsonl_reader_keeps_only_bounded_fresh_tail(tmp_path: Path) -> None:

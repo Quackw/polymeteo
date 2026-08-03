@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Daily read-only proof health for the paper/shadow chain.
+
+This report is intentionally stricter than an availability dashboard: absent
+proof is reported as ``NO_EVIDENCE`` and can never be rendered as success.
+It reads already-produced artifacts and has no route to orders, risk, live
+trading, or Telegram.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def check(name: str, state: str, reason: str, evidence: dict[str, Any]) -> dict[str, Any]:
+    return {"invariant": name, "state": state, "reason": reason, "evidence": evidence}
+
+
+def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
+    now = now or datetime.now(timezone.utc)
+    board = read_json(outputs / "degree_transition_v10_shadow" / "latest.json")
+    forward = read_json(outputs / "degree_transition_v10_forward" / "report.json")
+    state = read_json(outputs / "degree_transition_v10_forward" / "state.json")
+    atomic = read_json(outputs / "atomic_probability_passport" / "latest.json")
+    cases = board.get("cases") if isinstance(board.get("cases"), list) else []
+    atomic_cases = sum(case.get("atomic_generation_status") == "complete" for case in cases if isinstance(case, dict))
+    selections = [
+        case.get("single_monetary_paper_selection")
+        for case in cases
+        if isinstance(case, dict) and isinstance(case.get("single_monetary_paper_selection"), dict)
+    ]
+    executable = sum(
+        selection.get("entry_execution", {}).get("entry_execution_status") == "executable"
+        for selection in selections
+    )
+    stale_or_missing = sum(
+        selection.get("entry_execution", {}).get("entry_execution_status") == "unavailable"
+        for selection in selections
+    )
+    missing_entry_proof = len(selections) - executable - stale_or_missing
+    positions = state.get("positions") if isinstance(state.get("positions"), dict) else {}
+    replacement_seen = sum(
+        bool(position.get("replacement_history"))
+        for position in positions.values() if isinstance(position, dict)
+    )
+    missing_bid = sum(
+        bool(position.get("missing_bid_observations"))
+        for position in positions.values() if isinstance(position, dict)
+    )
+    gate = forward.get("evidence_gate") if isinstance(forward.get("evidence_gate"), dict) else {}
+    closed = int(gate.get("eligible_officially_closed") or 0)
+    safety = board.get("safety") if isinstance(board.get("safety"), dict) else {}
+    checks = [
+        check(
+            "weather_to_book_generation",
+            "PROVEN" if atomic_cases else "NO_EVIDENCE",
+            "atomic_generation_complete" if atomic_cases else "no_complete_weather_and_four_book_generation",
+            {"atomic_complete_cases": atomic_cases, "atomic_rows": atomic.get("summary", {}).get("complete_events")},
+        ),
+        check(
+            "book_to_entry",
+            "PROVEN" if executable else "NO_EVIDENCE",
+            "fresh_executable_entry_present" if executable else "no_fresh_executable_entry; observations retained",
+            {"selections": len(selections), "executable": executable, "unavailable_stale_or_missing": stale_or_missing, "missing_entry_execution_proof": missing_entry_proof},
+        ),
+        check(
+            "replacement_economics",
+            "PROVEN" if replacement_seen else "NO_EVIDENCE",
+            "real_bid_ask_depth_fee_replacement_recorded" if replacement_seen else "no_completed_replacement_with_real_bid_ask_depth_fee",
+            {"positions": len(positions), "completed_replacements": replacement_seen, "missing_bid_positions": missing_bid},
+        ),
+        check(
+            "official_outcome_to_pnl",
+            "PROVEN" if closed else "NO_EVIDENCE",
+            "officially_closed_position_has_accounting" if closed else "no_new_officially_closed_v10_position",
+            {"eligible_officially_closed": closed, "required_closed": gate.get("required_closed"), "independent_days": gate.get("independent_days")},
+        ),
+        check(
+            "safety_boundary",
+            "PROVEN" if safety == {"paper_only": True, "telegram_sent": False, "orders_sent": False, "live_changed": False, "risk_changed": False} else "BROKEN",
+            "paper_shadow_only" if safety else "missing_or_changed_paper_safety_declaration",
+            safety,
+        ),
+        check(
+            "change_gate",
+            "PROVEN" if forward.get("formula_changed") is False and forward.get("decision_influence") is False else "BROKEN",
+            "formula_frozen_and_forward_observation_only" if forward else "missing_forward_change_gate_proof",
+            {"formula_changed": forward.get("formula_changed"), "decision_influence": forward.get("decision_influence"), "mode": (forward.get("operational_control") or {}).get("new_position_mode")},
+        ),
+    ]
+    states = [row["state"] for row in checks]
+    overall = "BROKEN" if "BROKEN" in states else "NEEDS_EVIDENCE" if "NO_EVIDENCE" in states else "PROVEN"
+    return {
+        "schema_version": "paper_evidence_health_v1",
+        "generated_at_utc": now.astimezone(timezone.utc).isoformat(),
+        "overall_status": overall,
+        "checks": checks,
+        "policy": "read_only; missing evidence is never treated as success; all observations remain retained",
+        "safety": {"paper_only": True, "telegram_sent": False, "orders_sent": False, "live_changed": False, "risk_changed": False},
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--outputs", type=Path, default=Path("outputs"))
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    report = build(args.outputs)
+    output = args.output or args.outputs / "PAPER_EVIDENCE_HEALTH.json"
+    atomic_json(output, report)
+    print(json.dumps({"overall_status": report["overall_status"], "checks": report["checks"]}, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

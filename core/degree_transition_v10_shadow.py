@@ -7,6 +7,7 @@ next YES and the following YES using executable $1 fills and explicit costs.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Iterable
 
 from core.degree_transition_shadow_contract import taker_fee
@@ -29,6 +30,55 @@ WEATHER_ANCHORS_YES = {
     "inside_bucket": 0.65,
     "passed_above": 0.02,
 }
+MAX_EXECUTABLE_QUOTE_AGE_SECONDS = 300.0
+
+
+def _parse_time(value: Any) -> datetime | None:
+    if isinstance(value, (int, float)) or str(value or "").strip().isdigit():
+        try:
+            epoch = float(value)
+            if epoch > 10_000_000_000:
+                epoch /= 1000.0
+            return datetime.fromtimestamp(epoch, tz=timezone.utc)
+        except (TypeError, ValueError, OSError, OverflowError):
+            return None
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def quote_freshness(
+    row: dict[str, Any],
+    *,
+    reference_utc: Any = None,
+    max_age_seconds: float = MAX_EXECUTABLE_QUOTE_AGE_SECONDS,
+) -> dict[str, Any]:
+    """Describe quote age without dropping a captured observation.
+
+    The atomic capture timestamp is a valid fallback only when an exchange
+    book timestamp is absent.  A future or old timestamp never becomes an
+    executable entry merely because the enclosing snapshot was fresh.
+    """
+
+    source_value = (
+        row.get("book_timestamp")
+        or row.get("received_at_utc")
+        or row.get("captured_at_utc")
+    )
+    source = _parse_time(source_value)
+    reference = _parse_time(reference_utc) or _parse_time(row.get("captured_at_utc"))
+    if source is None or reference is None:
+        return {"status": "missing_quote_timestamp", "age_seconds": None}
+    age = (reference - source).total_seconds()
+    if age < 0:
+        return {"status": "future_quote", "age_seconds": round(age, 3)}
+    if age > max_age_seconds:
+        return {"status": "stale_quote", "age_seconds": round(age, 3)}
+    return {"status": "fresh", "age_seconds": round(age, 3)}
 
 
 def _levels(value: Any, *, reverse: bool) -> list[dict[str, float]]:
@@ -210,6 +260,7 @@ def execution_observation(
     stake_usd: float = 1.0,
     fee_rate: float = 0.0,
     probability_weights: dict[str, float] | None = None,
+    reference_utc: Any = None,
 ) -> dict[str, Any]:
     probability = soft_probability_observation(
         row, weights=probability_weights
@@ -228,8 +279,11 @@ def execution_observation(
     if average_ask is None and stake_usd == 1.0:
         average_ask = _number(row.get("best_ask"))
     rejection = None
+    quote_age = quote_freshness(row, reference_utc=reference_utc)
     if row.get("fetch_status") != "ok":
         rejection = "book_fetch_failed"
+    elif quote_age["status"] != "fresh":
+        rejection = quote_age["status"]
     elif not fill_ok:
         rejection = "stake_not_fully_executable"
     elif average_ask is None or not 0.0 < average_ask < 1.0:
@@ -253,6 +307,7 @@ def execution_observation(
         ),
         "entry_execution_status": "executable" if rejection is None else "unavailable",
         "entry_rejection": rejection,
+        "quote_freshness": quote_age,
         "stake_usd": stake_usd,
         "best_bid": row.get("best_bid"),
         "best_ask": row.get("best_ask"),
@@ -260,6 +315,9 @@ def execution_observation(
         "bid_depth_usd": row.get("bid_depth_usd"),
         "ask_depth_usd": row.get("ask_depth_usd"),
         "spread": row.get("spread"),
+        "exit_bid_status": (
+            "available" if _number(row.get("best_bid")) is not None else "missing_bid"
+        ),
         "shares": round(shares, 8) if shares is not None else None,
         "entry_fee_usd": entry_fee,
         "selected_side_probability": (
@@ -280,6 +338,7 @@ def real_bid_exit_observation(
     *,
     fraction: float = 1.0,
     fee_rate: float = 0.0,
+    reference_utc: Any = None,
 ) -> dict[str, Any]:
     """Price a full or partial paper exit by walking actual bid levels."""
 
@@ -290,6 +349,25 @@ def real_bid_exit_observation(
             "decision_influence": False,
             "exit_status": "unavailable",
             "reason": "invalid_position_basis",
+        }
+    quote_age = quote_freshness(book_row, reference_utc=reference_utc)
+    if quote_age["status"] != "fresh":
+        return {
+            "decision_influence": False,
+            "exit_status": "unavailable",
+            "reason": quote_age["status"],
+            "quote_freshness": quote_age,
+            "exit_bid_status": (
+                "available" if _number(book_row.get("best_bid")) is not None else "missing_bid"
+            ),
+        }
+    if _number(book_row.get("best_bid")) is None:
+        return {
+            "decision_influence": False,
+            "exit_status": "unavailable",
+            "reason": "missing_bid",
+            "quote_freshness": quote_age,
+            "exit_bid_status": "missing_bid",
         }
     fraction = max(0.0, min(float(fraction), 1.0))
     total_shares = stake / entry_price
@@ -311,6 +389,8 @@ def real_bid_exit_observation(
         "decision_influence": False,
         "intent_type": "repricing",
         "exit_status": "executable" if fill["fully_filled"] else "insufficient_bid_depth",
+        "quote_freshness": quote_age,
+        "exit_bid_status": "available",
         "fraction": fraction,
         "entry_basis_usd": round(realized_basis, 8),
         "fill": fill,
@@ -325,11 +405,13 @@ def replacement_observation(
     challenger_row: dict[str, Any],
     *,
     fee_rate: float = 0.0,
+    reference_utc: Any = None,
 ) -> dict[str, Any]:
     """Compare holding with a depth-proven switch at real bid/ask prices."""
 
     exit_result = real_bid_exit_observation(
-        position, active_book_row, fraction=1.0, fee_rate=fee_rate
+        position, active_book_row, fraction=1.0, fee_rate=fee_rate,
+        reference_utc=reference_utc,
     )
     active_probability = soft_probability_observation(active_book_row)
     challenger_probability = soft_probability_observation(challenger_row)
@@ -357,10 +439,15 @@ def replacement_observation(
     proceeds = _number(((exit_result.get("fill") or {}).get("proceeds_usd")))
     exit_fee = _number(exit_result.get("exit_fee_usd")) or 0.0
     switch_budget = max(0.0, (proceeds or 0.0) - exit_fee)
+    challenger_quote_age = quote_freshness(
+        challenger_row, reference_utc=reference_utc
+    )
     challenger_fill = _buy_from_asks(challenger_row.get("asks_top"), switch_budget)
     challenger_average = _number(challenger_fill.get("average_ask"))
     if unavailable is None and not challenger_fill["fully_filled"]:
         unavailable = "challenger_entry_not_executable"
+    if unavailable is None and challenger_quote_age["status"] != "fresh":
+        unavailable = f"challenger_{challenger_quote_age['status']}"
     entry_fee = (
         taker_fee(
             float(challenger_fill["shares"]),
@@ -395,6 +482,7 @@ def replacement_observation(
         "active_token_id": position.get("token_id") or active_book_row.get("token_id"),
         "challenger_token_id": challenger_row.get("token_id"),
         "active_exit": exit_result,
+        "challenger_quote_freshness": challenger_quote_age,
         "challenger_entry": challenger_fill,
         "exit_fee_usd": exit_fee,
         "challenger_entry_fee_usd": entry_fee,
@@ -445,6 +533,10 @@ def build_v10_case_observation(
     probability_weights: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     all_rows = list(rows)
+    reference_utc = next(
+        (row.get("captured_at_utc") for row in all_rows if row.get("captured_at_utc")),
+        None,
+    )
     generations = sorted({str(row.get("capture_generation_id") or "") for row in all_rows})
     roles = _role_rows(all_rows)
     alternatives: dict[str, Any] = {}
@@ -471,6 +563,7 @@ def build_v10_case_observation(
                 stake_usd=stake_usd,
                 fee_rate=fee_rate,
                 probability_weights=probability_weights,
+                reference_utc=reference_utc,
             ),
             "decision_influence": False,
         }

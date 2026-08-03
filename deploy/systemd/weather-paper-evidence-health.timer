@@ -1,0 +1,10 @@
+[Unit]
+Description=Build daily Polymeteo paper evidence health summary
+
+[Timer]
+OnCalendar=*-*-* 00:15:00 UTC
+Persistent=true
+Unit=weather-paper-evidence-health.service
+
+[Install]
+WantedBy=timers.target
