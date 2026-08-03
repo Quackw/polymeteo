@@ -32,8 +32,9 @@ HOURLY_RAINFALL_URL = "https://data.weather.gov.hk/weatherAPI/opendata/hourlyRai
 CURRENT_WEATHER_URL = "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rhrread&lang=en"
 VHHH_METAR_URL = "https://aviationweather.gov/api/data/metar?ids=VHHH&format=json"
 HKO_TZ = ZoneInfo("Asia/Hong_Kong")
-SCHEMA_VERSION = "hko_official_temperature_v2"
-COLLECTOR_VERSION = "hko_source_roles_v2"
+SCHEMA_VERSION = "hko_official_temperature_v3"
+COLLECTOR_VERSION = "hko_source_roles_v3"
+ROLLOVER_GUARD_MINUTES = 30
 
 
 def collector_sha256(path: Path | None = None) -> str:
@@ -216,6 +217,97 @@ def same_date_previous(previous: Any, target_date: date) -> dict[str, Any]:
     return {}
 
 
+def minutes_after_local_midnight(observed_at_local: Any) -> int | None:
+    try:
+        observed = datetime.fromisoformat(str(observed_at_local or ""))
+    except ValueError:
+        return None
+    return observed.hour * 60 + observed.minute
+
+
+def resolve_rollover_running_max(
+    *,
+    prefix: str,
+    reported_max: float | None,
+    current_values: list[float | None],
+    previous: dict[str, Any],
+    observed_at_local: Any,
+) -> dict[str, Any]:
+    """Keep a local-day maximum monotonic without carrying a stale midnight value.
+
+    HKO can briefly label a new local date while the "maximum since midnight"
+    cell still contains the previous day.  The raw value is always retained,
+    but a value first seen during the rollover guard becomes decision-safe only
+    after it changes or a same-day observation reaches it.
+    """
+
+    running_key = f"{prefix}_running_daily_max_c"
+    derived_key = f"{prefix}_observation_derived_daily_max_c"
+    status_key = f"{prefix}_source_day_epoch_status"
+    baseline_key = f"{prefix}_rollover_baseline_reported_max_c"
+    observed_values = [value for value in current_values if value is not None]
+    previous_derived = number(previous.get(derived_key))
+    previous_running = number(previous.get(running_key))
+    previous_status = str(previous.get(status_key) or "")
+    baseline = number(previous.get(baseline_key))
+    minute = minutes_after_local_midnight(observed_at_local)
+    inside_guard = minute is not None and minute <= ROLLOVER_GUARD_MINUTES
+    versioned_previous = bool(previous_status) or derived_key in previous
+
+    if previous and not versioned_previous and not inside_guard:
+        previous_derived = max(
+            value for value in (previous_derived, previous_running) if value is not None
+        ) if any(value is not None for value in (previous_derived, previous_running)) else None
+        previous_status = "legacy_same_date_state_confirmed_outside_rollover_guard"
+
+    derived = max(
+        value for value in (previous_derived, *observed_values) if value is not None
+    ) if any(value is not None for value in (previous_derived, *observed_values)) else None
+
+    confirmed = previous_status in {
+        "confirmed_after_reported_max_changed",
+        "confirmed_by_same_day_observation",
+        "confirmed_outside_rollover_guard",
+        "legacy_same_date_state_confirmed_outside_rollover_guard",
+    }
+    status = previous_status or "reported_max_missing_observation_derived"
+
+    if reported_max is not None:
+        if confirmed:
+            derived = max(value for value in (derived, reported_max) if value is not None)
+        elif not previous and not inside_guard:
+            confirmed = True
+            status = "confirmed_outside_rollover_guard"
+            derived = max(value for value in (derived, reported_max) if value is not None)
+        elif previous and not versioned_previous and not inside_guard:
+            confirmed = True
+            status = "legacy_same_date_state_confirmed_outside_rollover_guard"
+            derived = max(value for value in (derived, reported_max) if value is not None)
+        else:
+            if baseline is None:
+                baseline = reported_max
+            reached_by_observation = any(value >= baseline for value in observed_values)
+            if not math.isclose(reported_max, baseline, abs_tol=1e-9):
+                confirmed = True
+                status = "confirmed_after_reported_max_changed"
+                derived = max(value for value in (derived, reported_max) if value is not None)
+            elif reached_by_observation:
+                confirmed = True
+                status = "confirmed_by_same_day_observation"
+                derived = max(value for value in (derived, reported_max) if value is not None)
+            else:
+                status = "rollover_unconfirmed_raw_retained"
+
+    return {
+        "running_daily_max_c": derived,
+        "observation_derived_daily_max_c": derived,
+        "reported_running_daily_max_c": reported_max,
+        "rollover_baseline_reported_max_c": baseline,
+        "source_day_epoch_status": status,
+        "source_day_epoch_confirmed": confirmed,
+    }
+
+
 def build_snapshot(
     target_date: date,
     *,
@@ -251,12 +343,14 @@ def build_snapshot(
     )
     live_current = number(regional.get("current_temp_c")) if same_live_date else None
     live_max = number(regional.get("daily_max_c")) if same_live_date else None
-    previous_hko_max = number(
-        previous.get("hko_running_daily_max_c", previous.get("provisional_daily_max_c"))
+    hko_epoch = resolve_rollover_running_max(
+        prefix="hko",
+        reported_max=live_max,
+        current_values=[live_current],
+        previous=previous,
+        observed_at_local=regional.get("observed_at_local") if same_live_date else None,
     )
-    hko_running_max = max(
-        value for value in (live_max, live_current, previous_hko_max) if value is not None
-    ) if any(value is not None for value in (live_max, live_current, previous_hko_max)) else None
+    hko_running_max = number(hko_epoch.get("running_daily_max_c"))
 
     final_max = None
     if daily_extract_json:
@@ -267,9 +361,6 @@ def build_snapshot(
             final_source_status = "final_fetch_error"
     if final_max is not None:
         final_source_status = "final_published"
-        hko_running_max = max(
-            value for value in (hko_running_max, final_max) if value is not None
-        )
 
     if live_current is not None and age_minutes is not None and -5 <= age_minutes <= 35:
         live_source_status = "live_provisional_available"
@@ -301,15 +392,14 @@ def build_snapshot(
     hka_regional_max = (
         number(regional.get("hka_daily_max_c")) if same_live_date else None
     )
-    previous_vhhh_max = number(previous.get("vhhh_running_daily_max_c"))
-    vhhh_running_max = max(
-        value
-        for value in (vhhh_current, hka_regional_current, hka_regional_max, previous_vhhh_max)
-        if value is not None
-    ) if any(
-        value is not None
-        for value in (vhhh_current, hka_regional_current, hka_regional_max, previous_vhhh_max)
-    ) else None
+    vhhh_epoch = resolve_rollover_running_max(
+        prefix="vhhh",
+        reported_max=hka_regional_max,
+        current_values=[vhhh_current, hka_regional_current],
+        previous=previous,
+        observed_at_local=regional.get("observed_at_local") if same_live_date else None,
+    )
+    vhhh_running_max = number(vhhh_epoch.get("running_daily_max_c"))
     current_delta = (
         round(live_current - vhhh_current, 3)
         if live_current is not None and vhhh_current is not None
@@ -344,6 +434,19 @@ def build_snapshot(
         "age_minutes": age_minutes,
         "hko_current_temp_c": live_current,
         "hko_running_daily_max_c": hko_running_max,
+        "hko_reported_running_daily_max_c": hko_epoch.get(
+            "reported_running_daily_max_c"
+        ),
+        "hko_observation_derived_daily_max_c": hko_epoch.get(
+            "observation_derived_daily_max_c"
+        ),
+        "hko_rollover_baseline_reported_max_c": hko_epoch.get(
+            "rollover_baseline_reported_max_c"
+        ),
+        "hko_source_day_epoch_status": hko_epoch.get("source_day_epoch_status"),
+        "hko_source_day_epoch_confirmed": hko_epoch.get(
+            "source_day_epoch_confirmed"
+        ),
         "hko_final_daily_max_c": final_max,
         "current_temp_c": live_current,
         "relative_humidity_pct": regional.get("relative_humidity_pct") if same_live_date else None,
@@ -356,6 +459,21 @@ def build_snapshot(
         "final_published": final_max is not None,
         "vhhh_current_temp_c": vhhh_current,
         "vhhh_running_daily_max_c": vhhh_running_max,
+        "vhhh_reported_running_daily_max_c": vhhh_epoch.get(
+            "reported_running_daily_max_c"
+        ),
+        "vhhh_observation_derived_daily_max_c": vhhh_epoch.get(
+            "observation_derived_daily_max_c"
+        ),
+        "vhhh_rollover_baseline_reported_max_c": vhhh_epoch.get(
+            "rollover_baseline_reported_max_c"
+        ),
+        "vhhh_source_day_epoch_status": vhhh_epoch.get(
+            "source_day_epoch_status"
+        ),
+        "vhhh_source_day_epoch_confirmed": vhhh_epoch.get(
+            "source_day_epoch_confirmed"
+        ),
         "hka_regional_current_temp_c": hka_regional_current,
         "hka_regional_daily_max_c": hka_regional_max,
         "hko_vhhh_delta_c": current_delta,

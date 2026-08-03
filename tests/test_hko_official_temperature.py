@@ -28,6 +28,16 @@ HK Observatory                 27.3       89        28.9 / 25.5
 """
 
 
+def regional_at(*, timestamp: str, current: float, maximum: float, minimum: float) -> str:
+    return f"""
+    <pre>
+    Latest readings recorded at {timestamp} Hong Kong Time 2 August 2026
+    Chek Lap Kok                   26.0       90        30.5 / 25.8
+    HK Observatory                 {current}       94        {maximum} / {minimum}
+    </pre>
+    """
+
+
 def vhhh(temp: float = 30.5) -> list[dict]:
     return [{
         "icaoId": "VHHH",
@@ -88,6 +98,93 @@ def test_running_max_never_decreases_for_same_hko_date() -> None:
     assert snapshot["hko_running_daily_max_c"] == 29.2
     assert snapshot["vhhh_running_daily_max_c"] == 31.0
     assert snapshot["market_bucket"] == 29
+
+
+def test_midnight_stale_reported_max_does_not_seed_new_hko_day() -> None:
+    first = MODULE.build_snapshot(
+        date(2026, 8, 2),
+        regional_html=regional_at(
+            timestamp="00:00", current=25.8, maximum=28.9, minimum=25.2
+        ),
+        daily_extract_json=None,
+        final_source_status="final_not_published",
+        vhhh_metar_json=vhhh(27.0),
+        now=datetime(2026, 8, 1, 16, 12, tzinfo=timezone.utc),
+    )
+    second = MODULE.build_snapshot(
+        date(2026, 8, 2),
+        regional_html=regional_at(
+            timestamp="00:10", current=25.9, maximum=28.9, minimum=25.8
+        ),
+        daily_extract_json=None,
+        final_source_status="final_not_published",
+        previous_snapshot=first,
+        vhhh_metar_json=vhhh(27.0),
+        now=datetime(2026, 8, 1, 16, 22, tzinfo=timezone.utc),
+    )
+
+    assert first["hko_reported_running_daily_max_c"] == 28.9
+    assert first["hko_running_daily_max_c"] == 25.8
+    assert first["hko_source_day_epoch_status"] == (
+        "rollover_unconfirmed_raw_retained"
+    )
+    assert second["hko_running_daily_max_c"] == 25.9
+    assert second["hko_rollover_baseline_reported_max_c"] == 28.9
+    assert second["hko_source_day_epoch_confirmed"] is False
+    assert second["market_bucket"] == 25
+
+
+def test_changed_reported_max_confirms_new_hko_source_day_epoch() -> None:
+    previous = MODULE.build_snapshot(
+        date(2026, 8, 2),
+        regional_html=regional_at(
+            timestamp="00:00", current=25.8, maximum=28.9, minimum=25.2
+        ),
+        daily_extract_json=None,
+        final_source_status="final_not_published",
+        vhhh_metar_json=vhhh(27.0),
+        now=datetime(2026, 8, 1, 16, 12, tzinfo=timezone.utc),
+    )
+    snapshot = MODULE.build_snapshot(
+        date(2026, 8, 2),
+        regional_html=regional_at(
+            timestamp="00:10", current=26.0, maximum=26.0, minimum=25.8
+        ),
+        daily_extract_json=None,
+        final_source_status="final_not_published",
+        previous_snapshot=previous,
+        vhhh_metar_json=vhhh(27.0),
+        now=datetime(2026, 8, 1, 16, 22, tzinfo=timezone.utc),
+    )
+
+    assert snapshot["hko_running_daily_max_c"] == 26.0
+    assert snapshot["hko_source_day_epoch_confirmed"] is True
+    assert snapshot["hko_source_day_epoch_status"] == (
+        "confirmed_after_reported_max_changed"
+    )
+    assert snapshot["market_bucket"] == 26
+
+
+def test_final_hko_value_remains_separate_from_provisional_rollover_state() -> None:
+    final_payload = json.dumps({
+        "stn": {"data": [{"month": 8, "dayData": [["2", "25.1", "26.8"]]}]}
+    })
+    snapshot = MODULE.build_snapshot(
+        date(2026, 8, 2),
+        regional_html=regional_at(
+            timestamp="00:10", current=25.9, maximum=28.9, minimum=25.8
+        ),
+        daily_extract_json=final_payload,
+        final_source_status="final_not_published",
+        vhhh_metar_json=vhhh(27.0),
+        now=datetime(2026, 8, 3, 1, 0, tzinfo=timezone.utc),
+    )
+
+    assert snapshot["hko_reported_running_daily_max_c"] == 28.9
+    assert snapshot["hko_running_daily_max_c"] == 25.9
+    assert snapshot["hko_final_daily_max_c"] == 26.8
+    assert snapshot["daily_max_c"] == 26.8
+    assert snapshot["market_bucket"] == 26
 
 
 def test_final_daily_extract_overrides_provisional_value() -> None:
