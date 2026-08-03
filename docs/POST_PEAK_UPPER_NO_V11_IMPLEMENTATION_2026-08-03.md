@@ -43,8 +43,8 @@ degrees and do not increase position size.
 - `work/replay_post_peak_upper_no_v11.py` performs causal archive replay:
   timing must be known no later than the book capture, the first ready
   station/date position is frozen, and settlement is joined only for scoring.
-- Four resource-bounded systemd units are staged in `deploy/systemd`. They
-  are not installed merely by existing in Git.
+- Four resource-bounded systemd units are staged in `deploy/systemd` and were
+  installed as the server-68 canary described below.
 
 ## No new blind filter
 
@@ -87,3 +87,39 @@ read the August 1-2 server archives without modifying services:
 This is the correct replay verdict: the old archive cannot prove the new
 hypothesis and the known HKO contamination no longer manufactures a profit.
 No profitability conclusion is recorded here.
+
+## Local and server acceptance
+
+Commit `b993e6a0` was pushed on `codex/time-to-peak-layer`.
+
+Local acceptance:
+
+- targeted v11 tests: 9 passed;
+- related v10, peak-timing, HKO and ladder tests: 97 passed;
+- full suite: 4,495 passed, 21 skipped, 178 subtests passed;
+- compilation, `git diff --check`, and docs governance passed.
+
+Server 68 received only the new v11 core/builder/accountant/replay files and
+four v11 systemd units. Exact SHA-256 hashes match the canonical Mac files.
+The initially absent output directories caused a namespace-safe pre-start
+failure before any code ran; creating the two empty v11 directories resolved
+the installation prerequisite. The units then completed normally.
+
+Three automatic board/accounting observations were completed with:
+
+- 79 atomic-complete city cases per latest board;
+- 1,738 observations retained;
+- zero ready monetary candidates and zero positions, which is expected at the
+  current local phases and evidence state;
+- three capture generations, zero version mismatches;
+- `new_position_mode=open` for paper positions only;
+- live, Telegram, risk, and orders all unchanged/false.
+
+Both v11 timers are enabled and active. The only failed unit remains the
+pre-existing unrelated `weather-city-learning-board.service`. The older
+peak-timing reader still reaches its 192 MB cap and swap, so a cycle can take
+about five minutes; v11 itself completed in seconds after that dependency.
+
+Server 174 was not modified. The v11 files compiled from `/tmp`; health was
+warning only for artifact dependencies, Telegram stayed disabled, and go/no-go
+remained `wait_supported_rows`.
