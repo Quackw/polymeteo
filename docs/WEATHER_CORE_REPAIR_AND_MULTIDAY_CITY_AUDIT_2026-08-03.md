@@ -104,3 +104,32 @@ consistent, but it does not prove profitability. Promotion into v11 requires a
 causal replay with knowledge cutoffs and then at least 20 new officially closed
 cases across at least three independent dates. Current v11 forward evidence is
 still below that acceptance boundary.
+
+## Atomic probability integration repair
+
+The previously missing integration feed is now implemented as a separate
+shadow passport producer. It reads one completed
+`temperature_ladder_books/latest.json` generation and writes an atomic latest
+passport plus one immutable archive file per `capture_generation_id`.
+
+The adapter deliberately uses the market's captured Celsius intervals rather
+than assuming a universal integer grid. This preserves 2°F US buckets, open
+tail buckets and the HKO one-decimal floor rule in one probability surface.
+
+Each event passport contains:
+
+- source generation, source builder hash, probability builder hash and formula
+  version;
+- official weather role, current/running/final values and aviation context;
+- calibrated IFS/AIFS/Herbie distribution over every listed market interval;
+- current YES, current NO, next hotter YES and second hotter YES books with
+  bid, ask, depth, spread and execution-cost observation;
+- explicit `source_missing` and `market_bucket_not_listed` states without
+  dropping the event;
+- hard-coded paper-only safety and `decision_influence=false`.
+
+The real 14 MB server snapshot produced 79 event passports. Forty-seven were
+complete for their applicable local day; 32 future-day events were retained as
+`source_missing` because current-day observed weather must not be presented as
+future-day fact. A bounded two-minute systemd shadow timer is included for
+automatic operation.

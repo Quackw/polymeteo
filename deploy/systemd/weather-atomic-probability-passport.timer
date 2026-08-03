@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh Polymeteo atomic probability passport shadow
+
+[Timer]
+OnBootSec=75s
+OnUnitActiveSec=2min
+AccuracySec=10s
+Persistent=true
+Unit=weather-atomic-probability-passport.service
+
+[Install]
+WantedBy=timers.target

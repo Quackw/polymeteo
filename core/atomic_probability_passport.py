@@ -1,0 +1,284 @@
+"""Build a shadow probability passport from one atomic ladder generation."""
+
+from __future__ import annotations
+
+import math
+from collections import defaultdict
+from datetime import datetime, timezone
+from typing import Any, Callable, Mapping, Sequence
+
+from forecast.bucket_probability_surface import build_normal_ensemble_surface, normal_cdf
+
+
+SCHEMA_VERSION = "atomic_probability_passport_v1"
+FORMULA_VERSION = "market_interval_normal_calibrated_v1"
+
+
+def _num(value: Any) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _dt(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _interval(row: Mapping[str, Any]) -> tuple[float | None, float | None]:
+    value = row.get("bucket_interval_c")
+    if not isinstance(value, Mapping):
+        value = (row.get("model_features") or {}).get("bucket_interval_c") or {}
+    return _num(value.get("low")), _num(value.get("high"))
+
+
+def _interval_probability(low: float | None, high: float | None, mean: float, std: float) -> float:
+    lower = 0.0 if low is None else normal_cdf(low, mean, std)
+    upper = 1.0 if high is None else normal_cdf(high, mean, std)
+    return max(0.0, min(1.0, upper - lower))
+
+
+def _inside(value: float, low: float | None, high: float | None) -> bool:
+    return (low is None or value >= low) and (high is None or value < high)
+
+
+def _model_values(row: Mapping[str, Any]) -> list[float]:
+    features = row.get("model_features") or {}
+    values = []
+    for name, key in (("ifs", "tmax_c"), ("aifs", "tmax_c"), ("herbie", "adjusted_tmax_c")):
+        value = _num((features.get(name) or {}).get(key))
+        if value is not None:
+            values.append(value)
+    return values
+
+
+def _quote(
+    row: Mapping[str, Any] | None,
+    *,
+    absent_status: str = "source_missing",
+) -> dict[str, Any]:
+    if not isinstance(row, Mapping):
+        return {"status": absent_status, "present": False}
+    bid, ask = _num(row.get("best_bid")), _num(row.get("best_ask"))
+    if bid is not None and ask is not None:
+        status = "two_sided" if bid <= ask else "crossed_book"
+    elif bid is not None:
+        status = "bid_only"
+    elif ask is not None:
+        status = "ask_only"
+    else:
+        status = "empty_book"
+    return {
+        "status": status,
+        "present": True,
+        "bucket_label": row.get("bucket_label"),
+        "bucket_market_unit": row.get("bucket_c"),
+        "bucket_normalized_c": row.get("bucket_c_normalized"),
+        "side": row.get("side"),
+        "best_bid": bid,
+        "best_ask": ask,
+        "bid_depth_usd": _num(row.get("bid_depth_usd")),
+        "ask_depth_usd": _num(row.get("ask_depth_usd")),
+        "spread": _num(row.get("spread")),
+        "execution_cost_observation": row.get("execution_cost_observation"),
+        "book_hash": row.get("book_hash"),
+        "book_timestamp": row.get("book_timestamp"),
+        "fetch_status": row.get("fetch_status"),
+    }
+
+
+def build_atomic_probability_passport(
+    payload: Mapping[str, Any],
+    *,
+    calibration_loader: Callable[[str, str], Any],
+    reference_utc: datetime | None = None,
+    max_snapshot_age_minutes: float = 20.0,
+) -> dict[str, Any]:
+    reference = (reference_utc or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    generation = str(payload.get("capture_generation_id") or "")
+    captured = _dt(payload.get("captured_at_utc"))
+    age = None if captured is None else (reference - captured).total_seconds() / 60.0
+    rows = [row for row in payload.get("rows") or [] if isinstance(row, Mapping)]
+    groups: dict[tuple[str, str, str], list[Mapping[str, Any]]] = defaultdict(list)
+    generation_mismatches = 0
+    for row in rows:
+        if str(row.get("capture_generation_id") or "") != generation:
+            generation_mismatches += 1
+        key = (
+            str(row.get("icao") or "").upper(),
+            str(row.get("local_date") or ""),
+            str(row.get("event_slug") or ""),
+        )
+        groups[key].append(row)
+
+    events = []
+    for (icao, local_date, event_slug), event_rows in sorted(groups.items()):
+        first = event_rows[0]
+        weather = first.get("weather_facts") or {}
+        values = _model_values(first)
+        calibration = calibration_loader(icao, local_date)
+        if calibration is None:
+            mean_error, std_error, sample_size, method = 0.0, 1.5, 0, "fallback"
+        else:
+            mean_error = float(calibration.mean_error_c)
+            std_error = float(calibration.std_error_c)
+            sample_size = int(calibration.sample_size)
+            method = str(calibration.method)
+        forecast = sum(values) / len(values) if values else None
+        base = None
+        if forecast is not None:
+            base = build_normal_ensemble_surface(
+                station=icao,
+                forecast_tmax_c=forecast,
+                calibration_mean_error_c=mean_error,
+                calibration_std_error_c=std_error,
+                calibration_sample_size=sample_size,
+                calibration_method=method,
+                ensemble_values=values,
+                bucket_rule="one_decimal_floor" if icao == "HKO" else "nearest_integer",
+            )
+
+        yes_rows = [row for row in event_rows if str(row.get("side") or "").upper() == "YES"]
+        yes_rows.sort(key=lambda row: (-math.inf if _interval(row)[0] is None else _interval(row)[0]))
+        surface_rows = []
+        if base is not None:
+            for row in yes_rows:
+                low, high = _interval(row)
+                surface_rows.append(
+                    {
+                        "bucket_label": row.get("bucket_label"),
+                        "bucket_market_unit": row.get("bucket_c"),
+                        "interval_c": {"low": low, "high": high},
+                        "probability": round(
+                            _interval_probability(low, high, base.mean_true_tmax_c, base.std_true_tmax_c),
+                            8,
+                        ),
+                    }
+                )
+        mass = sum(float(row["probability"]) for row in surface_rows)
+        topology = "complete" if surface_rows and abs(mass - 1.0) <= 0.001 else "gap_or_overlap"
+
+        observed_c = _num(weather.get("observed_max_c"))
+        current_index = None
+        if observed_c is not None:
+            for index, row in enumerate(yes_rows):
+                if _inside(observed_c, *_interval(row)):
+                    current_index = index
+                    break
+        by_side_label = {
+            (str(row.get("side") or "").upper(), str(row.get("bucket_label") or "")): row
+            for row in event_rows
+        }
+        current_yes = yes_rows[current_index] if current_index is not None else None
+        next_yes = yes_rows[current_index + 1] if current_index is not None and current_index + 1 < len(yes_rows) else None
+        next2_yes = yes_rows[current_index + 2] if current_index is not None and current_index + 2 < len(yes_rows) else None
+        current_no = None if current_yes is None else by_side_label.get(("NO", str(current_yes.get("bucket_label") or "")))
+        roles = {
+            "current_yes": _quote(current_yes),
+            "current_no": _quote(current_no),
+            "higher_step_1_yes": _quote(next_yes, absent_status="market_bucket_not_listed"),
+            "higher_step_2_yes": _quote(next2_yes, absent_status="market_bucket_not_listed"),
+        }
+        missing = []
+        if len(values) < 2:
+            missing.append("model_values")
+        if weather.get("date_aligned") is not True:
+            missing.append("weather_date_alignment")
+        if weather.get("fresh") is not True:
+            missing.append("weather_freshness")
+        if current_index is None:
+            missing.append("current_bucket")
+        if current_index is not None and not roles["current_no"].get("present"):
+            missing.append("current_no")
+        unavailable_roles = [
+            name
+            for name, quote in roles.items()
+            if quote.get("status") == "market_bucket_not_listed"
+        ]
+        events.append(
+            {
+                "icao": icao,
+                "city": first.get("city") or icao,
+                "local_date": local_date,
+                "event_slug": event_slug,
+                "market_unit": first.get("market_unit"),
+                "bucket_rule": weather.get("bucket_rule") or ("one_decimal_floor" if icao == "HKO" else "market_intervals"),
+                "source_status": "complete" if not missing else "source_missing",
+                "source_missing": missing,
+                "weather": {
+                    "source": weather.get("source"),
+                    "source_status": weather.get("source_status"),
+                    "date_aligned": weather.get("date_aligned"),
+                    "fresh": weather.get("fresh"),
+                    "current_temp_c": weather.get("current_temp_c"),
+                    "running_daily_max_c": weather.get("observed_max_c"),
+                    "official_final_c": weather.get("official_temp_c_precise"),
+                    "market_station": weather.get("market_station"),
+                    "settlement_station": weather.get("settlement_station"),
+                    "aviation_context": weather.get("aviation_context"),
+                },
+                "model": {
+                    "values_c": values,
+                    "forecast_mean_c": None if forecast is None else round(forecast, 6),
+                    "mean_true_tmax_c": None if base is None else base.mean_true_tmax_c,
+                    "std_true_tmax_c": None if base is None else base.std_true_tmax_c,
+                    "calibration_method": method,
+                    "calibration_sample_size": sample_size,
+                },
+                "probability_surface": {
+                    "status": "available" if surface_rows else "source_missing",
+                    "interval_topology": topology,
+                    "total_probability_mass": round(mass, 8),
+                    "rows": surface_rows,
+                },
+                "ladder_roles": roles,
+                "market_unavailable_roles": unavailable_roles,
+                "all_observations_retained": True,
+                "decision_influence": False,
+            }
+        )
+
+    snapshot_status = "complete"
+    snapshot_missing = []
+    if not generation:
+        snapshot_missing.append("capture_generation_id")
+    if captured is None:
+        snapshot_missing.append("captured_at_utc")
+    elif age is not None and (age < -1.0 or age > max_snapshot_age_minutes):
+        snapshot_missing.append("snapshot_freshness")
+    if generation_mismatches:
+        snapshot_missing.append("row_generation_mismatch")
+    if not rows:
+        snapshot_missing.append("rows")
+    if snapshot_missing:
+        snapshot_status = "source_missing"
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "generated_at_utc": reference.replace(microsecond=0).isoformat(),
+        "source_schema_version": payload.get("schema_version"),
+        "source_evidence_builder_sha256": payload.get("evidence_builder_sha256"),
+        "probability_formula_version": FORMULA_VERSION,
+        "capture_generation_id": generation,
+        "captured_at_utc": payload.get("captured_at_utc"),
+        "snapshot_age_minutes": None if age is None else round(age, 3),
+        "snapshot_status": snapshot_status,
+        "source_missing": snapshot_missing,
+        "row_generation_mismatches": generation_mismatches,
+        "event_count": len(events),
+        "events": events,
+        "safety": {
+            "paper_only": True,
+            "decision_influence": False,
+            "live_changed": False,
+            "telegram_sent": False,
+            "risk_changed": False,
+            "orders_sent": False,
+        },
+    }

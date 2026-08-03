@@ -1,0 +1,21 @@
+[Unit]
+Description=Polymeteo atomic probability passport shadow
+After=network-online.target
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/archive
+ExecStart=/usr/bin/flock --wait 30 /run/weather-atomic-probability-passport.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/build_atomic_probability_passport.py --input /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json --output /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --archive-dir /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/archive --max-age-minutes 20
+TimeoutStartSec=90
+MemoryMax=384M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/forecast /opt/weather-hunt/new-chat/scripts/build_atomic_probability_passport.py /opt/weather-hunt/new-chat/project_paths.py /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport
+
+[Install]
+WantedBy=multi-user.target
