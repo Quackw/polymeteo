@@ -13,6 +13,119 @@ import build_weatherbuck_v2 as weatherbuck_v2  # noqa: E402
 import build_weatherbuck_market_first as market_first  # noqa: E402
 
 
+def test_hko_weather_snapshot_uses_hko_not_hotter_vhhh() -> None:
+    snapshot = weatherbuck_v2.current_weather_snapshot(
+        {
+            "rows": {
+                "HKO": {"fields": {"current_temp_c": 30.5}},
+                "VHHH": {"fields": {"current_temp_c": 30.5}},
+            }
+        },
+        {"HKO": {"date": "2026-08-03", "day_max": 30.5}},
+        "HKO",
+        "2026-08-03",
+        captured_at_utc="2026-08-03T07:00:00+00:00",
+        hko_official={
+            "date": "2026-08-03",
+            "live_source_status": "live_provisional_available",
+            "final_source_status": "final_not_published",
+            "observed_at_utc": "2026-08-03T06:55:00+00:00",
+            "age_minutes": 5,
+            "hko_current_temp_c": 28.9,
+            "hko_running_daily_max_c": 28.9,
+            "vhhh_current_temp_c": 30.5,
+            "vhhh_running_daily_max_c": 30.5,
+            "hko_vhhh_delta_c": -1.6,
+        },
+    )
+
+    assert snapshot["current_temp_c"] == 28.9
+    assert snapshot["observed_max_c"] == 28.9
+    assert snapshot["vhhh_current_temp_c"] == 30.5
+    assert snapshot["vhhh_decision_influence"] is False
+    assert snapshot["physical_pass_station"] == "HKO"
+    assert snapshot["bucket_rule"] == "one_decimal_floor"
+
+
+def test_hko_missing_or_wrong_date_is_saved_but_never_falls_back_to_vhhh() -> None:
+    base_aviation = {"rows": {"HKO": {"fields": {"current_temp_c": 30.5}}}}
+    base_day_state = {"HKO": {"date": "2026-08-03", "day_max": 30.5}}
+
+    missing = weatherbuck_v2.current_weather_snapshot(
+        base_aviation,
+        base_day_state,
+        "HKO",
+        "2026-08-03",
+        captured_at_utc="2026-08-03T07:00:00+00:00",
+    )
+    wrong_date = weatherbuck_v2.current_weather_snapshot(
+        base_aviation,
+        base_day_state,
+        "HKO",
+        "2026-08-03",
+        captured_at_utc="2026-08-03T07:00:00+00:00",
+        hko_official={
+            "date": "2026-08-02",
+            "live_source_status": "live_provisional_available",
+            "hko_current_temp_c": 28.9,
+            "hko_running_daily_max_c": 28.9,
+        },
+    )
+
+    assert missing["source_missing"] is True
+    assert missing["current_temp_c"] is None
+    assert missing["observed_max_c"] is None
+    assert wrong_date["date_aligned"] is False
+    assert wrong_date["current_temp_c"] is None
+    assert wrong_date["observed_max_c"] is None
+
+
+def test_hko_stale_live_source_cannot_confirm_dynamic_weather() -> None:
+    snapshot = weatherbuck_v2.current_weather_snapshot(
+        {},
+        {},
+        "HKO",
+        "2026-08-03",
+        captured_at_utc="2026-08-03T07:00:00+00:00",
+        hko_official={
+            "date": "2026-08-03",
+            "live_source_status": "live_provisional_stale",
+            "age_minutes": 90,
+            "hko_current_temp_c": 28.9,
+            "hko_running_daily_max_c": 28.9,
+        },
+    )
+
+    assert snapshot["fresh"] is False
+    assert snapshot["current_temp_c"] is None
+    assert snapshot["hko_current_temp_c"] == 28.9
+    assert snapshot["observed_max_c"] == 28.9
+    assert weatherbuck_v2.entry_evidence_mode(snapshot) == "FORECAST_OR_WEATHER_MISSING"
+
+
+def test_partial_depth_is_preserved_without_executing_a_full_replacement() -> None:
+    sold = weatherbuck_v2._sequential_sell(
+        [{"price": 0.42, "size": 2.0}],
+        6.0,
+    )
+    bought = weatherbuck_v2._sequential_buy(
+        [{"price": 0.08, "size": 4.0}],
+        1.0,
+    )
+
+    assert sold["executable"] is False
+    assert sold["partial_fill"] is True
+    assert sold["filled_shares"] == 2.0
+    assert sold["unfilled_shares"] == 4.0
+    assert sold["gross_proceeds_usd"] == 0.84
+    assert sold["levels_used"] == [{"price": 0.42, "shares": 2.0}]
+    assert bought["executable"] is False
+    assert bought["partial_fill"] is True
+    assert bought["shares"] == 4.0
+    assert bought["unspent_cash_usd"] > 0.0
+    assert bought["levels_used"] == [{"price": 0.08, "shares": 4.0}]
+
+
 def test_jsonl_reader_keeps_only_bounded_fresh_tail(tmp_path: Path) -> None:
     journal = tmp_path / "fifth.jsonl"
     journal.write_text(
@@ -103,9 +216,13 @@ def test_runtime_compaction_keeps_recent_window_and_trade_evidence() -> None:
         {"old_exit": {"net_proceeds_usd": 1.2}}
     ]
     assert removed == {
-        "weather_timeline": 12,
-        "fifth_layer_management_timeline": 12,
-        "dynamic_rotation_observations": 12,
+        "weather_timeline": 60 - weatherbuck_v2.WEATHER_TIMELINE_LIMIT,
+        "fifth_layer_management_timeline": (
+            60 - weatherbuck_v2.WEATHER_TIMELINE_LIMIT
+        ),
+        "dynamic_rotation_observations": (
+            60 - weatherbuck_v2.WEATHER_TIMELINE_LIMIT
+        ),
     }
     assert state["runtime_compaction"]["entry_or_settlement_evidence_removed"] is False
 

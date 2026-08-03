@@ -34,13 +34,15 @@ AVIATION_FILENAME = "aviation_weather_enrichment/latest.json"
 DAY_STATE_FILENAME = "weather_day_state_full_shadow.json"
 FIFTH_JOURNAL_FILENAME = "aviation_weather_enriched_v1/journal.jsonl"
 PEAK_TIMING_FILENAME = "peak_timing_shadow_v2/state.json"
+HKO_OFFICIAL_FILENAME = "hko_official_temperature_latest.json"
 BOOK_DIRECTORIES = ("temperature_ladder_books", "us_temperature_ladder_books")
 # The operational calculation only uses changes over 30/60/90 minutes.  Keep
-# four hours of five-minute derived snapshots in the runtime state.  The raw
+# two hours of five-minute derived snapshots in the runtime state.  This still
+# covers the longest 90-minute calculation with a 30-minute safety margin. The raw
 # weather and fifth-layer journals remain the durable observation archive, so
 # this compacts duplicate cache data without hiding a signal or changing an
 # entry rule.
-WEATHER_TIMELINE_LIMIT = 48
+WEATHER_TIMELINE_LIMIT = 24
 DYNAMIC_FEE_RATE = 0.05
 DYNAMIC_BOOK_MAX_AGE_MINUTES = 7.5
 EXIT_TARGETS = {
@@ -743,6 +745,7 @@ def current_weather_snapshot(
     market_date: str,
     *,
     captured_at_utc: str,
+    hko_official: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     aviation_rows = aviation.get("rows") if isinstance(aviation.get("rows"), dict) else {}
     aviation_row = aviation_rows.get(station) if isinstance(aviation_rows.get(station), dict) else {}
@@ -800,6 +803,54 @@ def current_weather_snapshot(
         "physics_age_minutes": fnum(fields.get("physics_age_minutes")),
         "source_cutoff_utc": aviation_row.get("source_cutoff_utc"),
     }
+    if station.upper() == "HKO":
+        # Hong Kong is not an airport-METAR settlement contract.  HKO
+        # Regional Weather is the only operational temperature/max source;
+        # VHHH remains useful aviation context but must never leak into the
+        # market bucket, physical pass or a paper replacement decision.
+        official = hko_official if isinstance(hko_official, dict) else {}
+        official_date = str(official.get("date") or "")
+        live_status = str(official.get("live_source_status") or "live_source_missing")
+        official_aligned = official_date == market_date
+        official_fresh = bool(
+            official_aligned
+            and live_status == "live_provisional_available"
+            and fnum(official.get("hko_current_temp_c")) is not None
+        )
+        hko_current = fnum(official.get("hko_current_temp_c"))
+        hko_running_max = fnum(official.get("hko_running_daily_max_c"))
+        vhhh_current = fnum(official.get("vhhh_current_temp_c"))
+        vhhh_running_max = fnum(official.get("vhhh_running_daily_max_c"))
+        snapshot.update({
+            "date_aligned": official_aligned,
+            "fresh": official_fresh,
+            "current_temp_c": hko_current if official_fresh else None,
+            "observed_max_c": hko_running_max if official_aligned else None,
+            "hko_current_temp_c": hko_current,
+            "hko_running_daily_max_c": hko_running_max,
+            "hko_final_daily_max_c": fnum(official.get("hko_final_daily_max_c")),
+            "vhhh_current_temp_c": vhhh_current,
+            "vhhh_running_daily_max_c": vhhh_running_max,
+            "hko_vhhh_delta_c": fnum(official.get("hko_vhhh_delta_c")),
+            "market_station": "HKO",
+            "physical_pass_station": "HKO",
+            "settlement_station": "HKO",
+            "nearby_aviation_reference": "VHHH",
+            "bucket_rule": "one_decimal_floor",
+            "weather_decision_source": "HKO Regional Weather",
+            "live_source_status": live_status,
+            "final_source_status": official.get("final_source_status"),
+            "source_missing": (
+                not bool(official) or live_status == "live_source_missing"
+            ),
+            "observation_age_minutes": fnum(official.get("age_minutes")),
+            "source_cutoff_utc": official.get("observed_at_utc"),
+            "source_roles": {
+                "HKO": "temperature_max_and_settlement",
+                "VHHH": "aviation_context_only_no_decision_influence",
+            },
+            "vhhh_decision_influence": False,
+        })
     snapshot["heating_diagnostic"] = weather_label(snapshot)
     snapshot["non_blocking"] = True
     return snapshot
@@ -1097,7 +1148,8 @@ def latest_book_index(
 
 
 def _sequential_sell(levels: Any, shares: float) -> dict[str, Any]:
-    remaining = shares
+    requested = max(0.0, shares)
+    remaining = requested
     gross = 0.0
     used: list[dict[str, float]] = []
     for level in sorted(
@@ -1115,19 +1167,25 @@ def _sequential_sell(levels: Any, shares: float) -> dict[str, Any]:
         used.append({"price": price, "shares": round(filled, 8)})
         if remaining <= 1e-9:
             break
-    if remaining > 1e-9:
-        return {"executable": False, "reason": "insufficient_visible_bid_depth"}
     fee = gross * DYNAMIC_FEE_RATE
-    return {
-        "executable": True,
+    result = {
+        "executable": remaining <= 1e-9 and requested > 0.0,
+        "partial_fill": remaining > 1e-9 and gross > 0.0,
+        "requested_shares": round(requested, 8),
+        "filled_shares": round(requested - remaining, 8),
+        "unfilled_shares": round(max(0.0, remaining), 8),
         "gross_proceeds_usd": round(gross, 8),
         "fee_usd": round(fee, 8),
         "net_proceeds_usd": round(gross - fee, 8),
         "levels_used": used,
     }
+    if not result["executable"]:
+        result["reason"] = "insufficient_visible_bid_depth"
+    return result
 
 
 def _sequential_buy(levels: Any, available_cash: float) -> dict[str, Any]:
+    available_cash = max(0.0, available_cash)
     trade_cash = available_cash / (1.0 + DYNAMIC_FEE_RATE)
     remaining = trade_cash
     shares = 0.0
@@ -1146,19 +1204,23 @@ def _sequential_buy(levels: Any, available_cash: float) -> dict[str, Any]:
         used.append({"price": price, "shares": round(filled, 8)})
         if remaining <= 1e-9:
             break
-    if remaining > 1e-9 or shares <= 0:
-        return {"executable": False, "reason": "insufficient_visible_ask_depth"}
     spent = trade_cash - remaining
     fee = spent * DYNAMIC_FEE_RATE
-    return {
-        "executable": True,
+    result = {
+        "executable": remaining <= 1e-9 and shares > 0,
+        "partial_fill": remaining > 1e-9 and shares > 0,
         "shares": round(shares, 8),
-        "average_ask": round(spent / shares, 8),
+        "average_ask": round(spent / shares, 8) if shares > 0 else None,
         "cash_spent_usd": round(spent, 8),
         "fee_usd": round(fee, 8),
         "total_cost_usd": round(spent + fee, 8),
+        "available_cash_usd": round(available_cash, 8),
+        "unspent_cash_usd": round(remaining * (1.0 + DYNAMIC_FEE_RATE), 8),
         "levels_used": used,
     }
+    if not result["executable"]:
+        result["reason"] = "insufficient_visible_ask_depth"
+    return result
 
 
 def _book_fresh(book: dict[str, Any], now: datetime) -> bool:
@@ -2124,6 +2186,7 @@ def build(
     fifth_rows: list[dict[str, Any]] | None = None,
     peak_timing: dict[str, Any] | None = None,
     book_rows: list[dict[str, Any]] | None = None,
+    hko_official: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], Counter]:
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -2169,6 +2232,7 @@ def build(
             str(source_case.get("station") or ""),
             str(source_case.get("date") or ""),
             captured_at_utc=now.replace(microsecond=0).isoformat(),
+            hko_official=hko_official,
         )
         entry_fifth = fifth_layer_management_observation(
             latest_fifth_layer_before(
@@ -2649,6 +2713,7 @@ def main() -> int:
     day_state = read_json(args.outputs / DAY_STATE_FILENAME)
     fifth_rows = read_jsonl(args.outputs / FIFTH_JOURNAL_FILENAME)
     peak_timing = read_json(args.outputs / PEAK_TIMING_FILENAME)
+    hko_official = read_json(args.outputs / HKO_OFFICIAL_FILENAME)
     book_rows: list[dict[str, Any]] = []
     for directory in BOOK_DIRECTORIES:
         latest = read_json(args.outputs / directory / "latest.json")
@@ -2667,6 +2732,7 @@ def main() -> int:
         fifth_rows=fifth_rows,
         peak_timing=peak_timing,
         book_rows=book_rows,
+        hko_official=hko_official,
     )
     compact_runtime_state(state)
     payload = report(state, source, opened, observations)
