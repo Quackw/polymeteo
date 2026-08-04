@@ -58,6 +58,18 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         outputs / "v11_v12_causal_comparison" / "latest.json"
     )
     master = read_json(outputs / "project_paper_accounting" / "master.json")
+    airport_transition = read_json(
+        outputs / "airport_degree_transition_shadow_v1" / "latest.json"
+    )
+    airport_transition_health = read_json(
+        outputs / "airport_degree_transition_shadow_v1" / "health.json"
+    )
+    airport_transition_state = read_json(
+        outputs / "airport_degree_transition_shadow_v1" / "state.json"
+    )
+    airport_transition_index = read_json(
+        outputs / "airport_degree_transition_shadow_v1" / "journal" / "index.json"
+    )
     cases = board.get("cases") if isinstance(board.get("cases"), list) else []
     atomic_cases = sum(case.get("atomic_generation_status") == "complete" for case in cases if isinstance(case, dict))
     selections = [
@@ -147,6 +159,72 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         and master_v11_positions == v11_expected_positions
         and master_v11_weather_confirmed == v11_state_weather_confirmed
     )
+    airport_generation = str(airport_transition.get("capture_generation_id") or "")
+    airport_health_invariants = {
+        str(row.get("invariant")): str(row.get("status"))
+        for row in airport_transition_health.get("invariants") or []
+        if isinstance(row, dict)
+    }
+    airport_required_proven = {
+        "one_monetary_action_per_station_date_generation",
+        "stale_over_5m_not_executable",
+        "nonfresh_quote_not_executable",
+        "missing_bid_not_fabricated",
+    }
+    airport_broken = sorted(
+        name for name, status in airport_health_invariants.items()
+        if status == "BROKEN"
+    )
+    airport_technical_ok = bool(
+        airport_transition
+        and airport_transition_health
+        and not airport_broken
+        and all(
+            airport_health_invariants.get(name) == "PROVEN"
+            for name in airport_required_proven
+        )
+    )
+    airport_generation_records = (
+        airport_transition_index.get("generation_records")
+        if isinstance(airport_transition_index.get("generation_records"), dict)
+        else {}
+    )
+    airport_journal_linked = bool(
+        airport_generation
+        and airport_generation in airport_generation_records
+        and int(airport_transition_index.get("journal_rows") or 0) > 0
+    )
+    airport_active = (
+        airport_transition_state.get("active_positions")
+        if isinstance(airport_transition_state.get("active_positions"), dict)
+        else {}
+    )
+    airport_closed = (
+        airport_transition_state.get("closed_positions")
+        if isinstance(airport_transition_state.get("closed_positions"), dict)
+        else {}
+    )
+    master_airport = (
+        ((master.get("summary") or {}).get("by_version") or {}).get(
+            "airport_transition_shadow_v1"
+        ) or {}
+    )
+    airport_master_linked = bool(
+        airport_transition_state
+        and int(master_airport.get("positions") or 0)
+        == len(airport_active) + len(airport_closed)
+        and int(master_airport.get("closed") or 0) == len(airport_closed)
+    )
+    airport_closed_valid = bool(
+        airport_closed
+        and all(
+            row.get("official_result_confirmed") is True
+            and row.get("final_value_per_share") in {0.0, 1.0}
+            and row.get("position_pnl_after_costs_usd") is not None
+            for row in airport_closed.values()
+            if isinstance(row, dict)
+        )
+    )
     closeout_passports = (
         official_closeouts.get("passports")
         if isinstance(official_closeouts.get("passports"), dict)
@@ -222,6 +300,56 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
                 "v11_state_weather_confirmed": v11_state_weather_confirmed,
                 "master_v11_weather_confirmed": master_v11_weather_confirmed,
             },
+        ),
+        check(
+            "airport_transition_runtime_contract",
+            "BROKEN" if airport_broken else "PROVEN" if airport_technical_ok else "NO_EVIDENCE",
+            "decision_time_freshness_one_grouped_action_and_missing_bid_contract_proven"
+            if airport_technical_ok else
+            "airport_transition_runtime_invariant_broken"
+            if airport_broken else
+            "airport_transition_runtime_contract_not_observed",
+            {
+                "generation": airport_generation or None,
+                "broken_invariants": airport_broken,
+                "required_invariants": {
+                    name: airport_health_invariants.get(name)
+                    for name in sorted(airport_required_proven)
+                },
+            },
+        ),
+        check(
+            "airport_transition_indexed_journal",
+            "PROVEN" if airport_journal_linked else "NO_EVIDENCE",
+            "latest_generation_present_in_persistent_journal_index"
+            if airport_journal_linked else
+            "latest_airport_transition_generation_not_proven_in_journal_index",
+            {
+                "generation": airport_generation or None,
+                "journal_rows": int(airport_transition_index.get("journal_rows") or 0),
+                "indexed_generations": len(airport_generation_records),
+            },
+        ),
+        check(
+            "airport_transition_master_accounting",
+            "PROVEN" if airport_master_linked else "NO_EVIDENCE",
+            "active_and_closed_airport_transition_positions_match_master_ledger"
+            if airport_master_linked else
+            "airport_transition_state_not_proven_in_master_ledger",
+            {
+                "state_active": len(airport_active),
+                "state_closed": len(airport_closed),
+                "master_positions": int(master_airport.get("positions") or 0),
+                "master_closed": int(master_airport.get("closed") or 0),
+            },
+        ),
+        check(
+            "airport_transition_official_settlement_pnl",
+            "PROVEN" if airport_closed_valid else "NO_EVIDENCE",
+            "resolved_token_payout_and_pnl_after_costs_recorded"
+            if airport_closed_valid else
+            "no_officially_settled_airport_transition_position_yet",
+            {"closed_positions": len(airport_closed)},
         ),
         check(
             "official_weather_closeout_passports",

@@ -6,6 +6,9 @@ from pathlib import Path
 from work.build_paper_evidence_health import build
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
 def write_json(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload), encoding="utf-8")
@@ -24,6 +27,10 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["v11_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["official_weather_closeout_passports"]["state"] == "NO_EVIDENCE"
     assert checks["v11_v12_causal_comparison"]["state"] == "NO_EVIDENCE"
+    assert checks["airport_transition_runtime_contract"]["state"] == "NO_EVIDENCE"
+    assert checks["airport_transition_indexed_journal"]["state"] == "NO_EVIDENCE"
+    assert checks["airport_transition_master_accounting"]["state"] == "NO_EVIDENCE"
+    assert checks["airport_transition_official_settlement_pnl"]["state"] == "NO_EVIDENCE"
 
 
 def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) -> None:
@@ -64,7 +71,10 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "active": {"two": {}},
     })
     write_json(tmp_path / "project_paper_accounting/master.json", {
-        "summary": {"by_version": {"v11": {"positions": 2}}},
+        "summary": {"by_version": {
+            "v11": {"positions": 2},
+            "airport_transition_shadow_v1": {"positions": 1, "closed": 1},
+        }},
         "source_manifests": [{"model_version": "v11"}],
         "rows": [
             {
@@ -73,6 +83,35 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
             },
             {"model_version": "v11", "evidence": {}},
         ],
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/latest.json", {
+        "capture_generation_id": "airport-generation-1",
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/health.json", {
+        "overall_status": "NO_EVIDENCE",
+        "invariants": [
+            {"invariant": name, "status": "PROVEN"}
+            for name in (
+                "one_monetary_action_per_station_date_generation",
+                "stale_over_5m_not_executable",
+                "nonfresh_quote_not_executable",
+                "missing_bid_not_fabricated",
+            )
+        ],
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/state.json", {
+        "active_positions": {},
+        "closed_positions": {
+            "WMKK|2026-08-03": {
+                "official_result_confirmed": True,
+                "final_value_per_share": 1.0,
+                "position_pnl_after_costs_usd": 2.0,
+            }
+        },
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/journal/index.json", {
+        "journal_rows": 1,
+        "generation_records": {"airport-generation-1": "record-1"},
     })
     write_json(tmp_path / "official_weather_closeouts/latest.json", {
         "passports": {
@@ -123,3 +162,31 @@ def test_journal_or_master_mismatch_is_never_green(tmp_path: Path) -> None:
     checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
     assert checks["v12_decision_journal"]["state"] == "NO_EVIDENCE"
     assert checks["v11_master_accounting"]["state"] == "NO_EVIDENCE"
+
+
+def test_airport_transition_broken_invariant_propagates_to_daily_health(tmp_path: Path) -> None:
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/latest.json", {
+        "capture_generation_id": "broken-generation",
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/health.json", {
+        "invariants": [{
+            "invariant": "stale_over_5m_not_executable",
+            "status": "BROKEN",
+        }],
+    })
+
+    report = build(tmp_path)
+    checks = {row["invariant"]: row for row in report["checks"]}
+    assert checks["airport_transition_runtime_contract"]["state"] == "BROKEN"
+    assert report["overall_status"] == "BROKEN"
+
+
+def test_daily_health_service_reads_airport_transition_proof_artifacts() -> None:
+    service = (
+        ROOT / "deploy/systemd/weather-paper-evidence-health.service"
+    ).read_text(encoding="utf-8")
+    assert "weather-airport-degree-transition-shadow-v1.service" in service
+    assert "airport_degree_transition_shadow_v1/latest.json" in service
+    assert "airport_degree_transition_shadow_v1/health.json" in service
+    assert "airport_degree_transition_shadow_v1/state.json" in service
+    assert "airport_degree_transition_shadow_v1/journal/index.json" in service
