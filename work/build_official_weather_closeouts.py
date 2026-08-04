@@ -52,6 +52,29 @@ def canonical_hash(value: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def passport_identity_material(passport: dict[str, Any]) -> dict[str, Any]:
+    """Return semantic evidence fields, excluding polling-time metadata."""
+
+    material = {
+        key: value
+        for key, value in passport.items()
+        if key
+        not in {
+            "collected_at_utc",
+            "source_observed_at",
+            "passport_sha256",
+        }
+    }
+    detail = material.get("source_detail")
+    if isinstance(detail, dict):
+        material["source_detail"] = {
+            key: value
+            for key, value in detail.items()
+            if key != "fetched_at_utc"
+        }
+    return material
+
+
 def file_hash(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as stream:
@@ -542,12 +565,9 @@ def build(
                 **base_passport(request, collected_at=collected_at),
                 "reason": "official_source_adapter_missing",
             }
-        stable = {
-            key: value
-            for key, value in passport.items()
-            if key not in {"collected_at_utc", "passport_sha256"}
-        }
-        passport["passport_sha256"] = canonical_hash(stable)
+        passport["passport_sha256"] = canonical_hash(
+            passport_identity_material(passport)
+        )
         passports[f"{request['station']}|{request['market_date']}"] = passport
     proven = sum(row.get("status") == "PROVEN" for row in passports.values())
     return {

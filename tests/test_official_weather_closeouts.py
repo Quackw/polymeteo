@@ -159,6 +159,30 @@ def test_publish_is_idempotent_when_only_collection_time_changes(tmp_path: Path)
     assert len(journal.read_text(encoding="utf-8").splitlines()) == 1
 
 
+def test_passport_identity_ignores_poll_time_but_not_official_max() -> None:
+    first = {
+        "station": "HKO",
+        "market_date": "2026-08-03",
+        "official_daily_max_c": 28.4,
+        "collected_at_utc": "2026-08-04T01:00:00Z",
+        "source_observed_at": "2026-08-04T01:00:00Z",
+        "source_detail": {"fetched_at_utc": "2026-08-04T01:00:00Z"},
+    }
+    second = {
+        **first,
+        "collected_at_utc": "2026-08-04T02:00:00Z",
+        "source_observed_at": "2026-08-04T02:00:00Z",
+        "source_detail": {"fetched_at_utc": "2026-08-04T02:00:00Z"},
+    }
+    assert closeouts.canonical_hash(
+        closeouts.passport_identity_material(first)
+    ) == closeouts.canonical_hash(closeouts.passport_identity_material(second))
+    second["official_daily_max_c"] = 28.5
+    assert closeouts.canonical_hash(
+        closeouts.passport_identity_material(first)
+    ) != closeouts.canonical_hash(closeouts.passport_identity_material(second))
+
+
 def test_noaa_wrh_max_is_retained_but_not_false_finalized() -> None:
     class Response:
         def __init__(self, body):
