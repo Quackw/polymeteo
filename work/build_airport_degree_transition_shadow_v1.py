@@ -30,6 +30,7 @@ from work.pair_settlement import token_settlements  # noqa: E402
 
 
 DEFAULT_ATOMIC = ROOT / "outputs/atomic_probability_passport/latest.json"
+DEFAULT_ATOMIC_ARCHIVE = ROOT / "outputs/atomic_probability_passport/archive"
 DEFAULT_TIMING = ROOT / "outputs/peak_timing_shadow_v2/state.json"
 DEFAULT_OUTPUT = ROOT / "outputs/airport_degree_transition_shadow_v1/latest.json"
 DEFAULT_HEALTH = ROOT / "outputs/airport_degree_transition_shadow_v1/health.json"
@@ -38,6 +39,7 @@ DEFAULT_JOURNAL = ROOT / "outputs/airport_degree_transition_shadow_v1/journal"
 DEFAULT_SETTLEMENT_CACHE = ROOT / "outputs/pair_market_settlement_cache.json"
 DEFAULT_OFFICIAL_WEATHER_CLOSEOUTS = ROOT / "outputs/official_weather_closeouts/latest.json"
 CAPTURE_GAP_TOLERANCE_SECONDS = 10 * 60
+POSITION_PASSPORT_VERSION = "airport_transition_position_passport_v3"
 REQUIRED_LADDER_ROLES = (
     "current_yes",
     "current_no",
@@ -140,12 +142,22 @@ def _complete_four_book_capture(
     roles = raw_event.get("ladder_roles")
     if not isinstance(roles, Mapping):
         return False, "ladder_roles_missing"
-    explicitly_unavailable = [
-        role for role in REQUIRED_LADDER_ROLES
-        if isinstance(roles.get(role), Mapping)
-        and roles[role].get("present") is False
-        and roles[role].get("status") == "market_bucket_not_listed"
-    ]
+    next_quote = roles.get("higher_step_1_yes")
+    next_label = str(
+        next_quote.get("bucket_label") if isinstance(next_quote, Mapping) else ""
+    ).strip().lower()
+    terminal_next = (
+        next_label.startswith("≥")
+        or "or above" in next_label
+        or "or higher" in next_label
+    )
+    plus_two = roles.get("higher_step_2_yes")
+    explicitly_unavailable = ["higher_step_2_yes"] if (
+        isinstance(plus_two, Mapping)
+        and plus_two.get("present") is False
+        and plus_two.get("status") == "market_bucket_not_listed"
+        and terminal_next
+    ) else []
     missing = [
         role for role in REQUIRED_LADDER_ROLES
         if not isinstance(roles.get(role), Mapping)
@@ -190,6 +202,7 @@ def update_capture_coverage(
         station, _, local_date = key.partition("|")
         timing_row = timing_index.get((station, local_date))
         row = coverage.setdefault(key, {
+            "schema_version": "airport_transition_capture_coverage_v2",
             "station": station,
             "local_date": local_date,
             "capture_count": 0,
@@ -199,6 +212,7 @@ def update_capture_coverage(
             "max_gap_seconds": None,
             "max_complete_gap_p10_p90_seconds": None,
         })
+        row["schema_version"] = "airport_transition_capture_coverage_v2"
         row["timezone"] = (
             timing_row.get("timezone") if isinstance(timing_row, Mapping) else None
         )
@@ -209,6 +223,25 @@ def update_capture_coverage(
         complete, complete_reason = _complete_four_book_capture(raw, generation)
         row["latest_four_book_status"] = "complete" if complete else "incomplete"
         row["latest_four_book_reason"] = complete_reason
+        freshness_failures: list[str] = []
+        for role in REQUIRED_LADDER_ROLES:
+            quote = (raw.get("ladder_roles") or {}).get(role)
+            if not isinstance(quote, Mapping) or quote.get("present") is not True:
+                continue
+            freshness = quote_freshness(quote, capture_at=capture_at)
+            if freshness.get("status") != "fresh":
+                freshness_failures.append(f"{role}:{freshness.get('status')}")
+        source_complete = raw.get("source_status") == "complete"
+        unified_complete = complete and source_complete and not freshness_failures
+        row["latest_unified_capture_status"] = (
+            "complete" if unified_complete else "NO_EVIDENCE"
+        )
+        row["latest_unified_capture_reason"] = (
+            "source and available books are fresh in one atomic generation"
+            if unified_complete else
+            f"books={complete}; source_complete={source_complete}; "
+            f"freshness_failures={freshness_failures}"
+        )
         if capture_at is None or (generation and row.get("last_generation_id") == generation):
             continue
         previous_capture = _time(row.get("latest_capture_utc"))
@@ -228,7 +261,7 @@ def update_capture_coverage(
             row["source_incomplete_capture_count"] = int(
                 row.get("source_incomplete_capture_count") or 0
             ) + 1
-        if complete:
+        if unified_complete:
             previous_complete = _time(row.get("latest_complete_four_book_capture_utc"))
             if (
                 previous_complete is not None and p10 is not None and p90 is not None
@@ -256,7 +289,7 @@ def update_capture_coverage(
             }
         elif first_complete is not None and first_complete <= p10:
             row["capture_before_p10"] = {
-                "status": "PROVEN", "reason": "complete four-book capture at or before p10",
+                "status": "PROVEN", "reason": "fresh source and book capture at or before p10",
             }
         else:
             row["capture_before_p10"] = {
@@ -284,47 +317,169 @@ def update_capture_coverage(
         }
 
 
-def _position_contract(event: Mapping[str, Any]) -> dict[str, Any]:
+def _official_settlement_source(event: Mapping[str, Any]) -> str | None:
     station = str(event.get("icao") or "").upper()
-    source = "hko_daily_extract_absolute_daily_max" if station == "HKO" else (
-        "noaa_wrh_timeseries" if station in {"LLBG", "LTFM", "UUWW"}
-        else "weather_underground_daily_history_summary"
-    )
-    return {
+    weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+    source = str(weather.get("source") or "").lower()
+    if station == "HKO":
+        return "hko_daily_extract_absolute_daily_max"
+    if station in {"LLBG", "LTFM", "UUWW"}:
+        return "noaa_wrh_timeseries"
+    if source.startswith("wu_") or "weather_underground" in source:
+        return "weather_underground_daily_history_summary"
+    if source:
+        return "market_station_contract"
+    return None
+
+
+def _position_contract(event: Mapping[str, Any]) -> dict[str, Any]:
+    weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+    station = str(
+        weather.get("settlement_station") or event.get("icao") or ""
+    ).upper()
+    contract = {
         "settlement_station": station,
-        "market_station": station,
-        "market_temperature_unit": "C",
-        "bucket_rule": "one_decimal_floor" if station == "HKO" else "nearest_integer",
-        "source_roles": {"official_settlement": source},
+        "market_station": str(weather.get("market_station") or station).upper(),
+        "market_temperature_unit": event.get("market_unit"),
+        "bucket_rule": event.get("bucket_rule"),
+        "source_roles": {"official_settlement": _official_settlement_source(event)},
     }
+    contract["contract_sha256"] = hashlib.sha256(
+        _canonical(contract).encode()
+    ).hexdigest()
+    return contract
 
 
-def _position_identity(event: Mapping[str, Any]) -> dict[str, Any]:
+def _position_identity(
+    event: Mapping[str, Any], *, provenance: str = "entry_atomic_event",
+) -> dict[str, Any]:
     contract = _position_contract(event)
+    required = (
+        contract.get("settlement_station"), contract.get("market_station"),
+        contract.get("market_temperature_unit"), contract.get("bucket_rule"),
+        (contract.get("source_roles") or {}).get("official_settlement"),
+        event.get("local_date"),
+    )
+    status = "PROVEN" if all(value not in {None, ""} for value in required) else "NO_EVIDENCE"
+    passport = {
+        "version": POSITION_PASSPORT_VERSION,
+        "status": status,
+        "reason": "complete_atomic_station_contract" if status == "PROVEN" else "position_contract_incomplete",
+        "provenance": provenance,
+        "captured_at_utc": event.get("captured_at_utc"),
+        "capture_generation_id": event.get("capture_generation_id"),
+        "station_contract": contract,
+    }
+    passport["passport_sha256"] = hashlib.sha256(
+        _canonical(passport).encode()
+    ).hexdigest()
     return {
         "settlement_station": contract["settlement_station"],
         "market_date": event.get("local_date"),
         "market_temperature_unit": contract["market_temperature_unit"],
         "bucket_rule": contract["bucket_rule"],
-        "entry_passport": {"station_contract": contract},
+        "entry_passport": passport,
     }
 
 
-def backfill_position_identities(state: dict[str, Any]) -> int:
+def backfill_position_identities(
+    state: dict[str, Any], events_by_key: Mapping[str, Mapping[str, Any]],
+) -> dict[str, int]:
     """Migrate pre-passport shadow rows without changing monetary state."""
 
-    changed = 0
+    changed = proven = no_evidence = 0
     for lifecycle in ("active_positions", "closed_positions"):
         for key, position in (state.get(lifecycle) or {}).items():
             if not isinstance(position, dict):
                 continue
             station, _, market_date = str(key).partition("|")
-            identity = _position_identity({"icao": station, "local_date": market_date})
+            event = events_by_key.get(str(key))
+            existing = position.get("entry_passport") or {}
+            existing_contract = existing.get("station_contract") or {}
+            existing_contract_material = {
+                k: v for k, v in existing_contract.items() if k != "contract_sha256"
+            }
+            existing_passport_material = {
+                k: v for k, v in existing.items() if k != "passport_sha256"
+            }
+            existing_valid = (
+                existing.get("version") == POSITION_PASSPORT_VERSION
+                and existing_contract.get("contract_sha256") == hashlib.sha256(
+                    _canonical(existing_contract_material).encode()
+                ).hexdigest()
+                and existing.get("passport_sha256") == hashlib.sha256(
+                    _canonical(existing_passport_material).encode()
+                ).hexdigest()
+            )
+            if existing_valid and (
+                existing.get("status") == "PROVEN" or not isinstance(event, Mapping)
+            ):
+                if existing.get("status") == "PROVEN":
+                    proven += 1
+                else:
+                    no_evidence += 1
+                continue
+            if isinstance(event, Mapping):
+                identity = _position_identity(
+                    event,
+                    provenance=str(
+                        event.get("_passport_provenance")
+                        or "state_migration_from_current_atomic_event"
+                    ),
+                )
+            else:
+                identity = _position_identity(
+                    {"icao": station, "local_date": market_date},
+                    provenance="state_migration_without_atomic_event",
+                )
             before = _canonical(position)
             for field, value in identity.items():
-                position.setdefault(field, value)
+                position[field] = value
             changed += _canonical(position) != before
-    return changed
+            if identity["entry_passport"]["status"] == "PROVEN":
+                proven += 1
+            else:
+                no_evidence += 1
+    return {"changed": changed, "proven": proven, "no_evidence": no_evidence}
+
+
+def load_archived_position_events(
+    state: Mapping[str, Any], archive_dir: Path,
+) -> dict[str, dict[str, Any]]:
+    """Recover original entry evidence; never infer missing market metadata."""
+
+    recovered: dict[str, dict[str, Any]] = {}
+    cache: dict[str, dict[str, Any]] = {}
+    for lifecycle in ("active_positions", "closed_positions"):
+        for key, position in (state.get(lifecycle) or {}).items():
+            if not isinstance(position, Mapping):
+                continue
+            passport = position.get("entry_passport") or {}
+            if (
+                passport.get("version") == POSITION_PASSPORT_VERSION
+                and passport.get("status") == "PROVEN"
+            ):
+                continue
+            generation = str(position.get("capture_generation_id") or "")
+            if not generation:
+                continue
+            board = cache.setdefault(
+                generation, read_json(archive_dir / f"{generation}.json")
+            )
+            for raw in board.get("events") or []:
+                if not isinstance(raw, Mapping) or _station_date_key(raw) != str(key):
+                    continue
+                event = dict(raw)
+                event["captured_at_utc"] = (
+                    board.get("captured_at_utc") or board.get("generated_at_utc")
+                )
+                event["capture_generation_id"] = generation
+                event["_passport_provenance"] = (
+                    "state_migration_from_entry_atomic_archive"
+                )
+                recovered[str(key)] = event
+                break
+    return recovered
 
 
 def _position_scenarios(position: Mapping[str, Any], quote: Mapping[str, Any], *, fee_rate: float) -> dict[str, Any]:
@@ -479,7 +634,7 @@ def apply_combined_portfolio(
             pair for pair in pairs
             if pair[0].get("single_monetary_shadow_selection") is not None
         ]
-        chosen_event, _ = max(
+        chosen_event, chosen_raw = max(
             selected_pairs or [pairs[0]],
             key=lambda pair: float(
                 ((pair[0].get("single_monetary_shadow_selection") or {}).get("economics") or {}).get(
@@ -487,6 +642,9 @@ def apply_combined_portfolio(
                 ) or -float("inf")
             ),
         )
+        chosen_event.setdefault("market_unit", chosen_raw.get("market_unit"))
+        chosen_event.setdefault("bucket_rule", chosen_raw.get("bucket_rule"))
+        chosen_event.setdefault("weather", chosen_raw.get("weather"))
         for event, _ in pairs:
             event["monetary_group"] = {
                 "exposure_key": key,
@@ -733,6 +891,55 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         f"duplicate_actions={duplicate_actions}; malformed_active={malformed_active}; "
         f"missing_actions={missing_action_keys}; unknown_actions={unknown_action_keys}",
     )
+    positions = {
+        **(state.get("closed_positions") or {}),
+        **(state.get("active_positions") or {}),
+    }
+    event_by_key = {_station_date_key(event): event for event in events}
+    invalid_passports: list[str] = []
+    no_evidence_passports: list[str] = []
+    mismatched_passports: list[str] = []
+    for key, position in positions.items():
+        passport = position.get("entry_passport") or {}
+        contract = passport.get("station_contract") or {}
+        contract_material = {k: v for k, v in contract.items() if k != "contract_sha256"}
+        passport_material = {k: v for k, v in passport.items() if k != "passport_sha256"}
+        valid_hashes = (
+            contract.get("contract_sha256") == hashlib.sha256(
+                _canonical(contract_material).encode()
+            ).hexdigest()
+            and passport.get("passport_sha256") == hashlib.sha256(
+                _canonical(passport_material).encode()
+            ).hexdigest()
+        )
+        if passport.get("version") != POSITION_PASSPORT_VERSION or not valid_hashes:
+            invalid_passports.append(str(key))
+        if passport.get("status") != "PROVEN":
+            no_evidence_passports.append(str(key))
+        event = event_by_key.get(str(key))
+        if event is not None and (
+            position.get("market_temperature_unit") != event.get("market_unit")
+            or position.get("bucket_rule") != event.get("bucket_rule")
+            or position.get("settlement_station")
+            != ((event.get("weather") or {}).get("settlement_station") or event.get("icao"))
+        ):
+            mismatched_passports.append(str(key))
+    if invalid_passports or mismatched_passports:
+        add(
+            "versioned_station_market_position_passports", "BROKEN",
+            f"invalid={invalid_passports}; event_mismatch={mismatched_passports}",
+        )
+    elif no_evidence_passports:
+        add(
+            "versioned_station_market_position_passports", "NO_EVIDENCE",
+            f"current event unavailable for positions={no_evidence_passports}",
+        )
+    else:
+        add(
+            "versioned_station_market_position_passports",
+            "PROVEN" if positions else "NO_EVIDENCE",
+            f"versioned hashed passports={len(positions)}" if positions else "no positions yet",
+        )
     stale_executable = []
     nonfresh_executable = []
     fabricated_bids = []
@@ -833,7 +1040,7 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
     statuses = {row["status"] for row in invariants}
     overall = "BROKEN" if "BROKEN" in statuses else "NO_EVIDENCE" if "NO_EVIDENCE" in statuses else "PROVEN"
     return {
-        "schema_version": "airport_degree_transition_shadow_health_v1",
+        "schema_version": "airport_degree_transition_shadow_health_v2",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "overall_status": overall,
         "invariants": invariants,
@@ -1051,9 +1258,9 @@ def build_payload(
     decision_at: datetime | None = None,
     settlements: Mapping[str, tuple[float, str | None]] | None = None,
     official_weather_closeouts: Mapping[str, Any] | None = None,
+    passport_event_history: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     decision_time = decision_at or _atomic_decision_time(atomic)
-    migrated_positions = backfill_position_identities(state)
     timing_rows = timing.get("rows") if isinstance(timing.get("rows"), list) else []
     timing_index = {
         (str(row.get("station") or "").upper(), str(row.get("local_date") or "")): row
@@ -1075,8 +1282,15 @@ def build_payload(
             previous_event=previous.get(key), stake_usd=stake_usd, fee_rate=fee_rate,
             decision_at=decision_time,
         )
+        built["market_unit"] = raw.get("market_unit")
+        built["bucket_rule"] = raw.get("bucket_rule")
         built["capture_coverage"] = (state.get("capture_coverage") or {}).get(key)
         events.append(built)
+    events_by_key = {
+        **dict(passport_event_history or {}),
+        **{_station_date_key(event): event for event in events},
+    }
+    migrated_positions = backfill_position_identities(state, events_by_key)
     board_passports = (
         official_weather_closeouts.get("passports")
         if isinstance(official_weather_closeouts, Mapping)
@@ -1117,7 +1331,7 @@ def build_payload(
     )
     generated = datetime.now(timezone.utc).isoformat(timespec="seconds")
     payload = {
-        "schema_version": "airport_degree_transition_shadow_board_v1",
+        "schema_version": "airport_degree_transition_shadow_board_v2",
         "generated_at_utc": generated,
         "capture_generation_id": atomic.get("capture_generation_id"),
         "decision_at_utc": decision_time.isoformat() if decision_time else None,
@@ -1136,7 +1350,9 @@ def build_payload(
             "cash_usd": state.get("cash_usd"),
             "realized_pnl_usd": state.get("realized_pnl_usd"),
             "official_weather_updates": len(weather_attached),
-            "position_passports_migrated": migrated_positions,
+            "position_passports_migrated": migrated_positions["changed"],
+            "position_passports_proven": migrated_positions["proven"],
+            "position_passports_no_evidence": migrated_positions["no_evidence"],
             "active_positions": state.get("active_positions"),
             "closed_positions": state.get("closed_positions"),
             "one_position_per_station_date": True,
@@ -1150,7 +1366,9 @@ def build_payload(
             ),
             "monetary_selections": sum(event.get("single_monetary_shadow_selection") is not None for event in events),
             "active_positions": len(state.get("active_positions") or {}),
-            "position_passports_migrated": migrated_positions,
+            "position_passports_migrated": migrated_positions["changed"],
+            "position_passports_proven": migrated_positions["proven"],
+            "position_passports_no_evidence": migrated_positions["no_evidence"],
             "officially_settled_positions": len(state.get("closed_positions") or {}),
             "wins": sum(
                 float(row.get("position_pnl_after_costs_usd") or 0.0) > 0.0
@@ -1177,7 +1395,7 @@ def build_payload(
         },
     }
     state.update({
-        "schema_version": "airport_degree_transition_shadow_state_v1",
+        "schema_version": "airport_degree_transition_shadow_state_v2",
         "updated_at_utc": generated,
         "last_capture_generation_id": atomic.get("capture_generation_id"),
         "last_decision_at_utc": decision_time.isoformat() if decision_time else None,
@@ -1196,6 +1414,7 @@ def build_payload(
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--atomic", type=Path, default=DEFAULT_ATOMIC)
+    parser.add_argument("--atomic-archive-dir", type=Path, default=DEFAULT_ATOMIC_ARCHIVE)
     parser.add_argument("--timing", type=Path, default=DEFAULT_TIMING)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--health", type=Path, default=DEFAULT_HEALTH)
@@ -1216,11 +1435,15 @@ def main() -> int:
         token_settlements(args.settlement_cache.parent)
         if args.settlement_cache.exists() else {}
     )
+    archived_position_events = load_archived_position_events(
+        state, args.atomic_archive_dir,
+    )
     payload, state = build_payload(
         atomic, timing, state, stake_usd=args.stake_usd, fee_rate=args.fee_rate,
         decision_at=_time(args.decision_at_utc) or datetime.now(timezone.utc),
         settlements=payouts,
         official_weather_closeouts=read_json(args.official_weather_closeouts),
+        passport_event_history=archived_position_events,
     )
     payload["journal"] = append_journal(
         payload, args.journal_dir, args.journal_index,

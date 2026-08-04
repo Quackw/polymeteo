@@ -168,8 +168,6 @@ def required_station_dates(*states: dict[str, Any]) -> list[dict[str, Any]]:
                         "settlement_station": station,
                         "market_date": market_date,
                     })
-                    if lifecycle in {"active_positions", "closed_positions"} and inferred_kind == "source_unknown":
-                        inferred_kind = "wu_daily_history"
                     rows[f"{station}|{market_date}"] = {
                         "station": station,
                         "market_date": market_date,

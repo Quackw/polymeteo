@@ -120,6 +120,24 @@ def test_airport_transition_positions_are_included_with_v11_requests() -> None:
     assert by_key["WMKK|2026-08-03"]["source_kind"] == "wu_daily_history"
 
 
+def test_unknown_airport_position_does_not_silently_default_to_wu() -> None:
+    airport = {"active_positions": {
+        "XXXX|2026-08-03": {
+            "settlement_station": "XXXX", "market_date": "2026-08-03",
+            "entry_passport": {
+                "version": "airport_transition_position_passport_v3",
+                "status": "NO_EVIDENCE",
+                "station_contract": {
+                    "settlement_station": "XXXX",
+                    "source_roles": {"official_settlement": None},
+                },
+            },
+        }
+    }}
+    requests = closeouts.required_station_dates(airport)
+    assert requests[0]["source_kind"] == "source_unknown"
+
+
 def test_wu_open_day_is_not_mislabeled_as_final(tmp_path: Path) -> None:
     class OpenWu(FakeWu):
         @staticmethod

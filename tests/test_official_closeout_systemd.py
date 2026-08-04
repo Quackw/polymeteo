@@ -16,6 +16,7 @@ def test_official_closeout_and_causal_comparison_are_paper_shadow_units():
     ).read_text(encoding="utf-8")
     assert "build_official_weather_closeouts.py" in closeout
     assert "--state /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json" in closeout
+    assert "-/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json" in closeout
     assert "MemoryMax=256M" in closeout
     assert "InaccessiblePaths=/root/.ssh /root/.config" in closeout
     assert "compare_v11_v12_causal.py" in comparison

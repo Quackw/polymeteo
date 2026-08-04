@@ -19,6 +19,6 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/polymeteo_executor /opt/weather-hunt/new-chat/work/build_official_weather_closeouts.py /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json /opt/weather-hunt/new-chat/outputs/hko_official_temperature_archive
+ReadOnlyPaths=/opt/polymeteo_executor /opt/weather-hunt/new-chat/work/build_official_weather_closeouts.py /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json /opt/weather-hunt/new-chat/outputs/hko_official_temperature_archive
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs
 InaccessiblePaths=/root/.ssh /root/.config

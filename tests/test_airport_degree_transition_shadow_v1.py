@@ -59,9 +59,16 @@ def event(*, stale_next: bool = False, missing_next_bid: bool = False) -> dict:
         "icao": "WMKK",
         "city": "Kuala Lumpur",
         "local_date": "2026-08-03",
+        "market_unit": "C",
+        "bucket_rule": "nearest_integer",
         "event_slug": "kuala-lumpur-aug-3",
         "source_status": "complete",
-        "weather": {"current_temp_c": 31.0, "running_daily_max_c": 31.0, "official_final_c": None},
+        "weather": {
+            "source": "wu_fast_station_day_high_water",
+            "market_station": "WMKK", "settlement_station": "WMKK",
+            "current_temp_c": 31.0, "running_daily_max_c": 31.0,
+            "official_final_c": None,
+        },
         "model": {"calibration_sample_size": 20},
         "probability_surface": {
             "status": "available", "total_probability_mass": 1.0,
@@ -355,6 +362,8 @@ def test_absent_legacy_position_gets_passport_without_market_event() -> None:
     position = state["active_positions"]["WSSS|2026-08-03"]
     assert position["settlement_station"] == "WSSS"
     assert position["market_date"] == "2026-08-03"
+    assert position["market_temperature_unit"] is None
+    assert position["entry_passport"]["status"] == "NO_EVIDENCE"
     assert payload["summary"]["position_passports_migrated"] == 1
 
 
@@ -558,9 +567,12 @@ def test_official_token_settlement_closes_once_and_accounts_pnl() -> None:
     assert settled_payload["summary"]["wins"] == 1
 
 
-def _set_generation(raw: dict, generation: str) -> None:
+def _set_generation(raw: dict, generation: str, captured_at: str | None = None) -> None:
     for quote_row in raw["ladder_roles"].values():
         quote_row["capture_generation_id"] = generation
+        if captured_at and quote_row.get("present") is True:
+            quote_row["captured_at_utc"] = captured_at
+            quote_row["book_timestamp"] = captured_at
 
 
 def _timing_contract() -> dict:
@@ -581,7 +593,7 @@ def test_capture_coverage_proves_four_books_before_p10_and_through_p90() -> None
         ("2026-08-03T14:15:00Z", "g-p10-3"),
     ):
         raw = event()
-        _set_generation(raw, generation)
+        _set_generation(raw, generation, stamp)
         payload, state = BUILDER.build_payload(
             {"captured_at_utc": stamp, "capture_generation_id": generation, "events": [raw]},
             {"rows": [_timing_contract()]}, state, stake_usd=1.0, fee_rate=.05,
@@ -630,6 +642,162 @@ def test_terminal_tail_without_plus_two_is_explicitly_complete_not_fabricated() 
     assert "explicit market_not_listed=higher_step_2_yes" in coverage["latest_four_book_reason"]
     assert raw["ladder_roles"]["higher_step_2_yes"]["token_id"] is None
     assert payload["events"][0]["all_observations_retained"] is True
+
+
+def test_market_not_listed_is_allowed_only_for_terminal_plus_two() -> None:
+    raw = event()
+    generation = "g-bad-current"
+    _set_generation(raw, generation, "2026-08-03T14:00:00Z")
+    raw["ladder_roles"]["current_yes"] = {
+        "present": False, "status": "market_bucket_not_listed",
+        "role": "current_yes", "token_id": None,
+    }
+    complete, reason = BUILDER._complete_four_book_capture(raw, generation)
+    assert complete is False
+    assert "current_yes" in reason
+
+    numeric_tail = event()
+    _set_generation(numeric_tail, generation, "2026-08-03T14:00:00Z")
+    numeric_tail["ladder_roles"]["higher_step_2_yes"] = {
+        "present": False, "status": "market_bucket_not_listed",
+        "role": "higher_step_2_yes", "token_id": None,
+    }
+    complete, reason = BUILDER._complete_four_book_capture(numeric_tail, generation)
+    assert complete is False
+    assert "higher_step_2_yes" in reason
+
+
+def test_p10_requires_complete_weather_source_and_fresh_books() -> None:
+    raw = event()
+    generation = "g-source-missing"
+    _set_generation(raw, generation, "2026-08-03T14:00:00Z")
+    raw["source_status"] = "source_missing"
+    _, state = BUILDER.build_payload(
+        {"captured_at_utc": "2026-08-03T14:00:00Z", "capture_generation_id": generation, "events": [raw]},
+        {"rows": [_timing_contract()]}, {}, stake_usd=1.0, fee_rate=.05,
+        decision_at=datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc),
+    )
+    coverage = state["capture_coverage"]["WMKK|2026-08-03"]
+    assert coverage["capture_before_p10"]["status"] == "NO_EVIDENCE"
+    assert coverage["latest_unified_capture_status"] == "NO_EVIDENCE"
+
+    stale = event()
+    generation = "g-stale-books"
+    _set_generation(stale, generation, "2026-08-03T13:50:00Z")
+    _, state = BUILDER.build_payload(
+        {"captured_at_utc": "2026-08-03T14:00:00Z", "capture_generation_id": generation, "events": [stale]},
+        {"rows": [_timing_contract()]}, {}, stake_usd=1.0, fee_rate=.05,
+        decision_at=datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc),
+    )
+    coverage = state["capture_coverage"]["WMKK|2026-08-03"]
+    assert coverage["capture_before_p10"]["status"] == "NO_EVIDENCE"
+    assert "stale_quote" in coverage["latest_unified_capture_reason"]
+
+
+def test_us_position_passport_keeps_fahrenheit_and_hashes() -> None:
+    raw = event()
+    raw["icao"] = "KLGA"
+    raw["market_unit"] = "F"
+    raw["weather"]["market_station"] = "KLGA"
+    raw["weather"]["settlement_station"] = "KLGA"
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-fahrenheit", "events": [raw]},
+        {"rows": [{**timing(), "station": "KLGA"}]}, {},
+        stake_usd=1.0, fee_rate=.05,
+    )
+    position = state["active_positions"]["KLGA|2026-08-03"]
+    passport = position["entry_passport"]
+    assert position["market_temperature_unit"] == "F"
+    assert passport["version"] == BUILDER.POSITION_PASSPORT_VERSION
+    assert passport["status"] == "PROVEN"
+    assert len(passport["passport_sha256"]) == 64
+    assert len(passport["station_contract"]["contract_sha256"]) == 64
+    health = BUILDER.build_health(payload, state)
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "versioned_station_market_position_passports"
+    )
+    assert invariant["status"] == "PROVEN"
+
+
+def test_legacy_us_celsius_passport_is_replaced_from_atomic_event() -> None:
+    raw = event()
+    raw["icao"] = "KLAX"
+    raw["market_unit"] = "F"
+    raw["weather"]["market_station"] = "KLAX"
+    raw["weather"]["settlement_station"] = "KLAX"
+    state = {"active_positions": {
+        "KLAX|2026-08-03": {
+            "token_id": "legacy", "shares": 1.0,
+            "market_temperature_unit": "C",
+            "entry_passport": {"station_contract": {"market_temperature_unit": "C"}},
+        }
+    }}
+    _, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-migrate-f", "events": [raw]},
+        {"rows": [{**timing(), "station": "KLAX"}]}, state,
+        stake_usd=1.0, fee_rate=.05,
+    )
+    position = state["active_positions"]["KLAX|2026-08-03"]
+    assert position["market_temperature_unit"] == "F"
+    assert position["entry_passport"]["version"] == BUILDER.POSITION_PASSPORT_VERSION
+    assert position["entry_passport"]["provenance"] == "state_migration_from_current_atomic_event"
+
+
+def test_proven_entry_passport_is_immutable_across_later_cycles() -> None:
+    raw = event()
+    first, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-entry", "events": [raw]},
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+    )
+    position = state["active_positions"]["WMKK|2026-08-03"]
+    original_hash = position["entry_passport"]["passport_sha256"]
+    original_capture = position["entry_passport"]["captured_at_utc"]
+
+    later = event()
+    _set_generation(later, "g-later", "2026-08-03T14:04:00Z")
+    _, state = BUILDER.build_payload(
+        {"captured_at_utc": "2026-08-03T14:04:00Z", "capture_generation_id": "g-later", "events": [later]},
+        {"rows": [timing()]}, state, stake_usd=1.0, fee_rate=.05,
+    )
+    position = state["active_positions"]["WMKK|2026-08-03"]
+    assert position["entry_passport"]["passport_sha256"] == original_hash
+    assert position["entry_passport"]["captured_at_utc"] == original_capture
+
+
+def test_missing_current_market_recovers_passport_from_entry_atomic_archive(tmp_path: Path) -> None:
+    generation = "g-archived-entry"
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    raw = event()
+    raw["icao"] = "NZWN"
+    raw["market_unit"] = "C"
+    raw["weather"]["market_station"] = "NZWN"
+    raw["weather"]["settlement_station"] = "NZWN"
+    (archive / f"{generation}.json").write_text(json.dumps({
+        "captured_at_utc": "2026-08-03T14:00:00Z",
+        "capture_generation_id": generation,
+        "events": [raw],
+    }))
+    state = {"active_positions": {
+        "NZWN|2026-08-03": {
+            "token_id": "old", "shares": 2.0,
+            "capture_generation_id": generation,
+        }
+    }}
+    history = BUILDER.load_archived_position_events(state, archive)
+    assert set(history) == {"NZWN|2026-08-03"}
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-current-empty", "events": []},
+        {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
+        passport_event_history=history,
+    )
+    position = state["active_positions"]["NZWN|2026-08-03"]
+    assert position["market_temperature_unit"] == "C"
+    assert position["entry_passport"]["status"] == "PROVEN"
+    assert position["entry_passport"]["capture_generation_id"] == generation
+    assert position["entry_passport"]["provenance"] == "state_migration_from_entry_atomic_archive"
+    assert payload["summary"]["position_passports_no_evidence"] == 0
 
 
 def test_official_weather_board_can_enrich_closed_position_after_market_disappears() -> None:

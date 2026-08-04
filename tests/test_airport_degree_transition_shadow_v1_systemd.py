@@ -18,6 +18,8 @@ def test_airport_transition_unit_is_isolated_shadow_only() -> None:
     assert "--journal-index" in service
     assert "--settlement-cache" in service
     assert "--official-weather-closeouts" in service
+    assert "--atomic-archive-dir" in service
+    assert "atomic_probability_passport/archive" in service
     assert "install -d -o 502 -g 50" in service
     assert "account_" not in service
     assert "telegram" not in service.lower()
