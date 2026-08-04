@@ -1,0 +1,41 @@
+{
+  "schema_version": "control_case_cohort_manifest_v1",
+  "cohort": "aug3_aug4_airport_degree_transition_five_cases",
+  "cases": [
+    {
+      "case_id": "guangzhou_2026-08-04",
+      "city": "Guangzhou",
+      "station": "ZGGG",
+      "local_date": "2026-08-04",
+      "control_case_document": "docs/control_cases/GUANGZHOU_2026-08-04_CONFIRMED_32C_PRICE_CRASH.md"
+    },
+    {
+      "case_id": "shenzhen_2026-08-04",
+      "city": "Shenzhen",
+      "station": "ZGSZ",
+      "local_date": "2026-08-04",
+      "control_case_document": "docs/control_cases/SHENZHEN_2026-08-04_31C_TRANSITION_AND_32C_COLLAPSE.md"
+    },
+    {
+      "case_id": "new_york_2026-08-03",
+      "city": "New York",
+      "station": "KLGA",
+      "local_date": "2026-08-03",
+      "control_case_document": "docs/control_cases/NEW_YORK_2026-08-03_84_85F_LATE_TRANSITION.md"
+    },
+    {
+      "case_id": "chongqing_2026-08-04",
+      "city": "Chongqing",
+      "station": "ZUCK",
+      "local_date": "2026-08-04",
+      "control_case_document": "docs/reports/AUG3_AUG4_FIVE_CASE_CAUSAL_REPLAY_2026-08-04.md"
+    },
+    {
+      "case_id": "singapore_2026-08-04",
+      "city": "Singapore",
+      "station": "WSSS",
+      "local_date": "2026-08-04",
+      "control_case_document": "docs/reports/AUG3_AUG4_FIVE_CASE_CAUSAL_REPLAY_2026-08-04.md"
+    }
+  ]
+}
