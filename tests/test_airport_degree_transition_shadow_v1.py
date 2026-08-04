@@ -10,6 +10,7 @@ from pathlib import Path
 from core.airport_degree_transition_shadow_v1 import (
     STRATEGIES,
     build_airport_transition_event,
+    source_integrity_observation,
 )
 
 
@@ -118,6 +119,69 @@ def test_missing_bid_is_never_fabricated() -> None:
     assert candidate["quote"]["best_bid"] is None
     assert candidate["economics"]["exit_status"] == "missing_bid"
     assert candidate["economics"]["immediate_exit_pnl_usd"] is None
+
+
+def test_guangzhou_source_gap_keeps_same_station_aviation_max_visible() -> None:
+    source = event()
+    source.update({"icao": "ZGGG", "city": "Guangzhou", "source_status": "source_missing"})
+    source["weather"] = {
+        "current_temp_c": None,
+        "running_daily_max_c": None,
+        "official_history_running_daily_max_c": None,
+        "operational_running_daily_max_c": None,
+        "aviation_context": {"running_daily_max_c": 32.0, "current_temp_c": 32.0},
+    }
+    source["ladder_roles"] = {}
+    source["strategy_roles"] = {}
+
+    result = build_airport_transition_event(source, peak_timing=None)
+
+    assert result["source_integrity"]["code"] == "SOURCE_MISSING_WITH_AVIATION_CONTEXT"
+    assert result["source_integrity"]["aviation_running_daily_max_c"] == 32.0
+    assert result["source_integrity"]["all_observations_retained"] is True
+    assert result["single_monetary_shadow_selection"] is None
+    assert result["selection_status"] == "NO_EVIDENCE"
+
+
+def test_same_station_daily_max_conflict_is_not_silent_green() -> None:
+    source = event()
+    source.update({"icao": "WSSS", "city": "Singapore", "source_status": "complete"})
+    source["weather"].update({
+        "official_history_running_daily_max_c": 33.0,
+        "operational_running_daily_max_c": 32.0,
+        "running_daily_max_c": 33.0,
+        "aviation_context": {"running_daily_max_c": 32.0},
+    })
+
+    integrity = source_integrity_observation(source)
+    result = build_airport_transition_event(source, peak_timing=timing())
+
+    assert integrity["code"] == "SETTLEMENT_SOURCE_CONFLICT"
+    assert integrity["status"] == "NO_EVIDENCE"
+    assert result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"]["status"] == "NO_EVIDENCE"
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_health_exposes_source_gap_with_aviation_context() -> None:
+    source = event()
+    source["source_status"] = "source_missing"
+    source["weather"].update({
+        "running_daily_max_c": None,
+        "aviation_context": {"running_daily_max_c": 32.0},
+    })
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-source-gap", "events": [source]},
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+    )
+    health = BUILDER.build_health(payload, state)
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "source_integrity_no_silent_green"
+    )
+    assert invariant["status"] == "NO_EVIDENCE"
+    assert "SOURCE_MISSING_WITH_AVIATION_CONTEXT" in invariant["reason"]
+    assert health["overall_status"] == "NO_EVIDENCE"
 
 
 def test_cheap_ask_does_not_turn_one_dollar_into_one_thousand_shares() -> None:

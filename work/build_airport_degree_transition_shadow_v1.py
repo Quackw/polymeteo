@@ -475,6 +475,23 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         f"active_complete={source_statuses.get('complete', 0)}/{active_events}; "
         f"future_event_pending={future_pending}; statuses={dict(sorted(source_statuses.items()))}",
     )
+    source_integrity_codes = Counter(
+        str((event.get("source_integrity") or {}).get("code") or "missing")
+        for event in events
+    )
+    incomplete_integrity = [
+        f"{event.get('icao')}:{(event.get('source_integrity') or {}).get('code')}"
+        for event in events
+        if (event.get("source_integrity") or {}).get("status") != "PROVEN"
+        and event.get("source_status") != "future_event_pending"
+    ]
+    add(
+        "source_integrity_no_silent_green",
+        "PROVEN" if events and not incomplete_integrity else "NO_EVIDENCE",
+        "all active source layers are aligned"
+        if events and not incomplete_integrity else
+        f"incomplete_or_conflicting={incomplete_integrity}; codes={dict(sorted(source_integrity_codes.items()))}",
+    )
     official = sum((event.get("weather") or {}).get("official_final_c") is not None for event in events)
     add("official_outcome_join", "PROVEN" if events and official == len(events) else "NO_EVIDENCE", f"official_final={official}/{len(events)}")
     closed = list((state.get("closed_positions") or {}).values())
@@ -574,6 +591,7 @@ def _compact_journal_event(event: Mapping[str, Any]) -> dict[str, Any]:
             "schema_version", "icao", "city", "local_date", "event_slug",
             "capture_generation_id", "captured_at_utc", "decision_at_utc",
             "capture_age_at_decision_seconds", "source_status", "weather",
+            "source_integrity",
             "timing_evidence", "current_bucket_label",
             "joint_probability_surface", "selection_status",
             "selection_formula", "all_observations_retained", "paper_only",

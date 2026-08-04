@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from core.post_peak_upper_no_v11 import book_execution_observation
+from core.airport_degree_transition_shadow_v1 import source_integrity_observation
 
 
 SCHEMA_VERSION = "source_aligned_v12_shadow_event_v1"
@@ -90,6 +91,7 @@ def build_v12_event(
     stake_usd: float = 1.0,
     fee_rate: float = 0.05,
 ) -> dict[str, Any]:
+    source_integrity = source_integrity_observation(event)
     surface_rows = ((event.get("probability_surface") or {}).get("rows") or [])
     probabilities = {
         str(row.get("bucket_label") or ""): float(row.get("probability") or 0.0)
@@ -163,7 +165,10 @@ def build_v12_event(
         and alternative["execution"].get("entry_execution_status") == "executable"
     ]
     best = max(eligible, key=lambda item: item["expected_settlement_pnl_usd"], default=None)
-    source_complete = event.get("source_status") == "complete"
+    source_complete = (
+        event.get("source_status") == "complete"
+        and source_integrity["status"] == "PROVEN"
+    )
     selection = (
         {
             "role": best["role"],
@@ -174,12 +179,17 @@ def build_v12_event(
             "selection_formula": "normalized_source_weather_then_executable_economics",
             "decision_influence": False,
         }
-        if source_complete and best is not None and best["expected_settlement_pnl_usd"] > 0.0
+        if source_complete
+        and timing["status"] == "causal_available"
+        and best is not None
+        and best["expected_settlement_pnl_usd"] > 0.0
         else None
     )
     promotion_reasons = []
     if not source_complete:
         promotion_reasons.append("source_evidence_incomplete")
+        if source_integrity["code"] != "SOURCE_EVIDENCE_INCOMPLETE":
+            promotion_reasons.append(source_integrity["code"].lower())
     if timing["status"] != "causal_available":
         promotion_reasons.extend(timing["reasons"])
     if selection is None:
@@ -201,6 +211,7 @@ def build_v12_event(
             None,
         ),
         "source_status": event.get("source_status"),
+        "source_integrity": source_integrity,
         "weather": event.get("weather"),
         "probability_surface": event.get("probability_surface"),
         "timing_passport": timing,

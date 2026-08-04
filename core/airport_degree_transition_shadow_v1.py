@@ -34,6 +34,84 @@ REHEAT_MARKERS = {
 }
 
 
+def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
+    """Describe source gaps/conflicts without turning context into settlement truth.
+
+    The observation is deliberately non-monetary.  It keeps same-station
+    aviation evidence visible when the settlement source is absent, and it
+    prevents a nominally complete source from looking green while two
+    same-station daily maxima disagree.
+    """
+
+    weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+    aviation = (
+        weather.get("aviation_context")
+        if isinstance(weather.get("aviation_context"), Mapping) else {}
+    )
+    icao = str(event.get("icao") or weather.get("market_station") or "").upper()
+    source_status = str(event.get("source_status") or "source_missing")
+    official_running = _num(weather.get("official_history_running_daily_max_c"))
+    if official_running is None:
+        official_running = _num(weather.get("official_final_c"))
+    operational_running = _num(weather.get("operational_running_daily_max_c"))
+    decision_running = _num(weather.get("running_daily_max_c"))
+    aviation_running = _num(aviation.get("running_daily_max_c"))
+    nearby_station = str(
+        weather.get("nearby_aviation_reference")
+        or event.get("nearby_aviation_reference")
+        or ""
+    ).upper()
+    same_station_aviation = icao != "HKO" and nearby_station in {"", icao}
+
+    conflicts: list[str] = []
+    if (
+        official_running is not None
+        and operational_running is not None
+        and abs(official_running - operational_running) >= 0.5
+    ):
+        conflicts.append("official_history_vs_operational_running_max")
+    if (
+        official_running is not None
+        and aviation_running is not None
+        and same_station_aviation
+        and abs(official_running - aviation_running) >= 0.5
+    ):
+        conflicts.append("official_history_vs_same_station_aviation_max")
+
+    if conflicts:
+        code = "SETTLEMENT_SOURCE_CONFLICT"
+        status = "NO_EVIDENCE"
+        reason = "same-station daily maxima disagree"
+    elif source_status != "complete" and aviation_running is not None:
+        code = "SOURCE_MISSING_WITH_AVIATION_CONTEXT"
+        status = "NO_EVIDENCE"
+        reason = "settlement source is incomplete while aviation context remains available"
+    elif source_status == "complete":
+        code = "SOURCE_ALIGNED"
+        status = "PROVEN"
+        reason = "no same-station source conflict observed"
+    else:
+        code = "SOURCE_EVIDENCE_INCOMPLETE"
+        status = "NO_EVIDENCE"
+        reason = "neither complete settlement evidence nor same-station conflict proof is available"
+
+    return {
+        "status": status,
+        "code": code,
+        "reason": reason,
+        "source_status": source_status,
+        "official_history_running_daily_max_c": official_running,
+        "operational_running_daily_max_c": operational_running,
+        "decision_running_daily_max_c": decision_running,
+        "aviation_running_daily_max_c": aviation_running,
+        "same_station_aviation": same_station_aviation,
+        "conflicts": sorted(set(conflicts)),
+        "all_observations_retained": True,
+        "monetary_permission": False,
+        "decision_influence": False,
+    }
+
+
 def _num(value: Any) -> float | None:
     try:
         parsed = float(value)
@@ -301,7 +379,12 @@ def build_strategy_observations(
     verdict = str(t.get("fifth_layer_verdict") or "")
     uncertainty = {str(value) for value in t.get("uncertainty_reasons") or []}
     minutes = _num((t.get("minutes_to_peak") or {}).get("p50"))
-    causal = t["status"] == "causal_available" and event.get("source_status") == "complete"
+    source_integrity = source_integrity_observation(event)
+    causal = (
+        t["status"] == "causal_available"
+        and event.get("source_status") == "complete"
+        and source_integrity["status"] == "PROVEN"
+    )
     heating = verdict == "HEATING_CONTINUES" or (minutes is not None and minutes > 0)
     before_or_inside = phase in {"BEFORE_EXPECTED_WINDOW", "EXPECTED_PEAK_WINDOW"}
     after = phase == "AFTER_EXPECTED_WINDOW"
@@ -436,6 +519,7 @@ def build_airport_transition_event(
     decision_at: datetime | None = None,
 ) -> dict[str, Any]:
     surface = build_joint_probability_surface(event)
+    source_integrity = source_integrity_observation(event)
     probabilities = _probabilities(surface)
     roles = _quotes_by_role(event)
     observers = build_strategy_observations(event, peak_timing, previous_event=previous_event)
@@ -524,6 +608,7 @@ def build_airport_transition_event(
             if decision_time is not None and capture is not None else None
         ),
         "source_status": event.get("source_status"),
+        "source_integrity": source_integrity,
         "weather": event.get("weather"),
         "timing_evidence": _timing_evidence(event, peak_timing),
         "current_bucket_label": current_label,

@@ -114,6 +114,22 @@ def test_incomplete_source_preserves_comparison_without_selection() -> None:
     assert "source_evidence_incomplete" in result["promotion_gate"]["reasons"]
 
 
+def test_conflicting_same_station_maxima_keep_all_roles_without_selection() -> None:
+    source = event()
+    source["weather"].update({
+        "official_history_running_daily_max_c": 33.0,
+        "operational_running_daily_max_c": 32.0,
+        "aviation_context": {"running_daily_max_c": 32.0},
+    })
+
+    result = build_v12_event(source, peak_timing=timing())
+
+    assert len(result["alternatives"]) == 4
+    assert result["source_integrity"]["code"] == "SETTLEMENT_SOURCE_CONFLICT"
+    assert result["single_monetary_shadow_selection"] is None
+    assert "settlement_source_conflict" in result["promotion_gate"]["reasons"]
+
+
 def test_later_timing_computation_is_visible_while_source_cutoff_controls_causality() -> None:
     result = build_v12_event(
         event(), peak_timing=timing(as_of_utc="2026-08-03T14:05:00+00:00")
