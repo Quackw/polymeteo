@@ -611,6 +611,27 @@ def test_late_or_mixed_generation_capture_is_retained_as_no_evidence() -> None:
     assert payload["events"][0]["all_observations_retained"] is True
 
 
+def test_terminal_tail_without_plus_two_is_explicitly_complete_not_fabricated() -> None:
+    raw = event()
+    generation = "g-terminal-tail"
+    _set_generation(raw, generation)
+    raw["ladder_roles"]["higher_step_1_yes"]["bucket_label"] = "≥32"
+    raw["ladder_roles"]["higher_step_2_yes"] = {
+        "present": False, "status": "market_bucket_not_listed",
+        "role": "higher_step_2_yes", "token_id": None,
+    }
+    payload, state = BUILDER.build_payload(
+        {"captured_at_utc": "2026-08-03T14:00:00Z", "capture_generation_id": generation, "events": [raw]},
+        {"rows": [_timing_contract()]}, {}, stake_usd=1.0, fee_rate=.05,
+        decision_at=datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc),
+    )
+    coverage = state["capture_coverage"]["WMKK|2026-08-03"]
+    assert coverage["latest_four_book_status"] == "complete"
+    assert "explicit market_not_listed=higher_step_2_yes" in coverage["latest_four_book_reason"]
+    assert raw["ladder_roles"]["higher_step_2_yes"]["token_id"] is None
+    assert payload["events"][0]["all_observations_retained"] is True
+
+
 def test_official_weather_board_can_enrich_closed_position_after_market_disappears() -> None:
     state = {
         "closed_positions": {

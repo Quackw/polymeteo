@@ -140,16 +140,26 @@ def _complete_four_book_capture(
     roles = raw_event.get("ladder_roles")
     if not isinstance(roles, Mapping):
         return False, "ladder_roles_missing"
+    explicitly_unavailable = [
+        role for role in REQUIRED_LADDER_ROLES
+        if isinstance(roles.get(role), Mapping)
+        and roles[role].get("present") is False
+        and roles[role].get("status") == "market_bucket_not_listed"
+    ]
     missing = [
         role for role in REQUIRED_LADDER_ROLES
         if not isinstance(roles.get(role), Mapping)
-        or roles[role].get("present") is not True
+        or (
+            roles[role].get("present") is not True
+            and role not in explicitly_unavailable
+        )
     ]
     if missing:
         return False, f"missing_roles={','.join(missing)}"
+    present_roles = [role for role in REQUIRED_LADDER_ROLES if roles[role].get("present") is True]
     generations = {
         str(roles[role].get("capture_generation_id") or "")
-        for role in REQUIRED_LADDER_ROLES
+        for role in present_roles
     }
     if "" in generations or len(generations) != 1:
         return False, f"role_generation_ids={sorted(generations)}"
@@ -157,6 +167,11 @@ def _complete_four_book_capture(
         return False, (
             f"role_generation_id={next(iter(generations))}; "
             f"atomic_generation_id={expected_generation}"
+        )
+    if explicitly_unavailable:
+        return True, (
+            "available roles share one generation; explicit market_not_listed="
+            + ",".join(explicitly_unavailable)
         )
     return True, "four roles present in one capture generation"
 
