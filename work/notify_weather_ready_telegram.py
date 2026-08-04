@@ -31,6 +31,9 @@ STATE_JSON = OUT / "weather_ready_telegram_notifier_state.json"
 REPORT_JSON = OUT / f"weather_ready_telegram_notifier_{RUN_DATE}.json"
 REPORT_MD = OUT / f"weather_ready_telegram_notifier_{RUN_DATE}.md"
 PROOF_JOURNAL = OUT / "weather_telegram_signal_proof.jsonl"
+OPERATOR_SHADOW_JOURNAL = (
+    OUT / "telegram_operator_console" / "shadow_journal.jsonl"
+)
 FIFTH_LAYER_JOURNAL = Path(
     os.environ.get(
         "WEATHER_FIFTH_LAYER_JOURNAL",
@@ -103,6 +106,9 @@ WEATHERBUCK2_MAX_ASK = float(os.environ.get("WEATHERBUCK2_MAX_ASK", "0.25"))
 WEATHERBUCK2_MAX_MODEL_SPREAD_C = float(
     os.environ.get("WEATHERBUCK2_MAX_MODEL_SPREAD_C", "2.0")
 )
+TELEGRAM_OPERATOR_MODE = os.environ.get(
+    "POLYMETEO_TELEGRAM_OPERATOR_MODE", "shadow"
+).strip().lower()
 SIGNAL_BOOK_BUDGET_USD = float(os.environ.get("WEATHER_SIGNAL_BOOK_BUDGET_USD", "5.0"))
 SIGNAL_BOOK_TIMEOUT_SEC = float(os.environ.get("WEATHER_SIGNAL_BOOK_TIMEOUT_SEC", "8.0"))
 FIFTH_LAYER_TAIL_BYTES = 4 * 1024 * 1024
@@ -110,6 +116,36 @@ FIFTH_LAYER_TAIL_BYTES = 4 * 1024 * 1024
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def telegram_outbound_enabled() -> bool:
+    """Return true only for the single, explicit outbound contract.
+
+    The notifier used to send directly whenever credentials existed, even while
+    the parent service declared Telegram outbound disabled.  Shadow is the
+    fail-closed default; real delivery requires both the global switch and the
+    operator console live mode.
+    """
+    global_enabled = (
+        os.environ.get("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", "false").lower()
+        == "true"
+    )
+    return global_enabled and TELEGRAM_OPERATOR_MODE == "live"
+
+
+def telegram_route_for_strategy(strategy: str) -> str:
+    """Classify a retained observation without changing model eligibility."""
+    normalized = str(strategy or "").strip().upper()
+    if normalized == "CONFIRMED_FACT_LAG_YES":
+        return "IMMEDIATE_MANUAL_REVIEW"
+    if normalized in {
+        "PRE_HIT_NEXT_YES",
+        "DEGREE_TRANSITION_YES",
+        "REHEAT_REVERSAL_YES",
+        "POST_PEAK_UPPER_NO",
+    }:
+        return "OPERATOR_WATCH_EXPERIMENTAL"
+    return "DIGEST_EXPERIMENTAL"
 
 
 def load_env_file(path: Path = EXECUTOR_ENV) -> list[str]:
@@ -342,6 +378,35 @@ def append_jsonl(path: Path, payload: dict[str, Any]) -> None:
         os.fsync(descriptor)
     finally:
         os.close(descriptor)
+
+
+def append_operator_shadow_record(
+    row: dict[str, Any],
+    *,
+    key: str,
+    route: str,
+    action: str,
+    message: str,
+) -> None:
+    """Persist a non-secret description of a would-be Telegram action."""
+    append_jsonl(
+        OPERATOR_SHADOW_JOURNAL,
+        {
+            "schema_version": "telegram_operator_shadow_v1",
+            "recorded_at_utc": now_utc(),
+            "operator_mode": TELEGRAM_OPERATOR_MODE,
+            "paper_only": True,
+            "real_send": False,
+            "key": key,
+            "route": route,
+            "action": action,
+            "station": row.get("station") or row.get("icao"),
+            "market_date": row.get("date") or row.get("market_date"),
+            "bucket": row.get("bucket"),
+            "side": row.get("side"),
+            "message_sha256": hashlib.sha256(message.encode("utf-8")).hexdigest(),
+        },
+    )
 
 
 def normalized_entry_price(row: dict[str, str], lane: str) -> float | None:
@@ -1817,14 +1882,10 @@ def build_weatherbuck2_message(row: dict[str, Any]) -> str:
 
 
 def weatherbuck2_cancellation_key(row: dict[str, Any]) -> str:
-    return "|".join(
-        [
-            weatherbuck2_alert_key(row),
-            "CANCEL",
-            str(row.get("latest_snapshot_at_utc") or ""),
-            str(row.get("latest_choice_bucket") or ""),
-        ]
-    )
+    # A cancellation is a state transition of the original idea, not a new
+    # event for every model revision.  Keeping snapshot time out of the key
+    # prevents the same card from being cancelled dozens of times.
+    return "|".join([weatherbuck2_alert_key(row), "CANCEL"])
 
 
 def weatherbuck2_cancellation_is_current(row: dict[str, Any]) -> bool:
@@ -1898,6 +1959,10 @@ def telegram_credentials() -> tuple[str, str]:
 
 
 def send_telegram(text: str) -> dict[str, Any]:
+    if not telegram_outbound_enabled():
+        raise RuntimeError(
+            "telegram outbound is disabled by the operator console contract"
+        )
     token, chat_id = telegram_credentials()
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     data = urllib.parse.urlencode(
@@ -1928,6 +1993,10 @@ def write_md(payload: dict[str, Any]) -> None:
         f"- quiet observations: `{payload.get('scout_rows')}`",
         f"- sent: `{payload.get('sent')}`",
         f"- dry run: `{payload.get('dry_run')}`",
+        f"- operator mode: `{payload.get('operator_mode')}`",
+        f"- outbound enabled: `{payload.get('outbound_enabled')}`",
+        f"- would send: `{payload.get('would_send')}`",
+        f"- shadow records written: `{payload.get('shadow_records_written')}`",
         "",
         "## Last Alert",
         "",
@@ -1956,11 +2025,39 @@ def main() -> int:
         sent_keys.add(key)
         sent_key_times[key] = max(float(sent_key_times.get(key, 0.0)), timestamp)
     initial_sent_keys = set(sent_keys)
+    shadow_keys = (
+        set(state.get("shadow_keys", []))
+        if isinstance(state.get("shadow_keys"), list)
+        else set()
+    )
+    raw_shadow_key_times = state.get("shadow_key_times")
+    shadow_key_times = (
+        dict(raw_shadow_key_times) if isinstance(raw_shadow_key_times, dict) else {}
+    )
+    initial_shadow_keys = set(shadow_keys)
+    outbound_enabled = telegram_outbound_enabled()
+    effective_dry_run = args.dry_run or not outbound_enabled
+
+    def seen_keys() -> set[str]:
+        return sent_keys | shadow_keys if effective_dry_run else sent_keys
+
+    def record_delivery_key(key: str) -> None:
+        if effective_dry_run:
+            shadow_keys.add(key)
+        else:
+            sent_keys.add(key)
+
     payload: dict[str, Any] = {
         "schema_version": 1,
         "generated_at_utc": now_utc(),
         "pack": args.pack,
-        "dry_run": args.dry_run,
+        "dry_run": effective_dry_run,
+        "requested_dry_run": args.dry_run,
+        "operator_mode": TELEGRAM_OPERATOR_MODE,
+        "outbound_enabled": outbound_enabled,
+        "real_send_allowed": not effective_dry_run,
+        "would_send": 0,
+        "shadow_records_written": 0,
         "env_loaded_keys": sorted(loaded),
         "status": "ok",
         "ready_rows": 0,
@@ -1970,8 +2067,17 @@ def main() -> int:
     try:
         if args.test:
             text = "✅ Погодные сигналы подключены. В Telegram придут только 🚨 и ⚡."
-            if args.dry_run:
+            if effective_dry_run:
                 payload.update({"status": "test_dry_run", "message": text})
+                payload["would_send"] = 1
+                append_operator_shadow_record(
+                    {},
+                    key="OPERATOR_TEST",
+                    route="SYSTEM_TEST",
+                    action="CARD_CREATE",
+                    message=text,
+                )
+                payload["shadow_records_written"] += 1
             else:
                 payload.update({"status": "test_sent", "telegram_response": send_telegram(text), "sent": 1})
         else:
@@ -2010,8 +2116,8 @@ def main() -> int:
                         str(reason).startswith("свежий прогноз сменил лидера:")
                         for reason in blockers
                     )
-                    and original_key in sent_keys
-                    and cancellation_key not in sent_keys
+                    and original_key in (sent_keys | shadow_keys)
+                    and cancellation_key not in seen_keys()
                 ):
                     weatherbuck2_cancellations.append(
                         {
@@ -2038,16 +2144,16 @@ def main() -> int:
                     ("paper_edge", all_triage_rows, paper_edge_alert_key),
                     ("scout", all_pack_rows, scout_alert_key),
                 ],
-                sent_keys,
+                seen_keys(),
                 state,
             )
             for row in rows:
                 key = alert_key(row)
                 legacy_prefix = legacy_alert_prefix(row)
-                if key in sent_keys:
+                if key in seen_keys():
                     continue
-                if any(old_key.startswith(legacy_prefix) for old_key in sent_keys):
-                    sent_keys.add(key)
+                if any(old_key.startswith(legacy_prefix) for old_key in seen_keys()):
+                    record_delivery_key(key)
                     continue
                 text = build_message(row, total_ready=len(rows))
                 payload.update(
@@ -2059,8 +2165,21 @@ def main() -> int:
                         "alert_best_ask": row.get("best_ask", ""),
                     }
                 )
-                if args.dry_run:
+                payload["operator_route"] = telegram_route_for_strategy(
+                    str(row.get("strategy") or "READY")
+                )
+                if effective_dry_run:
                     payload.update({"status": "signal_dry_run", "message": text})
+                    payload["would_send"] = 1
+                    append_operator_shadow_record(
+                        row,
+                        key=key,
+                        route=payload["operator_route"],
+                        action="CARD_CREATE",
+                        message=text,
+                    )
+                    payload["shadow_records_written"] += 1
+                    record_delivery_key(key)
                 else:
                     signal_book = row.get("_signal_book")
                     response = send_telegram(text)
@@ -2072,7 +2191,7 @@ def main() -> int:
                         ),
                     )
                     payload.update({"status": "signal_sent", "telegram_response": response, "sent": 1})
-                    sent_keys.add(key)
+                    record_delivery_key(key)
                 break
             else:
                 for row in prioritized_weatherbuck2_rows(
@@ -2084,7 +2203,7 @@ def main() -> int:
                         if is_cancellation
                         else weatherbuck2_alert_key(row)
                     )
-                    if key in sent_keys:
+                    if key in seen_keys():
                         continue
                     text = (
                         build_weatherbuck2_cancellation_message(row)
@@ -2104,7 +2223,10 @@ def main() -> int:
                             "alert_best_ask": row.get("best_ask", ""),
                         }
                     )
-                    if args.dry_run:
+                    payload["operator_route"] = telegram_route_for_strategy(
+                        "EARLY_FORECAST_VALUE"
+                    )
+                    if effective_dry_run:
                         payload.update(
                             {
                                 "status": (
@@ -2115,6 +2237,16 @@ def main() -> int:
                                 "message": text,
                             }
                         )
+                        payload["would_send"] = 1
+                        append_operator_shadow_record(
+                            row,
+                            key=key,
+                            route=payload["operator_route"],
+                            action=("CARD_CANCEL" if is_cancellation else "CARD_CREATE"),
+                            message=text,
+                        )
+                        payload["shadow_records_written"] += 1
+                        record_delivery_key(key)
                     else:
                         signal_book = row.get("_signal_book")
                         response = send_telegram(text)
@@ -2144,16 +2276,16 @@ def main() -> int:
                                 "sent": 1,
                             }
                         )
-                        sent_keys.add(key)
+                        record_delivery_key(key)
                     break
                 else:
                     for row in paper_edges:
                         key = paper_edge_alert_key(row)
                         legacy_prefix = legacy_paper_edge_alert_prefix(row)
-                        if key in sent_keys:
+                        if key in seen_keys():
                             continue
-                        if any(old_key.startswith(legacy_prefix) for old_key in sent_keys):
-                            sent_keys.add(key)
+                        if any(old_key.startswith(legacy_prefix) for old_key in seen_keys()):
+                            record_delivery_key(key)
                             continue
                         row = prepare_paper_edge_execution(row)
                         if row.get("_paper_edge_execution_verified") is not True:
@@ -2181,8 +2313,21 @@ def main() -> int:
                                 ),
                             }
                         )
-                        if args.dry_run:
+                        payload["operator_route"] = telegram_route_for_strategy(
+                            str(row.get("strategy") or "PAPER_EDGE")
+                        )
+                        if effective_dry_run:
                             payload.update({"status": "fast_paper_dry_run", "message": text})
+                            payload["would_send"] = 1
+                            append_operator_shadow_record(
+                                row,
+                                key=key,
+                                route=payload["operator_route"],
+                                action="CARD_CREATE",
+                                message=text,
+                            )
+                            payload["shadow_records_written"] += 1
+                            record_delivery_key(key)
                         else:
                             signal_book = row.get("_signal_book")
                             response = send_telegram(text)
@@ -2194,7 +2339,7 @@ def main() -> int:
                                 ),
                             )
                             payload.update({"status": "fast_paper_sent", "telegram_response": response, "sent": 1})
-                            sent_keys.add(key)
+                            record_delivery_key(key)
                         break
                     else:
                         payload["paper_edge_rejected"] = paper_edge_rejected[:20]
@@ -2223,11 +2368,23 @@ def main() -> int:
     retained_keys = sorted(sent_keys, key=lambda key: (float(sent_key_times.get(key, 0.0)), key))[-5000:]
     state["sent_keys"] = retained_keys
     state["sent_key_times"] = {key: sent_key_times.get(key, 0.0) for key in retained_keys}
+    for key in shadow_keys:
+        shadow_key_times.setdefault(key, 0.0)
+    for key in shadow_keys - initial_shadow_keys:
+        shadow_key_times[key] = recorded_at
+    retained_shadow_keys = sorted(
+        shadow_keys,
+        key=lambda key: (float(shadow_key_times.get(key, 0.0)), key),
+    )[-5000:]
+    state["shadow_keys"] = retained_shadow_keys
+    state["shadow_key_times"] = {
+        key: shadow_key_times.get(key, 0.0) for key in retained_shadow_keys
+    }
     state["updated_at_utc"] = payload["generated_at_utc"]
     write_json(STATE_JSON, state)
     write_json(REPORT_JSON, payload)
     write_md(payload)
-    print(json.dumps({k: payload.get(k) for k in ["status", "ready_rows", "weatherbuck2_rows", "paper_edge_rows", "scout_rows", "sent", "error"]}, ensure_ascii=False))
+    print(json.dumps({k: payload.get(k) for k in ["status", "operator_mode", "outbound_enabled", "would_send", "shadow_records_written", "ready_rows", "weatherbuck2_rows", "paper_edge_rows", "scout_rows", "sent", "error"]}, ensure_ascii=False))
     return 0 if payload["status"] != "error" else 2
 
 

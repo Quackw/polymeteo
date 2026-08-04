@@ -1,3 +1,8 @@
+import json
+import sys
+
+import pytest
+
 import work.notify_weather_ready_telegram as notifier
 from work.notify_weather_ready_telegram import (
     build_weatherbuck2_message,
@@ -501,6 +506,89 @@ def test_weatherbuck2_cancellation_requires_current_market_and_model() -> None:
         ],
     }
     assert notifier.weatherbuck2_cancellation_is_current(stale_model) is False
+
+
+def test_weatherbuck2_cancellation_key_is_stable_across_model_revisions() -> None:
+    first = weatherbuck2_row(
+        latest_snapshot_at_utc="2026-08-04T18:00:00+00:00",
+        latest_choice_bucket="13",
+    )
+    second = {
+        **first,
+        "latest_snapshot_at_utc": "2026-08-04T18:30:00+00:00",
+        "latest_choice_bucket": "14",
+    }
+    assert notifier.weatherbuck2_cancellation_key(first) == (
+        notifier.weatherbuck2_cancellation_key(second)
+    )
+    assert notifier.weatherbuck2_cancellation_key(first).endswith("|CANCEL")
+
+
+def test_telegram_outbound_requires_global_switch_and_live_mode(monkeypatch) -> None:
+    monkeypatch.setattr(notifier, "TELEGRAM_OPERATOR_MODE", "shadow")
+    monkeypatch.setenv("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", "true")
+    assert notifier.telegram_outbound_enabled() is False
+
+    monkeypatch.setattr(notifier, "TELEGRAM_OPERATOR_MODE", "live")
+    monkeypatch.setenv("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", "false")
+    assert notifier.telegram_outbound_enabled() is False
+
+    monkeypatch.setenv("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", "true")
+    assert notifier.telegram_outbound_enabled() is True
+
+
+def test_direct_sender_fails_closed_before_reading_credentials(monkeypatch) -> None:
+    monkeypatch.setattr(notifier, "TELEGRAM_OPERATOR_MODE", "shadow")
+    monkeypatch.setenv("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", "false")
+    monkeypatch.setattr(
+        notifier,
+        "telegram_credentials",
+        lambda: pytest.fail("credentials must not be read while outbound is disabled"),
+    )
+    with pytest.raises(RuntimeError, match="outbound is disabled"):
+        notifier.send_telegram("must stay local")
+
+
+def test_operator_routes_keep_unproven_strategies_out_of_immediate_lane() -> None:
+    assert notifier.telegram_route_for_strategy("CONFIRMED_FACT_LAG_YES") == (
+        "IMMEDIATE_MANUAL_REVIEW"
+    )
+    assert notifier.telegram_route_for_strategy("REHEAT_REVERSAL_YES") == (
+        "OPERATOR_WATCH_EXPERIMENTAL"
+    )
+    assert notifier.telegram_route_for_strategy("EARLY_FORECAST_VALUE") == (
+        "DIGEST_EXPERIMENTAL"
+    )
+
+
+def test_shadow_mode_writes_audit_record_without_real_send(
+    monkeypatch, tmp_path
+) -> None:
+    monkeypatch.setattr(notifier, "STATE_JSON", tmp_path / "state.json")
+    monkeypatch.setattr(notifier, "REPORT_JSON", tmp_path / "report.json")
+    monkeypatch.setattr(notifier, "REPORT_MD", tmp_path / "report.md")
+    monkeypatch.setattr(notifier, "PROOF_JOURNAL", tmp_path / "proof.jsonl")
+    monkeypatch.setattr(notifier, "OPERATOR_SHADOW_JOURNAL", tmp_path / "shadow.jsonl")
+    monkeypatch.setattr(notifier, "LOCK_PATH", tmp_path / "notifier.lock")
+    monkeypatch.setattr(notifier, "EXECUTOR_ENV", tmp_path / "missing.env")
+    monkeypatch.setattr(notifier, "TELEGRAM_OPERATOR_MODE", "shadow")
+    monkeypatch.setenv("POLYMETEO_TELEGRAM_OUTBOUND_ENABLED", "true")
+    monkeypatch.setattr(
+        notifier,
+        "send_telegram",
+        lambda _text: pytest.fail("shadow mode must never call Telegram"),
+    )
+    monkeypatch.setattr(sys, "argv", ["notify_weather_ready_telegram.py", "--test"])
+
+    assert notifier.main() == 0
+    report = json.loads((tmp_path / "report.json").read_text())
+    shadow = json.loads((tmp_path / "shadow.jsonl").read_text().strip())
+    assert report["operator_mode"] == "shadow"
+    assert report["outbound_enabled"] is False
+    assert report["would_send"] == 1
+    assert report["sent"] == 0
+    assert shadow["real_send"] is False
+    assert shadow["action"] == "CARD_CREATE"
 
 
 def test_weatherbuck2_weak_current_edge_is_kept_as_rejected_observation(monkeypatch):
