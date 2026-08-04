@@ -13,6 +13,8 @@ def calibration(*_args):
 
 def row(label, bucket, side, low, high, *, generation="g1", station="HKO", observed=28.9):
     return {
+        "token_id": f"{station}-{label}-{side}",
+        "condition_id": f"{station}-{label}",
         "capture_generation_id": generation,
         "captured_at_utc": "2026-08-03T13:55:00+00:00",
         "icao": station,
@@ -86,6 +88,9 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     assert event["ladder_roles"]["current_no"]["bucket_label"] == "28"
     assert event["ladder_roles"]["higher_step_1_yes"]["bucket_label"] == "29"
     assert event["ladder_roles"]["higher_step_2_yes"]["bucket_label"] == "≥30"
+    assert event["strategy_roles"]["higher_step_1_no"]["bucket_label"] == "29"
+    assert event["strategy_roles"]["higher_step_1_no"]["token_id"] == "HKO-29-NO"
+    assert len(event["market_ladder"]) == 8
     assert abs(event["probability_surface"]["total_probability_mass"] - 1.0) < 1e-6
     assert event["decision_influence"] is False
 

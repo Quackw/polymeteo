@@ -1,0 +1,539 @@
+"""Airport Degree Transition Shadow v1.
+
+The layer is observation-only.  It turns one source-aligned atomic airport
+snapshot into a joint bucket surface, six independent strategy observations,
+and at most one executable monetary shadow selection per station/local date.
+It never sends orders, Telegram messages, or changes risk/live state.
+"""
+
+from __future__ import annotations
+
+import math
+from datetime import datetime, timezone
+from typing import Any, Mapping
+
+from core.degree_transition_shadow_contract import taker_fee
+
+
+SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
+STRATEGIES = (
+    "PRE_HIT_NEXT_YES",
+    "REHEAT_REVERSAL_YES",
+    "CONFIRMED_FACT_LAG_YES",
+    "OVERSHOOT_ROTATION",
+    "POST_PEAK_UPPER_NO",
+    "EARLY_FORECAST_VALUE",
+)
+MAX_EXECUTABLE_QUOTE_AGE_SECONDS = 300.0
+DEFAULT_MAX_SHARES_PER_POSITION = 20.0
+REHEAT_MARKERS = {
+    "active_precipitation_widens_peak_window",
+    "cloud_clearing_can_extend_heating",
+    "post_rain_reheating_possible",
+    "fifth_layer_supports_continued_heating",
+}
+
+
+def _num(value: Any) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _time(value: Any) -> datetime | None:
+    if isinstance(value, (int, float)) or str(value or "").strip().isdigit():
+        try:
+            epoch = float(value)
+            if epoch > 10_000_000_000:
+                epoch /= 1000.0
+            return datetime.fromtimestamp(epoch, tz=timezone.utc)
+        except (TypeError, ValueError, OSError, OverflowError):
+            return None
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _capture_time(event: Mapping[str, Any]) -> datetime | None:
+    for quote in _quotes_by_role(event).values():
+        parsed = _time(quote.get("captured_at_utc"))
+        if parsed is not None:
+            return parsed
+    return None
+
+
+def _quotes_by_role(event: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
+    for source in (event.get("ladder_roles"), event.get("strategy_roles")):
+        if not isinstance(source, Mapping):
+            continue
+        for role, quote in source.items():
+            if isinstance(quote, Mapping):
+                result[str(role)] = dict(quote)
+    return result
+
+
+def _levels(value: Any, *, reverse: bool) -> list[dict[str, float]]:
+    rows: list[dict[str, float]] = []
+    for item in value if isinstance(value, list) else []:
+        if not isinstance(item, Mapping):
+            continue
+        price, size = _num(item.get("price")), _num(item.get("size"))
+        if price is not None and size is not None and 0.0 < price <= 1.0 and size > 0.0:
+            rows.append({"price": price, "size": size})
+    return sorted(rows, key=lambda item: item["price"], reverse=reverse)
+
+
+def _buy_from_asks(quote: Mapping[str, Any], budget_usd: float) -> dict[str, Any]:
+    remaining = max(float(budget_usd), 0.0)
+    spent = shares = 0.0
+    levels = _levels(quote.get("asks_top"), reverse=False)
+    if not levels:
+        ask = _num(quote.get("best_ask"))
+        depth = _num(quote.get("ask_depth_usd")) or 0.0
+        if ask is not None and depth > 0.0:
+            levels = [{"price": ask, "size": depth / ask}]
+    for level in levels:
+        cost = min(remaining, level["price"] * level["size"])
+        spent += cost
+        shares += cost / level["price"]
+        remaining -= cost
+        if remaining <= 1e-12:
+            break
+    return {
+        "fully_filled": remaining <= 1e-12,
+        "budget_requested_usd": round(budget_usd, 8),
+        "cost_usd": round(spent, 8),
+        "shares": round(shares, 8),
+        "average_ask": round(spent / shares, 8) if shares else None,
+    }
+
+
+def sell_to_bids(quote: Mapping[str, Any], shares: float) -> dict[str, Any]:
+    remaining = max(float(shares), 0.0)
+    proceeds = sold = 0.0
+    levels = _levels(quote.get("bids_top"), reverse=True)
+    if not levels:
+        bid = _num(quote.get("best_bid"))
+        depth = _num(quote.get("bid_depth_usd")) or 0.0
+        if bid is not None and depth > 0.0:
+            levels = [{"price": bid, "size": depth / bid}]
+    for level in levels:
+        quantity = min(remaining, level["size"])
+        sold += quantity
+        proceeds += quantity * level["price"]
+        remaining -= quantity
+        if remaining <= 1e-12:
+            break
+    return {
+        "fully_filled": remaining <= 1e-12,
+        "shares_requested": round(shares, 8),
+        "shares_filled": round(sold, 8),
+        "proceeds_usd": round(proceeds, 8),
+        "average_bid": round(proceeds / sold, 8) if sold else None,
+        "missing_bid": not levels,
+    }
+
+
+def quote_freshness(
+    quote: Mapping[str, Any],
+    *,
+    capture_at: datetime | None,
+    max_age_seconds: float = MAX_EXECUTABLE_QUOTE_AGE_SECONDS,
+) -> dict[str, Any]:
+    observed = next(
+        (
+            parsed for parsed in (
+                _time(quote.get("book_timestamp")),
+                _time(quote.get("received_at_utc")),
+                _time(quote.get("captured_at_utc")),
+            ) if parsed is not None
+        ),
+        None,
+    )
+    if observed is None or capture_at is None:
+        return {"status": "missing_quote_timestamp", "age_seconds": None}
+    age = (capture_at - observed).total_seconds()
+    if age < 0:
+        return {"status": "future_quote", "age_seconds": round(age, 3)}
+    if age > max_age_seconds:
+        return {"status": "stale_quote", "age_seconds": round(age, 3)}
+    return {"status": "fresh", "age_seconds": round(age, 3)}
+
+
+def _weather_surface(event: Mapping[str, Any]) -> dict[str, float]:
+    rows = ((event.get("probability_surface") or {}).get("rows") or [])
+    values: dict[str, float] = {}
+    for row in rows:
+        if not isinstance(row, Mapping):
+            continue
+        label = str(row.get("bucket_label") or "")
+        probability = _num(row.get("probability"))
+        if label and probability is not None and probability >= 0.0:
+            values[label] = probability
+    mass = sum(values.values())
+    return {label: value / mass for label, value in values.items()} if mass > 0.0 else {}
+
+
+def build_joint_probability_surface(event: Mapping[str, Any]) -> dict[str, Any]:
+    """Blend normalized weather evidence with a normalized executable market prior.
+
+    Calibration sample size controls how much the source model may move away
+    from the market prior.  Missing market buckets fall back to weather mass;
+    the final surface is normalized exactly once across mutually exclusive
+    outcomes.  The formula is shadow-only and explicitly versioned.
+    """
+
+    weather = _weather_surface(event)
+    ladder = event.get("market_ladder") if isinstance(event.get("market_ladder"), list) else []
+    market_raw: dict[str, float] = {}
+    for quote in ladder:
+        if not isinstance(quote, Mapping) or str(quote.get("side") or "").upper() != "YES":
+            continue
+        bid, ask = _num(quote.get("best_bid")), _num(quote.get("best_ask"))
+        if bid is not None and ask is not None and 0.0 <= bid <= ask <= 1.0:
+            market_raw[str(quote.get("bucket_label") or "")] = (bid + ask) / 2.0
+    labels = list(weather)
+    market_seed = {
+        label: market_raw.get(label, weather[label])
+        for label in labels
+    }
+    market_mass = sum(market_seed.values())
+    market = {
+        label: value / market_mass for label, value in market_seed.items()
+    } if market_mass > 0.0 else dict(weather)
+    sample_size = int(_num((event.get("model") or {}).get("calibration_sample_size")) or 0)
+    weather_weight = min(max(sample_size / 20.0, 0.0), 1.0)
+    combined = {
+        label: weather_weight * weather[label] + (1.0 - weather_weight) * market.get(label, weather[label])
+        for label in labels
+    }
+    total = sum(combined.values())
+    if total > 0.0:
+        combined = {label: value / total for label, value in combined.items()}
+    return {
+        "schema_version": "airport_degree_joint_probability_surface_v1",
+        "status": "available" if combined else "NO_EVIDENCE",
+        "formula": "normalized_source_surface_blended_with_normalized_market_prior_v1",
+        "weather_weight": round(weather_weight, 6),
+        "market_weight": round(1.0 - weather_weight, 6),
+        "calibration_sample_size": sample_size,
+        "rows": [
+            {
+                "bucket_label": label,
+                "weather_probability": round(weather.get(label, 0.0), 8),
+                "market_prior_probability": round(market.get(label, 0.0), 8),
+                "probability": round(combined[label], 8),
+            }
+            for label in labels
+        ],
+        "total_probability_mass": round(sum(combined.values()), 10),
+        "mutually_exclusive": True,
+        "decision_influence": False,
+    }
+
+
+def _timing_evidence(event: Mapping[str, Any], timing: Mapping[str, Any] | None) -> dict[str, Any]:
+    row = timing if isinstance(timing, Mapping) else {}
+    capture = _capture_time(event)
+    cutoff = _time(row.get("source_cutoff_utc"))
+    reasons: list[str] = []
+    if not row:
+        reasons.append("timing_missing")
+    if row and str(row.get("station") or "").upper() != str(event.get("icao") or "").upper():
+        reasons.append("timing_station_mismatch")
+    if row and str(row.get("local_date") or "") != str(event.get("local_date") or ""):
+        reasons.append("timing_date_mismatch")
+    if row and cutoff is None:
+        reasons.append("timing_source_cutoff_missing")
+    elif capture is not None and cutoff is not None and cutoff > capture:
+        reasons.append("weather_future_leakage")
+    return {
+        "status": "causal_available" if not reasons else "NO_EVIDENCE",
+        "reasons": sorted(set(reasons)),
+        "phase": row.get("phase"),
+        "watch_status": row.get("watch_status"),
+        "minutes_to_peak": row.get("minutes_to_peak") or {},
+        "fifth_layer_verdict": row.get("fifth_layer_verdict"),
+        "uncertainty_reasons": row.get("uncertainty_reasons") or [],
+        "confidence": row.get("confidence"),
+        "sample_count": row.get("sample_count"),
+        "city_passport": row.get("city_passport") or {},
+        "source_cutoff_utc": row.get("source_cutoff_utc"),
+        "decision_influence": False,
+    }
+
+
+def _observer(
+    name: str,
+    role: str | None,
+    observed: bool,
+    reasons: list[str],
+    evidence: list[str],
+) -> dict[str, Any]:
+    return {
+        "strategy": name,
+        "status": "OBSERVED" if observed else "NO_EVIDENCE",
+        "candidate_role": role,
+        "evidence": evidence,
+        "reasons": sorted(set(reasons)),
+        "decision_influence": False,
+    }
+
+
+def build_strategy_observations(
+    event: Mapping[str, Any],
+    timing: Mapping[str, Any] | None,
+    *,
+    previous_event: Mapping[str, Any] | None = None,
+) -> dict[str, dict[str, Any]]:
+    t = _timing_evidence(event, timing)
+    weather = event.get("weather") or {}
+    current = _num(weather.get("current_temp_c"))
+    running = _num(weather.get("running_daily_max_c"))
+    phase = str(t.get("phase") or "")
+    verdict = str(t.get("fifth_layer_verdict") or "")
+    uncertainty = {str(value) for value in t.get("uncertainty_reasons") or []}
+    minutes = _num((t.get("minutes_to_peak") or {}).get("p50"))
+    causal = t["status"] == "causal_available" and event.get("source_status") == "complete"
+    heating = verdict == "HEATING_CONTINUES" or (minutes is not None and minutes > 0)
+    before_or_inside = phase in {"BEFORE_EXPECTED_WINDOW", "EXPECTED_PEAK_WINDOW"}
+    after = phase == "AFTER_EXPECTED_WINDOW"
+    reheating = bool(uncertainty & REHEAT_MARKERS) or str(t.get("watch_status") or "") == "REHEATING_EXTENSION"
+    current_label = str(((_quotes_by_role(event).get("current_yes") or {}).get("bucket_label")) or "")
+    previous_label = str((((previous_event or {}).get("current_bucket_label")) or ""))
+    roles = _quotes_by_role(event)
+
+    observations: dict[str, dict[str, Any]] = {}
+    observations["PRE_HIT_NEXT_YES"] = _observer(
+        "PRE_HIT_NEXT_YES", "higher_step_1_yes",
+        causal and before_or_inside and heating and roles.get("higher_step_1_yes", {}).get("present") is True,
+        [] if causal and before_or_inside and heating else ["next_degree_trajectory_not_confirmed"],
+        ["source_aligned_running_max", "peak_window", "heating_trajectory"],
+    )
+    observations["REHEAT_REVERSAL_YES"] = _observer(
+        "REHEAT_REVERSAL_YES", "higher_step_1_yes",
+        causal and reheating and heating and roles.get("higher_step_1_yes", {}).get("present") is True,
+        [] if causal and reheating and heating else ["reheat_sequence_not_confirmed"],
+        ["post_rain_or_cloud_clearing", "renewed_heating", "next_degree_book"],
+    )
+    observations["CONFIRMED_FACT_LAG_YES"] = _observer(
+        "CONFIRMED_FACT_LAG_YES", "current_yes",
+        causal and running is not None and roles.get("current_yes", {}).get("present") is True,
+        [] if causal and running is not None else ["official_running_max_not_available"],
+        ["settlement_source_running_max", "current_bucket_book"],
+    )
+    rotated = bool(previous_label and current_label and previous_label != current_label)
+    observations["OVERSHOOT_ROTATION"] = _observer(
+        "OVERSHOOT_ROTATION", "higher_step_1_yes",
+        causal and rotated and heating and roles.get("higher_step_1_yes", {}).get("present") is True,
+        [] if causal and rotated and heating else ["causal_bucket_rotation_not_observed"],
+        ["previous_atomic_generation", "new_current_bucket", "heating_continues"],
+    )
+    cooling = verdict == "COOLING_STARTED"
+    observations["POST_PEAK_UPPER_NO"] = _observer(
+        "POST_PEAK_UPPER_NO", "higher_step_1_no",
+        causal and after and cooling and not reheating and roles.get("higher_step_1_no", {}).get("present") is True,
+        [] if causal and after and cooling and not reheating else ["post_peak_cooling_not_confirmed"],
+        ["after_peak_window", "cooling_confirmation", "upper_bucket_no_book"],
+    )
+    observations["EARLY_FORECAST_VALUE"] = _observer(
+        "EARLY_FORECAST_VALUE", None,
+        causal and phase == "BEFORE_EXPECTED_WINDOW" and bool(_weather_surface(event)),
+        [] if causal and phase == "BEFORE_EXPECTED_WINDOW" else ["early_forecast_window_not_observed"],
+        ["source_aligned_forecast_surface", "pre_peak_timing"],
+    )
+    return observations
+
+
+def execution_economics(
+    quote: Mapping[str, Any],
+    *,
+    probability: float | None,
+    stake_usd: float,
+    fee_rate: float,
+    capture_at: datetime | None,
+    max_shares: float = DEFAULT_MAX_SHARES_PER_POSITION,
+) -> dict[str, Any]:
+    freshness = quote_freshness(quote, capture_at=capture_at)
+    best_ask = _num(quote.get("best_ask"))
+    sized_budget = min(
+        float(stake_usd),
+        max(float(max_shares), 0.0) * best_ask,
+    ) if best_ask is not None else float(stake_usd)
+    fill = _buy_from_asks(quote, sized_budget)
+    rejection = None
+    if quote.get("fetch_status") != "ok":
+        rejection = "book_fetch_failed"
+    elif freshness["status"] != "fresh":
+        rejection = freshness["status"]
+    elif not fill["fully_filled"]:
+        rejection = "insufficient_ask_depth"
+    average_ask = _num(fill.get("average_ask"))
+    if rejection is None and (average_ask is None or not 0.0 < average_ask < 1.0):
+        rejection = "missing_or_invalid_ask"
+    shares = _num(fill.get("shares")) if rejection is None else None
+    principal = _num(fill.get("cost_usd")) if shares is not None else None
+    entry_fee = taker_fee(shares or 0.0, average_ask or 0.0, fee_rate)
+    exit_fill = sell_to_bids(quote, shares or 0.0)
+    exit_bid = _num(exit_fill.get("average_bid"))
+    exit_fee = taker_fee(shares or 0.0, exit_bid or 0.0, fee_rate) if exit_fill["fully_filled"] else None
+    expected_pnl = (
+        probability * shares - principal - entry_fee
+        if probability is not None and shares is not None and principal is not None else None
+    )
+    immediate_pnl = (
+        float(exit_fill["proceeds_usd"]) - principal - entry_fee - float(exit_fee or 0.0)
+        if rejection is None and principal is not None and exit_fill["fully_filled"] else None
+    )
+    return {
+        "entry_status": "executable" if rejection is None else "not_executable",
+        "entry_rejection": rejection,
+        "allocation_cap_usd": stake_usd,
+        "max_shares_per_position": max_shares,
+        "allocated_stake_usd": principal,
+        "size_status": "share_capped" if sized_budget + 1e-12 < stake_usd else "full_budget",
+        "freshness": freshness,
+        "fill": fill,
+        "shares": shares,
+        "entry_fee_usd": entry_fee,
+        "exit_status": (
+            "unavailable_without_entry" if shares is None else
+            "executable" if exit_fill["fully_filled"] else
+            "missing_bid" if exit_fill["missing_bid"] else
+            "insufficient_bid_depth"
+        ),
+        "immediate_exit": exit_fill,
+        "exit_fee_usd": exit_fee,
+        "spread": quote.get("spread"),
+        "expected_settlement_pnl_usd": round(expected_pnl, 8) if expected_pnl is not None else None,
+        "immediate_exit_pnl_usd": round(immediate_pnl, 8) if immediate_pnl is not None else None,
+        "break_even_probability": round((float(principal or 0.0) + entry_fee) / shares, 8) if shares else None,
+        "decision_influence": False,
+    }
+
+
+def _probabilities(surface: Mapping[str, Any]) -> dict[str, float]:
+    return {
+        str(row.get("bucket_label") or ""): float(row.get("probability") or 0.0)
+        for row in surface.get("rows") or [] if isinstance(row, Mapping)
+    }
+
+
+def build_airport_transition_event(
+    event: Mapping[str, Any],
+    *,
+    peak_timing: Mapping[str, Any] | None,
+    previous_event: Mapping[str, Any] | None = None,
+    stake_usd: float = 1.0,
+    fee_rate: float = 0.05,
+) -> dict[str, Any]:
+    surface = build_joint_probability_surface(event)
+    probabilities = _probabilities(surface)
+    roles = _quotes_by_role(event)
+    observers = build_strategy_observations(event, peak_timing, previous_event=previous_event)
+    capture = _capture_time(event)
+    candidates: list[dict[str, Any]] = []
+    for strategy in STRATEGIES:
+        observation = observers[strategy]
+        role_options = [observation.get("candidate_role")]
+        if strategy == "EARLY_FORECAST_VALUE":
+            role_options = ["current_yes", "higher_step_1_yes", "higher_step_2_yes"]
+        strategy_candidates = []
+        for role in role_options:
+            quote = roles.get(str(role)) if role else None
+            if not isinstance(quote, Mapping) or quote.get("present") is not True:
+                continue
+            label = str(quote.get("bucket_label") or "")
+            yes_probability = probabilities.get(label)
+            probability = (
+                None if yes_probability is None else 1.0 - yes_probability
+                if str(quote.get("side") or "YES").upper() == "NO" else yes_probability
+            )
+            economics = execution_economics(
+                quote, probability=probability, stake_usd=stake_usd,
+                fee_rate=fee_rate, capture_at=capture,
+            )
+            strategy_candidates.append({
+                "strategy": strategy,
+                "role": role,
+                "token_id": quote.get("token_id"),
+                "bucket_label": label,
+                "side": quote.get("side"),
+                "probability": probability,
+                "quote": dict(quote),
+                "economics": economics,
+                "observer_status": observation["status"],
+                "decision_influence": False,
+            })
+        if strategy_candidates:
+            candidate = max(
+                strategy_candidates,
+                key=lambda row: (
+                    row["economics"].get("expected_settlement_pnl_usd")
+                    if row["economics"].get("expected_settlement_pnl_usd") is not None
+                    else -math.inf
+                ),
+            )
+            candidates.append(candidate)
+            observation["candidate"] = candidate
+        else:
+            observation["candidate"] = None
+            if observation["status"] == "OBSERVED":
+                observation["status"] = "NO_EVIDENCE"
+                observation["reasons"] = sorted(set([*observation["reasons"], "candidate_book_missing"]))
+
+    eligible = [
+        row for row in candidates
+        if row["observer_status"] == "OBSERVED"
+        and row["economics"]["entry_status"] == "executable"
+        and (row["economics"].get("expected_settlement_pnl_usd") or 0.0) > 0.0
+    ]
+    selected = max(
+        eligible,
+        key=lambda row: (
+            row["economics"]["expected_settlement_pnl_usd"],
+            -(row["economics"]["fill"].get("average_ask") or 1.0),
+            row["strategy"],
+        ),
+        default=None,
+    )
+    current_label = str((roles.get("current_yes") or {}).get("bucket_label") or "") or None
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "icao": event.get("icao"),
+        "city": event.get("city"),
+        "local_date": event.get("local_date"),
+        "event_slug": event.get("event_slug"),
+        "capture_generation_id": next(
+            (quote.get("capture_generation_id") for quote in roles.values() if quote.get("capture_generation_id")),
+            None,
+        ),
+        "captured_at_utc": capture.isoformat() if capture else None,
+        "source_status": event.get("source_status"),
+        "weather": event.get("weather"),
+        "timing_evidence": _timing_evidence(event, peak_timing),
+        "current_bucket_label": current_label,
+        "joint_probability_surface": surface,
+        "strategy_observations": observers,
+        "strategy_candidates": candidates,
+        "single_monetary_shadow_selection": selected,
+        "selection_status": "selected" if selected is not None else "NO_EVIDENCE",
+        "selection_formula": "six_observers_one_uncertainty_adjusted_executable_arbiter_v1",
+        "all_observations_retained": True,
+        "paper_only": True,
+        "shadow_only": True,
+        "decision_influence": False,
+        "safety": {
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+    }

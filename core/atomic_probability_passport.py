@@ -97,9 +97,14 @@ def _quote(
     return {
         "status": status,
         "present": True,
+        "token_id": row.get("token_id"),
+        "condition_id": row.get("condition_id"),
+        "market_slug": row.get("market_slug"),
+        "event_slug": row.get("event_slug"),
         "bucket_label": row.get("bucket_label"),
         "bucket_market_unit": row.get("bucket_c"),
         "bucket_normalized_c": row.get("bucket_c_normalized"),
+        "bucket_interval_c": row.get("bucket_interval_c"),
         "side": row.get("side"),
         "best_bid": bid,
         "best_ask": ask,
@@ -226,6 +231,9 @@ def build_atomic_probability_passport(
             "higher_step_1_yes": _quote(next_yes, absent_status="market_bucket_not_listed"),
             "higher_step_2_yes": _quote(next2_yes, absent_status="market_bucket_not_listed"),
         }
+        next_no = None if next_yes is None else by_side_label.get(
+            ("NO", str(next_yes.get("bucket_label") or ""))
+        )
         missing = []
         if len(values) < 2:
             missing.append("model_values")
@@ -292,6 +300,18 @@ def build_atomic_probability_passport(
                     "rows": surface_rows,
                 },
                 "ladder_roles": roles,
+                # The canonical four-role contract above remains unchanged.
+                # Additional rows are retained for strategy observers such as
+                # post-peak NO of the first not-yet-reached bucket.
+                "strategy_roles": {
+                    "higher_step_1_no": _quote(
+                        next_no, absent_status="market_bucket_not_listed"
+                    ),
+                },
+                "market_ladder": [
+                    _quote(row)
+                    for row in event_rows
+                ],
                 "market_unavailable_roles": unavailable_roles,
                 "all_observations_retained": True,
                 "decision_influence": False,

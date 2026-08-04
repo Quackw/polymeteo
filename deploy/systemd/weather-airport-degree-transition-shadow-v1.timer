@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh Airport Degree Transition Shadow v1
+
+[Timer]
+OnBootSec=6min
+OnCalendar=*:05,10,15,20,25,30,35,40,45,50,55,00
+RandomizedDelaySec=10
+AccuracySec=20s
+Persistent=true
+Unit=weather-airport-degree-transition-shadow-v1.service
+
+[Install]
+WantedBy=timers.target
