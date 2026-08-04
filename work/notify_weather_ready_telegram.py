@@ -292,7 +292,7 @@ def enrich_fifth_layer_context(rows: list[dict[str, Any]]) -> list[dict[str, Any
 
 
 def sent_key_times_from_proof(path: Path, max_lines: int = 5000) -> dict[str, float]:
-    """Recover successful sends from the append-only journal after stale state writes."""
+    """Recover every successful Telegram action after a stale state write."""
     if not path.exists():
         return {}
     recovered: dict[str, float] = {}
@@ -303,7 +303,11 @@ def sent_key_times_from_proof(path: Path, max_lines: int = 5000) -> dict[str, fl
             row = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if not isinstance(row, dict) or row.get("event") != "telegram_sent" or row.get("telegram_ok") is not True:
+        if (
+            not isinstance(row, dict)
+            or row.get("event") not in {"telegram_sent", "telegram_signal_cancelled"}
+            or row.get("telegram_ok") is not True
+        ):
             continue
         key = str(row.get("alert_key") or "").strip()
         if not key:
@@ -311,6 +315,36 @@ def sent_key_times_from_proof(path: Path, max_lines: int = 5000) -> dict[str, fl
         try:
             captured_at = datetime.fromisoformat(str(row.get("captured_at_utc") or "").replace("Z", "+00:00"))
             timestamp = captured_at.timestamp()
+        except (TypeError, ValueError):
+            timestamp = 0.0
+        recovered[key] = max(timestamp, recovered.get(key, 0.0))
+    return recovered
+
+
+def shadow_key_times_from_journal(
+    path: Path, max_lines: int = 5000
+) -> dict[str, float]:
+    """Recover dry-run deduplication without treating it as real delivery."""
+    if not path.exists():
+        return {}
+    recovered: dict[str, float] = {}
+    with path.open("r", encoding="utf-8", errors="replace") as handle:
+        recent_lines = deque(handle, maxlen=max_lines)
+    for line in recent_lines:
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(row, dict) or row.get("real_send") is not False:
+            continue
+        key = str(row.get("key") or "").strip()
+        if not key:
+            continue
+        try:
+            recorded_at = datetime.fromisoformat(
+                str(row.get("recorded_at_utc") or "").replace("Z", "+00:00")
+            )
+            timestamp = recorded_at.timestamp()
         except (TypeError, ValueError):
             timestamp = 0.0
         recovered[key] = max(timestamp, recovered.get(key, 0.0))
@@ -404,6 +438,17 @@ def append_operator_shadow_record(
             "market_date": row.get("date") or row.get("market_date"),
             "bucket": row.get("bucket"),
             "side": row.get("side"),
+            "city": row.get("city"),
+            "strategy": row.get("strategy") or row.get("strategy_mode"),
+            "best_ask": fnum(row.get("best_ask")),
+            "best_bid": fnum(row.get("best_bid")),
+            "book_depth_usd": fnum(row.get("book_depth_usd")),
+            "book_age_min": fnum(row.get("book_age_min")),
+            "fact_age_min": fnum(row.get("fact_age_min")),
+            "model_probability": fnum(row.get("model_probability")),
+            "net_probability_edge": fnum(row.get("net_probability_edge")),
+            "fifth_layer_verdict": row.get("fifth_layer_verdict"),
+            "rendered_message": message,
             "message_sha256": hashlib.sha256(message.encode("utf-8")).hexdigest(),
         },
     )
@@ -2034,6 +2079,13 @@ def main() -> int:
     shadow_key_times = (
         dict(raw_shadow_key_times) if isinstance(raw_shadow_key_times, dict) else {}
     )
+    for key, timestamp in shadow_key_times_from_journal(
+        OPERATOR_SHADOW_JOURNAL
+    ).items():
+        shadow_keys.add(key)
+        shadow_key_times[key] = max(
+            float(shadow_key_times.get(key, 0.0)), timestamp
+        )
     initial_shadow_keys = set(shadow_keys)
     outbound_enabled = telegram_outbound_enabled()
     effective_dry_run = args.dry_run or not outbound_enabled

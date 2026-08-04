@@ -589,6 +589,47 @@ def test_shadow_mode_writes_audit_record_without_real_send(
     assert report["sent"] == 0
     assert shadow["real_send"] is False
     assert shadow["action"] == "CARD_CREATE"
+    assert shadow["rendered_message"].startswith("✅")
+    assert shadow["message_sha256"]
+
+
+def test_successful_cancellation_is_recovered_from_proof_journal(tmp_path) -> None:
+    proof = tmp_path / "proof.jsonl"
+    proof.write_text(
+        json.dumps(
+            {
+                "event": "telegram_signal_cancelled",
+                "telegram_ok": True,
+                "alert_key": "WEATHERBUCK2|WSSS|2026-08-05|29|token|CANCEL",
+                "captured_at_utc": "2026-08-04T20:11:35+00:00",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    recovered = notifier.sent_key_times_from_proof(proof)
+    assert recovered == {
+        "WEATHERBUCK2|WSSS|2026-08-05|29|token|CANCEL": 1785874295.0
+    }
+
+
+def test_shadow_keys_are_recovered_without_becoming_real_sends(tmp_path) -> None:
+    journal = tmp_path / "shadow.jsonl"
+    journal.write_text(
+        json.dumps(
+            {
+                "key": "WEATHERBUCK2|OPKC|2026-08-05|31|token|CANCEL",
+                "real_send": False,
+                "recorded_at_utc": "2026-08-04T20:14:37+00:00",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    recovered = notifier.shadow_key_times_from_journal(journal)
+    assert recovered == {
+        "WEATHERBUCK2|OPKC|2026-08-05|31|token|CANCEL": 1785874477.0
+    }
 
 
 def test_weatherbuck2_weak_current_edge_is_kept_as_rejected_observation(monkeypatch):
