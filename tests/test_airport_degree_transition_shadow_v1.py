@@ -403,6 +403,24 @@ def test_journal_rebuilds_missing_index_without_duplicate_transition(tmp_path: P
     assert len(next(journal.glob("*.jsonl")).read_text().splitlines()) == 1
 
 
+def test_journal_keeps_all_observers_but_references_full_atomic_books(tmp_path: Path) -> None:
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "compact-generation", "events": [event()]},
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+    )
+    journal = tmp_path / "journal"
+    BUILDER.append_journal(payload, journal, journal / "index.json")
+    record = json.loads(next(journal.glob("*.jsonl")).read_text())
+
+    assert record["atomic_archive_path"].endswith("compact-generation.json")
+    assert set(record["events"][0]["strategy_observations"]) == set(STRATEGIES)
+    serialized = json.dumps(record)
+    assert "asks_top" not in serialized
+    assert "bids_top" not in serialized
+    assert "best_ask" in serialized
+    assert record["events"][0]["all_observations_retained"] is True
+
+
 def test_official_token_settlement_closes_once_and_accounts_pnl() -> None:
     payload, state = BUILDER.build_payload(
         {"capture_generation_id": "g-open", "events": [event()]},

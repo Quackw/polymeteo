@@ -523,6 +523,63 @@ def _journal_transition_keys(payload: Mapping[str, Any], base_key: str) -> list[
     return keys
 
 
+def _compact_journal_candidate(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, Mapping):
+        return None
+    quote = value.get("quote") if isinstance(value.get("quote"), Mapping) else {}
+    return {
+        key: value.get(key)
+        for key in (
+            "strategy", "role", "token_id", "bucket_label", "side",
+            "probability", "observer_status", "decision_influence",
+        )
+    } | {
+        "quote": {
+            key: quote.get(key)
+            for key in (
+                "status", "present", "token_id", "condition_id",
+                "bucket_label", "bucket_market_unit", "side", "best_ask",
+                "best_bid", "ask_depth_usd", "bid_depth_usd", "spread",
+                "fetch_status", "book_timestamp", "received_at_utc",
+                "captured_at_utc", "capture_generation_id", "role",
+            )
+        },
+        "economics": value.get("economics"),
+    }
+
+
+def _compact_journal_event(event: Mapping[str, Any]) -> dict[str, Any]:
+    observations: dict[str, Any] = {}
+    for strategy, raw in (event.get("strategy_observations") or {}).items():
+        if not isinstance(raw, Mapping):
+            continue
+        observations[str(strategy)] = {
+            key: raw.get(key)
+            for key in (
+                "strategy", "status", "candidate_role", "evidence",
+                "reasons", "decision_influence",
+            )
+        } | {"candidate": _compact_journal_candidate(raw.get("candidate"))}
+    return {
+        key: event.get(key)
+        for key in (
+            "schema_version", "icao", "city", "local_date", "event_slug",
+            "capture_generation_id", "captured_at_utc", "decision_at_utc",
+            "capture_age_at_decision_seconds", "source_status", "weather",
+            "timing_evidence", "current_bucket_label",
+            "joint_probability_surface", "selection_status",
+            "selection_formula", "all_observations_retained", "paper_only",
+            "shadow_only", "decision_influence", "safety",
+            "lifecycle_scenarios", "monetary_group",
+        )
+    } | {
+        "strategy_observations": observations,
+        "single_monetary_shadow_selection": _compact_journal_candidate(
+            event.get("single_monetary_shadow_selection")
+        ),
+    }
+
+
 def _load_journal_index(index_path: Path, journal_dir: Path) -> dict[str, Any]:
     index = read_json(index_path)
     has_offsets = isinstance(index.get("journal_offsets"), dict)
@@ -592,7 +649,16 @@ def append_journal(
 ) -> dict[str, Any]:
     material = {
         "capture_generation_id": payload.get("capture_generation_id"),
-        "events": payload.get("events"),
+        "atomic_archive_path": (
+            "outputs/atomic_probability_passport/archive/"
+            f"{payload.get('capture_generation_id')}.json"
+            if payload.get("capture_generation_id") else None
+        ),
+        "events": [
+            _compact_journal_event(event)
+            for event in payload.get("events") or []
+            if isinstance(event, Mapping)
+        ],
         "portfolio_actions": payload.get("portfolio_actions"),
     }
     record_id = hashlib.sha256(_canonical(material).encode()).hexdigest()
