@@ -18,5 +18,5 @@ PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
 ReadOnlyPaths=/opt/weather-hunt/new-chat/work/compare_v11_v12_causal.py /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
-ReadWritePaths=/opt/weather-hunt/new-chat/outputs/v11_v12_causal_comparison
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs
 InaccessiblePaths=/root/.ssh /root/.config
