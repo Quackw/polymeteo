@@ -1015,7 +1015,7 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
     add(
         "source_integrity_no_silent_green",
         "PROVEN" if events and not incomplete_integrity else "NO_EVIDENCE",
-        "all active source layers are aligned"
+        f"all active source layers are aligned; codes={dict(sorted(source_integrity_codes.items()))}"
         if events and not incomplete_integrity else
         f"incomplete_or_conflicting={incomplete_integrity}; codes={dict(sorted(source_integrity_codes.items()))}",
     )
