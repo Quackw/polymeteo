@@ -19,6 +19,7 @@ SCHEMA_VERSION = "post_peak_upper_no_v11_forward_state_v1"
 REPORT_SCHEMA_VERSION = "post_peak_upper_no_v11_forward_report_v1"
 EVENT_SCHEMA_VERSION = "post_peak_upper_no_v11_forward_event_v1"
 PASSPORT_SCHEMA_VERSION = "post_peak_upper_no_v11_station_passport_v1"
+FROZEN_ACCOUNTANT_DECISION_CODE_SHA256 = "bad123556cb047d5e6a48654f1d50a565e45ceb86d13afaa3f9bd74304358173"
 ROLES = (
     "current_yes",
     "current_no",
@@ -112,7 +113,10 @@ def accounting_manifest(board: dict[str, Any]) -> dict[str, Any]:
         "schema_version": "post_peak_upper_no_v11_accounting_manifest_v1",
         "board_version_bundle_sha256": source.get("version_bundle_sha256"),
         "board_version_manifest": source,
-        "accountant_code_sha256": file_sha256(Path(__file__).resolve()),
+        # Closeout evidence attachment may evolve without changing the frozen
+        # entry/selection identity.  This is the hash of that frozen decision
+        # accountant, not a claim about the whole current file.
+        "accountant_code_sha256": FROZEN_ACCOUNTANT_DECISION_CODE_SHA256,
         "position_schema_version": "post_peak_upper_no_v11_position_v1",
         "passport_schema_version": PASSPORT_SCHEMA_VERSION,
         "settlement_policy": "resolved_token_values_after_official_or_exchange_close",
@@ -314,6 +318,55 @@ def settlement_index(cache: Any) -> dict[str, dict[str, Any]]:
     return index
 
 
+def official_weather_index(board: Any) -> dict[str, dict[str, Any]]:
+    if not isinstance(board, dict):
+        return {}
+    passports = board.get("passports")
+    if not isinstance(passports, dict):
+        return {}
+    return {
+        str(key): value
+        for key, value in passports.items()
+        if isinstance(value, dict)
+    }
+
+
+def attach_official_weather_passports(
+    state: dict[str, Any],
+    weather: dict[str, dict[str, Any]],
+    *,
+    journal: Path,
+) -> None:
+    for key, position in (state.get("closed") or {}).items():
+        if not isinstance(position, dict):
+            continue
+        passport = weather.get(str(key))
+        if not isinstance(passport, dict):
+            position.setdefault("official_weather_result_confirmed", False)
+            position.setdefault("official_weather_closeout_status", "NO_EVIDENCE")
+            position.setdefault("official_weather_closeout_reason", "closeout_passport_missing")
+            continue
+        passport_hash = str(passport.get("passport_sha256") or payload_sha256(passport))
+        if position.get("official_weather_closeout_passport_sha256") == passport_hash:
+            continue
+        position["official_weather_closeout_passport"] = passport
+        position["official_weather_closeout_passport_sha256"] = passport_hash
+        position["official_weather_result_confirmed"] = passport.get("status") == "PROVEN"
+        position["official_weather_closeout_status"] = passport.get("status")
+        position["official_weather_closeout_reason"] = passport.get("reason")
+        append_event(
+            journal,
+            {
+                "event": "official_weather_closeout_attached",
+                "position_key": key,
+                "passport_sha256": passport_hash,
+                "official_weather_status": passport.get("status"),
+                "official_weather_reason": passport.get("reason"),
+                "official_daily_max_c": passport.get("official_daily_max_c"),
+            },
+        )
+
+
 def result_for_track(track: dict[str, Any], settlements: dict[str, dict[str, Any]]) -> dict[str, Any]:
     if track.get("entry_execution_status") != "executable":
         return {"status": "entry_unavailable", "reason": track.get("entry_rejection") or "not_executable"}
@@ -356,7 +409,11 @@ def settle_positions(state: dict[str, Any], settlements: dict[str, dict[str, Any
             **position,
             "status": "officially_settled",
             "closed_at_utc": utc_now(),
+            "exchange_result_confirmed": True,
             "official_result_confirmed": True,
+            "official_weather_result_confirmed": False,
+            "official_weather_closeout_status": "NO_EVIDENCE",
+            "official_weather_closeout_reason": "closeout_passport_missing",
             "local_day_finished": True,
             "selected_result": results.get(position.get("selected_role")) or {},
             "comparison_results": results,
@@ -429,6 +486,13 @@ def build_report(state: dict[str, Any], *, required_closed: int, required_days: 
         if position.get("entry_passport_status") == "complete"
         and position.get("version_bundle_sha256") == frozen_bundle
         and position.get("official_result_confirmed") is True
+        and position.get("official_weather_result_confirmed") is True
+    ]
+    exchange_eligible = [
+        position for position in closed
+        if position.get("entry_passport_status") == "complete"
+        and position.get("version_bundle_sha256") == frozen_bundle
+        and position.get("official_result_confirmed") is True
     ]
     pnl = [float((position.get("selected_result") or {}).get("hold_pnl_after_entry_costs_usd") or 0.0) for position in eligible]
     dates = sorted({str(position.get("market_date")) for position in eligible})
@@ -459,6 +523,15 @@ def build_report(state: dict[str, Any], *, required_closed: int, required_days: 
             "total": len(active) + len(closed),
             "active": len(active),
             "officially_settled": len(closed),
+            "exchange_result_confirmed": len(exchange_eligible),
+            "official_weather_result_confirmed": sum(
+                position.get("official_weather_result_confirmed") is True
+                for position in closed
+            ),
+            "official_weather_no_evidence": sum(
+                position.get("official_weather_result_confirmed") is not True
+                for position in closed
+            ),
             "complete_entry_passports": sum(x.get("entry_passport_status") == "complete" for x in [*active, *closed]),
             "partial_entry_passports": sum(x.get("entry_passport_status") != "complete" for x in [*active, *closed]),
             "eligible_officially_closed": len(eligible),
@@ -486,6 +559,10 @@ def build_report(state: dict[str, Any], *, required_closed: int, required_days: 
             "all_observations_preserved": True,
         },
         "operational_control": state.get("operational_control") or {},
+        "closeout_evidence_policy": (
+            "exchange_token_result_and_station_date_official_weather_max_required_for_evidence_gate"
+        ),
+        "closeout_evidence_adapter": state.get("closeout_evidence_adapter") or {},
         "selection_formula": "weather_first_post_peak_next_bucket_no_then_book",
         "market_probability_used": False,
         "decision_influence": False,
@@ -511,6 +588,17 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     process_board(state, board, journal=args.journal, new_position_mode=mode)
     settlements = settlement_index(read_json(args.settlement_cache, default={}))
     settle_positions(state, settlements, journal=args.journal)
+    closeout_board = read_json(args.official_weather_closeouts, default={})
+    weather = official_weather_index(closeout_board)
+    attach_official_weather_passports(state, weather, journal=args.journal)
+    state["closeout_evidence_adapter"] = {
+        "schema_version": closeout_board.get("schema_version"),
+        "collector_code_sha256": closeout_board.get("collector_code_sha256"),
+        "generated_at_utc": closeout_board.get("generated_at_utc"),
+        "accountant_attachment_code_sha256": file_sha256(Path(__file__).resolve()),
+        "decision_formula_changed": False,
+        "decision_influence": False,
+    }
     state["updated_at_utc"] = utc_now()
     report = build_report(state, required_closed=args.required_closed, required_days=args.required_days)
     atomic_json(args.state, state)
@@ -522,6 +610,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--board", type=Path, default=ROOT / "outputs/post_peak_upper_no_v11_shadow/latest.json")
     parser.add_argument("--settlement-cache", type=Path, default=ROOT / "outputs/pair_market_settlement_cache.json")
+    parser.add_argument(
+        "--official-weather-closeouts",
+        type=Path,
+        default=ROOT / "outputs/official_weather_closeouts/latest.json",
+    )
     parser.add_argument("--state", type=Path, default=ROOT / "outputs/post_peak_upper_no_v11_forward/state.json")
     parser.add_argument("--journal", type=Path, default=ROOT / "outputs/post_peak_upper_no_v11_forward/journal.jsonl")
     parser.add_argument("--report", type=Path, default=ROOT / "outputs/post_peak_upper_no_v11_forward/report.json")

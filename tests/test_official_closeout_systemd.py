@@ -1,0 +1,24 @@
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_official_closeout_and_causal_comparison_are_paper_shadow_units():
+    closeout = (
+        ROOT / "deploy/systemd/weather-official-closeout-shadow.service"
+    ).read_text(encoding="utf-8")
+    comparison = (
+        ROOT / "deploy/systemd/weather-v11-v12-causal-comparison.service"
+    ).read_text(encoding="utf-8")
+    forward = (
+        ROOT / "deploy/systemd/weather-post-peak-upper-no-v11-forward.service"
+    ).read_text(encoding="utf-8")
+    assert "build_official_weather_closeouts.py" in closeout
+    assert "MemoryMax=256M" in closeout
+    assert "InaccessiblePaths=/root/.ssh /root/.config" in closeout
+    assert "compare_v11_v12_causal.py" in comparison
+    assert "PrivateNetwork=true" in comparison
+    assert "--official-weather-closeouts" in forward
+    assert "orders" not in closeout.lower()
+    assert "telegram" not in closeout.lower()

@@ -53,6 +53,10 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         outputs / "source_aligned_v12_shadow" / "journal_state.json"
     )
     v11_state = read_json(outputs / "post_peak_upper_no_v11_forward" / "state.json")
+    official_closeouts = read_json(outputs / "official_weather_closeouts" / "latest.json")
+    causal_comparison = read_json(
+        outputs / "v11_v12_causal_comparison" / "latest.json"
+    )
     master = read_json(outputs / "project_paper_accounting" / "master.json")
     cases = board.get("cases") if isinstance(board.get("cases"), list) else []
     atomic_cases = sum(case.get("atomic_generation_status") == "complete" for case in cases if isinstance(case, dict))
@@ -127,6 +131,26 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     v11_master_linked = bool(
         v11_manifest_present and master_v11_positions == v11_expected_positions
     )
+    closeout_passports = (
+        official_closeouts.get("passports")
+        if isinstance(official_closeouts.get("passports"), dict)
+        else {}
+    )
+    closeout_proven = sum(
+        isinstance(row, dict)
+        and row.get("status") == "PROVEN"
+        and row.get("source_finalized") is True
+        and row.get("date_aligned") is True
+        and row.get("station_aligned") is True
+        and row.get("official_daily_max_c") is not None
+        for row in closeout_passports.values()
+    )
+    causal_summary = (
+        causal_comparison.get("summary")
+        if isinstance(causal_comparison.get("summary"), dict)
+        else {}
+    )
+    causal_comparable = int(causal_summary.get("causally_comparable") or 0)
     checks = [
         check(
             "weather_to_book_generation",
@@ -179,6 +203,31 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
                 "v11_state_positions": v11_expected_positions,
                 "master_v11_positions": master_v11_positions,
                 "v11_source_manifest_present": v11_manifest_present,
+            },
+        ),
+        check(
+            "official_weather_closeout_passports",
+            "PROVEN" if closeout_proven else "NO_EVIDENCE",
+            "station_date_official_daily_max_finalized_and_archived"
+            if closeout_proven
+            else "no_finalized_station_date_official_weather_closeout",
+            {
+                "requested": len(closeout_passports),
+                "proven": closeout_proven,
+                "no_evidence": len(closeout_passports) - closeout_proven,
+            },
+        ),
+        check(
+            "v11_v12_causal_comparison",
+            "PROVEN" if causal_comparable else "NO_EVIDENCE",
+            "same_station_date_v12_evidence_existed_before_v11_entry"
+            if causal_comparable
+            else "no_same_event_v12_record_known_at_or_before_v11_entry",
+            {
+                "v11_positions": int(causal_summary.get("v11_positions") or 0),
+                "causally_comparable": causal_comparable,
+                "no_evidence": int(causal_summary.get("no_evidence") or 0),
+                "v12_scored": int(causal_summary.get("v12_scored") or 0),
             },
         ),
         check(

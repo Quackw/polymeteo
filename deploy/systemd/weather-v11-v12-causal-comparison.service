@@ -1,0 +1,22 @@
+[Unit]
+Description=Compare v11 and v12 on causal same-event paper evidence
+After=weather-post-peak-upper-no-v11-forward.service weather-source-aligned-v12-shadow.service weather-official-closeout-shadow.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/v11_v12_causal_comparison
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/compare_v11_v12_causal.py --v11-state /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json --v12-journal-dir /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal --official-weather-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output /opt/weather-hunt/new-chat/outputs/v11_v12_causal_comparison/latest.json
+Nice=19
+CPUQuota=10%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/compare_v11_v12_causal.py /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/v11_v12_causal_comparison
+InaccessiblePaths=/root/.ssh /root/.config

@@ -237,8 +237,10 @@ def test_forward_accountant_opens_one_paper_position_and_settles_it(tmp_path: Pa
     state_path = tmp_path / "state.json"
     journal_path = tmp_path / "journal.jsonl"
     report_path = tmp_path / "report.json"
+    closeout_path = tmp_path / "official_weather_closeouts.json"
     board_path.write_text(json.dumps(board), encoding="utf-8")
     cache_path.write_text("{}", encoding="utf-8")
+    closeout_path.write_text("{}", encoding="utf-8")
     command = [
         sys.executable,
         str(ACCOUNTANT_PATH),
@@ -246,6 +248,8 @@ def test_forward_accountant_opens_one_paper_position_and_settles_it(tmp_path: Pa
         str(board_path),
         "--settlement-cache",
         str(cache_path),
+        "--official-weather-closeouts",
+        str(closeout_path),
         "--state",
         str(state_path),
         "--journal",
@@ -278,9 +282,34 @@ def test_forward_accountant_opens_one_paper_position_and_settles_it(tmp_path: Pa
         ),
         encoding="utf-8",
     )
+    closeout_path.write_text(
+        json.dumps(
+            {
+                "schema_version": "official_weather_closeout_board_v1",
+                "collector_code_sha256": "c" * 64,
+                "generated_at_utc": "2026-08-04T06:01:00Z",
+                "passports": {
+                    "KLAX|2026-08-03": {
+                        "schema_version": "official_weather_closeout_passport_v1",
+                        "station": "KLAX",
+                        "market_date": "2026-08-03",
+                        "status": "PROVEN",
+                        "reason": "official_station_date_daily_max_finalized",
+                        "official_daily_max_c": 22.8,
+                        "source_finalized": True,
+                        "date_aligned": True,
+                        "station_aligned": True,
+                        "passport_sha256": "d" * 64,
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
     subprocess.run(command, cwd="/tmp", check=True, capture_output=True, text=True)
     report = json.loads(report_path.read_text(encoding="utf-8"))
     assert report["positions"]["eligible_officially_closed"] == 1
+    assert report["positions"]["official_weather_result_confirmed"] == 1
     assert report["selected_portfolio"]["wins"] == 1
     assert report["selected_portfolio"]["hold_pnl_after_entry_costs_usd"] > 0
     assert report["selected_portfolio"]["pnl_without_largest_winner_usd"] == 0

@@ -1,0 +1,624 @@
+#!/usr/bin/env python3
+"""Build durable station/date official-weather closeout passports.
+
+This is a paper/shadow evidence collector.  It never decides or executes a
+trade.  Missing, partial, future, and mismatched source evidence is retained as
+an explicit passport instead of being converted into a successful closeout.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib
+import json
+import math
+import os
+import re
+import sys
+import tempfile
+import urllib.parse
+import urllib.request
+import urllib.error
+from datetime import date, datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA_VERSION = "official_weather_closeout_board_v1"
+PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v1"
+JOURNAL_SCHEMA_VERSION = "official_weather_closeout_event_v1"
+SAFETY = {
+    "paper_only": True,
+    "decision_influence": False,
+    "telegram_sent": False,
+    "orders_sent": False,
+    "live_changed": False,
+    "risk_changed": False,
+}
+HKO_DAILY_EXTRACT_URL = (
+    "https://www.weather.gov.hk/cis/dailyExtract/"
+    "dailyExtract_{year}{month:02d}.xml"
+)
+
+
+def now_utc() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def canonical_hash(value: Any) -> str:
+    raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()
+
+
+def file_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def read_json(path: Path, default: Any) -> Any:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def atomic_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def append_jsonl(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def number(value: Any) -> float | None:
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def position_contract(position: dict[str, Any]) -> dict[str, Any]:
+    value = ((position.get("entry_passport") or {}).get("station_contract"))
+    return value if isinstance(value, dict) else {}
+
+
+def source_kind(position: dict[str, Any]) -> str:
+    contract = position_contract(position)
+    official = str((contract.get("source_roles") or {}).get("official_settlement") or "").lower()
+    station = str(position.get("settlement_station") or contract.get("settlement_station") or "").upper()
+    if station == "HKO" or "hko_daily_extract" in official:
+        return "hko_daily_extract"
+    if "weather_underground" in official:
+        return "wu_daily_history"
+    if station in {"LLBG", "LTFM", "UUWW"} or "noaa" in official:
+        return "noaa_wrh_timeseries"
+    return "source_unknown"
+
+
+def required_station_dates(state: dict[str, Any]) -> list[dict[str, Any]]:
+    rows: dict[str, dict[str, Any]] = {}
+    for lifecycle in ("active", "closed"):
+        collection = state.get(lifecycle)
+        if not isinstance(collection, dict):
+            continue
+        for position in collection.values():
+            if not isinstance(position, dict):
+                continue
+            station = str(
+                position.get("settlement_station")
+                or position_contract(position).get("settlement_station")
+                or ""
+            ).upper()
+            market_date = str(position.get("market_date") or "")
+            try:
+                date.fromisoformat(market_date)
+            except ValueError:
+                continue
+            if station:
+                rows[f"{station}|{market_date}"] = {
+                    "station": station,
+                    "market_date": market_date,
+                    "source_kind": source_kind(position),
+                    "settlement_source": position_contract(position).get("source_roles", {}).get(
+                        "official_settlement"
+                    ),
+                    "bucket_rule": position_contract(position).get("bucket_rule"),
+                    "market_temperature_unit": position_contract(position).get(
+                        "market_temperature_unit"
+                    ),
+                }
+    return [rows[key] for key in sorted(rows)]
+
+
+def base_passport(request: dict[str, Any], *, collected_at: str) -> dict[str, Any]:
+    return {
+        "schema_version": PASSPORT_SCHEMA_VERSION,
+        "station": request["station"],
+        "market_date": request["market_date"],
+        "source_kind": request["source_kind"],
+        "settlement_source": request.get("settlement_source"),
+        "bucket_rule": request.get("bucket_rule"),
+        "market_temperature_unit": request.get("market_temperature_unit"),
+        "collected_at_utc": collected_at,
+        "status": "NO_EVIDENCE",
+        "reason": "source_not_collected",
+        "official_daily_max_c": None,
+        "source_finalized": False,
+        "date_aligned": False,
+        "station_aligned": False,
+        "decision_influence": False,
+        "safety": SAFETY,
+    }
+
+
+def finalized_passport(
+    request: dict[str, Any],
+    *,
+    collected_at: str,
+    value_c: float,
+    source_url: str,
+    source_observed_at: Any,
+    source_payload_hash: str,
+    detail: dict[str, Any],
+) -> dict[str, Any]:
+    return {
+        **base_passport(request, collected_at=collected_at),
+        "status": "PROVEN",
+        "reason": "official_station_date_daily_max_finalized",
+        "official_daily_max_c": value_c,
+        "source_finalized": True,
+        "date_aligned": True,
+        "station_aligned": True,
+        "source_url": source_url,
+        "source_observed_at": source_observed_at,
+        "source_payload_sha256": source_payload_hash,
+        "source_detail": detail,
+    }
+
+
+def collect_wu(
+    request: dict[str, Any],
+    *,
+    collected_at: str,
+    stations: dict[str, Any],
+    wu_source: Any,
+) -> dict[str, Any]:
+    passport = base_passport(request, collected_at=collected_at)
+    station = request["station"]
+    config = stations.get(station)
+    if not isinstance(config, dict):
+        return {**passport, "reason": "station_missing_from_executor_registry"}
+    try:
+        raw = wu_source.fetch_wu_daily_history_summary(station)
+        entry = wu_source.build_wu_history_confirm_entry(
+            station,
+            config,
+            raw,
+            target_local_date=request["market_date"],
+            now_utc=datetime.now(timezone.utc),
+        )
+    except Exception as exc:  # source failure must become evidence, not a crash
+        return {**passport, "reason": "wu_fetch_failed", "source_error": str(exc)}
+    detail = {
+        key: entry.get(key)
+        for key in (
+            "target_local_date",
+            "current_local_date",
+            "source_row_valid_local",
+            "source_row_valid_utc",
+            "source_summary_min_c",
+            "source_summary_bucket",
+            "confirm_status",
+            "fetched_at_utc",
+        )
+    }
+    maximum = number(entry.get("source_summary_max_c"))
+    aligned = (
+        str(entry.get("icao") or "").upper() == station
+        and str(entry.get("target_local_date") or "") == request["market_date"]
+    )
+    if maximum is None or entry.get("finalized") is not True or not aligned:
+        return {
+            **passport,
+            "reason": str(entry.get("confirm_status") or "wu_final_not_available"),
+            "date_aligned": str(entry.get("target_local_date") or "") == request["market_date"],
+            "station_aligned": str(entry.get("icao") or "").upper() == station,
+            "source_url": entry.get("source_url"),
+            "source_observed_at": entry.get("fetched_at_utc"),
+            "source_payload_sha256": canonical_hash(entry),
+            "source_detail": detail,
+        }
+    return finalized_passport(
+        request,
+        collected_at=collected_at,
+        value_c=maximum,
+        source_url=str(entry.get("source_url") or ""),
+        source_observed_at=entry.get("fetched_at_utc"),
+        source_payload_hash=canonical_hash(entry),
+        detail=detail,
+    )
+
+
+def hko_archive_rows(archive: Path) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    if not archive.exists():
+        return result
+    paths = sorted(archive.glob("*.jsonl")) if archive.is_dir() else [archive]
+    for path in paths:
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                result.append(row)
+    return result
+
+
+def collect_hko(
+    request: dict[str, Any],
+    *,
+    collected_at: str,
+    archive_rows: list[dict[str, Any]],
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> dict[str, Any]:
+    passport = base_passport(request, collected_at=collected_at)
+    matching = [
+        row
+        for row in archive_rows
+        if str(row.get("date") or "") == request["market_date"]
+        and str(row.get("settlement_station") or "").upper() == "HKO"
+        and number(row.get("hko_final_daily_max_c")) is not None
+        and row.get("final_published") is True
+    ]
+    if not matching:
+        market_day = date.fromisoformat(request["market_date"])
+        source_url = HKO_DAILY_EXTRACT_URL.format(
+            year=market_day.year, month=market_day.month
+        )
+        try:
+            source_request = urllib.request.Request(
+                source_url,
+                headers={"User-Agent": "polymeteo-official-closeout-shadow/1.0"},
+            )
+            with opener(source_request, timeout=20) as response:
+                raw_text = response.read().decode("utf-8", errors="replace")
+            raw = json.loads(raw_text)
+            value = None
+            for month in raw.get("stn", {}).get("data", []):
+                if int(month.get("month", -1)) != market_day.month:
+                    continue
+                for day_row in month.get("dayData", []):
+                    if (
+                        isinstance(day_row, list)
+                        and len(day_row) >= 3
+                        and str(day_row[0]).strip().isdigit()
+                        and int(str(day_row[0]).strip()) == market_day.day
+                    ):
+                        value = number(day_row[2])
+                        break
+            if value is None:
+                return {
+                    **passport,
+                    "reason": "hko_final_not_published",
+                    "source_url": source_url,
+                    "source_payload_sha256": canonical_hash(raw),
+                }
+            return finalized_passport(
+                request,
+                collected_at=collected_at,
+                value_c=value,
+                source_url=source_url,
+                source_observed_at=collected_at,
+                source_payload_hash=canonical_hash(raw),
+                detail={
+                    "date": request["market_date"],
+                    "final_published": True,
+                    "final_source_status": "published_from_target_date_daily_extract",
+                    "bucket_rule": "one_decimal_floor",
+                },
+            )
+        except urllib.error.HTTPError as exc:
+            reason = "hko_final_not_published" if exc.code == 404 else "hko_final_fetch_failed"
+            return {**passport, "reason": reason, "source_error": str(exc)}
+        except Exception as exc:
+            return {
+                **passport,
+                "reason": "hko_final_fetch_failed",
+                "source_error": str(exc),
+            }
+    row = max(matching, key=lambda value: str(value.get("generated_at_utc") or ""))
+    value = number(row.get("hko_final_daily_max_c"))
+    assert value is not None
+    detail = {
+        key: row.get(key)
+        for key in (
+            "date",
+            "final_published",
+            "final_source_status",
+            "collector_version",
+            "collector_sha256",
+            "bucket_rule",
+        )
+    }
+    return finalized_passport(
+        request,
+        collected_at=collected_at,
+        value_c=value,
+        source_url=str(row.get("final_source_url") or ""),
+        source_observed_at=row.get("generated_at_utc"),
+        source_payload_hash=canonical_hash(row),
+        detail=detail,
+    )
+
+
+def fetch_noaa_token(opener: Callable[..., Any]) -> str:
+    request = urllib.request.Request(
+        "https://www.weather.gov/source/wrh/apiKey.js",
+        headers={"User-Agent": "polymeteo-official-closeout-shadow/1.0"},
+    )
+    with opener(request, timeout=20) as response:
+        text = response.read().decode("utf-8", errors="replace")
+    match = re.search(r"mesoToken=['\"]([a-zA-Z0-9]+)", text)
+    if not match:
+        raise ValueError("NOAA WRH public API token not found")
+    return match.group(1)
+
+
+def collect_noaa(
+    request: dict[str, Any],
+    *,
+    collected_at: str,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> dict[str, Any]:
+    passport = base_passport(request, collected_at=collected_at)
+    station = request["station"]
+    market_date = request["market_date"]
+    try:
+        token = fetch_noaa_token(opener)
+        compact = market_date.replace("-", "")
+        query = urllib.parse.urlencode(
+            {
+                "STID": station,
+                "showemptystations": 1,
+                "units": "metric",
+                "start": f"{compact}0000",
+                "end": f"{compact}2359",
+                "complete": 1,
+                "token": token,
+                "obtimezone": "local",
+            }
+        )
+        url = f"https://api.synopticdata.com/v2/stations/timeseries?{query}"
+        source_request = urllib.request.Request(
+            url, headers={"User-Agent": "polymeteo-official-closeout-shadow/1.0"}
+        )
+        with opener(source_request, timeout=30) as response:
+            raw = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        return {**passport, "reason": "noaa_wrh_fetch_failed", "source_error": str(exc)}
+    stations = raw.get("STATION") if isinstance(raw, dict) else None
+    row = stations[0] if isinstance(stations, list) and stations and isinstance(stations[0], dict) else {}
+    observed_station = str(row.get("STID") or "").upper()
+    observations = row.get("OBSERVATIONS") if isinstance(row.get("OBSERVATIONS"), dict) else {}
+    times = list(observations.get("date_time") or [])
+    temperatures = list(observations.get("air_temp_set_1") or [])
+    values = [
+        value
+        for timestamp, raw_value in zip(times, temperatures)
+        if str(timestamp or "")[:10] == market_date and (value := number(raw_value)) is not None
+    ]
+    aligned = observed_station == station
+    detail = {
+        "reported_station": observed_station or None,
+        "timezone": row.get("TIMEZONE"),
+        "observations": len(values),
+        "first_observation_local": times[0] if times else None,
+        "last_observation_local": times[-1] if times else None,
+        "source_note": "weather.gov WRH labels displayed observations preliminary",
+    }
+    if not aligned or not values:
+        return {
+            **passport,
+            "reason": "noaa_wrh_station_or_date_observations_missing",
+            "station_aligned": aligned,
+            "date_aligned": bool(values),
+            "source_url": "https://www.weather.gov/wrh/timeseries?" + urllib.parse.urlencode({"site": station}),
+            "source_payload_sha256": canonical_hash(raw),
+            "source_detail": detail,
+        }
+    # WRH itself labels these displayed observations preliminary and subject
+    # to later quality control.  Preserve the day maximum, but never call it a
+    # finalized official result without a separate final product.
+    return {
+        **passport,
+        "status": "PARTIAL",
+        "reason": "noaa_wrh_daily_max_preliminary_not_finalized",
+        "official_daily_max_c": max(values),
+        "source_finalized": False,
+        "date_aligned": True,
+        "station_aligned": True,
+        "source_url": "https://www.weather.gov/wrh/timeseries?"
+        + urllib.parse.urlencode({"site": station}),
+        "source_observed_at": times[-1] if times else None,
+        "source_payload_sha256": canonical_hash(raw),
+        "source_detail": detail,
+    }
+
+
+def load_executor(executor_root: Path) -> tuple[dict[str, Any], Any]:
+    root = str(executor_root.resolve())
+    sys.path.insert(0, root)
+    try:
+        unified = importlib.import_module("polymeteo_unified")
+        source = importlib.import_module("project_wu_history_confirm")
+        return dict(unified.STATIONS), source
+    finally:
+        if root in sys.path:
+            sys.path.remove(root)
+
+
+def build(
+    state: dict[str, Any],
+    *,
+    executor_root: Path,
+    hko_archive: Path,
+    previous: dict[str, Any] | None = None,
+    collected_at: str | None = None,
+    wu_context: tuple[dict[str, Any], Any] | None = None,
+    noaa_opener: Callable[..., Any] = urllib.request.urlopen,
+) -> dict[str, Any]:
+    collected_at = collected_at or now_utc()
+    requests = required_station_dates(state)
+    need_wu = any(row["source_kind"] == "wu_daily_history" for row in requests)
+    stations: dict[str, Any] = {}
+    wu_source: Any = None
+    if need_wu:
+        try:
+            stations, wu_source = wu_context or load_executor(executor_root)
+        except Exception as exc:
+            wu_source = exc
+    hko_rows = hko_archive_rows(hko_archive)
+    passports: dict[str, dict[str, Any]] = {}
+    for request in requests:
+        kind = request["source_kind"]
+        if kind == "wu_daily_history":
+            if isinstance(wu_source, Exception) or wu_source is None:
+                passport = {
+                    **base_passport(request, collected_at=collected_at),
+                    "reason": "wu_executor_import_failed",
+                    "source_error": str(wu_source),
+                }
+            else:
+                passport = collect_wu(
+                    request,
+                    collected_at=collected_at,
+                    stations=stations,
+                    wu_source=wu_source,
+                )
+        elif kind == "hko_daily_extract":
+            passport = collect_hko(
+                request,
+                collected_at=collected_at,
+                archive_rows=hko_rows,
+                opener=noaa_opener,
+            )
+        elif kind == "noaa_wrh_timeseries":
+            passport = collect_noaa(
+                request, collected_at=collected_at, opener=noaa_opener
+            )
+        else:
+            passport = {
+                **base_passport(request, collected_at=collected_at),
+                "reason": "official_source_adapter_missing",
+            }
+        stable = {
+            key: value
+            for key, value in passport.items()
+            if key not in {"collected_at_utc", "passport_sha256"}
+        }
+        passport["passport_sha256"] = canonical_hash(stable)
+        passports[f"{request['station']}|{request['market_date']}"] = passport
+    proven = sum(row.get("status") == "PROVEN" for row in passports.values())
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "generated_at_utc": collected_at,
+        "collector_code_sha256": file_hash(Path(__file__).resolve()),
+        "passports": passports,
+        "summary": {
+            "requested": len(passports),
+            "proven": proven,
+            "no_evidence": len(passports) - proven,
+            "source_kinds": sorted({row.get("source_kind") for row in passports.values()}),
+        },
+        "previous_board_sha256": (
+            canonical_hash(previous) if isinstance(previous, dict) and previous else None
+        ),
+        "safety": SAFETY,
+    }
+
+
+def publish(output: Path, journal: Path, board: dict[str, Any], previous: dict[str, Any]) -> None:
+    old = previous.get("passports") if isinstance(previous.get("passports"), dict) else {}
+    for key, passport in board["passports"].items():
+        prior = old.get(key) if isinstance(old.get(key), dict) else {}
+        if prior.get("passport_sha256") == passport.get("passport_sha256"):
+            continue
+        append_jsonl(
+            journal,
+            {
+                "schema_version": JOURNAL_SCHEMA_VERSION,
+                "event": "official_weather_closeout_observed",
+                "recorded_at_utc": board["generated_at_utc"],
+                "position_key": key,
+                "passport": passport,
+                "safety": SAFETY,
+            },
+        )
+    atomic_json(output, board)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--v11-state",
+        type=Path,
+        default=ROOT / "outputs/post_peak_upper_no_v11_forward/state.json",
+    )
+    parser.add_argument("--executor-root", type=Path, required=True)
+    parser.add_argument(
+        "--hko-archive",
+        type=Path,
+        default=ROOT / "outputs/hko_official_temperature_archive",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=ROOT / "outputs/official_weather_closeouts/latest.json",
+    )
+    parser.add_argument(
+        "--journal",
+        type=Path,
+        default=ROOT / "outputs/official_weather_closeouts/journal.jsonl",
+    )
+    args = parser.parse_args()
+    state = read_json(args.v11_state, {})
+    previous = read_json(args.output, {})
+    board = build(
+        state,
+        executor_root=args.executor_root,
+        hko_archive=args.hko_archive,
+        previous=previous,
+    )
+    publish(args.output, args.journal, board, previous)
+    print(json.dumps(board["summary"], ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

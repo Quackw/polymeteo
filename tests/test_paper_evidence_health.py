@@ -22,6 +22,8 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["v12_promotion_gate"]["state"] == "NO_EVIDENCE"
     assert checks["v12_decision_journal"]["state"] == "NO_EVIDENCE"
     assert checks["v11_master_accounting"]["state"] == "NO_EVIDENCE"
+    assert checks["official_weather_closeout_passports"]["state"] == "NO_EVIDENCE"
+    assert checks["v11_v12_causal_comparison"]["state"] == "NO_EVIDENCE"
 
 
 def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) -> None:
@@ -63,6 +65,25 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     write_json(tmp_path / "project_paper_accounting/master.json", {
         "summary": {"by_version": {"v11": {"positions": 2}}},
         "source_manifests": [{"model_version": "v11"}],
+    })
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "passports": {
+            "one": {
+                "status": "PROVEN",
+                "source_finalized": True,
+                "date_aligned": True,
+                "station_aligned": True,
+                "official_daily_max_c": 31.0,
+            }
+        }
+    })
+    write_json(tmp_path / "v11_v12_causal_comparison/latest.json", {
+        "summary": {
+            "v11_positions": 2,
+            "causally_comparable": 1,
+            "no_evidence": 1,
+            "v12_scored": 1,
+        }
     })
     report = build(tmp_path)
     assert report["overall_status"] == "NEEDS_EVIDENCE"

@@ -1,0 +1,316 @@
+#!/usr/bin/env python3
+"""Compare frozen v11 and source-aligned v12 only on causal same-event evidence."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import tempfile
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SAFETY = {
+    "paper_only": True,
+    "decision_influence": False,
+    "telegram_sent": False,
+    "orders_sent": False,
+    "live_changed": False,
+    "risk_changed": False,
+}
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def parse_time(value: Any) -> datetime | None:
+    try:
+        result = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if result.tzinfo is None:
+        result = result.replace(tzinfo=timezone.utc)
+    return result.astimezone(timezone.utc)
+
+
+def atomic_json(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def journal_records(directory: Path) -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    for path in sorted(directory.glob("decisions_*.jsonl")):
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        for line in lines:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict):
+                records.append(row)
+    return records
+
+
+def station_date(position: dict[str, Any]) -> tuple[str, str]:
+    contract = ((position.get("entry_passport") or {}).get("station_contract") or {})
+    station = str(
+        position.get("settlement_station")
+        or contract.get("settlement_station")
+        or position.get("icao")
+        or ""
+    ).upper()
+    return station, str(position.get("market_date") or "")
+
+
+def record_event(
+    record: dict[str, Any], station: str, market_date: str
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    receipt = next(
+        (
+            row
+            for row in record.get("event_receipts") or []
+            if isinstance(row, dict)
+            and str(row.get("icao") or "").upper() == station
+            and str(row.get("local_date") or "") == market_date
+        ),
+        None,
+    )
+    selected = next(
+        (
+            row
+            for row in record.get("selection_events") or []
+            if isinstance(row, dict)
+            and str(row.get("icao") or "").upper() == station
+            and str(row.get("local_date") or "") == market_date
+        ),
+        None,
+    )
+    return receipt, selected
+
+
+def causal_record(
+    records: list[dict[str, Any]],
+    *,
+    station: str,
+    market_date: str,
+    cutoff: datetime,
+) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None] | None:
+    candidates = []
+    for record in records:
+        generated = parse_time(record.get("board_generated_at_utc"))
+        if generated is None or generated > cutoff:
+            continue
+        receipt, selected = record_event(record, station, market_date)
+        if receipt is not None:
+            candidates.append((generated, record, receipt, selected))
+    if not candidates:
+        return None
+    _, record, receipt, selected = max(candidates, key=lambda row: row[0])
+    return record, receipt, selected
+
+
+def c_to_market(value_c: float, unit: str) -> float:
+    return value_c * 9.0 / 5.0 + 32.0 if unit.upper() == "F" else value_c
+
+
+def winning_bucket(value_c: float, passport: dict[str, Any]) -> int:
+    value = c_to_market(value_c, str(passport.get("market_temperature_unit") or "C"))
+    if passport.get("bucket_rule") == "one_decimal_floor":
+        return math.floor(value)
+    return math.floor(value + 0.5)
+
+
+def score_v12(
+    event: dict[str, Any] | None,
+    weather_passport: dict[str, Any] | None,
+) -> dict[str, Any]:
+    if not isinstance(event, dict):
+        return {"status": "not_selected"}
+    selection = event.get("single_monetary_shadow_selection")
+    if not isinstance(selection, dict):
+        return {"status": "not_selected"}
+    if not isinstance(weather_passport, dict) or weather_passport.get("status") != "PROVEN":
+        return {"status": "NO_EVIDENCE", "reason": "official_weather_closeout_missing"}
+    value_c = weather_passport.get("official_daily_max_c")
+    try:
+        value_c = float(value_c)
+        selected_bucket = int(float(selection.get("bucket_label")))
+    except (TypeError, ValueError):
+        return {"status": "NO_EVIDENCE", "reason": "non_numeric_bucket_or_weather_max"}
+    actual_bucket = winning_bucket(value_c, weather_passport)
+    side = str(selection.get("side") or "").upper()
+    won = actual_bucket == selected_bucket if side == "YES" else actual_bucket != selected_bucket
+    alternative = (event.get("alternatives") or {}).get(selection.get("role")) or {}
+    execution = alternative.get("execution") if isinstance(alternative, dict) else {}
+    if not isinstance(execution, dict) or execution.get("entry_execution_status") != "executable":
+        return {"status": "NO_EVIDENCE", "reason": "v12_execution_not_proven"}
+    shares = float(execution.get("shares") or 0.0)
+    stake = float(execution.get("stake_usd") or 0.0)
+    fee = float(execution.get("entry_fee_usd") or 0.0)
+    pnl = shares * (1.0 if won else 0.0) - stake - fee
+    return {
+        "status": "scored",
+        "won": won,
+        "actual_bucket": actual_bucket,
+        "official_daily_max_c": value_c,
+        "hold_pnl_after_entry_costs_usd": round(pnl, 6),
+    }
+
+
+def build(
+    v11_state: dict[str, Any],
+    records: list[dict[str, Any]],
+    closeouts: dict[str, Any],
+) -> dict[str, Any]:
+    weather = closeouts.get("passports") if isinstance(closeouts.get("passports"), dict) else {}
+    positions: list[dict[str, Any]] = []
+    for lifecycle in ("closed", "active"):
+        collection = v11_state.get(lifecycle)
+        if not isinstance(collection, dict):
+            continue
+        for key, position in collection.items():
+            if not isinstance(position, dict):
+                continue
+            station, market_date = station_date(position)
+            cutoff = parse_time(position.get("opened_at_utc"))
+            row = {
+                "position_key": key,
+                "station": station,
+                "market_date": market_date,
+                "v11_opened_at_utc": position.get("opened_at_utc"),
+                "v11_role": position.get("selected_role"),
+                "v11_bucket": position.get("bucket"),
+                "v11_status": position.get("status"),
+            }
+            if cutoff is None:
+                positions.append(
+                    {
+                        **row,
+                        "comparison_status": "NO_EVIDENCE",
+                        "reason": "v11_entry_time_missing",
+                    }
+                )
+                continue
+            match = causal_record(
+                records,
+                station=station,
+                market_date=market_date,
+                cutoff=cutoff,
+            )
+            if match is None:
+                positions.append(
+                    {
+                        **row,
+                        "comparison_status": "NO_EVIDENCE",
+                        "reason": "no_v12_record_at_or_before_v11_entry",
+                    }
+                )
+                continue
+            record, receipt, event = match
+            selection = (event or {}).get("single_monetary_shadow_selection") or {}
+            score = score_v12(event, weather.get(str(key)))
+            positions.append(
+                {
+                    **row,
+                    "comparison_status": "PROVEN",
+                    "reason": "same_station_date_v12_record_known_by_v11_entry_time",
+                    "v12_board_generated_at_utc": record.get("board_generated_at_utc"),
+                    "v12_capture_generation_id": record.get("capture_generation_id"),
+                    "v12_selected": receipt.get("selected"),
+                    "v12_role": selection.get("role"),
+                    "v12_bucket": selection.get("bucket_label"),
+                    "selection_agreement": (
+                        str(position.get("selected_role")) == str(selection.get("role"))
+                        and str(position.get("bucket")) == str(selection.get("bucket_label"))
+                    )
+                    if selection
+                    else False,
+                    "v12_score": score,
+                }
+            )
+    proven = [row for row in positions if row["comparison_status"] == "PROVEN"]
+    scored = [
+        row["v12_score"]
+        for row in proven
+        if (row.get("v12_score") or {}).get("status") == "scored"
+    ]
+    return {
+        "schema_version": "v11_v12_causal_comparison_v1",
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "summary": {
+            "v11_positions": len(positions),
+            "causally_comparable": len(proven),
+            "no_evidence": len(positions) - len(proven),
+            "selection_agreements": sum(row.get("selection_agreement") is True for row in proven),
+            "v12_scored": len(scored),
+            "v12_hold_pnl_after_entry_costs_usd": round(
+                sum(float(row["hold_pnl_after_entry_costs_usd"]) for row in scored), 6
+            ),
+        },
+        "positions": positions,
+        "causal_policy": (
+            "v12 board must exist for same station/date at or before v11 opened_at; "
+            "later boards are never used to claim a comparison"
+        ),
+        "safety": SAFETY,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--v11-state",
+        type=Path,
+        default=ROOT / "outputs/post_peak_upper_no_v11_forward/state.json",
+    )
+    parser.add_argument(
+        "--v12-journal-dir",
+        type=Path,
+        default=ROOT / "outputs/source_aligned_v12_shadow/journal",
+    )
+    parser.add_argument(
+        "--official-weather-closeouts",
+        type=Path,
+        default=ROOT / "outputs/official_weather_closeouts/latest.json",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=ROOT / "outputs/v11_v12_causal_comparison/latest.json",
+    )
+    args = parser.parse_args()
+    report = build(
+        read_json(args.v11_state),
+        journal_records(args.v12_journal_dir),
+        read_json(args.official_weather_closeouts),
+    )
+    atomic_json(args.output, report)
+    print(json.dumps(report["summary"], ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

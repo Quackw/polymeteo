@@ -1,0 +1,24 @@
+[Unit]
+Description=Collect station/date official weather maxima for paper closeouts
+After=network-online.target weather-wu-history-source-shadow.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-official-closeout-shadow
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/official_weather_closeouts
+ExecStart=/usr/bin/flock --wait 60 /run/weather-official-closeout-shadow/collect.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_official_weather_closeouts.py --v11-state /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json --executor-root /opt/polymeteo_executor --hko-archive /opt/weather-hunt/new-chat/outputs/hko_official_temperature_archive --output /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --journal /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/journal.jsonl
+Nice=19
+CPUQuota=15%
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/polymeteo_executor /opt/weather-hunt/new-chat/work/build_official_weather_closeouts.py /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json /opt/weather-hunt/new-chat/outputs/hko_official_temperature_archive
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts
+InaccessiblePaths=/root/.ssh /root/.config

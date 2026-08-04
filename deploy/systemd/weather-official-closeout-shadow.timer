@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh paper-only official weather closeouts every 15 minutes
+
+[Timer]
+OnBootSec=4min
+OnCalendar=*:06,21,36,51
+RandomizedDelaySec=20
+AccuracySec=30s
+Persistent=true
+Unit=weather-official-closeout-shadow.service
+
+[Install]
+WantedBy=timers.target

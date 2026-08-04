@@ -1,0 +1,254 @@
+import importlib.util
+import json
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "work" / "build_official_weather_closeouts.py"
+SPEC = importlib.util.spec_from_file_location("official_closeouts", SCRIPT)
+assert SPEC and SPEC.loader
+closeouts = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(closeouts)
+
+
+def position(station: str, source: str, market_date: str = "2026-08-03") -> dict:
+    return {
+        "settlement_station": station,
+        "market_date": market_date,
+        "entry_passport": {
+            "station_contract": {
+                "market_station": station,
+                "settlement_station": station,
+                "bucket_rule": "one_decimal_floor" if station == "HKO" else "nearest_integer",
+                "market_temperature_unit": "C",
+                "source_roles": {"official_settlement": source},
+            }
+        },
+    }
+
+
+class FakeWu:
+    @staticmethod
+    def fetch_wu_daily_history_summary(station):
+        assert station == "LIMC"
+        return {
+            "validTimeLocal": ["2026-08-03T07:00:00+02:00"],
+            "validTimeUtc": [1785733200],
+            "temperatureMax": [36.0],
+            "temperatureMin": [23.0],
+        }
+
+    @staticmethod
+    def build_wu_history_confirm_entry(station, config, raw, *, target_local_date, now_utc):
+        assert config["tz"] == "Europe/Rome"
+        return {
+            "icao": station,
+            "target_local_date": target_local_date,
+            "current_local_date": "2026-08-04",
+            "source_row_valid_local": raw["validTimeLocal"][0],
+            "source_row_valid_utc": raw["validTimeUtc"][0],
+            "source_summary_max_c": raw["temperatureMax"][0],
+            "source_summary_min_c": raw["temperatureMin"][0],
+            "source_summary_bucket": 36,
+            "finalized": True,
+            "confirm_status": "finalized_confirmed",
+            "source_url": "https://example.test/wu/LIMC",
+            "fetched_at_utc": "2026-08-04T06:00:00Z",
+        }
+
+
+def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_path: Path) -> None:
+    archive = tmp_path / "hko"
+    archive.mkdir()
+    (archive / "snapshots_2026-08-03.jsonl").write_text(
+        json.dumps(
+            {
+                "date": "2026-08-03",
+                "settlement_station": "HKO",
+                "hko_final_daily_max_c": 28.4,
+                "final_published": True,
+                "final_source_status": "published",
+                "final_source_url": "https://example.test/hko",
+                "generated_at_utc": "2026-08-04T02:00:00Z",
+                "collector_version": "hko_source_roles_v3",
+                "bucket_rule": "one_decimal_floor",
+            }
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    state = {
+        "closed": {
+            "HKO|2026-08-03": position(
+                "HKO", "hko_daily_extract_absolute_daily_max"
+            ),
+            "LIMC|2026-08-03": position(
+                "LIMC", "weather_underground_daily_history_summary"
+            ),
+            "XXXX|2026-08-03": position("XXXX", "unknown"),
+        }
+    }
+    board = closeouts.build(
+        state,
+        executor_root=tmp_path,
+        hko_archive=archive,
+        collected_at="2026-08-04T06:05:00Z",
+        wu_context=({"LIMC": {"tz": "Europe/Rome"}}, FakeWu()),
+    )
+    assert board["passports"]["HKO|2026-08-03"]["official_daily_max_c"] == 28.4
+    assert board["passports"]["LIMC|2026-08-03"]["official_daily_max_c"] == 36.0
+    assert board["passports"]["XXXX|2026-08-03"]["status"] == "NO_EVIDENCE"
+    assert board["summary"] == {
+        "requested": 3,
+        "proven": 2,
+        "no_evidence": 1,
+        "source_kinds": ["hko_daily_extract", "source_unknown", "wu_daily_history"],
+    }
+    assert all(row["decision_influence"] is False for row in board["passports"].values())
+
+
+def test_wu_open_day_is_not_mislabeled_as_final(tmp_path: Path) -> None:
+    class OpenWu(FakeWu):
+        @staticmethod
+        def build_wu_history_confirm_entry(*args, **kwargs):
+            row = FakeWu.build_wu_history_confirm_entry(*args, **kwargs)
+            row["finalized"] = False
+            row["confirm_status"] = "current_day_summary_open"
+            return row
+
+    state = {
+        "closed": {
+            "LIMC|2026-08-03": position(
+                "LIMC", "weather_underground_daily_history_summary"
+            )
+        }
+    }
+    board = closeouts.build(
+        state,
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        collected_at="2026-08-03T16:00:00Z",
+        wu_context=({"LIMC": {"tz": "Europe/Rome"}}, OpenWu()),
+    )
+    passport = board["passports"]["LIMC|2026-08-03"]
+    assert passport["status"] == "NO_EVIDENCE"
+    assert passport["reason"] == "current_day_summary_open"
+    assert passport["official_daily_max_c"] is None
+
+
+def test_publish_is_idempotent_when_only_collection_time_changes(tmp_path: Path) -> None:
+    output = tmp_path / "latest.json"
+    journal = tmp_path / "journal.jsonl"
+    request = {
+        "station": "HKO",
+        "market_date": "2026-08-03",
+        "source_kind": "hko_daily_extract",
+    }
+    passport = closeouts.base_passport(request, collected_at="2026-08-04T01:00:00Z")
+    stable = {k: v for k, v in passport.items() if k != "collected_at_utc"}
+    passport["passport_sha256"] = closeouts.canonical_hash(stable)
+    first = {
+        "schema_version": closeouts.SCHEMA_VERSION,
+        "generated_at_utc": "2026-08-04T01:00:00Z",
+        "passports": {"HKO|2026-08-03": passport},
+    }
+    closeouts.publish(output, journal, first, {})
+    second_passport = {**passport, "collected_at_utc": "2026-08-04T02:00:00Z"}
+    second = {**first, "generated_at_utc": "2026-08-04T02:00:00Z", "passports": {"HKO|2026-08-03": second_passport}}
+    closeouts.publish(output, journal, second, first)
+    assert len(journal.read_text(encoding="utf-8").splitlines()) == 1
+
+
+def test_noaa_wrh_max_is_retained_but_not_false_finalized() -> None:
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return self.body
+
+    def opener(request, timeout):
+        if "apiKey.js" in request.full_url:
+            return Response(b"var mesoToken='public-token';")
+        return Response(
+            json.dumps(
+                {
+                    "STATION": [
+                        {
+                            "STID": "LLBG",
+                            "TIMEZONE": "Asia/Jerusalem",
+                            "OBSERVATIONS": {
+                                "date_time": [
+                                    "2026-08-03T14:00:00+0300",
+                                    "2026-08-03T15:00:00+0300",
+                                ],
+                                "air_temp_set_1": [33.0, 34.0],
+                            },
+                        }
+                    ]
+                }
+            ).encode()
+        )
+
+    request = {
+        "station": "LLBG",
+        "market_date": "2026-08-03",
+        "source_kind": "noaa_wrh_timeseries",
+        "settlement_source": "NOAA WRH timeseries Temp / LLBG",
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+    }
+    passport = closeouts.collect_noaa(
+        request, collected_at="2026-08-04T06:00:00Z", opener=opener
+    )
+    assert passport["official_daily_max_c"] == 34.0
+    assert passport["status"] == "PARTIAL"
+    assert passport["source_finalized"] is False
+    assert passport["reason"] == "noaa_wrh_daily_max_preliminary_not_finalized"
+
+
+def test_hko_fetches_target_date_final_when_live_archive_has_no_final() -> None:
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps(
+                {
+                    "stn": {
+                        "data": [
+                            {
+                                "month": 8,
+                                "dayData": [[3, 25.1, 28.4], [4, 26.2, None]],
+                            }
+                        ]
+                    }
+                }
+            ).encode()
+
+    request = {
+        "station": "HKO",
+        "market_date": "2026-08-03",
+        "source_kind": "hko_daily_extract",
+        "settlement_source": "hko_daily_extract_absolute_daily_max",
+        "bucket_rule": "one_decimal_floor",
+        "market_temperature_unit": "C",
+    }
+    passport = closeouts.collect_hko(
+        request,
+        collected_at="2026-08-04T06:00:00Z",
+        archive_rows=[],
+        opener=lambda request, timeout: Response(),
+    )
+    assert passport["status"] == "PROVEN"
+    assert passport["official_daily_max_c"] == 28.4
+    assert passport["source_detail"]["date"] == "2026-08-03"

@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh causal v11/v12 comparison every five minutes
+
+[Timer]
+OnBootSec=7min
+OnCalendar=*:02,07,12,17,22,27,32,37,42,47,52,57
+RandomizedDelaySec=10
+AccuracySec=20s
+Persistent=true
+Unit=weather-v11-v12-causal-comparison.service
+
+[Install]
+WantedBy=timers.target
