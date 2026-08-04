@@ -260,8 +260,15 @@ def build_atomic_probability_passport(
             "missing_or_date_mismatch", "fetch_failed",
         }:
             missing.append("settlement_source")
-        source_age = _num(source_contract.get("source_age_minutes"))
-        if source_age is not None and (source_age < -5.0 or source_age > 90.0):
+        source_age = _num(
+            source_contract.get("observation_age_minutes")
+            if source_contract.get("observation_age_minutes") is not None
+            else source_contract.get("source_age_minutes")
+        )
+        fetch_age = _num(source_contract.get("fetch_age_minutes"))
+        # This is an evidence permission, not a scan filter: stale weather is
+        # retained in the passport but cannot support a monetary shadow entry.
+        if source_age is None or source_age < -5.0 or source_age > 30.0:
             missing.append("weather_freshness")
         if current_index is None:
             missing.append("current_bucket")
@@ -300,6 +307,8 @@ def build_atomic_probability_passport(
                     "source_status": source_status,
                     "date_aligned": source_aligned,
                     "source_age_minutes": source_age,
+                    "observation_age_minutes": source_age,
+                    "fetch_age_minutes": fetch_age,
                     "current_temp_c": source_contract.get("market_current_temp_c"),
                     "running_daily_max_c": observed_c,
                     "operational_running_daily_max_c": source_contract.get("operational_running_daily_max_c"),

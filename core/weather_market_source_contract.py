@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 
-SCHEMA_VERSION = "weather_market_source_contract_v1"
+SCHEMA_VERSION = "weather_market_source_contract_v2"
 BUCKET_STATE_SCHEMA_VERSION = "physical_bucket_state_v1"
 
 
@@ -300,7 +300,10 @@ def build_weather_market_source_contract(
                     "wu_daily_history_final",
                     "wu_daily_history_running_max",
                 }
-                else observed_at
+                # The atomic capture time is the best available acquisition
+                # timestamp for WU fast-current.  It must never replace the
+                # station observation timestamp when measuring weather age.
+                else captured_at_utc
             )
             context = legacy_context
         else:
@@ -332,10 +335,18 @@ def build_weather_market_source_contract(
             context = legacy_context
 
     reference_market = _c_to_market(reference_c, unit)
-    age_minutes = None
-    source_time = _parse_utc(source_snapshot or observed_at)
-    if captured is not None and source_time is not None:
-        age_minutes = round((captured - source_time).total_seconds() / 60.0, 3)
+    observation_age_minutes = None
+    observed_time = _parse_utc(observed_at)
+    if captured is not None and observed_time is not None:
+        observation_age_minutes = round(
+            (captured - observed_time).total_seconds() / 60.0, 3
+        )
+    fetch_age_minutes = None
+    snapshot_time = _parse_utc(source_snapshot)
+    if captured is not None and snapshot_time is not None:
+        fetch_age_minutes = round(
+            (captured - snapshot_time).total_seconds() / 60.0, 3
+        )
     physical_state = classify_physical_bucket_state(
         reference_market,
         low=interval.get("low"),
@@ -358,7 +369,11 @@ def build_weather_market_source_contract(
         "date_aligned": bool(aligned),
         "source_observed_at_utc": observed_at,
         "source_snapshot_utc": source_snapshot,
-        "source_age_minutes": age_minutes,
+        # Backward-compatible alias: source age means age of the underlying
+        # weather observation, never the age of a freshly downloaded file.
+        "source_age_minutes": observation_age_minutes,
+        "observation_age_minutes": observation_age_minutes,
+        "fetch_age_minutes": fetch_age_minutes,
         "market_current_temp_c": current_c,
         "market_running_daily_max_c": running_c,
         "market_final_daily_max_c": final_c,

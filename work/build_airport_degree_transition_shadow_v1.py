@@ -757,10 +757,18 @@ def apply_combined_portfolio(
             float(selection.get("probability") or 0.0) * float(economics.get("shares") or 0.0)
         )
         switch_terminal = sale_net - new_principal - float(economics.get("entry_fee_usd") or 0.0) + new_expected_payout
+        switch_increment = (
+            switch_terminal - hold_expected
+            if hold_expected is not None else None
+        )
         if hold_expected is None or switch_terminal <= hold_expected:
             actions.append({
                 "exposure_key": key, "action": "HOLD", "reason": "switch_does_not_cover_real_exit_and_entry_cost",
-                "hold_expected_value_usd": hold_expected, "switch_expected_increment_usd": round(switch_terminal, 8),
+                "hold_expected_value_usd": hold_expected,
+                "switch_expected_terminal_value_usd": round(switch_terminal, 8),
+                "switch_expected_increment_usd": (
+                    round(switch_increment, 8) if switch_increment is not None else None
+                ),
             })
             continue
         total_needed = new_principal + float(economics.get("entry_fee_usd") or 0.0)
@@ -797,7 +805,8 @@ def apply_combined_portfolio(
             "exposure_key": key, "action": "REPLACE", "sold_token_id": current.get("token_id"),
             "bought_token_id": token, "sale_net_usd": round(sale_net, 8),
             "replacement_realized_pnl_usd": round(replacement_realized, 8),
-            "switch_expected_increment_usd": round(switch_terminal, 8),
+            "switch_expected_terminal_value_usd": round(switch_terminal, 8),
+            "switch_expected_increment_usd": round(float(switch_increment), 8),
             "replacement_economics": {
                 "old_shares": current.get("shares"),
                 "old_average_bid": sold.get("average_bid"),
@@ -1404,6 +1413,15 @@ def build_payload(
                 "current_bucket_label": event.get("current_bucket_label"),
                 "captured_at_utc": event.get("captured_at_utc"),
                 "capture_generation_id": event.get("capture_generation_id"),
+                "weather": {
+                    "current_temp_c": (event.get("weather") or {}).get("current_temp_c"),
+                    "running_daily_max_c": (event.get("weather") or {}).get("running_daily_max_c"),
+                },
+                "timing_evidence": {
+                    "fifth_layer_verdict": (event.get("timing_evidence") or {}).get("fifth_layer_verdict"),
+                    "watch_status": (event.get("timing_evidence") or {}).get("watch_status"),
+                    "uncertainty_reasons": (event.get("timing_evidence") or {}).get("uncertainty_reasons") or [],
+                },
             } for event in events
         },
         "safety": payload["safety"],

@@ -170,3 +170,45 @@ def test_open_daily_summary_conflict_cannot_override_station_day_maximum() -> No
     assert result["official_history_finalized"] is False
     assert result["source_status"] == "operational_fast_available_history_conflict"
     assert result["source_provenance"]["wu_fast_current"]["temp_max_24h_native"] == 38.0
+
+
+def test_istanbul_observation_age_cannot_be_hidden_by_fresh_fetch() -> None:
+    facts = {
+        "date_aligned": True,
+        "current_temp_c": 30.0,
+        "observed_max_c": 30.0,
+        "observation_utc": "2026-08-04T14:20:00+00:00",
+        "source_snapshot_utc": "2026-08-04T14:57:10+00:00",
+        "source": "NOAA METAR",
+    }
+    result = build_weather_market_source_contract(
+        {
+            "icao": "LTFM",
+            "local_date": "2026-08-04",
+            "market_unit": "C",
+            "bucket_c": 30,
+        },
+        {},
+        facts,
+        interval_market_unit={"low": 29.5, "high": 30.5},
+        captured_at_utc="2026-08-04T14:58:00+00:00",
+    )
+
+    assert result["schema_version"] == "weather_market_source_contract_v2"
+    assert result["source_age_minutes"] == 38.0
+    assert result["observation_age_minutes"] == 38.0
+    assert result["fetch_age_minutes"] == 0.833
+
+
+def test_wu_observation_and_atomic_fetch_ages_are_separate() -> None:
+    facts = weather("LTAC", 31.0, 32.0)
+    result = build_weather_market_source_contract(
+        target("LTAC", 31),
+        {},
+        facts,
+        interval_market_unit={"low": 30.5, "high": 31.5},
+        captured_at_utc="2026-08-03T14:58:00+00:00",
+    )
+
+    assert result["observation_age_minutes"] == 38.0
+    assert result["fetch_age_minutes"] == 0.0

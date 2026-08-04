@@ -118,6 +118,27 @@ def test_stale_future_and_missing_quotes_remain_observations() -> None:
     assert event["all_observations_retained"] is True
 
 
+def test_fresh_fetch_cannot_hide_stale_weather_observation() -> None:
+    source = payload()
+    for item in source["rows"]:
+        contract = item["weather_facts"]["market_source_contract_v10"]
+        contract["source_age_minutes"] = 0.833
+        contract["observation_age_minutes"] = 38.0
+        contract["fetch_age_minutes"] = 0.833
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW
+    )
+    event = result["events"][0]
+
+    assert event["source_status"] == "source_missing"
+    assert "weather_freshness" in event["source_missing"]
+    assert event["weather"]["source_age_minutes"] == 38.0
+    assert event["weather"]["observation_age_minutes"] == 38.0
+    assert event["weather"]["fetch_age_minutes"] == 0.833
+    assert event["all_observations_retained"] is True
+
+
 def test_missing_model_values_does_not_drop_event() -> None:
     source = payload()
     for item in source["rows"]:

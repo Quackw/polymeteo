@@ -265,15 +265,113 @@ def test_post_peak_upper_no_uses_real_plus_one_no_book() -> None:
 
 
 def test_reheat_and_pre_hit_can_overlap_without_duplicate_money() -> None:
+    previous = {
+        "current_bucket_label": "31",
+        "weather": {"current_temp_c": 30.0, "running_daily_max_c": 31.0},
+        "timing_evidence": {
+            "fifth_layer_verdict": "COOLING_STARTED",
+            "uncertainty_reasons": ["post_rain_reheating_possible"],
+        },
+    }
     result = build_airport_transition_event(
         event(),
         peak_timing=timing(uncertainty=["post_rain_reheating_possible"]),
+        previous_event=previous,
     )
 
     assert result["strategy_observations"]["PRE_HIT_NEXT_YES"]["status"] == "OBSERVED"
     assert result["strategy_observations"]["REHEAT_REVERSAL_YES"]["status"] == "OBSERVED"
     assert result["single_monetary_shadow_selection"] is not None
-    assert result["selection_formula"].startswith("six_observers_one_")
+    assert result["selection_formula"] == (
+        "six_observers_weather_surface_first_full_ladder_then_executable_arbiter_v4"
+    )
+
+
+def test_continuous_heating_is_not_mislabeled_as_reheat_reversal() -> None:
+    previous = {
+        "current_bucket_label": "30",
+        "weather": {"current_temp_c": 30.0, "running_daily_max_c": 30.0},
+        "timing_evidence": {
+            "fifth_layer_verdict": "HEATING_CONTINUES",
+            "uncertainty_reasons": [],
+        },
+    }
+    result = build_airport_transition_event(
+        event(),
+        peak_timing=timing(uncertainty=["post_rain_reheating_possible"]),
+        previous_event=previous,
+    )
+
+    assert result["strategy_observations"]["PRE_HIT_NEXT_YES"]["status"] == "OBSERVED"
+    assert result["strategy_observations"]["REHEAT_REVERSAL_YES"]["status"] == "NO_EVIDENCE"
+
+
+def test_global_arbiter_chooses_weather_supported_degree_not_cheap_current_tail() -> None:
+    source = event()
+    source["probability_surface"]["rows"] = [
+        {"bucket_label": "31", "probability": .10},
+        {"bucket_label": "32", "probability": .60},
+        {"bucket_label": "33", "probability": .30},
+    ]
+    cheap_current = source["ladder_roles"]["current_yes"]
+    cheap_current.update({
+        "best_ask": .001,
+        "best_bid": None,
+        "spread": None,
+        "asks_top": [{"price": .001, "size": 5000.0}],
+        "bids_top": [],
+    })
+
+    result = build_airport_transition_event(source, peak_timing=timing())
+
+    assert result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"]["candidate"]["bucket_label"] == "31"
+    assert result["single_monetary_shadow_selection"]["bucket_label"] == "32"
+    assert result["single_monetary_shadow_selection"]["probability"] == .6
+
+
+def test_zero_calibration_sample_still_chooses_degree_from_weather_not_market() -> None:
+    source = event()
+    source["model"]["calibration_sample_size"] = 0
+    source["probability_surface"]["rows"] = [
+        {"bucket_label": "31", "probability": .10},
+        {"bucket_label": "32", "probability": .70},
+        {"bucket_label": "33", "probability": .20},
+    ]
+    # Market midpoint strongly favors 33, but it must not own degree choice.
+    source["ladder_roles"]["higher_step_1_yes"].update({
+        "best_bid": .08, "best_ask": .10,
+    })
+    source["ladder_roles"]["higher_step_2_yes"].update({
+        "best_bid": .80, "best_ask": .82,
+    })
+
+    result = build_airport_transition_event(source, peak_timing=timing())
+    candidate = result["strategy_observations"]["EARLY_FORECAST_VALUE"]["candidate"]
+
+    assert result["joint_probability_surface"]["weather_weight"] == 0.0
+    assert candidate["bucket_label"] == "32"
+    assert candidate["weather_probability"] == .7
+
+
+def test_early_forecast_searches_full_ladder_beyond_plus_two() -> None:
+    source = event()
+    higher = quote("34", "YES", .40, .37, role="unassigned_yes")
+    mode = quote("35", "YES", .55, .52, role="unassigned_yes")
+    source["market_ladder"].extend([higher, mode])
+    source["probability_surface"]["rows"] = [
+        {"bucket_label": "31", "probability": .05},
+        {"bucket_label": "32", "probability": .10},
+        {"bucket_label": "33", "probability": .15},
+        {"bucket_label": "34", "probability": .20},
+        {"bucket_label": "35", "probability": .50},
+    ]
+
+    result = build_airport_transition_event(source, peak_timing=timing())
+    candidate = result["strategy_observations"]["EARLY_FORECAST_VALUE"]["candidate"]
+
+    assert candidate["bucket_label"] == "35"
+    assert candidate["weather_probability"] == .5
+    assert candidate["role"] == "unassigned_yes"
 
 
 def test_builder_runs_from_tmp_and_persists_health_journal_and_portfolio(tmp_path: Path) -> None:
@@ -374,6 +472,14 @@ def test_combined_portfolio_replacement_uses_real_old_bid_before_new_ask() -> No
     assert economics["new_ask_depth_usd"] == 100.0
     assert economics["exit_fee_usd"] > 0
     assert economics["new_entry_fee_usd"] > 0
+    assert actions[0]["switch_expected_terminal_value_usd"] > actions[0][
+        "switch_expected_increment_usd"
+    ]
+    assert actions[0]["switch_expected_increment_usd"] == round(
+        actions[0]["switch_expected_terminal_value_usd"]
+        - actions[0]["replacement_economics"]["hold_expected_value_usd"],
+        8,
+    )
     assert state["active_positions"]["WMKK|2026-08-03"]["replaced_token_id"] == "yes-31"
 
 

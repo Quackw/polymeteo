@@ -405,7 +405,41 @@ def build_strategy_observations(
     heating = verdict == "HEATING_CONTINUES" or (minutes is not None and minutes > 0)
     before_or_inside = phase in {"BEFORE_EXPECTED_WINDOW", "EXPECTED_PEAK_WINDOW"}
     after = phase == "AFTER_EXPECTED_WINDOW"
-    reheating = bool(uncertainty & REHEAT_MARKERS) or str(t.get("watch_status") or "") == "REHEATING_EXTENSION"
+    previous_weather = (
+        previous_event.get("weather")
+        if isinstance((previous_event or {}).get("weather"), Mapping) else {}
+    )
+    previous_timing = (
+        previous_event.get("timing_evidence")
+        if isinstance((previous_event or {}).get("timing_evidence"), Mapping) else {}
+    )
+    previous_current = _num(previous_weather.get("current_temp_c"))
+    previous_running = _num(previous_weather.get("running_daily_max_c"))
+    previous_verdict = str(previous_timing.get("fifth_layer_verdict") or "")
+    previous_uncertainty = {
+        str(value) for value in previous_timing.get("uncertainty_reasons") or []
+    }
+    prior_cooling_or_suppression = bool(
+        previous_verdict == "COOLING_STARTED"
+        or (
+            previous_current is not None
+            and previous_running is not None
+            and previous_current <= previous_running - 0.5
+        )
+        or previous_uncertainty & REHEAT_MARKERS
+    )
+    renewed_warming = bool(
+        current is not None
+        and previous_current is not None
+        and current >= previous_current + 0.2
+    )
+    reheat_marker = bool(uncertainty & REHEAT_MARKERS) or str(
+        t.get("watch_status") or ""
+    ) == "REHEATING_EXTENSION"
+    # A label is causal only when a prior cooling/suppression observation and
+    # a later renewed warming observation both exist.  A marker by itself is
+    # retained as context but cannot mislabel continuous heating as reversal.
+    reheating = reheat_marker and prior_cooling_or_suppression and renewed_warming
     current_label = str(((_quotes_by_role(event).get("current_yes") or {}).get("bucket_label")) or "")
     previous_label = str((((previous_event or {}).get("current_bucket_label")) or ""))
     roles = _quotes_by_role(event)
@@ -519,11 +553,22 @@ def execution_economics(
     }
 
 
-def _probabilities(surface: Mapping[str, Any]) -> dict[str, float]:
+def _probabilities(
+    surface: Mapping[str, Any], *, field: str = "probability",
+) -> dict[str, float]:
     return {
-        str(row.get("bucket_label") or ""): float(row.get("probability") or 0.0)
+        str(row.get("bucket_label") or ""): float(row.get(field) or 0.0)
         for row in surface.get("rows") or [] if isinstance(row, Mapping)
     }
+
+
+def _full_yes_ladder(event: Mapping[str, Any]) -> list[dict[str, Any]]:
+    return [
+        dict(quote)
+        for quote in event.get("market_ladder") or []
+        if isinstance(quote, Mapping)
+        and str(quote.get("side") or "").upper() == "YES"
+    ]
 
 
 def build_airport_transition_event(
@@ -537,7 +582,11 @@ def build_airport_transition_event(
 ) -> dict[str, Any]:
     surface = build_joint_probability_surface(event)
     source_integrity = source_integrity_observation(event)
-    probabilities = _probabilities(surface)
+    # Degree choice is based on the weather surface.  The blended/market
+    # surface remains an observation and the book remains the execution
+    # boundary, but neither may silently choose the physical outcome.
+    probabilities = _probabilities(surface, field="weather_probability")
+    market_probabilities = _probabilities(surface, field="market_prior_probability")
     roles = _quotes_by_role(event)
     observers = build_strategy_observations(event, peak_timing, previous_event=previous_event)
     capture = _capture_time(event)
@@ -545,12 +594,22 @@ def build_airport_transition_event(
     candidates: list[dict[str, Any]] = []
     for strategy in STRATEGIES:
         observation = observers[strategy]
-        role_options = [observation.get("candidate_role")]
+        quote_options: list[tuple[str | None, Mapping[str, Any]]] = []
         if strategy == "EARLY_FORECAST_VALUE":
-            role_options = ["current_yes", "higher_step_1_yes", "higher_step_2_yes"]
-        strategy_candidates = []
-        for role in role_options:
+            # Early in the day, the forecast mode can be more than two
+            # degrees above the running maximum.  Evaluate every listed YES
+            # bucket instead of selecting the best of a truncated corridor.
+            quote_options = [
+                (str(quote.get("role") or "full_ladder_yes"), quote)
+                for quote in _full_yes_ladder(event)
+            ]
+        else:
+            role = observation.get("candidate_role")
             quote = roles.get(str(role)) if role else None
+            if isinstance(quote, Mapping):
+                quote_options = [(str(role), quote)]
+        strategy_candidates = []
+        for role, quote in quote_options:
             if not isinstance(quote, Mapping) or quote.get("present") is not True:
                 continue
             label = str(quote.get("bucket_label") or "")
@@ -570,6 +629,8 @@ def build_airport_transition_event(
                 "bucket_label": label,
                 "side": quote.get("side"),
                 "probability": probability,
+                "weather_probability": probability,
+                "market_prior_probability": market_probabilities.get(label),
                 "quote": dict(quote),
                 "economics": economics,
                 "observer_status": observation["status"],
@@ -619,6 +680,11 @@ def build_airport_transition_event(
     selected = max(
         eligible,
         key=lambda row: (
+            # Select the physical outcome first.  A one-tick tail can no
+            # longer beat the best-supported degree merely by producing many
+            # cheap shares; executable economics only breaks probability ties.
+            row.get("probability")
+            if row.get("probability") is not None else -math.inf,
             row["economics"]["expected_settlement_pnl_usd"],
             -(row["economics"]["fill"].get("average_ask") or 1.0),
             row["strategy"],
@@ -652,7 +718,7 @@ def build_airport_transition_event(
         "strategy_candidates": candidates,
         "single_monetary_shadow_selection": selected,
         "selection_status": "selected" if selected is not None else "NO_EVIDENCE",
-        "selection_formula": "six_observers_one_weather_first_degree_then_executable_arbiter_v2",
+        "selection_formula": "six_observers_weather_surface_first_full_ladder_then_executable_arbiter_v4",
         "all_observations_retained": True,
         "paper_only": True,
         "shadow_only": True,
