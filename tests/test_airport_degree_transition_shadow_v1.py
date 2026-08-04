@@ -157,6 +157,7 @@ def test_same_station_daily_max_conflict_is_not_silent_green() -> None:
         "official_history_running_daily_max_c": 33.0,
         "operational_running_daily_max_c": 32.0,
         "running_daily_max_c": 33.0,
+        "official_history_finalized": True,
         "aviation_context": {"running_daily_max_c": 32.0},
     })
 
@@ -167,6 +168,26 @@ def test_same_station_daily_max_conflict_is_not_silent_green() -> None:
     assert integrity["status"] == "NO_EVIDENCE"
     assert result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"]["status"] == "NO_EVIDENCE"
     assert result["single_monetary_shadow_selection"] is None
+
+
+def test_preliminary_daily_summary_divergence_is_visible_but_not_decisive() -> None:
+    source = event()
+    source["weather"].update({
+        "official_history_running_daily_max_c": 38.0,
+        "official_history_finalized": False,
+        "operational_running_daily_max_c": 37.0,
+        "running_daily_max_c": 37.0,
+        "aviation_context": {"running_daily_max_c": 38.0},
+    })
+
+    integrity = source_integrity_observation(source)
+
+    assert integrity["status"] == "PROVEN"
+    assert integrity["code"] == "SOURCE_ALIGNED_WITH_PROVISIONAL_DIVERGENCE"
+    assert integrity["conflicts"] == []
+    assert "official_history_vs_operational_running_max" in integrity[
+        "provisional_conflicts"
+    ]
 
 
 def test_health_exposes_source_gap_with_aviation_context() -> None:
@@ -204,6 +225,32 @@ def test_cheap_ask_does_not_turn_one_dollar_into_one_thousand_shares() -> None:
     assert candidate["economics"]["shares"] == 20.0
     assert candidate["economics"]["allocated_stake_usd"] == .02
     assert candidate["economics"]["size_status"] == "share_capped"
+
+
+def test_cheap_tail_cannot_choose_degree_over_stronger_weather_probability() -> None:
+    source = event()
+    source["probability_surface"]["rows"] = [
+        {"bucket_label": "31", "probability": .05},
+        {"bucket_label": "32", "probability": .75},
+        {"bucket_label": "33", "probability": .20},
+    ]
+    tail = source["ladder_roles"]["higher_step_2_yes"]
+    tail.update({
+        "best_ask": .001,
+        "best_bid": None,
+        "spread": None,
+        "asks_top": [{"price": .001, "size": 5000.0}],
+        "bids_top": [],
+    })
+
+    result = build_airport_transition_event(source, peak_timing=timing())
+    candidate = result["strategy_observations"]["EARLY_FORECAST_VALUE"]["candidate"]
+
+    assert candidate["bucket_label"] == "32"
+    assert candidate["degree_selection_basis"] == "highest_weather_probability"
+    assert candidate["price_used_for_degree_selection"] is False
+    assert len(result["strategy_candidates"]) >= 1
+    assert result["all_observations_retained"] is True
 
 
 def test_post_peak_upper_no_uses_real_plus_one_no_book() -> None:

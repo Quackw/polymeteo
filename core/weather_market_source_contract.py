@@ -217,6 +217,8 @@ def build_weather_market_source_contract(
             _number(confirm.get("source_summary_max_c"))
             if history_aligned else None
         )
+        history_finalized = bool(history_aligned and confirm.get("finalized") is True)
+        history_confirm_status = str(confirm.get("confirm_status") or "source_missing")
         operational_running_c = fast_running_c
         history_running_for_contract = history_running_c
         source_provenance = {
@@ -237,31 +239,36 @@ def build_weather_market_source_contract(
                 _number(fast.get("temp_c"))
                 if fast_day_aligned else _number(station_state.get("wu_temp"))
             )
-            available_maxima = [
-                value for value in (fast_running_c, history_running_c)
-                if value is not None
-            ]
-            running_c = max(available_maxima) if available_maxima else None
+            # During the open local day, WU daily-summary can be preliminary
+            # and can briefly disagree with the station-day observer.  Keep
+            # that row as evidence, but do not promote it over a valid fast
+            # station-day maximum until it is finalized.
+            running_c = (
+                fast_running_c
+                if fast_running_c is not None
+                else history_running_c
+            )
             final_c = (
                 history_running_c
-                if history_aligned and confirm.get("finalized") is True else None
+                if history_finalized else None
             )
             reference_c = final_c if final_c is not None else running_c
             if final_c is not None:
                 reference_source = "wu_daily_history_final"
-            elif fast_running_c is not None and (
-                history_running_c is None or fast_running_c >= history_running_c
-            ):
+            elif fast_running_c is not None:
                 reference_source = "wu_fast_station_day_high_water"
             elif history_running_c is not None:
                 reference_source = "wu_daily_history_running_max"
             else:
                 reference_source = "source_missing"
-            history_status = str(confirm.get("confirm_status") or "source_missing")
             if final_c is not None:
                 status = "final_published"
             elif fast_day_aligned and fast_running_c is not None:
                 status = (
+                    "operational_fast_available_history_conflict"
+                    if history_running_c is not None
+                    and abs(history_running_c - fast_running_c) >= 0.5
+                    else
                     "operational_fast_available_history_confirmed"
                     if history_running_c is not None
                     else "operational_fast_available_history_pending"
@@ -269,7 +276,7 @@ def build_weather_market_source_contract(
                     else f"operational_fast_{fast_status}"
                 )
             elif history_running_c is not None:
-                status = history_status or "history_running_max_available"
+                status = history_confirm_status or "history_running_max_available"
             elif not aligned and (fast_wrong_date or (bool(confirm) and not history_aligned)):
                 status = "date_mismatch"
             else:
@@ -364,6 +371,12 @@ def build_weather_market_source_contract(
         ),
         "operational_running_daily_max_c": operational_running_c,
         "official_history_running_daily_max_c": history_running_for_contract,
+        "official_history_finalized": (
+            history_finalized if station != "HKO" else final_c is not None
+        ),
+        "official_history_confirm_status": (
+            history_confirm_status if station != "HKO" else status
+        ),
         "source_provenance": source_provenance,
         "hko_day_epoch": hko_day_epoch,
         "aviation_context": context,

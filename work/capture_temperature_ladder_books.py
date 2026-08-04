@@ -466,6 +466,10 @@ def wu_fast_current_snapshot(
         "temp_native": fnum(row.get("temp_native")),
         "temp_c": fnum(row.get("temp_c")),
         "temp_f": fnum(row.get("temp_f")),
+        # WU's rolling 24-hour high is useful context, but it is not the
+        # calendar-day maximum used by the temperature market.  Keep it
+        # explicit so a downstream consumer cannot silently substitute it.
+        "temp_max_24h_native": fnum(row.get("temp_max_24h_native")),
         "running_daily_max_native": running_native,
         "running_daily_max_c": native_to_c(running_native),
         "effective_running_daily_max_native": effective_running_native,
@@ -1086,7 +1090,43 @@ def enforce_monotonic_market_max(
         if reported_c is None:
             continue
         previous_c = fnum(updated.get(case_key))
-        retained_c = max(reported_c, previous_c) if previous_c is not None else reported_c
+        operational_c = fnum(contract.get("operational_running_daily_max_c"))
+        history_c = fnum(contract.get("official_history_running_daily_max_c"))
+        history_finalized = contract.get("official_history_finalized") is True
+        station_day_consensus = bool(
+            operational_c is not None
+            and abs(operational_c - reported_c) < 1e-9
+            and (
+                history_c is None
+                or abs(history_c - reported_c) < 1e-9
+                or not history_finalized
+            )
+        )
+        station_day_revision = bool(
+            previous_c is not None
+            and reported_c < previous_c
+            and station_day_consensus
+            and str(contract.get("market_reference_source") or "").startswith("wu_")
+        )
+        retained_c = (
+            reported_c
+            if station_day_revision
+            else max(reported_c, previous_c)
+            if previous_c is not None
+            else reported_c
+        )
+        if station_day_revision:
+            contract["superseded_running_daily_max_c"] = previous_c
+            contract["monotonic_max_status"] = (
+                "authoritative_station_day_revision_accepted"
+            )
+            contract["station_day_revision_evidence"] = {
+                "operational_running_daily_max_c": operational_c,
+                "official_history_running_daily_max_c": history_c,
+                "official_history_finalized": history_finalized,
+                "rolling_24h_decision_influence": False,
+                "metar_decision_influence": False,
+            }
         if retained_c > reported_c:
             contract["source_reported_running_daily_max_c"] = reported_c
             contract["market_running_daily_max_c"] = retained_c
@@ -1104,7 +1144,7 @@ def enforce_monotonic_market_max(
                     source_status=str(contract.get("source_status") or ""),
                 )
             contract["monotonic_max_status"] = "lower_source_revision_retained_as_observation"
-        else:
+        elif not station_day_revision:
             contract["monotonic_max_status"] = "monotonic"
         updated[case_key] = retained_c
     return updated

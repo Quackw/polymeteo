@@ -28,3 +28,20 @@ def test_airport_transition_unit_is_isolated_shadow_only() -> None:
     assert "Unit=weather-airport-degree-transition-shadow-v1.service" in timer
     assert "airport_degree_transition_shadow_v1" in tmpfiles
     assert "0755 502 50" in tmpfiles
+
+
+def test_wu_transition_evidence_keeps_existing_limits_and_uses_index() -> None:
+    service = (ROOT / "deploy/systemd/weather-wu-transition-evidence.service").read_text()
+    timer = (ROOT / "deploy/systemd/weather-wu-transition-evidence.timer").read_text()
+
+    assert "build_wu_transition_evidence.py" in service
+    assert "--index-name wu_transition_evidence_index.json" in service
+    assert "MemoryMax=256M" in service
+    assert "CPUQuota=40%" in service
+    assert "TimeoutStartSec=5min" in service
+    assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs" in service
+    assert "telegram" not in service.lower()
+    assert "orders.py" not in service
+    assert "OnUnitActiveSec=30min" in timer
+    assert "Persistent=true" in timer
+    assert "Unit=weather-wu-transition-evidence.service" in timer

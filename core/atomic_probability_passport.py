@@ -304,6 +304,8 @@ def build_atomic_probability_passport(
                     "running_daily_max_c": observed_c,
                     "operational_running_daily_max_c": source_contract.get("operational_running_daily_max_c"),
                     "official_history_running_daily_max_c": source_contract.get("official_history_running_daily_max_c"),
+                    "official_history_finalized": source_contract.get("official_history_finalized"),
+                    "official_history_confirm_status": source_contract.get("official_history_confirm_status"),
                     "official_final_c": source_contract.get("market_final_daily_max_c"),
                     "market_station": source_contract.get("market_station"),
                     "settlement_station": source_contract.get("settlement_station"),

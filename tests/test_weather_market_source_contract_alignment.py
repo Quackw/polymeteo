@@ -142,3 +142,31 @@ def test_official_final_wins_without_erasing_higher_operational_observation() ->
     assert result["operational_running_daily_max_c"] == 32.0
     assert result["official_history_running_daily_max_c"] == 31.0
     assert result["market_reference_source"] == "wu_daily_history_final"
+
+
+def test_open_daily_summary_conflict_cannot_override_station_day_maximum() -> None:
+    facts = weather("OEJN", 37.0, 38.0)
+    facts["wu_fast_current"]["temp_max_24h_native"] = 38.0
+    result = build_weather_market_source_contract(
+        target("OEJN", 37),
+        {
+            "last_wu_history_confirm": {
+                "target_local_date": "2026-08-03",
+                "source_summary_max_c": 38.0,
+                "source_confirmed_intraday": True,
+                "finalized": False,
+                "confirm_status": "current_day_summary_open",
+                "fetched_at_utc": "2026-08-03T14:24:00+00:00",
+            }
+        },
+        facts,
+        interval_market_unit={"low": 36.5, "high": 37.5},
+        captured_at_utc="2026-08-03T14:25:00+00:00",
+    )
+
+    assert result["market_reference_max_c"] == 37.0
+    assert result["market_reference_source"] == "wu_fast_station_day_high_water"
+    assert result["official_history_running_daily_max_c"] == 38.0
+    assert result["official_history_finalized"] is False
+    assert result["source_status"] == "operational_fast_available_history_conflict"
+    assert result["source_provenance"]["wu_fast_current"]["temp_max_24h_native"] == 38.0

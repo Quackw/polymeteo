@@ -54,6 +54,9 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
     if official_running is None:
         official_running = _num(weather.get("official_final_c"))
     operational_running = _num(weather.get("operational_running_daily_max_c"))
+    official_finalized_value = weather.get("official_history_finalized")
+    official_finalized = official_finalized_value is True
+    official_provisional = official_finalized_value is False
     decision_running = _num(weather.get("running_daily_max_c"))
     aviation_running = _num(aviation.get("running_daily_max_c"))
     nearby_station = str(
@@ -64,19 +67,22 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
     same_station_aviation = icao != "HKO" and nearby_station in {"", icao}
 
     conflicts: list[str] = []
+    provisional_conflicts: list[str] = []
     if (
         official_running is not None
         and operational_running is not None
         and abs(official_running - operational_running) >= 0.5
     ):
-        conflicts.append("official_history_vs_operational_running_max")
+        target = provisional_conflicts if official_provisional else conflicts
+        target.append("official_history_vs_operational_running_max")
     if (
         official_running is not None
         and aviation_running is not None
         and same_station_aviation
         and abs(official_running - aviation_running) >= 0.5
     ):
-        conflicts.append("official_history_vs_same_station_aviation_max")
+        target = provisional_conflicts if official_provisional else conflicts
+        target.append("official_history_vs_same_station_aviation_max")
 
     if conflicts:
         code = "SETTLEMENT_SOURCE_CONFLICT"
@@ -87,9 +93,17 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         status = "NO_EVIDENCE"
         reason = "settlement source is incomplete while aviation context remains available"
     elif source_status == "complete":
-        code = "SOURCE_ALIGNED"
+        code = (
+            "SOURCE_ALIGNED_WITH_PROVISIONAL_DIVERGENCE"
+            if provisional_conflicts else "SOURCE_ALIGNED"
+        )
         status = "PROVEN"
-        reason = "no same-station source conflict observed"
+        reason = (
+            "operational station-day source owns the open-day decision; "
+            "preliminary summary divergence is retained"
+            if provisional_conflicts
+            else "no same-station source conflict observed"
+        )
     else:
         code = "SOURCE_EVIDENCE_INCOMPLETE"
         status = "NO_EVIDENCE"
@@ -101,11 +115,14 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         "reason": reason,
         "source_status": source_status,
         "official_history_running_daily_max_c": official_running,
+        "official_history_finalized": official_finalized,
+        "official_history_finalization_known": official_finalized_value in {True, False},
         "operational_running_daily_max_c": operational_running,
         "decision_running_daily_max_c": decision_running,
         "aviation_running_daily_max_c": aviation_running,
         "same_station_aviation": same_station_aviation,
         "conflicts": sorted(set(conflicts)),
+        "provisional_conflicts": sorted(set(provisional_conflicts)),
         "all_observations_retained": True,
         "monetary_permission": False,
         "decision_influence": False,
@@ -559,14 +576,32 @@ def build_airport_transition_event(
                 "decision_influence": False,
             })
         if strategy_candidates:
-            candidate = max(
-                strategy_candidates,
-                key=lambda row: (
-                    row["economics"].get("expected_settlement_pnl_usd")
-                    if row["economics"].get("expected_settlement_pnl_usd") is not None
-                    else -math.inf
-                ),
-            )
+            if strategy == "EARLY_FORECAST_VALUE":
+                # Degree selection is meteorological.  A one-tick tail must
+                # not win merely because dividing a small stake by a tiny ask
+                # creates a large nominal share count.  Economics is applied
+                # only after the most weather-supported degree is fixed.
+                candidate = max(
+                    strategy_candidates,
+                    key=lambda row: (
+                        row["probability"]
+                        if row.get("probability") is not None else -math.inf,
+                        row["economics"].get("expected_settlement_pnl_usd")
+                        if row["economics"].get("expected_settlement_pnl_usd") is not None
+                        else -math.inf,
+                    ),
+                )
+                candidate["degree_selection_basis"] = "highest_weather_probability"
+                candidate["price_used_for_degree_selection"] = False
+            else:
+                candidate = max(
+                    strategy_candidates,
+                    key=lambda row: (
+                        row["economics"].get("expected_settlement_pnl_usd")
+                        if row["economics"].get("expected_settlement_pnl_usd") is not None
+                        else -math.inf
+                    ),
+                )
             candidates.append(candidate)
             observation["candidate"] = candidate
         else:
@@ -617,7 +652,7 @@ def build_airport_transition_event(
         "strategy_candidates": candidates,
         "single_monetary_shadow_selection": selected,
         "selection_status": "selected" if selected is not None else "NO_EVIDENCE",
-        "selection_formula": "six_observers_one_uncertainty_adjusted_executable_arbiter_v1",
+        "selection_formula": "six_observers_one_weather_first_degree_then_executable_arbiter_v2",
         "all_observations_retained": True,
         "paper_only": True,
         "shadow_only": True,

@@ -292,6 +292,71 @@ def test_market_running_max_cannot_decrease_but_revision_is_preserved():
     )
 
 
+def test_wu_station_day_consensus_can_correct_a_contaminated_24h_high_water():
+    rows = [{
+        "icao": "OEJN",
+        "local_date": "2026-08-04",
+        "market_unit": "C",
+        "bucket_interval_market_unit": {"low": 36.5, "high": 37.5},
+        "weather_facts": {
+            "market_source_contract_v10": {
+                "market_temperature_unit": "C",
+                "market_running_daily_max_c": 37.0,
+                "market_final_daily_max_c": None,
+                "market_reference_max_c": 37.0,
+                "market_reference_max_market_unit": 37.0,
+                "operational_running_daily_max_c": 37.0,
+                "official_history_running_daily_max_c": 37.0,
+                "official_history_finalized": False,
+                "market_reference_source": "wu_daily_history_running_max",
+                "date_aligned": True,
+                "source_status": "operational_fast_available_history_confirmed",
+            }
+        },
+    }]
+
+    high_water = MODULE.enforce_monotonic_market_max(
+        rows, {"OEJN|2026-08-04": 38.0}
+    )
+    contract = rows[0]["weather_facts"]["market_source_contract_v10"]
+
+    assert high_water == {"OEJN|2026-08-04": 37.0}
+    assert contract["market_reference_max_c"] == 37.0
+    assert contract["superseded_running_daily_max_c"] == 38.0
+    assert contract["monotonic_max_status"] == (
+        "authoritative_station_day_revision_accepted"
+    )
+    assert contract["station_day_revision_evidence"][
+        "rolling_24h_decision_influence"
+    ] is False
+
+
+def test_preliminary_history_conflict_does_not_keep_wrong_station_day_high_water():
+    rows = [{
+        "icao": "OEJN",
+        "local_date": "2026-08-04",
+        "weather_facts": {"market_source_contract_v10": {
+            "market_running_daily_max_c": 37.0,
+            "market_reference_max_c": 37.0,
+            "market_reference_source": "wu_fast_station_day_high_water",
+            "operational_running_daily_max_c": 37.0,
+            "official_history_running_daily_max_c": 38.0,
+            "official_history_finalized": False,
+            "date_aligned": True,
+            "source_status": "operational_fast_available_history_conflict",
+        }},
+    }]
+
+    high_water = MODULE.enforce_monotonic_market_max(
+        rows, {"OEJN|2026-08-04": 38.0}
+    )
+
+    assert high_water["OEJN|2026-08-04"] == 37.0
+    assert rows[0]["weather_facts"]["market_source_contract_v10"][
+        "monotonic_max_status"
+    ] == "authoritative_station_day_revision_accepted"
+
+
 def test_missing_source_does_not_inherit_previous_running_max():
     rows = [{
         "icao": "SAEZ",
