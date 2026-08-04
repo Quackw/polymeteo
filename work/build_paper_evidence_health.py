@@ -128,8 +128,24 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         isinstance(row, dict) and row.get("model_version") == "v11"
         for row in master.get("source_manifests") or []
     )
+    v11_state_weather_confirmed = sum(
+        isinstance(row, dict)
+        and row.get("official_weather_result_confirmed") is True
+        for row in (v11_state.get("closed") or {}).values()
+    )
+    master_v11_rows = [
+        row
+        for row in master.get("rows") or []
+        if isinstance(row, dict) and row.get("model_version") == "v11"
+    ]
+    master_v11_weather_confirmed = sum(
+        ((row.get("evidence") or {}).get("official_weather_result_confirmed")) is True
+        for row in master_v11_rows
+    )
     v11_master_linked = bool(
-        v11_manifest_present and master_v11_positions == v11_expected_positions
+        v11_manifest_present
+        and master_v11_positions == v11_expected_positions
+        and master_v11_weather_confirmed == v11_state_weather_confirmed
     )
     closeout_passports = (
         official_closeouts.get("passports")
@@ -203,6 +219,8 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
                 "v11_state_positions": v11_expected_positions,
                 "master_v11_positions": master_v11_positions,
                 "v11_source_manifest_present": v11_manifest_present,
+                "v11_state_weather_confirmed": v11_state_weather_confirmed,
+                "master_v11_weather_confirmed": master_v11_weather_confirmed,
             },
         ),
         check(

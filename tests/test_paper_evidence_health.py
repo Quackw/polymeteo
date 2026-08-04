@@ -60,11 +60,19 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         }],
     })
     write_json(tmp_path / "post_peak_upper_no_v11_forward/state.json", {
-        "closed": {"one": {}}, "active": {"two": {}},
+        "closed": {"one": {"official_weather_result_confirmed": True}},
+        "active": {"two": {}},
     })
     write_json(tmp_path / "project_paper_accounting/master.json", {
         "summary": {"by_version": {"v11": {"positions": 2}}},
         "source_manifests": [{"model_version": "v11"}],
+        "rows": [
+            {
+                "model_version": "v11",
+                "evidence": {"official_weather_result_confirmed": True},
+            },
+            {"model_version": "v11", "evidence": {}},
+        ],
     })
     write_json(tmp_path / "official_weather_closeouts/latest.json", {
         "passports": {

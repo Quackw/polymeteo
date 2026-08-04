@@ -173,6 +173,11 @@ def test_v11_is_a_separate_lane_and_partial_passport_is_not_clean_evidence() -> 
                     "stake_usd": 1.0,
                     "entry_passport_status": "complete",
                     "official_result_confirmed": True,
+                    "official_weather_result_confirmed": True,
+                    "official_weather_closeout_status": "PROVEN",
+                    "official_weather_closeout_passport": {
+                        "official_daily_max_c": 36.0,
+                    },
                     "selected_result": {
                         "hold_pnl_after_entry_costs_usd": 0.000951,
                     },
@@ -188,6 +193,8 @@ def test_v11_is_a_separate_lane_and_partial_passport_is_not_clean_evidence() -> 
                     "stake_usd": 1.0,
                     "entry_passport_status": "partial",
                     "official_result_confirmed": True,
+                    "official_weather_result_confirmed": False,
+                    "official_weather_closeout_status": "PARTIAL",
                     "selected_result": {
                         "hold_pnl_after_entry_costs_usd": 0.006699,
                     },
@@ -222,3 +229,10 @@ def test_v11_is_a_separate_lane_and_partial_passport_is_not_clean_evidence() -> 
         "pnl_after_costs_usd": 0.00765,
     }
     assert payload["summary"]["clean_evidence_positions"]["positions"] == 1
+    paris = next(row for row in rows if row["station"] == "LFPB")
+    munich = next(row for row in rows if row["station"] == "EDDM")
+    assert paris["proof_tier"] == (
+        "entry_passport_exchange_settlement_and_official_weather"
+    )
+    assert paris["evidence"]["official_daily_max_c"] == 36.0
+    assert munich["source_anomaly"] == "official_weather_closeout_unproven"

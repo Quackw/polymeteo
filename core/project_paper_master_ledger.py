@@ -251,10 +251,20 @@ def normalize_post_peak_v11_state(payload: Mapping[str, Any]) -> list[dict[str, 
                 else None
             )
             passport_status = str(raw.get("entry_passport_status") or "missing")
+            weather_confirmed = raw.get("official_weather_result_confirmed") is True
+            weather_status = str(
+                raw.get("official_weather_closeout_status") or "NO_EVIDENCE"
+            )
             proof_tier = (
-                "entry_passport_and_official_settlement"
+                "entry_passport_exchange_settlement_and_official_weather"
+                if officially_closed
+                and passport_status == "complete"
+                and weather_confirmed
+                else "entry_passport_exchange_settlement_weather_unproven"
                 if officially_closed and passport_status == "complete"
-                else "official_settlement_partial_entry_passport"
+                else "exchange_settlement_partial_entry_passport_weather_proven"
+                if officially_closed and weather_confirmed
+                else "exchange_settlement_partial_entry_passport_weather_unproven"
                 if officially_closed
                 else "entry_passport_open"
                 if passport_status == "complete"
@@ -288,8 +298,20 @@ def normalize_post_peak_v11_state(payload: Mapping[str, Any]) -> list[dict[str, 
                     "evidence": {
                         "entry_passport_status": passport_status,
                         "settlement_evidence": raw.get("settlement_evidence"),
+                        "official_weather_result_confirmed": weather_confirmed,
+                        "official_weather_closeout_status": weather_status,
+                        "official_weather_closeout_reason": raw.get(
+                            "official_weather_closeout_reason"
+                        ),
+                        "official_daily_max_c": (
+                            raw.get("official_weather_closeout_passport") or {}
+                        ).get("official_daily_max_c"),
                     },
-                    "source_anomaly": None,
+                    "source_anomaly": (
+                        None
+                        if not officially_closed or weather_confirmed
+                        else "official_weather_closeout_unproven"
+                    ),
                 }
             )
     return output
@@ -382,6 +404,7 @@ def build_master(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
         in {
             "execution_and_exit_or_settlement_proven",
             "entry_passport_and_official_settlement",
+            "entry_passport_exchange_settlement_and_official_weather",
             "full_entry_passport_and_closeout",
         }
         and row.get("source_anomaly") is None
