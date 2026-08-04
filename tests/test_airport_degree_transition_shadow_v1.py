@@ -313,7 +313,49 @@ def test_combined_portfolio_replacement_uses_real_old_bid_before_new_ask() -> No
     assert actions[0]["action"] == "REPLACE"
     assert actions[0]["sold_token_id"] == "yes-31"
     assert actions[0]["bought_token_id"] == "yes-32"
+    economics = actions[0]["replacement_economics"]
+    assert economics["old_average_bid"] == .42
+    assert economics["old_bid_depth_usd"] == 100.0
+    assert economics["new_average_ask"] == .1
+    assert economics["new_ask_depth_usd"] == 100.0
+    assert economics["exit_fee_usd"] > 0
+    assert economics["new_entry_fee_usd"] > 0
     assert state["active_positions"]["WMKK|2026-08-03"]["replaced_token_id"] == "yes-31"
+
+
+def test_existing_active_position_is_migrated_to_station_passport_without_reopening() -> None:
+    raw = event()
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-32", "strategy": "PRE_HIT_NEXT_YES",
+                "role": "higher_step_1_yes", "bucket_label": "32", "side": "YES",
+                "shares": 10.0, "stake_usd": 1.0, "entry_fee_usd": .005,
+            }
+        },
+    }
+    actions = BUILDER.apply_combined_portfolio([built], [raw], state, fee_rate=.05)
+    migrated = state["active_positions"]["WMKK|2026-08-03"]
+    assert actions[0]["action"] == "HOLD"
+    assert migrated["settlement_station"] == "WMKK"
+    assert migrated["market_date"] == "2026-08-03"
+    assert migrated["entry_passport"]["station_contract"]["source_roles"]["official_settlement"] == "weather_underground_daily_history_summary"
+
+
+def test_absent_legacy_position_gets_passport_without_market_event() -> None:
+    state = {"active_positions": {
+        "WSSS|2026-08-03": {"token_id": "legacy-token", "shares": 2.0},
+    }}
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-empty", "events": []}, {"rows": []}, state,
+        stake_usd=1.0, fee_rate=.05,
+    )
+    position = state["active_positions"]["WSSS|2026-08-03"]
+    assert position["settlement_station"] == "WSSS"
+    assert position["market_date"] == "2026-08-03"
+    assert payload["summary"]["position_passports_migrated"] == 1
 
 
 def test_combined_portfolio_does_not_replace_when_old_bid_is_missing() -> None:
@@ -336,11 +378,11 @@ def test_combined_portfolio_does_not_replace_when_old_bid_is_missing() -> None:
 
     actions = BUILDER.apply_combined_portfolio([built], [raw], state, fee_rate=.05)
 
-    assert actions[0] == {
-        "exposure_key": "WMKK|2026-08-03",
-        "action": "REPLACEMENT_NO_EVIDENCE",
-        "reason": "missing_or_insufficient_exit_bid",
-    }
+    assert actions[0]["exposure_key"] == "WMKK|2026-08-03"
+    assert actions[0]["action"] == "REPLACEMENT_NO_EVIDENCE"
+    assert actions[0]["reason"] == "missing_or_insufficient_exit_bid"
+    assert actions[0]["replacement_economics"]["old_best_bid"] is None
+    assert actions[0]["replacement_economics"]["exit_status"] == "NO_EVIDENCE"
     assert state["active_positions"]["WMKK|2026-08-03"]["token_id"] == "yes-31"
 
 
@@ -514,3 +556,82 @@ def test_official_token_settlement_closes_once_and_accounts_pnl() -> None:
     assert state["realized_pnl_usd"] == round(expected, 10)
     assert settled_payload["summary"]["officially_settled_positions"] == 1
     assert settled_payload["summary"]["wins"] == 1
+
+
+def _set_generation(raw: dict, generation: str) -> None:
+    for quote_row in raw["ladder_roles"].values():
+        quote_row["capture_generation_id"] = generation
+
+
+def _timing_contract() -> dict:
+    return {
+        **timing(),
+        "timezone": "UTC",
+        "expected_peak_local": {
+            "p10": "14:05:00", "p50": "14:10:00", "p90": "14:15:00",
+        },
+    }
+
+
+def test_capture_coverage_proves_four_books_before_p10_and_through_p90() -> None:
+    state = {}
+    for stamp, generation in (
+        ("2026-08-03T14:00:00Z", "g-p10-1"),
+        ("2026-08-03T14:10:00Z", "g-p10-2"),
+        ("2026-08-03T14:15:00Z", "g-p10-3"),
+    ):
+        raw = event()
+        _set_generation(raw, generation)
+        payload, state = BUILDER.build_payload(
+            {"captured_at_utc": stamp, "capture_generation_id": generation, "events": [raw]},
+            {"rows": [_timing_contract()]}, state, stake_usd=1.0, fee_rate=.05,
+            decision_at=datetime.fromisoformat(stamp.replace("Z", "+00:00")),
+        )
+    coverage = state["capture_coverage"]["WMKK|2026-08-03"]
+    assert coverage["capture_before_p10"]["status"] == "PROVEN"
+    assert coverage["p10_to_p90_continuity"]["status"] == "PROVEN"
+    assert coverage["complete_four_book_capture_count"] == 3
+    assert coverage["max_gap_seconds"] == 600.0
+    assert coverage["max_complete_gap_p10_p90_seconds"] == 600.0
+    assert payload["events"][0]["capture_coverage"] == coverage
+
+
+def test_late_or_mixed_generation_capture_is_retained_as_no_evidence() -> None:
+    raw = event()
+    _set_generation(raw, "old-generation")
+    payload, state = BUILDER.build_payload(
+        {"captured_at_utc": "2026-08-03T14:10:00Z", "capture_generation_id": "new-generation", "events": [raw]},
+        {"rows": [_timing_contract()]}, {}, stake_usd=1.0, fee_rate=.05,
+        decision_at=datetime(2026, 8, 3, 14, 10, tzinfo=timezone.utc),
+    )
+    coverage = state["capture_coverage"]["WMKK|2026-08-03"]
+    assert coverage["capture_before_p10"]["status"] == "NO_EVIDENCE"
+    assert "atomic_generation_id" in coverage["latest_four_book_reason"]
+    assert len(payload["events"]) == 1
+    assert payload["events"][0]["all_observations_retained"] is True
+
+
+def test_official_weather_board_can_enrich_closed_position_after_market_disappears() -> None:
+    state = {
+        "closed_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-32", "official_result_confirmed": True,
+                "final_value_per_share": 1.0, "position_pnl_after_costs_usd": 2.0,
+                "official_weather_result_confirmed": False,
+            }
+        }
+    }
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-no-market", "events": []},
+        {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
+        official_weather_closeouts={"passports": {
+            "WMKK|2026-08-03": {
+                "status": "PROVEN", "official_daily_max_c": 32.0,
+                "passport_sha256": "abc",
+            }
+        }},
+    )
+    closed = state["closed_positions"]["WMKK|2026-08-03"]
+    assert closed["official_weather_final_c"] == 32.0
+    assert closed["official_weather_result_confirmed"] is True
+    assert payload["official_weather_updates"] == ["WMKK|2026-08-03"]

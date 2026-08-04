@@ -17,6 +17,7 @@ def test_airport_transition_unit_is_isolated_shadow_only() -> None:
     assert "CPUQuota=15%" in service
     assert "--journal-index" in service
     assert "--settlement-cache" in service
+    assert "--official-weather-closeouts" in service
     assert "install -d -o 502 -g 50" in service
     assert "account_" not in service
     assert "telegram" not in service.lower()

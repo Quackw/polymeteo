@@ -9,9 +9,10 @@ import hashlib
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
 from pathlib import Path
 from typing import Any, Mapping
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents[1]))
@@ -35,6 +36,14 @@ DEFAULT_HEALTH = ROOT / "outputs/airport_degree_transition_shadow_v1/health.json
 DEFAULT_STATE = ROOT / "outputs/airport_degree_transition_shadow_v1/state.json"
 DEFAULT_JOURNAL = ROOT / "outputs/airport_degree_transition_shadow_v1/journal"
 DEFAULT_SETTLEMENT_CACHE = ROOT / "outputs/pair_market_settlement_cache.json"
+DEFAULT_OFFICIAL_WEATHER_CLOSEOUTS = ROOT / "outputs/official_weather_closeouts/latest.json"
+CAPTURE_GAP_TOLERANCE_SECONDS = 10 * 60
+REQUIRED_LADDER_ROLES = (
+    "current_yes",
+    "current_no",
+    "higher_step_1_yes",
+    "higher_step_2_yes",
+)
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -103,6 +112,204 @@ def _quote_index(raw_event: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
         if isinstance(quote, Mapping) and quote.get("token_id"):
             result[str(quote["token_id"])] = dict(quote)
     return result
+
+
+def _station_date_key(event: Mapping[str, Any]) -> str:
+    return f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}"
+
+
+def _timing_deadline_utc(
+    timing_row: Mapping[str, Any] | None, local_date: Any, percentile: str,
+) -> datetime | None:
+    if not isinstance(timing_row, Mapping):
+        return None
+    zone_name = str(timing_row.get("timezone") or "")
+    clock = (timing_row.get("expected_peak_local") or {}).get(percentile)
+    try:
+        day = date.fromisoformat(str(local_date))
+        local_clock = time.fromisoformat(str(clock))
+        zone = ZoneInfo(zone_name)
+    except (TypeError, ValueError, ZoneInfoNotFoundError):
+        return None
+    return datetime.combine(day, local_clock, tzinfo=zone).astimezone(timezone.utc)
+
+
+def _complete_four_book_capture(
+    raw_event: Mapping[str, Any], expected_generation: str,
+) -> tuple[bool, str]:
+    roles = raw_event.get("ladder_roles")
+    if not isinstance(roles, Mapping):
+        return False, "ladder_roles_missing"
+    missing = [
+        role for role in REQUIRED_LADDER_ROLES
+        if not isinstance(roles.get(role), Mapping)
+        or roles[role].get("present") is not True
+    ]
+    if missing:
+        return False, f"missing_roles={','.join(missing)}"
+    generations = {
+        str(roles[role].get("capture_generation_id") or "")
+        for role in REQUIRED_LADDER_ROLES
+    }
+    if "" in generations or len(generations) != 1:
+        return False, f"role_generation_ids={sorted(generations)}"
+    if expected_generation and generations != {expected_generation}:
+        return False, (
+            f"role_generation_id={next(iter(generations))}; "
+            f"atomic_generation_id={expected_generation}"
+        )
+    return True, "four roles present in one capture generation"
+
+
+def update_capture_coverage(
+    state: dict[str, Any], raw_events: list[dict[str, Any]],
+    timing_index: Mapping[tuple[str, str], Mapping[str, Any]],
+    *, capture_at: datetime | None, capture_generation_id: Any,
+) -> None:
+    """Persist proof coverage without influencing shadow decisions."""
+
+    coverage = state.setdefault("capture_coverage", {})
+    generation = str(capture_generation_id or "")
+    for raw in raw_events:
+        key = _station_date_key(raw)
+        station, _, local_date = key.partition("|")
+        timing_row = timing_index.get((station, local_date))
+        row = coverage.setdefault(key, {
+            "station": station,
+            "local_date": local_date,
+            "capture_count": 0,
+            "complete_four_book_capture_count": 0,
+            "source_complete_capture_count": 0,
+            "source_incomplete_capture_count": 0,
+            "max_gap_seconds": None,
+            "max_complete_gap_p10_p90_seconds": None,
+        })
+        row["timezone"] = (
+            timing_row.get("timezone") if isinstance(timing_row, Mapping) else None
+        )
+        p10 = _timing_deadline_utc(timing_row, local_date, "p10")
+        p90 = _timing_deadline_utc(timing_row, local_date, "p90")
+        row["p10_utc"] = p10.isoformat() if p10 else None
+        row["p90_utc"] = p90.isoformat() if p90 else None
+        complete, complete_reason = _complete_four_book_capture(raw, generation)
+        row["latest_four_book_status"] = "complete" if complete else "incomplete"
+        row["latest_four_book_reason"] = complete_reason
+        if capture_at is None or (generation and row.get("last_generation_id") == generation):
+            continue
+        previous_capture = _time(row.get("latest_capture_utc"))
+        if previous_capture is not None:
+            gap = max(0.0, (capture_at - previous_capture).total_seconds())
+            prior_max = float(row.get("max_gap_seconds") or 0.0)
+            row["max_gap_seconds"] = round(max(prior_max, gap), 3)
+        row["first_capture_utc"] = row.get("first_capture_utc") or capture_at.isoformat()
+        row["latest_capture_utc"] = capture_at.isoformat()
+        row["capture_count"] = int(row.get("capture_count") or 0) + 1
+        row["last_generation_id"] = generation or None
+        if raw.get("source_status") == "complete":
+            row["source_complete_capture_count"] = int(
+                row.get("source_complete_capture_count") or 0
+            ) + 1
+        else:
+            row["source_incomplete_capture_count"] = int(
+                row.get("source_incomplete_capture_count") or 0
+            ) + 1
+        if complete:
+            previous_complete = _time(row.get("latest_complete_four_book_capture_utc"))
+            if (
+                previous_complete is not None and p10 is not None and p90 is not None
+                and previous_complete <= p90 and capture_at >= p10
+            ):
+                complete_gap = max(0.0, (capture_at - previous_complete).total_seconds())
+                prior_complete_gap = float(
+                    row.get("max_complete_gap_p10_p90_seconds") or 0.0
+                )
+                row["max_complete_gap_p10_p90_seconds"] = round(
+                    max(prior_complete_gap, complete_gap), 3
+                )
+            row["complete_four_book_capture_count"] = int(
+                row.get("complete_four_book_capture_count") or 0
+            ) + 1
+            row["first_complete_four_book_capture_utc"] = (
+                row.get("first_complete_four_book_capture_utc") or capture_at.isoformat()
+            )
+            row["latest_complete_four_book_capture_utc"] = capture_at.isoformat()
+
+        first_complete = _time(row.get("first_complete_four_book_capture_utc"))
+        if p10 is None:
+            row["capture_before_p10"] = {
+                "status": "NO_EVIDENCE", "reason": "p10 timing contract missing",
+            }
+        elif first_complete is not None and first_complete <= p10:
+            row["capture_before_p10"] = {
+                "status": "PROVEN", "reason": "complete four-book capture at or before p10",
+            }
+        else:
+            row["capture_before_p10"] = {
+                "status": "NO_EVIDENCE",
+                "reason": "p10 not reached" if capture_at < p10 else "no complete four-book capture at or before p10",
+            }
+
+        latest_complete = _time(row.get("latest_complete_four_book_capture_utc"))
+        max_gap = row.get("max_complete_gap_p10_p90_seconds")
+        if p10 is None or p90 is None:
+            continuity = ("NO_EVIDENCE", "p10/p90 timing contract missing")
+        elif capture_at < p90:
+            continuity = ("NO_EVIDENCE", "p10-p90 window still accumulating")
+        elif row["capture_before_p10"]["status"] != "PROVEN":
+            continuity = ("NO_EVIDENCE", "capture did not start with complete books by p10")
+        elif latest_complete is None or (p90 - latest_complete).total_seconds() > CAPTURE_GAP_TOLERANCE_SECONDS:
+            continuity = ("NO_EVIDENCE", "no complete four-book capture through p90")
+        elif max_gap is not None and float(max_gap) > CAPTURE_GAP_TOLERANCE_SECONDS:
+            continuity = ("NO_EVIDENCE", f"capture gap exceeded {CAPTURE_GAP_TOLERANCE_SECONDS}s")
+        else:
+            continuity = ("PROVEN", "complete four-book captures continued from p10 through p90")
+        row["p10_to_p90_continuity"] = {
+            "status": continuity[0], "reason": continuity[1],
+            "gap_tolerance_seconds": CAPTURE_GAP_TOLERANCE_SECONDS,
+        }
+
+
+def _position_contract(event: Mapping[str, Any]) -> dict[str, Any]:
+    station = str(event.get("icao") or "").upper()
+    source = "hko_daily_extract_absolute_daily_max" if station == "HKO" else (
+        "noaa_wrh_timeseries" if station in {"LLBG", "LTFM", "UUWW"}
+        else "weather_underground_daily_history_summary"
+    )
+    return {
+        "settlement_station": station,
+        "market_station": station,
+        "market_temperature_unit": "C",
+        "bucket_rule": "one_decimal_floor" if station == "HKO" else "nearest_integer",
+        "source_roles": {"official_settlement": source},
+    }
+
+
+def _position_identity(event: Mapping[str, Any]) -> dict[str, Any]:
+    contract = _position_contract(event)
+    return {
+        "settlement_station": contract["settlement_station"],
+        "market_date": event.get("local_date"),
+        "market_temperature_unit": contract["market_temperature_unit"],
+        "bucket_rule": contract["bucket_rule"],
+        "entry_passport": {"station_contract": contract},
+    }
+
+
+def backfill_position_identities(state: dict[str, Any]) -> int:
+    """Migrate pre-passport shadow rows without changing monetary state."""
+
+    changed = 0
+    for lifecycle in ("active_positions", "closed_positions"):
+        for key, position in (state.get(lifecycle) or {}).items():
+            if not isinstance(position, dict):
+                continue
+            station, _, market_date = str(key).partition("|")
+            identity = _position_identity({"icao": station, "local_date": market_date})
+            before = _canonical(position)
+            for field, value in identity.items():
+                position.setdefault(field, value)
+            changed += _canonical(position) != before
+    return changed
 
 
 def _position_scenarios(position: Mapping[str, Any], quote: Mapping[str, Any], *, fee_rate: float) -> dict[str, Any]:
@@ -211,6 +418,24 @@ def apply_official_settlements(
     return actions
 
 
+def attach_official_weather_to_closed_positions(
+    state: dict[str, Any], official_weather: Mapping[str, Mapping[str, Any]],
+) -> list[str]:
+    attached: list[str] = []
+    for key, position in (state.get("closed_positions") or {}).items():
+        weather = official_weather.get(key) or {}
+        official_final = weather.get("official_final_c")
+        if official_final is None or position.get("official_weather_result_confirmed") is True:
+            continue
+        position["official_weather_final_c"] = official_final
+        position["official_weather_result_confirmed"] = True
+        position["official_weather_source_status"] = weather.get("source_status")
+        position["official_weather_passport_sha256"] = weather.get("passport_sha256")
+        position["official_weather_attached_at_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        attached.append(key)
+    return attached
+
+
 def apply_combined_portfolio(
     built_events: list[dict[str, Any]],
     raw_events: list[dict[str, Any]],
@@ -256,6 +481,9 @@ def apply_combined_portfolio(
                 "conflict_status": "BROKEN" if len(pairs) > 1 else "PROVEN",
             }
         current = active.get(key)
+        if current is not None:
+            for field, value in _position_identity(chosen_event).items():
+                current.setdefault(field, value)
         for event, _ in pairs:
             event["lifecycle_scenarios"] = None
             if current:
@@ -297,6 +525,7 @@ def apply_combined_portfolio(
                 continue
             state["cash_usd"] = float(state["cash_usd"]) - total
             active[key] = {
+                **_position_identity(event),
                 "token_id": token,
                 "strategy": selection.get("strategy"),
                 "role": selection.get("role"),
@@ -318,14 +547,27 @@ def apply_combined_portfolio(
             continue
         old_quote = quotes.get(str(current.get("token_id") or ""))
         if not old_quote:
-            actions.append({"exposure_key": key, "action": "REPLACEMENT_NO_EVIDENCE", "reason": "active_token_book_missing"})
+            actions.append({
+                "exposure_key": key, "action": "REPLACEMENT_NO_EVIDENCE",
+                "reason": "active_token_book_missing",
+                "replacement_economics": {"old_bid": None, "exit_status": "NO_EVIDENCE"},
+            })
             continue
         capture = datetime.fromisoformat(str(event.get("captured_at_utc")).replace("Z", "+00:00")) if event.get("captured_at_utc") else None
         freshness = quote_freshness(old_quote, capture_at=capture)
         sold = sell_to_bids(old_quote, float(current.get("shares") or 0.0))
         if freshness["status"] != "fresh" or not sold["fully_filled"]:
             reason = freshness["status"] if freshness["status"] != "fresh" else "missing_or_insufficient_exit_bid"
-            actions.append({"exposure_key": key, "action": "REPLACEMENT_NO_EVIDENCE", "reason": reason})
+            actions.append({
+                "exposure_key": key, "action": "REPLACEMENT_NO_EVIDENCE", "reason": reason,
+                "replacement_economics": {
+                    "old_best_bid": old_quote.get("best_bid"),
+                    "old_bid_depth_usd": old_quote.get("bid_depth_usd"),
+                    "old_spread": old_quote.get("spread"),
+                    "old_quote_freshness": freshness,
+                    "exit_status": "NO_EVIDENCE",
+                },
+            })
             continue
         old_probability = None
         for row in event.get("joint_probability_surface", {}).get("rows", []):
@@ -362,6 +604,7 @@ def apply_combined_portfolio(
             float(state.get("realized_pnl_usd") or 0.0) + replacement_realized
         )
         active[key] = {
+            **_position_identity(event),
             "token_id": token, "strategy": selection.get("strategy"),
             "role": selection.get("role"), "bucket_label": selection.get("bucket_label"),
             "side": selection.get("side"), "shares": economics.get("shares"),
@@ -382,7 +625,27 @@ def apply_combined_portfolio(
             "bought_token_id": token, "sale_net_usd": round(sale_net, 8),
             "replacement_realized_pnl_usd": round(replacement_realized, 8),
             "switch_expected_increment_usd": round(switch_terminal, 8),
+            "replacement_economics": {
+                "old_shares": current.get("shares"),
+                "old_average_bid": sold.get("average_bid"),
+                "old_bid_depth_usd": old_quote.get("bid_depth_usd"),
+                "old_spread": old_quote.get("spread"),
+                "exit_fee_usd": round(exit_fee, 8),
+                "sale_net_usd": round(sale_net, 8),
+                "old_entry_cost_usd": round(old_entry_cost, 8),
+                "new_average_ask": (economics.get("fill") or {}).get("average_ask"),
+                "new_ask_depth_usd": (selection.get("quote") or {}).get("ask_depth_usd"),
+                "new_spread": (selection.get("quote") or {}).get("spread"),
+                "new_entry_fee_usd": economics.get("entry_fee_usd"),
+                "new_principal_usd": round(new_principal, 8),
+                "hold_expected_value_usd": hold_expected,
+                "switch_expected_terminal_value_usd": round(switch_terminal, 8),
+            },
         })
+    action_keys = {str(action.get("exposure_key") or "") for action in actions}
+    for key, action in settled_now.items():
+        if key not in action_keys:
+            actions.append(dict(action))
     state["cash_usd"] = round(float(state["cash_usd"]), 10)
     state["realized_pnl_usd"] = round(float(state["realized_pnl_usd"]), 10)
     return actions
@@ -435,7 +698,12 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         key: count for key, count in action_counts.items() if key and count > 1
     }
     missing_action_keys = sorted(set(input_counts) - set(action_counts))
-    unknown_action_keys = sorted(set(action_counts) - set(input_counts))
+    settlement_only_keys = {
+        str(action.get("exposure_key") or "")
+        for action in payload.get("portfolio_actions") or []
+        if action.get("action") == "SETTLE_OFFICIAL"
+    }
+    unknown_action_keys = sorted(set(action_counts) - set(input_counts) - settlement_only_keys)
     active_keys = list((state.get("active_positions") or {}).keys())
     malformed_active = [key for key in active_keys if str(key).count("|") != 1]
     one_position_ok = (
@@ -465,6 +733,34 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
     add("stale_over_5m_not_executable", "PROVEN" if not stale_executable else "BROKEN", "stale quotes retained but not executable" if not stale_executable else f"violations: {stale_executable}")
     add("nonfresh_quote_not_executable", "PROVEN" if not nonfresh_executable else "BROKEN", "future, missing-time and stale quotes are not executable" if not nonfresh_executable else f"violations: {nonfresh_executable}")
     add("missing_bid_not_fabricated", "PROVEN" if not fabricated_bids else "BROKEN", "missing bids remain explicit" if not fabricated_bids else f"violations: {fabricated_bids}")
+    coverage = state.get("capture_coverage") or {}
+    active_coverage = [
+        row for row in coverage.values()
+        if isinstance(row, Mapping) and _time(row.get("p10_utc")) is not None
+    ]
+    before_p10_proven = sum(
+        (row.get("capture_before_p10") or {}).get("status") == "PROVEN"
+        for row in active_coverage
+    )
+    add(
+        "capture_started_before_p10",
+        "PROVEN" if active_coverage and before_p10_proven == len(active_coverage) else "NO_EVIDENCE",
+        f"proven={before_p10_proven}/{len(active_coverage)}; observations retained",
+    )
+    completed_windows = [
+        row for row in active_coverage
+        if (_time(row.get("latest_capture_utc")) and _time(row.get("p90_utc"))
+            and _time(row.get("latest_capture_utc")) >= _time(row.get("p90_utc")))
+    ]
+    continuous = sum(
+        (row.get("p10_to_p90_continuity") or {}).get("status") == "PROVEN"
+        for row in completed_windows
+    )
+    add(
+        "p10_to_p90_capture_continuity",
+        "PROVEN" if completed_windows and continuous == len(completed_windows) else "NO_EVIDENCE",
+        f"proven_completed_windows={continuous}/{len(completed_windows)}; max_gap={CAPTURE_GAP_TOLERANCE_SECONDS}s",
+    )
     source_statuses = Counter(str(event.get("source_status") or "unknown") for event in events)
     future_pending = source_statuses.get("future_event_pending", 0)
     active_events = len(events) - future_pending
@@ -597,6 +893,7 @@ def _compact_journal_event(event: Mapping[str, Any]) -> dict[str, Any]:
             "selection_formula", "all_observations_retained", "paper_only",
             "shadow_only", "decision_influence", "safety",
             "lifecycle_scenarios", "monetary_group",
+            "capture_coverage",
         )
     } | {
         "strategy_observations": observations,
@@ -738,8 +1035,10 @@ def build_payload(
     *, stake_usd: float, fee_rate: float,
     decision_at: datetime | None = None,
     settlements: Mapping[str, tuple[float, str | None]] | None = None,
+    official_weather_closeouts: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     decision_time = decision_at or _atomic_decision_time(atomic)
+    migrated_positions = backfill_position_identities(state)
     timing_rows = timing.get("rows") if isinstance(timing.get("rows"), list) else []
     timing_index = {
         (str(row.get("station") or "").upper(), str(row.get("local_date") or "")): row
@@ -747,22 +1046,53 @@ def build_payload(
     }
     previous = state.get("previous_events") if isinstance(state.get("previous_events"), dict) else {}
     raw_events = [row for row in atomic.get("events") or [] if isinstance(row, dict)]
+    update_capture_coverage(
+        state, raw_events, timing_index,
+        capture_at=_atomic_decision_time(atomic),
+        capture_generation_id=atomic.get("capture_generation_id"),
+    )
     events = []
     for raw in raw_events:
         key = f"{str(raw.get('icao') or '').upper()}|{raw.get('local_date') or ''}"
-        events.append(build_airport_transition_event(
+        built = build_airport_transition_event(
             raw,
             peak_timing=timing_index.get((str(raw.get("icao") or "").upper(), str(raw.get("local_date") or ""))),
             previous_event=previous.get(key), stake_usd=stake_usd, fee_rate=fee_rate,
             decision_at=decision_time,
-        ))
+        )
+        built["capture_coverage"] = (state.get("capture_coverage") or {}).get(key)
+        events.append(built)
+    board_passports = (
+        official_weather_closeouts.get("passports")
+        if isinstance(official_weather_closeouts, Mapping)
+        and isinstance(official_weather_closeouts.get("passports"), Mapping)
+        else {}
+    )
     official_weather = {
-        f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}": {
+        str(key): {
+            "official_final_c": passport.get("official_daily_max_c"),
+            "source_status": passport.get("status"),
+            "passport_sha256": passport.get("passport_sha256"),
+        }
+        for key, passport in board_passports.items()
+        if isinstance(passport, Mapping) and passport.get("status") == "PROVEN"
+    }
+    for event in events:
+        key = _station_date_key(event)
+        official_weather.setdefault(key, {
             "official_final_c": (event.get("weather") or {}).get("official_final_c"),
             "source_status": event.get("source_status"),
-        }
-        for event in events
-    }
+            "passport_sha256": None,
+        })
+        joined = official_weather.get(key) or {}
+        if joined.get("official_final_c") is not None:
+            event.setdefault("weather", {})["official_final_c"] = joined["official_final_c"]
+            event["official_weather_closeout"] = {
+                "status": joined.get("source_status"),
+                "passport_sha256": joined.get("passport_sha256"),
+                "decision_influence": False,
+            }
+    weather_attached = attach_official_weather_to_closed_positions(state, official_weather)
     settlement_actions = apply_official_settlements(
         state, settlements or {}, official_weather,
     )
@@ -785,10 +1115,13 @@ def build_payload(
             ] for strategy in STRATEGIES
         },
         "portfolio_actions": actions,
+        "official_weather_updates": weather_attached,
         "combined_portfolio": {
             "initial_cash_usd": state.get("initial_cash_usd"),
             "cash_usd": state.get("cash_usd"),
             "realized_pnl_usd": state.get("realized_pnl_usd"),
+            "official_weather_updates": len(weather_attached),
+            "position_passports_migrated": migrated_positions,
             "active_positions": state.get("active_positions"),
             "closed_positions": state.get("closed_positions"),
             "one_position_per_station_date": True,
@@ -802,6 +1135,7 @@ def build_payload(
             ),
             "monetary_selections": sum(event.get("single_monetary_shadow_selection") is not None for event in events),
             "active_positions": len(state.get("active_positions") or {}),
+            "position_passports_migrated": migrated_positions,
             "officially_settled_positions": len(state.get("closed_positions") or {}),
             "wins": sum(
                 float(row.get("position_pnl_after_costs_usd") or 0.0) > 0.0
@@ -854,6 +1188,10 @@ def main() -> int:
     parser.add_argument("--journal-dir", type=Path, default=DEFAULT_JOURNAL)
     parser.add_argument("--journal-index", type=Path)
     parser.add_argument("--settlement-cache", type=Path, default=DEFAULT_SETTLEMENT_CACHE)
+    parser.add_argument(
+        "--official-weather-closeouts", type=Path,
+        default=DEFAULT_OFFICIAL_WEATHER_CLOSEOUTS,
+    )
     parser.add_argument("--decision-at-utc")
     parser.add_argument("--stake-usd", type=float, default=1.0)
     parser.add_argument("--fee-rate", type=float, default=0.05)
@@ -867,6 +1205,7 @@ def main() -> int:
         atomic, timing, state, stake_usd=args.stake_usd, fee_rate=args.fee_rate,
         decision_at=_time(args.decision_at_utc) or datetime.now(timezone.utc),
         settlements=payouts,
+        official_weather_closeouts=read_json(args.official_weather_closeouts),
     )
     payload["journal"] = append_journal(
         payload, args.journal_dir, args.journal_index,

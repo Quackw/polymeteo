@@ -140,38 +140,48 @@ def source_kind(position: dict[str, Any]) -> str:
     return "source_unknown"
 
 
-def required_station_dates(state: dict[str, Any]) -> list[dict[str, Any]]:
+def required_station_dates(*states: dict[str, Any]) -> list[dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
-    for lifecycle in ("active", "closed"):
-        collection = state.get(lifecycle)
-        if not isinstance(collection, dict):
-            continue
-        for position in collection.values():
-            if not isinstance(position, dict):
+    for state in states:
+        for lifecycle in ("active", "closed", "active_positions", "closed_positions"):
+            collection = state.get(lifecycle)
+            if not isinstance(collection, dict):
                 continue
-            station = str(
-                position.get("settlement_station")
-                or position_contract(position).get("settlement_station")
-                or ""
-            ).upper()
-            market_date = str(position.get("market_date") or "")
-            try:
-                date.fromisoformat(market_date)
-            except ValueError:
-                continue
-            if station:
-                rows[f"{station}|{market_date}"] = {
-                    "station": station,
-                    "market_date": market_date,
-                    "source_kind": source_kind(position),
-                    "settlement_source": position_contract(position).get("source_roles", {}).get(
-                        "official_settlement"
-                    ),
-                    "bucket_rule": position_contract(position).get("bucket_rule"),
-                    "market_temperature_unit": position_contract(position).get(
-                        "market_temperature_unit"
-                    ),
-                }
+            for key, position in collection.items():
+                if not isinstance(position, dict):
+                    continue
+                key_station, _, key_date = str(key).partition("|")
+                station = str(
+                    position.get("settlement_station")
+                    or position_contract(position).get("settlement_station")
+                    or key_station
+                    or ""
+                ).upper()
+                market_date = str(position.get("market_date") or key_date or "")
+                try:
+                    date.fromisoformat(market_date)
+                except ValueError:
+                    continue
+                if station:
+                    inferred_kind = source_kind({
+                        **position,
+                        "settlement_station": station,
+                        "market_date": market_date,
+                    })
+                    if lifecycle in {"active_positions", "closed_positions"} and inferred_kind == "source_unknown":
+                        inferred_kind = "wu_daily_history"
+                    rows[f"{station}|{market_date}"] = {
+                        "station": station,
+                        "market_date": market_date,
+                        "source_kind": inferred_kind,
+                        "settlement_source": position_contract(position).get("source_roles", {}).get(
+                            "official_settlement"
+                        ),
+                        "bucket_rule": position_contract(position).get("bucket_rule"),
+                        "market_temperature_unit": position_contract(position).get(
+                            "market_temperature_unit"
+                        ),
+                    }
     return [rows[key] for key in sorted(rows)]
 
 
@@ -521,9 +531,10 @@ def build(
     collected_at: str | None = None,
     wu_context: tuple[dict[str, Any], Any] | None = None,
     noaa_opener: Callable[..., Any] = urllib.request.urlopen,
+    additional_states: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     collected_at = collected_at or now_utc()
-    requests = required_station_dates(state)
+    requests = required_station_dates(state, *(additional_states or []))
     need_wu = any(row["source_kind"] == "wu_daily_history" for row in requests)
     stations: dict[str, Any] = {}
     wu_source: Any = None
@@ -616,6 +627,7 @@ def main() -> int:
         type=Path,
         default=ROOT / "outputs/post_peak_upper_no_v11_forward/state.json",
     )
+    parser.add_argument("--state", type=Path, action="append", default=[])
     parser.add_argument("--executor-root", type=Path, required=True)
     parser.add_argument(
         "--hko-archive",
@@ -640,6 +652,7 @@ def main() -> int:
         executor_root=args.executor_root,
         hko_archive=args.hko_archive,
         previous=previous,
+        additional_states=[read_json(path, {}) for path in args.state],
     )
     publish(args.output, args.journal, board, previous)
     print(json.dumps(board["summary"], ensure_ascii=False, sort_keys=True))

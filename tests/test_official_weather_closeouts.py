@@ -107,6 +107,19 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
     assert all(row["decision_influence"] is False for row in board["passports"].values())
 
 
+def test_airport_transition_positions_are_included_with_v11_requests() -> None:
+    v11 = {"active": {"HKO|2026-08-03": position(
+        "HKO", "hko_daily_extract_absolute_daily_max"
+    )}}
+    airport = {"active_positions": {"WMKK|2026-08-03": position(
+        "WMKK", "weather_underground_daily_history_summary"
+    )}}
+    requests = closeouts.required_station_dates(v11, airport)
+    by_key = {f"{row['station']}|{row['market_date']}": row for row in requests}
+    assert set(by_key) == {"HKO|2026-08-03", "WMKK|2026-08-03"}
+    assert by_key["WMKK|2026-08-03"]["source_kind"] == "wu_daily_history"
+
+
 def test_wu_open_day_is_not_mislabeled_as_final(tmp_path: Path) -> None:
     class OpenWu(FakeWu):
         @staticmethod
