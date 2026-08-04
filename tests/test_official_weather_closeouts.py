@@ -176,6 +176,8 @@ def test_noaa_wrh_max_is_retained_but_not_false_finalized() -> None:
     def opener(request, timeout):
         if "apiKey.js" in request.full_url:
             return Response(b"var mesoToken='public-token';")
+        assert request.get_header("Referer") == "https://www.weather.gov/"
+        assert request.get_header("Origin") == "https://www.weather.gov"
         return Response(
             json.dumps(
                 {

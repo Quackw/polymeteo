@@ -416,7 +416,12 @@ def collect_noaa(
         )
         url = f"https://api.synopticdata.com/v2/stations/timeseries?{query}"
         source_request = urllib.request.Request(
-            url, headers={"User-Agent": "polymeteo-official-closeout-shadow/1.0"}
+            url,
+            headers={
+                "User-Agent": "Mozilla/5.0 (compatible; PolymeteoCloseoutShadow/1.0)",
+                "Referer": "https://www.weather.gov/",
+                "Origin": "https://www.weather.gov",
+            },
         )
         with opener(source_request, timeout=30) as response:
             raw = json.loads(response.read().decode("utf-8"))
