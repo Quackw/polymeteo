@@ -62,6 +62,7 @@ def passport_identity_material(passport: dict[str, Any]) -> dict[str, Any]:
         not in {
             "collected_at_utc",
             "source_observed_at",
+            "source_payload_sha256",
             "passport_sha256",
         }
     }
@@ -70,7 +71,7 @@ def passport_identity_material(passport: dict[str, Any]) -> dict[str, Any]:
         material["source_detail"] = {
             key: value
             for key, value in detail.items()
-            if key != "fetched_at_utc"
+            if key not in {"fetched_at_utc", "current_local_date"}
         }
     return material
 

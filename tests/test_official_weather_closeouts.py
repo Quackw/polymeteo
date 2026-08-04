@@ -166,13 +166,21 @@ def test_passport_identity_ignores_poll_time_but_not_official_max() -> None:
         "official_daily_max_c": 28.4,
         "collected_at_utc": "2026-08-04T01:00:00Z",
         "source_observed_at": "2026-08-04T01:00:00Z",
-        "source_detail": {"fetched_at_utc": "2026-08-04T01:00:00Z"},
+        "source_payload_sha256": "a" * 64,
+        "source_detail": {
+            "fetched_at_utc": "2026-08-04T01:00:00Z",
+            "current_local_date": "2026-08-04",
+        },
     }
     second = {
         **first,
         "collected_at_utc": "2026-08-04T02:00:00Z",
         "source_observed_at": "2026-08-04T02:00:00Z",
-        "source_detail": {"fetched_at_utc": "2026-08-04T02:00:00Z"},
+        "source_payload_sha256": "b" * 64,
+        "source_detail": {
+            "fetched_at_utc": "2026-08-04T02:00:00Z",
+            "current_local_date": "2026-08-05",
+        },
     }
     assert closeouts.canonical_hash(
         closeouts.passport_identity_material(first)
