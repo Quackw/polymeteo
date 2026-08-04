@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from collections import Counter, defaultdict
 import hashlib
 import json
 import os
@@ -24,6 +25,7 @@ from core.airport_degree_transition_shadow_v1 import (  # noqa: E402
     sell_to_bids,
 )
 from core.degree_transition_shadow_contract import taker_fee  # noqa: E402
+from work.pair_settlement import token_settlements  # noqa: E402
 
 
 DEFAULT_ATOMIC = ROOT / "outputs/atomic_probability_passport/latest.json"
@@ -32,6 +34,7 @@ DEFAULT_OUTPUT = ROOT / "outputs/airport_degree_transition_shadow_v1/latest.json
 DEFAULT_HEALTH = ROOT / "outputs/airport_degree_transition_shadow_v1/health.json"
 DEFAULT_STATE = ROOT / "outputs/airport_degree_transition_shadow_v1/state.json"
 DEFAULT_JOURNAL = ROOT / "outputs/airport_degree_transition_shadow_v1/journal"
+DEFAULT_SETTLEMENT_CACHE = ROOT / "outputs/pair_market_settlement_cache.json"
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -59,6 +62,39 @@ def atomic_json(path: Path, payload: Mapping[str, Any]) -> None:
 
 def _canonical(payload: Any) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def _time(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        if isinstance(value, (int, float)) or str(value).strip().isdigit():
+            epoch = float(value)
+            if epoch > 10_000_000_000:
+                epoch /= 1000.0
+            return datetime.fromtimestamp(epoch, tz=timezone.utc)
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError, OSError, OverflowError):
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _atomic_decision_time(atomic: Mapping[str, Any]) -> datetime | None:
+    parsed = _time(atomic.get("captured_at_utc") or atomic.get("generated_at_utc"))
+    if parsed is not None:
+        return parsed
+    for event in atomic.get("events") or []:
+        if not isinstance(event, Mapping):
+            continue
+        for quote in event.get("market_ladder") or []:
+            if not isinstance(quote, Mapping):
+                continue
+            parsed = _time(quote.get("captured_at_utc"))
+            if parsed is not None:
+                return parsed
+    return None
 
 
 def _quote_index(raw_event: Mapping[str, Any]) -> dict[str, dict[str, Any]]:
@@ -106,36 +142,145 @@ def _position_scenarios(position: Mapping[str, Any], quote: Mapping[str, Any], *
     }
 
 
+def apply_official_settlements(
+    state: dict[str, Any],
+    settlements: Mapping[str, tuple[float, str | None]],
+    official_weather: Mapping[str, Mapping[str, Any]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Close shadow positions only from proven resolved-token payouts."""
+
+    state.setdefault("initial_cash_usd", 100.0)
+    state.setdefault("cash_usd", float(state["initial_cash_usd"]))
+    active = state.setdefault("active_positions", {})
+    closed = state.setdefault("closed_positions", {})
+    state.setdefault("realized_pnl_usd", 0.0)
+    actions: dict[str, dict[str, Any]] = {}
+    weather_by_key = official_weather or {}
+    for key, position in list(active.items()):
+        token = str(position.get("token_id") or "")
+        settlement = settlements.get(token)
+        if settlement is None:
+            continue
+        payout_per_share, closed_at = settlement
+        if payout_per_share not in {0.0, 1.0} or not closed_at:
+            continue
+        shares = float(position.get("shares") or 0.0)
+        payout = shares * float(payout_per_share)
+        current_leg_cost = (
+            float(position.get("stake_usd") or 0.0)
+            + float(position.get("entry_fee_usd") or 0.0)
+        )
+        current_leg_pnl = payout - current_leg_cost
+        prior_realized = float(position.get("prior_realized_pnl_usd") or 0.0)
+        total_position_pnl = prior_realized + current_leg_pnl
+        weather = weather_by_key.get(key) or {}
+        official_final = weather.get("official_final_c")
+        state["cash_usd"] = float(state.get("cash_usd") or 0.0) + payout
+        state["realized_pnl_usd"] = (
+            float(state.get("realized_pnl_usd") or 0.0) + current_leg_pnl
+        )
+        result = {
+            **position,
+            "status": "officially_settled",
+            "closed_at_utc": str(closed_at),
+            "official_result_confirmed": True,
+            "final_value_per_share": float(payout_per_share),
+            "official_payout_usd": round(payout, 8),
+            "current_leg_pnl_after_costs_usd": round(current_leg_pnl, 8),
+            "position_pnl_after_costs_usd": round(total_position_pnl, 8),
+            "settlement_evidence": "polymarket_resolved_token_outcomes",
+            "official_weather_final_c": official_final,
+            "official_weather_result_confirmed": official_final is not None,
+            "official_weather_source_status": weather.get("source_status"),
+        }
+        closed[key] = result
+        del active[key]
+        actions[key] = {
+            "exposure_key": key,
+            "action": "SETTLE_OFFICIAL",
+            "token_id": token,
+            "final_value_per_share": float(payout_per_share),
+            "pnl_after_costs_usd": round(total_position_pnl, 8),
+            "official_weather_final_c": official_final,
+            "official_weather_result_confirmed": official_final is not None,
+        }
+    state["cash_usd"] = round(float(state.get("cash_usd") or 0.0), 10)
+    state["realized_pnl_usd"] = round(
+        float(state.get("realized_pnl_usd") or 0.0), 10
+    )
+    return actions
+
+
 def apply_combined_portfolio(
     built_events: list[dict[str, Any]],
     raw_events: list[dict[str, Any]],
     state: dict[str, Any],
     *,
     fee_rate: float,
+    settlement_actions: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    state.setdefault("cash_usd", 100.0)
+    state.setdefault("initial_cash_usd", 100.0)
+    state.setdefault("cash_usd", float(state["initial_cash_usd"]))
+    state.setdefault("realized_pnl_usd", 0.0)
     active = state.setdefault("active_positions", {})
+    closed = state.setdefault("closed_positions", {})
     actions: list[dict[str, Any]] = []
-    raw_index = {
-        (str(row.get("icao") or "").upper(), str(row.get("local_date") or "")): row
-        for row in raw_events
-    }
-    for event in built_events:
+    settled_now = dict(settlement_actions or {})
+    grouped: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = defaultdict(list)
+    for event, raw in zip(built_events, raw_events):
         key = f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}"
-        raw = raw_index.get((str(event.get("icao") or "").upper(), str(event.get("local_date") or "")), {})
-        quotes = _quote_index(raw)
+        grouped[key].append((event, raw))
+
+    for key, pairs in grouped.items():
+        quotes: dict[str, dict[str, Any]] = {}
+        for _, raw in pairs:
+            quotes.update(_quote_index(raw))
+        selected_pairs = [
+            pair for pair in pairs
+            if pair[0].get("single_monetary_shadow_selection") is not None
+        ]
+        chosen_event, _ = max(
+            selected_pairs or [pairs[0]],
+            key=lambda pair: float(
+                ((pair[0].get("single_monetary_shadow_selection") or {}).get("economics") or {}).get(
+                    "expected_settlement_pnl_usd"
+                ) or -float("inf")
+            ),
+        )
+        for event, _ in pairs:
+            event["monetary_group"] = {
+                "exposure_key": key,
+                "input_event_count": len(pairs),
+                "chosen_event_slug": chosen_event.get("event_slug"),
+                "chosen_for_money": event is chosen_event,
+                "conflict_status": "BROKEN" if len(pairs) > 1 else "PROVEN",
+            }
         current = active.get(key)
+        for event, _ in pairs:
+            event["lifecycle_scenarios"] = None
+            if current:
+                old_quote = quotes.get(str(current.get("token_id") or ""))
+                if old_quote:
+                    event["lifecycle_scenarios"] = _position_scenarios(
+                        current, old_quote, fee_rate=fee_rate
+                    )
+                else:
+                    event["lifecycle_scenarios"] = {
+                        "status": "NO_EVIDENCE", "reason": "active_token_book_missing",
+                        "hold": {"status": "observed", "official_result": "NO_EVIDENCE"},
+                    }
+        if key in settled_now:
+            actions.append(dict(settled_now[key]))
+            continue
+        if key in closed:
+            actions.append({
+                "exposure_key": key,
+                "action": "OBSERVE_SETTLED",
+                "reason": "station_date_already_officially_settled",
+            })
+            continue
+        event = chosen_event
         selection = event.get("single_monetary_shadow_selection")
-        event["lifecycle_scenarios"] = None
-        if current:
-            old_quote = quotes.get(str(current.get("token_id") or ""))
-            if old_quote:
-                event["lifecycle_scenarios"] = _position_scenarios(current, old_quote, fee_rate=fee_rate)
-            else:
-                event["lifecycle_scenarios"] = {
-                    "status": "NO_EVIDENCE", "reason": "active_token_book_missing",
-                    "hold": {"status": "observed", "official_result": "NO_EVIDENCE"},
-                }
         if not selection:
             actions.append({"exposure_key": key, "action": "OBSERVE", "reason": "no_positive_executable_selection"})
             continue
@@ -162,7 +307,9 @@ def apply_combined_portfolio(
                 "entry_fee_usd": economics.get("entry_fee_usd"),
                 "entry_average_ask": (economics.get("fill") or {}).get("average_ask"),
                 "opened_at_utc": event.get("captured_at_utc"),
+                "decision_at_utc": event.get("decision_at_utc"),
                 "capture_generation_id": event.get("capture_generation_id"),
+                "prior_realized_pnl_usd": 0.0,
             }
             actions.append({"exposure_key": key, "action": "OPEN", "token_id": token, "strategy": selection.get("strategy")})
             continue
@@ -205,7 +352,15 @@ def apply_combined_portfolio(
         if float(state["cash_usd"]) + sale_net < total_needed:
             actions.append({"exposure_key": key, "action": "REPLACEMENT_NO_EVIDENCE", "reason": "paper_cash_insufficient_after_sale"})
             continue
+        old_entry_cost = (
+            float(current.get("stake_usd") or 0.0)
+            + float(current.get("entry_fee_usd") or 0.0)
+        )
+        replacement_realized = sale_net - old_entry_cost
         state["cash_usd"] = float(state["cash_usd"]) + sale_net - total_needed
+        state["realized_pnl_usd"] = (
+            float(state.get("realized_pnl_usd") or 0.0) + replacement_realized
+        )
         active[key] = {
             "token_id": token, "strategy": selection.get("strategy"),
             "role": selection.get("role"), "bucket_label": selection.get("bucket_label"),
@@ -213,15 +368,23 @@ def apply_combined_portfolio(
             "stake_usd": new_principal, "entry_fee_usd": economics.get("entry_fee_usd"),
             "entry_average_ask": (economics.get("fill") or {}).get("average_ask"),
             "opened_at_utc": event.get("captured_at_utc"),
+            "decision_at_utc": event.get("decision_at_utc"),
             "capture_generation_id": event.get("capture_generation_id"),
             "replaced_token_id": current.get("token_id"),
+            "prior_realized_pnl_usd": round(
+                float(current.get("prior_realized_pnl_usd") or 0.0)
+                + replacement_realized,
+                8,
+            ),
         }
         actions.append({
             "exposure_key": key, "action": "REPLACE", "sold_token_id": current.get("token_id"),
             "bought_token_id": token, "sale_net_usd": round(sale_net, 8),
+            "replacement_realized_pnl_usd": round(replacement_realized, 8),
             "switch_expected_increment_usd": round(switch_terminal, 8),
         })
     state["cash_usd"] = round(float(state["cash_usd"]), 10)
+    state["realized_pnl_usd"] = round(float(state["realized_pnl_usd"]), 10)
     return actions
 
 
@@ -252,23 +415,85 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         add("mutually_exclusive_probability_mass", "PROVEN", "all surfaces sum to one")
     missing_strategies = [e.get("icao") for e in events if set((e.get("strategy_observations") or {}).keys()) != set(STRATEGIES)]
     add("six_strategy_observers", "PROVEN" if not missing_strategies else "BROKEN", "all observers retained" if not missing_strategies else f"missing observers: {missing_strategies}")
-    duplicate_keys = len(state.get("active_positions") or {}) != len(set((state.get("active_positions") or {}).keys()))
-    add("one_monetary_position_per_station_date", "BROKEN" if duplicate_keys else "PROVEN", "unique exposure keys")
+    input_counts = Counter(
+        f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}"
+        for event in events
+    )
+    duplicate_inputs = {
+        key: count for key, count in input_counts.items() if count > 1
+    }
+    add(
+        "duplicate_station_date_input",
+        "BROKEN" if duplicate_inputs else "PROVEN",
+        f"conflicting inputs: {duplicate_inputs}" if duplicate_inputs else "one input event per station/date",
+    )
+    action_counts = Counter(
+        str(action.get("exposure_key") or "")
+        for action in payload.get("portfolio_actions") or []
+    )
+    duplicate_actions = {
+        key: count for key, count in action_counts.items() if key and count > 1
+    }
+    missing_action_keys = sorted(set(input_counts) - set(action_counts))
+    unknown_action_keys = sorted(set(action_counts) - set(input_counts))
+    active_keys = list((state.get("active_positions") or {}).keys())
+    malformed_active = [key for key in active_keys if str(key).count("|") != 1]
+    one_position_ok = (
+        not duplicate_actions and not malformed_active
+        and not missing_action_keys and not unknown_action_keys
+    )
+    add(
+        "one_monetary_action_per_station_date_generation",
+        "PROVEN" if one_position_ok else "BROKEN",
+        "one grouped action and one active slot per station/date"
+        if one_position_ok else
+        f"duplicate_actions={duplicate_actions}; malformed_active={malformed_active}; "
+        f"missing_actions={missing_action_keys}; unknown_actions={unknown_action_keys}",
+    )
     stale_executable = []
+    nonfresh_executable = []
     fabricated_bids = []
     for event in events:
         for candidate in event.get("strategy_candidates") or []:
             econ = candidate.get("economics") or {}
             if (econ.get("freshness") or {}).get("status") == "stale_quote" and econ.get("entry_status") == "executable":
                 stale_executable.append(event.get("icao"))
+            if (econ.get("freshness") or {}).get("status") != "fresh" and econ.get("entry_status") == "executable":
+                nonfresh_executable.append(event.get("icao"))
             if candidate.get("quote", {}).get("best_bid") is None and econ.get("exit_status") == "executable":
                 fabricated_bids.append(event.get("icao"))
     add("stale_over_5m_not_executable", "PROVEN" if not stale_executable else "BROKEN", "stale quotes retained but not executable" if not stale_executable else f"violations: {stale_executable}")
+    add("nonfresh_quote_not_executable", "PROVEN" if not nonfresh_executable else "BROKEN", "future, missing-time and stale quotes are not executable" if not nonfresh_executable else f"violations: {nonfresh_executable}")
     add("missing_bid_not_fabricated", "PROVEN" if not fabricated_bids else "BROKEN", "missing bids remain explicit" if not fabricated_bids else f"violations: {fabricated_bids}")
     source_missing = sum(event.get("source_status") != "complete" for event in events)
     add("source_aligned_weather", "PROVEN" if events and source_missing == 0 else "NO_EVIDENCE", f"complete={len(events)-source_missing}/{len(events)}")
     official = sum((event.get("weather") or {}).get("official_final_c") is not None for event in events)
     add("official_outcome_join", "PROVEN" if events and official == len(events) else "NO_EVIDENCE", f"official_final={official}/{len(events)}")
+    closed = list((state.get("closed_positions") or {}).values())
+    invalid_closed = [
+        row.get("token_id") for row in closed
+        if row.get("official_result_confirmed") is not True
+        or row.get("final_value_per_share") not in {0.0, 1.0}
+        or row.get("position_pnl_after_costs_usd") is None
+    ]
+    add(
+        "official_token_settlement_accounting",
+        "BROKEN" if invalid_closed else "PROVEN" if closed else "NO_EVIDENCE",
+        f"invalid closed positions: {invalid_closed}" if invalid_closed else
+        f"officially settled positions={len(closed)}" if closed else
+        "no proven resolved-token payout observed yet",
+    )
+    missing_closed_weather = [
+        row.get("token_id") for row in closed
+        if row.get("official_weather_result_confirmed") is not True
+    ]
+    add(
+        "official_weather_final_at_close",
+        "PROVEN" if closed and not missing_closed_weather else "NO_EVIDENCE",
+        f"official weather final attached={len(closed)}" if closed and not missing_closed_weather else
+        f"closed positions without official weather final: {missing_closed_weather}"
+        if closed else "no officially closed position yet",
+    )
     statuses = {row["status"] for row in invariants}
     overall = "BROKEN" if "BROKEN" in statuses else "NO_EVIDENCE" if "NO_EVIDENCE" in statuses else "PROVEN"
     return {
@@ -281,7 +506,90 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
     }
 
 
-def append_journal(payload: Mapping[str, Any], journal_dir: Path) -> dict[str, Any]:
+def _journal_transition_keys(payload: Mapping[str, Any], base_key: str) -> list[str]:
+    keys: list[str] = []
+    for action in payload.get("portfolio_actions") or []:
+        kind = str(action.get("action") or "")
+        if kind not in {"OPEN", "REPLACE", "SETTLE_OFFICIAL"}:
+            continue
+        identity = "|".join(
+            str(action.get(name) or "")
+            for name in (
+                "exposure_key", "action", "token_id", "sold_token_id",
+                "bought_token_id", "final_value_per_share",
+            )
+        )
+        keys.append(f"{base_key}|transition|{identity}")
+    return keys
+
+
+def _load_journal_index(index_path: Path, journal_dir: Path) -> dict[str, Any]:
+    index = read_json(index_path)
+    has_offsets = isinstance(index.get("journal_offsets"), dict)
+    rebuilt = (
+        dict(index.get("generation_records"))
+        if has_offsets and isinstance(index.get("generation_records"), dict) else {}
+    )
+    dedupe = (
+        dict(index.get("dedupe_records"))
+        if has_offsets and isinstance(index.get("dedupe_records"), dict) else dict(rebuilt)
+    )
+    offsets = (
+        dict(index.get("journal_offsets"))
+        if isinstance(index.get("journal_offsets"), dict) else {}
+    )
+    rows = int(index.get("journal_rows") or 0) if has_offsets else 0
+    rebuilt_from_jsonl = not has_offsets
+    changed = not has_offsets
+    for path in sorted(journal_dir.glob("airport_degree_transition_*.jsonl")):
+        path_key = str(path)
+        try:
+            size = path.stat().st_size
+        except OSError:
+            continue
+        start = int(offsets.get(path_key) or 0)
+        if start < 0 or start > size:
+            start = 0
+        if size != start:
+            changed = True
+        try:
+            stream = path.open("rb")
+        except OSError:
+            continue
+        with stream:
+            stream.seek(start)
+            for raw_line in stream:
+                try:
+                    record = json.loads(raw_line.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    continue
+                generation = str(record.get("capture_generation_id") or "")
+                record_id = str(record.get("record_id") or "")
+                if generation and record_id:
+                    rebuilt[generation] = record_id
+                    dedupe[generation] = record_id
+                    for key in _journal_transition_keys(record, generation):
+                        dedupe[key] = record_id
+                    rows += 1
+            offsets[path_key] = stream.tell()
+    result = {
+        "schema_version": "airport_degree_transition_journal_index_v1",
+        "generation_records": rebuilt,
+        "dedupe_records": dedupe,
+        "journal_offsets": offsets,
+        "journal_rows": rows,
+        "rebuilt_from_jsonl": rebuilt_from_jsonl,
+    }
+    if changed:
+        atomic_json(index_path, result)
+    return result
+
+
+def append_journal(
+    payload: Mapping[str, Any],
+    journal_dir: Path,
+    index_path: Path | None = None,
+) -> dict[str, Any]:
     material = {
         "capture_generation_id": payload.get("capture_generation_id"),
         "events": payload.get("events"),
@@ -291,26 +599,55 @@ def append_journal(payload: Mapping[str, Any], journal_dir: Path) -> dict[str, A
     day = str(payload.get("generated_at_utc") or "")[:10] or datetime.now(timezone.utc).date().isoformat()
     path = journal_dir / f"airport_degree_transition_{day}.jsonl"
     journal_dir.mkdir(parents=True, exist_ok=True)
-    if path.exists():
-        for line in path.read_text(encoding="utf-8").splitlines():
-            try:
-                if json.loads(line).get("record_id") == record_id:
-                    return {"status": "already_recorded", "record_id": record_id, "path": str(path)}
-            except json.JSONDecodeError:
-                continue
+    index_path = index_path or journal_dir / "index.json"
+    index = _load_journal_index(index_path, journal_dir)
+    generation = str(payload.get("capture_generation_id") or "")
+    generation_records = index.setdefault("generation_records", {})
+    dedupe_records = index.setdefault("dedupe_records", dict(generation_records))
+    base_key = generation or record_id
+    transition_keys = _journal_transition_keys(payload, base_key)
+    unseen_transitions = [key for key in transition_keys if key not in dedupe_records]
+    if base_key in dedupe_records and not unseen_transitions:
+        return {
+            "status": "already_recorded",
+            "record_id": dedupe_records[base_key],
+            "path": str(path),
+            "index_path": str(index_path),
+            "dedupe_key": base_key,
+        }
     record = {"record_id": record_id, **material, "safety": payload.get("safety")}
     descriptor = os.open(path, os.O_APPEND | os.O_CREAT | os.O_WRONLY, 0o644)
     with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
         stream.write(_canonical(record) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
-    return {"status": "appended", "record_id": record_id, "path": str(path)}
+    if generation:
+        generation_records[generation] = record_id
+    dedupe_records[base_key] = record_id
+    for key in transition_keys:
+        dedupe_records[key] = record_id
+    index.setdefault("journal_offsets", {})[str(path)] = path.stat().st_size
+    index.update({
+        "schema_version": "airport_degree_transition_journal_index_v1",
+        "updated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "journal_rows": int(index.get("journal_rows") or 0) + 1,
+        "last_generation_id": generation or None,
+        "rebuilt_from_jsonl": bool(index.get("rebuilt_from_jsonl")),
+    })
+    atomic_json(index_path, index)
+    return {
+        "status": "appended", "record_id": record_id, "path": str(path),
+        "index_path": str(index_path), "dedupe_key": base_key,
+    }
 
 
 def build_payload(
     atomic: dict[str, Any], timing: dict[str, Any], state: dict[str, Any],
     *, stake_usd: float, fee_rate: float,
+    decision_at: datetime | None = None,
+    settlements: Mapping[str, tuple[float, str | None]] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
+    decision_time = decision_at or _atomic_decision_time(atomic)
     timing_rows = timing.get("rows") if isinstance(timing.get("rows"), list) else []
     timing_index = {
         (str(row.get("station") or "").upper(), str(row.get("local_date") or "")): row
@@ -325,13 +662,28 @@ def build_payload(
             raw,
             peak_timing=timing_index.get((str(raw.get("icao") or "").upper(), str(raw.get("local_date") or ""))),
             previous_event=previous.get(key), stake_usd=stake_usd, fee_rate=fee_rate,
+            decision_at=decision_time,
         ))
-    actions = apply_combined_portfolio(events, raw_events, state, fee_rate=fee_rate)
+    official_weather = {
+        f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}": {
+            "official_final_c": (event.get("weather") or {}).get("official_final_c"),
+            "source_status": event.get("source_status"),
+        }
+        for event in events
+    }
+    settlement_actions = apply_official_settlements(
+        state, settlements or {}, official_weather,
+    )
+    actions = apply_combined_portfolio(
+        events, raw_events, state, fee_rate=fee_rate,
+        settlement_actions=settlement_actions,
+    )
     generated = datetime.now(timezone.utc).isoformat(timespec="seconds")
     payload = {
         "schema_version": "airport_degree_transition_shadow_board_v1",
         "generated_at_utc": generated,
         "capture_generation_id": atomic.get("capture_generation_id"),
+        "decision_at_utc": decision_time.isoformat() if decision_time else None,
         "source_probability_formula_version": atomic.get("probability_formula_version"),
         "events": events,
         "strategy_ledgers": {
@@ -342,8 +694,11 @@ def build_payload(
         },
         "portfolio_actions": actions,
         "combined_portfolio": {
+            "initial_cash_usd": state.get("initial_cash_usd"),
             "cash_usd": state.get("cash_usd"),
+            "realized_pnl_usd": state.get("realized_pnl_usd"),
             "active_positions": state.get("active_positions"),
+            "closed_positions": state.get("closed_positions"),
             "one_position_per_station_date": True,
         },
         "summary": {
@@ -355,6 +710,16 @@ def build_payload(
             ),
             "monetary_selections": sum(event.get("single_monetary_shadow_selection") is not None for event in events),
             "active_positions": len(state.get("active_positions") or {}),
+            "officially_settled_positions": len(state.get("closed_positions") or {}),
+            "wins": sum(
+                float(row.get("position_pnl_after_costs_usd") or 0.0) > 0.0
+                for row in (state.get("closed_positions") or {}).values()
+            ),
+            "losses": sum(
+                float(row.get("position_pnl_after_costs_usd") or 0.0) < 0.0
+                for row in (state.get("closed_positions") or {}).values()
+            ),
+            "realized_pnl_usd": state.get("realized_pnl_usd"),
         },
         "change_gate": {
             "status": "SHADOW_ONLY",
@@ -374,6 +739,7 @@ def build_payload(
         "schema_version": "airport_degree_transition_shadow_state_v1",
         "updated_at_utc": generated,
         "last_capture_generation_id": atomic.get("capture_generation_id"),
+        "last_decision_at_utc": decision_time.isoformat() if decision_time else None,
         "previous_events": {
             f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}": {
                 "current_bucket_label": event.get("current_bucket_label"),
@@ -394,12 +760,25 @@ def main() -> int:
     parser.add_argument("--health", type=Path, default=DEFAULT_HEALTH)
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--journal-dir", type=Path, default=DEFAULT_JOURNAL)
+    parser.add_argument("--journal-index", type=Path)
+    parser.add_argument("--settlement-cache", type=Path, default=DEFAULT_SETTLEMENT_CACHE)
+    parser.add_argument("--decision-at-utc")
     parser.add_argument("--stake-usd", type=float, default=1.0)
     parser.add_argument("--fee-rate", type=float, default=0.05)
     args = parser.parse_args()
     atomic, timing, state = read_json(args.atomic), read_json(args.timing), read_json(args.state)
-    payload, state = build_payload(atomic, timing, state, stake_usd=args.stake_usd, fee_rate=args.fee_rate)
-    payload["journal"] = append_journal(payload, args.journal_dir)
+    payouts = (
+        token_settlements(args.settlement_cache.parent)
+        if args.settlement_cache.exists() else {}
+    )
+    payload, state = build_payload(
+        atomic, timing, state, stake_usd=args.stake_usd, fee_rate=args.fee_rate,
+        decision_at=_time(args.decision_at_utc) or datetime.now(timezone.utc),
+        settlements=payouts,
+    )
+    payload["journal"] = append_journal(
+        payload, args.journal_dir, args.journal_index,
+    )
     health = build_health(payload, state)
     payload["health_status"] = health["overall_status"]
     atomic_json(args.state, state)

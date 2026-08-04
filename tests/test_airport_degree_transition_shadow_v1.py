@@ -4,6 +4,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 from core.airport_degree_transition_shadow_v1 import (
@@ -176,6 +177,7 @@ def test_builder_runs_from_tmp_and_persists_health_journal_and_portfolio(tmp_pat
         "--timing", str(timing_path), "--output", str(output_path),
         "--health", str(health_path), "--state", str(state_path),
         "--journal-dir", str(journal_dir),
+        "--decision-at-utc", "2026-08-03T14:00:00+00:00",
     ], cwd="/tmp", check=True, capture_output=True, text=True)
 
     payload = json.loads(output_path.read_text())
@@ -291,3 +293,142 @@ def test_health_calls_missing_probability_surface_no_evidence_not_broken() -> No
     mass = next(row for row in health["invariants"] if row["invariant"] == "mutually_exclusive_probability_mass")
     assert mass["status"] == "NO_EVIDENCE"
     assert health["overall_status"] == "NO_EVIDENCE"
+
+
+def test_decision_time_not_capture_time_controls_five_minute_freshness() -> None:
+    result = build_airport_transition_event(
+        event(),
+        peak_timing=timing(),
+        decision_at=datetime(2026, 8, 3, 14, 5, 1, tzinfo=timezone.utc),
+    )
+    candidate = result["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+
+    assert result["capture_age_at_decision_seconds"] == 301.0
+    assert candidate["economics"]["freshness"]["status"] == "stale_quote"
+    assert candidate["economics"]["entry_status"] == "not_executable"
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_duplicate_station_date_is_grouped_to_one_action_and_health_breaks() -> None:
+    first = event()
+    duplicate = event()
+    duplicate["event_slug"] = "duplicate-market-same-station-date"
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-duplicate", "events": [first, duplicate]},
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+    )
+    health = BUILDER.build_health(payload, state)
+
+    assert len(payload["portfolio_actions"]) == 1
+    assert payload["portfolio_actions"][0]["action"] == "OPEN"
+    assert len(state["active_positions"]) == 1
+    conflict = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "duplicate_station_date_input"
+    )
+    action_gate = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "one_monetary_action_per_station_date_generation"
+    )
+    assert conflict["status"] == "BROKEN"
+    assert action_gate["status"] == "PROVEN"
+    assert health["overall_status"] == "BROKEN"
+
+
+def test_journal_index_deduplicates_capture_generation_without_full_rescan(tmp_path: Path) -> None:
+    journal = tmp_path / "journal"
+    index = journal / "index.json"
+    first = {
+        "generated_at_utc": "2026-08-03T14:00:00+00:00",
+        "capture_generation_id": "same-generation",
+        "events": [{"value": 1}],
+        "portfolio_actions": [{"action": "OPEN"}],
+        "safety": {"shadow_only": True},
+    }
+    second = {
+        **first,
+        "events": [{"value": 2}],
+        "portfolio_actions": [{"action": "HOLD"}],
+    }
+
+    assert BUILDER.append_journal(first, journal, index)["status"] == "appended"
+    assert BUILDER.append_journal(second, journal, index)["status"] == "already_recorded"
+    assert len(next(journal.glob("*.jsonl")).read_text().splitlines()) == 1
+    saved_index = json.loads(index.read_text())
+    assert saved_index["journal_rows"] == 1
+    assert set(saved_index["generation_records"]) == {"same-generation"}
+
+
+def test_journal_keeps_late_official_transition_for_same_capture_generation(tmp_path: Path) -> None:
+    journal = tmp_path / "journal"
+    index = journal / "index.json"
+    base = {
+        "generated_at_utc": "2026-08-03T14:00:00+00:00",
+        "capture_generation_id": "settlement-generation",
+        "events": [], "safety": {"shadow_only": True},
+    }
+    first = {**base, "portfolio_actions": [{
+        "exposure_key": "WMKK|2026-08-03", "action": "OPEN", "token_id": "yes-32",
+    }]}
+    settlement = {**base, "portfolio_actions": [{
+        "exposure_key": "WMKK|2026-08-03", "action": "SETTLE_OFFICIAL",
+        "token_id": "yes-32", "final_value_per_share": 1.0,
+    }]}
+    repeated = {**base, "portfolio_actions": [{
+        "exposure_key": "WMKK|2026-08-03", "action": "OBSERVE_SETTLED",
+    }]}
+
+    assert BUILDER.append_journal(first, journal, index)["status"] == "appended"
+    assert BUILDER.append_journal(settlement, journal, index)["status"] == "appended"
+    assert BUILDER.append_journal(repeated, journal, index)["status"] == "already_recorded"
+    assert len(next(journal.glob("*.jsonl")).read_text().splitlines()) == 2
+
+
+def test_journal_rebuilds_missing_index_without_duplicate_transition(tmp_path: Path) -> None:
+    journal = tmp_path / "journal"
+    index = journal / "index.json"
+    payload = {
+        "generated_at_utc": "2026-08-03T14:00:00+00:00",
+        "capture_generation_id": "crash-generation",
+        "events": [],
+        "portfolio_actions": [{
+            "exposure_key": "WMKK|2026-08-03", "action": "OPEN", "token_id": "yes-32",
+        }],
+        "safety": {"shadow_only": True},
+    }
+    assert BUILDER.append_journal(payload, journal, index)["status"] == "appended"
+    index.unlink()
+
+    assert BUILDER.append_journal(payload, journal, index)["status"] == "already_recorded"
+    assert len(next(journal.glob("*.jsonl")).read_text().splitlines()) == 1
+
+
+def test_official_token_settlement_closes_once_and_accounts_pnl() -> None:
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-open", "events": [event()]},
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+    )
+    position = state["active_positions"]["WMKK|2026-08-03"]
+    token = position["token_id"]
+    expected = (
+        float(position["shares"]) - float(position["stake_usd"])
+        - float(position["entry_fee_usd"])
+    )
+
+    settled_event = event()
+    settled_event["weather"]["official_final_c"] = 32.0
+    settled_payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-settle", "events": [settled_event]},
+        {"rows": [timing()]}, state, stake_usd=1.0, fee_rate=.05,
+        settlements={token: (1.0, "2026-08-04T00:00:00+00:00")},
+    )
+
+    assert settled_payload["portfolio_actions"][0]["action"] == "SETTLE_OFFICIAL"
+    assert state["active_positions"] == {}
+    closed = state["closed_positions"]["WMKK|2026-08-03"]
+    assert closed["position_pnl_after_costs_usd"] == round(expected, 8)
+    assert closed["official_weather_final_c"] == 32.0
+    assert closed["official_weather_result_confirmed"] is True
+    assert state["realized_pnl_usd"] == round(expected, 10)
+    assert settled_payload["summary"]["officially_settled_positions"] == 1
+    assert settled_payload["summary"]["wins"] == 1

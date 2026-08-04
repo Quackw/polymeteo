@@ -317,6 +317,76 @@ def normalize_post_peak_v11_state(payload: Mapping[str, Any]) -> list[dict[str, 
     return output
 
 
+def normalize_airport_transition_shadow_state(
+    payload: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Normalize Airport Degree Transition Shadow v1 without mixing its PnL."""
+
+    output: list[dict[str, Any]] = []
+    for section in ("closed_positions", "active_positions"):
+        records = payload.get(section)
+        if not isinstance(records, Mapping):
+            continue
+        for record_id, raw in records.items():
+            if not isinstance(raw, Mapping):
+                continue
+            station, _, market_date = str(record_id).partition("|")
+            closed = bool(
+                section == "closed_positions"
+                and raw.get("official_result_confirmed") is True
+                and raw.get("final_value_per_share") in {0.0, 1.0}
+            )
+            pnl = fnum(raw.get("position_pnl_after_costs_usd")) if closed else None
+            weather_confirmed = raw.get("official_weather_result_confirmed") is True
+            proof_tier = (
+                "airport_transition_entry_exchange_settlement_and_official_weather"
+                if closed and weather_confirmed else
+                "airport_transition_entry_exchange_settlement_weather_unproven"
+                if closed else
+                "airport_transition_shadow_open"
+            )
+            key = exposure_key(
+                station, market_date, raw.get("token_id"), raw.get("side"),
+                raw.get("bucket_label"),
+            )
+            output.append({
+                "model_position_key": f"airport_degree_transition_shadow_v1|{record_id}",
+                "exposure_key": key,
+                "lane": "airport_degree_transition",
+                "model_version": "airport_transition_shadow_v1",
+                "source_record_id": str(record_id),
+                "station": station.upper(),
+                "market_date": market_date,
+                "city": raw.get("city"),
+                "bucket": raw.get("bucket_label"),
+                "side": normalized_side(raw.get("side")),
+                "token_id": raw.get("token_id"),
+                "entry_price": fnum(raw.get("entry_average_ask")),
+                "entry_cost_usd": (
+                    (fnum(raw.get("stake_usd")) or 0.0)
+                    + (fnum(raw.get("entry_fee_usd")) or 0.0)
+                ),
+                "opened_at_utc": raw.get("opened_at_utc"),
+                "closed_at_utc": raw.get("closed_at_utc"),
+                "status": "officially_settled" if closed else "active",
+                "closed": closed,
+                "outcome": _outcome(pnl, closed=closed),
+                "pnl_after_costs_usd": pnl,
+                "proof_tier": proof_tier,
+                "evidence": {
+                    "settlement_evidence": raw.get("settlement_evidence"),
+                    "official_weather_result_confirmed": weather_confirmed,
+                    "official_weather_final_c": raw.get("official_weather_final_c"),
+                    "capture_generation_id": raw.get("capture_generation_id"),
+                },
+                "source_anomaly": (
+                    None if not closed or weather_confirmed
+                    else "official_weather_closeout_unproven"
+                ),
+            })
+    return output
+
+
 def normalize_full_passports(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     output: list[dict[str, Any]] = []
     for raw in payload.get("rows") or []:
@@ -406,6 +476,7 @@ def build_master(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
             "entry_passport_and_official_settlement",
             "entry_passport_exchange_settlement_and_official_weather",
             "full_entry_passport_and_closeout",
+            "airport_transition_entry_exchange_settlement_and_official_weather",
         }
         and row.get("source_anomaly") is None
     ]

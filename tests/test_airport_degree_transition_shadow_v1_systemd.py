@@ -15,9 +15,13 @@ def test_airport_transition_unit_is_isolated_shadow_only() -> None:
     assert "PrivateNetwork=true" in service
     assert "MemoryMax=192M" in service
     assert "CPUQuota=15%" in service
+    assert "--journal-index" in service
+    assert "--settlement-cache" in service
+    assert "install -d -o 502 -g 50" in service
     assert "account_" not in service
     assert "telegram" not in service.lower()
     assert "orders.py" not in service
     assert "risk" not in service.lower()
     assert "Unit=weather-airport-degree-transition-shadow-v1.service" in timer
     assert "airport_degree_transition_shadow_v1" in tmpfiles
+    assert "0755 502 50" in tmpfiles

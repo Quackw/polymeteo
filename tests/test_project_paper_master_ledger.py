@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from core.project_paper_master_ledger import (
     build_master,
+    normalize_airport_transition_shadow_state,
     normalize_degree_state,
     normalize_full_passports,
     normalize_post_peak_v11_state,
@@ -236,3 +237,30 @@ def test_v11_is_a_separate_lane_and_partial_passport_is_not_clean_evidence() -> 
     )
     assert paris["evidence"]["official_daily_max_c"] == 36.0
     assert munich["source_anomaly"] == "official_weather_closeout_unproven"
+
+
+def test_airport_transition_official_close_is_separate_and_clean_with_weather() -> None:
+    rows = normalize_airport_transition_shadow_state({
+        "active_positions": {
+            "WMKK|2026-08-04": {
+                "token_id": "open-token", "side": "YES", "bucket_label": "32",
+                "stake_usd": .2, "entry_fee_usd": .01, "entry_average_ask": .1,
+            },
+        },
+        "closed_positions": {
+            "RCSS|2026-08-03": {
+                "token_id": "closed-token", "side": "NO", "bucket_label": "36",
+                "stake_usd": 1.0, "entry_fee_usd": .02, "entry_average_ask": .5,
+                "official_result_confirmed": True, "final_value_per_share": 1.0,
+                "position_pnl_after_costs_usd": .98,
+                "settlement_evidence": "polymarket_resolved_token_outcomes",
+                "official_weather_result_confirmed": True,
+                "official_weather_final_c": 35.0,
+            },
+        },
+    })
+    payload = build_master(rows)
+
+    assert payload["summary"]["by_version"]["airport_transition_shadow_v1"]["closed"] == 1
+    assert payload["summary"]["clean_evidence_positions"]["wins"] == 1
+    assert next(row for row in rows if row["closed"])["evidence"]["official_weather_final_c"] == 35.0

@@ -433,12 +433,14 @@ def build_airport_transition_event(
     previous_event: Mapping[str, Any] | None = None,
     stake_usd: float = 1.0,
     fee_rate: float = 0.05,
+    decision_at: datetime | None = None,
 ) -> dict[str, Any]:
     surface = build_joint_probability_surface(event)
     probabilities = _probabilities(surface)
     roles = _quotes_by_role(event)
     observers = build_strategy_observations(event, peak_timing, previous_event=previous_event)
     capture = _capture_time(event)
+    decision_time = decision_at or capture
     candidates: list[dict[str, Any]] = []
     for strategy in STRATEGIES:
         observation = observers[strategy]
@@ -458,7 +460,7 @@ def build_airport_transition_event(
             )
             economics = execution_economics(
                 quote, probability=probability, stake_usd=stake_usd,
-                fee_rate=fee_rate, capture_at=capture,
+                fee_rate=fee_rate, capture_at=decision_time,
             )
             strategy_candidates.append({
                 "strategy": strategy,
@@ -516,6 +518,11 @@ def build_airport_transition_event(
             None,
         ),
         "captured_at_utc": capture.isoformat() if capture else None,
+        "decision_at_utc": decision_time.isoformat() if decision_time else None,
+        "capture_age_at_decision_seconds": (
+            round((decision_time - capture).total_seconds(), 3)
+            if decision_time is not None and capture is not None else None
+        ),
         "source_status": event.get("source_status"),
         "weather": event.get("weather"),
         "timing_evidence": _timing_evidence(event, peak_timing),

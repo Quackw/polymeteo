@@ -20,6 +20,7 @@ from core.project_paper_master_ledger import (  # noqa: E402
     build_master,
     file_manifest,
     normalize_degree_state,
+    normalize_airport_transition_shadow_state,
     normalize_full_passports,
     normalize_post_peak_v11_state,
     normalize_telegram_reconciliation,
@@ -103,6 +104,7 @@ def main() -> int:
     parser.add_argument("--full-passports", type=Path)
     parser.add_argument("--degree-state", action="append", type=parse_degree, default=[])
     parser.add_argument("--post-peak-v11-state", type=Path)
+    parser.add_argument("--airport-transition-state", type=Path)
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--output-csv", type=Path)
     parser.add_argument("--output-md", type=Path)
@@ -128,6 +130,17 @@ def main() -> int:
             }
         )
         rows.extend(normalize_post_peak_v11_state(read_json(args.post_peak_v11_state)))
+    if args.airport_transition_state and args.airport_transition_state.exists():
+        sources.append({
+            **file_manifest(args.airport_transition_state),
+            "model_version": "airport_transition_shadow_v1",
+            "lane": "airport_degree_transition",
+        })
+        rows.extend(
+            normalize_airport_transition_shadow_state(
+                read_json(args.airport_transition_state)
+            )
+        )
 
     payload = build_master(rows)
     payload["generated_at_utc"] = now_utc()
