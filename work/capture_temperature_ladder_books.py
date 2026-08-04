@@ -1004,6 +1004,51 @@ def write_latest_snapshot(
     )
 
 
+def write_active_source_targets(
+    path: Path,
+    rows: list[dict[str, Any]],
+    captured_at: str,
+    *,
+    generation_id: str,
+) -> None:
+    """Publish a compact station/day inventory for bounded source rotation."""
+
+    targets: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        station = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        if not station or not local_date:
+            continue
+        targets.setdefault(
+            (station, local_date),
+            {
+                "station": station,
+                "city": row.get("city") or station,
+                "date": local_date,
+                "event_slug": row.get("event_slug"),
+                "market_unit": row.get("market_unit"),
+                "market_timing_status": "source_coverage",
+            },
+        )
+    atomic_json(
+        path,
+        {
+            "schema_version": "active_weather_source_targets_v1",
+            "captured_at_utc": captured_at,
+            "capture_generation_id": generation_id,
+            "target_count": len(targets),
+            "targets": [targets[key] for key in sorted(targets)],
+            "safety": {
+                "paper_only": True,
+                "orders_sent": False,
+                "telegram_sent": False,
+                "risk_changed": False,
+            },
+        },
+        compact=True,
+    )
+
+
 def read_state(path: Path) -> dict[str, Any]:
     try:
         value = json.loads(path.read_text(encoding="utf-8"))
@@ -1120,6 +1165,12 @@ def capture(cache: Path, out_dir: Path, workers: int = 12, timeout: float = 8.0,
         captured_at,
         generation_id=generation_id,
         builder_sha256=builder_sha256,
+    )
+    write_active_source_targets(
+        out_dir / "active_source_targets.json",
+        rows,
+        captured_at,
+        generation_id=generation_id,
     )
     signatures = {str(row.get("token_id")): compact_signature(row) for row in rows}
     atomic_json(state_path, {"cycle": cycle, "updated_at_utc": now_utc(), "capture_generation_id": generation_id, "signatures": signatures, "market_max_by_case": market_max_by_case}, compact=True)

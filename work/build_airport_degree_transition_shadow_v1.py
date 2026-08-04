@@ -465,8 +465,16 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
     add("stale_over_5m_not_executable", "PROVEN" if not stale_executable else "BROKEN", "stale quotes retained but not executable" if not stale_executable else f"violations: {stale_executable}")
     add("nonfresh_quote_not_executable", "PROVEN" if not nonfresh_executable else "BROKEN", "future, missing-time and stale quotes are not executable" if not nonfresh_executable else f"violations: {nonfresh_executable}")
     add("missing_bid_not_fabricated", "PROVEN" if not fabricated_bids else "BROKEN", "missing bids remain explicit" if not fabricated_bids else f"violations: {fabricated_bids}")
-    source_missing = sum(event.get("source_status") != "complete" for event in events)
-    add("source_aligned_weather", "PROVEN" if events and source_missing == 0 else "NO_EVIDENCE", f"complete={len(events)-source_missing}/{len(events)}")
+    source_statuses = Counter(str(event.get("source_status") or "unknown") for event in events)
+    future_pending = source_statuses.get("future_event_pending", 0)
+    active_events = len(events) - future_pending
+    active_incomplete = active_events - source_statuses.get("complete", 0)
+    add(
+        "source_aligned_weather",
+        "PROVEN" if active_events and active_incomplete == 0 else "NO_EVIDENCE",
+        f"active_complete={source_statuses.get('complete', 0)}/{active_events}; "
+        f"future_event_pending={future_pending}; statuses={dict(sorted(source_statuses.items()))}",
+    )
     official = sum((event.get("weather") or {}).get("official_final_c") is not None for event in events)
     add("official_outcome_join", "PROVEN" if events and official == len(events) else "NO_EVIDENCE", f"official_final={official}/{len(events)}")
     closed = list((state.get("closed_positions") or {}).values())

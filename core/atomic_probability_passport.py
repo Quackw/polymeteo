@@ -32,6 +32,20 @@ def _dt(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def _local_date(value: Any) -> str | None:
+    """Return an ISO local date without converting its timezone."""
+
+    text = str(value or "").strip()
+    if len(text) < 10:
+        return None
+    candidate = text[:10]
+    try:
+        datetime.fromisoformat(candidate)
+    except ValueError:
+        return None
+    return candidate
+
+
 def _interval(row: Mapping[str, Any]) -> tuple[float | None, float | None]:
     value = row.get("bucket_interval_c")
     if not isinstance(value, Mapping):
@@ -253,6 +267,17 @@ def build_atomic_probability_passport(
             missing.append("current_bucket")
         if current_index is not None and not roles["current_no"].get("present"):
             missing.append("current_no")
+        capture_local_date = _local_date(
+            weather.get("capture_local_time") or weather.get("local_time")
+        )
+        future_event_pending = bool(
+            capture_local_date and local_date and local_date > capture_local_date
+        )
+        event_status = (
+            "future_event_pending"
+            if future_event_pending
+            else "complete" if not missing else "source_missing"
+        )
         unavailable_roles = [
             name
             for name, quote in roles.items()
@@ -266,8 +291,10 @@ def build_atomic_probability_passport(
                 "event_slug": event_slug,
                 "market_unit": first.get("market_unit"),
                 "bucket_rule": source_contract.get("bucket_rule") or ("one_decimal_floor" if icao == "HKO" else "market_intervals"),
-                "source_status": "complete" if not missing else "source_missing",
-                "source_missing": missing,
+                "source_status": event_status,
+                "source_missing": [] if future_event_pending else missing,
+                "source_pending": missing if future_event_pending else [],
+                "capture_local_date": capture_local_date,
                 "weather": {
                     "source": source_contract.get("market_reference_source"),
                     "source_status": source_status,

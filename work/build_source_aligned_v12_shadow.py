@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import tempfile
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -189,6 +190,7 @@ def build_payload(
         )
         for event in atomic.get("events") or [] if isinstance(event, dict)
     ]
+    source_statuses = Counter(str(event.get("source_status") or "unknown") for event in events)
     return {
         "schema_version": "source_aligned_v12_shadow_board_v1",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -200,6 +202,7 @@ def build_payload(
             "shadow_selections": sum(event.get("single_monetary_shadow_selection") is not None for event in events),
             "replay_ready": sum((event.get("promotion_gate") or {}).get("status") == "replay_ready" for event in events),
             "observations_retained": sum(len(event.get("alternatives") or {}) for event in events),
+            "source_statuses": dict(sorted(source_statuses.items())),
         },
         "decision_influence": False,
         "safety": {

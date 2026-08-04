@@ -73,6 +73,38 @@ def test_complete_latest_snapshot_keeps_unchanged_books_for_downstream(tmp_path)
     }
 
 
+def test_active_source_target_inventory_deduplicates_ladder_sides(tmp_path):
+    path = tmp_path / "active_source_targets.json"
+    rows = [
+        {
+            "icao": "EHAM",
+            "city": "Amsterdam",
+            "local_date": "2026-08-04",
+            "event_slug": "amsterdam-aug-4",
+            "market_unit": "C",
+            "side": side,
+            "bucket_label": bucket,
+        }
+        for side in ("YES", "NO")
+        for bucket in ("30", "31")
+    ]
+
+    MODULE.write_active_source_targets(
+        path, rows, "2026-08-04T12:00:00+00:00", generation_id="g1"
+    )
+    payload = json.loads(path.read_text())
+
+    assert payload["target_count"] == 1
+    assert payload["targets"] == [{
+        "station": "EHAM",
+        "city": "Amsterdam",
+        "date": "2026-08-04",
+        "event_slug": "amsterdam-aug-4",
+        "market_unit": "C",
+        "market_timing_status": "source_coverage",
+    }]
+
+
 def test_limc_wu_fast_and_books_share_generation_without_selecting_bucket():
     captured = "2026-08-03T14:35:25+00:00"
     wu = MODULE.wu_fast_current_snapshot(

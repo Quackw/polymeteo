@@ -224,7 +224,10 @@ def build_weather_market_source_contract(
             "wu_daily_history_confirm": deepcopy(confirm),
             "metar_context_decision_influence": False,
         }
-        wu_market = fast_station == station or bool(confirm) or any(
+        # A missing fast snapshot still carries the requested station name for
+        # diagnostics.  The name alone is not source evidence and must not
+        # suppress a valid METAR fallback for stations outside WU coverage.
+        wu_market = (fast_station == station and fast_has_observation) or bool(confirm) or any(
             station_state.get(key) is not None
             for key in ("wu_temp", "wu_time_utc", "last_wu_obs")
         )

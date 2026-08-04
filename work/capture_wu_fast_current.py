@@ -34,6 +34,20 @@ MARKET_FIELDS = (
 )
 
 
+def active_source_rows(path: Path) -> list[dict[str, Any]]:
+    """Load compact active station/day coverage without reading the full book."""
+
+    payload = read_json(path)
+    targets = payload.get("targets") if isinstance(payload, dict) else None
+    if not isinstance(targets, list):
+        return []
+    return [
+        row for row in targets
+        if isinstance(row, dict)
+        and str(row.get("station") or "").upper() in WU_META
+    ]
+
+
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
@@ -195,8 +209,14 @@ def retain_same_day_stations(
         and row.get("station") in WU_META
         and str(row.get("observed_local_date") or "") == date
     ]
+    # The freshly selected rows must come first.  Putting retained rows first
+    # pins the first ``limit`` stations for the whole day and silently defeats
+    # the rotating half of ``select_hot_stations``.  Previous station-day
+    # maxima remain in state even when a station is not fetched this minute,
+    # so selected-first preserves monotonic evidence while allowing the full
+    # active set to receive bounded, rotating refreshes.
     by_station: dict[str, dict[str, Any]] = {}
-    for row in [*retained, *selected]:
+    for row in [*selected, *retained]:
         station = str(row.get("station") or "")
         if station and station not in by_station:
             by_station[station] = row
@@ -397,9 +417,21 @@ def reconcile_history_for_state(
     return journal_rows
 
 
-def run(date: str, pult_path: Path, state_path: Path, limit: int, timeout: int) -> dict[str, Any]:
+def run(
+    date: str,
+    pult_path: Path,
+    state_path: Path,
+    limit: int,
+    timeout: int,
+    active_targets_path: Path | None = None,
+) -> dict[str, Any]:
     captured = now_utc()
-    rows = read_csv(pult_path)
+    rows: list[dict[str, Any]] = read_csv(pult_path)
+    coverage_path = active_targets_path or (
+        OUT / "temperature_ladder_books" / "active_source_targets.json"
+    )
+    coverage_rows = active_source_rows(coverage_path)
+    rows.extend(coverage_rows)
     state = read_json(state_path)
     stations = state.get("stations") if isinstance(state.get("stations"), dict) else {}
     station_days = (
@@ -499,6 +531,7 @@ def run(date: str, pult_path: Path, state_path: Path, limit: int, timeout: int) 
         "selected_station_count": len(hot),
         "successful_station_count": sum(row.get("fetch_status") == "ok" for row in results),
         "daily_request_ceiling_at_60s": limit * 1440,
+        "active_source_target_count": len(coverage_rows),
         "stations": stations,
         "station_days": station_days,
         "last_cycle": results,
@@ -539,9 +572,17 @@ def main() -> int:
     parser.add_argument("--state", type=Path, default=OUT / "wu_fast_current_state.json")
     parser.add_argument("--limit", type=int, default=MAX_HOT_STATIONS)
     parser.add_argument("--timeout", type=int, default=10)
+    parser.add_argument("--active-targets", type=Path)
     args = parser.parse_args()
     pult = args.pult or OUT / f"weather_live_preprint_pult_{args.date}.csv"
-    report = run(args.date, pult, args.state, max(0, min(args.limit, MAX_HOT_STATIONS)), args.timeout)
+    report = run(
+        args.date,
+        pult,
+        args.state,
+        max(0, min(args.limit, MAX_HOT_STATIONS)),
+        args.timeout,
+        args.active_targets,
+    )
     print(json.dumps({k: report[k] for k in ("date", "selected_station_count", "successful_station_count")}, sort_keys=True))
     return 0 if report["successful_station_count"] or report["selected_station_count"] == 0 else 2
 

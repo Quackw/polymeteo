@@ -128,6 +128,32 @@ def test_missing_model_values_does_not_drop_event() -> None:
     assert "model_values" in result["events"][0]["source_missing"]
 
 
+def test_future_market_is_pending_not_reported_as_broken_source() -> None:
+    source = payload()
+    for item in source["rows"]:
+        item["local_date"] = "2026-08-04"
+        item["weather_facts"]["capture_local_time"] = (
+            "2026-08-03T16:00:00+02:00"
+        )
+        contract = item["weather_facts"]["market_source_contract_v10"]
+        contract["source_status"] = "date_mismatch"
+        contract["date_aligned"] = False
+        contract["market_reference_max_c"] = None
+        contract["market_running_daily_max_c"] = None
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW
+    )
+    event = result["events"][0]
+
+    assert event["source_status"] == "future_event_pending"
+    assert event["source_missing"] == []
+    assert "settlement_source" in event["source_pending"]
+    assert "current_bucket" in event["source_pending"]
+    assert event["capture_local_date"] == "2026-08-03"
+    assert event["all_observations_retained"] is True
+
+
 def test_top_bucket_missing_hotter_steps_is_structural_not_source_failure() -> None:
     source = payload()
     for item in source["rows"]:

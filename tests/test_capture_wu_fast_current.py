@@ -101,3 +101,55 @@ def test_station_day_state_keeps_dates_separate():
     updated, is_new = MODULE.update_station_state(previous, observation)
     assert is_new is True
     assert updated["local_day_max_native"] == 27
+
+
+def test_same_day_retention_does_not_pin_out_rotating_selection():
+    selected = [
+        {"station": "KATL", "score": 10.0},
+        {"station": "KLGA", "score": 9.0},
+    ]
+    stations = {
+        "EHAM": {"station": "EHAM", "observed_local_date": "2026-08-04"},
+        "EGLC": {"station": "EGLC", "observed_local_date": "2026-08-04"},
+    }
+
+    result = MODULE.retain_same_day_stations(
+        selected, stations, "2026-08-04", limit=2
+    )
+
+    assert [row["station"] for row in result] == ["KATL", "KLGA"]
+
+
+def test_same_day_retention_fills_unused_request_slots():
+    selected = [{"station": "KATL", "score": 10.0}]
+    stations = {
+        "EHAM": {"station": "EHAM", "observed_local_date": "2026-08-04"},
+    }
+
+    result = MODULE.retain_same_day_stations(
+        selected, stations, "2026-08-04", limit=2
+    )
+
+    assert [row["station"] for row in result] == ["KATL", "EHAM"]
+
+
+def test_active_source_inventory_expands_rotation_beyond_hot_pult(tmp_path):
+    path = tmp_path / "active_source_targets.json"
+    path.write_text(json.dumps({
+        "targets": [
+            {
+                "station": station,
+                "date": "2026-08-04",
+                "market_timing_status": "source_coverage",
+            }
+            for station in ("KATL", "KLGA", "EHAM", "EGLC")
+        ]
+    }))
+
+    rows = MODULE.active_source_rows(path)
+    first = MODULE.select_hot_stations(rows, limit=2, cycle_slot=0)
+    second = MODULE.select_hot_stations(rows, limit=2, cycle_slot=1)
+
+    assert len(rows) == 4
+    assert first[0]["station"] == second[0]["station"]
+    assert first[1]["station"] != second[1]["station"]

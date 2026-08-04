@@ -84,6 +84,40 @@ def test_wrong_date_wu_is_retained_but_cannot_move_milan_bucket() -> None:
     assert result["source_provenance"]["wu_fast_current"]["local_date"] == "2026-08-01"
 
 
+def test_empty_wu_placeholder_does_not_suppress_fresh_metar_fallback() -> None:
+    facts = {
+        "date_aligned": True,
+        "current_temp_c": 30.0,
+        "observed_max_c": 31.0,
+        "observation_utc": "2026-08-04T11:20:00+00:00",
+        "source_snapshot_utc": "2026-08-04T11:20:00+00:00",
+        "source": "NOAA METAR",
+        "wu_fast_current": {
+            "station": "LTFM",
+            "local_date": "2026-08-04",
+            "source_status": "source_missing",
+            "decision_influence": False,
+        },
+    }
+    result = build_weather_market_source_contract(
+        {
+            "icao": "LTFM",
+            "local_date": "2026-08-04",
+            "market_unit": "C",
+            "bucket_c": 31,
+        },
+        {},
+        facts,
+        interval_market_unit={"low": 30.5, "high": 31.5},
+        captured_at_utc="2026-08-04T11:25:00+00:00",
+    )
+
+    assert result["source_status"] == "metar_running_max_available"
+    assert result["market_reference_max_c"] == 31.0
+    assert result["market_reference_source"] == "accumulated_metar"
+    assert result["physical_bucket_state"]["state"] == "inside_bucket"
+
+
 def test_official_final_wins_without_erasing_higher_operational_observation() -> None:
     facts = weather("EHAM", 32.0, 32.0)
     result = build_weather_market_source_contract(
