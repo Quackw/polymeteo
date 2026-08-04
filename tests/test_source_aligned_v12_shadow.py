@@ -148,6 +148,8 @@ def test_builder_runs_from_tmp_and_writes_shadow_only_board(tmp_path: Path) -> N
     atomic_path = tmp_path / "atomic.json"
     timing_path = tmp_path / "timing.json"
     output_path = tmp_path / "out/latest.json"
+    journal_dir = tmp_path / "out/journal"
+    journal_state = tmp_path / "out/journal_state.json"
     atomic_path.write_text(json.dumps({
         "capture_generation_id": "g-v12",
         "probability_formula_version": "market_interval_normal_calibrated_v1",
@@ -161,6 +163,8 @@ def test_builder_runs_from_tmp_and_writes_shadow_only_board(tmp_path: Path) -> N
             "--atomic", str(atomic_path),
             "--timing", str(timing_path),
             "--output", str(output_path),
+            "--journal-dir", str(journal_dir),
+            "--journal-state", str(journal_state),
         ],
         cwd="/tmp",
         check=True,
@@ -173,3 +177,31 @@ def test_builder_runs_from_tmp_and_writes_shadow_only_board(tmp_path: Path) -> N
     assert payload["summary"]["events"] == 1
     assert payload["safety"]["shadow_only"] is True
     assert payload["safety"]["orders_sent"] is False
+    assert payload["journal"]["status"] == "appended"
+    journal_files = list(journal_dir.glob("decisions_*.jsonl"))
+    assert len(journal_files) == 1
+    records = [json.loads(line) for line in journal_files[0].read_text().splitlines()]
+    assert len(records) == 1
+    assert len(records[0]["selection_events"]) == 1
+    assert set(records[0]["selection_events"][0]["alternatives"]) == {
+        "current_yes", "current_no", "higher_step_1_yes", "higher_step_2_yes"
+    }
+    assert len(records[0]["event_receipts"]) == 1
+
+    subprocess.run(
+        [
+            sys.executable, str(BUILDER_PATH),
+            "--atomic", str(atomic_path),
+            "--timing", str(timing_path),
+            "--output", str(output_path),
+            "--journal-dir", str(journal_dir),
+            "--journal-state", str(journal_state),
+        ],
+        cwd="/tmp",
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    records = [json.loads(line) for line in journal_files[0].read_text().splitlines()]
+    assert len(records) == 1
+    assert json.loads(output_path.read_text())["journal"]["status"] == "already_recorded"

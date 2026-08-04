@@ -21,6 +21,7 @@ from core.project_paper_master_ledger import (  # noqa: E402
     file_manifest,
     normalize_degree_state,
     normalize_full_passports,
+    normalize_post_peak_v11_state,
     normalize_telegram_reconciliation,
     read_json,
 )
@@ -101,6 +102,7 @@ def main() -> int:
     parser.add_argument("--telegram-reconciliation", type=Path)
     parser.add_argument("--full-passports", type=Path)
     parser.add_argument("--degree-state", action="append", type=parse_degree, default=[])
+    parser.add_argument("--post-peak-v11-state", type=Path)
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--output-csv", type=Path)
     parser.add_argument("--output-md", type=Path)
@@ -117,6 +119,15 @@ def main() -> int:
     for version, path in args.degree_state:
         sources.append({**file_manifest(path), "model_version": version})
         rows.extend(normalize_degree_state(read_json(path), model_version=version))
+    if args.post_peak_v11_state:
+        sources.append(
+            {
+                **file_manifest(args.post_peak_v11_state),
+                "model_version": "v11",
+                "lane": "post_peak_upper_no",
+            }
+        )
+        rows.extend(normalize_post_peak_v11_state(read_json(args.post_peak_v11_state)))
 
     payload = build_master(rows)
     payload["generated_at_utc"] = now_utc()

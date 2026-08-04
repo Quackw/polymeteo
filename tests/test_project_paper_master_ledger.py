@@ -4,6 +4,7 @@ from core.project_paper_master_ledger import (
     build_master,
     normalize_degree_state,
     normalize_full_passports,
+    normalize_post_peak_v11_state,
     normalize_telegram_reconciliation,
 )
 
@@ -155,3 +156,69 @@ def test_duplicate_model_rows_are_removed_without_dropping_observation_identity(
     payload = build_master([dict(row), dict(row)])
     assert len(payload["rows"]) == 1
     assert payload["summary"]["duplicate_model_position_rows_removed"] == 1
+
+
+def test_v11_is_a_separate_lane_and_partial_passport_is_not_clean_evidence() -> None:
+    rows = normalize_post_peak_v11_state(
+        {
+            "closed": {
+                "LFPB|2026-08-03": {
+                    "icao": "LFPB",
+                    "city": "Paris",
+                    "market_date": "2026-08-03",
+                    "bucket": 37,
+                    "side": "NO",
+                    "token_id": "paris-no-37",
+                    "entry_price": 0.999,
+                    "stake_usd": 1.0,
+                    "entry_passport_status": "complete",
+                    "official_result_confirmed": True,
+                    "selected_result": {
+                        "hold_pnl_after_entry_costs_usd": 0.000951,
+                    },
+                },
+                "EDDM|2026-08-03": {
+                    "icao": "EDDM",
+                    "city": "Munich",
+                    "market_date": "2026-08-03",
+                    "bucket": 37,
+                    "side": "NO",
+                    "token_id": "munich-no-37",
+                    "entry_price": 0.993,
+                    "stake_usd": 1.0,
+                    "entry_passport_status": "partial",
+                    "official_result_confirmed": True,
+                    "selected_result": {
+                        "hold_pnl_after_entry_costs_usd": 0.006699,
+                    },
+                },
+            },
+            "active": {
+                "HKO|2026-08-03": {
+                    "icao": "HKO",
+                    "city": "Hong Kong",
+                    "market_date": "2026-08-03",
+                    "bucket": 29,
+                    "side": "NO",
+                    "token_id": "hko-no-29",
+                    "entry_price": 0.999,
+                    "stake_usd": 1.0,
+                    "entry_passport_status": "complete",
+                }
+            },
+        }
+    )
+    payload = build_master(rows)
+
+    assert {row["lane"] for row in rows} == {"post_peak_upper_no"}
+    assert {row["model_version"] for row in rows} == {"v11"}
+    assert payload["summary"]["by_version"]["v11"] == {
+        "positions": 3,
+        "closed": 2,
+        "open_or_unscored": 1,
+        "wins": 2,
+        "losses": 0,
+        "flat": 0,
+        "pnl_after_costs_usd": 0.00765,
+    }
+    assert payload["summary"]["clean_evidence_positions"]["positions"] == 1

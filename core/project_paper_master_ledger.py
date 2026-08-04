@@ -220,6 +220,81 @@ def normalize_degree_state(
     return output
 
 
+def normalize_post_peak_v11_state(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Normalize frozen v11 without merging it into degree-transition lanes."""
+
+    output: list[dict[str, Any]] = []
+    for section in ("closed", "active"):
+        records = payload.get(section)
+        if not isinstance(records, Mapping):
+            continue
+        for record_id, raw in records.items():
+            if not isinstance(raw, Mapping):
+                continue
+            selected = raw.get("selected_result")
+            selected = selected if isinstance(selected, Mapping) else {}
+            station = raw.get("icao") or str(record_id).split("|", 1)[0]
+            bucket = raw.get("bucket") or selected.get("bucket")
+            side = raw.get("side") or selected.get("side")
+            token_id = raw.get("token_id") or selected.get("token_id")
+            officially_closed = bool(
+                section == "closed"
+                and (
+                    raw.get("official_result_confirmed") is True
+                    or str(raw.get("status") or selected.get("status") or "")
+                    == "officially_settled"
+                )
+            )
+            pnl = (
+                fnum(selected.get("hold_pnl_after_entry_costs_usd"))
+                if officially_closed
+                else None
+            )
+            passport_status = str(raw.get("entry_passport_status") or "missing")
+            proof_tier = (
+                "entry_passport_and_official_settlement"
+                if officially_closed and passport_status == "complete"
+                else "official_settlement_partial_entry_passport"
+                if officially_closed
+                else "entry_passport_open"
+                if passport_status == "complete"
+                else "partial_entry_passport_open"
+            )
+            key = exposure_key(
+                station, raw.get("market_date"), token_id, side, bucket
+            )
+            output.append(
+                {
+                    "model_position_key": f"post_peak_upper_no_v11|{record_id}",
+                    "exposure_key": key,
+                    "lane": "post_peak_upper_no",
+                    "model_version": "v11",
+                    "source_record_id": str(record_id),
+                    "station": str(station or "").upper(),
+                    "market_date": raw.get("market_date"),
+                    "city": raw.get("city"),
+                    "bucket": bucket,
+                    "side": normalized_side(side),
+                    "token_id": token_id,
+                    "entry_price": fnum(raw.get("entry_price") or selected.get("entry_price")),
+                    "entry_cost_usd": fnum(raw.get("stake_usd") or selected.get("stake_usd")),
+                    "opened_at_utc": raw.get("opened_at_utc"),
+                    "closed_at_utc": raw.get("closed_at_utc"),
+                    "status": "officially_settled" if officially_closed else section,
+                    "closed": officially_closed,
+                    "outcome": _outcome(pnl, closed=officially_closed),
+                    "pnl_after_costs_usd": pnl,
+                    "proof_tier": proof_tier,
+                    "evidence": {
+                        "entry_passport_status": passport_status,
+                        "settlement_evidence": raw.get("settlement_evidence"),
+                    },
+                    "source_anomaly": None,
+                }
+            )
+    return output
+
+
 def normalize_full_passports(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     output: list[dict[str, Any]] = []
     for raw in payload.get("rows") or []:

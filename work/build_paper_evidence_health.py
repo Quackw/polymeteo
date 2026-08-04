@@ -49,6 +49,11 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     state = read_json(outputs / "degree_transition_v10_forward" / "state.json")
     atomic = read_json(outputs / "atomic_probability_passport" / "latest.json")
     v12 = read_json(outputs / "source_aligned_v12_shadow" / "latest.json")
+    v12_journal_state = read_json(
+        outputs / "source_aligned_v12_shadow" / "journal_state.json"
+    )
+    v11_state = read_json(outputs / "post_peak_upper_no_v11_forward" / "state.json")
+    master = read_json(outputs / "project_paper_accounting" / "master.json")
     cases = board.get("cases") if isinstance(board.get("cases"), list) else []
     atomic_cases = sum(case.get("atomic_generation_status") == "complete" for case in cases if isinstance(case, dict))
     selections = [
@@ -93,6 +98,35 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     )
     v12_replay_ready = int((v12.get("summary") or {}).get("replay_ready") or 0)
     v12_shadow_selections = int((v12.get("summary") or {}).get("shadow_selections") or 0)
+    v12_journal = v12.get("journal") if isinstance(v12.get("journal"), dict) else {}
+    journal_record_id = str(v12_journal.get("record_id") or "")
+    journal_state_record_id = str(v12_journal_state.get("last_record_id") or "")
+    journal_path = Path(str(v12_journal_state.get("last_journal_path") or ""))
+    journal_file_present = bool(
+        journal_path.is_file() and journal_path.stat().st_size > 0
+    ) if str(journal_path) not in {"", "."} else False
+    journal_linked = bool(
+        journal_record_id
+        and journal_record_id == journal_state_record_id
+        and int(v12_journal_state.get("records") or 0) > 0
+        and journal_file_present
+    )
+    v11_expected_positions = sum(
+        len(value)
+        for key, value in v11_state.items()
+        if key in {"closed", "active"} and isinstance(value, dict)
+    )
+    master_v11 = (
+        ((master.get("summary") or {}).get("by_version") or {}).get("v11") or {}
+    )
+    master_v11_positions = int(master_v11.get("positions") or 0)
+    v11_manifest_present = any(
+        isinstance(row, dict) and row.get("model_version") == "v11"
+        for row in master.get("source_manifests") or []
+    )
+    v11_master_linked = bool(
+        v11_manifest_present and master_v11_positions == v11_expected_positions
+    )
     checks = [
         check(
             "weather_to_book_generation",
@@ -120,6 +154,31 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
                 "causal_replay_ready_events": v12_replay_ready,
                 "required_new_official_closures": 20,
                 "paper_version_created": False,
+            },
+        ),
+        check(
+            "v12_decision_journal",
+            "PROVEN" if journal_linked else "NO_EVIDENCE",
+            "latest_v12_decision_content_addressed_in_append_only_journal"
+            if journal_linked
+            else "latest_v12_decision_not_proven_in_journal",
+            {
+                "latest_record_id": journal_record_id or None,
+                "state_record_id": journal_state_record_id or None,
+                "journal_records": int(v12_journal_state.get("records") or 0),
+                "journal_file_present": journal_file_present,
+            },
+        ),
+        check(
+            "v11_master_accounting",
+            "PROVEN" if v11_master_linked else "NO_EVIDENCE",
+            "v11_state_positions_match_versioned_master_ledger"
+            if v11_master_linked
+            else "v11_state_not_proven_in_master_ledger",
+            {
+                "v11_state_positions": v11_expected_positions,
+                "master_v11_positions": master_v11_positions,
+                "v11_source_manifest_present": v11_manifest_present,
             },
         ),
         check(

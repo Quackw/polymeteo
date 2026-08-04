@@ -15,5 +15,5 @@ PrivateDevices=true
 PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_paper_evidence_health.py /opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow/latest.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/report.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/state.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_paper_evidence_health.py /opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow/latest.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/report.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/state.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/latest.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal_state.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json /opt/weather-hunt/new-chat/outputs/project_paper_accounting/master.json
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs

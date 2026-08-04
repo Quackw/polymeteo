@@ -19,3 +19,5 @@ def test_v12_shadow_unit_has_no_paper_or_live_writer() -> None:
     assert "orders.py" not in service
     assert "Unit=weather-source-aligned-v12-shadow.service" in timer
     assert "source_aligned_v12_shadow" in tmpfiles
+    assert "--journal-dir" in service
+    assert "--journal-state" in service
