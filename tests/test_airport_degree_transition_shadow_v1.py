@@ -190,6 +190,22 @@ def test_preliminary_daily_summary_divergence_is_visible_but_not_decisive() -> N
     ]
 
 
+def test_hourly_metar_cadence_age_is_visible_without_silent_green() -> None:
+    source = event()
+    source["weather"].update({
+        "source": "accumulated_metar",
+        "observation_age_minutes": 38.0,
+        "max_observation_age_minutes": 90.0,
+    })
+
+    integrity = source_integrity_observation(source)
+
+    assert integrity["status"] == "PROVEN"
+    assert integrity["code"] == "SOURCE_ALIGNED_CADENCE_AGED"
+    assert integrity["source_age_minutes"] == 38.0
+    assert "older than 30 minutes" in integrity["reason"]
+
+
 def test_health_exposes_source_gap_with_aviation_context() -> None:
     source = event()
     source["source_status"] = "source_missing"

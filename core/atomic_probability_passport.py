@@ -266,9 +266,20 @@ def build_atomic_probability_passport(
             else source_contract.get("source_age_minutes")
         )
         fetch_age = _num(source_contract.get("fetch_age_minutes"))
-        # This is an evidence permission, not a scan filter: stale weather is
-        # retained in the passport but cannot support a monetary shadow entry.
-        if source_age is None or source_age < -5.0 or source_age > 30.0:
+        reference_source = str(
+            source_contract.get("market_reference_source") or ""
+        )
+        # Cadence-aware evidence permission: hourly METAR remains usable for
+        # its normal reporting interval, while fast WU/HKO observations must
+        # be materially fresher.  Every stale row is still retained.
+        max_weather_age_minutes = (
+            90.0 if reference_source == "accumulated_metar" else 30.0
+        )
+        if (
+            source_age is None
+            or source_age < -5.0
+            or source_age > max_weather_age_minutes
+        ):
             missing.append("weather_freshness")
         if current_index is None:
             missing.append("current_bucket")
@@ -309,6 +320,7 @@ def build_atomic_probability_passport(
                     "source_age_minutes": source_age,
                     "observation_age_minutes": source_age,
                     "fetch_age_minutes": fetch_age,
+                    "max_observation_age_minutes": max_weather_age_minutes,
                     "current_temp_c": source_contract.get("market_current_temp_c"),
                     "running_daily_max_c": observed_c,
                     "operational_running_daily_max_c": source_contract.get("operational_running_daily_max_c"),

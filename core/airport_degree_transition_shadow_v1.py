@@ -50,6 +50,10 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
     )
     icao = str(event.get("icao") or weather.get("market_station") or "").upper()
     source_status = str(event.get("source_status") or "source_missing")
+    source_age_minutes = _num(weather.get("observation_age_minutes"))
+    if source_age_minutes is None:
+        source_age_minutes = _num(weather.get("source_age_minutes"))
+    max_source_age_minutes = _num(weather.get("max_observation_age_minutes"))
     official_running = _num(weather.get("official_history_running_daily_max_c"))
     if official_running is None:
         official_running = _num(weather.get("official_final_c"))
@@ -93,15 +97,25 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         status = "NO_EVIDENCE"
         reason = "settlement source is incomplete while aviation context remains available"
     elif source_status == "complete":
+        cadence_aged = bool(
+            source_age_minutes is not None
+            and source_age_minutes > 30.0
+            and max_source_age_minutes is not None
+            and source_age_minutes <= max_source_age_minutes
+        )
         code = (
             "SOURCE_ALIGNED_WITH_PROVISIONAL_DIVERGENCE"
-            if provisional_conflicts else "SOURCE_ALIGNED"
+            if provisional_conflicts else
+            "SOURCE_ALIGNED_CADENCE_AGED" if cadence_aged else
+            "SOURCE_ALIGNED"
         )
         status = "PROVEN"
         reason = (
             "operational station-day source owns the open-day decision; "
             "preliminary summary divergence is retained"
             if provisional_conflicts
+            else "observation is inside the source cadence limit but older than 30 minutes"
+            if cadence_aged
             else "no same-station source conflict observed"
         )
     else:
@@ -114,6 +128,8 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         "code": code,
         "reason": reason,
         "source_status": source_status,
+        "source_age_minutes": source_age_minutes,
+        "max_source_age_minutes": max_source_age_minutes,
         "official_history_running_daily_max_c": official_running,
         "official_history_finalized": official_finalized,
         "official_history_finalization_known": official_finalized_value in {True, False},
