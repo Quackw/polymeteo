@@ -208,7 +208,11 @@ def load_wu_snapshots(paths: list[Path]) -> dict[tuple[str, str], list[dict[str,
     for path in paths:
         for row in rows(path):
             station = str(row.get("station") or "").upper()
-            local_date = str(row.get("market_date") or "")
+            # The snapshot job may still carry the previous market_date after
+            # the station has crossed local midnight.  Replay evidence belongs
+            # to the station day printed by the source observation, not to the
+            # collector's requested market day.
+            local_date = str(row.get("observed_local_date") or "")
             captured = timestamp(row.get("captured_at_utc"))
             observed = timestamp(row.get("observed_at_utc"))
             native_max = number(row.get("effective_local_day_max_native"))
@@ -229,6 +233,7 @@ def load_wu_snapshots(paths: list[Path]) -> dict[tuple[str, str], list[dict[str,
                 "current_c": current_c,
                 "fetch_status": row.get("fetch_status"),
                 "observed_local_date": row.get("observed_local_date"),
+                "requested_market_date": row.get("market_date"),
             })
     for values in index.values():
         values.sort(key=lambda row: row["captured"])

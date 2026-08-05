@@ -3,7 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from work.audit_screenshot18_causal_replay_readiness import (
-    build, causal_wu_join, compact_row, inspect_generation,
+    build, causal_wu_join, compact_row, inspect_generation, load_wu_snapshots,
 )
 
 
@@ -102,6 +102,28 @@ def test_wu_join_is_causal_and_date_aligned():
     assert causal_wu_join(values, "2026-07-31T10:00:00Z", "2026-07-31") is not None
     assert causal_wu_join(values, "2026-07-31T09:57:00Z", "2026-07-31") is None
     assert causal_wu_join(values, "2026-07-31T10:00:00Z", "2026-07-30") is None
+
+
+def test_wu_index_uses_observed_station_day_across_market_rollover(tmp_path):
+    wu = tmp_path / "wu.jsonl"
+    wu.write_text(__import__("json").dumps({
+        "station": "RJTT", "market_date": "2026-07-30",
+        "captured_at_utc": "2026-07-30T15:04:45Z",
+        "observed_at_utc": "2026-07-30T15:02:57Z",
+        "observed_local_date": "2026-07-31", "fetch_status": "ok",
+        "effective_local_day_max_native": 35.0, "native_unit": "C",
+    }) + "\n")
+
+    index = load_wu_snapshots([wu])
+
+    assert ("RJTT", "2026-07-30") not in index
+    assert len(index[("RJTT", "2026-07-31")]) == 1
+    assert index[("RJTT", "2026-07-31")][0]["requested_market_date"] == "2026-07-30"
+    assert causal_wu_join(
+        index[("RJTT", "2026-07-31")],
+        "2026-07-30T15:10:00Z",
+        "2026-07-31",
+    ) is not None
 
 
 def test_build_accepts_only_causal_expected_wu_source(tmp_path):
