@@ -1,0 +1,343 @@
+#!/usr/bin/env python3
+"""Build a paper-only station/day contract health board.
+
+The board turns the city repair checklist into executable evidence.  It does
+not decide trades: it verifies that source identity, local date, peak profile,
+market bucket semantics and the four ladder roles agree for every retained
+event.  Expected future-day/source-pending states remain observations instead
+of being silently reported as healthy.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from datetime import datetime, timezone
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+from typing import Any, Mapping
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+WORK = ROOT / "work"
+if str(WORK) not in sys.path:
+    sys.path.insert(0, str(WORK))
+
+from core.market_source_passports import market_source_passport  # noqa: E402
+from settlement_guard import station_timezone  # noqa: E402
+
+
+ROLE_ORDER = ("current_yes", "current_no", "higher_step_1_yes", "higher_step_2_yes")
+EXPLICIT_MARKET_ABSENCE = {"market_bucket_not_listed"}
+SAFETY = {
+    "paper_only": True,
+    "shadow_only": True,
+    "decision_influence": False,
+    "orders_sent": False,
+    "telegram_sent": False,
+    "live_changed": False,
+    "risk_changed": False,
+}
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def atomic_json(path: Path, payload: Mapping[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2, sort_keys=True)
+            stream.write("\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def atomic_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def peak_for_station(profiles: Mapping[str, Any], station: str) -> dict[str, Any]:
+    row = (profiles.get("stations") or {}).get(station)
+    if not isinstance(row, dict):
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "station_peak_profile_missing",
+            "sample_count": 0,
+        }
+    count = int(row.get("sample_count") or 0)
+    return {
+        "status": "PROVEN" if count >= 3 else "NO_EVIDENCE",
+        "reason": "station_peak_profile_available" if count >= 3 else "station_peak_history_insufficient",
+        "sample_count": count,
+        "p10_local": row.get("p10_local"),
+        "median_peak_local": row.get("median_peak_local"),
+        "p90_local": row.get("p90_local"),
+        "timing_variability": row.get("timing_variability"),
+    }
+
+
+def ladder_health(event: Mapping[str, Any], board_generation: str) -> dict[str, Any]:
+    roles = event.get("ladder_roles") if isinstance(event.get("ladder_roles"), dict) else {}
+    missing: list[str] = []
+    explicit_absence: list[str] = []
+    generation_ids: set[str] = set()
+    role_status: dict[str, str] = {}
+    for role in ROLE_ORDER:
+        row = roles.get(role) if isinstance(roles.get(role), dict) else {}
+        if row.get("present") is True:
+            role_status[role] = "present"
+            generation = str(row.get("capture_generation_id") or "")
+            if generation:
+                generation_ids.add(generation)
+            else:
+                missing.append(f"{role}:capture_generation_id")
+            continue
+        status = str(row.get("status") or "source_missing")
+        role_status[role] = status
+        if role.startswith("higher_step") and status in EXPLICIT_MARKET_ABSENCE:
+            explicit_absence.append(role)
+        else:
+            missing.append(role)
+    wrong_generation = bool(
+        len(generation_ids) > 1
+        or (generation_ids and board_generation and generation_ids != {board_generation})
+    )
+    if wrong_generation:
+        status = "BROKEN"
+        reason = "ladder_capture_generation_mismatch"
+    elif missing:
+        status = "NO_EVIDENCE"
+        reason = "required_ladder_role_missing"
+    else:
+        status = "PROVEN"
+        reason = "four_roles_captured_or_market_boundary_explicit"
+    return {
+        "status": status,
+        "reason": reason,
+        "roles": role_status,
+        "missing_roles": missing,
+        "explicit_market_boundary_roles": explicit_absence,
+        "capture_generation_ids": sorted(generation_ids),
+        "same_capture_generation": not wrong_generation,
+    }
+
+
+def official_health(closeouts: Mapping[str, Any], station: str, local_date: str) -> dict[str, Any]:
+    row = (closeouts.get("passports") or {}).get(f"{station}|{local_date}")
+    if not isinstance(row, dict):
+        return {"status": "NO_EVIDENCE", "reason": "official_closeout_not_requested_or_not_joined"}
+    return {
+        "status": row.get("status") or "NO_EVIDENCE",
+        "reason": row.get("reason"),
+        "official_daily_max_c": row.get("official_daily_max_c"),
+        "source_finalized": row.get("source_finalized"),
+        "passport_sha256": row.get("passport_sha256"),
+        "latest_refresh_observation": row.get("latest_refresh_observation"),
+    }
+
+
+def source_health(event: Mapping[str, Any]) -> dict[str, Any]:
+    station = str(event.get("icao") or "").upper()
+    city = str(event.get("city") or "")
+    passport = market_source_passport(station, city=city, event_url=event.get("event_slug"))
+    weather = event.get("weather") if isinstance(event.get("weather"), dict) else {}
+    actual_market = str(weather.get("market_station") or "").upper()
+    actual_settlement = str(weather.get("settlement_station") or "").upper()
+    actual_bucket = str(event.get("bucket_rule") or "")
+    timezone_name = station_timezone(passport.settlement_station)
+    contradictions: list[str] = []
+    missing: list[str] = []
+    if actual_market and actual_market != passport.market_station:
+        contradictions.append(f"market_station:{actual_market}!={passport.market_station}")
+    if actual_settlement and actual_settlement != passport.settlement_station:
+        contradictions.append(f"settlement_station:{actual_settlement}!={passport.settlement_station}")
+    if actual_bucket and actual_bucket != passport.market_bucket_rule:
+        contradictions.append(f"market_bucket_rule:{actual_bucket}!={passport.market_bucket_rule}")
+    if not actual_market:
+        missing.append("market_station")
+    if not actual_settlement:
+        missing.append("settlement_station")
+    if not actual_bucket:
+        missing.append("market_bucket_rule")
+    if not timezone_name:
+        missing.append("station_timezone")
+
+    capture_date = str(event.get("capture_local_date") or "")
+    local_date = str(event.get("local_date") or "")
+    phase = "current_day" if capture_date == local_date else "future_day" if local_date > capture_date else "past_day"
+    weather_status = str(weather.get("source_status") or event.get("source_status") or "source_missing")
+    if phase == "current_day":
+        if weather.get("date_aligned") is not True:
+            if weather_status == "date_mismatch":
+                contradictions.append("current_day_weather_date_mismatch")
+            else:
+                missing.append("current_day_weather_date_alignment")
+        if weather.get("observation_age_minutes") is None:
+            missing.append("observation_age_minutes")
+        if weather.get("fetch_age_minutes") is None:
+            missing.append("fetch_age_minutes")
+
+    if contradictions:
+        status = "BROKEN"
+        reason = "station_day_contract_contradiction"
+    elif missing:
+        status = "NO_EVIDENCE"
+        reason = "station_day_contract_incomplete"
+    elif phase == "future_day":
+        status = "NO_EVIDENCE"
+        reason = "future_event_weather_pending"
+    else:
+        status = "PROVEN"
+        reason = "station_day_contract_aligned"
+    return {
+        "status": status,
+        "reason": reason,
+        "event_phase": phase,
+        "timezone": timezone_name,
+        "expected": passport.to_dict(),
+        "actual": {
+            "market_station": actual_market or None,
+            "settlement_station": actual_settlement or None,
+            "market_bucket_rule": actual_bucket or None,
+            "source_status": weather_status,
+            "date_aligned": weather.get("date_aligned"),
+            "observation_age_minutes": weather.get("observation_age_minutes"),
+            "fetch_age_minutes": weather.get("fetch_age_minutes"),
+        },
+        "contradictions": contradictions,
+        "missing_evidence": missing,
+    }
+
+
+def event_health(
+    event: Mapping[str, Any],
+    *,
+    board_generation: str,
+    profiles: Mapping[str, Any],
+    closeouts: Mapping[str, Any],
+) -> dict[str, Any]:
+    station = str(event.get("icao") or "").upper()
+    local_date = str(event.get("local_date") or "")
+    source = source_health(event)
+    ladder = ladder_health(event, board_generation)
+    peak = peak_for_station(profiles, station)
+    official = official_health(closeouts, station, local_date)
+    statuses = (source["status"], ladder["status"], peak["status"])
+    status = "BROKEN" if "BROKEN" in statuses else "NO_EVIDENCE" if "NO_EVIDENCE" in statuses else "PROVEN"
+    return {
+        "event_key": f"{station}|{local_date}|{event.get('event_slug') or ''}",
+        "station": station,
+        "city": event.get("city"),
+        "local_date": local_date,
+        "event_slug": event.get("event_slug"),
+        "status": status,
+        "source_contract": source,
+        "peak_timing": peak,
+        "ladder": ladder,
+        "official_closeout": official,
+        "all_observations_retained": event.get("all_observations_retained") is True,
+        "decision_influence": False,
+    }
+
+
+def build(
+    atomic: Mapping[str, Any],
+    profiles: Mapping[str, Any],
+    closeouts: Mapping[str, Any],
+) -> dict[str, Any]:
+    generation = str(atomic.get("capture_generation_id") or "")
+    rows = [
+        event_health(
+            event,
+            board_generation=generation,
+            profiles=profiles,
+            closeouts=closeouts,
+        )
+        for event in atomic.get("events") or []
+        if isinstance(event, dict)
+    ]
+    counts = Counter(row["status"] for row in rows)
+    current = [row for row in rows if row["source_contract"]["event_phase"] == "current_day"]
+    current_counts = Counter(row["status"] for row in current)
+    return {
+        "schema_version": "city_station_day_health_v1",
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "capture_generation_id": generation,
+        "source_snapshot_status": atomic.get("snapshot_status"),
+        "summary": {
+            "events": len(rows),
+            "current_day_events": len(current),
+            "proven": counts["PROVEN"],
+            "no_evidence": counts["NO_EVIDENCE"],
+            "broken": counts["BROKEN"],
+            "current_day_proven": current_counts["PROVEN"],
+            "current_day_no_evidence": current_counts["NO_EVIDENCE"],
+            "current_day_broken": current_counts["BROKEN"],
+        },
+        "events": rows,
+        "safety": SAFETY,
+    }
+
+
+def markdown(report: Mapping[str, Any]) -> str:
+    lines = [
+        "# City station-day health",
+        "",
+        "Paper/shadow only. NO_EVIDENCE means that proof is absent; it is not a silent success.",
+        "",
+        "| Station/date | Status | Source | Peak | Four roles | Official final |",
+        "|---|---|---|---|---|---|",
+    ]
+    for row in report.get("events") or []:
+        lines.append(
+            f"| {row['station']} / {row['local_date']} | {row['status']} | "
+            f"{row['source_contract']['status']} ({row['source_contract']['reason']}) | "
+            f"{row['peak_timing']['status']} ({row['peak_timing']['sample_count']}) | "
+            f"{row['ladder']['status']} | {row['official_closeout']['status']} |"
+        )
+    return "\n".join(lines) + "\n"
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--atomic", type=Path, required=True)
+    parser.add_argument("--peak-profiles", type=Path, default=ROOT / "config/peak_timing_profiles.json")
+    parser.add_argument("--official-closeouts", type=Path, required=True)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--markdown", type=Path)
+    args = parser.parse_args()
+    report = build(read_json(args.atomic), read_json(args.peak_profiles), read_json(args.official_closeouts))
+    atomic_json(args.output, report)
+    if args.markdown:
+        atomic_text(args.markdown, markdown(report))
+    print(json.dumps(report["summary"], ensure_ascii=False, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

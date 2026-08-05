@@ -26,8 +26,8 @@ from typing import Any, Callable
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SCHEMA_VERSION = "official_weather_closeout_board_v1"
-PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v1"
+SCHEMA_VERSION = "official_weather_closeout_board_v2"
+PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v2"
 JOURNAL_SCHEMA_VERSION = "official_weather_closeout_event_v1"
 SAFETY = {
     "paper_only": True,
@@ -72,6 +72,13 @@ def passport_identity_material(passport: dict[str, Any]) -> dict[str, Any]:
             key: value
             for key, value in detail.items()
             if key not in {"fetched_at_utc", "current_local_date"}
+        }
+    refresh = material.get("latest_refresh_observation")
+    if isinstance(refresh, dict):
+        material["latest_refresh_observation"] = {
+            key: value
+            for key, value in refresh.items()
+            if key != "checked_at_utc"
         }
     return material
 
@@ -227,6 +234,72 @@ def finalized_passport(
         "source_payload_sha256": source_payload_hash,
         "source_detail": detail,
     }
+
+
+def preserve_finalized_evidence(
+    current: dict[str, Any],
+    previous: dict[str, Any] | None,
+    *,
+    collected_at: str,
+) -> dict[str, Any]:
+    """Keep a proven station-day final across transient refresh failures.
+
+    Official closeouts are durable evidence.  A later provider outage,
+    current-day-shaped response, or missing row must be retained as a refresh
+    observation, but it cannot erase an already proven result.  A later
+    *proven* value is still allowed to revise the official result and is
+    recorded as an explicit source revision.
+    """
+
+    prior = previous if isinstance(previous, dict) else {}
+    same_identity = all(
+        str(prior.get(field) or "") == str(current.get(field) or "")
+        for field in ("station", "market_date", "source_kind")
+    )
+    prior_proven = bool(
+        same_identity
+        and prior.get("status") == "PROVEN"
+        and prior.get("source_finalized") is True
+        and number(prior.get("official_daily_max_c")) is not None
+    )
+    current_proven = bool(
+        current.get("status") == "PROVEN"
+        and current.get("source_finalized") is True
+        and number(current.get("official_daily_max_c")) is not None
+    )
+
+    if not prior_proven:
+        return current
+
+    if current_proven:
+        prior_max = number(prior.get("official_daily_max_c"))
+        current_max = number(current.get("official_daily_max_c"))
+        if prior_max != current_max:
+            current["official_source_revision"] = {
+                "previous_official_daily_max_c": prior_max,
+                "revised_official_daily_max_c": current_max,
+                "previous_passport_sha256": prior.get("passport_sha256"),
+                "observed_at_utc": collected_at,
+            }
+        return current
+
+    retained = {
+        key: value for key, value in prior.items() if key != "passport_sha256"
+    }
+    retained.update({
+        "schema_version": PASSPORT_SCHEMA_VERSION,
+        "collected_at_utc": collected_at,
+        "finalization_monotonic_preserved": True,
+        "latest_refresh_observation": {
+            "checked_at_utc": collected_at,
+            "status": current.get("status"),
+            "reason": current.get("reason"),
+            "date_aligned": current.get("date_aligned"),
+            "station_aligned": current.get("station_aligned"),
+            "source_error": current.get("source_error"),
+        },
+    })
+    return retained
 
 
 def collect_wu(
@@ -542,8 +615,14 @@ def build(
         except Exception as exc:
             wu_source = exc
     hko_rows = hko_archive_rows(hko_archive)
+    previous_passports = (
+        previous.get("passports")
+        if isinstance(previous, dict) and isinstance(previous.get("passports"), dict)
+        else {}
+    )
     passports: dict[str, dict[str, Any]] = {}
     for request in requests:
+        position_key = f"{request['station']}|{request['market_date']}"
         kind = request["source_kind"]
         if kind == "wu_daily_history":
             if isinstance(wu_source, Exception) or wu_source is None:
@@ -575,11 +654,21 @@ def build(
                 **base_passport(request, collected_at=collected_at),
                 "reason": "official_source_adapter_missing",
             }
+        passport = preserve_finalized_evidence(
+            passport,
+            previous_passports.get(position_key),
+            collected_at=collected_at,
+        )
         passport["passport_sha256"] = canonical_hash(
             passport_identity_material(passport)
         )
-        passports[f"{request['station']}|{request['market_date']}"] = passport
+        passports[position_key] = passport
     proven = sum(row.get("status") == "PROVEN" for row in passports.values())
+    monotonic_preserved = sum(
+        row.get("finalization_monotonic_preserved") is True
+        and (row.get("latest_refresh_observation") or {}).get("status") != "PROVEN"
+        for row in passports.values()
+    )
     return {
         "schema_version": SCHEMA_VERSION,
         "generated_at_utc": collected_at,
@@ -589,6 +678,7 @@ def build(
             "requested": len(passports),
             "proven": proven,
             "no_evidence": len(passports) - proven,
+            "finalized_preserved_across_refresh_failure": monotonic_preserved,
             "source_kinds": sorted({row.get("source_kind") for row in passports.values()}),
         },
         "previous_board_sha256": (

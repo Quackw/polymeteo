@@ -45,6 +45,8 @@ def test_hong_kong_market_uses_hko_exclusively() -> None:
     assert passport.nearby_aviation_references == ("VHHH",)
     assert passport.live_temperature_station == "HKO"
     assert passport.bucket_rule == "one_decimal_floor"
+    assert passport.source_reporting_rule == "one_decimal_observation"
+    assert passport.market_bucket_rule == "one_decimal_floor"
 
 
 def test_vhhh_cannot_declare_hong_kong_bucket_physically_passed() -> None:
@@ -82,12 +84,16 @@ def test_generic_wu_city_has_strict_explicit_settlement_passport() -> None:
     assert passport.live_temperature_station == "SAEZ"
     assert passport.settlement_source == "Weather Underground daily history / SAEZ"
     assert passport.bucket_rule == "reported_whole_degree"
+    assert passport.source_reporting_rule == "reported_whole_degree"
+    assert passport.market_bucket_rule == "nearest_integer"
 
 
 def test_noaa_city_has_strict_explicit_settlement_passport() -> None:
     passport = market_source_passport("LTFM", city="Istanbul")
     assert passport.strict_source_identity is True
     assert passport.settlement_source == "NOAA WRH timeseries Temp / LTFM"
+    assert passport.source_reporting_rule == "reported_whole_degree"
+    assert passport.market_bucket_rule == "nearest_integer"
 
 
 def test_missing_station_identity_cannot_physically_pass_known_wu_city() -> None:

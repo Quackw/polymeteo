@@ -102,6 +102,7 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
         "requested": 3,
         "proven": 2,
         "no_evidence": 1,
+        "finalized_preserved_across_refresh_failure": 0,
         "source_kinds": ["hko_daily_extract", "source_unknown", "wu_daily_history"],
     }
     assert all(row["decision_influence"] is False for row in board["passports"].values())
@@ -220,6 +221,73 @@ def test_passport_identity_ignores_poll_time_but_not_official_max() -> None:
     assert closeouts.canonical_hash(
         closeouts.passport_identity_material(first)
     ) != closeouts.canonical_hash(closeouts.passport_identity_material(second))
+
+
+def test_proven_final_survives_later_missing_source_observation(tmp_path: Path) -> None:
+    state = {"closed": {"LIMC|2026-08-03": position(
+        "LIMC", "weather_underground_daily_history_summary"
+    )}}
+    first = closeouts.build(
+        state,
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        collected_at="2026-08-04T06:05:00Z",
+        wu_context=({"LIMC": {"tz": "Europe/Rome"}}, FakeWu()),
+    )
+
+    class MissingWu(FakeWu):
+        @staticmethod
+        def build_wu_history_confirm_entry(*args, **kwargs):
+            row = FakeWu.build_wu_history_confirm_entry(*args, **kwargs)
+            row.update({
+                "source_summary_max_c": None,
+                "finalized": False,
+                "confirm_status": "row_missing",
+            })
+            return row
+
+    second = closeouts.build(
+        state,
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        previous=first,
+        collected_at="2026-08-04T07:05:00Z",
+        wu_context=({"LIMC": {"tz": "Europe/Rome"}}, MissingWu()),
+    )
+    passport = second["passports"]["LIMC|2026-08-03"]
+    assert passport["status"] == "PROVEN"
+    assert passport["official_daily_max_c"] == 36.0
+    assert passport["finalization_monotonic_preserved"] is True
+    assert passport["latest_refresh_observation"]["reason"] == "row_missing"
+    assert second["summary"]["finalized_preserved_across_refresh_failure"] == 1
+
+
+def test_different_station_date_cannot_inherit_previous_final() -> None:
+    request = {
+        "station": "EHAM",
+        "market_date": "2026-08-04",
+        "source_kind": "wu_daily_history",
+    }
+    current = closeouts.base_passport(
+        request, collected_at="2026-08-05T01:00:00Z"
+    )
+    previous = {
+        **closeouts.finalized_passport(
+            {**request, "market_date": "2026-08-03"},
+            collected_at="2026-08-04T01:00:00Z",
+            value_c=31.0,
+            source_url="https://example.test/wu/EHAM",
+            source_observed_at="2026-08-04T01:00:00Z",
+            source_payload_hash="a" * 64,
+            detail={},
+        ),
+        "passport_sha256": "b" * 64,
+    }
+    merged = closeouts.preserve_finalized_evidence(
+        current, previous, collected_at="2026-08-05T01:00:00Z"
+    )
+    assert merged["status"] == "NO_EVIDENCE"
+    assert merged["official_daily_max_c"] is None
 
 
 def test_noaa_wrh_max_is_retained_but_not_false_finalized() -> None:

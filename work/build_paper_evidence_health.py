@@ -11,10 +11,22 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from work.build_city_station_day_health import (  # noqa: E402
+    atomic_text as city_station_day_atomic_text,
+    build as build_city_station_day_health,
+    markdown as city_station_day_markdown,
+)
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -54,6 +66,11 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     )
     v11_state = read_json(outputs / "post_peak_upper_no_v11_forward" / "state.json")
     official_closeouts = read_json(outputs / "official_weather_closeouts" / "latest.json")
+    city_station_day = build_city_station_day_health(
+        atomic,
+        read_json(ROOT / "config" / "peak_timing_profiles.json"),
+        official_closeouts,
+    )
     causal_comparison = read_json(
         outputs / "v11_v12_causal_comparison" / "latest.json"
     )
@@ -100,18 +117,23 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     closed = int(gate.get("eligible_officially_closed") or 0)
     safety = board.get("safety") if isinstance(board.get("safety"), dict) else {}
     v12_events = v12.get("events") if isinstance(v12.get("events"), list) else []
+    v12_required_events = [
+        event for event in v12_events
+        if isinstance(event, dict) and event.get("source_status") != "future_event_pending"
+    ]
+    v12_future_events = len(v12_events) - len(v12_required_events)
     v12_four_way = sum(
         set((event.get("alternatives") or {}))
         == {"current_yes", "current_no", "higher_step_1_yes", "higher_step_2_yes"}
-        for event in v12_events if isinstance(event, dict)
+        for event in v12_required_events
     )
     v12_generation_linked = sum(
         bool(event.get("capture_generation_id"))
-        for event in v12_events if isinstance(event, dict)
+        for event in v12_required_events
     )
     v12_retained = sum(
         event.get("all_observations_retained") is True
-        for event in v12_events if isinstance(event, dict)
+        for event in v12_required_events
     )
     v12_replay_ready = int((v12.get("summary") or {}).get("replay_ready") or 0)
     v12_shadow_selections = int((v12.get("summary") or {}).get("shadow_selections") or 0)
@@ -271,6 +293,16 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         if isinstance(runtime_topology.get("summary"), dict)
         else {}
     )
+    city_summary = city_station_day.get("summary") or {}
+    city_current_problem_rows = [
+        row for row in city_station_day.get("events") or []
+        if isinstance(row, dict)
+        and (row.get("source_contract") or {}).get("event_phase") == "current_day"
+        and row.get("status") != "PROVEN"
+    ]
+    city_current_broken = int(city_summary.get("current_day_broken") or 0)
+    city_current_no_evidence = int(city_summary.get("current_day_no_evidence") or 0)
+    city_current_events = int(city_summary.get("current_day_events") or 0)
     checks = [
         check(
             "runtime_topology_ownership",
@@ -299,11 +331,47 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
             {"atomic_complete_cases": atomic_cases, "atomic_rows": atomic.get("summary", {}).get("complete_events")},
         ),
         check(
+            "city_station_day_contracts",
+            "BROKEN" if city_current_broken else
+            "PROVEN" if city_current_events and not city_current_no_evidence else
+            "NO_EVIDENCE",
+            "station_date_source_peak_bucket_and_four_role_contracts_proven"
+            if city_current_events and not city_current_broken and not city_current_no_evidence else
+            "one_or_more_station_day_contracts_contradict"
+            if city_current_broken else
+            "one_or_more_station_day_contracts_lack_evidence",
+            {
+                **city_summary,
+                "problem_station_dates": [
+                    {
+                        "station": row.get("station"),
+                        "local_date": row.get("local_date"),
+                        "status": row.get("status"),
+                        "source_status": (row.get("source_contract") or {}).get("status"),
+                        "peak_status": (row.get("peak_timing") or {}).get("status"),
+                        "ladder_status": (row.get("ladder") or {}).get("status"),
+                    }
+                    for row in city_current_problem_rows
+                ],
+            },
+        ),
+        check(
             "v12_four_way_shadow",
-            "PROVEN" if v12_events and v12_four_way == len(v12_events) and v12_retained == len(v12_events) and v12_generation_linked else "NO_EVIDENCE",
-            "current_yes_no_plus1_plus2_retained_from_atomic_generation" if v12_generation_linked else "no_generation_linked_v12_four_way_shadow_evidence",
+            "PROVEN" if v12_required_events
+            and v12_four_way == len(v12_required_events)
+            and v12_retained == len(v12_required_events)
+            and v12_generation_linked == len(v12_required_events)
+            else "NO_EVIDENCE",
+            "current_yes_no_plus1_plus2_retained_from_atomic_generation"
+            if v12_required_events
+            and v12_four_way == len(v12_required_events)
+            and v12_retained == len(v12_required_events)
+            and v12_generation_linked == len(v12_required_events)
+            else "one_or_more_required_v12_events_not_generation_linked_or_complete",
             {
                 "events": len(v12_events),
+                "required_current_or_past_events": len(v12_required_events),
+                "future_events_pending": v12_future_events,
                 "four_way_events": v12_four_way,
                 "generation_linked_events": v12_generation_linked,
                 "all_observations_retained_events": v12_retained,
@@ -467,6 +535,7 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         "generated_at_utc": now.astimezone(timezone.utc).isoformat(),
         "overall_status": overall,
         "checks": checks,
+        "city_station_day_health": city_station_day,
         "policy": "read_only; missing evidence is never treated as success; all observations remain retained",
         "safety": {"paper_only": True, "telegram_sent": False, "orders_sent": False, "live_changed": False, "risk_changed": False},
     }
@@ -476,10 +545,19 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outputs", type=Path, default=Path("outputs"))
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--city-output", type=Path)
+    parser.add_argument("--city-markdown", type=Path)
     args = parser.parse_args()
     report = build(args.outputs)
     output = args.output or args.outputs / "PAPER_EVIDENCE_HEALTH.json"
     atomic_json(output, report)
+    city_output = args.city_output or args.outputs / "city_station_day_health" / "latest.json"
+    city_markdown = args.city_markdown or args.outputs / "city_station_day_health" / "latest.md"
+    atomic_json(city_output, report["city_station_day_health"])
+    city_station_day_atomic_text(
+        city_markdown,
+        city_station_day_markdown(report["city_station_day_health"]),
+    )
     print(json.dumps({"overall_status": report["overall_status"], "checks": report["checks"]}, ensure_ascii=False))
     return 0
 

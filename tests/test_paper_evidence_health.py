@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import subprocess
+import sys
 
 from work.build_paper_evidence_health import build
 
@@ -19,6 +21,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert report["overall_status"] == "BROKEN"  # missing safety boundary is unsafe
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["weather_to_book_generation"]["state"] == "NO_EVIDENCE"
+    assert checks["city_station_day_contracts"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["evidence"]["missing_entry_execution_proof"] == 0
     assert checks["v12_four_way_shadow"]["state"] == "NO_EVIDENCE"
@@ -46,7 +49,35 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
             "states": {"PROVEN": 1},
         },
     })
-    write_json(tmp_path / "atomic_probability_passport/latest.json", {"summary": {"complete_events": 1}})
+    generation = "generation-1"
+    quote = {"present": True, "capture_generation_id": generation}
+    write_json(tmp_path / "atomic_probability_passport/latest.json", {
+        "summary": {"complete_events": 1},
+        "capture_generation_id": generation,
+        "events": [{
+            "icao": "EHAM",
+            "city": "Amsterdam",
+            "local_date": "2026-08-05",
+            "capture_local_date": "2026-08-05",
+            "event_slug": "highest-temperature-test",
+            "bucket_rule": "nearest_integer",
+            "all_observations_retained": True,
+            "weather": {
+                "market_station": "EHAM",
+                "settlement_station": "EHAM",
+                "source_status": "operational_fast_available_history_pending",
+                "date_aligned": True,
+                "observation_age_minutes": 2.0,
+                "fetch_age_minutes": 0.1,
+            },
+            "ladder_roles": {
+                "current_yes": quote,
+                "current_no": quote,
+                "higher_step_1_yes": quote,
+                "higher_step_2_yes": quote,
+            },
+        }],
+    })
     safety = {"paper_only": True, "telegram_sent": False, "orders_sent": False, "live_changed": False, "risk_changed": False}
     write_json(tmp_path / "degree_transition_v10_shadow/latest.json", {
         "safety": safety,
@@ -155,6 +186,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     assert report["overall_status"] == "NEEDS_EVIDENCE"
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["v12_four_way_shadow"]["state"] == "PROVEN"
+    assert checks["city_station_day_contracts"]["state"] == "PROVEN"
     assert checks["v12_promotion_gate"]["state"] == "NO_EVIDENCE"
     assert all(
         row["state"] == "PROVEN"
@@ -181,6 +213,45 @@ def test_journal_or_master_mismatch_is_never_green(tmp_path: Path) -> None:
     checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
     assert checks["v12_decision_journal"]["state"] == "NO_EVIDENCE"
     assert checks["v11_master_accounting"]["state"] == "NO_EVIDENCE"
+
+
+def test_v12_four_way_requires_every_nonfuture_event_generation_linked(tmp_path: Path) -> None:
+    alternatives = {
+        "current_yes": {},
+        "current_no": {},
+        "higher_step_1_yes": {},
+        "higher_step_2_yes": {},
+    }
+    write_json(tmp_path / "source_aligned_v12_shadow/latest.json", {
+        "events": [
+            {
+                "source_status": "complete",
+                "capture_generation_id": "g-1",
+                "all_observations_retained": True,
+                "alternatives": alternatives,
+            },
+            {
+                "source_status": "complete",
+                "capture_generation_id": None,
+                "all_observations_retained": True,
+                "alternatives": alternatives,
+            },
+            {
+                "source_status": "future_event_pending",
+                "capture_generation_id": None,
+                "all_observations_retained": True,
+                "alternatives": alternatives,
+            },
+        ]
+    })
+    row = {
+        item["invariant"]: item
+        for item in build(tmp_path)["checks"]
+    }["v12_four_way_shadow"]
+    assert row["state"] == "NO_EVIDENCE"
+    assert row["evidence"]["required_current_or_past_events"] == 2
+    assert row["evidence"]["future_events_pending"] == 1
+    assert row["evidence"]["generation_linked_events"] == 1
 
 
 def test_airport_transition_broken_invariant_propagates_to_daily_health(tmp_path: Path) -> None:
@@ -235,3 +306,54 @@ def test_daily_health_service_reads_airport_transition_proof_artifacts() -> None
     assert "airport_degree_transition_shadow_v1/health.json" in service
     assert "airport_degree_transition_shadow_v1/state.json" in service
     assert "airport_degree_transition_shadow_v1/journal/index.json" in service
+    assert "build_city_station_day_health.py" in service
+    assert "config/peak_timing_profiles.json" in service
+
+
+def test_daily_health_cli_runs_outside_repository_working_directory(tmp_path: Path) -> None:
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(ROOT / "work/build_paper_evidence_health.py"),
+            "--outputs",
+            str(tmp_path / "outputs"),
+        ],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert (tmp_path / "outputs/PAPER_EVIDENCE_HEALTH.json").is_file()
+    assert (tmp_path / "outputs/city_station_day_health/latest.json").is_file()
+
+
+def test_daily_health_canary_outputs_can_be_isolated(tmp_path: Path) -> None:
+    output = tmp_path / "canary/PAPER.json"
+    city_output = tmp_path / "canary/city.json"
+    city_markdown = tmp_path / "canary/city.md"
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            str(ROOT / "work/build_paper_evidence_health.py"),
+            "--outputs",
+            str(tmp_path / "read-only-inputs"),
+            "--output",
+            str(output),
+            "--city-output",
+            str(city_output),
+            "--city-markdown",
+            str(city_markdown),
+        ],
+        cwd=tmp_path,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert output.is_file()
+    assert city_output.is_file()
+    assert city_markdown.is_file()
+    assert not (tmp_path / "read-only-inputs/PAPER_EVIDENCE_HEALTH.json").exists()

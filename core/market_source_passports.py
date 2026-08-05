@@ -17,7 +17,13 @@ class MarketSourcePassport:
     strict_source_identity: bool = True
     live_temperature_station: str | None = None
     settlement_source: str | None = None
+    # ``bucket_rule`` is retained as the legacy source/reporting label.  Do
+    # not use it to validate the Polymarket interval topology: WU can report
+    # whole degrees while the corresponding exact-degree market is still
+    # represented by a [n-0.5, n+0.5) interval.
     bucket_rule: str = "centered_whole_degree"
+    source_reporting_rule: str = "source_rule_unknown"
+    market_bucket_rule: str = "nearest_integer"
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)
@@ -34,6 +40,8 @@ MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
         live_temperature_station="HKO",
         settlement_source="HKO Daily Extract / Absolute Daily Max",
         bucket_rule="one_decimal_floor",
+        source_reporting_rule="one_decimal_observation",
+        market_bucket_rule="one_decimal_floor",
     ),
     "ZGGG": MarketSourcePassport(
         market_station="ZGGG",
@@ -42,6 +50,8 @@ MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
         live_temperature_station="ZGGG",
         settlement_source="Weather Underground daily history / ZGGG",
         bucket_rule="reported_whole_degree",
+        source_reporting_rule="reported_whole_degree",
+        market_bucket_rule="nearest_integer",
     ),
     "ZGSZ": MarketSourcePassport(
         market_station="ZGSZ",
@@ -51,6 +61,8 @@ MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
         live_temperature_station="ZGSZ",
         settlement_source="Weather Underground daily history / ZGSZ",
         bucket_rule="reported_whole_degree",
+        source_reporting_rule="reported_whole_degree",
+        market_bucket_rule="nearest_integer",
     ),
 }
 
@@ -102,6 +114,8 @@ def market_source_passport(
             live_temperature_station=market_station,
             settlement_source=f"Weather Underground daily history / {market_station}",
             bucket_rule="reported_whole_degree",
+            source_reporting_rule="reported_whole_degree",
+            market_bucket_rule="nearest_integer",
         )
     if market_station in NOAA_WRH_SETTLEMENT_STATIONS:
         return MarketSourcePassport(
@@ -112,6 +126,8 @@ def market_source_passport(
             live_temperature_station=market_station,
             settlement_source=f"NOAA WRH timeseries Temp / {market_station}",
             bucket_rule="reported_whole_degree",
+            source_reporting_rule="reported_whole_degree",
+            market_bucket_rule="nearest_integer",
         )
     return MarketSourcePassport(
         market_station=market_station,
