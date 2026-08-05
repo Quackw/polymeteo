@@ -45,11 +45,25 @@ def test_late_nonfatal_warning_cannot_be_masked_by_earlier_green_steps():
     ) == "warning_integrity_incomplete"
 
 
-def test_blocking_integrity_audit_is_a_visible_warning(tmp_path):
+def test_blocking_integrity_audit_is_not_softened_to_warning(tmp_path):
     script = tmp_path / "block.py"
     script.write_text("raise SystemExit(2)\n", encoding="utf-8")
     step = MODULE.run_step(
         "build_project_integrity_audit", [str(script)], timeout=5
     )
     assert step["returncode"] == 2
+    assert step["status"] == "error"
+    assert MODULE.aggregate_cycle_status([step]) == "blocked_integrity"
+
+
+def test_nonblocking_integrity_gap_remains_warning(tmp_path):
+    script = tmp_path / "warn.py"
+    script.write_text("raise SystemExit(1)\n", encoding="utf-8")
+
+    step = MODULE.run_step(
+        "build_project_integrity_audit", [str(script)], timeout=5
+    )
+
+    assert step["returncode"] == 1
     assert step["status"] == "warning"
+    assert MODULE.aggregate_cycle_status([step]) == "warning_integrity_incomplete"

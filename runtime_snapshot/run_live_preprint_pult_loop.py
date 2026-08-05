@@ -101,6 +101,8 @@ def run_step(name: str, args: list[str], *, timeout: int) -> dict[str, Any]:
         }
     ok_codes = {0}
     status = "ok" if completed.returncode in ok_codes else "error"
+    if name == "build_project_integrity_audit" and completed.returncode == 1:
+        status = "warning"
     details: dict[str, Any] = {}
     if name == "refresh_weather_cycle" and completed.returncode == 2:
         try:
@@ -109,7 +111,14 @@ def run_step(name: str, args: list[str], *, timeout: int) -> dict[str, Any]:
             details = {}
         if details.get("status") == "degraded" and not details.get("source_failures"):
             status = "warning"
-    if status == "error" and name in NON_FATAL_STEPS:
+    if (
+        status == "error"
+        and name in NON_FATAL_STEPS
+        and not (
+            name == "build_project_integrity_audit"
+            and completed.returncode == 2
+        )
+    ):
         status = "warning"
     return {
         "name": name,
@@ -125,6 +134,12 @@ def run_step(name: str, args: list[str], *, timeout: int) -> dict[str, Any]:
 
 def aggregate_cycle_status(steps: list[dict[str, Any]]) -> str:
     """A later green consumer can never mask an earlier failed producer."""
+    if any(
+        step.get("name") == "build_project_integrity_audit"
+        and step.get("returncode") == 2
+        for step in steps
+    ):
+        return "blocked_integrity"
     if any(step.get("status") == "error" for step in steps):
         return "degraded_weather_refresh"
     if any(
@@ -277,7 +292,12 @@ def main() -> None:
             # earlier producer failure from the same cycle.
             status = aggregate_cycle_status(steps)
 
-            if status in {"ok", "warning_observation_incomplete", "degraded_weather_refresh"}:
+            if status in {
+                "ok",
+                "warning_observation_incomplete",
+                "warning_integrity_incomplete",
+                "degraded_weather_refresh",
+            }:
                 next_steps = [
                     ("guard_day_state_full_snapshot", [str(WORK / "guard_day_state_full_snapshot.py")], 30),
                     ("check_weather_active_code_syntax", [str(WORK / "check_weather_active_code_syntax.py")], 30),
