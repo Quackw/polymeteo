@@ -1,0 +1,23 @@
+{
+  "schema_version": "screenshot_18_control_cases_v1",
+  "cases": [
+    {"station": "KATL", "local_date": "2026-07-30", "city": "Atlanta"},
+    {"station": "KLAX", "local_date": "2026-07-30", "city": "Los Angeles"},
+    {"station": "KSFO", "local_date": "2026-07-30", "city": "San Francisco"},
+    {"station": "LEMD", "local_date": "2026-07-30", "city": "Madrid"},
+    {"station": "UUWW", "local_date": "2026-07-30", "city": "Moscow"},
+    {"station": "EPWA", "local_date": "2026-07-31", "city": "Warsaw"},
+    {"station": "HKO", "local_date": "2026-07-31", "city": "Hong Kong"},
+    {"station": "LIMC", "local_date": "2026-07-31", "city": "Milan"},
+    {"station": "OPKC", "local_date": "2026-07-31", "city": "Karachi"},
+    {"station": "RCSS", "local_date": "2026-07-31", "city": "Taipei"},
+    {"station": "RJTT", "local_date": "2026-07-31", "city": "Tokyo"},
+    {"station": "RKPK", "local_date": "2026-07-31", "city": "Busan"},
+    {"station": "UUWW", "local_date": "2026-07-31", "city": "Moscow"},
+    {"station": "VILK", "local_date": "2026-07-31", "city": "Lucknow"},
+    {"station": "ZBAA", "local_date": "2026-07-31", "city": "Beijing"},
+    {"station": "ZGGG", "local_date": "2026-07-31", "city": "Guangzhou"},
+    {"station": "ZGSZ", "local_date": "2026-07-31", "city": "Shenzhen"},
+    {"station": "ZSPD", "local_date": "2026-07-31", "city": "Shanghai"}
+  ]
+}

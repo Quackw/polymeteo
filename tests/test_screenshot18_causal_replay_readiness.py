@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+from work.audit_screenshot18_causal_replay_readiness import (
+    build, causal_wu_join, compact_row, inspect_generation,
+)
+
+
+def quote(side: str, label: str, low, high, token: str, *, bid=0.2, ask=0.3):
+    return {
+        "icao": "TEST", "local_date": "2026-07-31", "city": "Test",
+        "capture_generation_id": "g1", "captured_at_utc": "2026-07-31T10:00:00Z",
+        "side": side, "bucket_label": label, "bucket_interval_c": {"low": low, "high": high},
+        "token_id": token, "fetch_status": "ok", "best_bid": bid, "best_ask": ask,
+        "fill_1usd": {"fully_filled": True, "avg_price": ask},
+        "weather_facts": {
+            "date_aligned": True, "fresh": True, "observed_max_c": 30.2,
+            "source_snapshot_utc": "2026-07-31T09:59:00Z",
+            "market_source_contract_v10": {
+                "date_aligned": True, "source_status": "operational_available",
+                "market_reference_max_c": 30.2,
+            },
+        },
+    }
+
+
+def generation():
+    rows = []
+    for label, low, high in (("30", 29.5, 30.5), ("31", 30.5, 31.5), ("32", 31.5, 32.5)):
+        rows.append(quote("YES", label, low, high, f"y{label}"))
+        rows.append(quote("NO", label, low, high, f"n{label}"))
+    return rows
+
+
+def test_generation_requires_real_four_roles_and_exit_bids():
+    result = inspect_generation(generation())
+    assert result["four_roles"] is True
+    assert result["three_entry_asks"] is True
+    assert result["all_exit_bids"] is True
+    assert result["explicit_source_contract"] is True
+
+
+def test_missing_bid_stays_non_executable():
+    rows = generation()
+    rows[2]["best_bid"] = None
+    result = inspect_generation(rows)
+    assert result["four_roles"] is True
+    assert result["all_exit_bids"] is False
+    assert result["any_exit_bid"] is True
+
+
+def test_legacy_weather_does_not_become_v12_source_proof():
+    rows = generation()
+    for row in rows:
+        row["weather_facts"].pop("market_source_contract_v10")
+    result = inspect_generation(rows)
+    assert result["legacy_weather"] is True
+    assert result["explicit_source_contract"] is False
+
+
+def test_compaction_drops_large_unneeded_payloads():
+    row = generation()[0]
+    row["model_features"] = {"large": "x" * 10_000}
+    row["weather_facts"]["aviation_context"] = {"large": "y" * 10_000}
+    compact = compact_row(row)
+    assert "model_features" not in compact
+    assert "aviation_context" not in compact["weather_facts"]
+    assert compact["token_id"] == row["token_id"]
+
+
+def test_build_preserves_no_evidence_for_missing_contract(monkeypatch, tmp_path):
+    rows = generation()
+    for row in rows:
+        row["weather_facts"].pop("market_source_contract_v10")
+    archive = tmp_path / "books.jsonl"
+    archive.write_text("\n".join(__import__("json").dumps(row) for row in rows) + "\n")
+    cases = {"cases": [{"station": "TEST", "local_date": "2026-07-31", "city": "Test"}]}
+    peaks = {
+        "generated_at_utc": "2026-07-28T00:00:00Z",
+        "stations": {"TEST": {"sample_count": 3, "p10_local": "12:00", "p90_local": "16:00"}},
+    }
+    settlement = {"event": {"resolution_status": "resolved", "token_settlements": {"y30": 1.0}}}
+    result = build(cases, [archive], peaks, settlement)
+    row = result["rows"][0]
+    assert row["four_role_generations"] == 1
+    assert row["legacy_diagnostic_only"] is True
+    assert row["causal_replay_readiness_status"] == "NO_EVIDENCE"
+    assert "causal_station_source_at_decision_time" in row["missing_evidence"]
+
+
+def test_wu_join_is_causal_and_date_aligned():
+    values = [{
+        "captured": __import__("datetime").datetime.fromisoformat("2026-07-31T09:59:00+00:00"),
+        "observed": __import__("datetime").datetime.fromisoformat("2026-07-31T09:58:00+00:00"),
+        "max_c": 30.0, "fetch_status": "ok", "observed_local_date": "2026-07-31",
+    }]
+    assert causal_wu_join(values, "2026-07-31T10:00:00Z", "2026-07-31") is not None
+    assert causal_wu_join(values, "2026-07-31T09:57:00Z", "2026-07-31") is None
+    assert causal_wu_join(values, "2026-07-31T10:00:00Z", "2026-07-30") is None
+
+
+def test_build_accepts_only_causal_expected_wu_source(tmp_path):
+    book_rows = generation()
+    for row in book_rows:
+        row["icao"] = "KATL"
+        row["weather_facts"].pop("market_source_contract_v10")
+    archive = tmp_path / "books.jsonl"
+    archive.write_text("\n".join(__import__("json").dumps(row) for row in book_rows) + "\n")
+    wu = tmp_path / "wu.jsonl"
+    wu.write_text(__import__("json").dumps({
+        "station": "KATL", "market_date": "2026-07-31",
+        "captured_at_utc": "2026-07-31T09:59:00Z",
+        "observed_at_utc": "2026-07-31T09:58:00Z",
+        "observed_local_date": "2026-07-31", "fetch_status": "ok",
+        "effective_local_day_max_native": 86.0, "native_unit": "F",
+    }) + "\n")
+    peaks = {
+        "generated_at_utc": "2026-07-28T00:00:00Z",
+        "stations": {"KATL": {"sample_count": 3}},
+    }
+    settlement = {"event": {"resolution_status": "resolved", "token_settlements": {"y30": 1.0}}}
+    result = build(
+        {"cases": [{"station": "KATL", "local_date": "2026-07-31"}]},
+        [archive], peaks, settlement, [wu],
+    )
+    row = result["rows"][0]
+    assert row["reconstructed_source_contract_generations"] == 1
+    assert row["causal_replay_readiness_status"] == "PROVEN"
+
+    for book_row in book_rows:
+        book_row["icao"] = "HKO"
+    archive.write_text("\n".join(__import__("json").dumps(row) for row in book_rows) + "\n")
+    hko = build(
+        {"cases": [{"station": "HKO", "local_date": "2026-07-31"}]},
+        [archive], {**peaks, "stations": {"HKO": {"sample_count": 3}}},
+        settlement, [wu],
+    )["rows"][0]
+    assert hko["reconstructed_source_contract_generations"] == 0
+    assert hko["causal_replay_readiness_status"] == "NO_EVIDENCE"
