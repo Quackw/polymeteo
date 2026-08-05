@@ -12,6 +12,10 @@ def quote(side: str, label: str, low, high, token: str, *, bid=0.2, ask=0.3):
         "side": side, "bucket_label": label, "bucket_interval_c": {"low": low, "high": high},
         "token_id": token, "fetch_status": "ok", "best_bid": bid, "best_ask": ask,
         "fill_1usd": {"fully_filled": True, "avg_price": ask},
+        "model_features": {
+            "ifs": {"tmax_c": 31.0},
+            "aifs": {"tmax_c": 31.4},
+        },
         "weather_facts": {
             "date_aligned": True, "fresh": True, "observed_max_c": 30.2,
             "source_snapshot_utc": "2026-07-31T09:59:00Z",
@@ -136,3 +140,42 @@ def test_build_accepts_only_causal_expected_wu_source(tmp_path):
     )["rows"][0]
     assert hko["reconstructed_source_contract_generations"] == 0
     assert hko["causal_replay_readiness_status"] == "NO_EVIDENCE"
+
+
+def test_build_does_not_combine_model_and_source_from_different_generations(tmp_path):
+    first = generation()
+    for row in first:
+        row["weather_facts"].pop("market_source_contract_v10")
+    second = generation()
+    for row in second:
+        row["capture_generation_id"] = "g2"
+        row["captured_at_utc"] = "2026-07-31T10:05:00Z"
+        row["model_features"] = {}
+    archive = tmp_path / "books.jsonl"
+    archive.write_text(
+        "\n".join(__import__("json").dumps(row) for row in first + second) + "\n"
+    )
+    peaks = {
+        "generated_at_utc": "2026-07-28T00:00:00Z",
+        "stations": {"TEST": {"sample_count": 3}},
+    }
+    settlement = {
+        "event": {
+            "resolution_status": "resolved",
+            "token_settlements": {"y30": 1.0},
+        }
+    }
+
+    result = build(
+        {"cases": [{"station": "TEST", "local_date": "2026-07-31"}]},
+        [archive],
+        peaks,
+        settlement,
+    )["rows"][0]
+
+    assert result["four_role_generations"] == 2
+    assert result["explicit_source_contract_generations"] == 1
+    assert result["model_ready_generations"] == 1
+    assert result["same_generation_replay_ready_generations"] == 0
+    assert result["causal_replay_readiness_status"] == "NO_EVIDENCE"
+    assert "same_generation_weather_model_books" in result["missing_evidence"]

@@ -9,12 +9,13 @@ the tool never selects only winners and never mutates runtime state.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
 import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
 
 
 ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents[1]))
@@ -22,11 +23,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from work.build_airport_degree_transition_shadow_v1 import (  # noqa: E402
+    apply_official_settlements,
+    attach_official_weather_to_closed_positions,
     atomic_json,
     build_health,
     build_payload,
     read_json,
 )
+from work.pair_settlement import token_settlements  # noqa: E402
 
 
 def _capture_key(path: Path) -> str:
@@ -34,8 +38,158 @@ def _capture_key(path: Path) -> str:
     return str(payload.get("captured_at_utc") or payload.get("generated_at_utc") or "")
 
 
+def read_timing_history(
+    path: Path,
+    wanted_cases: set[tuple[str, str]] | None = None,
+) -> dict[str, Any]:
+    """Read only relevant rows from a timing state JSON or historical JSONL.
+
+    The production journal is hundreds of megabytes.  Filtering while it is
+    streamed keeps causal replay below the existing server memory limit and
+    prevents unrelated station-days from affecting the replay input.
+    """
+
+    def wanted(row: Mapping[str, Any]) -> bool:
+        if wanted_cases is None:
+            return True
+        key = (
+            str(row.get("station") or "").upper(),
+            str(row.get("local_date") or ""),
+        )
+        return key in wanted_cases
+
+    if path.suffix.lower() != ".jsonl":
+        payload = read_json(path)
+        if isinstance(payload.get("rows"), list):
+            return {
+                **payload,
+                "rows": [
+                    row for row in payload["rows"]
+                    if isinstance(row, dict) and wanted(row)
+                ],
+            }
+    rows = []
+    try:
+        handle = path.open(encoding="utf-8")
+    except OSError:
+        return {"rows": []}
+    with handle:
+        for line in handle:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and wanted(row):
+                rows.append(row)
+    return {"rows": rows}
+
+
+def snapshot_cases(snapshots: list[Path]) -> set[tuple[str, str]]:
+    result: set[tuple[str, str]] = set()
+    for path in snapshots:
+        payload = read_json(path)
+        for event in payload.get("events") or []:
+            if not isinstance(event, Mapping):
+                continue
+            key = (
+                str(event.get("icao") or "").upper(),
+                str(event.get("local_date") or ""),
+            )
+            if all(key):
+                result.add(key)
+    return result
+
+
+def is_atomic_snapshot(payload: Mapping[str, Any]) -> bool:
+    """Accept current passports and legacy replay fixtures, never manifests."""
+
+    if payload.get("schema_version") == "atomic_probability_passport_v1":
+        return True
+    return bool(
+        isinstance(payload.get("events"), list)
+        and payload.get("capture_generation_id")
+        and (payload.get("captured_at_utc") or payload.get("generated_at_utc"))
+    )
+
+
+def _time(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def causal_timing_at(timing: Mapping[str, Any], decision_at: Any) -> dict[str, Any]:
+    """Select only timing rows already published at the decision boundary."""
+
+    decision = _time(decision_at)
+    if decision is None:
+        return {"rows": []}
+    latest: dict[tuple[str, str], tuple[datetime, dict[str, Any]]] = {}
+    for raw in timing.get("rows") or []:
+        if not isinstance(raw, dict):
+            continue
+        published = _time(raw.get("as_of_utc") or raw.get("generated_at_utc"))
+        cutoff = _time(raw.get("source_cutoff_utc"))
+        if (
+            published is None or cutoff is None
+            or published > decision or cutoff > decision
+            or cutoff > published
+        ):
+            continue
+        key = (
+            str(raw.get("station") or "").upper(),
+            str(raw.get("local_date") or ""),
+        )
+        if not all(key):
+            continue
+        current = latest.get(key)
+        if current is None or published > current[0]:
+            latest[key] = (published, raw)
+    return {"rows": [row for _published, row in latest.values()]}
+
+
+def _official_weather_index(closeouts: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
+    passports = (
+        closeouts.get("passports")
+        if isinstance(closeouts, Mapping)
+        and isinstance(closeouts.get("passports"), Mapping)
+        else {}
+    )
+    return {
+        str(key): {
+            "official_final_c": row.get("official_daily_max_c"),
+            "source_status": row.get("status"),
+            "passport_sha256": row.get("passport_sha256"),
+        }
+        for key, row in passports.items()
+        if isinstance(row, Mapping)
+        and row.get("status") == "PROVEN"
+        and row.get("official_daily_max_c") is not None
+    }
+
+
+def monetary_rejection_reasons(event: Mapping[str, Any]) -> list[str]:
+    """Expose why observations did not become the one monetary shadow action."""
+
+    reasons: set[str] = set()
+    for candidate in event.get("strategy_candidates") or []:
+        if not isinstance(candidate, Mapping):
+            continue
+        contract = candidate.get("monetary_shadow_contract")
+        if not isinstance(contract, Mapping) or contract.get("status") == "ELIGIBLE":
+            continue
+        reasons.update(str(reason) for reason in contract.get("reasons") or [] if reason)
+    return sorted(reasons)
+
+
 def replay(
-    snapshots: list[Path], timing: dict[str, Any], *, stake_usd: float, fee_rate: float
+    snapshots: list[Path], timing: dict[str, Any], *, stake_usd: float, fee_rate: float,
+    settlements: Mapping[str, tuple[float, str | None]] | None = None,
+    official_weather_closeouts: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     state: dict[str, Any] = {}
     receipts: list[dict[str, Any]] = []
@@ -43,8 +197,9 @@ def replay(
     ordered = sorted(snapshots, key=lambda path: (_capture_key(path), str(path)))
     for path in ordered:
         atomic = read_json(path)
+        decision_timing = causal_timing_at(timing, _capture_key(path))
         payload, state = build_payload(
-            atomic, timing, state, stake_usd=stake_usd, fee_rate=fee_rate
+            atomic, decision_timing, state, stake_usd=stake_usd, fee_rate=fee_rate
         )
         health = build_health(payload, state)
         health_counts[health["overall_status"]] += 1
@@ -63,6 +218,8 @@ def replay(
                 },
                 "selected_strategy": (event.get("single_monetary_shadow_selection") or {}).get("strategy"),
                 "selected_role": (event.get("single_monetary_shadow_selection") or {}).get("role"),
+                "selection_status": event.get("selection_status"),
+                "monetary_rejection_reasons": monetary_rejection_reasons(event),
                 "official_weather_final_status": (
                     "available" if (event.get("weather") or {}).get("official_final_c") is not None
                     else "NO_EVIDENCE"
@@ -70,9 +227,62 @@ def replay(
                 "official_token_settlement_status": "NO_EVIDENCE",
                 "paper_pnl_status": "NO_EVIDENCE",
             })
+    # Settlement and official final evidence are deliberately applied only
+    # after the final historical decision.  They can score a frozen action,
+    # but can never influence which action was selected.
+    official_weather = _official_weather_index(official_weather_closeouts)
+    settlement_actions = apply_official_settlements(
+        state,
+        settlements or {},
+        official_weather,
+    )
+    attach_official_weather_to_closed_positions(state, official_weather)
     unique_cases = {(row["icao"], row["local_date"]) for row in receipts}
     selected_cases = {(row["icao"], row["local_date"]) for row in receipts if row["selected_strategy"]}
     source_missing_cases = {(row["icao"], row["local_date"]) for row in receipts if row["source_status"] != "complete"}
+    closed = state.get("closed_positions") or {}
+    active = state.get("active_positions") or {}
+    case_results = []
+    for icao, local_date in sorted(unique_cases):
+        key = f"{icao}|{local_date}"
+        position = closed.get(key) or active.get(key)
+        case_results.append({
+            "icao": icao,
+            "local_date": local_date,
+            "selected_position_status": (
+                "NO_EVIDENCE" if not isinstance(position, Mapping)
+                else str(position.get("status") or "open")
+            ),
+            "token_id": position.get("token_id") if isinstance(position, Mapping) else None,
+            "official_token_settlement_status": (
+                "PROVEN" if key in closed else "NO_EVIDENCE"
+            ),
+            "official_weather_final_status": (
+                "PROVEN"
+                if isinstance(position, Mapping)
+                and position.get("official_weather_result_confirmed") is True
+                else "NO_EVIDENCE"
+            ),
+            "paper_pnl_status": "PROVEN" if key in closed else "NO_EVIDENCE",
+            "pnl_after_costs_usd": (
+                closed[key].get("position_pnl_after_costs_usd")
+                if key in closed else None
+            ),
+        })
+    proven_pnls = [
+        float(row["pnl_after_costs_usd"])
+        for row in case_results
+        if row.get("paper_pnl_status") == "PROVEN"
+        and row.get("pnl_after_costs_usd") is not None
+    ]
+    selection_status_counts = Counter(
+        str(row.get("selection_status") or "missing") for row in receipts
+    )
+    monetary_rejection_reason_counts = Counter(
+        reason
+        for row in receipts
+        for reason in row.get("monetary_rejection_reasons") or []
+    )
     return {
         "schema_version": "airport_degree_transition_shadow_causal_replay_v1",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -84,11 +294,27 @@ def replay(
         "negative_set_preserved": True,
         "winner_only_selection": False,
         "health_counts": health_counts,
+        "selection_status_counts": dict(sorted(selection_status_counts.items())),
+        "monetary_rejection_reason_counts": dict(
+            sorted(monetary_rejection_reason_counts.items())
+        ),
         "receipts": receipts,
+        "case_results": case_results,
+        "settlement_actions": settlement_actions,
+        "officially_scored_cases": len(proven_pnls),
+        "wins": sum(value > 0 for value in proven_pnls),
+        "losses": sum(value < 0 for value in proven_pnls),
+        "pnl_after_costs_usd": round(sum(proven_pnls), 8),
         "final_shadow_state": state,
         "acceptance": {
             "status": "NO_EVIDENCE",
-            "reason": "official token settlements and forward 20/3 gate not joined",
+            "reason": (
+                "historical replay is not forward proof; forward 20/3 gate not satisfied"
+                if proven_pnls else
+                "no monetary selection was causally eligible; forward 20/3 gate not satisfied"
+                if not selected_cases else
+                "official token settlement evidence missing and forward 20/3 gate not satisfied"
+            ),
             "requires_new_official_closures": 20,
             "requires_independent_days": 3,
         },
@@ -103,14 +329,31 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--atomic-dir", type=Path, required=True)
     parser.add_argument("--timing", type=Path, required=True)
+    parser.add_argument("--settlement-cache", type=Path)
+    parser.add_argument("--official-weather-closeouts", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--stake-usd", type=float, default=1.0)
     parser.add_argument("--fee-rate", type=float, default=0.05)
     args = parser.parse_args()
-    snapshots = sorted(path for path in args.atomic_dir.rglob("*.json") if path.is_file())
+    snapshots = sorted(
+        path for path in args.atomic_dir.rglob("*.json")
+        if path.is_file()
+        and is_atomic_snapshot(read_json(path))
+    )
     report = replay(
-        snapshots, read_json(args.timing), stake_usd=args.stake_usd,
+        snapshots,
+        read_timing_history(args.timing, snapshot_cases(snapshots)),
+        stake_usd=args.stake_usd,
         fee_rate=args.fee_rate,
+        settlements=(
+            token_settlements(args.settlement_cache.parent)
+            if args.settlement_cache and args.settlement_cache.exists()
+            else {}
+        ),
+        official_weather_closeouts=(
+            read_json(args.official_weather_closeouts)
+            if args.official_weather_closeouts else {}
+        ),
     )
     atomic_json(args.output, report)
     print(json.dumps({

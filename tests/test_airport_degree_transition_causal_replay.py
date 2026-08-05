@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import json
+
+from work.replay_airport_degree_transition_shadow_v1 import (
+    causal_timing_at,
+    is_atomic_snapshot,
+    monetary_rejection_reasons,
+    read_timing_history,
+    snapshot_cases,
+)
+
+
+def test_causal_timing_never_uses_future_publication_or_source_cutoff():
+    timing = {"rows": [
+        {
+            "station": "KATL", "local_date": "2026-07-30",
+            "as_of_utc": "2026-07-30T14:00:00Z",
+            "source_cutoff_utc": "2026-07-30T13:59:00Z",
+            "phase": "BEFORE_EXPECTED_WINDOW",
+        },
+        {
+            "station": "KATL", "local_date": "2026-07-30",
+            "as_of_utc": "2026-07-30T15:00:00Z",
+            "source_cutoff_utc": "2026-07-30T14:59:00Z",
+            "phase": "EXPECTED_PEAK_WINDOW",
+        },
+        {
+            "station": "KLAX", "local_date": "2026-07-30",
+            "as_of_utc": "2026-07-30T14:10:00Z",
+            "source_cutoff_utc": "2026-07-30T14:30:00Z",
+            "phase": "BROKEN_FUTURE_SOURCE",
+        },
+    ]}
+
+    result = causal_timing_at(timing, "2026-07-30T14:30:00Z")["rows"]
+
+    assert len(result) == 1
+    assert result[0]["station"] == "KATL"
+    assert result[0]["phase"] == "BEFORE_EXPECTED_WINDOW"
+
+
+def test_timing_history_streams_only_requested_station_days(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    rows = [
+        {"station": "KATL", "local_date": "2026-07-30", "as_of_utc": "2026-07-30T14:00:00Z"},
+        {"station": "KLAX", "local_date": "2026-07-30", "as_of_utc": "2026-07-30T14:00:00Z"},
+        {"station": "KATL", "local_date": "2026-07-31", "as_of_utc": "2026-07-31T14:00:00Z"},
+    ]
+    path.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+
+    result = read_timing_history(path, {("KATL", "2026-07-30")})
+
+    assert result["rows"] == [rows[0]]
+
+
+def test_snapshot_cases_reads_only_valid_station_dates(tmp_path):
+    path = tmp_path / "atomic.json"
+    path.write_text(json.dumps({
+        "events": [
+            {"icao": "katl", "local_date": "2026-07-30"},
+            {"icao": "", "local_date": "2026-07-30"},
+        ]
+    }))
+
+    assert snapshot_cases([path]) == {("KATL", "2026-07-30")}
+
+
+def test_atomic_snapshot_filter_rejects_manifest_but_accepts_legacy_fixture():
+    assert not is_atomic_snapshot({"schema_version": "manifest_v1", "events": []})
+    assert is_atomic_snapshot({
+        "capture_generation_id": "g1",
+        "captured_at_utc": "2026-07-30T14:00:00Z",
+        "events": [],
+    })
+
+
+def test_monetary_rejection_reasons_are_explicit_and_deduplicated():
+    event = {"strategy_candidates": [
+        {"monetary_shadow_contract": {
+            "status": "OBSERVATION_ONLY",
+            "reasons": ["probability_surface_not_calibrated", "missing_bid"],
+        }},
+        {"monetary_shadow_contract": {
+            "status": "OBSERVATION_ONLY",
+            "reasons": ["probability_surface_not_calibrated"],
+        }},
+        {"monetary_shadow_contract": {"status": "ELIGIBLE", "reasons": []}},
+    ]}
+
+    assert monetary_rejection_reasons(event) == [
+        "missing_bid", "probability_surface_not_calibrated",
+    ]

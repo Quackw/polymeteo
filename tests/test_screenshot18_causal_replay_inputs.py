@@ -1,0 +1,150 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+import work.export_screenshot18_causal_replay_inputs as exporter
+from work.export_screenshot18_causal_replay_inputs import export, generation_decision_time
+
+
+def _row(side, label, low, high, token):
+    return {
+        "icao": "KATL",
+        "city": "Atlanta",
+        "local_date": "2026-07-30",
+        "event_slug": "atlanta-day",
+        "capture_generation_id": "g1",
+        "captured_at_utc": "2026-07-30T15:00:00Z",
+        "side": side,
+        "bucket_label": label,
+        "bucket_c": float(label),
+        "bucket_c_normalized": float(label),
+        "bucket_interval_c": {"low": low, "high": high},
+        "token_id": token,
+        "fetch_status": "ok",
+        "best_bid": 0.2,
+        "best_ask": 0.3,
+        "bid_depth_usd": 10.0,
+        "ask_depth_usd": 10.0,
+        "spread": 0.1,
+        "fill_1usd": {"fully_filled": True, "avg_price": 0.3},
+        "model_features": {
+            "ifs": {"tmax_c": 31.0},
+            "aifs": {"tmax_c": 31.5},
+        },
+        "weather_facts": {
+            "observed_max_c": 30.0,
+            "date_aligned": True,
+            "fresh": True,
+        },
+    }
+
+
+def test_export_builds_causal_atomic_without_settlement(tmp_path):
+    book = tmp_path / "books.jsonl"
+    rows = []
+    for label, low, high in (("30", 29.5, 30.5), ("31", 30.5, 31.5), ("32", 31.5, 32.5)):
+        rows.extend((
+            _row("YES", label, low, high, "y" + label),
+            _row("NO", label, low, high, "n" + label),
+        ))
+    book.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    wu = tmp_path / "wu.jsonl"
+    wu.write_text(json.dumps({
+        "station": "KATL",
+        "market_date": "2026-07-30",
+        "captured_at_utc": "2026-07-30T14:59:00Z",
+        "observed_at_utc": "2026-07-30T14:58:00Z",
+        "observed_local_date": "2026-07-30",
+        "fetch_status": "ok",
+        "effective_local_day_max_native": 86.0,
+        "native_unit": "F",
+    }) + "\n")
+    out = tmp_path / "out"
+
+    manifest = export(
+        {"rows": [{
+            "station": "KATL",
+            "local_date": "2026-07-30",
+            "causal_replay_readiness_status": "PROVEN",
+        }]},
+        [book],
+        [wu],
+        out,
+        calibration_loader=lambda _station, _date: None,
+    )
+
+    assert manifest["counts"] == {"EXPORTED": 1, "NO_EVIDENCE": 0, "BROKEN": 0}
+    exported = [path for path in out.glob("*.json") if path.name != "manifest.json"]
+    assert len(exported) == 1
+    payload = json.loads(exported[0].read_text())
+    assert payload["events"][0]["source_status"] == "complete"
+    assert payload["events"][0]["weather"]["running_daily_max_c"] == 30.0
+    assert payload["events"][0]["weather"]["official_final_c"] is None
+    assert payload["historical_replay_provenance"]["official_settlement_joined"] is False
+
+
+def test_export_default_calibration_loader_uses_historical_cutoff(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(
+        exporter,
+        "load_normal_error_calibration",
+        lambda station, *, target_local_date: calls.append(
+            (station, target_local_date)
+        ) or None,
+    )
+
+    result = exporter.causal_calibration("KATL", "2026-07-30")
+
+    assert result is None
+    assert calls == [("KATL", "2026-07-30")]
+
+
+def test_export_keeps_independent_collector_generations_separate(tmp_path):
+    book = tmp_path / "books.jsonl"
+    rows = []
+    for label, low, high in (("30", 29.5, 30.5), ("31", 30.5, 31.5), ("32", 31.5, 32.5)):
+        rows.extend((
+            _row("YES", label, low, high, "y" + label),
+            _row("NO", label, low, high, "n" + label),
+        ))
+    book.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    duplicate = tmp_path / "duplicate.jsonl"
+    duplicate.write_text(book.read_text())
+    wu = tmp_path / "wu.jsonl"
+    wu.write_text(json.dumps({
+        "station": "KATL", "market_date": "2026-07-30",
+        "captured_at_utc": "2026-07-30T14:59:00Z",
+        "observed_at_utc": "2026-07-30T14:58:00Z",
+        "observed_local_date": "2026-07-30", "fetch_status": "ok",
+        "effective_local_day_max_native": 86.0, "native_unit": "F",
+    }) + "\n")
+
+    manifest = export(
+        {"rows": [{
+            "station": "KATL", "local_date": "2026-07-30",
+            "causal_replay_readiness_status": "PROVEN",
+        }]},
+        [book, duplicate], [wu], tmp_path / "out",
+        calibration_loader=lambda _station, _date: None,
+    )
+
+    assert manifest["counts"] == {"EXPORTED": 2, "NO_EVIDENCE": 0, "BROKEN": 0}
+    assert manifest["duplicate_generations_deduplicated"] == 0
+
+
+def test_generation_decision_time_waits_for_last_exchange_book():
+    group = [
+        {
+            "captured_at_utc": "2026-07-30T15:00:00Z",
+            "book_timestamp": "1785423600528",
+        },
+        {
+            "captured_at_utc": "2026-07-30T15:00:00Z",
+            "book_timestamp": "1785423600123",
+        },
+    ]
+
+    assert generation_decision_time(group, "2026-07-30T15:00:00Z") == datetime(
+        2026, 7, 30, 15, 0, 0, 528000, tzinfo=timezone.utc
+    )

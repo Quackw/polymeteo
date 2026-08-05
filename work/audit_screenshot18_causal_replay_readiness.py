@@ -103,6 +103,16 @@ def compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
         else None
     )
     features = row.get("model_features") if isinstance(row.get("model_features"), Mapping) else {}
+    model_values = []
+    for source, field in (
+        ("ifs", "tmax_c"),
+        ("aifs", "tmax_c"),
+        ("herbie", "adjusted_tmax_c"),
+    ):
+        source_row = features.get(source) if isinstance(features.get(source), Mapping) else {}
+        value = number(source_row.get(field))
+        if value is not None:
+            model_values.append(value)
     return {
         "side": row.get("side"),
         "bucket_label": row.get("bucket_label"),
@@ -114,6 +124,7 @@ def compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "best_ask": row.get("best_ask"),
         "fill_1usd": row.get("fill_1usd"),
         "captured_at_utc": row.get("captured_at_utc"),
+        "model_values_c": model_values,
         "weather_facts": {
             "date_aligned": weather.get("date_aligned"),
             "fresh": weather.get("fresh"),
@@ -183,6 +194,7 @@ def inspect_generation(group: list[dict[str, Any]]) -> dict[str, Any]:
         "any_exit_bid": any(bid_executable(row) for row in (current_yes, plus1, plus2)),
         "explicit_source_contract": explicit_source,
         "legacy_weather": legacy_weather,
+        "model_value_count": len(first.get("model_values_c") or []),
         "observed_max_c": observed,
         "captured_at_utc": first.get("captured_at_utc"),
     }
@@ -201,8 +213,17 @@ def load_wu_snapshots(paths: list[Path]) -> dict[tuple[str, str], list[dict[str,
             if not station or not local_date or captured is None or observed is None or native_max is None:
                 continue
             max_c = (native_max - 32.0) * 5.0 / 9.0 if unit == "F" else native_max
+            current_c = number(row.get("temp_c"))
+            if current_c is None:
+                current_native = number(row.get("temp_native"))
+                current_c = (
+                    (current_native - 32.0) * 5.0 / 9.0
+                    if current_native is not None and unit == "F"
+                    else current_native
+                )
             index[(station, local_date)].append({
                 "captured": captured, "observed": observed, "max_c": max_c,
+                "current_c": current_c,
                 "fetch_status": row.get("fetch_status"),
                 "observed_local_date": row.get("observed_local_date"),
             })
@@ -253,9 +274,14 @@ def build(
             key = (str(row.get("icao") or "").upper(), str(row.get("local_date") or ""))
             if key not in wanted:
                 continue
-            generation = generation_key(row)
-            if not generation:
+            raw_generation = generation_key(row)
+            # The legacy global and US collectors can legitimately capture
+            # different books against the same weather snapshot.  Their
+            # weather timestamp is not a market capture generation ID and
+            # must never merge rows across archive origins.
+            if not raw_generation:
                 continue
+            generation = f"{path.resolve()}::{raw_generation}"
             grouped[(key[0], key[1], generation)].append(compact_row(row))
             archive_rows[key] += 1
     settled_tokens = resolved_tokens(settlement_cache)
@@ -288,15 +314,39 @@ def build(
         passport = market_source_passport(station)
         settlement_source = str(passport.settlement_source or "")
         expects_wu = "weather underground" in settlement_source.lower()
+        for inspection in inspections:
+            inspection["causal_reconstructed_source"] = bool(
+                expects_wu
+                and causal_wu_join(
+                    wu_index.get(key, []),
+                    inspection.get("captured_at_utc"),
+                    local_date,
+                )
+                is not None
+            )
+            inspection["same_generation_replay_input"] = bool(
+                inspection["four_roles"]
+                and inspection["three_entry_asks"]
+                and (
+                    inspection["explicit_source_contract"]
+                    or inspection["causal_reconstructed_source"]
+                )
+                and inspection["model_value_count"] >= 2
+            )
         reconstructed_source = sum(
-            causal_wu_join(wu_index.get(key, []), row.get("captured_at_utc"), local_date) is not None
-            for row in inspections
-        ) if expects_wu else 0
+            row["causal_reconstructed_source"] for row in inspections
+        )
         entry = sum(row["four_roles"] and row["three_entry_asks"] for row in inspections)
         bid_ready = sum(row["four_roles"] and row["all_exit_bids"] for row in inspections)
         settlement_proven = bool(case_tokens[key] & settled_tokens)
         source_ready = bool(source or reconstructed_source)
-        causal_ready = bool(four and source_ready and peak_causal and settlement_proven)
+        same_generation_ready = sum(
+            row["same_generation_replay_input"] for row in inspections
+        )
+        model_ready = sum(row["model_value_count"] >= 2 for row in inspections)
+        causal_ready = bool(
+            same_generation_ready and peak_causal and settlement_proven
+        )
         missing = []
         if not inspections:
             missing.append("primary_book_generations")
@@ -304,6 +354,10 @@ def build(
             missing.append("four_role_generation")
         if not source_ready:
             missing.append("causal_station_source_at_decision_time")
+        if not model_ready:
+            missing.append("causal_model_values_at_decision_time")
+        if not same_generation_ready:
+            missing.append("same_generation_weather_model_books")
         if not peak_causal:
             missing.append("causal_station_peak_profile")
         if not settlement_proven:
@@ -321,6 +375,8 @@ def build(
             "legacy_weather_generations": legacy,
             "explicit_source_contract_generations": source,
             "reconstructed_source_contract_generations": reconstructed_source,
+            "model_ready_generations": model_ready,
+            "same_generation_replay_ready_generations": same_generation_ready,
             "expected_settlement_source": settlement_source or None,
             "peak_profile": {
                 "status": "PROVEN" if peak_causal else "NO_EVIDENCE",
