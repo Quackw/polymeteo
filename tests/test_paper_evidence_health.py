@@ -43,6 +43,40 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["airport_transition_official_settlement_pnl"]["state"] == "NO_EVIDENCE"
 
 
+def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None:
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "passports": {
+            "KSFO|2026-07-30": {
+                "status": "PROVEN",
+                "source_finalized": True,
+                "date_aligned": True,
+                "station_aligned": True,
+                "official_daily_max_c": 22.0,
+            },
+            "ZBAA|2026-07-31": {
+                "status": "NO_EVIDENCE",
+                "source_finalized": False,
+                "date_aligned": False,
+                "station_aligned": True,
+                "official_daily_max_c": None,
+            },
+        }
+    })
+
+    report = build(tmp_path)
+    check_row = next(
+        row for row in report["checks"]
+        if row["invariant"] == "official_weather_closeout_passports"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["reason"] == (
+        "one_or_more_station_date_official_weather_closeouts_lack_evidence"
+    )
+    assert check_row["evidence"] == {
+        "requested": 2, "proven": 1, "no_evidence": 1,
+    }
+
+
 def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) -> None:
     write_json(tmp_path / "runtime_topology_audit/latest.json", {
         "status": "PROVEN",

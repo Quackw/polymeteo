@@ -549,8 +549,12 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         ),
         check(
             "official_weather_closeout_passports",
-            "PROVEN" if closeout_proven else "NO_EVIDENCE",
-            "station_date_official_daily_max_finalized_and_archived"
+            "PROVEN"
+            if closeout_passports and closeout_proven == len(closeout_passports)
+            else "NO_EVIDENCE",
+            "all_requested_station_date_official_daily_maxima_finalized_and_archived"
+            if closeout_passports and closeout_proven == len(closeout_passports)
+            else "one_or_more_station_date_official_weather_closeouts_lack_evidence"
             if closeout_proven
             else "no_finalized_station_date_official_weather_closeout",
             {
