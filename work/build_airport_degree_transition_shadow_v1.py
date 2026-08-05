@@ -1158,12 +1158,27 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if str((position.get("entry_timing_evidence") or {}).get("phase") or "")
         == "BEFORE_EXPECTED_WINDOW"
     ]
+    early_events = [
+        event for event in payload.get("events") or []
+        if str((event.get("timing_evidence") or {}).get("phase") or "")
+        == "BEFORE_EXPECTED_WINDOW"
+    ]
+    premature_event_selections = [
+        f"{event.get('icao')}|{event.get('local_date')}"
+        for event in early_events
+        if event.get("single_monetary_shadow_selection") is not None
+    ]
+    premature_violations = sorted(set([
+        *premature_entries, *premature_event_selections,
+    ]))
     add(
         "no_money_before_expected_peak_window",
-        "BROKEN" if premature_entries else
-        "PROVEN" if current_positions else "NO_EVIDENCE",
-        f"premature monetary entries={premature_entries}"
-        if premature_entries else
+        "BROKEN" if premature_violations else
+        "PROVEN" if early_events or current_positions else "NO_EVIDENCE",
+        f"premature monetary entries={premature_violations}"
+        if premature_violations else
+        f"early observations retained without money={len(early_events)}"
+        if early_events else
         "all current monetary entries started at or after the expected window"
         if current_positions else "no current monetary positions",
     )

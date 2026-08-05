@@ -704,6 +704,31 @@ def test_health_breaks_if_current_money_started_before_expected_window() -> None
     assert health["overall_status"] == "BROKEN"
 
 
+def test_health_proves_early_observations_were_retained_without_money() -> None:
+    early = timing(phase="BEFORE_EXPECTED_WINDOW", verdict="HEATING_CONTINUES")
+    early["minutes_to_peak"] = {"p10": 60, "p50": 120, "p90": 180}
+    built = build_airport_transition_event(event(), peak_timing=early)
+
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-early-observation",
+        "events": [built],
+        "portfolio_actions": [{
+            "exposure_key": "WMKK|2026-08-03",
+            "action": "OBSERVE",
+        }],
+    }, {})
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "no_money_before_expected_peak_window"
+    )
+    assert invariant == {
+        "invariant": "no_money_before_expected_peak_window",
+        "status": "PROVEN",
+        "reason": "early observations retained without money=1",
+    }
+
+
 def test_existing_active_position_is_migrated_to_station_passport_without_reopening() -> None:
     raw = event()
     built = build_airport_transition_event(raw, peak_timing=timing())
