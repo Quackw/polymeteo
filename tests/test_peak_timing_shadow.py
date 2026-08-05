@@ -440,8 +440,107 @@ def test_market_cache_is_bounded_after_first_movement_is_frozen(tmp_path: Path) 
 
     payload = json.loads(cache.read_text())
     retained = next(iter(payload["quotes_by_token"].values()))
-    assert len(retained) == shadow.MARKET_QUOTES_PER_TOKEN == 16
+    assert len(retained) == shadow.MARKET_QUOTES_PER_TOKEN == 8
     assert payload["first_sustained_repricing_by_token"]
+
+
+def test_unchanged_market_cache_is_not_rewritten(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    books = tmp_path / "books"
+    books.mkdir()
+    cache = tmp_path / "market_cache.json"
+    write_jsonl(
+        books / "books_2026-07-28.jsonl",
+        [
+            {
+                "icao": "KDAL",
+                "local_date": "2026-07-28",
+                "side": "YES",
+                "token_id": "winner",
+                "bucket_label": "98-99°F",
+                "captured_at_utc": "2026-07-28T18:00:00Z",
+                "fetch_status": "ok",
+                "best_bid": 0.19,
+                "best_ask": 0.21,
+                "bid_depth_usd": 20,
+                "ask_depth_usd": 20,
+                "book_hash": "hash-0",
+            }
+        ],
+    )
+    now = datetime(2026, 7, 28, 19, 0, tzinfo=timezone.utc)
+    first = shadow.read_market_quotes_incremental(
+        (books,), cache_path=cache, not_after=now
+    )[2]
+    assert first["cache_write"] == "updated"
+
+    writes = []
+    original = shadow.atomic_write_json
+
+    def track_write(path, payload, **kwargs):
+        writes.append(path)
+        return original(path, payload, **kwargs)
+
+    monkeypatch.setattr(shadow, "atomic_write_json", track_write)
+    second = shadow.read_market_quotes_incremental(
+        (books,), cache_path=cache, not_after=now
+    )[2]
+
+    assert second["cache_write"] == "unchanged"
+    assert second["new_lines"] == 0
+    assert second["migration_tokens_evaluated"] == 0
+    assert writes == []
+
+
+def test_unchanged_source_and_signature_caches_are_not_rewritten(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    fifth = tmp_path / "fifth.jsonl"
+    source_cache = tmp_path / "source_cache.json"
+    signature_cache = tmp_path / "signature_state.json"
+    write_jsonl(
+        fifth,
+        [
+            {
+                "icao": "SAEZ",
+                "local_date": "2026-07-28",
+                "recorded_at_utc": "2026-07-28T15:00:00Z",
+            }
+        ],
+    )
+    now = datetime(2026, 7, 28, 15, 5, tzinfo=timezone.utc)
+    shadow.read_latest_weather_rows_incremental(
+        fifth, cache_path=source_cache, not_after=now
+    )
+    shadow.append_changed_rows(
+        tmp_path / "journal.jsonl",
+        [{"station": "SAEZ", "local_date": "2026-07-28"}],
+        signature_state_path=signature_cache,
+    )
+
+    writes = []
+    original = shadow.atomic_write_json
+
+    def track_write(path, payload, **kwargs):
+        writes.append(path)
+        return original(path, payload, **kwargs)
+
+    monkeypatch.setattr(shadow, "atomic_write_json", track_write)
+    source_read = shadow.read_latest_weather_rows_incremental(
+        fifth, cache_path=source_cache, not_after=now
+    )[1]
+    appended = shadow.append_changed_rows(
+        tmp_path / "journal.jsonl",
+        [{"station": "SAEZ", "local_date": "2026-07-28"}],
+        signature_state_path=signature_cache,
+    )
+
+    assert source_read["cache_write"] == "unchanged"
+    assert appended == 0
+    assert writes == []
 
 
 def test_ladder_fallback_retains_station_without_physics_verdict(tmp_path: Path) -> None:

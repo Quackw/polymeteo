@@ -39,10 +39,11 @@ DEFAULT_MARKET_BOOK_DIRS = (
 MARKET_BOOTSTRAP_BYTES = 16 * 1024 * 1024
 # The first sustained movement is frozen separately.  Keeping 48 full quote
 # dictionaries for nearly two thousand tokens inflated the JSON cache to 53 MB
-# and its Python object graph beyond the 192 MB service limit.  Sixteen recent
-# quotes are enough for new sustained-move detection while frozen historical
-# movements remain intact.
-MARKET_QUOTES_PER_TOKEN = 16
+# and its Python object graph beyond the 192 MB service limit.  Detection uses
+# six baseline points plus two confirmation points, so eight recent quotes are
+# the exact causal working set.  Frozen historical movements and the evidence
+# journal remain intact.
+MARKET_QUOTES_PER_TOKEN = 8
 
 
 def parse_time(value: Any) -> datetime | None:
@@ -175,19 +176,28 @@ def read_latest_weather_rows_incremental(
             if isinstance(row, dict):
                 accept(row)
 
-    atomic_write_json(
-        cache_path,
-        {
-            "schema_version": "peak_timing_source_cache_v1",
-            "source_path": str(path),
-            "source_inode": stat.st_ino,
-            "source_size": stat.st_size,
-            "offset": offset,
-            "updated_at_utc": not_after.astimezone(timezone.utc).isoformat(),
-            "latest_rows": list(latest.values()),
-            "pending_rows": pending,
-        },
+    cache_needs_write = (
+        not same_source
+        or cache.get("schema_version") != "peak_timing_source_cache_v2"
+        or new_lines > 0
+        or accepted_new > 0
+        or pending != previously_pending
     )
+    if cache_needs_write:
+        atomic_write_json(
+            cache_path,
+            {
+                "schema_version": "peak_timing_source_cache_v2",
+                "source_path": str(path),
+                "source_inode": stat.st_ino,
+                "source_size": stat.st_size,
+                "offset": offset,
+                "updated_at_utc": not_after.astimezone(timezone.utc).isoformat(),
+                "latest_rows": list(latest.values()),
+                "pending_rows": pending,
+            },
+            compact=True,
+        )
     return latest, {
         "status": "incremental" if same_source else "full_initial_scan",
         "new_lines": new_lines,
@@ -195,6 +205,7 @@ def read_latest_weather_rows_incremental(
         "pending_future_rows": len(pending),
         "offset": offset,
         "source_size": stat.st_size,
+        "cache_write": "updated" if cache_needs_write else "unchanged",
     }
 
 
@@ -450,6 +461,9 @@ def read_market_quotes_incremental(
     cached_files = (
         cache.get("files") if isinstance(cache.get("files"), dict) else {}
     )
+    cache_schema_current = (
+        cache.get("schema_version") == "peak_timing_market_cache_v2"
+    )
     raw_frozen_first = (
         cache.get("first_sustained_repricing_by_token")
         if isinstance(cache.get("first_sustained_repricing_by_token"), dict)
@@ -472,6 +486,7 @@ def read_market_quotes_incremental(
         and len(key.split("|", 2)) == 3
         and oldest_kept_date <= key.split("|", 2)[1] <= newest_kept_date
     }
+    cached_token_count = len(cache.get("quotes_by_token") or {})
     for key, rows in (cache.get("quotes_by_token") or {}).items():
         parts = key.split("|", 2) if isinstance(key, str) else []
         if (
@@ -480,6 +495,39 @@ def read_market_quotes_incremental(
             and isinstance(rows, list)
         ):
             by_token[key] = [row for row in rows if isinstance(row, dict)]
+
+    # A schema migration may inherit quote history which predates the frozen
+    # movement index.  Evaluate that history once.  Normal incremental cycles
+    # evaluate only tokens receiving a new quote inside ``retain_quote``.
+    migration_tokens_evaluated = 0
+    if not cache_schema_current:
+        for token_key, quotes in by_token.items():
+            if token_key in frozen_first:
+                continue
+            migration_tokens_evaluated += 1
+            detection = detect_first_sustained_repricing(quotes)
+            if detection.get("status") != "detected":
+                continue
+            latest = quotes[-1] if quotes else {}
+            frozen_first[token_key] = {
+                **detection,
+                "token_id": token_key.split("|", 2)[2],
+                "bucket_label": latest.get("bucket_label"),
+                "bucket_c": latest.get("bucket_c"),
+                "history_scope": (
+                    "bounded_bootstrap_recent_tail"
+                    if any(
+                        quote.get("history_scope")
+                        == "bounded_bootstrap_recent_tail"
+                        for quote in quotes
+                    )
+                    else "complete_file_from_start"
+                ),
+                "frozen_at_utc": not_after.astimezone(timezone.utc).isoformat(),
+            }
+
+    for token_key, quotes in tuple(by_token.items()):
+        by_token[token_key] = quotes[-MARKET_QUOTES_PER_TOKEN:]
 
     still_pending: list[dict[str, Any]] = []
 
@@ -589,38 +637,28 @@ def read_market_quotes_incremental(
     for token_key, quotes in by_token.items():
         station, local_date, token = token_key.split("|", 2)
         grouped.setdefault((station, local_date), []).extend(quotes)
-        if token_key not in frozen_first:
-            detection = detect_first_sustained_repricing(quotes)
-            if detection.get("status") == "detected":
-                latest = quotes[-1] if quotes else {}
-                frozen_first[token_key] = {
-                    **detection,
-                    "token_id": token,
-                    "bucket_label": latest.get("bucket_label"),
-                    "bucket_c": latest.get("bucket_c"),
-                    "history_scope": (
-                        "bounded_bootstrap_recent_tail"
-                        if any(
-                            quote.get("history_scope")
-                            == "bounded_bootstrap_recent_tail"
-                            for quote in quotes
-                        )
-                        else "complete_file_from_start"
-                    ),
-                    "frozen_at_utc": not_after.astimezone(timezone.utc).isoformat(),
-                }
 
-    atomic_write_json(
-        cache_path,
-        {
-            "schema_version": "peak_timing_market_cache_v1",
-            "updated_at_utc": not_after.astimezone(timezone.utc).isoformat(),
-            "files": file_state,
-            "quotes_by_token": by_token,
-            "pending_quotes": still_pending,
-            "first_sustained_repricing_by_token": frozen_first,
-        },
+    cache_needs_write = (
+        not cache_schema_current
+        or new_lines > 0
+        or accepted > 0
+        or still_pending != pending_quotes
+        or file_state != cached_files
+        or len(by_token) != cached_token_count
     )
+    if cache_needs_write:
+        atomic_write_json(
+            cache_path,
+            {
+                "schema_version": "peak_timing_market_cache_v2",
+                "updated_at_utc": not_after.astimezone(timezone.utc).isoformat(),
+                "files": file_state,
+                "quotes_by_token": by_token,
+                "pending_quotes": still_pending,
+                "first_sustained_repricing_by_token": frozen_first,
+            },
+            compact=True,
+        )
     return grouped, frozen_first, {
         "status": (
             "incremental"
@@ -636,6 +674,8 @@ def read_market_quotes_incremental(
         "tokens_retained": len(by_token),
         "pending_future_quotes": len(still_pending),
         "frozen_first_movements": len(frozen_first),
+        "migration_tokens_evaluated": migration_tokens_evaluated,
+        "cache_write": "updated" if cache_needs_write else "unchanged",
     }
 
 
@@ -1264,11 +1304,22 @@ def build_rows(
     return result
 
 
-def atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+def atomic_write_json(
+    path: Path,
+    payload: dict[str, Any],
+    *,
+    compact: bool = False,
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + f".{os.getpid()}.tmp")
     temporary.write_text(
-        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        json.dumps(
+            payload,
+            ensure_ascii=False,
+            indent=None if compact else 2,
+            separators=(",", ":") if compact else None,
+        )
+        + "\n",
         encoding="utf-8",
     )
     os.replace(temporary, path)
@@ -1314,13 +1365,15 @@ def append_changed_rows(
             handle.write(json.dumps(row, ensure_ascii=False) + "\n")
             previous[key] = signature_text
             appended += 1
-    atomic_write_json(
-        signature_state_path,
-        {
-            "schema_version": "peak_timing_signature_state_v1",
-            "signatures": previous,
-        },
-    )
+    if appended or state.get("schema_version") != "peak_timing_signature_state_v2":
+        atomic_write_json(
+            signature_state_path,
+            {
+                "schema_version": "peak_timing_signature_state_v2",
+                "signatures": previous,
+            },
+            compact=True,
+        )
     return appended
 
 
