@@ -314,6 +314,69 @@ def test_wu_open_day_is_not_mislabeled_as_final(tmp_path: Path) -> None:
     assert passport["official_daily_max_c"] is None
 
 
+def test_fahrenheit_closeout_preserves_native_wu_value_without_metric_roundtrip(
+    tmp_path: Path,
+) -> None:
+    class FahrenheitWu:
+        WU_HISTORY_API_KEY = "unused"
+        WU_HISTORY_API_URL = "https://example.test/wu"
+
+        @staticmethod
+        def fetch_wu_daily_history_summary_for_units(station, units):
+            assert station == "KSFO"
+            assert units == "e"
+            return {
+                "validTimeLocal": ["2026-08-05T07:00:00-07:00"],
+                "validTimeUtc": [1785938400],
+                "temperatureMax": [70.0],
+                "temperatureMin": [55.0],
+            }
+
+        @staticmethod
+        def build_wu_history_confirm_entry(
+            station, config, raw, *, target_local_date, now_utc
+        ):
+            return {
+                "icao": station,
+                "target_local_date": target_local_date,
+                "current_local_date": "2026-08-06",
+                "source_row_valid_local": raw["validTimeLocal"][0],
+                "source_row_valid_utc": raw["validTimeUtc"][0],
+                # The executor parser uses historical names ending in _c.
+                # normalize_history_entry reinterprets them using query units.
+                "source_summary_max_c": raw["temperatureMax"][0],
+                "source_summary_min_c": raw["temperatureMin"][0],
+                "source_summary_bucket": 70,
+                "finalized": True,
+                "confirm_status": "finalized_confirmed",
+                "source_url": "https://example.test/wu/KSFO",
+                "fetched_at_utc": "2026-08-06T08:00:00Z",
+            }
+
+    ksfo = position(
+        "KSFO", "weather_underground_daily_history_summary", "2026-08-05"
+    )
+    ksfo["entry_passport"]["station_contract"]["market_temperature_unit"] = "F"
+    board = closeouts.build(
+        {"closed": {"KSFO|2026-08-05": ksfo}},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        collected_at="2026-08-06T08:00:00Z",
+        wu_context=(
+            {"KSFO": {"tz": "America/Los_Angeles"}},
+            FahrenheitWu(),
+        ),
+    )
+
+    passport = board["passports"]["KSFO|2026-08-05"]
+    assert passport["status"] == "PROVEN"
+    assert passport["official_source_unit"] == "F"
+    assert passport["official_daily_max_market_unit"] == 70.0
+    assert passport["official_daily_max_native"] == 70.0
+    assert round(passport["official_daily_max_c"], 6) == 21.111111
+    assert passport["source_detail"]["source_summary_bucket_market_unit"] == 70
+
+
 def test_publish_is_idempotent_when_only_collection_time_changes(tmp_path: Path) -> None:
     output = tmp_path / "latest.json"
     journal = tmp_path / "journal.jsonl"

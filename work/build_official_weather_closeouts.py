@@ -26,8 +26,17 @@ from typing import Any, Callable
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.wu_market_units import (
+    api_units_for_market_unit,
+    normalize_history_entry,
+    wu_market_unit,
+)
+
 SCHEMA_VERSION = "official_weather_closeout_board_v2"
-PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v2"
+PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v3"
 JOURNAL_SCHEMA_VERSION = "official_weather_closeout_event_v1"
 SAFETY = {
     "paper_only": True,
@@ -318,6 +327,9 @@ def base_passport(request: dict[str, Any], *, collected_at: str) -> dict[str, An
         "status": "NO_EVIDENCE",
         "reason": "source_not_collected",
         "official_daily_max_c": None,
+        "official_daily_max_market_unit": None,
+        "official_daily_max_native": None,
+        "official_source_unit": None,
         "source_finalized": False,
         "date_aligned": False,
         "station_aligned": False,
@@ -331,6 +343,8 @@ def finalized_passport(
     *,
     collected_at: str,
     value_c: float,
+    value_market_unit: float | None = None,
+    source_unit: str | None = None,
     source_url: str,
     source_observed_at: Any,
     source_payload_hash: str,
@@ -341,6 +355,13 @@ def finalized_passport(
         "status": "PROVEN",
         "reason": "official_station_date_daily_max_finalized",
         "official_daily_max_c": value_c,
+        "official_daily_max_market_unit": (
+            value_c if value_market_unit is None else value_market_unit
+        ),
+        "official_daily_max_native": (
+            value_c if value_market_unit is None else value_market_unit
+        ),
+        "official_source_unit": source_unit or "C",
         "source_finalized": True,
         "date_aligned": True,
         "station_aligned": True,
@@ -429,8 +450,29 @@ def collect_wu(
     config = stations.get(station)
     if not isinstance(config, dict):
         return {**passport, "reason": "station_missing_from_executor_registry"}
+    market_unit = wu_market_unit(
+        station, config, request.get("market_temperature_unit")
+    )
     try:
-        raw = wu_source.fetch_wu_daily_history_summary(station)
+        if market_unit == "F":
+            dedicated = getattr(
+                wu_source, "fetch_wu_daily_history_summary_for_units", None
+            )
+            if callable(dedicated):
+                raw = dedicated(station, api_units_for_market_unit(market_unit))
+            else:
+                params = {
+                    "apiKey": wu_source.WU_HISTORY_API_KEY,
+                    "icaoCode": station,
+                    "units": api_units_for_market_unit(market_unit),
+                    "language": "en-US",
+                    "format": "json",
+                }
+                url = f"{wu_source.WU_HISTORY_API_URL}?{urllib.parse.urlencode(params)}"
+                with urllib.request.urlopen(url, timeout=20) as response:
+                    raw = json.loads(response.read().decode("utf-8"))
+        else:
+            raw = wu_source.fetch_wu_daily_history_summary(station)
         entry = wu_source.build_wu_history_confirm_entry(
             station,
             config,
@@ -438,6 +480,7 @@ def collect_wu(
             target_local_date=request["market_date"],
             now_utc=datetime.now(timezone.utc),
         )
+        entry = normalize_history_entry(entry, market_unit=market_unit)
     except Exception as exc:  # source failure must become evidence, not a crash
         return {**passport, "reason": "wu_fetch_failed", "source_error": str(exc)}
     detail = {
@@ -448,7 +491,14 @@ def collect_wu(
             "source_row_valid_local",
             "source_row_valid_utc",
             "source_summary_min_c",
+            "source_summary_max_native",
+            "source_summary_min_native",
+            "source_summary_max_market_unit",
+            "source_summary_min_market_unit",
+            "source_summary_unit",
+            "source_query_units",
             "source_summary_bucket",
+            "source_summary_bucket_market_unit",
             "confirm_status",
             "fetched_at_utc",
         )
@@ -473,6 +523,8 @@ def collect_wu(
         request,
         collected_at=collected_at,
         value_c=maximum,
+        value_market_unit=number(entry.get("source_summary_max_market_unit")),
+        source_unit=str(entry.get("source_summary_unit") or market_unit),
         source_url=str(entry.get("source_url") or ""),
         source_observed_at=entry.get("fetched_at_utc"),
         source_payload_hash=canonical_hash(entry),

@@ -2,6 +2,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -57,3 +58,95 @@ def test_producer_cli_starts_from_tmp(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "--executor-root" in result.stdout
     assert "--output" in result.stdout
+
+
+def test_normalize_cache_refetches_fahrenheit_in_native_market_units(monkeypatch):
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "validTimeLocal": ["2026-08-05T07:00:00-0700"],
+                "validTimeUtc": [1785938400],
+                "temperatureMax": [70.0],
+                "temperatureMin": [55.0],
+            }).encode()
+
+    class Source:
+        WU_HISTORY_API_KEY = "secret"
+        WU_HISTORY_API_URL = "https://example.test/history"
+
+        @staticmethod
+        def build_wu_history_confirm_entry(
+            station, config, payload, *, target_local_date, now_utc
+        ):
+            assert station == "KSFO"
+            assert target_local_date == "2026-08-05"
+            return {
+                "icao": station,
+                "target_local_date": target_local_date,
+                "source_summary_max_c": payload["temperatureMax"][0],
+                "source_summary_min_c": payload["temperatureMin"][0],
+                "confirm_status": "finalized_confirmed",
+                "finalized": True,
+            }
+
+    observed_urls = []
+
+    def open_url(url, timeout):
+        observed_urls.append(url)
+        return Response()
+
+    monkeypatch.setattr(MODULE.urllib.request, "urlopen", open_url)
+    rows = MODULE.normalize_cache_market_units(
+        {"KSFO": {
+            "target_local_date": "2026-08-05",
+            "source_summary_max_c": 22.0,
+            "confirm_status": "finalized_confirmed",
+        }},
+        {"KSFO": {"tz": "America/Los_Angeles"}},
+        Source(),
+    )
+
+    assert "units=e" in observed_urls[0]
+    assert rows["KSFO"]["source_summary_unit"] == "F"
+    assert rows["KSFO"]["source_summary_max_market_unit"] == 70.0
+    assert round(rows["KSFO"]["source_summary_max_c"], 6) == 21.111111
+    assert rows["KSFO"]["native_market_unit_preserved"] is True
+
+
+def test_native_fetch_failure_keeps_metric_observation_but_denies_false_final(
+    monkeypatch,
+):
+    class Source:
+        WU_HISTORY_API_KEY = "secret"
+        WU_HISTORY_API_URL = "https://example.test/history"
+
+    def fail(*args, **kwargs):
+        raise OSError("source unavailable")
+
+    monkeypatch.setattr(MODULE.urllib.request, "urlopen", fail)
+    rows = MODULE.normalize_cache_market_units(
+        {"KSFO": {
+            "target_local_date": "2026-08-05",
+            "source_summary_max_c": 22.0,
+            "source_summary_min_c": 13.0,
+            "source_summary_bucket": 22,
+            "confirm_status": "finalized_confirmed",
+            "finalized": True,
+        }},
+        {"KSFO": {"tz": "America/Los_Angeles"}},
+        Source(),
+    )
+
+    row = rows["KSFO"]
+    assert row["fallback_metric_source_summary_max_c"] == 22.0
+    assert row["source_summary_max_c"] is None
+    assert row["source_summary_max_market_unit"] is None
+    assert row["finalized"] is False
+    assert row["confirm_status"] == "native_market_unit_fetch_failed"
+    assert row["native_market_unit_preserved"] is False

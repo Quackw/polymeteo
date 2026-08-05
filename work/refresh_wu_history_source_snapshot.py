@@ -15,10 +15,23 @@ import os
 import shutil
 import sys
 import tempfile
+import urllib.parse
+import urllib.request
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.wu_market_units import (
+    api_units_for_market_unit,
+    normalize_history_entry,
+    wu_market_unit,
+)
 
 
 SCHEMA_VERSION = "wu_history_source_snapshot_producer_v1"
@@ -63,7 +76,76 @@ def validate_cache(payload: Any) -> dict[str, Any]:
             row.get("source_confirmed_intraday") is True
             for row in cities.values()
         ),
+        "native_market_unit_preserved": sum(
+            row.get("native_market_unit_preserved") is True
+            for row in cities.values()
+        ),
     }
+
+
+def normalize_cache_market_units(
+    cache: dict[str, dict[str, Any]],
+    stations: dict[str, dict[str, Any]],
+    source: Any,
+) -> dict[str, dict[str, Any]]:
+    """Replace lossy metric rows for Fahrenheit markets with native WU rows."""
+
+    normalized: dict[str, dict[str, Any]] = {}
+    for station, row in cache.items():
+        config = stations.get(station) if isinstance(stations.get(station), dict) else {}
+        unit = wu_market_unit(station, config)
+        candidate = dict(row)
+        if unit == "F":
+            try:
+                params = {
+                    "apiKey": source.WU_HISTORY_API_KEY,
+                    "icaoCode": station,
+                    "units": api_units_for_market_unit(unit),
+                    "language": "en-US",
+                    "format": "json",
+                }
+                url = f"{source.WU_HISTORY_API_URL}?{urllib.parse.urlencode(params)}"
+                with urllib.request.urlopen(url, timeout=20) as response:
+                    payload = json.loads(response.read().decode("utf-8"))
+                candidate = source.build_wu_history_confirm_entry(
+                    station,
+                    config,
+                    payload,
+                    target_local_date=str(row.get("target_local_date") or ""),
+                    now_utc=datetime.now(timezone.utc),
+                )
+            except Exception as exc:
+                candidate.update(
+                    {
+                        "fallback_metric_source_summary_max_c": candidate.get(
+                            "source_summary_max_c"
+                        ),
+                        "fallback_metric_source_summary_min_c": candidate.get(
+                            "source_summary_min_c"
+                        ),
+                        "source_summary_max_c": None,
+                        "source_summary_min_c": None,
+                        "source_summary_bucket": None,
+                        "source_summary_max_market_unit": None,
+                        "source_summary_min_market_unit": None,
+                        "source_summary_bucket_market_unit": None,
+                        "source_summary_unit": "F",
+                        "source_query_units": "e",
+                        "source_confirmed_intraday": False,
+                        "finalized": False,
+                        "confirm_status": "native_market_unit_fetch_failed",
+                        "native_market_unit_preserved": False,
+                        "market_unit_status": "native_fetch_failed",
+                        "native_fetch_error": str(exc),
+                    }
+                )
+                normalized[station] = candidate
+                continue
+        normalized[station] = normalize_history_entry(
+            candidate, market_unit=unit
+        )
+        normalized[station]["market_unit_status"] = "native_preserved"
+    return normalized
 
 
 def refresh(executor_root: Path, output: Path) -> dict[str, Any]:
@@ -90,6 +172,10 @@ def refresh(executor_root: Path, output: Path) -> dict[str, Any]:
         raw = json.loads(raw_path.read_text(encoding="utf-8"))
         if set(cache) != set(raw.get("cities") or {}):
             raise ValueError("returned WU cache differs from published temporary cache")
+        normalized_cities = normalize_cache_market_units(
+            dict(raw.get("cities") or {}), unified.STATIONS, source
+        )
+        raw["cities"] = normalized_cities
         summary = validate_cache(raw)
         payload = {
             **raw,
