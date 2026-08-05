@@ -20,6 +20,7 @@ REQUIRED_PREFIXES = (
 )
 DERIVED_BOARD_MAX_AGE_MULTIPLIER = 3
 NONCRITICAL_STATUSES = {
+    "running",
     "warning_observation_incomplete",
     "warning_integrity_incomplete",
 }
@@ -53,7 +54,7 @@ def check(max_age_sec: int, outputs: Path = OUTPUTS) -> tuple[list[str], list[st
             problems.append(f"{path.name}:invalid_json:{type(exc).__name__}")
             continue
         status = str(payload.get("status", "")).lower()
-        if prefix == "weather_system_control_board_" or status in {"ok", "running"}:
+        if prefix == "weather_system_control_board_" or status == "ok":
             continue
         finding = f"{path.name}:status:{status or 'missing'}"
         if status in NONCRITICAL_STATUSES:

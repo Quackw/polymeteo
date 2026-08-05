@@ -36,6 +36,19 @@ def test_integrity_gap_is_warning_not_observation_failure(tmp_path):
     ]
 
 
+def test_running_cycle_is_warming_warning_not_false_green(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "running")
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_board(tmp_path, "weather_system_control_board_", "anything")
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == []
+    assert warnings == [
+        "weather_live_preprint_loop_2026-08-03.json:status:running"
+    ]
+
+
 def test_critical_degradation_still_fails(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "degraded_weather_refresh")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")

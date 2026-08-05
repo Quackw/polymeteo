@@ -1,0 +1,21 @@
+[Unit]
+Description=Verify atomic paper-only temperature ladder captures
+After=weather-temperature-ladder-books.service weather-us-ladder-books.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books/latest.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/scripts/verify_temperature_ladder_capture.py /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json /opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books/latest.json --max-age-minutes 10 --summary-only --output /opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_health/latest.json --quiet
+Nice=19
+CPUQuota=5%
+MemoryMax=100M
+NoNewPrivileges=true
+PrivateNetwork=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/temperature_ladder_books /opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/temperature_ladder_capture_health

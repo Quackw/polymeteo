@@ -150,6 +150,41 @@ def test_fetch_error_fails_health_check_without_becoming_a_market_filter(tmp_pat
     assert result["safety"]["orders_sent"] is False
 
 
+def test_elapsed_station_day_is_warning_and_observation_is_retained(tmp_path):
+    path = snapshot(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    for row in payload["rows"]:
+        row["fetch_status"] = "market_day_elapsed"
+        row["market_availability_reason"] = "station_local_date_has_advanced"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+    )
+
+    assert result["status"] == "PASS"
+    assert result["fetch_errors"] == 0
+    assert result["market_day_elapsed"] == 4
+    assert "market_day_elapsed:4" in result["warnings"]
+
+
+def test_summary_only_keeps_role_counts_without_duplicate_role_payload(tmp_path):
+    path = snapshot(tmp_path)
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+        include_role_observations=False,
+    )
+
+    assert result["status"] == "PASS"
+    assert result["role_counts"]["current_yes:captured"] == 1
+    assert result["role_observations"] == {}
+
+
 def test_official_fallback_counts_as_available_weather_source(tmp_path):
     path = snapshot(tmp_path)
     payload = json.loads(path.read_text(encoding="utf-8"))

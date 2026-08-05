@@ -139,7 +139,13 @@ def role_statuses(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     return result
 
 
-def inspect_snapshot(path: Path, *, now: datetime, max_age_minutes: float) -> dict[str, Any]:
+def inspect_snapshot(
+    path: Path,
+    *,
+    now: datetime,
+    max_age_minutes: float,
+    include_role_observations: bool = True,
+) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
     try:
@@ -180,12 +186,19 @@ def inspect_snapshot(path: Path, *, now: datetime, max_age_minutes: float) -> di
     if set(row_builder_counts) != {builder_sha}:
         errors.append("mixed_or_missing_builder_identity")
     fetch_errors = sum(
-        row.get("fetch_status") != "ok"
+        row.get("fetch_status") == "error"
+        for row in rows
+        if isinstance(row, dict)
+    )
+    elapsed_markets = sum(
+        row.get("fetch_status") == "market_day_elapsed"
         for row in rows
         if isinstance(row, dict)
     )
     if fetch_errors:
         errors.append(f"book_fetch_errors:{fetch_errors}")
+    if elapsed_markets:
+        warnings.append(f"market_day_elapsed:{elapsed_markets}")
     malformed = 0
     weather_missing = 0
     observation_time_missing = 0
@@ -243,7 +256,8 @@ def inspect_snapshot(path: Path, *, now: datetime, max_age_minutes: float) -> di
     role_observations: dict[str, Any] = {}
     for key, group in groups.items():
         roles = role_statuses(group)
-        role_observations["|".join(key)] = roles
+        if include_role_observations:
+            role_observations["|".join(key)] = roles
         for role in REQUIRED_ROLES:
             role_counts[f"{role}:{roles[role]['availability_status']}"] += 1
             if roles[role].get("reason") == "missing_market_role":
@@ -259,6 +273,7 @@ def inspect_snapshot(path: Path, *, now: datetime, max_age_minutes: float) -> di
         "rows": len(rows),
         "fetch_ok": sum(row.get("fetch_status") == "ok" for row in rows if isinstance(row, dict)),
         "fetch_errors": fetch_errors,
+        "market_day_elapsed": elapsed_markets,
         "weather_source_not_available": weather_missing,
         "observation_time_not_available": observation_time_missing,
         "role_counts": dict(sorted(role_counts.items())),
@@ -269,9 +284,23 @@ def inspect_snapshot(path: Path, *, now: datetime, max_age_minutes: float) -> di
     }
 
 
-def verify(paths: list[Path], *, max_age_minutes: float, require_distinct_generations: int) -> dict[str, Any]:
+def verify(
+    paths: list[Path],
+    *,
+    max_age_minutes: float,
+    require_distinct_generations: int,
+    include_role_observations: bool = True,
+) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
-    snapshots = [inspect_snapshot(path, now=now, max_age_minutes=max_age_minutes) for path in paths]
+    snapshots = [
+        inspect_snapshot(
+            path,
+            now=now,
+            max_age_minutes=max_age_minutes,
+            include_role_observations=include_role_observations,
+        )
+        for path in paths
+    ]
     generations = {item.get("capture_generation_id") for item in snapshots if item.get("capture_generation_id")}
     errors = []
     if len(generations) < require_distinct_generations:
@@ -300,11 +329,17 @@ def main() -> int:
     parser.add_argument("--require-distinct-generations", type=int, default=1)
     parser.add_argument("--output", type=Path)
     parser.add_argument("--quiet", action="store_true")
+    parser.add_argument(
+        "--summary-only",
+        action="store_true",
+        help="omit per station role copies while retaining counts and failures",
+    )
     args = parser.parse_args()
     report = verify(
         args.snapshot,
         max_age_minutes=args.max_age_minutes,
         require_distinct_generations=max(1, args.require_distinct_generations),
+        include_role_observations=not args.summary_only,
     )
     if args.output:
         atomic_json(args.output, report)

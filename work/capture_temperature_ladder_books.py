@@ -247,6 +247,33 @@ def station_local_iso(icao: str, value: datetime | None) -> str | None:
         return None
 
 
+def market_day_elapsed(
+    target: dict[str, Any], observed_at_utc: datetime
+) -> bool:
+    """Return true only after the target airport's calendar day has ended.
+
+    Gamma can briefly keep an already-finished market marked active while the
+    CLOB book endpoint has removed its tokens.  Preserve that target as an
+    explicit observation instead of converting the expected station-day
+    rollover into a generic fetch failure.
+    """
+
+    station = str(target.get("icao") or "").upper()
+    timezone_name = ICAO_TIMEZONES.get(station)
+    if not timezone_name or ZoneInfo is None:
+        return False
+    try:
+        target_date = datetime.fromisoformat(
+            str(target.get("local_date") or "")
+        ).date()
+        station_date = observed_at_utc.astimezone(
+            ZoneInfo(timezone_name)
+        ).date()
+    except Exception:
+        return False
+    return target_date < station_date
+
+
 def levels(value: Any, reverse: bool = False) -> list[dict[str, float]]:
     rows = []
     for item in value if isinstance(value, list) else []:
@@ -886,6 +913,33 @@ def fetch(target: dict[str, Any], timeout: float) -> dict[str, Any]:
     token = str(target["token_id"])
     url = "https://clob.polymarket.com/book?token_id=" + urllib.parse.quote(token, safe="")
     started = datetime.now(timezone.utc)
+    if market_day_elapsed(target, started):
+        started_text = started.replace(microsecond=0).isoformat()
+        return {
+            **target,
+            "request_started_at_utc": started_text,
+            "received_at_utc": started_text,
+            "captured_at_utc": started_text,
+            "request_duration_ms": 0.0,
+            "fetch_status": "market_day_elapsed",
+            "market_availability_reason": "station_local_date_has_advanced",
+            "error": "",
+            "best_ask": None,
+            "best_bid": None,
+            "spread": None,
+            "ask_depth_usd": 0.0,
+            "bid_depth_usd": 0.0,
+            "asks_top": [],
+            "bids_top": [],
+            "fill_1usd": {
+                "fully_filled": False,
+                "avg_price": None,
+                "shares": 0.0,
+                "cost_usd": 0.0,
+            },
+            "book_timestamp": None,
+            "book_hash": None,
+        }
     try:
         request = urllib.request.Request(url, headers={"User-Agent": "PolymeteoLadderCapture/1.0"})
         with urllib.request.urlopen(request, timeout=timeout) as response:
@@ -1419,7 +1473,7 @@ def capture(cache: Path, out_dir: Path, workers: int = 12, timeout: float = 8.0,
     )
     signatures = {str(row.get("token_id")): compact_signature(row) for row in rows}
     atomic_json(state_path, {"cycle": cycle, "updated_at_utc": now_utc(), "capture_generation_id": generation_id, "signatures": signatures, "market_max_by_case": market_max_by_case}, compact=True)
-    summary = {"schema_version": CAPTURE_SCHEMA_VERSION, "captured_at_utc": captured_at, "capture_generation_id": generation_id, "evidence_builder_sha256": builder_sha256, "cache": str(cache), "targets": len(targets), "ok": sum(row["fetch_status"] == "ok" for row in rows), "errors": sum(row["fetch_status"] != "ok" for row in rows), "written": len(changed), "heartbeat": heartbeat, "cities": len({row.get("icao") for row in rows}), "events": len({row.get("event_slug") for row in rows}), "dates": sorted({str(row.get("local_date")) for row in rows}), "journal": str(out_dir / f"books_{date}.jsonl"), "latest_snapshot": str(out_dir / "latest.json"), "latest_snapshot_rows": len(rows), "safety": {"paper_only": True, "live_enabled": False, "orders_sent": False, "telegram_sent": False, "risk_changed": False}}
+    summary = {"schema_version": CAPTURE_SCHEMA_VERSION, "captured_at_utc": captured_at, "capture_generation_id": generation_id, "evidence_builder_sha256": builder_sha256, "cache": str(cache), "targets": len(targets), "ok": sum(row["fetch_status"] == "ok" for row in rows), "market_day_elapsed": sum(row["fetch_status"] == "market_day_elapsed" for row in rows), "errors": sum(row["fetch_status"] == "error" for row in rows), "written": len(changed), "heartbeat": heartbeat, "cities": len({row.get("icao") for row in rows}), "events": len({row.get("event_slug") for row in rows}), "dates": sorted({str(row.get("local_date")) for row in rows}), "journal": str(out_dir / f"books_{date}.jsonl"), "latest_snapshot": str(out_dir / "latest.json"), "latest_snapshot_rows": len(rows), "safety": {"paper_only": True, "live_enabled": False, "orders_sent": False, "telegram_sent": False, "risk_changed": False}}
     atomic_json(out_dir / "status.json", summary)
     return summary
 

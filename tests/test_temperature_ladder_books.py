@@ -28,6 +28,37 @@ def test_one_dollar_fill_walks_real_asks():
     assert fill["avg_price"] == 0.13333333
 
 
+def test_elapsed_station_day_is_preserved_without_fetching_removed_book(monkeypatch):
+    fixed = datetime(2026, 8, 5, 22, 30, tzinfo=timezone.utc)
+    target = {
+        "icao": "EPWA",
+        "local_date": "2026-08-05",
+        "token_id": "closed-token",
+    }
+    assert MODULE.market_day_elapsed(target, fixed) is True
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed
+
+    monkeypatch.setattr(MODULE, "datetime", FixedDateTime)
+    monkeypatch.setattr(
+        MODULE.urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("elapsed station day must not hit CLOB")
+        ),
+    )
+
+    row = MODULE.fetch(target, timeout=1)
+
+    assert row["fetch_status"] == "market_day_elapsed"
+    assert row["market_availability_reason"] == "station_local_date_has_advanced"
+    assert row["best_bid"] is None
+    assert row["best_ask"] is None
+
+
 def test_complete_latest_snapshot_keeps_unchanged_books_for_downstream(tmp_path):
     path = tmp_path / "latest.json"
     rows = [
