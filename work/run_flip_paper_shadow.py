@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from work.flip_paper_contract import (
+    archive_inactive_money_positions,
     archive_inactive_comparison_positions,
     compact_event_history,
     compact_active_comparison_positions,
@@ -366,6 +367,41 @@ def learning_position_card(position: dict[str, Any]) -> dict[str, Any]:
         "hold": deepcopy(position.get("hold") or {}),
         "best_visible_exit_net_proceeds_usd": best_exit,
     }
+
+
+def merged_learning_positions(
+    path: Path, positions: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Keep compact learning history after closed cards leave hot state."""
+    existing: list[dict[str, Any]] = []
+    if path.exists():
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict) and isinstance(payload.get("positions"), list):
+                existing = [row for row in payload["positions"] if isinstance(row, dict)]
+        except (OSError, json.JSONDecodeError):
+            existing = []
+    by_id = {
+        str(row.get("position_id")): row
+        for row in existing
+        if row.get("position_id")
+    }
+    order = [
+        str(row.get("position_id"))
+        for row in existing
+        if row.get("position_id")
+    ]
+    for position in positions:
+        if not isinstance(position, dict):
+            continue
+        card = learning_position_card(position)
+        position_id = str(card.get("position_id") or "")
+        if not position_id:
+            continue
+        if position_id not in by_id:
+            order.append(position_id)
+        by_id[position_id] = card
+    return [by_id[position_id] for position_id in order]
 
 
 def read_jsonl(
@@ -1047,6 +1083,20 @@ def run(
         del batch
     demoted_unprofitable = demote_unprofitable_open_positions(state)
     official_closed = apply_official_settlements(state, settlement_cache)
+    learning_path = outputs / "FLIP_PAPER_LEARNING_POSITIONS.json"
+    learning_cards = merged_learning_positions(
+        learning_path,
+        [
+            position
+            for position in state.get("positions") or []
+            if isinstance(position, dict)
+        ],
+    )
+    archived_money = archive_inactive_money_positions(state)
+    money_archive_batch = atomic_jsonl_batch(
+        outputs / "flip_paper_money_archive",
+        archived_money,
+    )
     archived_comparisons = archive_inactive_comparison_positions(state)
     comparison_archive_batch = atomic_jsonl_batch(
         outputs / "flip_paper_comparison_archive",
@@ -1082,6 +1132,8 @@ def run(
             legacy_official_positions_reconciled
         ),
         "unprofitable_positions_demoted_this_run": demoted_unprofitable,
+        "money_positions_archived_this_run": len(archived_money),
+        "money_archive_batch": money_archive_batch,
         "runtime_events_compacted_this_run": compacted_events,
         "position_book_snapshots_compacted_this_run": compacted_position_snapshots,
         "historical_order_book_levels_compacted_this_run": compacted_book_levels,
@@ -1098,13 +1150,9 @@ def run(
         "schema_version": "flip_paper_learning_positions_v1",
         "generated_at_utc": payload.get("generated_at_utc"),
         "paper_only": True,
-        "positions": [
-            learning_position_card(position)
-            for position in state.get("positions") or []
-            if isinstance(position, dict)
-        ],
+        "positions": learning_cards,
     }
-    atomic_json(outputs / "FLIP_PAPER_LEARNING_POSITIONS.json", learning_positions)
+    atomic_json(learning_path, learning_positions)
     atomic_json(state_path, state)
     atomic_json(outputs / "FLIP_PAPER_CONTRACT_REPORT.json", payload)
     append_jsonl(outputs / "flip_paper_journal.jsonl", new_events)

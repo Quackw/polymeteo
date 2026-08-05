@@ -1,0 +1,17 @@
+[Unit]
+Description=Polymeteo read-only resource growth radar
+After=polymeteo-executor.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/polymeteo_executor
+ExecStart=/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_executor/scripts/resource_growth_radar.py
+Nice=15
+CPUQuota=10%
+MemoryMax=128M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/opt/polymeteo_executor/runtime /opt/polymeteo_executor/reports/analysis
+RestrictAddressFamilies=AF_UNIX

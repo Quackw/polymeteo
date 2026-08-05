@@ -10,6 +10,7 @@ artifact explicit before any runtime consolidation is attempted.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -141,6 +142,14 @@ EXECUTOR_CONTRACTS: dict[str, dict[str, Any]] = {
     },
 }
 
+EXTERNAL_ENTRYPOINT_CONTRACTS: dict[str, dict[str, str]] = {
+    "polymeteo-resource-growth-radar.service": {
+        "path": "/opt/polymeteo_executor/scripts/resource_growth_radar.py",
+        "sha256": "50dd2f9b0761fd1dc90a4c5a0f0167f47279c5eabc2e512269a7decdb0bdfd84",
+        "authority": "READ_ONLY_RESOURCE_OBSERVER",
+    },
+}
+
 
 def run_text(*args: str) -> str:
     return subprocess.run(
@@ -226,7 +235,10 @@ def script_path(command: str, project_root: Path) -> Path | None:
         if path.is_absolute():
             for prefix in (Path("/opt/weather-hunt/new-chat"), Path("/opt/polymeteo_executor")):
                 try:
-                    return project_root / path.relative_to(prefix)
+                    candidate = project_root / path.relative_to(prefix)
+                    if candidate.exists() or prefix == Path("/opt/weather-hunt/new-chat"):
+                        return candidate
+                    return path
                 except ValueError:
                     pass
             return path
@@ -331,6 +343,15 @@ def inspect_unit(
             source_present = True
         except OSError:
             pass
+    external_contract = EXTERNAL_ENTRYPOINT_CONTRACTS.get(service)
+    source_sha256 = hashlib.sha256(source.encode("utf-8")).hexdigest() if source else None
+    external_contract_matches = None
+    if external_contract is not None:
+        external_contract_matches = bool(
+            path is not None
+            and str(path) == external_contract["path"]
+            and source_sha256 == external_contract["sha256"]
+        )
     explicit_targets = owned_write_targets(command, service, role)
     inferred_targets = inferred_source_write_targets(source, command) if source else []
     targets = sorted(set(explicit_targets + inferred_targets))
@@ -360,6 +381,9 @@ def inspect_unit(
     if not source_present:
         state = "NO_EVIDENCE" if state != "BROKEN" else state
         reasons.append("entrypoint_not_present_in_canonical_tree")
+    elif external_contract is not None and not external_contract_matches:
+        state = "NO_EVIDENCE" if state != "BROKEN" else state
+        reasons.append("external_entrypoint_hash_mismatch")
     if money_capable and not targets:
         state = "NO_EVIDENCE" if state != "BROKEN" else state
         reasons.append("money_capable_writer_has_no_explicit_output_contract")
@@ -376,6 +400,9 @@ def inspect_unit(
         "reasons": reasons or ["role_entrypoint_and_explicit_safety_contract_present"],
         "entrypoint": str(path) if path else None,
         "entrypoint_present": source_present,
+        "entrypoint_sha256": source_sha256,
+        "external_entrypoint_contract": external_contract,
+        "external_entrypoint_contract_matches": external_contract_matches,
         "write_targets": targets,
         "explicit_write_targets": explicit_targets,
         "inferred_write_targets": inferred_targets,

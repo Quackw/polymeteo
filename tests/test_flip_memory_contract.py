@@ -4,6 +4,7 @@ import json
 
 from work.build_city_learning_board import build
 from work.flip_paper_contract import (
+    archive_inactive_money_positions,
     compact_active_comparison_position,
     compact_money_position,
     archive_inactive_comparison_positions,
@@ -11,7 +12,7 @@ from work.flip_paper_contract import (
     report,
 )
 from work.migrate_flip_comparison_archive import migrate
-from work.run_flip_paper_shadow import learning_position_card
+from work.run_flip_paper_shadow import learning_position_card, merged_learning_positions
 
 
 def comparison(position_id: str, status: str, pnl: float = 0.0) -> dict:
@@ -38,6 +39,40 @@ def test_finished_comparisons_leave_hot_state_without_changing_report_totals() -
     assert summary["one_city_rule_comparisons"] == 3
     assert summary["one_city_rule_comparisons_officially_closed"] == 1
     assert summary["one_city_rule_comparison_hold_pnl_usd"] == 0.8
+
+
+def test_finished_money_positions_leave_hot_state_without_changing_pnl() -> None:
+    state = empty_state()
+    state["positions"] = [
+        {"position_id": "open", "status": "open"},
+        {
+            "position_id": "replaced", "status": "closed_replaced",
+            "realized_pnl_usd": -0.2,
+        },
+        {
+            "position_id": "won", "status": "closed_official",
+            "realized_pnl_usd": 0.8,
+        },
+        {
+            "position_id": "lost", "status": "closed_official",
+            "realized_pnl_usd": -1.0,
+        },
+    ]
+
+    before = report(state, include_records=False)["summary"]
+    archived = archive_inactive_money_positions(state)
+    after = report(state, include_records=False)["summary"]
+
+    assert [row["position_id"] for row in archived] == ["replaced", "won", "lost"]
+    assert [row["position_id"] for row in state["positions"]] == ["open"]
+    for key in (
+        "money_positions", "completed_replacements",
+        "replacement_realized_pnl_usd", "officially_closed_positions",
+        "officially_closed_positions_with_pnl", "official_realized_pnl_usd",
+        "official_realized_pnl_without_largest_winner_usd",
+        "largest_official_winner_usd",
+    ):
+        assert after[key] == before[key]
 
 
 def test_learning_export_drops_quote_history_but_keeps_board_facts(tmp_path) -> None:
@@ -81,6 +116,27 @@ def test_learning_export_drops_quote_history_but_keeps_board_facts(tmp_path) -> 
     assert payload["total"]["visible_exit"] == 1
 
 
+def test_learning_export_keeps_cold_history_and_updates_hot_cards(tmp_path) -> None:
+    path = tmp_path / "learning.json"
+    path.write_text(json.dumps({
+        "positions": [
+            {"position_id": "cold", "status": "closed_official"},
+            {"position_id": "hot", "status": "open"},
+        ]
+    }), encoding="utf-8")
+    merged = merged_learning_positions(path, [{
+        "position_id": "hot",
+        "city": "Seoul",
+        "market_date": "2026-08-05",
+        "status": "closed_official",
+        "entry": {"executable": True, "book_evidence": {"best_bid": 0.4}},
+    }])
+
+    assert [row["position_id"] for row in merged] == ["cold", "hot"]
+    assert merged[0]["status"] == "closed_official"
+    assert merged[1]["status"] == "closed_official"
+
+
 def test_low_memory_migration_is_recoverable_and_archives_every_finished_row(tmp_path) -> None:
     state_path = tmp_path / "state.json"
     backup = tmp_path / "state.before.json"
@@ -92,7 +148,13 @@ def test_low_memory_migration_is_recoverable_and_archives_every_finished_row(tmp
             comparison("won", "closed_official", 0.7),
             comparison("lost", "closed_official", -0.4),
         ],
-        "positions": [{"position_id": "money"}],
+        "positions": [
+            {"position_id": "money", "status": "open"},
+            {
+                "position_id": "closed", "status": "closed_official",
+                "realized_pnl_usd": 0.4,
+            },
+        ],
         "events": [{"stage": "confirmed"}],
     }
     state_path.write_text(
@@ -126,9 +188,18 @@ def test_low_memory_migration_is_recoverable_and_archives_every_finished_row(tmp
         tmp_path / "flip_paper_position_evidence_archive"
         / result["position_evidence_batch"]
     )
-    assert json.loads(position_evidence.read_text(encoding="utf-8")) == {
-        "position_id": "money"
-    }
+    evidence_rows = [
+        json.loads(line)
+        for line in position_evidence.read_text(encoding="utf-8").splitlines()
+    ]
+    assert [row["position_id"] for row in evidence_rows] == ["money", "closed"]
+    money_archive = (
+        tmp_path / "flip_paper_money_archive" / result["money_archive_batch"]
+    )
+    assert json.loads(money_archive.read_text(encoding="utf-8"))["position_id"] == "closed"
+    assert result["money_positions_retained"] == 1
+    assert result["money_positions_archived"] == 1
+    assert migrated["money_archive_totals"]["official_realized_pnl_usd"] == 0.4
 
 
 def test_active_comparison_card_keeps_settlement_fields_not_repeated_payloads() -> None:

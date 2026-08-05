@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from work.audit_runtime_topology import (
+    EXTERNAL_ENTRYPOINT_CONTRACTS,
     build_report,
     inspect_unit,
     inferred_source_write_targets,
@@ -164,3 +165,17 @@ def test_weatherbuck_v2_is_canonical_and_not_scheduled_continuously() -> None:
     assert "MemorySwapMax=0" in service
     assert "OnCalendar=*-*-* *:04/15:00" in timer
     assert "*:04/5:00" not in timer
+
+
+def test_resource_growth_radar_has_versioned_external_hash_contract() -> None:
+    contract = EXTERNAL_ENTRYPOINT_CONTRACTS[
+        "polymeteo-resource-growth-radar.service"
+    ]
+    assert contract["path"] == "/opt/polymeteo_executor/scripts/resource_growth_radar.py"
+    assert len(contract["sha256"]) == 64
+    root = Path(__file__).resolve().parents[1]
+    unit = (root / "deploy/systemd/polymeteo-resource-growth-radar.service").read_text(
+        encoding="utf-8"
+    )
+    assert contract["path"] in unit
+    assert "RestrictAddressFamilies=AF_UNIX" in unit

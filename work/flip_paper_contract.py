@@ -416,6 +416,84 @@ def archive_inactive_comparison_positions(
     return archived_rows
 
 
+def add_money_archive_totals(
+    totals: dict[str, Any], positions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Accumulate immutable accounting facts for cold money positions."""
+    totals = deepcopy(totals or {})
+    totals["rows"] = int(totals.get("rows") or 0) + len(positions)
+    status_counts = dict(totals.get("status_counts") or {})
+    replacements = 0
+    replacement_pnl = 0.0
+    official = 0
+    official_with_pnl = 0
+    official_pnl = 0.0
+    largest_winner = number(totals.get("largest_official_winner_usd")) or 0.0
+    for position in positions:
+        status = str(position.get("status") or "unknown")
+        status_counts[status] = int(status_counts.get(status) or 0) + 1
+        if status == "closed_replaced":
+            replacements += 1
+            replacement_pnl += number(position.get("realized_pnl_usd")) or 0.0
+        if status == "closed_official":
+            official += 1
+            pnl = number(position.get("realized_pnl_usd"))
+            if pnl is not None:
+                official_with_pnl += 1
+                official_pnl += pnl
+                largest_winner = max(largest_winner, pnl)
+    totals["status_counts"] = status_counts
+    totals["completed_replacements"] = (
+        int(totals.get("completed_replacements") or 0) + replacements
+    )
+    totals["replacement_realized_pnl_usd"] = round(
+        (number(totals.get("replacement_realized_pnl_usd")) or 0.0)
+        + replacement_pnl,
+        8,
+    )
+    totals["officially_closed"] = (
+        int(totals.get("officially_closed") or 0) + official
+    )
+    totals["officially_closed_with_pnl"] = (
+        int(totals.get("officially_closed_with_pnl") or 0)
+        + official_with_pnl
+    )
+    totals["official_realized_pnl_usd"] = round(
+        (number(totals.get("official_realized_pnl_usd")) or 0.0)
+        + official_pnl,
+        8,
+    )
+    totals["largest_official_winner_usd"] = round(largest_winner, 8)
+    return totals
+
+
+def archive_inactive_money_positions(
+    state: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Move immutable money cards out of RAM without changing accounting."""
+    retained: list[dict[str, Any]] = []
+    archived: list[dict[str, Any]] = []
+    for position in state.get("positions") or []:
+        if not isinstance(position, dict):
+            continue
+        if str(position.get("status") or "") in ACTIVE_STATUSES:
+            retained.append(position)
+        else:
+            archived.append(position)
+    state["positions"] = retained
+    if archived:
+        state["money_archive_totals"] = add_money_archive_totals(
+            state.get("money_archive_totals") or {}, archived
+        )
+    state["money_history_contract"] = {
+        "runtime": "active money positions only",
+        "archive": "flip_paper_money_archive/*.jsonl",
+        "learning_export": "FLIP_PAPER_LEARNING_POSITIONS.json",
+        "policy": "all inactive money positions archived; no observation discarded",
+    }
+    return archived
+
+
 def append_bounded_unique(
     container: dict[str, Any],
     key: str,
@@ -455,6 +533,16 @@ def empty_state() -> dict[str, Any]:
         "active_exposures": {},
         "positions": [],
         "comparison_positions": [],
+        "money_archive_totals": {
+            "rows": 0,
+            "status_counts": {},
+            "completed_replacements": 0,
+            "replacement_realized_pnl_usd": 0.0,
+            "officially_closed": 0,
+            "officially_closed_with_pnl": 0,
+            "official_realized_pnl_usd": 0.0,
+            "largest_official_winner_usd": 0.0,
+        },
         "observations": [],
         "event_archive_totals": {
             "rows": 0,
@@ -1465,6 +1553,7 @@ def report(
     positions = state.get("positions") or []
     comparison_positions = state.get("comparison_positions") or []
     comparison_archived = state.get("comparison_archive_totals") or {}
+    money_archived = state.get("money_archive_totals") or {}
     observations = state.get("observations") or []
     replacements = [
         position
@@ -1505,7 +1594,9 @@ def report(
             + sum(row.get("direction") == "up" for row in events),
             "down": int(archived.get("down") or 0)
             + sum(row.get("direction") == "down" for row in events),
-            "money_positions": len(positions),
+            "money_positions": int(money_archived.get("rows") or 0) + len(positions),
+            "runtime_money_positions": len(positions),
+            "archived_money_positions": int(money_archived.get("rows") or 0),
             "one_city_rule_comparisons": (
                 int(comparison_archived.get("rows") or 0)
                 + len(comparison_positions)
@@ -1541,22 +1632,45 @@ def report(
                 for row in events
             ),
             "active_exposures": len(state.get("active_exposures") or {}),
-            "completed_replacements": len(replacements),
+            "completed_replacements": (
+                int(money_archived.get("completed_replacements") or 0)
+                + len(replacements)
+            ),
             "replacement_realized_pnl_usd": round(sum(
                 number(position.get("realized_pnl_usd")) or 0.0
                 for position in replacements
-            ), 8),
-            "officially_closed_positions": len(official_positions),
-            "officially_closed_positions_with_pnl": len(reconciled_pnls),
-            "officially_closed_positions_missing_pnl": (
-                len(official_positions) - len(reconciled_pnls)
+            ) + (number(money_archived.get("replacement_realized_pnl_usd")) or 0.0), 8),
+            "officially_closed_positions": (
+                int(money_archived.get("officially_closed") or 0)
+                + len(official_positions)
             ),
-            "official_realized_pnl_usd": round(sum(reconciled_pnls), 8),
+            "officially_closed_positions_with_pnl": (
+                int(money_archived.get("officially_closed_with_pnl") or 0)
+                + len(reconciled_pnls)
+            ),
+            "officially_closed_positions_missing_pnl": (
+                int(money_archived.get("officially_closed") or 0)
+                + len(official_positions)
+                - int(money_archived.get("officially_closed_with_pnl") or 0)
+                - len(reconciled_pnls)
+            ),
+            "official_realized_pnl_usd": round(
+                (number(money_archived.get("official_realized_pnl_usd")) or 0.0)
+                + sum(reconciled_pnls), 8
+            ),
             "official_realized_pnl_without_largest_winner_usd": round(
-                sum(reconciled_pnls) - largest_winner,
+                (number(money_archived.get("official_realized_pnl_usd")) or 0.0)
+                + sum(reconciled_pnls)
+                - max(
+                    number(money_archived.get("largest_official_winner_usd")) or 0.0,
+                    largest_winner,
+                ),
                 8,
             ),
-            "largest_official_winner_usd": round(largest_winner, 8),
+            "largest_official_winner_usd": round(max(
+                number(money_archived.get("largest_official_winner_usd")) or 0.0,
+                largest_winner,
+            ), 8),
         },
         "events": events if include_records else [],
         "event_history_contract": state.get("event_history_contract") or {
@@ -1567,6 +1681,10 @@ def report(
         "positions": positions if include_records else [],
         "comparison_positions": comparison_positions if include_records else [],
         "comparison_history_contract": state.get("comparison_history_contract") or {
+            "runtime": "legacy full history",
+            "archive": None,
+        },
+        "money_history_contract": state.get("money_history_contract") or {
             "runtime": "legacy full history",
             "archive": None,
         },

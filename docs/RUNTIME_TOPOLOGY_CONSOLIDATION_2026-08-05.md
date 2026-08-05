@@ -62,3 +62,22 @@ These are visible resource/provenance warnings, not proof of a model defect.
 No additional timer should be disabled until its observations are proven to
 be covered by a retained replacement or explicitly archived as a completed
 experiment.
+
+## Second-stage consolidation
+
+- The B04b prospective job is an already scored paper-research experiment, not
+  a source collector. Its retained scorecard contains 29 proven cases across
+  16 stations and 11 days: pair PnL `-$15.323853`, direct-YES PnL
+  `-$6.14104`. Disabling only its daily replay timer loses no weather or book
+  observations; the scorecard and underlying ladder journals remain retained.
+- The external resource-growth radar is a legitimate read-only observer. Its
+  exact entrypoint hash and external ownership are now a versioned topology
+  contract. A changed or missing external file becomes `NO_EVIDENCE`, never a
+  silent green status.
+- Finished flip-paper money cards now leave the hot JSON state for deterministic
+  `flip_paper_money_archive/*.jsonl` batches. Aggregate counts and PnL remain in
+  the hot state, while `FLIP_PAPER_LEARNING_POSITIONS.json` retains the compact
+  per-position learning history.
+- A canary on the real 115,214,810-byte paper state retained 75 active positions,
+  archived 5,266 inactive cards, reduced the hot state to 34,543,203 bytes, and
+  preserved all checked accounting values exactly.

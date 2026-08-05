@@ -1,0 +1,12 @@
+[Unit]
+Description=Sample Polymeteo resource growth every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=20s
+Persistent=true
+Unit=polymeteo-resource-growth-radar.service
+
+[Install]
+WantedBy=timers.target
