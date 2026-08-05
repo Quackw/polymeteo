@@ -338,6 +338,43 @@ def base_passport(request: dict[str, Any], *, collected_at: str) -> dict[str, An
     }
 
 
+def needs_native_unit_repair(passport: dict[str, Any] | None) -> bool:
+    row = passport if isinstance(passport, dict) else {}
+    return bool(
+        row.get("source_kind") == "wu_daily_history"
+        and str(row.get("market_temperature_unit") or "").upper() == "F"
+        and row.get("status") == "PROVEN"
+        and (
+            number(row.get("official_daily_max_market_unit")) is None
+            or str(row.get("official_source_unit") or "").upper() != "F"
+        )
+    )
+
+
+def native_unit_repair_requests(
+    previous_passports: dict[str, Any],
+) -> list[dict[str, Any]]:
+    requests: list[dict[str, Any]] = []
+    for key, raw in previous_passports.items():
+        if not needs_native_unit_repair(raw):
+            continue
+        station, separator, market_date = str(key).partition("|")
+        if not separator or not station or not market_date:
+            continue
+        requests.append(
+            {
+                "station": station.upper(),
+                "market_date": market_date,
+                "source_kind": "wu_daily_history",
+                "settlement_source": raw.get("settlement_source"),
+                "bucket_rule": raw.get("bucket_rule"),
+                "market_temperature_unit": "F",
+                "native_unit_repair": True,
+            }
+        )
+    return requests
+
+
 def finalized_passport(
     request: dict[str, Any],
     *,
@@ -799,7 +836,20 @@ def build(
     additional_states: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     collected_at = collected_at or now_utc()
-    requests = required_station_dates(state, *(additional_states or []))
+    previous_passports = (
+        previous.get("passports")
+        if isinstance(previous, dict) and isinstance(previous.get("passports"), dict)
+        else {}
+    )
+    requested_by_key = {
+        f"{row['station']}|{row['market_date']}": row
+        for row in required_station_dates(state, *(additional_states or []))
+    }
+    for row in native_unit_repair_requests(previous_passports):
+        requested_by_key.setdefault(
+            f"{row['station']}|{row['market_date']}", row
+        )
+    requests = [requested_by_key[key] for key in sorted(requested_by_key)]
     need_wu = any(row["source_kind"] == "wu_daily_history" for row in requests)
     stations: dict[str, Any] = {}
     wu_source: Any = None
@@ -809,11 +859,6 @@ def build(
         except Exception as exc:
             wu_source = exc
     hko_rows = hko_archive_rows(hko_archive)
-    previous_passports = (
-        previous.get("passports")
-        if isinstance(previous, dict) and isinstance(previous.get("passports"), dict)
-        else {}
-    )
     # Keep every earlier passport.  Current requests refresh a subset, but a
     # closed/quarantined paper position must not make its official evidence
     # disappear from the durable board.
@@ -857,11 +902,23 @@ def build(
                 **base_passport(request, collected_at=collected_at),
                 "reason": "official_source_adapter_missing",
             }
-        passport = preserve_finalized_evidence(
-            passport,
-            previous_passports.get(position_key),
-            collected_at=collected_at,
-        )
+        prior_passport = previous_passports.get(position_key)
+        if needs_native_unit_repair(prior_passport) and passport.get("status") != "PROVEN":
+            passport["legacy_lossy_evidence_retained"] = {
+                "schema_version": prior_passport.get("schema_version"),
+                "official_daily_max_c": prior_passport.get("official_daily_max_c"),
+                "reason": "whole_degree_celsius_cannot_prove_fahrenheit_bucket",
+                "decision_influence": False,
+            }
+            passport["native_unit_repair_status"] = "NO_EVIDENCE"
+        else:
+            passport = preserve_finalized_evidence(
+                passport,
+                prior_passport,
+                collected_at=collected_at,
+            )
+            if request.get("native_unit_repair") is True:
+                passport["native_unit_repair_status"] = "PROVEN"
         passport["passport_sha256"] = canonical_hash(
             passport_identity_material(passport)
         )
@@ -884,6 +941,9 @@ def build(
             "proven": proven,
             "no_evidence": len(passports) - proven,
             "finalized_preserved_across_refresh_failure": monotonic_preserved,
+            "native_unit_repair_requests": sum(
+                row.get("native_unit_repair") is True for row in requests
+            ),
             "source_kinds": sorted({row.get("source_kind") for row in passports.values()}),
         },
         "previous_board_sha256": (

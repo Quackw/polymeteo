@@ -105,6 +105,7 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
         "proven": 2,
         "no_evidence": 1,
         "finalized_preserved_across_refresh_failure": 0,
+        "native_unit_repair_requests": 0,
         "source_kinds": ["hko_daily_extract", "source_unknown", "wu_daily_history"],
     }
     assert all(row["decision_influence"] is False for row in board["passports"].values())
@@ -142,6 +143,7 @@ def test_unrequested_previous_passport_remains_in_durable_board(tmp_path: Path) 
         "proven": 1,
         "no_evidence": 0,
         "finalized_preserved_across_refresh_failure": 0,
+        "native_unit_repair_requests": 0,
         "source_kinds": ["wu_daily_history"],
     }
 
@@ -375,6 +377,78 @@ def test_fahrenheit_closeout_preserves_native_wu_value_without_metric_roundtrip(
     assert passport["official_daily_max_native"] == 70.0
     assert round(passport["official_daily_max_c"], 6) == 21.111111
     assert passport["source_detail"]["source_summary_bucket_market_unit"] == 70
+
+
+def test_legacy_fahrenheit_proven_passport_is_recollected_in_native_units(
+    tmp_path: Path,
+) -> None:
+    legacy = {
+        "schema_version": "official_weather_closeout_passport_v2",
+        "station": "KSFO",
+        "market_date": "2026-08-05",
+        "source_kind": "wu_daily_history",
+        "settlement_source": "weather_underground_daily_history_summary",
+        "market_temperature_unit": "F",
+        "bucket_rule": "nearest_integer",
+        "status": "PROVEN",
+        "source_finalized": True,
+        "official_daily_max_c": 22.0,
+    }
+    requests = closeouts.native_unit_repair_requests(
+        {"KSFO|2026-08-05": legacy}
+    )
+    assert requests == [{
+        "station": "KSFO",
+        "market_date": "2026-08-05",
+        "source_kind": "wu_daily_history",
+        "settlement_source": "weather_underground_daily_history_summary",
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "F",
+        "native_unit_repair": True,
+    }]
+
+
+def test_failed_native_repair_downgrades_lossy_fahrenheit_final_to_no_evidence(
+    tmp_path: Path,
+) -> None:
+    class FailedWu:
+        WU_HISTORY_API_KEY = "unused"
+        WU_HISTORY_API_URL = "https://example.test/wu"
+
+        @staticmethod
+        def fetch_wu_daily_history_summary_for_units(station, units):
+            raise OSError("native source unavailable")
+
+    legacy = {
+        "schema_version": "official_weather_closeout_passport_v2",
+        "station": "KSFO",
+        "market_date": "2026-08-05",
+        "source_kind": "wu_daily_history",
+        "settlement_source": "weather_underground_daily_history_summary",
+        "market_temperature_unit": "F",
+        "bucket_rule": "nearest_integer",
+        "status": "PROVEN",
+        "source_finalized": True,
+        "official_daily_max_c": 22.0,
+    }
+    board = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        previous={"passports": {"KSFO|2026-08-05": legacy}},
+        collected_at="2026-08-06T08:00:00Z",
+        wu_context=(
+            {"KSFO": {"tz": "America/Los_Angeles"}},
+            FailedWu(),
+        ),
+    )
+
+    passport = board["passports"]["KSFO|2026-08-05"]
+    assert passport["status"] == "NO_EVIDENCE"
+    assert passport["official_daily_max_c"] is None
+    assert passport["native_unit_repair_status"] == "NO_EVIDENCE"
+    assert passport["legacy_lossy_evidence_retained"]["official_daily_max_c"] == 22.0
+    assert board["summary"]["native_unit_repair_requests"] == 1
 
 
 def test_publish_is_idempotent_when_only_collection_time_changes(tmp_path: Path) -> None:
