@@ -128,14 +128,35 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         for selection in selections
     )
     missing_entry_proof = len(selections) - executable - stale_or_missing
-    positions = state.get("positions") if isinstance(state.get("positions"), dict) else {}
+    legacy_v10_positions = (
+        state.get("positions") if isinstance(state.get("positions"), dict) else {}
+    )
+    airport_replacement_positions = {
+        **(
+            airport_transition_state.get("active_positions")
+            if isinstance(airport_transition_state.get("active_positions"), dict)
+            else {}
+        ),
+        **(
+            airport_transition_state.get("closed_positions")
+            if isinstance(airport_transition_state.get("closed_positions"), dict)
+            else {}
+        ),
+    }
     replacement_seen = sum(
-        bool(position.get("replacement_history"))
-        for position in positions.values() if isinstance(position, dict)
+        len(position.get("replacement_history") or [])
+        for position in airport_replacement_positions.values()
+        if isinstance(position, dict)
     )
     missing_bid = sum(
         bool(position.get("missing_bid_observations"))
-        for position in positions.values() if isinstance(position, dict)
+        for position in airport_replacement_positions.values()
+        if isinstance(position, dict)
+    )
+    legacy_v10_replacement_positions = sum(
+        bool(position.get("replacement_history"))
+        for position in legacy_v10_positions.values()
+        if isinstance(position, dict)
     )
     gate = forward.get("evidence_gate") if isinstance(forward.get("evidence_gate"), dict) else {}
     closed = int(gate.get("eligible_officially_closed") or 0)
@@ -586,7 +607,17 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
             "replacement_economics",
             "PROVEN" if replacement_seen else "NO_EVIDENCE",
             "real_bid_ask_depth_fee_replacement_recorded" if replacement_seen else "no_completed_replacement_with_real_bid_ask_depth_fee",
-            {"positions": len(positions), "completed_replacements": replacement_seen, "missing_bid_positions": missing_bid},
+            {
+                "contract_version": airport_transition_state.get(
+                    "accounting_contract_version"
+                ),
+                "positions": len(airport_replacement_positions),
+                "completed_replacements": replacement_seen,
+                "missing_bid_positions": missing_bid,
+                "legacy_v10_replacement_positions_excluded": (
+                    legacy_v10_replacement_positions
+                ),
+            },
         ),
         check(
             "official_outcome_to_pnl",

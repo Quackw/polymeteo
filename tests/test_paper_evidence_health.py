@@ -77,6 +77,35 @@ def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None
     }
 
 
+def test_legacy_replacement_does_not_prove_current_airport_contract(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "degree_transition_v10_forward/state.json", {
+        "positions": {
+            "legacy": {"replacement_history": [{"real_bid": 0.2}]},
+        }
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/state.json", {
+        "accounting_contract_version": "airport_transition_money_contract_v3",
+        "active_positions": {"KSEA|2026-08-05": {}},
+        "closed_positions": {},
+    })
+
+    report = build(tmp_path)
+    check_row = next(
+        row for row in report["checks"]
+        if row["invariant"] == "replacement_economics"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["evidence"] == {
+        "contract_version": "airport_transition_money_contract_v3",
+        "positions": 1,
+        "completed_replacements": 0,
+        "missing_bid_positions": 0,
+        "legacy_v10_replacement_positions_excluded": 1,
+    }
+
+
 def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) -> None:
     write_json(tmp_path / "runtime_topology_audit/latest.json", {
         "status": "PROVEN",
@@ -168,7 +197,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     write_json(state_path, {
         "last_capture_generation_id": "airport-generation-1",
         "accounting_epoch_id": "epoch-1",
-        "accounting_contract_version": "airport_transition_money_contract_v2",
+        "accounting_contract_version": "airport_transition_money_contract_v3",
         "realized_pnl_usd": 2.0,
         "active_positions": {},
         "closed_positions": {
@@ -176,6 +205,14 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                 "official_result_confirmed": True,
                 "final_value_per_share": 1.0,
                 "position_pnl_after_costs_usd": 2.0,
+                "replacement_history": [{
+                    "replacement_economics": {
+                        "old_average_bid": 0.2,
+                        "new_average_ask": 0.3,
+                        "old_bid_depth_usd": 10.0,
+                        "new_ask_depth_usd": 10.0,
+                    }
+                }],
             }
         },
     })
@@ -249,6 +286,13 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     assert checks["v12_four_way_shadow"]["state"] == "PROVEN"
     assert checks["health_input_snapshot"]["state"] == "PROVEN"
     assert checks["city_station_day_contracts"]["state"] == "PROVEN"
+    assert checks["replacement_economics"]["state"] == "PROVEN"
+    assert checks["replacement_economics"]["evidence"]["contract_version"] == (
+        "airport_transition_money_contract_v3"
+    )
+    assert checks["replacement_economics"]["evidence"][
+        "completed_replacements"
+    ] == 1
     assert checks["v12_promotion_gate"]["state"] == "NO_EVIDENCE"
     assert all(
         row["state"] == "PROVEN"
