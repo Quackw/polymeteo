@@ -66,7 +66,19 @@ def atomic_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     incoming = path.with_name(path.name + ".incoming")
     incoming.write_text(
-        json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        # This state is rewritten every 15 minutes and can contain tens of
+        # thousands of preserved observations. Pretty-printing duplicated
+        # the same evidence into very large state/report writes and could
+        # exceed the paper unit's 180 second deadline under idle I/O
+        # scheduling. Compact JSON preserves the exact data contract while
+        # materially reducing bytes, allocation pressure, and write time.
+        json.dumps(
+            value,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        + "\n",
         encoding="utf-8",
     )
     os.replace(incoming, path)

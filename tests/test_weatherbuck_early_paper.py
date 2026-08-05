@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -8,6 +9,18 @@ WORK = Path(__file__).resolve().parents[1] / "work"
 sys.path.insert(0, str(WORK))
 
 import run_weatherbuck_early_paper as paper  # noqa: E402
+
+
+def test_atomic_json_is_compact_and_round_trips(tmp_path):
+    path = tmp_path / "state.json"
+    payload = {"observations": [{"city": "München", "value": 1}]}
+
+    paper.atomic_json(path, payload)
+
+    raw = path.read_text(encoding="utf-8")
+    assert json.loads(raw) == payload
+    assert "\n  " not in raw
+    assert ": " not in raw
 
 
 def row(
