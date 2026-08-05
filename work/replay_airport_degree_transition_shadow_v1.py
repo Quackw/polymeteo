@@ -186,10 +186,42 @@ def monetary_rejection_reasons(event: Mapping[str, Any]) -> list[str]:
     return sorted(reasons)
 
 
+def expected_cases_from_readiness(
+    readiness: Mapping[str, Any] | None,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Retain the full control set, including cases with no replay input."""
+
+    result: dict[tuple[str, str], dict[str, Any]] = {}
+    if not isinstance(readiness, Mapping):
+        return result
+    for row in readiness.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        key = (
+            str(row.get("station") or "").upper(),
+            str(row.get("local_date") or ""),
+        )
+        if not all(key):
+            continue
+        result[key] = {
+            "status": str(
+                row.get("causal_replay_readiness_status") or "NO_EVIDENCE"
+            ),
+            "missing_evidence": sorted(
+                str(value) for value in row.get("missing_evidence") or []
+            ),
+            "same_generation_replay_ready_generations": int(
+                row.get("same_generation_replay_ready_generations") or 0
+            ),
+        }
+    return result
+
+
 def replay(
     snapshots: list[Path], timing: dict[str, Any], *, stake_usd: float, fee_rate: float,
     settlements: Mapping[str, tuple[float, str | None]] | None = None,
     official_weather_closeouts: Mapping[str, Any] | None = None,
+    expected_cases: Mapping[tuple[str, str], Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     state: dict[str, Any] = {}
     receipts: list[dict[str, Any]] = []
@@ -238,17 +270,30 @@ def replay(
     )
     attach_official_weather_to_closed_positions(state, official_weather)
     unique_cases = {(row["icao"], row["local_date"]) for row in receipts}
+    expected = dict(expected_cases or {})
+    all_cases = unique_cases | set(expected)
     selected_cases = {(row["icao"], row["local_date"]) for row in receipts if row["selected_strategy"]}
     source_missing_cases = {(row["icao"], row["local_date"]) for row in receipts if row["source_status"] != "complete"}
     closed = state.get("closed_positions") or {}
     active = state.get("active_positions") or {}
     case_results = []
-    for icao, local_date in sorted(unique_cases):
+    receipt_counts = Counter((row["icao"], row["local_date"]) for row in receipts)
+    for icao, local_date in sorted(all_cases):
         key = f"{icao}|{local_date}"
         position = closed.get(key) or active.get(key)
+        input_evidence = expected.get((icao, local_date)) or {}
+        input_status = str(
+            input_evidence.get("status")
+            or ("PROVEN" if (icao, local_date) in unique_cases else "NO_EVIDENCE")
+        )
         case_results.append({
             "icao": icao,
             "local_date": local_date,
+            "causal_replay_input_status": input_status,
+            "causal_snapshot_count": receipt_counts[(icao, local_date)],
+            "missing_input_evidence": list(
+                input_evidence.get("missing_evidence") or []
+            ),
             "selected_position_status": (
                 "NO_EVIDENCE" if not isinstance(position, Mapping)
                 else str(position.get("status") or "open")
@@ -288,7 +333,16 @@ def replay(
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "snapshot_count": len(snapshots),
         "receipt_count": len(receipts),
-        "case_count": len(unique_cases),
+        "case_count": len(all_cases),
+        "snapshot_case_count": len(unique_cases),
+        "causal_input_proven_cases": sum(
+            row.get("causal_replay_input_status") == "PROVEN"
+            for row in case_results
+        ),
+        "causal_input_no_evidence_cases": sum(
+            row.get("causal_replay_input_status") != "PROVEN"
+            for row in case_results
+        ),
         "selected_case_count": len(selected_cases),
         "source_missing_case_count": len(source_missing_cases),
         "negative_set_preserved": True,
@@ -331,6 +385,7 @@ def main() -> int:
     parser.add_argument("--timing", type=Path, required=True)
     parser.add_argument("--settlement-cache", type=Path)
     parser.add_argument("--official-weather-closeouts", type=Path)
+    parser.add_argument("--readiness", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--stake-usd", type=float, default=1.0)
     parser.add_argument("--fee-rate", type=float, default=0.05)
@@ -353,6 +408,9 @@ def main() -> int:
         official_weather_closeouts=(
             read_json(args.official_weather_closeouts)
             if args.official_weather_closeouts else {}
+        ),
+        expected_cases=expected_cases_from_readiness(
+            read_json(args.readiness) if args.readiness else {}
         ),
     )
     atomic_json(args.output, report)

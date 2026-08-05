@@ -4,9 +4,11 @@ import json
 
 from work.replay_airport_degree_transition_shadow_v1 import (
     causal_timing_at,
+    expected_cases_from_readiness,
     is_atomic_snapshot,
     monetary_rejection_reasons,
     read_timing_history,
+    replay,
     snapshot_cases,
 )
 
@@ -91,3 +93,43 @@ def test_monetary_rejection_reasons_are_explicit_and_deduplicated():
     assert monetary_rejection_reasons(event) == [
         "missing_bid", "probability_surface_not_calibrated",
     ]
+
+
+def test_expected_cases_preserve_no_evidence_control_rows():
+    result = expected_cases_from_readiness({"rows": [
+        {
+            "station": "KATL", "local_date": "2026-07-30",
+            "causal_replay_readiness_status": "PROVEN",
+            "same_generation_replay_ready_generations": 4,
+        },
+        {
+            "station": "HKO", "local_date": "2026-07-31",
+            "causal_replay_readiness_status": "NO_EVIDENCE",
+            "missing_evidence": ["causal_station_source_at_decision_time"],
+        },
+    ]})
+
+    assert result[("KATL", "2026-07-30")]["status"] == "PROVEN"
+    assert result[("HKO", "2026-07-31")] == {
+        "status": "NO_EVIDENCE",
+        "missing_evidence": ["causal_station_source_at_decision_time"],
+        "same_generation_replay_ready_generations": 0,
+    }
+
+
+def test_replay_report_keeps_expected_case_without_snapshot():
+    report = replay(
+        [], {"rows": []}, stake_usd=1.0, fee_rate=0.05,
+        expected_cases={
+            ("HKO", "2026-07-31"): {
+                "status": "NO_EVIDENCE",
+                "missing_evidence": ["causal_station_source_at_decision_time"],
+            }
+        },
+    )
+
+    assert report["case_count"] == 1
+    assert report["snapshot_case_count"] == 0
+    assert report["causal_input_no_evidence_cases"] == 1
+    assert report["case_results"][0]["icao"] == "HKO"
+    assert report["case_results"][0]["causal_snapshot_count"] == 0
