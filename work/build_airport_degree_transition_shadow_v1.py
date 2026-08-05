@@ -737,10 +737,23 @@ def apply_combined_portfolio(
         ]
         chosen_event, chosen_raw = max(
             selected_pairs or [pairs[0]],
-            key=lambda pair: float(
-                ((pair[0].get("single_monetary_shadow_selection") or {}).get("economics") or {}).get(
-                    "expected_settlement_pnl_usd"
-                ) or -float("inf")
+            key=lambda pair: (
+                float(
+                    (pair[0].get("single_monetary_shadow_selection") or {}).get(
+                        "probability"
+                    )
+                    if (pair[0].get("single_monetary_shadow_selection") or {}).get(
+                        "probability"
+                    ) is not None else -float("inf")
+                ),
+                float(
+                    ((pair[0].get("single_monetary_shadow_selection") or {}).get("economics") or {}).get(
+                        "expected_settlement_pnl_usd"
+                    )
+                    if ((pair[0].get("single_monetary_shadow_selection") or {}).get("economics") or {}).get(
+                        "expected_settlement_pnl_usd"
+                    ) is not None else -float("inf")
+                ),
             ),
         )
         chosen_event.setdefault("market_unit", chosen_raw.get("market_unit"))
@@ -847,6 +860,41 @@ def apply_combined_portfolio(
         if str(current.get("token_id")) == token:
             actions.append({"exposure_key": key, "action": "HOLD", "token_id": token})
             continue
+        old_probability = None
+        for row in event.get("joint_probability_surface", {}).get("rows", []):
+            if str(row.get("bucket_label")) == str(current.get("bucket_label")):
+                old_probability = float(row.get("probability") or 0.0)
+                if str(current.get("side")) == "NO":
+                    old_probability = 1.0 - old_probability
+                break
+        try:
+            new_probability = float(selection.get("probability"))
+        except (TypeError, ValueError):
+            new_probability = None
+        if old_probability is None or new_probability is None:
+            actions.append({
+                "exposure_key": key,
+                "action": "REPLACEMENT_NO_EVIDENCE",
+                "reason": "replacement_weather_probability_missing",
+                "old_weather_probability": old_probability,
+                "new_weather_probability": new_probability,
+                "observations_retained": True,
+            })
+            continue
+        # Degree choice is meteorological.  A cheap ask may improve the
+        # economics of an already better-supported degree, but it must never
+        # rotate money out of the more likely physical outcome merely because
+        # the alternative buys many nominal shares.
+        if new_probability <= old_probability:
+            actions.append({
+                "exposure_key": key,
+                "action": "HOLD",
+                "reason": "replacement_target_not_more_weather_supported",
+                "old_weather_probability": round(old_probability, 8),
+                "new_weather_probability": round(new_probability, 8),
+                "observations_retained": True,
+            })
+            continue
         old_quote = quotes.get(str(current.get("token_id") or ""))
         if not old_quote:
             actions.append({
@@ -871,14 +919,7 @@ def apply_combined_portfolio(
                 },
             })
             continue
-        old_probability = None
-        for row in event.get("joint_probability_surface", {}).get("rows", []):
-            if str(row.get("bucket_label")) == str(current.get("bucket_label")):
-                old_probability = float(row.get("probability") or 0.0)
-                if str(current.get("side")) == "NO":
-                    old_probability = 1.0 - old_probability
-                break
-        hold_expected = (old_probability * float(current.get("shares") or 0.0)) if old_probability is not None else None
+        hold_expected = old_probability * float(current.get("shares") or 0.0)
         exit_fee = taker_fee(float(current.get("shares") or 0.0), float(sold.get("average_bid") or 0.0), fee_rate)
         sale_net = float(sold["proceeds_usd"]) - exit_fee
         new_principal = float(economics.get("allocated_stake_usd") or 0.0)
@@ -890,7 +931,7 @@ def apply_combined_portfolio(
             switch_terminal - hold_expected
             if hold_expected is not None else None
         )
-        if hold_expected is None or switch_terminal <= hold_expected:
+        if switch_terminal <= hold_expected:
             actions.append({
                 "exposure_key": key, "action": "HOLD", "reason": "switch_does_not_cover_real_exit_and_entry_cost",
                 "hold_expected_value_usd": hold_expected,
@@ -933,6 +974,8 @@ def apply_combined_portfolio(
                 "new_spread": (selection.get("quote") or {}).get("spread"),
                 "new_entry_fee_usd": economics.get("entry_fee_usd"),
                 "new_principal_usd": round(new_principal, 8),
+                "old_weather_probability": round(old_probability, 8),
+                "new_weather_probability": round(new_probability, 8),
                 "hold_expected_value_usd": hold_expected,
                 "switch_expected_terminal_value_usd": round(switch_terminal, 8),
             },
@@ -970,6 +1013,8 @@ def apply_combined_portfolio(
             "exposure_key": key, "action": "REPLACE", "sold_token_id": current.get("token_id"),
             "bought_token_id": token, "sale_net_usd": round(sale_net, 8),
             "replacement_realized_pnl_usd": round(replacement_realized, 8),
+            "old_weather_probability": round(old_probability, 8),
+            "new_weather_probability": round(new_probability, 8),
             "switch_expected_terminal_value_usd": round(switch_terminal, 8),
             "switch_expected_increment_usd": round(float(switch_increment), 8),
             "replacement_id": replacement_payload["replacement_id"],
@@ -1066,6 +1111,24 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if one_position_ok else
         f"duplicate_actions={duplicate_actions}; malformed_active={malformed_active}; "
         f"missing_actions={missing_action_keys}; unknown_actions={unknown_action_keys}",
+    )
+    invalid_weather_replacements = [
+        str(action.get("exposure_key") or "unknown")
+        for action in payload.get("portfolio_actions") or []
+        if action.get("action") == "REPLACE"
+        and (
+            action.get("old_weather_probability") is None
+            or action.get("new_weather_probability") is None
+            or float(action["new_weather_probability"])
+            <= float(action["old_weather_probability"])
+        )
+    ]
+    add(
+        "replacement_degree_weather_priority",
+        "BROKEN" if invalid_weather_replacements else "PROVEN",
+        f"replacement violated weather-first degree choice: {invalid_weather_replacements}"
+        if invalid_weather_replacements else
+        "replacement target must be more weather-supported before economics",
     )
     active_contract_missing = [
         str(key) for key, position in (state.get("active_positions") or {}).items()

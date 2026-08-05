@@ -594,6 +594,10 @@ def test_combined_portfolio_replacement_uses_real_old_bid_before_new_ask() -> No
     assert economics["new_ask_depth_usd"] == 100.0
     assert economics["exit_fee_usd"] > 0
     assert economics["new_entry_fee_usd"] > 0
+    assert economics["old_weather_probability"] == .2
+    assert economics["new_weather_probability"] == .7
+    assert actions[0]["old_weather_probability"] == .2
+    assert actions[0]["new_weather_probability"] == .7
     assert actions[0]["switch_expected_terminal_value_usd"] > actions[0][
         "switch_expected_increment_usd"
     ]
@@ -613,6 +617,62 @@ def test_combined_portfolio_replacement_uses_real_old_bid_before_new_ask() -> No
         "replacement_realized_pnl_usd"
     ]
     assert replacement["replacement_economics"] == economics
+
+
+def test_replacement_cannot_leave_more_likely_degree_for_cheaper_tail() -> None:
+    raw = event()
+    raw["probability_surface"]["rows"] = [
+        {"bucket_label": "31", "probability": .55},
+        {"bucket_label": "32", "probability": .35},
+        {"bucket_label": "33", "probability": .10},
+    ]
+    # Preserve the KSFO failure shape: the new degree is very cheap and has
+    # attractive nominal EV, but the incumbent degree remains weather-first.
+    raw["ladder_roles"]["higher_step_1_yes"]["best_ask"] = .02
+    raw["ladder_roles"]["higher_step_1_yes"]["asks_top"] = [
+        {"price": .02, "size": 1000.0},
+    ]
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-31", "strategy": "CONFIRMED_FACT_LAG_YES",
+                "role": "current_yes", "bucket_label": "31", "side": "YES",
+                "shares": 2.0, "stake_usd": .9, "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+            }
+        },
+    }
+
+    actions = BUILDER.apply_combined_portfolio([built], [raw], state, fee_rate=.05)
+
+    assert actions[0]["action"] == "HOLD"
+    assert actions[0]["reason"] == "replacement_target_not_more_weather_supported"
+    assert actions[0]["old_weather_probability"] == .55
+    assert actions[0]["new_weather_probability"] == .35
+    assert actions[0]["observations_retained"] is True
+    assert state["active_positions"]["WMKK|2026-08-03"]["token_id"] == "yes-31"
+
+
+def test_health_breaks_if_weather_priority_is_bypassed_on_replacement() -> None:
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-weather-priority",
+        "events": [],
+        "portfolio_actions": [{
+            "action": "REPLACE",
+            "exposure_key": "KSFO|2026-07-30",
+            "old_weather_probability": .47,
+            "new_weather_probability": .33,
+        }],
+    }, {})
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "replacement_degree_weather_priority"
+    )
+    assert invariant["status"] == "BROKEN"
+    assert health["overall_status"] == "BROKEN"
 
 
 def test_existing_active_position_is_migrated_to_station_passport_without_reopening() -> None:
