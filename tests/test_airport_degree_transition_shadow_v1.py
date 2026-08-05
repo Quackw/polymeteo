@@ -663,7 +663,7 @@ def test_legacy_active_position_is_quarantined_from_replacement() -> None:
     assert state["active_positions"]["WMKK|2026-08-03"]["token_id"] == "yes-31"
 
 
-def test_absent_legacy_position_gets_passport_without_market_event() -> None:
+def test_absent_legacy_position_is_preserved_in_quarantined_epoch() -> None:
     state = {"active_positions": {
         "WSSS|2026-08-03": {"token_id": "legacy-token", "shares": 2.0},
     }}
@@ -671,12 +671,16 @@ def test_absent_legacy_position_gets_passport_without_market_event() -> None:
         {"capture_generation_id": "g-empty", "events": []}, {"rows": []}, state,
         stake_usd=1.0, fee_rate=.05,
     )
-    position = state["active_positions"]["WSSS|2026-08-03"]
+    assert state["active_positions"] == {}
+    epoch = state["quarantined_accounting_epochs"][0]
+    position = epoch["active_positions"]["WSSS|2026-08-03"]
     assert position["settlement_station"] == "WSSS"
     assert position["market_date"] == "2026-08-03"
     assert position["market_temperature_unit"] is None
     assert position["entry_passport"]["status"] == "NO_EVIDENCE"
     assert payload["summary"]["position_passports_migrated"] == 1
+    assert payload["accounting_quarantine"]["quarantined"] is True
+    assert epoch["all_observations_retained"] is True
 
 
 def test_combined_portfolio_does_not_replace_when_old_bid_is_missing() -> None:
@@ -1054,7 +1058,14 @@ def test_legacy_us_celsius_passport_is_replaced_from_atomic_event() -> None:
     position = state["active_positions"]["KLAX|2026-08-03"]
     assert position["market_temperature_unit"] == "F"
     assert position["entry_passport"]["version"] == BUILDER.POSITION_PASSPORT_VERSION
-    assert position["entry_passport"]["provenance"] == "state_migration_from_current_atomic_event"
+    assert position["entry_passport"]["provenance"] == "entry_atomic_event"
+    archived = state["quarantined_accounting_epochs"][0]["active_positions"][
+        "KLAX|2026-08-03"
+    ]
+    assert archived["market_temperature_unit"] == "F"
+    assert archived["entry_passport"]["provenance"] == (
+        "state_migration_from_current_atomic_event"
+    )
 
 
 def test_proven_entry_passport_is_immutable_across_later_cycles() -> None:
@@ -1105,7 +1116,10 @@ def test_missing_current_market_recovers_passport_from_entry_atomic_archive(tmp_
         {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
         passport_event_history=history,
     )
-    position = state["active_positions"]["NZWN|2026-08-03"]
+    assert state["active_positions"] == {}
+    position = state["quarantined_accounting_epochs"][0]["active_positions"][
+        "NZWN|2026-08-03"
+    ]
     assert position["market_temperature_unit"] == "C"
     assert position["entry_passport"]["status"] == "PROVEN"
     assert position["entry_passport"]["capture_generation_id"] == generation
@@ -1133,7 +1147,64 @@ def test_official_weather_board_can_enrich_closed_position_after_market_disappea
             }
         }},
     )
-    closed = state["closed_positions"]["WMKK|2026-08-03"]
+    assert state["closed_positions"] == {}
+    closed = state["quarantined_accounting_epochs"][0]["closed_positions"][
+        "WMKK|2026-08-03"
+    ]
     assert closed["official_weather_final_c"] == 32.0
     assert closed["official_weather_result_confirmed"] is True
     assert payload["official_weather_updates"] == ["WMKK|2026-08-03"]
+
+
+def test_legacy_money_epoch_is_quarantined_once_and_current_pnl_restarts() -> None:
+    state = {
+        "initial_cash_usd": 100.0,
+        "cash_usd": 39.5,
+        "realized_pnl_usd": -45.7,
+        "active_positions": {
+            "OPKC|2026-08-05": {
+                "token_id": "legacy-active",
+                "shares": 10.0,
+                "entry_monetary_shadow_contract": {
+                    "status": "OBSERVATION_ONLY",
+                    "reasons": ["before_expected_peak_window"],
+                },
+            }
+        },
+        "closed_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "legacy-closed",
+                "position_pnl_after_costs_usd": -4.2,
+            }
+        },
+    }
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-quarantine", "events": []},
+        {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
+    )
+
+    assert state["active_positions"] == {}
+    assert state["closed_positions"] == {}
+    assert state["cash_usd"] == 100.0
+    assert state["realized_pnl_usd"] == 0.0
+    assert len(state["quarantined_accounting_epochs"]) == 1
+    epoch = state["quarantined_accounting_epochs"][0]
+    assert epoch["cash_usd"] == 39.5
+    assert epoch["realized_pnl_usd"] == -45.7
+    assert set(epoch["active_positions"]) == {"OPKC|2026-08-05"}
+    assert set(epoch["closed_positions"]) == {"WMKK|2026-08-03"}
+    assert payload["summary"]["quarantined_legacy_realized_pnl_usd"] == -45.7
+    assert payload["accounting_quarantine"]["quarantined"] is True
+
+    second, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-quarantine-2", "events": []},
+        {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
+    )
+    assert len(state["quarantined_accounting_epochs"]) == 1
+    assert second["accounting_quarantine"]["quarantined"] is False
+    health = BUILDER.build_health(second, state)
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "legacy_accounting_isolated"
+    )
+    assert invariant["status"] == "PROVEN"

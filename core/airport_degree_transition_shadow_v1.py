@@ -16,6 +16,7 @@ from core.degree_transition_shadow_contract import taker_fee
 
 
 SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
+MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v2"
 STRATEGIES = (
     "PRE_HIT_NEXT_YES",
     "REHEAT_REVERSAL_YES",
@@ -596,6 +597,7 @@ def monetary_shadow_contract(
             reasons.append("post_peak_cooling_not_confirmed")
 
     return {
+        "contract_version": MONEY_CONTRACT_VERSION,
         "status": "ELIGIBLE" if not reasons else "OBSERVATION_ONLY",
         "reasons": sorted(set(reasons)),
         "all_observations_retained": True,

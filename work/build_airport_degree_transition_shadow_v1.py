@@ -21,6 +21,7 @@ if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
 from core.airport_degree_transition_shadow_v1 import (  # noqa: E402
+    MONEY_CONTRACT_VERSION,
     STRATEGIES,
     build_airport_transition_event,
     quote_freshness,
@@ -47,6 +48,7 @@ REQUIRED_LADDER_ROLES = (
     "higher_step_1_yes",
     "higher_step_2_yes",
 )
+ACCOUNTING_STATE_VERSION = "airport_transition_accounting_state_v3"
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -607,6 +609,104 @@ def attach_official_weather_to_closed_positions(
     return attached
 
 
+def quarantine_unproven_accounting_epoch(
+    state: dict[str, Any],
+    *,
+    quarantined_at_utc: str,
+) -> dict[str, Any]:
+    """Isolate legacy paper money without deleting its evidence.
+
+    Cash and PnL are shared across positions, so one unproven leg makes the
+    old aggregate impossible to split causally.  The complete epoch is moved
+    aside and a clean forward-only accounting epoch starts at the configured
+    initial cash.  This affects only this shadow state.
+    """
+
+    state.setdefault("initial_cash_usd", 100.0)
+    active = state.get("active_positions") or {}
+    closed = state.get("closed_positions") or {}
+    positions = {**closed, **active}
+    invalid: list[dict[str, str]] = []
+    for lifecycle, values in (("active", active), ("closed", closed)):
+        for key, position in values.items():
+            contract = position.get("entry_monetary_shadow_contract") or {}
+            reasons = []
+            if contract.get("status") != "ELIGIBLE":
+                reasons.append("entry_contract_not_eligible")
+            if contract.get("contract_version") != MONEY_CONTRACT_VERSION:
+                reasons.append("entry_contract_version_not_current")
+            if reasons:
+                invalid.append(
+                    {
+                        "lifecycle": lifecycle,
+                        "exposure_key": str(key),
+                        "reasons": ",".join(reasons),
+                    }
+                )
+
+    prior_accounting_contract_version = state.get("accounting_contract_version")
+    state["accounting_contract_version"] = MONEY_CONTRACT_VERSION
+    state["accounting_state_version"] = ACCOUNTING_STATE_VERSION
+    if not positions or not invalid:
+        state.setdefault(
+            "accounting_epoch_id",
+            hashlib.sha256(
+                f"{MONEY_CONTRACT_VERSION}|{quarantined_at_utc}".encode("utf-8")
+            ).hexdigest(),
+        )
+        state.setdefault("accounting_epoch_started_at_utc", quarantined_at_utc)
+        return {
+            "status": "NO_EVIDENCE" if not positions else "PROVEN",
+            "quarantined": False,
+            "invalid_positions": len(invalid),
+        }
+
+    legacy_snapshot = {
+        "prior_schema_version": state.get("schema_version"),
+        "prior_accounting_contract_version": prior_accounting_contract_version,
+        "initial_cash_usd": state.get("initial_cash_usd"),
+        "cash_usd": state.get("cash_usd"),
+        "realized_pnl_usd": state.get("realized_pnl_usd"),
+        "active_positions": deepcopy(active),
+        "closed_positions": deepcopy(closed),
+        "invalid_positions": invalid,
+    }
+    quarantine_id = hashlib.sha256(
+        _canonical(legacy_snapshot).encode("utf-8")
+    ).hexdigest()
+    epochs = state.setdefault("quarantined_accounting_epochs", [])
+    if not any(row.get("quarantine_id") == quarantine_id for row in epochs):
+        epochs.append(
+            {
+                "quarantine_id": quarantine_id,
+                "quarantined_at_utc": quarantined_at_utc,
+                "reason": "legacy_money_not_proven_under_current_causal_contract",
+                "settlement_status": "archived_for_research_not_current_pnl",
+                "all_observations_retained": True,
+                **legacy_snapshot,
+            }
+        )
+    state["active_positions"] = {}
+    state["closed_positions"] = {}
+    state["cash_usd"] = float(state["initial_cash_usd"])
+    state["realized_pnl_usd"] = 0.0
+    state["accounting_epoch_id"] = hashlib.sha256(
+        f"{quarantine_id}|{MONEY_CONTRACT_VERSION}".encode("utf-8")
+    ).hexdigest()
+    state["accounting_epoch_started_at_utc"] = quarantined_at_utc
+    state["last_accounting_quarantine_id"] = quarantine_id
+    return {
+        "status": "PROVEN",
+        "quarantined": True,
+        "quarantine_id": quarantine_id,
+        "invalid_positions": len(invalid),
+        "active_positions_quarantined": len(active),
+        "closed_positions_quarantined": len(closed),
+        "legacy_cash_usd": legacy_snapshot.get("cash_usd"),
+        "legacy_realized_pnl_usd": legacy_snapshot.get("realized_pnl_usd"),
+    }
+
+
 def apply_combined_portfolio(
     built_events: list[dict[str, Any]],
     raw_events: list[dict[str, Any]],
@@ -969,8 +1069,13 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
     )
     active_contract_missing = [
         str(key) for key, position in (state.get("active_positions") or {}).items()
-        if (position.get("entry_monetary_shadow_contract") or {}).get("status")
-        != "ELIGIBLE"
+        if (
+            (position.get("entry_monetary_shadow_contract") or {}).get("status")
+            != "ELIGIBLE"
+            or (position.get("entry_monetary_shadow_contract") or {}).get(
+                "contract_version"
+            ) != MONEY_CONTRACT_VERSION
+        )
     ]
     add(
         "active_position_entry_contract",
@@ -981,6 +1086,35 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         "all active entries carry an eligible causal money contract"
         if state.get("active_positions") else "no active positions",
     )
+    quarantine_epochs = state.get("quarantined_accounting_epochs") or []
+    current_invalid = active_contract_missing + [
+        str(key) for key, position in (state.get("closed_positions") or {}).items()
+        if (
+            (position.get("entry_monetary_shadow_contract") or {}).get("status")
+            != "ELIGIBLE"
+            or (position.get("entry_monetary_shadow_contract") or {}).get(
+                "contract_version"
+            ) != MONEY_CONTRACT_VERSION
+        )
+    ]
+    if current_invalid:
+        add(
+            "legacy_accounting_isolated",
+            "BROKEN",
+            f"unproven positions remain in current accounting: {current_invalid}",
+        )
+    elif quarantine_epochs:
+        add(
+            "legacy_accounting_isolated",
+            "PROVEN",
+            f"{len(quarantine_epochs)} legacy epoch(s) retained outside current PnL",
+        )
+    else:
+        add(
+            "legacy_accounting_isolated",
+            "NO_EVIDENCE",
+            "no legacy accounting epoch encountered",
+        )
     positions = {
         **(state.get("closed_positions") or {}),
         **(state.get("active_positions") or {}),
@@ -1415,6 +1549,12 @@ def build_payload(
     settlement_actions = apply_official_settlements(
         state, settlements or {}, official_weather,
     )
+    accounting_quarantine = quarantine_unproven_accounting_epoch(
+        state,
+        quarantined_at_utc=(
+            decision_time or datetime.now(timezone.utc)
+        ).isoformat(timespec="seconds"),
+    )
     actions = apply_combined_portfolio(
         events, raw_events, state, fee_rate=fee_rate,
         settlement_actions=settlement_actions,
@@ -1434,6 +1574,7 @@ def build_payload(
             ] for strategy in STRATEGIES
         },
         "portfolio_actions": actions,
+        "accounting_quarantine": accounting_quarantine,
         "official_weather_updates": weather_attached,
         "combined_portfolio": {
             "initial_cash_usd": state.get("initial_cash_usd"),
@@ -1446,6 +1587,13 @@ def build_payload(
             "active_positions": state.get("active_positions"),
             "closed_positions": state.get("closed_positions"),
             "one_position_per_station_date": True,
+            "accounting_contract_version": state.get(
+                "accounting_contract_version"
+            ),
+            "accounting_epoch_id": state.get("accounting_epoch_id"),
+            "quarantined_accounting_epochs": len(
+                state.get("quarantined_accounting_epochs") or []
+            ),
         },
         "summary": {
             "events": len(events),
@@ -1469,6 +1617,19 @@ def build_payload(
                 for row in (state.get("closed_positions") or {}).values()
             ),
             "realized_pnl_usd": state.get("realized_pnl_usd"),
+            "accounting_quarantined_this_cycle": accounting_quarantine.get(
+                "quarantined"
+            ),
+            "quarantined_accounting_epochs": len(
+                state.get("quarantined_accounting_epochs") or []
+            ),
+            "quarantined_legacy_realized_pnl_usd": round(
+                sum(
+                    float(row.get("realized_pnl_usd") or 0.0)
+                    for row in state.get("quarantined_accounting_epochs") or []
+                ),
+                10,
+            ),
         },
         "change_gate": {
             "status": "SHADOW_ONLY",
@@ -1485,7 +1646,7 @@ def build_payload(
         },
     }
     state.update({
-        "schema_version": "airport_degree_transition_shadow_state_v2",
+        "schema_version": "airport_degree_transition_shadow_state_v3",
         "updated_at_utc": generated,
         "last_capture_generation_id": atomic.get("capture_generation_id"),
         "last_decision_at_utc": decision_time.isoformat() if decision_time else None,
