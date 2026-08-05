@@ -121,6 +121,47 @@ def test_compact_weather_snapshot_deduplicates_books_without_hiding_variants(
     assert payload["rows"][0]["weather_facts"]["observed_max_c"] == 31.0
 
 
+def test_compact_weather_snapshot_ignores_bucket_specific_contract_fields(
+    tmp_path,
+):
+    path = tmp_path / "weather_latest.json"
+    rows = []
+    for bucket in (30, 31):
+        rows.append(
+            {
+                "icao": "EHAM",
+                "local_date": "2026-08-05",
+                "captured_at_utc": "2026-08-05T12:00:00+00:00",
+                "weather_facts": {
+                    "date_aligned": True,
+                    "current_temp_c": 30.0,
+                    "observed_max_c": 31.0,
+                    "market_source_contract_v10": {
+                        "date_aligned": True,
+                        "source_observed_at_utc": (
+                            "2026-08-05T11:55:00+00:00"
+                        ),
+                        "bucket_c": bucket,
+                    },
+                },
+            }
+        )
+
+    MODULE.write_weather_latest_snapshot(
+        path,
+        rows,
+        "2026-08-05T12:00:00+00:00",
+        generation_id="g1",
+    )
+
+    payload = json.loads(path.read_text())
+    assert payload["rows"][0]["source_row_count"] == 2
+    assert payload["rows"][0]["weather_variant_count"] == 1
+    assert "bucket_c" not in payload["rows"][0]["weather_facts"][
+        "market_source_contract_v10"
+    ]
+
+
 def test_active_source_target_inventory_deduplicates_ladder_sides(tmp_path):
     path = tmp_path / "active_source_targets.json"
     rows = [

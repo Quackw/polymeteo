@@ -1023,6 +1023,37 @@ def write_weather_latest_snapshot(
     many repeated order-book rows in memory.
     """
 
+    peak_weather_fields = (
+        "date_aligned",
+        "source",
+        "source_role",
+        "source_status",
+        "observation_utc",
+        "current_temp_c",
+        "observed_max_c",
+        "hko_current_temp_c",
+        "hko_running_daily_max_c",
+        "temperature_phase",
+        "remaining_gain_c",
+        "cloud_change_signal",
+        "precip_mm_h",
+        "recent_precipitation_60m",
+        "sea_breeze_arrived",
+        "cold_advection",
+    )
+
+    def peak_weather_facts(source: dict[str, Any]) -> dict[str, Any]:
+        compact = {key: source.get(key) for key in peak_weather_fields}
+        contract = source.get("market_source_contract_v10")
+        if isinstance(contract, dict):
+            compact["market_source_contract_v10"] = {
+                "date_aligned": contract.get("date_aligned"),
+                "source_observed_at_utc": contract.get(
+                    "source_observed_at_utc"
+                ),
+            }
+        return compact
+
     grouped: dict[tuple[str, str], dict[str, Any]] = {}
     variants: dict[tuple[str, str], set[str]] = {}
     source_counts: dict[tuple[str, str], int] = {}
@@ -1034,8 +1065,9 @@ def write_weather_latest_snapshot(
             continue
         key = (station, local_date)
         source_counts[key] = source_counts.get(key, 0) + 1
+        compact_facts = peak_weather_facts(facts)
         facts_text = json.dumps(
-            facts,
+            compact_facts,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -1051,10 +1083,12 @@ def write_weather_latest_snapshot(
             "capture_generation_id": (
                 row.get("capture_generation_id") or generation_id
             ),
-            "weather_facts": facts,
+            "weather_facts": compact_facts,
         }
         previous = grouped.get(key)
-        candidate_score = sum(value is not None for value in facts.values())
+        candidate_score = sum(
+            value is not None for value in compact_facts.values()
+        )
         previous_facts = previous.get("weather_facts") if previous else {}
         previous_score = sum(
             value is not None for value in previous_facts.values()
