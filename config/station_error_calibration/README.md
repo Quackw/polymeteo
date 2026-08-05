@@ -11,3 +11,12 @@ copies under `reports/analysis` remain a compatibility fallback only.
 
 These artifacts do not authorize live trading, Telegram delivery, order
 placement, or risk changes.
+
+## Guangzhou / ZGGG
+
+The ZGGG artifact covers 2026-05-01 through 2026-07-31. Its station-aligned
+daily maxima come from ZGGG METAR observations in the IEM archive. A direct
+Weather Underground check for 2026-07-07, 2026-07-27, 2026-07-30, and
+2026-07-31 returned the same whole-C daily maxima (31, 32, 32, and 33 C) and
+the observation name `Guangzhou/Baiyun`. This is source-alignment evidence,
+not a claim that every historical row or future settlement is identical.

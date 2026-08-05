@@ -29,7 +29,7 @@ class OpenMeteoPreviousRunsBackfillTests(unittest.TestCase):
                 self.assertIn("tz", backfill.STATION_COORDS[station])
 
     def test_runtime_warning_tail_stations_have_previous_run_coordinates(self):
-        for station in ("OPKC", "RPLL", "WMKK", "WSSS", "ZBAA", "ZSQD", "ZUCK"):
+        for station in ("OPKC", "RPLL", "WMKK", "WSSS", "ZBAA", "ZGGG", "ZSQD", "ZUCK"):
             with self.subTest(station=station):
                 self.assertIn(station, backfill.STATION_PROFILES)
                 self.assertIn(station, backfill.STATION_COORDS)

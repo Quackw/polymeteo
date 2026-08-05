@@ -1,4 +1,5 @@
 import csv
+from pathlib import Path
 import unittest
 
 import forecast.normal_bucket_probabilities as calibration_module
@@ -95,6 +96,24 @@ def test_versioned_calibration_artifact_precedes_legacy_report(tmp_path, monkeyp
     assert result is not None
     assert result.mean_error_c == 1.0
     assert result.source_path == "config/station_error_calibration/KTEST_forecast_error_memory.csv"
+
+
+def test_zggg_versioned_calibration_is_causal_and_sufficient():
+    calibration_module._ERROR_CACHE.clear()
+    calibration_module._HASH_CACHE.clear()
+
+    result = load_normal_error_calibration("ZGGG", target_local_date="2026-08-05")
+
+    assert result is not None
+    assert result.sample_size == 92
+    assert result.window == "before:2026-08-05"
+    assert result.source_path == "config/station_error_calibration/ZGGG_forecast_error_memory.csv"
+    assert len(result.source_sha256 or "") == 64
+    path = Path(calibration_module.BASE_DIR) / result.source_path
+    with path.open(newline="", encoding="utf-8") as handle:
+        dates = [row["local_date"] for row in csv.DictReader(handle)]
+    assert max(dates) == "2026-07-31"
+    assert all(item < "2026-08-05" for item in dates)
 
 
 if __name__ == "__main__":
