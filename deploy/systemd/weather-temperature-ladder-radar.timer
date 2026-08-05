@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Polymeteo incremental temperature ladder radar every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:08/15:00
+RandomizedDelaySec=5
+Persistent=true
+
+[Install]
+WantedBy=timers.target

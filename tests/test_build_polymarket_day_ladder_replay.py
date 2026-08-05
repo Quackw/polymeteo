@@ -4,11 +4,33 @@ from scripts.build_polymarket_day_ladder_replay import (
     classify_summaries,
     outcome_index,
     load_official_token_settlements,
+    iter_jsonl_range,
     read_ladder_for_market_date,
+    update_incremental_ladder_index,
     update_summary,
     write_reports,
 )
 import json
+from pathlib import Path
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def ladder_row(timestamp: str, ask: float, *, token: str = "zgsz-35"):
+    return {
+        "captured_at_utc": timestamp,
+        "icao": "ZGSZ",
+        "city": "Shenzhen",
+        "local_date": "2026-07-31",
+        "side": "YES",
+        "bucket_label": "35",
+        "token_id": token,
+        "best_ask": ask,
+        "best_bid": max(ask - 0.01, 0),
+        "ask_depth_usd": 3.0,
+        "fill_1usd": {"fully_filled": True, "avg_price": ask},
+    }
 
 
 def outcome(*, status, bucket="35", settlement_source=""):
@@ -222,3 +244,85 @@ def test_resolved_token_cache_scores_replay_only_after_quote_path(tmp_path):
     assert rows[0]["final_bucket"] == "35"
     assert rows[0]["outcome_truth_status"] == "official_token_settlement"
     assert rows[0]["official_final_value_per_share"] == 1.0
+
+
+def test_jsonl_cursor_does_not_consume_incomplete_final_row(tmp_path):
+    path = tmp_path / "rows.jsonl"
+    first = json.dumps({"row": 1}).encode() + b"\n"
+    path.write_bytes(first + b'{"row":2')
+
+    rows = list(iter_jsonl_range(path))
+
+    assert rows == [({"row": 1}, len(first))]
+
+
+def test_incremental_index_reads_only_appended_rows(tmp_path):
+    books = tmp_path / "temperature_ladder_books"
+    books.mkdir()
+    source = books / "books_2026-07-31.jsonl"
+    source.write_text(
+        json.dumps(ladder_row("2026-07-31T05:00:00+00:00", 0.2)) + "\n",
+        encoding="utf-8",
+    )
+    state = tmp_path / "radar_state.json"
+
+    groups, count, first_health = update_incremental_ladder_index(
+        tmp_path, "2026-07-31", state
+    )
+    with source.open("a", encoding="utf-8") as handle:
+        handle.write(
+            json.dumps(ladder_row("2026-07-31T06:00:00+00:00", 0.6)) + "\n"
+        )
+    groups, count, second_health = update_incremental_ladder_index(
+        tmp_path, "2026-07-31", state
+    )
+
+    summary = groups[("ZGSZ", "2026-07-31", "zgsz-35")]["all"]
+    assert count == 2
+    assert summary["count"] == 2
+    assert summary["peak_ask"] == 0.6
+    assert first_health["scan_mode"] == "initial_index_build"
+    assert second_health["scan_mode"] == "incremental_cursor"
+    assert second_health["rows_scanned"] == 1
+
+
+def test_incremental_index_rebuilds_on_inode_replacement_without_duplicates(tmp_path):
+    books = tmp_path / "temperature_ladder_books"
+    books.mkdir()
+    source = books / "books_2026-07-31.jsonl"
+    source.write_text(
+        json.dumps(ladder_row("2026-07-31T05:00:00+00:00", 0.2)) + "\n",
+        encoding="utf-8",
+    )
+    state = tmp_path / "radar_state.json"
+    update_incremental_ladder_index(tmp_path, "2026-07-31", state)
+    source.unlink()
+    source.write_text(
+        json.dumps(ladder_row("2026-07-31T06:00:00+00:00", 0.7)) + "\n",
+        encoding="utf-8",
+    )
+
+    groups, count, health = update_incremental_ladder_index(
+        tmp_path, "2026-07-31", state
+    )
+
+    summary = groups[("ZGSZ", "2026-07-31", "zgsz-35")]["all"]
+    assert count == 1
+    assert summary["count"] == 1
+    assert summary["peak_ask"] == 0.7
+    assert health["rebuild_reason"] == "source_identity_or_size_changed"
+
+
+def test_runtime_unit_uses_persistent_index_under_existing_limits():
+    service = (
+        ROOT / "deploy/systemd/weather-temperature-ladder-radar.service"
+    ).read_text(encoding="utf-8")
+    timer = (
+        ROOT / "deploy/systemd/weather-temperature-ladder-radar.timer"
+    ).read_text(encoding="utf-8")
+
+    assert "--incremental-state outputs/temperature_ladder_radar_state_v1.json" in service
+    assert "--book-dir temperature_ladder_books" in service
+    assert "MemoryMax=700M" in service
+    assert "CPUQuota=20%" in service
+    assert "OnCalendar=*-*-* *:08/15:00" in timer

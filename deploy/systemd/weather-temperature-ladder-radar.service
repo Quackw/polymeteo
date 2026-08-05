@@ -1,0 +1,17 @@
+[Unit]
+Description=Polymeteo read-only incremental temperature ladder radar
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/flock -n -E 0 /run/lock/weather-hunt-heavy-replay.lock /usr/bin/python3 /opt/weather-hunt/new-chat/scripts/build_polymarket_day_ladder_replay.py --book-dir temperature_ladder_books --incremental-state outputs/temperature_ladder_radar_state_v1.json
+Nice=15
+CPUQuota=20%
+MemoryMax=700M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs
