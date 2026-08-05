@@ -82,6 +82,12 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                 "evidence": {"official_weather_result_confirmed": True},
             },
             {"model_version": "v11", "evidence": {}},
+            {
+                "model_version": "airport_transition_shadow_v1",
+                "accounting_component": "position_current_leg",
+                "closed": True,
+                "pnl_after_costs_usd": 2.0,
+            },
         ],
     })
     write_json(tmp_path / "airport_degree_transition_shadow_v1/latest.json", {
@@ -100,6 +106,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         ],
     })
     write_json(tmp_path / "airport_degree_transition_shadow_v1/state.json", {
+        "realized_pnl_usd": 2.0,
         "active_positions": {},
         "closed_positions": {
             "WMKK|2026-08-03": {
@@ -179,6 +186,30 @@ def test_airport_transition_broken_invariant_propagates_to_daily_health(tmp_path
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["airport_transition_runtime_contract"]["state"] == "BROKEN"
     assert report["overall_status"] == "BROKEN"
+
+
+def test_airport_transition_pnl_divergence_is_broken_not_green(tmp_path: Path) -> None:
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/state.json", {
+        "realized_pnl_usd": -39.0,
+        "active_positions": {"EDDM|2026-08-05": {}},
+        "closed_positions": {},
+    })
+    write_json(tmp_path / "project_paper_accounting/master.json", {
+        "summary": {"by_version": {
+            "airport_transition_shadow_v1": {"positions": 1, "closed": 0},
+        }},
+        "rows": [{
+            "model_version": "airport_transition_shadow_v1",
+            "accounting_component": "position_current_leg",
+            "closed": False,
+            "pnl_after_costs_usd": None,
+        }],
+    })
+
+    checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
+    accounting = checks["airport_transition_master_accounting"]
+    assert accounting["state"] == "BROKEN"
+    assert accounting["evidence"]["pnl_delta_usd"] == 39.0
 
 
 def test_daily_health_service_reads_airport_transition_proof_artifacts() -> None:

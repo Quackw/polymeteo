@@ -209,12 +209,31 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
             "airport_transition_shadow_v1"
         ) or {}
     )
+    master_airport_rows = [
+        row for row in master.get("rows") or []
+        if isinstance(row, dict)
+        and row.get("model_version") == "airport_transition_shadow_v1"
+    ]
+    master_airport_position_rows = [
+        row for row in master_airport_rows
+        if row.get("accounting_component") in {None, "position_current_leg"}
+    ]
+    master_airport_pnl = round(sum(
+        float(row.get("pnl_after_costs_usd") or 0.0)
+        for row in master_airport_rows if row.get("closed") is True
+    ), 8)
+    state_airport_pnl = round(
+        float(airport_transition_state.get("realized_pnl_usd") or 0.0), 8
+    )
     airport_master_linked = bool(
         airport_transition_state
-        and int(master_airport.get("positions") or 0)
+        and len(master_airport_position_rows)
         == len(airport_active) + len(airport_closed)
-        and int(master_airport.get("closed") or 0) == len(airport_closed)
+        and sum(row.get("closed") is True for row in master_airport_position_rows)
+        == len(airport_closed)
+        and abs(master_airport_pnl - state_airport_pnl) <= 1e-8
     )
+    airport_master_observed = bool(airport_transition_state and master_airport)
     airport_closed_valid = bool(
         airport_closed
         and all(
@@ -332,15 +351,22 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         ),
         check(
             "airport_transition_master_accounting",
-            "PROVEN" if airport_master_linked else "NO_EVIDENCE",
+            "PROVEN" if airport_master_linked else
+            "BROKEN" if airport_master_observed else "NO_EVIDENCE",
             "active_and_closed_airport_transition_positions_match_master_ledger"
             if airport_master_linked else
+            "airport_transition_state_and_master_ledger_diverge"
+            if airport_master_observed else
             "airport_transition_state_not_proven_in_master_ledger",
             {
                 "state_active": len(airport_active),
                 "state_closed": len(airport_closed),
                 "master_positions": int(master_airport.get("positions") or 0),
                 "master_closed": int(master_airport.get("closed") or 0),
+                "master_position_rows": len(master_airport_position_rows),
+                "state_realized_pnl_usd": state_airport_pnl,
+                "master_realized_pnl_usd": master_airport_pnl,
+                "pnl_delta_usd": round(master_airport_pnl - state_airport_pnl, 8),
             },
         ),
         check(

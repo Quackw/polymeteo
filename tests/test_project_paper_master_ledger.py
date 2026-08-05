@@ -264,3 +264,89 @@ def test_airport_transition_official_close_is_separate_and_clean_with_weather() 
     assert payload["summary"]["by_version"]["airport_transition_shadow_v1"]["closed"] == 1
     assert payload["summary"]["clean_evidence_positions"]["wins"] == 1
     assert next(row for row in rows if row["closed"])["evidence"]["official_weather_final_c"] == 35.0
+
+
+def test_airport_transition_replacement_history_is_separate_accounting_leg() -> None:
+    rows = normalize_airport_transition_shadow_state({
+        "active_positions": {
+            "EHAM|2026-08-05": {
+                "token_id": "new-token", "side": "YES", "bucket_label": "33",
+                "stake_usd": .72, "entry_fee_usd": .03, "entry_average_ask": .04,
+                "prior_realized_pnl_usd": -.17,
+                "replacement_history": [{
+                    "replacement_id": "replace-1",
+                    "sold_token_id": "old-token",
+                    "bought_token_id": "new-token",
+                    "sold_bucket_label": "32",
+                    "bought_bucket_label": "33",
+                    "side": "YES",
+                    "closed_at_utc": "2026-08-05T06:00:00+00:00",
+                    "replacement_realized_pnl_usd": -.17,
+                    "replacement_economics": {"old_entry_cost_usd": 1.04},
+                }],
+            },
+        },
+    })
+    payload = build_master(rows)
+
+    assert len(rows) == 2
+    replacement = next(
+        row for row in rows
+        if row["accounting_component"] == "replacement_realized_leg"
+    )
+    assert replacement["closed"] is True
+    assert replacement["pnl_after_costs_usd"] == -.17
+    assert payload["summary"]["by_version"]["airport_transition_shadow_v1"][
+        "pnl_after_costs_usd"
+    ] == -.17
+    assert payload["summary"]["clean_evidence_positions"][
+        "pnl_after_costs_usd"
+    ] == -.17
+
+
+def test_airport_transition_legacy_replacement_carry_is_not_lost() -> None:
+    rows = normalize_airport_transition_shadow_state({
+        "active_positions": {
+            "EDDM|2026-08-05": {
+                "token_id": "current-token", "side": "YES", "bucket_label": "37",
+                "stake_usd": 1.0, "entry_fee_usd": .02,
+                "prior_realized_pnl_usd": -1.06579968,
+            },
+        },
+    })
+    payload = build_master(rows)
+
+    carry = next(
+        row for row in rows
+        if row["accounting_component"] == "legacy_replacement_carry"
+    )
+    assert carry["source_anomaly"] == "replacement_leg_detail_unavailable"
+    assert carry["pnl_after_costs_usd"] == -1.06579968
+    assert payload["summary"]["by_version"]["airport_transition_shadow_v1"][
+        "pnl_after_costs_usd"
+    ] == -1.0658
+
+
+def test_airport_transition_settlement_and_replacements_are_not_double_counted() -> None:
+    rows = normalize_airport_transition_shadow_state({
+        "closed_positions": {
+            "EDDM|2026-08-04": {
+                "token_id": "final-token", "side": "YES", "bucket_label": "37",
+                "official_result_confirmed": True, "final_value_per_share": 1.0,
+                "current_leg_pnl_after_costs_usd": .8,
+                "position_pnl_after_costs_usd": .5,
+                "prior_realized_pnl_usd": -.3,
+                "replacement_history": [{
+                    "replacement_id": "replace-old",
+                    "sold_token_id": "old-token", "side": "YES",
+                    "replacement_realized_pnl_usd": -.3,
+                }],
+            },
+        },
+    })
+    summary = build_master(rows)["summary"]["by_version"][
+        "airport_transition_shadow_v1"
+    ]
+
+    assert summary["closed"] == 2
+    assert summary["pnl_after_costs_usd"] == .5

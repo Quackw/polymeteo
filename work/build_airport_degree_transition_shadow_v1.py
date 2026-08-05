@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from copy import deepcopy
 import hashlib
 import json
 import os
@@ -780,6 +781,38 @@ def apply_combined_portfolio(
             + float(current.get("entry_fee_usd") or 0.0)
         )
         replacement_realized = sale_net - old_entry_cost
+        replacement_history = deepcopy(current.get("replacement_history") or [])
+        replacement_payload = {
+            "exposure_key": key,
+            "sold_token_id": current.get("token_id"),
+            "bought_token_id": token,
+            "sold_bucket_label": current.get("bucket_label"),
+            "bought_bucket_label": selection.get("bucket_label"),
+            "side": current.get("side"),
+            "closed_at_utc": event.get("decision_at_utc") or event.get("captured_at_utc"),
+            "capture_generation_id": event.get("capture_generation_id"),
+            "replacement_realized_pnl_usd": round(replacement_realized, 8),
+            "replacement_economics": {
+                "old_shares": current.get("shares"),
+                "old_average_bid": sold.get("average_bid"),
+                "old_bid_depth_usd": old_quote.get("bid_depth_usd"),
+                "old_spread": old_quote.get("spread"),
+                "exit_fee_usd": round(exit_fee, 8),
+                "sale_net_usd": round(sale_net, 8),
+                "old_entry_cost_usd": round(old_entry_cost, 8),
+                "new_average_ask": (economics.get("fill") or {}).get("average_ask"),
+                "new_ask_depth_usd": (selection.get("quote") or {}).get("ask_depth_usd"),
+                "new_spread": (selection.get("quote") or {}).get("spread"),
+                "new_entry_fee_usd": economics.get("entry_fee_usd"),
+                "new_principal_usd": round(new_principal, 8),
+                "hold_expected_value_usd": hold_expected,
+                "switch_expected_terminal_value_usd": round(switch_terminal, 8),
+            },
+        }
+        replacement_payload["replacement_id"] = hashlib.sha256(
+            _canonical(replacement_payload).encode("utf-8")
+        ).hexdigest()
+        replacement_history.append(replacement_payload)
         state["cash_usd"] = float(state["cash_usd"]) + sale_net - total_needed
         state["realized_pnl_usd"] = (
             float(state.get("realized_pnl_usd") or 0.0) + replacement_realized
@@ -800,6 +833,7 @@ def apply_combined_portfolio(
                 + replacement_realized,
                 8,
             ),
+            "replacement_history": replacement_history,
         }
         actions.append({
             "exposure_key": key, "action": "REPLACE", "sold_token_id": current.get("token_id"),
@@ -807,22 +841,8 @@ def apply_combined_portfolio(
             "replacement_realized_pnl_usd": round(replacement_realized, 8),
             "switch_expected_terminal_value_usd": round(switch_terminal, 8),
             "switch_expected_increment_usd": round(float(switch_increment), 8),
-            "replacement_economics": {
-                "old_shares": current.get("shares"),
-                "old_average_bid": sold.get("average_bid"),
-                "old_bid_depth_usd": old_quote.get("bid_depth_usd"),
-                "old_spread": old_quote.get("spread"),
-                "exit_fee_usd": round(exit_fee, 8),
-                "sale_net_usd": round(sale_net, 8),
-                "old_entry_cost_usd": round(old_entry_cost, 8),
-                "new_average_ask": (economics.get("fill") or {}).get("average_ask"),
-                "new_ask_depth_usd": (selection.get("quote") or {}).get("ask_depth_usd"),
-                "new_spread": (selection.get("quote") or {}).get("spread"),
-                "new_entry_fee_usd": economics.get("entry_fee_usd"),
-                "new_principal_usd": round(new_principal, 8),
-                "hold_expected_value_usd": hold_expected,
-                "switch_expected_terminal_value_usd": round(switch_terminal, 8),
-            },
+            "replacement_id": replacement_payload["replacement_id"],
+            "replacement_economics": replacement_payload["replacement_economics"],
         })
     action_keys = {str(action.get("exposure_key") or "") for action in actions}
     for key, action in settled_now.items():

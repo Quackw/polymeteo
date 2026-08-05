@@ -336,7 +336,11 @@ def normalize_airport_transition_shadow_state(
                 and raw.get("official_result_confirmed") is True
                 and raw.get("final_value_per_share") in {0.0, 1.0}
             )
-            pnl = fnum(raw.get("position_pnl_after_costs_usd")) if closed else None
+            pnl = fnum(raw.get("current_leg_pnl_after_costs_usd")) if closed else None
+            if closed and pnl is None:
+                total = fnum(raw.get("position_pnl_after_costs_usd"))
+                prior = fnum(raw.get("prior_realized_pnl_usd")) or 0.0
+                pnl = total - prior if total is not None else None
             weather_confirmed = raw.get("official_weather_result_confirmed") is True
             proof_tier = (
                 "airport_transition_entry_exchange_settlement_and_official_weather"
@@ -355,6 +359,7 @@ def normalize_airport_transition_shadow_state(
                 "lane": "airport_degree_transition",
                 "model_version": "airport_transition_shadow_v1",
                 "source_record_id": str(record_id),
+                "accounting_component": "position_current_leg",
                 "station": station.upper(),
                 "market_date": market_date,
                 "city": raw.get("city"),
@@ -384,6 +389,99 @@ def normalize_airport_transition_shadow_state(
                     else "official_weather_closeout_unproven"
                 ),
             })
+            replacement_history = raw.get("replacement_history")
+            replacement_history = (
+                replacement_history if isinstance(replacement_history, list) else []
+            )
+            recorded_prior = 0.0
+            for index, replacement in enumerate(replacement_history):
+                if not isinstance(replacement, Mapping):
+                    continue
+                replacement_pnl = fnum(
+                    replacement.get("replacement_realized_pnl_usd")
+                )
+                if replacement_pnl is None:
+                    continue
+                recorded_prior += replacement_pnl
+                replacement_id = str(
+                    replacement.get("replacement_id")
+                    or f"{record_id}|replacement|{index}"
+                )
+                sold_token = replacement.get("sold_token_id")
+                replacement_side = replacement.get("side") or raw.get("side")
+                output.append({
+                    "model_position_key": (
+                        "airport_degree_transition_shadow_v1|replacement|"
+                        f"{replacement_id}"
+                    ),
+                    "exposure_key": exposure_key(
+                        station, market_date, sold_token, replacement_side,
+                        replacement.get("sold_bucket_label"),
+                    ),
+                    "lane": "airport_degree_transition",
+                    "model_version": "airport_transition_shadow_v1",
+                    "source_record_id": replacement_id,
+                    "accounting_component": "replacement_realized_leg",
+                    "station": station.upper(),
+                    "market_date": market_date,
+                    "city": raw.get("city"),
+                    "bucket": replacement.get("sold_bucket_label"),
+                    "side": normalized_side(replacement_side),
+                    "token_id": sold_token,
+                    "entry_price": None,
+                    "entry_cost_usd": (
+                        fnum((replacement.get("replacement_economics") or {}).get(
+                            "old_entry_cost_usd"
+                        ))
+                    ),
+                    "opened_at_utc": None,
+                    "closed_at_utc": replacement.get("closed_at_utc"),
+                    "status": "replacement_realized",
+                    "closed": True,
+                    "outcome": _outcome(replacement_pnl, closed=True),
+                    "pnl_after_costs_usd": replacement_pnl,
+                    "proof_tier": "airport_transition_replacement_execution_proven",
+                    "evidence": dict(replacement),
+                    "source_anomaly": None,
+                })
+            prior_realized = fnum(raw.get("prior_realized_pnl_usd")) or 0.0
+            legacy_carry = round(prior_realized - recorded_prior, 8)
+            if abs(legacy_carry) > 1e-8:
+                carry_id = f"{record_id}|legacy_replacement_carry"
+                output.append({
+                    "model_position_key": (
+                        "airport_degree_transition_shadow_v1|replacement_carry|"
+                        f"{record_id}"
+                    ),
+                    "exposure_key": exposure_key(
+                        station, market_date, carry_id, "PAIR", "legacy",
+                    ),
+                    "lane": "airport_degree_transition",
+                    "model_version": "airport_transition_shadow_v1",
+                    "source_record_id": carry_id,
+                    "accounting_component": "legacy_replacement_carry",
+                    "station": station.upper(),
+                    "market_date": market_date,
+                    "city": raw.get("city"),
+                    "bucket": None,
+                    "side": "PAIR",
+                    "token_id": None,
+                    "entry_price": None,
+                    "entry_cost_usd": None,
+                    "opened_at_utc": None,
+                    "closed_at_utc": raw.get("opened_at_utc"),
+                    "status": "legacy_replacement_carry",
+                    "closed": True,
+                    "outcome": _outcome(legacy_carry, closed=True),
+                    "pnl_after_costs_usd": legacy_carry,
+                    "proof_tier": "airport_transition_replacement_legacy_carry",
+                    "evidence": {
+                        "reason": "pre_history_replacement_pnl_preserved",
+                        "prior_realized_pnl_usd": prior_realized,
+                        "history_realized_pnl_usd": round(recorded_prior, 8),
+                    },
+                    "source_anomaly": "replacement_leg_detail_unavailable",
+                })
     return output
 
 
@@ -477,6 +575,7 @@ def build_master(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
             "entry_passport_exchange_settlement_and_official_weather",
             "full_entry_passport_and_closeout",
             "airport_transition_entry_exchange_settlement_and_official_weather",
+            "airport_transition_replacement_execution_proven",
         }
         and row.get("source_anomaly") is None
     ]

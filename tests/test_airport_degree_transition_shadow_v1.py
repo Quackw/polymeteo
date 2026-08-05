@@ -496,7 +496,17 @@ def test_combined_portfolio_replacement_uses_real_old_bid_before_new_ask() -> No
         - actions[0]["replacement_economics"]["hold_expected_value_usd"],
         8,
     )
-    assert state["active_positions"]["WMKK|2026-08-03"]["replaced_token_id"] == "yes-31"
+    active = state["active_positions"]["WMKK|2026-08-03"]
+    assert active["replaced_token_id"] == "yes-31"
+    assert len(active["replacement_history"]) == 1
+    replacement = active["replacement_history"][0]
+    assert replacement["replacement_id"] == actions[0]["replacement_id"]
+    assert replacement["sold_token_id"] == "yes-31"
+    assert replacement["bought_token_id"] == "yes-32"
+    assert replacement["replacement_realized_pnl_usd"] == actions[0][
+        "replacement_realized_pnl_usd"
+    ]
+    assert replacement["replacement_economics"] == economics
 
 
 def test_existing_active_position_is_migrated_to_station_passport_without_reopening() -> None:
