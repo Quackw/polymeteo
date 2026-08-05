@@ -134,6 +134,40 @@ def position_contract(position: dict[str, Any]) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def canonical_station_source_kind(station: str) -> str | None:
+    """Resolve legacy generic contracts through today's station passport.
+
+    Older paper positions stored ``market_station_contract`` instead of the
+    concrete settlement source.  The closeout collector must not guess from a
+    hard-coded station list when the canonical station passport is available.
+    This only selects the evidence collector; it does not mutate the archived
+    entry passport or influence a trading decision.
+    """
+
+    root = str(ROOT)
+    inserted = root not in sys.path
+    if inserted:
+        sys.path.insert(0, root)
+    try:
+        from core.market_source_passports import market_source_passport
+
+        settlement_source = str(
+            market_source_passport(station).settlement_source or ""
+        ).lower()
+    except Exception:
+        return None
+    finally:
+        if inserted and root in sys.path:
+            sys.path.remove(root)
+    if "weather underground" in settlement_source:
+        return "wu_daily_history"
+    if "noaa" in settlement_source:
+        return "noaa_wrh_timeseries"
+    if "hko daily extract" in settlement_source:
+        return "hko_daily_extract"
+    return None
+
+
 def source_kind(position: dict[str, Any]) -> str:
     contract = position_contract(position)
     official = str((contract.get("source_roles") or {}).get("official_settlement") or "").lower()
@@ -142,7 +176,13 @@ def source_kind(position: dict[str, Any]) -> str:
         return "hko_daily_extract"
     if "weather_underground" in official:
         return "wu_daily_history"
-    if station in {"LLBG", "LTFM", "UUWW"} or "noaa" in official:
+    if "noaa" in official:
+        return "noaa_wrh_timeseries"
+    canonical_kind = canonical_station_source_kind(station)
+    if canonical_kind is not None:
+        return canonical_kind
+    # Compatibility fallback if the canonical registry cannot be imported.
+    if station in {"LLBG", "LTFM", "UUWW"}:
         return "noaa_wrh_timeseries"
     return "source_unknown"
 

@@ -139,6 +139,77 @@ def test_unknown_airport_position_does_not_silently_default_to_wu() -> None:
     assert requests[0]["source_kind"] == "source_unknown"
 
 
+def test_legacy_generic_contract_uses_current_station_specific_source() -> None:
+    legacy = {"closed": {
+        "LLBG|2026-08-03": position("LLBG", "market_station_contract"),
+        "LTFM|2026-08-03": position("LTFM", "market_station_contract"),
+    }}
+    requests = closeouts.required_station_dates(legacy)
+    by_key = {f"{row['station']}|{row['market_date']}": row for row in requests}
+    assert by_key["LLBG|2026-08-03"]["source_kind"] == "wu_daily_history"
+    assert by_key["LTFM|2026-08-03"]["source_kind"] == "noaa_wrh_timeseries"
+
+
+def test_explicit_legacy_source_still_wins_over_current_station_registry() -> None:
+    legacy = {"closed": {
+        "LLBG|2026-08-03": position("LLBG", "NOAA WRH timeseries Temp / LLBG"),
+    }}
+    requests = closeouts.required_station_dates(legacy)
+    assert requests[0]["source_kind"] == "noaa_wrh_timeseries"
+
+
+def test_legacy_generic_llbg_closeout_uses_final_wu_not_preliminary_noaa(
+    tmp_path: Path,
+) -> None:
+    class LlbgWu:
+        @staticmethod
+        def fetch_wu_daily_history_summary(station):
+            assert station == "LLBG"
+            return {
+                "validTimeLocal": ["2026-08-03T07:00:00+03:00"],
+                "validTimeUtc": [1785729600],
+                "temperatureMax": [35.0],
+                "temperatureMin": [24.0],
+            }
+
+        @staticmethod
+        def build_wu_history_confirm_entry(
+            station, config, raw, *, target_local_date, now_utc
+        ):
+            return {
+                "icao": station,
+                "target_local_date": target_local_date,
+                "current_local_date": "2026-08-05",
+                "source_row_valid_local": raw["validTimeLocal"][0],
+                "source_row_valid_utc": raw["validTimeUtc"][0],
+                "source_summary_max_c": raw["temperatureMax"][0],
+                "source_summary_min_c": raw["temperatureMin"][0],
+                "source_summary_bucket": 35,
+                "finalized": True,
+                "confirm_status": "finalized_confirmed",
+                "source_url": "https://example.test/wu/LLBG",
+                "fetched_at_utc": "2026-08-05T17:50:00Z",
+            }
+
+    state = {"closed": {
+        "LLBG|2026-08-03": position("LLBG", "market_station_contract"),
+    }}
+    board = closeouts.build(
+        state,
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        collected_at="2026-08-05T17:50:00Z",
+        wu_context=({"LLBG": {"tz": "Asia/Jerusalem"}}, LlbgWu()),
+        noaa_opener=lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("NOAA must not be called for canonical WU settlement")
+        ),
+    )
+    passport = board["passports"]["LLBG|2026-08-03"]
+    assert passport["source_kind"] == "wu_daily_history"
+    assert passport["status"] == "PROVEN"
+    assert passport["official_daily_max_c"] == 35.0
+
+
 def test_wu_open_day_is_not_mislabeled_as_final(tmp_path: Path) -> None:
     class OpenWu(FakeWu):
         @staticmethod
