@@ -1,4 +1,12 @@
-from work.notify_weather_price_dislocation import build_message, find_events
+from pathlib import Path
+
+import pytest
+
+from work.notify_weather_price_dislocation import (
+    build_message,
+    find_events,
+    require_shadow_only_runtime,
+)
 
 
 def book(
@@ -84,3 +92,24 @@ def test_non_executable_dip_does_not_alert():
     rows = moscow_rows()
     rows[2]["fill_1usd"]["fully_filled"] = False
     assert find_events(rows, {}) == []
+
+
+def test_shadow_only_runtime_rejects_telegram_enable(monkeypatch):
+    monkeypatch.setenv("WEATHER_DISLOCATION_TELEGRAM_ENABLED", "true")
+    with pytest.raises(RuntimeError, match="shadow-only"):
+        require_shadow_only_runtime()
+
+
+def test_shadow_only_runtime_accepts_disabled_telegram(monkeypatch):
+    monkeypatch.setenv("WEATHER_DISLOCATION_TELEGRAM_ENABLED", "false")
+    require_shadow_only_runtime()
+
+
+def test_systemd_unit_is_defence_in_depth_shadow_only():
+    unit = (
+        Path(__file__).parents[1]
+        / "deploy/systemd/weather-price-dislocation-observer.service"
+    ).read_text(encoding="utf-8")
+    assert "Environment=WEATHER_DISLOCATION_TELEGRAM_ENABLED=false" in unit
+    assert "notify_weather_price_dislocation.py --dry-run" in unit
+    assert "WEATHER_DISLOCATION_TELEGRAM_ENABLED=true" not in unit

@@ -4,7 +4,8 @@
 The watcher is deliberately independent from READY, paper positions, live
 orders, risk and settlement.  It reads append-only order-book evidence,
 compares the current bucket with its nearest neighbour and adds weather
-context.  Telegram delivery is optional; every detected event is journalled.
+context.  This observer is permanently shadow-only: every detected event is
+journalled and this module has no Telegram delivery path.
 """
 
 from __future__ import annotations
@@ -18,9 +19,9 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from work.notify_weather_ready_telegram import load_env_file, send_telegram
+    from work.notify_weather_ready_telegram import load_env_file
 except ModuleNotFoundError:  # Direct execution from /opt/.../work.
-    from notify_weather_ready_telegram import load_env_file, send_telegram
+    from notify_weather_ready_telegram import load_env_file
 
 
 ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path.cwd()))
@@ -43,6 +44,16 @@ MIN_REFERENCE_BID = float(os.environ.get("WEATHER_DISLOCATION_MIN_REFERENCE_BID"
 MIN_NEIGHBOUR_BID = float(os.environ.get("WEATHER_DISLOCATION_MIN_NEIGHBOUR_BID", "0.25"))
 MIN_NEIGHBOUR_GAIN = float(os.environ.get("WEATHER_DISLOCATION_MIN_NEIGHBOUR_GAIN", "0.15"))
 SEED_BYTES = int(os.environ.get("WEATHER_DISLOCATION_SEED_BYTES", str(64 * 1024 * 1024)))
+
+
+def require_shadow_only_runtime() -> None:
+    """Fail closed if an obsolete deployment tries to enable Telegram."""
+    raw = os.environ.get("WEATHER_DISLOCATION_TELEGRAM_ENABLED", "false")
+    if str(raw).strip().lower() not in {"", "0", "false", "no", "off"}:
+        raise RuntimeError(
+            "price-dislocation observer is shadow-only; "
+            "WEATHER_DISLOCATION_TELEGRAM_ENABLED must remain false"
+        )
 
 
 def parse_time(value: Any) -> datetime | None:
@@ -416,6 +427,7 @@ def main() -> int:
     args = parser.parse_args()
 
     load_env_file()
+    require_shadow_only_runtime()
     state = read_json(STATE_PATH)
     sent_keys = set(state.get("sent_keys") or [])
     if args.replay:
@@ -444,19 +456,15 @@ def main() -> int:
             if (parse_time(row.get("captured_at_utc")) or newest) >= history_cutoff
         ]
     events = [] if args.prime else find_events(combined, latest_weather_rows(), sent_keys)
-    delivered = 0
     for event in events:
         message = build_message(event)
-        record = {**event, "message": message, "telegram_attempted": not args.dry_run}
-        if not args.dry_run and os.environ.get("WEATHER_DISLOCATION_TELEGRAM_ENABLED", "false").lower() == "true":
-            response = send_telegram(message)
-            record["telegram_response"] = response
-            record["telegram_ok"] = bool(response.get("ok")) if isinstance(response, dict) else False
-            if record["telegram_ok"]:
-                sent_keys.add(event["event_key"])
-                delivered += 1
-        else:
-            record["telegram_ok"] = None
+        record = {
+            **event,
+            "message": message,
+            "delivery_mode": "shadow_only",
+            "telegram_attempted": False,
+            "telegram_ok": None,
+        }
         append_jsonl(JOURNAL_PATH, record)
     state.update(
         {
@@ -465,17 +473,29 @@ def main() -> int:
             "history": combined,
             "sent_keys": sorted(sent_keys)[-2000:],
             "last_detected": len(events),
-            "last_delivered": delivered,
+            "last_delivered": 0,
             "safety": {
                 "ready_unchanged": True,
                 "orders_unchanged": True,
                 "risk_unchanged": True,
+                "telegram_sent": False,
+                "delivery_mode": "shadow_only",
             },
         }
     )
     if not args.replay:
         write_json(STATE_PATH, state)
-    print(json.dumps({"detected": len(events), "delivered": delivered, "prime": args.prime}, ensure_ascii=False))
+    print(
+        json.dumps(
+            {
+                "detected": len(events),
+                "delivered": 0,
+                "delivery_mode": "shadow_only",
+                "prime": args.prime,
+            },
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 
