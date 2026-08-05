@@ -280,10 +280,16 @@ def build_atomic_probability_passport(
         max_weather_age_minutes = (
             90.0 if reference_source == "accumulated_metar" else 30.0
         )
+        official_final_available = (
+            _num(source_contract.get("market_final_daily_max_c")) is not None
+        )
         if (
-            source_age is None
-            or source_age < -5.0
-            or source_age > max_weather_age_minutes
+            not official_final_available
+            and (
+                source_age is None
+                or source_age < -5.0
+                or source_age > max_weather_age_minutes
+            )
         ):
             missing.append("weather_freshness")
         if current_index is None:
@@ -296,9 +302,22 @@ def build_atomic_probability_passport(
         future_event_pending = bool(
             capture_local_date and local_date and local_date > capture_local_date
         )
+        past_event_pending_closeout = bool(
+            capture_local_date
+            and local_date
+            and local_date < capture_local_date
+            and source_aligned
+            and not official_final_available
+            and not [item for item in missing if item != "weather_freshness"]
+        )
+        pending = list(missing)
+        if past_event_pending_closeout and "official_final" not in pending:
+            pending.append("official_final")
         event_status = (
             "future_event_pending"
             if future_event_pending
+            else "past_event_pending_closeout"
+            if past_event_pending_closeout
             else "complete" if not missing else "source_missing"
         )
         unavailable_roles = [
@@ -315,8 +334,17 @@ def build_atomic_probability_passport(
                 "market_unit": first.get("market_unit"),
                 "bucket_rule": source_contract.get("bucket_rule") or ("one_decimal_floor" if icao == "HKO" else "market_intervals"),
                 "source_status": event_status,
-                "source_missing": [] if future_event_pending else missing,
-                "source_pending": missing if future_event_pending else [],
+                "source_missing": (
+                    []
+                    if future_event_pending or past_event_pending_closeout
+                    else missing
+                ),
+                "source_pending": (
+                    pending
+                    if future_event_pending or past_event_pending_closeout
+                    else []
+                ),
+                "past_event_pending_closeout": past_event_pending_closeout,
                 "capture_local_date": capture_local_date,
                 "weather": {
                     "source": source_contract.get("market_reference_source"),

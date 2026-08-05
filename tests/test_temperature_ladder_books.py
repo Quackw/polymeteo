@@ -561,6 +561,145 @@ def test_hko_decimal_bucket_uses_floor_ranges_not_half_degree_rounding():
     assert MODULE.interval_contains(29.0, exact) is False
 
 
+def test_hko_market_day_loader_uses_newest_causal_archived_snapshot(tmp_path):
+    latest = tmp_path / "hko_latest.json"
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    latest.write_text(json.dumps({
+        "station": "HKO",
+        "actual_observation_station": "HKO",
+        "date": "2026-08-06",
+        "generated_at_utc": "2026-08-05T18:00:00+00:00",
+    }))
+    rows = [
+        {
+            "station": "HKO",
+            "actual_observation_station": "HKO",
+            "date": "2026-08-05",
+            "generated_at_utc": "2026-08-05T15:00:00+00:00",
+            "hko_running_daily_max_c": 33.1,
+        },
+        {
+            "station": "HKO",
+            "actual_observation_station": "HKO",
+            "date": "2026-08-05",
+            "generated_at_utc": "2026-08-05T19:00:00+00:00",
+            "hko_running_daily_max_c": 99.0,
+        },
+        {
+            "station": "HKO",
+            "actual_observation_station": "VHHH",
+            "date": "2026-08-05",
+            "generated_at_utc": "2026-08-05T16:00:00+00:00",
+            "hko_running_daily_max_c": 40.0,
+        },
+    ]
+    (archive / "snapshots_2026-08-05.jsonl").write_text(
+        "\n".join(json.dumps(row) for row in rows) + "\n"
+    )
+
+    selected = MODULE.load_hko_official_for_market_date(
+        latest,
+        archive,
+        "2026-08-05",
+        reference_utc="2026-08-05T18:30:00+00:00",
+    )
+
+    assert selected["date"] == "2026-08-05"
+    assert selected["generated_at_utc"] == "2026-08-05T15:00:00+00:00"
+    assert selected["hko_running_daily_max_c"] == 33.1
+
+
+def test_hko_market_day_loader_keeps_mismatch_when_archive_has_no_evidence(
+    tmp_path,
+):
+    latest = tmp_path / "hko_latest.json"
+    latest.write_text(json.dumps({
+        "station": "HKO",
+        "actual_observation_station": "HKO",
+        "date": "2026-08-06",
+        "generated_at_utc": "2026-08-05T18:00:00+00:00",
+    }))
+
+    selected = MODULE.load_hko_official_for_market_date(
+        latest,
+        tmp_path / "missing-archive",
+        "2026-08-05",
+        reference_utc="2026-08-05T18:30:00+00:00",
+    )
+
+    assert selected["date"] == "2026-08-06"
+
+
+def test_hko_enrichment_uses_prior_station_day_archive_after_rollover(
+    monkeypatch,
+    tmp_path,
+):
+    latest = tmp_path / "hko_latest.json"
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    latest.write_text(json.dumps({
+        "station": "HKO",
+        "actual_observation_station": "HKO",
+        "date": "2026-08-06",
+        "generated_at_utc": "2026-08-05T18:55:00+00:00",
+        "hko_running_daily_max_c": 28.3,
+    }))
+    archived = {
+        "station": "HKO",
+        "actual_observation_station": "HKO",
+        "date": "2026-08-05",
+        "generated_at_utc": "2026-08-05T15:59:46+00:00",
+        "observed_at_utc": "2026-08-05T15:50:00+00:00",
+        "age_minutes": 9.8,
+        "hko_current_temp_c": 28.2,
+        "hko_running_daily_max_c": 33.1,
+        "hko_final_daily_max_c": None,
+        "live_source_status": "live_provisional_available",
+        "final_source_status": "final_not_published",
+        "settlement_source_status": "verified_live_provisional",
+        "live_source": "Hong Kong Observatory Regional Weather",
+        "settlement_source": "HKO Daily Extract",
+        "aviation_context": {
+            "station": "VHHH",
+            "decision_influence": False,
+        },
+    }
+    (archive / "snapshots_2026-08-05.jsonl").write_text(
+        json.dumps(archived) + "\n"
+    )
+    monkeypatch.setattr(MODULE, "latest_model", lambda _path: {})
+    monkeypatch.setattr(MODULE, "latest_herbie", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_guidance", lambda _paths: {})
+    monkeypatch.setattr(MODULE, "load_day_state", lambda _path: {})
+    monkeypatch.setattr(
+        MODULE, "now_utc", lambda: "2026-08-05T19:00:00+00:00"
+    )
+
+    result = MODULE.enrich_targets([{
+        "icao": "HKO",
+        "city": "Hong Kong",
+        "local_date": "2026-08-05",
+        "market_unit": "C",
+        "bucket_c": 33,
+        "bucket_label": "33°C",
+        "side": "YES",
+    }], hko_official_path=latest, hko_archive_dir=archive)[0]
+
+    facts = result["weather_facts"]
+    contract = facts["market_source_contract_v10"]
+    assert facts["date_aligned"] is True
+    assert facts["hko_running_daily_max_c"] == 33.1
+    assert facts["hko_final_source_status"] == "final_not_published"
+    assert contract["market_date"] == "2026-08-05"
+    assert contract["market_station"] == "HKO"
+    assert contract["settlement_station"] == "HKO"
+    assert contract["nearby_aviation_reference"] == "VHHH"
+    assert contract["market_reference_max_c"] == 33.1
+    assert contract["market_final_daily_max_c"] is None
+
+
 def test_hko_atomic_enrichment_overlays_city_truth_and_nests_vhhh(monkeypatch, tmp_path):
     official_path = tmp_path / "hko.json"
     official_path.write_text(json.dumps({

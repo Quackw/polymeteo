@@ -38,6 +38,9 @@ HERBIE_FUSION = ROOT / "outputs" / "weather_herbie_live_fusion.csv"
 DAY_STATE = Path(os.environ.get("WEATHER_DAY_STATE_PATH", ROOT / "outputs" / "weather_day_state_full_shadow.json"))
 US_OFFICIAL_SNAPSHOT = ROOT / "outputs" / "us_official_source_snapshot.json"
 HKO_OFFICIAL_SNAPSHOT = ROOT / "outputs" / "hko_official_temperature_latest.json"
+HKO_OFFICIAL_ARCHIVE_DIR = (
+    ROOT / "outputs" / "hko_official_temperature_archive"
+)
 WU_HISTORY_SNAPSHOT = Path(
     os.environ.get(
         "WEATHER_WU_HISTORY_CONFIRM_PATH",
@@ -359,6 +362,70 @@ def load_hko_official(path: Path) -> dict[str, Any]:
     except (FileNotFoundError, json.JSONDecodeError, OSError):
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def load_hko_official_for_market_date(
+    latest_path: Path,
+    archive_dir: Path,
+    market_date: str,
+    *,
+    reference_utc: Any,
+) -> dict[str, Any]:
+    """Select the newest causal HKO snapshot for one station-day.
+
+    After local midnight the latest file correctly rolls to the new HKO day.
+    Still-open prior-day market rows must use their immutable archived HKO
+    snapshot instead of being mislabeled as a generic source failure.
+    """
+
+    reference = parse_time(reference_utc)
+
+    def eligible(payload: Any) -> bool:
+        if not isinstance(payload, dict):
+            return False
+        if str(payload.get("station") or "").upper() != "HKO":
+            return False
+        if (
+            str(payload.get("actual_observation_station") or "").upper()
+            != "HKO"
+        ):
+            return False
+        if str(payload.get("date") or "") != market_date:
+            return False
+        generated = parse_time(payload.get("generated_at_utc"))
+        if generated is not None and generated.tzinfo is None:
+            generated = generated.replace(tzinfo=timezone.utc)
+        if reference is not None and reference.tzinfo is None:
+            reference_with_zone = reference.replace(tzinfo=timezone.utc)
+        else:
+            reference_with_zone = reference
+        return bool(
+            generated is not None
+            and (
+                reference_with_zone is None
+                or generated <= reference_with_zone
+            )
+        )
+
+    latest = load_hko_official(latest_path)
+    if eligible(latest):
+        return latest
+
+    archive = archive_dir / f"snapshots_{market_date}.jsonl"
+    selected: dict[str, Any] = {}
+    selected_at: datetime | None = None
+    for payload in read_jsonl(archive):
+        if not eligible(payload):
+            continue
+        generated = parse_time(payload.get("generated_at_utc"))
+        if generated is not None and generated.tzinfo is None:
+            generated = generated.replace(tzinfo=timezone.utc)
+        if generated is not None and (
+            selected_at is None or generated > selected_at
+        ):
+            selected = payload
+            selected_at = generated
+    return selected or latest
 
 
 def load_wu_history_confirm(path: Path) -> dict[str, dict[str, Any]]:
@@ -765,12 +832,13 @@ def enrich_targets(
     targets: list[dict[str, Any]],
     *,
     hko_official_path: Path = HKO_OFFICIAL_SNAPSHOT,
+    hko_archive_dir: Path = HKO_OFFICIAL_ARCHIVE_DIR,
     wu_history_path: Path = WU_HISTORY_SNAPSHOT,
     wu_fast_current_path: Path = WU_FAST_CURRENT_STATE,
 ) -> list[dict[str, Any]]:
     ifs=latest_model(MODEL_DIR/"ifs_tmax_shadow.jsonl");aifs=latest_model(MODEL_DIR/"aifs_tmax_shadow.jsonl");herbie=latest_herbie(HERBIE_FUSION)
     hm=datetime.fromtimestamp(HERBIE_FUSION.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if HERBIE_FUSION.exists() else None
-    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); hko_official=load_hko_official(hko_official_path); wu_history=load_wu_history_confirm(wu_history_path); wu_fast_current=load_wu_fast_current(wu_fast_current_path); weather_time=now_utc()
+    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); wu_history=load_wu_history_confirm(wu_history_path); wu_fast_current=load_wu_fast_current(wu_fast_current_path); weather_time=now_utc(); hko_by_date={}
     dm=datetime.fromtimestamp(DAY_STATE.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if DAY_STATE.exists() else None
     out=[]
     for target in targets:
@@ -786,11 +854,18 @@ def enrich_targets(
             key[0], key[1], wu_fast_current, weather_time
         )
         if key[0] == "HKO":
+            if key[1] not in hko_by_date:
+                hko_by_date[key[1]] = load_hko_official_for_market_date(
+                    hko_official_path,
+                    hko_archive_dir,
+                    key[1],
+                    reference_utc=weather_time,
+                )
             facts = apply_hko_official_weather(
                 facts,
                 station="HKO",
                 market_date=key[1],
-                official_payload=hko_official,
+                official_payload=hko_by_date[key[1]],
                 reference_utc=weather_time,
             )
         source_state = dict(states.get(key[0], {}))
