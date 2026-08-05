@@ -584,13 +584,26 @@ def collect_noaa(
         if str(timestamp or "")[:10] == market_date and (value := number(raw_value)) is not None
     ]
     aligned = observed_station == station
+    next_day_observations = [
+        str(timestamp)
+        for timestamp in times
+        if len(str(timestamp or "")) >= 10
+        and str(timestamp)[:10] > market_date
+    ]
     detail = {
         "reported_station": observed_station or None,
         "timezone": row.get("TIMEZONE"),
         "observations": len(values),
         "first_observation_local": times[0] if times else None,
         "last_observation_local": times[-1] if times else None,
-        "source_note": "weather.gov WRH labels displayed observations preliminary",
+        "first_next_day_observation_local": (
+            next_day_observations[0] if next_day_observations else None
+        ),
+        "market_contract_freeze_trigger_observed": bool(next_day_observations),
+        "source_note": (
+            "WRH labels displayed observations preliminary; the Polymarket "
+            "contract freezes revisions once the first next-day datapoint is published"
+        ),
     }
     if not aligned or not values:
         return {
@@ -602,9 +615,23 @@ def collect_noaa(
             "source_payload_sha256": canonical_hash(raw),
             "source_detail": detail,
         }
+    if next_day_observations:
+        return finalized_passport(
+            request,
+            collected_at=collected_at,
+            value_c=max(values),
+            source_url="https://www.weather.gov/wrh/timeseries?"
+            + urllib.parse.urlencode({"site": station}),
+            source_observed_at=next_day_observations[0],
+            source_payload_hash=canonical_hash(raw),
+            detail={
+                **detail,
+                "finalization_rule": "polymarket_first_next_day_datapoint_freeze",
+            },
+        )
     # WRH itself labels these displayed observations preliminary and subject
-    # to later quality control.  Preserve the day maximum, but never call it a
-    # finalized official result without a separate final product.
+    # to later quality control.  Before the market's explicit next-day freeze
+    # trigger, preserve the day maximum but do not call it finalized.
     return {
         **passport,
         "status": "PARTIAL",

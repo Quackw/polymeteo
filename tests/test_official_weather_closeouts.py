@@ -415,6 +415,69 @@ def test_noaa_wrh_max_is_retained_but_not_false_finalized() -> None:
     assert passport["status"] == "PARTIAL"
     assert passport["source_finalized"] is False
     assert passport["reason"] == "noaa_wrh_daily_max_preliminary_not_finalized"
+    assert passport["source_detail"]["market_contract_freeze_trigger_observed"] is False
+
+
+def test_noaa_target_day_finalizes_after_next_day_freeze_trigger() -> None:
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return self.body
+
+    def opener(request, timeout):
+        if request.full_url.endswith("apiKey.js"):
+            return Response(b"var mesoToken='public-token';")
+        return Response(
+            json.dumps(
+                {
+                    "STATION": [
+                        {
+                            "STID": "LTFM",
+                            "TIMEZONE": "Europe/Istanbul",
+                            "OBSERVATIONS": {
+                                "date_time": [
+                                    "2026-08-03T14:00:00+0300",
+                                    "2026-08-03T23:50:00+0300",
+                                    "2026-08-04T00:20:00+0300",
+                                ],
+                                "air_temp_set_1": [27.0, 28.0, 22.0],
+                            },
+                        }
+                    ]
+                }
+            ).encode()
+        )
+
+    request = {
+        "station": "LTFM",
+        "market_date": "2026-08-03",
+        "source_kind": "noaa_wrh_timeseries",
+        "settlement_source": "NOAA WRH timeseries Temp / LTFM",
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+    }
+    passport = closeouts.collect_noaa(
+        request, collected_at="2026-08-03T21:00:00Z", opener=opener
+    )
+    assert passport["official_daily_max_c"] == 28.0
+    assert passport["status"] == "PROVEN"
+    assert passport["source_finalized"] is True
+    assert passport["reason"] == "official_station_date_daily_max_finalized"
+    assert passport["source_detail"]["market_contract_freeze_trigger_observed"] is True
+    assert passport["source_detail"]["first_next_day_observation_local"] == (
+        "2026-08-04T00:20:00+0300"
+    )
+    assert passport["source_detail"]["finalization_rule"] == (
+        "polymarket_first_next_day_datapoint_freeze"
+    )
 
 
 def test_hko_fetches_target_date_final_when_live_archive_has_no_final() -> None:
