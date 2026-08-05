@@ -31,7 +31,7 @@ DEFAULT_FIFTH_JOURNAL = ROOT / "outputs/aviation_weather_enriched_v1/journal.jso
 DEFAULT_PROFILES = ROOT / "config/peak_timing_profiles.json"
 DEFAULT_OUTPUT_DIR = ROOT / "outputs/peak_timing_shadow_v2"
 DEFAULT_PAPER_CANDIDATES = ROOT / "outputs/next_degree_selector_shadow.json"
-DEFAULT_LADDER_LATEST = ROOT / "outputs/temperature_ladder_books/latest.json"
+DEFAULT_LADDER_LATEST = ROOT / "outputs/temperature_ladder_books/weather_latest.json"
 DEFAULT_MARKET_BOOK_DIRS = (
     ROOT / "outputs/temperature_ladder_books",
     ROOT / "outputs/us_temperature_ladder_books",
@@ -223,6 +223,8 @@ def supplement_weather_rows_from_ladder(
 
     if ladder_latest is None:
         return 0
+    if not ladder_latest.exists() and ladder_latest.name == "weather_latest.json":
+        ladder_latest = ladder_latest.with_name("latest.json")
     payload = read_json(ladder_latest)
     source_rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
     added = 0

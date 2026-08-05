@@ -73,6 +73,54 @@ def test_complete_latest_snapshot_keeps_unchanged_books_for_downstream(tmp_path)
     }
 
 
+def test_compact_weather_snapshot_deduplicates_books_without_hiding_variants(
+    tmp_path,
+):
+    path = tmp_path / "weather_latest.json"
+    rows = [
+        {
+            "icao": "EHAM",
+            "city": "Amsterdam",
+            "local_date": "2026-08-05",
+            "captured_at_utc": "2026-08-05T12:00:00+00:00",
+            "capture_generation_id": "g1",
+            "token_id": "current",
+            "weather_facts": {"current_temp_c": 30.0},
+        },
+        {
+            "icao": "EHAM",
+            "city": "Amsterdam",
+            "local_date": "2026-08-05",
+            "captured_at_utc": "2026-08-05T12:00:00+00:00",
+            "capture_generation_id": "g1",
+            "token_id": "plus-1",
+            "weather_facts": {
+                "current_temp_c": 30.0,
+                "observed_max_c": 31.0,
+            },
+        },
+    ]
+
+    MODULE.write_weather_latest_snapshot(
+        path,
+        rows,
+        "2026-08-05T12:00:00+00:00",
+        generation_id="g1",
+        builder_sha256="b" * 64,
+    )
+
+    payload = json.loads(path.read_text())
+    assert payload["schema_version"] == "temperature_ladder_weather_latest_v1"
+    assert payload["capture_generation_id"] == "g1"
+    assert payload["row_count"] == 1
+    assert payload["observations_preserved_in_full_snapshot"] is True
+    assert payload["safety"]["decision_influence"] is False
+    assert payload["rows"][0]["source_row_count"] == 2
+    assert payload["rows"][0]["weather_variant_count"] == 2
+    assert len(payload["rows"][0]["weather_variant_hashes"]) == 2
+    assert payload["rows"][0]["weather_facts"]["observed_max_c"] == 31.0
+
+
 def test_active_source_target_inventory_deduplicates_ladder_sides(tmp_path):
     path = tmp_path / "active_source_targets.json"
     rows = [

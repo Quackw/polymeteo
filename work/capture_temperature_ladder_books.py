@@ -1008,6 +1008,95 @@ def write_latest_snapshot(
     )
 
 
+def write_weather_latest_snapshot(
+    path: Path,
+    rows: list[dict[str, Any]],
+    captured_at: str,
+    *,
+    generation_id: str | None = None,
+    builder_sha256: str | None = None,
+) -> None:
+    """Publish one compact weather row per station/day.
+
+    The complete books remain in ``latest.json`` and the append-only journal.
+    This sidecar only prevents weather-only consumers from materialising the
+    many repeated order-book rows in memory.
+    """
+
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    variants: dict[tuple[str, str], set[str]] = {}
+    source_counts: dict[tuple[str, str], int] = {}
+    for row in rows:
+        station = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        facts = row.get("weather_facts")
+        if not station or not local_date or not isinstance(facts, dict):
+            continue
+        key = (station, local_date)
+        source_counts[key] = source_counts.get(key, 0) + 1
+        facts_text = json.dumps(
+            facts,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        variants.setdefault(key, set()).add(
+            hashlib.sha256(facts_text.encode("utf-8")).hexdigest()
+        )
+        candidate = {
+            "icao": station,
+            "city": row.get("city") or station,
+            "local_date": local_date,
+            "captured_at_utc": row.get("captured_at_utc") or captured_at,
+            "capture_generation_id": (
+                row.get("capture_generation_id") or generation_id
+            ),
+            "weather_facts": facts,
+        }
+        previous = grouped.get(key)
+        candidate_score = sum(value is not None for value in facts.values())
+        previous_facts = previous.get("weather_facts") if previous else {}
+        previous_score = sum(
+            value is not None for value in previous_facts.values()
+        )
+        if previous is None or candidate_score > previous_score:
+            grouped[key] = candidate
+
+    compact_rows = []
+    for key in sorted(grouped):
+        compact_rows.append(
+            {
+                **grouped[key],
+                "source_row_count": source_counts[key],
+                "weather_variant_count": len(variants[key]),
+                "weather_variant_hashes": sorted(variants[key]),
+                "decision_influence": False,
+            }
+        )
+    atomic_json(
+        path,
+        {
+            "schema_version": "temperature_ladder_weather_latest_v1",
+            "captured_at_utc": captured_at,
+            "capture_generation_id": generation_id,
+            "evidence_builder_sha256": builder_sha256,
+            "row_count": len(compact_rows),
+            "source_full_snapshot": "latest.json",
+            "observations_preserved_in_full_snapshot": True,
+            "safety": {
+                "paper_only": True,
+                "decision_influence": False,
+                "live_enabled": False,
+                "orders_sent": False,
+                "telegram_sent": False,
+                "risk_changed": False,
+            },
+            "rows": compact_rows,
+        },
+        compact=True,
+    )
+
+
 def write_active_source_targets(
     path: Path,
     rows: list[dict[str, Any]],
@@ -1201,6 +1290,13 @@ def capture(cache: Path, out_dir: Path, workers: int = 12, timeout: float = 8.0,
     # one calculation even when one of those books did not change this cycle.
     write_latest_snapshot(
         out_dir / "latest.json",
+        rows,
+        captured_at,
+        generation_id=generation_id,
+        builder_sha256=builder_sha256,
+    )
+    write_weather_latest_snapshot(
+        out_dir / "weather_latest.json",
         rows,
         captured_at,
         generation_id=generation_id,

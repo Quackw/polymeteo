@@ -584,6 +584,39 @@ def test_ladder_fallback_retains_station_without_physics_verdict(tmp_path: Path)
     assert retained["decision_influence"] is False
 
 
+def test_ladder_weather_sidecar_falls_back_to_full_snapshot(tmp_path: Path) -> None:
+    full = tmp_path / "latest.json"
+    full.write_text(
+        json.dumps(
+            {
+                "captured_at_utc": "2026-08-03T11:50:00Z",
+                "rows": [
+                    {
+                        "icao": "ZBAA",
+                        "local_date": "2026-08-03",
+                        "weather_facts": {
+                            "date_aligned": True,
+                            "current_temp_c": 35.0,
+                            "observed_max_c": 36.0,
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    weather = {}
+
+    added = shadow.supplement_weather_rows_from_ladder(
+        weather,
+        tmp_path / "weather_latest.json",
+        not_after=datetime(2026, 8, 3, 12, 0, tzinfo=timezone.utc),
+    )
+
+    assert added == 1
+    assert weather[("ZBAA", "2026-08-03")]["decision_influence"] is False
+
+
 def test_shadow_attaches_causal_executable_market_movement(tmp_path: Path) -> None:
     fifth = tmp_path / "fifth.jsonl"
     profiles = tmp_path / "profiles.json"
