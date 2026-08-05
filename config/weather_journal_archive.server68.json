@@ -23,6 +23,12 @@
       "directory": "outputs/degree_transition_fee_v4/census_archive",
       "glob": "prefilter_signals.*.jsonl",
       "date_regex": ".*_(\\d{4}-\\d{2}-\\d{2})\\.[0-9TZ]+\\.jsonl$"
+    },
+    {
+      "name": "degree_transition_fee_v9_census_archive",
+      "directory": "outputs/degree_transition_fee_v9/census_archive",
+      "glob": "prefilter_signals.*.jsonl",
+      "date_regex": ".*_(\\d{4}-\\d{2}-\\d{2})\\.[0-9TZ]+\\.jsonl$"
     }
   ]
 }

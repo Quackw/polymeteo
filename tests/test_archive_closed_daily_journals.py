@@ -14,6 +14,20 @@ from work.archive_closed_daily_journals import (
 )
 
 
+def test_server68_config_archives_current_fee_v9_census() -> None:
+    config_path = (
+        Path(__file__).resolve().parents[1]
+        / "config"
+        / "weather_journal_archive.server68.json"
+    )
+    config = json.loads(config_path.read_text(encoding="utf-8"))
+
+    targets = {row["name"]: row for row in config["targets"]}
+    target = targets["degree_transition_fee_v9_census_archive"]
+    assert target["directory"] == "outputs/degree_transition_fee_v9/census_archive"
+    assert target["glob"] == "prefilter_signals.*.jsonl"
+
+
 def config(root: Path) -> dict:
     return {
         "root": str(root),
