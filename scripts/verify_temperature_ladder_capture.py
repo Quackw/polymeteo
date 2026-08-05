@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import tempfile
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -26,6 +27,108 @@ EXPECTED_SAFETY = {
     "telegram_sent": False,
     "risk_changed": False,
 }
+
+
+def compact_verification_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Retain only fields used by the bounded structural verifier."""
+
+    weather = row.get("weather_facts")
+    weather = weather if isinstance(weather, dict) else {}
+    contract = weather.get("market_source_contract_v10")
+    contract = contract if isinstance(contract, dict) else {}
+    wu_fast = weather.get("wu_fast_current")
+    wu_fast = wu_fast if isinstance(wu_fast, dict) else {}
+    return {
+        key: row.get(key)
+        for key in (
+            "icao",
+            "local_date",
+            "side",
+            "token_id",
+            "bucket_c",
+            "bucket_interval_market_unit",
+            "capture_generation_id",
+            "evidence_builder_sha256",
+            "fetch_status",
+            "best_bid",
+            "best_ask",
+            "bid_depth_usd",
+            "ask_depth_usd",
+            "spread",
+            "fill_1usd",
+            "execution_cost_observation",
+        )
+    } | {
+        "weather_facts": {
+            "capture_generation_id": weather.get("capture_generation_id"),
+            "observed_max_market_unit": weather.get(
+                "observed_max_market_unit"
+            ),
+            "source_status": weather.get("source_status"),
+            "observation_time_status": weather.get("observation_time_status"),
+            "market_source_contract_v10": {
+                "source_roles": contract.get("source_roles")
+            },
+            "wu_fast_current": {
+                "source_status": wu_fast.get("source_status"),
+                "capture_generation_id": wu_fast.get(
+                    "capture_generation_id"
+                ),
+            },
+        },
+        "evidence_status": {
+            "decision_influence": (
+                row.get("evidence_status") or {}
+            ).get("decision_influence")
+            if isinstance(row.get("evidence_status"), dict)
+            else None
+        },
+    }
+
+
+def load_compact_snapshot(path: Path) -> dict[str, Any]:
+    """Decode a large snapshot row-by-row without materialising book depth."""
+
+    marker = re.compile(r'"rows"\s*:\s*\[')
+    decoder = json.JSONDecoder()
+    with path.open("r", encoding="utf-8") as stream:
+        prefix = ""
+        remainder = ""
+        while True:
+            chunk = stream.read(1024 * 1024)
+            if not chunk:
+                raise json.JSONDecodeError("rows array missing", prefix, len(prefix))
+            prefix += chunk
+            match = marker.search(prefix)
+            if match:
+                remainder = prefix[match.end():]
+                header = json.loads(prefix[:match.start()] + '"rows":[]}')
+                break
+        rows: list[dict[str, Any]] = []
+        buffer = remainder
+        array_done = False
+        while not array_done:
+            buffer = buffer.lstrip()
+            if buffer.startswith(","):
+                buffer = buffer[1:].lstrip()
+            if buffer.startswith("]"):
+                array_done = True
+                break
+            try:
+                value, offset = decoder.raw_decode(buffer)
+            except json.JSONDecodeError:
+                chunk = stream.read(1024 * 1024)
+                if not chunk:
+                    raise
+                buffer += chunk
+                continue
+            if isinstance(value, dict):
+                rows.append(compact_verification_row(value))
+            else:
+                rows.append(value)
+            buffer = buffer[offset:]
+    header["rows"] = rows
+    return header
 
 
 def parse_time(value: Any) -> datetime | None:
@@ -149,10 +252,13 @@ def inspect_snapshot(
     errors: list[str] = []
     warnings: list[str] = []
     try:
-        # Avoid holding both a multi-megabyte text copy and the decoded object
-        # graph at once.  The verifier runs under a fixed 100 MB cgroup limit.
-        with path.open("r", encoding="utf-8") as stream:
-            payload = json.load(stream)
+        if include_role_observations:
+            # Avoid holding both a multi-megabyte text copy and the decoded
+            # object graph at once.
+            with path.open("r", encoding="utf-8") as stream:
+                payload = json.load(stream)
+        else:
+            payload = load_compact_snapshot(path)
     except (OSError, json.JSONDecodeError) as exc:
         return {"path": str(path), "status": "FAIL", "errors": [f"unreadable:{exc}"], "warnings": []}
     if not isinstance(payload, dict):

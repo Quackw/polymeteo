@@ -205,6 +205,24 @@ def test_snapshot_is_streamed_without_a_second_full_text_copy(tmp_path, monkeypa
     assert result["status"] == "PASS"
 
 
+def test_compact_loader_drops_depth_arrays_but_preserves_invariants(tmp_path):
+    path = snapshot(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["rows"][0]["asks_top"] = [
+        {"price": 0.1, "size": 1.0, "unused": "x" * 1000}
+    ]
+    payload["rows"][0]["model_features"] = {"unused": "y" * 1000}
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    compact = MODULE.load_compact_snapshot(path)
+
+    assert compact["row_count"] == 4
+    assert len(compact["rows"]) == 4
+    assert "asks_top" not in compact["rows"][0]
+    assert "model_features" not in compact["rows"][0]
+    assert compact["rows"][0]["capture_generation_id"] == "generation-a"
+
+
 def test_official_fallback_counts_as_available_weather_source(tmp_path):
     path = snapshot(tmp_path)
     payload = json.loads(path.read_text(encoding="utf-8"))
