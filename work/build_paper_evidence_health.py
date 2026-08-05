@@ -9,6 +9,7 @@ trading, or Telegram.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -54,6 +55,27 @@ def check(name: str, state: str, reason: str, evidence: dict[str, Any]) -> dict[
     return {"invariant": name, "state": state, "reason": reason, "evidence": evidence}
 
 
+def file_sha256(path: Path) -> str | None:
+    try:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
+
+
+def age_minutes(value: Any, now: datetime) -> float | None:
+    try:
+        observed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if observed.tzinfo is None:
+        observed = observed.replace(tzinfo=timezone.utc)
+    return max(0.0, (now - observed.astimezone(timezone.utc)).total_seconds() / 60.0)
+
+
 def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
     board = read_json(outputs / "degree_transition_v10_shadow" / "latest.json")
@@ -88,6 +110,8 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     airport_transition_index = read_json(
         outputs / "airport_degree_transition_shadow_v1" / "journal" / "index.json"
     )
+    airport_state_path = outputs / "airport_degree_transition_shadow_v1" / "state.json"
+    airport_state_sha256 = file_sha256(airport_state_path)
     cases = board.get("cases") if isinstance(board.get("cases"), list) else []
     atomic_cases = sum(case.get("atomic_generation_status") == "complete" for case in cases if isinstance(case, dict))
     selections = [
@@ -183,6 +207,31 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         and master_v11_weather_confirmed == v11_state_weather_confirmed
     )
     airport_generation = str(airport_transition.get("capture_generation_id") or "")
+    airport_state_generation = str(
+        airport_transition_state.get("last_capture_generation_id") or ""
+    )
+    airport_age = age_minutes(airport_transition.get("generated_at_utc"), now)
+    master_age = age_minutes(master.get("generated_at_utc"), now)
+    master_airport_manifest = next(
+        (
+            row for row in master.get("source_manifests") or []
+            if isinstance(row, dict)
+            and row.get("model_version") == "airport_transition_shadow_v1"
+        ),
+        {},
+    )
+    master_airport_state_sha256 = str(master_airport_manifest.get("sha256") or "")
+    airport_generation_aligned = bool(
+        airport_generation and airport_generation == airport_state_generation
+    )
+    airport_master_snapshot_aligned = bool(
+        airport_state_sha256
+        and airport_state_sha256 == master_airport_state_sha256
+    )
+    current_input_ages = [age for age in (airport_age, master_age) if age is not None]
+    input_snapshot_fresh = bool(
+        len(current_input_ages) == 2 and max(current_input_ages) <= 15.0
+    )
     airport_health_invariants = {
         str(row.get("invariant")): str(row.get("status"))
         for row in airport_transition_health.get("invariants") or []
@@ -304,6 +353,30 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     city_current_no_evidence = int(city_summary.get("current_day_no_evidence") or 0)
     city_current_events = int(city_summary.get("current_day_events") or 0)
     checks = [
+        check(
+            "health_input_snapshot",
+            "BROKEN"
+            if (airport_generation and airport_state_generation and not airport_generation_aligned)
+            or (airport_state_sha256 and master_airport_state_sha256 and not airport_master_snapshot_aligned)
+            else "PROVEN"
+            if airport_generation_aligned and airport_master_snapshot_aligned and input_snapshot_fresh
+            else "NO_EVIDENCE",
+            "latest_generation_state_and_master_hash_are_current"
+            if airport_generation_aligned and airport_master_snapshot_aligned and input_snapshot_fresh
+            else "latest_generation_or_master_hash_contradicts"
+            if (airport_generation and airport_state_generation and not airport_generation_aligned)
+            or (airport_state_sha256 and master_airport_state_sha256 and not airport_master_snapshot_aligned)
+            else "current_generation_or_master_snapshot_is_stale_or_missing",
+            {
+                "airport_board_generation": airport_generation or None,
+                "airport_state_generation": airport_state_generation or None,
+                "airport_board_age_minutes": round(airport_age, 3) if airport_age is not None else None,
+                "master_age_minutes": round(master_age, 3) if master_age is not None else None,
+                "maximum_allowed_age_minutes": 15.0,
+                "airport_state_sha256": airport_state_sha256,
+                "master_manifest_state_sha256": master_airport_state_sha256 or None,
+            },
+        ),
         check(
             "runtime_topology_ownership",
             topology_status if topology_status in {"PROVEN", "NO_EVIDENCE", "BROKEN"} else "NO_EVIDENCE",
@@ -536,6 +609,16 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         "schema_version": "paper_evidence_health_v1",
         "generated_at_utc": now.astimezone(timezone.utc).isoformat(),
         "overall_status": overall,
+        "input_snapshot": {
+            "airport_board_generation": airport_generation or None,
+            "airport_state_generation": airport_state_generation or None,
+            "accounting_epoch_id": airport_transition_state.get("accounting_epoch_id"),
+            "accounting_contract_version": airport_transition_state.get(
+                "accounting_contract_version"
+            ),
+            "airport_state_sha256": airport_state_sha256,
+            "master_manifest_state_sha256": master_airport_state_sha256 or None,
+        },
         "checks": checks,
         "city_station_day_health": city_station_day,
         "policy": "read_only; missing evidence is never treated as success; all observations remain retained",

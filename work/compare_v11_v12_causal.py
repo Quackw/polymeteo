@@ -10,6 +10,7 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from collections.abc import Iterable, Iterator
 from typing import Any
 
 
@@ -57,21 +58,27 @@ def atomic_json(path: Path, payload: dict[str, Any]) -> None:
             os.unlink(temporary)
 
 
-def journal_records(directory: Path) -> list[dict[str, Any]]:
-    records: list[dict[str, Any]] = []
+def journal_records(directory: Path) -> Iterator[dict[str, Any]]:
+    """Yield journal rows without retaining the multi-hundred-MB archive.
+
+    A v12 JSONL row contains the complete board.  Keeping every parsed row in
+    a list made the small v11 comparison grow with the entire archive and hit
+    the service memory limit.  The causal comparison only needs one compact
+    best match per v11 station-day.
+    """
     for path in sorted(directory.glob("decisions_*.jsonl")):
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            stream = path.open("r", encoding="utf-8")
         except OSError:
             continue
-        for line in lines:
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(row, dict):
-                records.append(row)
-    return records
+        with stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(row, dict):
+                    yield row
 
 
 def station_date(position: dict[str, Any]) -> tuple[str, str]:
@@ -111,25 +118,50 @@ def record_event(
     return receipt, selected
 
 
-def causal_record(
-    records: list[dict[str, Any]],
-    *,
-    station: str,
-    market_date: str,
-    cutoff: datetime,
-) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None] | None:
-    candidates = []
+def compact_record_match(
+    record: dict[str, Any],
+    receipt: dict[str, Any],
+    selected: dict[str, Any] | None,
+) -> dict[str, Any]:
+    selection = (selected or {}).get("single_monetary_shadow_selection") or {}
+    role = selection.get("role")
+    alternatives = (selected or {}).get("alternatives") or {}
+    return {
+        "board_generated_at_utc": record.get("board_generated_at_utc"),
+        "capture_generation_id": record.get("capture_generation_id"),
+        "receipt_selected": receipt.get("selected"),
+        "event": {
+            "single_monetary_shadow_selection": selection,
+            "alternatives": {role: alternatives.get(role)} if role else {},
+        }
+        if selected is not None
+        else None,
+    }
+
+
+def causal_matches(
+    records: Iterable[dict[str, Any]],
+    targets: dict[str, tuple[str, str, datetime]],
+) -> dict[str, dict[str, Any]]:
+    """Find latest causal matches in one streaming pass over the journal."""
+    best: dict[str, tuple[datetime, dict[str, Any]]] = {}
     for record in records:
         generated = parse_time(record.get("board_generated_at_utc"))
-        if generated is None or generated > cutoff:
+        if generated is None:
             continue
-        receipt, selected = record_event(record, station, market_date)
-        if receipt is not None:
-            candidates.append((generated, record, receipt, selected))
-    if not candidates:
-        return None
-    _, record, receipt, selected = max(candidates, key=lambda row: row[0])
-    return record, receipt, selected
+        for target_id, (station, market_date, cutoff) in targets.items():
+            if generated > cutoff:
+                continue
+            prior = best.get(target_id)
+            if prior is not None and prior[0] >= generated:
+                continue
+            receipt, selected = record_event(record, station, market_date)
+            if receipt is not None:
+                best[target_id] = (
+                    generated,
+                    compact_record_match(record, receipt, selected),
+                )
+    return {key: value[1] for key, value in best.items()}
 
 
 def c_to_market(value_c: float, unit: str) -> float:
@@ -182,11 +214,12 @@ def score_v12(
 
 def build(
     v11_state: dict[str, Any],
-    records: list[dict[str, Any]],
+    records: Iterable[dict[str, Any]],
     closeouts: dict[str, Any],
 ) -> dict[str, Any]:
     weather = closeouts.get("passports") if isinstance(closeouts.get("passports"), dict) else {}
-    positions: list[dict[str, Any]] = []
+    source_positions: list[tuple[str, str, dict[str, Any]]] = []
+    targets: dict[str, tuple[str, str, datetime]] = {}
     for lifecycle in ("closed", "active"):
         collection = v11_state.get(lifecycle)
         if not isinstance(collection, dict):
@@ -194,6 +227,15 @@ def build(
         for key, position in collection.items():
             if not isinstance(position, dict):
                 continue
+            target_id = f"{lifecycle}:{key}"
+            source_positions.append((target_id, str(key), position))
+            station, market_date = station_date(position)
+            cutoff = parse_time(position.get("opened_at_utc"))
+            if station and market_date and cutoff is not None:
+                targets[target_id] = (station, market_date, cutoff)
+    matches = causal_matches(records, targets)
+    positions: list[dict[str, Any]] = []
+    for target_id, key, position in source_positions:
             station, market_date = station_date(position)
             cutoff = parse_time(position.get("opened_at_utc"))
             row = {
@@ -214,12 +256,7 @@ def build(
                     }
                 )
                 continue
-            match = causal_record(
-                records,
-                station=station,
-                market_date=market_date,
-                cutoff=cutoff,
-            )
+            match = matches.get(target_id)
             if match is None:
                 positions.append(
                     {
@@ -229,7 +266,7 @@ def build(
                     }
                 )
                 continue
-            record, receipt, event = match
+            event = match.get("event")
             selection = (event or {}).get("single_monetary_shadow_selection") or {}
             score = score_v12(event, weather.get(str(key)))
             positions.append(
@@ -237,9 +274,9 @@ def build(
                     **row,
                     "comparison_status": "PROVEN",
                     "reason": "same_station_date_v12_record_known_by_v11_entry_time",
-                    "v12_board_generated_at_utc": record.get("board_generated_at_utc"),
-                    "v12_capture_generation_id": record.get("capture_generation_id"),
-                    "v12_selected": receipt.get("selected"),
+                    "v12_board_generated_at_utc": match.get("board_generated_at_utc"),
+                    "v12_capture_generation_id": match.get("capture_generation_id"),
+                    "v12_selected": match.get("receipt_selected"),
                     "v12_role": selection.get("role"),
                     "v12_bucket": selection.get("bucket_label"),
                     "selection_agreement": (

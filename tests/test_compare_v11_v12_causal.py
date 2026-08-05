@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 
@@ -88,3 +89,45 @@ def test_same_event_pre_entry_v12_board_is_compared_and_scored():
     assert row["selection_agreement"] is False
     assert row["v12_score"]["won"] is True
     assert row["v12_score"]["hold_pnl_after_entry_costs_usd"] == 0.98
+
+
+def test_journal_is_streamed_and_only_compact_match_is_retained(tmp_path: Path, monkeypatch):
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    path = journal / "decisions_2026-08-03.jsonl"
+    irrelevant = record("2026-08-03T14:58:00Z")
+    irrelevant["large_unused_board"] = "x" * 1_000_000
+    path.write_text(json.dumps(irrelevant) + "\n" + json.dumps(record("2026-08-03T14:59:00Z")) + "\n")
+
+    original = Path.read_text
+    def reject_bulk_journal_read(self, *args, **kwargs):
+        if self == path:
+            raise AssertionError("journal must be streamed, not read_text() into memory")
+        return original(self, *args, **kwargs)
+    monkeypatch.setattr(Path, "read_text", reject_bulk_journal_read)
+
+    report = compare.build(v11(), compare.journal_records(journal), closeout())
+    assert report["summary"]["causally_comparable"] == 1
+    assert "large_unused_board" not in report["positions"][0]
+
+
+def test_each_position_uses_its_own_cutoff_for_same_station_day():
+    state = v11("2026-08-03T15:00:00Z")
+    state["active"] = {
+        "duplicate-research-leg": {
+            **state["closed"]["LIMC|2026-08-03"],
+            "opened_at_utc": "2026-08-03T14:58:30Z",
+        }
+    }
+    report = compare.build(
+        state,
+        [record("2026-08-03T14:58:00Z"), record("2026-08-03T14:59:00Z")],
+        closeout(),
+    )
+    by_key = {row["position_key"]: row for row in report["positions"]}
+    assert by_key["LIMC|2026-08-03"]["v12_board_generated_at_utc"] == (
+        "2026-08-03T14:59:00Z"
+    )
+    assert by_key["duplicate-research-leg"]["v12_board_generated_at_utc"] == (
+        "2026-08-03T14:58:00Z"
+    )

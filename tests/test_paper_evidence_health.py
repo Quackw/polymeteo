@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import hashlib
+from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
 import sys
@@ -16,11 +18,16 @@ def write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     report = build(tmp_path)
     assert report["overall_status"] == "BROKEN"  # missing safety boundary is unsafe
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["weather_to_book_generation"]["state"] == "NO_EVIDENCE"
+    assert checks["health_input_snapshot"]["state"] == "NO_EVIDENCE"
     assert checks["city_station_day_contracts"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["evidence"]["missing_entry_execution_proof"] == 0
@@ -123,12 +130,32 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "closed": {"one": {"official_weather_result_confirmed": True}},
         "active": {"two": {}},
     })
+    state_path = tmp_path / "airport_degree_transition_shadow_v1/state.json"
+    write_json(state_path, {
+        "last_capture_generation_id": "airport-generation-1",
+        "accounting_epoch_id": "epoch-1",
+        "accounting_contract_version": "airport_transition_money_contract_v2",
+        "realized_pnl_usd": 2.0,
+        "active_positions": {},
+        "closed_positions": {
+            "WMKK|2026-08-03": {
+                "official_result_confirmed": True,
+                "final_value_per_share": 1.0,
+                "position_pnl_after_costs_usd": 2.0,
+            }
+        },
+    })
+    now = datetime(2026, 8, 5, 12, 5, tzinfo=timezone.utc)
     write_json(tmp_path / "project_paper_accounting/master.json", {
+        "generated_at_utc": "2026-08-05T12:04:00Z",
         "summary": {"by_version": {
             "v11": {"positions": 2},
             "airport_transition_shadow_v1": {"positions": 1, "closed": 1},
         }},
-        "source_manifests": [{"model_version": "v11"}],
+        "source_manifests": [
+            {"model_version": "v11"},
+            {"model_version": "airport_transition_shadow_v1", "sha256": sha256(state_path)},
+        ],
         "rows": [
             {
                 "model_version": "v11",
@@ -145,6 +172,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     })
     write_json(tmp_path / "airport_degree_transition_shadow_v1/latest.json", {
         "capture_generation_id": "airport-generation-1",
+        "generated_at_utc": "2026-08-05T12:03:00Z",
     })
     write_json(tmp_path / "airport_degree_transition_shadow_v1/health.json", {
         "overall_status": "NO_EVIDENCE",
@@ -157,17 +185,6 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                 "missing_bid_not_fabricated",
             )
         ],
-    })
-    write_json(tmp_path / "airport_degree_transition_shadow_v1/state.json", {
-        "realized_pnl_usd": 2.0,
-        "active_positions": {},
-        "closed_positions": {
-            "WMKK|2026-08-03": {
-                "official_result_confirmed": True,
-                "final_value_per_share": 1.0,
-                "position_pnl_after_costs_usd": 2.0,
-            }
-        },
     })
     write_json(tmp_path / "airport_degree_transition_shadow_v1/journal/index.json", {
         "journal_rows": 1,
@@ -192,10 +209,11 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
             "v12_scored": 1,
         }
     })
-    report = build(tmp_path)
+    report = build(tmp_path, now=now)
     assert report["overall_status"] == "NEEDS_EVIDENCE"
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["v12_four_way_shadow"]["state"] == "PROVEN"
+    assert checks["health_input_snapshot"]["state"] == "PROVEN"
     assert checks["city_station_day_contracts"]["state"] == "PROVEN"
     assert checks["v12_promotion_gate"]["state"] == "NO_EVIDENCE"
     assert all(
@@ -318,6 +336,63 @@ def test_daily_health_service_reads_airport_transition_proof_artifacts() -> None
     assert "airport_degree_transition_shadow_v1/journal/index.json" in service
     assert "build_city_station_day_health.py" in service
     assert "config/peak_timing_profiles.json" in service
+
+
+def test_health_snapshot_mismatch_is_never_green(tmp_path: Path) -> None:
+    state_path = tmp_path / "airport_degree_transition_shadow_v1/state.json"
+    write_json(state_path, {
+        "last_capture_generation_id": "state-generation",
+        "active_positions": {},
+        "closed_positions": {},
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/latest.json", {
+        "capture_generation_id": "board-generation",
+        "generated_at_utc": "2026-08-05T12:00:00Z",
+    })
+    write_json(tmp_path / "project_paper_accounting/master.json", {
+        "generated_at_utc": "2026-08-05T12:00:00Z",
+        "source_manifests": [{
+            "model_version": "airport_transition_shadow_v1",
+            "sha256": "not-the-current-state-hash",
+        }],
+    })
+    now = datetime(2026, 8, 5, 12, 1, tzinfo=timezone.utc)
+    row = {item["invariant"]: item for item in build(tmp_path, now=now)["checks"]}[
+        "health_input_snapshot"
+    ]
+    assert row["state"] == "BROKEN"
+    assert row["reason"] == "latest_generation_or_master_hash_contradicts"
+
+
+def test_health_snapshot_older_than_fifteen_minutes_is_no_evidence(tmp_path: Path) -> None:
+    state_path = tmp_path / "airport_degree_transition_shadow_v1/state.json"
+    write_json(state_path, {
+        "last_capture_generation_id": "generation-1",
+        "active_positions": {},
+        "closed_positions": {},
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/latest.json", {
+        "capture_generation_id": "generation-1",
+        "generated_at_utc": "2026-08-05T11:00:00Z",
+    })
+    write_json(tmp_path / "project_paper_accounting/master.json", {
+        "generated_at_utc": "2026-08-05T11:00:00Z",
+        "source_manifests": [{
+            "model_version": "airport_transition_shadow_v1",
+            "sha256": sha256(state_path),
+        }],
+    })
+    now = datetime(2026, 8, 5, 12, 0, tzinfo=timezone.utc)
+    row = {item["invariant"]: item for item in build(tmp_path, now=now)["checks"]}[
+        "health_input_snapshot"
+    ]
+    assert row["state"] == "NO_EVIDENCE"
+    assert row["evidence"]["airport_board_age_minutes"] == 60.0
+
+
+def test_health_timer_refreshes_every_five_minutes() -> None:
+    timer = (ROOT / "deploy/systemd/weather-paper-evidence-health.timer").read_text()
+    assert "OnUnitActiveSec=5min" in timer
 
 
 def test_daily_health_cli_runs_outside_repository_working_directory(tmp_path: Path) -> None:
