@@ -67,3 +67,15 @@ def test_nonblocking_integrity_gap_remains_warning(tmp_path):
     assert step["returncode"] == 1
     assert step["status"] == "warning"
     assert MODULE.aggregate_cycle_status([step]) == "warning_integrity_incomplete"
+
+
+def test_final_cycle_keeps_integrity_block_name_after_loop_sets_error():
+    steps = [
+        {
+            "name": "build_project_integrity_audit",
+            "status": "error",
+            "returncode": 2,
+        }
+    ]
+
+    assert MODULE.final_cycle_status("error", steps) == "blocked_integrity"

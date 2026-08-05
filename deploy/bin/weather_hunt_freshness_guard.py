@@ -20,6 +20,7 @@ REQUIRED_PREFIXES = (
 )
 DERIVED_BOARD_MAX_AGE_MULTIPLIER = 3
 NONCRITICAL_STATUSES = {
+    "blocked_integrity",
     "running",
     "warning_observation_incomplete",
     "warning_integrity_incomplete",

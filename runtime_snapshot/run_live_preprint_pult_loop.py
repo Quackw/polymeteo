@@ -153,6 +153,18 @@ def aggregate_cycle_status(steps: list[dict[str, Any]]) -> str:
     return "ok"
 
 
+def final_cycle_status(status: str, steps: list[dict[str, Any]]) -> str:
+    """Keep an integrity block visible without relabeling other loop errors."""
+
+    if any(
+        step.get("name") == "build_project_integrity_audit"
+        and step.get("returncode") == 2
+        for step in steps
+    ):
+        return "blocked_integrity"
+    return status if status == "error" else aggregate_cycle_status(steps)
+
+
 def write_md(payload: dict[str, Any], paths: dict[str, Path], date_str: str) -> None:
     lines = [
         f"# Live Pre-Print Loop - {date_str}",
@@ -563,8 +575,7 @@ def main() -> None:
         cycles_completed += 1
         date_str = run_date()
         paths = report_paths(date_str)
-        if status != "error":
-            status = aggregate_cycle_status(steps)
+        status = final_cycle_status(status, steps)
         payload = {
             "schema_version": 1,
             "run_date": date_str,

@@ -49,6 +49,19 @@ def test_running_cycle_is_warming_warning_not_false_green(tmp_path):
     ]
 
 
+def test_integrity_block_is_visible_but_does_not_restart_live_process(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "blocked_integrity")
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_board(tmp_path, "weather_system_control_board_", "anything")
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == []
+    assert warnings == [
+        "weather_live_preprint_loop_2026-08-03.json:status:blocked_integrity"
+    ]
+
+
 def test_critical_degradation_still_fails(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "degraded_weather_refresh")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
