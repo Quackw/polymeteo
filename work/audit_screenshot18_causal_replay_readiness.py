@@ -16,7 +16,7 @@ import json
 import math
 from pathlib import Path
 import sys
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +26,9 @@ DEFAULT_CASES = ROOT / "config/screenshot_18_control_cases.json"
 DEFAULT_PEAKS = ROOT / "config/peak_timing_profiles.json"
 
 from core.market_source_passports import market_source_passport  # noqa: E402
+from forecast.normal_bucket_probabilities import (  # noqa: E402
+    load_normal_error_calibration,
+)
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -264,7 +267,12 @@ def resolved_tokens(cache: Mapping[str, Any]) -> set[str]:
 def build(
     cases_payload: Mapping[str, Any], archive_paths: list[Path], peaks: Mapping[str, Any],
     settlement_cache: Mapping[str, Any], wu_snapshots: list[Path] | None = None,
+    *, calibration_loader: Callable[[str, str], Any] | None = None,
 ) -> dict[str, Any]:
+    if calibration_loader is None:
+        calibration_loader = lambda station, local_date: load_normal_error_calibration(
+            station, target_local_date=local_date,
+        )
     cases = [row for row in cases_payload.get("cases") or [] if isinstance(row, Mapping)]
     wanted = {(str(row.get("station") or "").upper(), str(row.get("local_date") or "")) for row in cases}
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
@@ -339,6 +347,11 @@ def build(
         entry = sum(row["four_roles"] and row["three_entry_asks"] for row in inspections)
         bid_ready = sum(row["four_roles"] and row["all_exit_bids"] for row in inspections)
         settlement_proven = bool(case_tokens[key] & settled_tokens)
+        calibration = calibration_loader(station, local_date)
+        calibration_sample_size = int(
+            getattr(calibration, "sample_size", 0) or 0
+        )
+        calibration_ready = calibration_sample_size > 0
         source_ready = bool(source or reconstructed_source)
         same_generation_ready = sum(
             row["same_generation_replay_input"] for row in inspections
@@ -346,6 +359,7 @@ def build(
         model_ready = sum(row["model_value_count"] >= 2 for row in inspections)
         causal_ready = bool(
             same_generation_ready and peak_causal and settlement_proven
+            and calibration_ready
         )
         missing = []
         if not inspections:
@@ -356,6 +370,8 @@ def build(
             missing.append("causal_station_source_at_decision_time")
         if not model_ready:
             missing.append("causal_model_values_at_decision_time")
+        if not calibration_ready:
+            missing.append("causal_probability_calibration_before_target_date")
         if not same_generation_ready:
             missing.append("same_generation_weather_model_books")
         if not peak_causal:
@@ -377,6 +393,16 @@ def build(
             "reconstructed_source_contract_generations": reconstructed_source,
             "model_ready_generations": model_ready,
             "same_generation_replay_ready_generations": same_generation_ready,
+            "money_contract_ready_generations": (
+                same_generation_ready if calibration_ready else 0
+            ),
+            "causal_probability_calibration": {
+                "status": "PROVEN" if calibration_ready else "NO_EVIDENCE",
+                "sample_size": calibration_sample_size,
+                "method": getattr(calibration, "method", None),
+                "source_sha256": getattr(calibration, "source_sha256", None),
+                "target_local_date": local_date,
+            },
             "expected_settlement_source": settlement_source or None,
             "peak_profile": {
                 "status": "PROVEN" if peak_causal else "NO_EVIDENCE",
@@ -409,6 +435,7 @@ def build(
             "legacy_weather_is_not_v12_source_proof": True,
             "missing_bid_is_not_fabricated": True,
             "settlement_used_after_decision_only": True,
+            "money_contract_requires_causal_probability_calibration": True,
         },
     }
 

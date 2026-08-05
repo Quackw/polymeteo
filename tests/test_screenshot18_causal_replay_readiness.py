@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from work.audit_screenshot18_causal_replay_readiness import (
     build, causal_wu_join, compact_row, inspect_generation,
 )
@@ -125,10 +127,15 @@ def test_build_accepts_only_causal_expected_wu_source(tmp_path):
     result = build(
         {"cases": [{"station": "KATL", "local_date": "2026-07-31"}]},
         [archive], peaks, settlement, [wu],
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12, method="all_time", source_sha256="a" * 64,
+        ),
     )
     row = result["rows"][0]
     assert row["reconstructed_source_contract_generations"] == 1
     assert row["causal_replay_readiness_status"] == "PROVEN"
+    assert row["money_contract_ready_generations"] == 1
+    assert row["causal_probability_calibration"]["status"] == "PROVEN"
 
     for book_row in book_rows:
         book_row["icao"] = "HKO"
@@ -140,6 +147,35 @@ def test_build_accepts_only_causal_expected_wu_source(tmp_path):
     )["rows"][0]
     assert hko["reconstructed_source_contract_generations"] == 0
     assert hko["causal_replay_readiness_status"] == "NO_EVIDENCE"
+
+
+def test_build_does_not_call_uncalibrated_replay_money_ready(tmp_path):
+    book_rows = generation()
+    archive = tmp_path / "books.jsonl"
+    archive.write_text(
+        "\n".join(__import__("json").dumps(row) for row in book_rows) + "\n"
+    )
+    peaks = {
+        "generated_at_utc": "2026-07-28T00:00:00Z",
+        "stations": {"TEST": {"sample_count": 3}},
+    }
+    settlement = {
+        "event": {
+            "resolution_status": "resolved",
+            "token_settlements": {"y30": 1.0},
+        }
+    }
+
+    row = build(
+        {"cases": [{"station": "TEST", "local_date": "2026-07-31"}]},
+        [archive], peaks, settlement,
+        calibration_loader=lambda _station, _date: None,
+    )["rows"][0]
+
+    assert row["same_generation_replay_ready_generations"] == 1
+    assert row["money_contract_ready_generations"] == 0
+    assert row["causal_replay_readiness_status"] == "NO_EVIDENCE"
+    assert "causal_probability_calibration_before_target_date" in row["missing_evidence"]
 
 
 def test_build_does_not_combine_model_and_source_from_different_generations(tmp_path):

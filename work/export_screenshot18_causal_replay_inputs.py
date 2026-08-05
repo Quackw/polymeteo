@@ -184,6 +184,12 @@ def _flush_generation(
         return {"status": "NO_EVIDENCE", "reason": "causal_wu_source_missing"}
     if not group or _model_count(group[0]) < 2:
         return {"status": "NO_EVIDENCE", "reason": "causal_model_values_missing"}
+    calibration = calibration_loader(station, local_date)
+    if calibration is None or int(getattr(calibration, "sample_size", 0) or 0) <= 0:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "causal_probability_calibration_missing",
+        }
 
     generation = _generation_identity(key)
     contract = _source_contract(station, local_date, decision_at, wu)
@@ -223,7 +229,7 @@ def _flush_generation(
     }
     atomic = build_atomic_probability_passport(
         source,
-        calibration_loader=calibration_loader,
+        calibration_loader=lambda _station, _date: calibration,
         reference_utc=decision_at,
         max_snapshot_age_minutes=20.0,
     )

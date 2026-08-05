@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import work.export_screenshot18_causal_replay_inputs as exporter
 from work.export_screenshot18_causal_replay_inputs import export, generation_decision_time
@@ -71,7 +72,10 @@ def test_export_builds_causal_atomic_without_settlement(tmp_path):
         [book],
         [wu],
         out,
-        calibration_loader=lambda _station, _date: None,
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12, mean_error_c=0.0, std_error_c=1.0,
+            method="all_time",
+        ),
     )
 
     assert manifest["counts"] == {"EXPORTED": 1, "NO_EVIDENCE": 0, "BROKEN": 0}
@@ -126,11 +130,47 @@ def test_export_keeps_independent_collector_generations_separate(tmp_path):
             "causal_replay_readiness_status": "PROVEN",
         }]},
         [book, duplicate], [wu], tmp_path / "out",
-        calibration_loader=lambda _station, _date: None,
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12, mean_error_c=0.0, std_error_c=1.0,
+            method="all_time",
+        ),
     )
 
     assert manifest["counts"] == {"EXPORTED": 2, "NO_EVIDENCE": 0, "BROKEN": 0}
     assert manifest["duplicate_generations_deduplicated"] == 0
+
+
+def test_export_refuses_uncalibrated_generation(tmp_path):
+    book = tmp_path / "books.jsonl"
+    rows = []
+    for label, low, high in (("30", 29.5, 30.5), ("31", 30.5, 31.5), ("32", 31.5, 32.5)):
+        rows.extend((
+            _row("YES", label, low, high, "y" + label),
+            _row("NO", label, low, high, "n" + label),
+        ))
+    book.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    wu = tmp_path / "wu.jsonl"
+    wu.write_text(json.dumps({
+        "station": "KATL", "market_date": "2026-07-30",
+        "captured_at_utc": "2026-07-30T14:59:00Z",
+        "observed_at_utc": "2026-07-30T14:58:00Z",
+        "observed_local_date": "2026-07-30", "fetch_status": "ok",
+        "effective_local_day_max_native": 86.0, "native_unit": "F",
+    }) + "\n")
+
+    manifest = export(
+        {"rows": [{
+            "station": "KATL", "local_date": "2026-07-30",
+            "causal_replay_readiness_status": "PROVEN",
+        }]},
+        [book], [wu], tmp_path / "out",
+        calibration_loader=lambda _station, _date: None,
+    )
+
+    assert manifest["counts"] == {"EXPORTED": 0, "NO_EVIDENCE": 1, "BROKEN": 0}
+    assert manifest["no_evidence_reasons"] == {
+        "causal_probability_calibration_missing": 1,
+    }
 
 
 def test_generation_decision_time_waits_for_last_exchange_book():
