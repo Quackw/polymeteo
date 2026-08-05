@@ -70,6 +70,15 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                 "observation_age_minutes": 2.0,
                 "fetch_age_minutes": 0.1,
             },
+            "model": {
+                "calibration_method": "station_error_calibration_v1",
+                "calibration_sample_size": 12,
+            },
+            "probability_surface": {
+                "status": "available",
+                "total_probability_mass": 1.0,
+                "rows": [{"bucket_label": "31", "probability": 1.0}],
+            },
             "ladder_roles": {
                 "current_yes": quote,
                 "current_no": quote,

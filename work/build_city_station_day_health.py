@@ -13,6 +13,7 @@ import argparse
 from collections import Counter
 from datetime import datetime, timezone
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -98,6 +99,56 @@ def peak_for_station(profiles: Mapping[str, Any], station: str) -> dict[str, Any
         "median_peak_local": row.get("median_peak_local"),
         "p90_local": row.get("p90_local"),
         "timing_variability": row.get("timing_variability"),
+    }
+
+
+def probability_health(event: Mapping[str, Any]) -> dict[str, Any]:
+    """Prove that the displayed probability surface has causal calibration.
+
+    A normalized surface with a fallback error distribution is useful as an
+    observation, but it is not evidence for a monetary degree choice.  The
+    transition layer already refuses such selections; this health board must
+    expose the same distinction instead of rendering the event green.
+    """
+
+    surface = (
+        event.get("probability_surface")
+        if isinstance(event.get("probability_surface"), dict)
+        else {}
+    )
+    model = event.get("model") if isinstance(event.get("model"), dict) else {}
+    status = str(surface.get("status") or "source_missing")
+    try:
+        total_mass = float(surface.get("total_probability_mass"))
+    except (TypeError, ValueError):
+        total_mass = math.nan
+    try:
+        sample_count = int(model.get("calibration_sample_size") or 0)
+    except (TypeError, ValueError):
+        sample_count = 0
+    method = str(model.get("calibration_method") or "")
+    rows = surface.get("rows") if isinstance(surface.get("rows"), list) else []
+
+    if status != "available":
+        health_status = "NO_EVIDENCE"
+        reason = "probability_surface_not_available"
+    elif not rows or not math.isfinite(total_mass) or abs(total_mass - 1.0) > 1e-5:
+        health_status = "BROKEN"
+        reason = "probability_surface_not_normalized"
+    elif sample_count <= 0 or method in {"", "fallback"}:
+        health_status = "NO_EVIDENCE"
+        reason = "probability_surface_not_causally_calibrated"
+    else:
+        health_status = "PROVEN"
+        reason = "normalized_probability_surface_with_causal_calibration"
+    return {
+        "status": health_status,
+        "reason": reason,
+        "surface_status": status,
+        "total_probability_mass": total_mass if math.isfinite(total_mass) else None,
+        "surface_rows": len(rows),
+        "calibration_method": method or None,
+        "calibration_sample_size": sample_count,
     }
 
 
@@ -246,8 +297,11 @@ def event_health(
     source = source_health(event)
     ladder = ladder_health(event, board_generation)
     peak = peak_for_station(profiles, station)
+    probability = probability_health(event)
     official = official_health(closeouts, station, local_date)
-    statuses = (source["status"], ladder["status"], peak["status"])
+    statuses = (
+        source["status"], ladder["status"], peak["status"], probability["status"]
+    )
     status = "BROKEN" if "BROKEN" in statuses else "NO_EVIDENCE" if "NO_EVIDENCE" in statuses else "PROVEN"
     return {
         "event_key": f"{station}|{local_date}|{event.get('event_slug') or ''}",
@@ -258,6 +312,7 @@ def event_health(
         "status": status,
         "source_contract": source,
         "peak_timing": peak,
+        "probability_surface": probability,
         "ladder": ladder,
         "official_closeout": official,
         "all_observations_retained": event.get("all_observations_retained") is True,
@@ -310,14 +365,16 @@ def markdown(report: Mapping[str, Any]) -> str:
         "",
         "Paper/shadow only. NO_EVIDENCE means that proof is absent; it is not a silent success.",
         "",
-        "| Station/date | Status | Source | Peak | Four roles | Official final |",
-        "|---|---|---|---|---|---|",
+        "| Station/date | Status | Source | Peak | Probability | Four roles | Official final |",
+        "|---|---|---|---|---|---|---|",
     ]
     for row in report.get("events") or []:
         lines.append(
             f"| {row['station']} / {row['local_date']} | {row['status']} | "
             f"{row['source_contract']['status']} ({row['source_contract']['reason']}) | "
             f"{row['peak_timing']['status']} ({row['peak_timing']['sample_count']}) | "
+            f"{row['probability_surface']['status']} "
+            f"({row['probability_surface']['calibration_sample_size']}) | "
             f"{row['ladder']['status']} | {row['official_closeout']['status']} |"
         )
     return "\n".join(lines) + "\n"

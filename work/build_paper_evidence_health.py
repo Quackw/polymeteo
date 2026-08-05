@@ -349,6 +349,8 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
                         "status": row.get("status"),
                         "source_status": (row.get("source_contract") or {}).get("status"),
                         "peak_status": (row.get("peak_timing") or {}).get("status"),
+                        "probability_status": (row.get("probability_surface") or {}).get("status"),
+                        "calibration_sample_size": (row.get("probability_surface") or {}).get("calibration_sample_size"),
                         "ladder_status": (row.get("ladder") or {}).get("status"),
                     }
                     for row in city_current_problem_rows

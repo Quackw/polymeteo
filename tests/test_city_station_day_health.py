@@ -24,6 +24,15 @@ def event(station: str = "EHAM") -> dict:
             "observation_age_minutes": 2.0,
             "fetch_age_minutes": 0.2,
         },
+        "model": {
+            "calibration_method": "station_error_calibration_v1",
+            "calibration_sample_size": 12,
+        },
+        "probability_surface": {
+            "status": "available",
+            "total_probability_mass": 1.0,
+            "rows": [{"bucket_label": "31", "probability": 1.0}],
+        },
         "ladder_roles": {role: deepcopy(quote) for role in health.ROLE_ORDER},
     }
 
@@ -102,6 +111,32 @@ def test_insufficient_peak_history_is_explicit_no_evidence() -> None:
     )
     assert row["peak_timing"]["status"] == "NO_EVIDENCE"
     assert row["status"] == "NO_EVIDENCE"
+
+
+def test_fallback_probability_surface_is_explicit_no_evidence() -> None:
+    item = event()
+    item["model"] = {
+        "calibration_method": "fallback",
+        "calibration_sample_size": 0,
+    }
+    row = health.event_health(
+        item, board_generation="g-1", profiles=profiles(), closeouts={}
+    )
+    assert row["probability_surface"]["status"] == "NO_EVIDENCE"
+    assert row["probability_surface"]["reason"] == (
+        "probability_surface_not_causally_calibrated"
+    )
+    assert row["status"] == "NO_EVIDENCE"
+
+
+def test_malformed_probability_mass_is_broken() -> None:
+    item = event()
+    item["probability_surface"]["total_probability_mass"] = 1.2
+    row = health.event_health(
+        item, board_generation="g-1", profiles=profiles(), closeouts={}
+    )
+    assert row["probability_surface"]["status"] == "BROKEN"
+    assert row["status"] == "BROKEN"
 
 
 def test_hko_contract_keeps_hko_and_floor_rule() -> None:
