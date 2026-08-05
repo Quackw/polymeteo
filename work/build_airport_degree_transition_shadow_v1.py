@@ -1149,6 +1149,24 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         "all active entries carry an eligible causal money contract"
         if state.get("active_positions") else "no active positions",
     )
+    current_positions = {
+        **(state.get("closed_positions") or {}),
+        **(state.get("active_positions") or {}),
+    }
+    premature_entries = [
+        str(key) for key, position in current_positions.items()
+        if str((position.get("entry_timing_evidence") or {}).get("phase") or "")
+        == "BEFORE_EXPECTED_WINDOW"
+    ]
+    add(
+        "no_money_before_expected_peak_window",
+        "BROKEN" if premature_entries else
+        "PROVEN" if current_positions else "NO_EVIDENCE",
+        f"premature monetary entries={premature_entries}"
+        if premature_entries else
+        "all current monetary entries started at or after the expected window"
+        if current_positions else "no current monetary positions",
+    )
     quarantine_epochs = state.get("quarantined_accounting_epochs") or []
     current_invalid = active_contract_missing + [
         str(key) for key, position in (state.get("closed_positions") or {}).items()

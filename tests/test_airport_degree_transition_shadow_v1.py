@@ -299,7 +299,7 @@ def test_reheat_and_pre_hit_can_overlap_without_duplicate_money() -> None:
     assert result["strategy_observations"]["REHEAT_REVERSAL_YES"]["status"] == "OBSERVED"
     assert result["single_monetary_shadow_selection"] is not None
     assert result["selection_formula"] == (
-        "six_observers_weather_surface_first_causal_money_contract_v5"
+        "six_observers_weather_surface_first_causal_money_contract_v6"
     )
 
 
@@ -389,7 +389,7 @@ def test_confirmed_fact_early_is_observation_because_exact_bucket_can_overshoot(
     ]["reasons"]
 
 
-def test_before_window_near_p10_requires_observed_warming_sequence() -> None:
+def test_before_window_near_p10_retains_warming_but_cannot_move_money() -> None:
     early = timing(phase="BEFORE_EXPECTED_WINDOW", verdict="HEATING_CONTINUES")
     early["minutes_to_peak"] = {"p10": 60, "p50": 120, "p90": 180}
     previous = {
@@ -402,10 +402,13 @@ def test_before_window_near_p10_requires_observed_warming_sequence() -> None:
         event(), peak_timing=early, previous_event=previous,
     )
 
-    assert result["single_monetary_shadow_selection"] is not None
-    assert result["single_monetary_shadow_selection"][
+    observer = result["strategy_observations"]["PRE_HIT_NEXT_YES"]
+    assert observer["status"] == "OBSERVED"
+    assert observer["candidate"]["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
+    assert "too_early_for_transition_money" in observer["candidate"][
         "monetary_shadow_contract"
-    ]["status"] == "ELIGIBLE"
+    ]["reasons"]
+    assert result["single_monetary_shadow_selection"] is None
 
 
 def test_continuous_heating_is_not_mislabeled_as_reheat_reversal() -> None:
@@ -672,6 +675,32 @@ def test_health_breaks_if_weather_priority_is_bypassed_on_replacement() -> None:
         if row["invariant"] == "replacement_degree_weather_priority"
     )
     assert invariant["status"] == "BROKEN"
+    assert health["overall_status"] == "BROKEN"
+
+
+def test_health_breaks_if_current_money_started_before_expected_window() -> None:
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-premature-entry",
+        "events": [],
+        "portfolio_actions": [],
+    }, {
+        "active_positions": {
+            "KSEA|2026-08-05": {
+                "entry_monetary_shadow_contract": {
+                    "status": "ELIGIBLE",
+                    "contract_version": BUILDER.MONEY_CONTRACT_VERSION,
+                },
+                "entry_timing_evidence": {"phase": "BEFORE_EXPECTED_WINDOW"},
+            }
+        }
+    })
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "no_money_before_expected_peak_window"
+    )
+    assert invariant["status"] == "BROKEN"
+    assert invariant["reason"] == "premature monetary entries=['KSEA|2026-08-05']"
     assert health["overall_status"] == "BROKEN"
 
 

@@ -16,7 +16,7 @@ from core.degree_transition_shadow_contract import taker_fee
 
 
 SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
-MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v2"
+MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v3"
 STRATEGIES = (
     "PRE_HIT_NEXT_YES",
     "REHEAT_REVERSAL_YES",
@@ -524,8 +524,6 @@ def monetary_shadow_contract(
     reasons: list[str] = []
     phase = str(timing.get("phase") or "")
     verdict = str(timing.get("fifth_layer_verdict") or "")
-    minutes = timing.get("minutes_to_peak") or {}
-    p10 = _num(minutes.get("p10"))
     economics = candidate.get("economics") or {}
 
     if source_integrity.get("status") != "PROVEN":
@@ -543,42 +541,25 @@ def monetary_shadow_contract(
     if economics.get("exit_status") != "executable":
         reasons.append("real_exit_not_executable")
 
-    weather = event.get("weather") or {}
-    previous_weather = (previous_event or {}).get("weather") or {}
-    current = _num(weather.get("current_temp_c"))
-    running = _num(weather.get("running_daily_max_c"))
-    previous_current = _num(previous_weather.get("current_temp_c"))
-    previous_running = _num(previous_weather.get("running_daily_max_c"))
-    warming_sequence = bool(
-        previous_event
-        and (
-            current is not None
-            and previous_current is not None
-            and current >= previous_current + 0.2
-            or running is not None
-            and previous_running is not None
-            and running > previous_running
-        )
-    )
-    near_peak = phase == "EXPECTED_PEAK_WINDOW" or (
-        phase == "BEFORE_EXPECTED_WINDOW"
-        and p10 is not None
-        and 0.0 <= p10 <= 120.0
-    )
+    # p10 is the start of the expected peak window, not an entry deadline.
+    # Captures before p10 are valuable forecast observations, but they must not
+    # move shadow money.  The former two-hour exception allowed KSEA to open
+    # 78 minutes before p10 while the day still had substantial heating time.
+    # Keep the evidence, and require the monetary action to wait for the
+    # station-specific expected window.
+    inside_peak_window = phase == "EXPECTED_PEAK_WINDOW"
 
     if strategy == "EARLY_FORECAST_VALUE":
         reasons.append("forecast_only_requires_causal_forward_calibration")
     elif strategy == "PRE_HIT_NEXT_YES":
         if verdict != "HEATING_CONTINUES":
             reasons.append("heating_not_confirmed")
-        if not near_peak:
+        if not inside_peak_window:
             reasons.append("too_early_for_transition_money")
-        if phase == "BEFORE_EXPECTED_WINDOW" and not warming_sequence:
-            reasons.append("warming_sequence_not_confirmed")
     elif strategy == "REHEAT_REVERSAL_YES":
         if verdict != "HEATING_CONTINUES":
             reasons.append("reheating_not_confirmed")
-        if not near_peak:
+        if not inside_peak_window:
             reasons.append("reheat_outside_transition_window")
     elif strategy == "CONFIRMED_FACT_LAG_YES":
         # Reaching an exact bucket early does not prove the final daily maximum
@@ -588,7 +569,7 @@ def monetary_shadow_contract(
     elif strategy == "OVERSHOOT_ROTATION":
         if verdict != "HEATING_CONTINUES":
             reasons.append("continued_heating_not_confirmed")
-        if not near_peak:
+        if not inside_peak_window:
             reasons.append("rotation_outside_transition_window")
         if previous_event is None:
             reasons.append("previous_generation_missing")
@@ -853,7 +834,7 @@ def build_airport_transition_event(
                 row.get("status") == "OBSERVED" for row in observers.values()
             ) else "NO_EVIDENCE"
         ),
-        "selection_formula": "six_observers_weather_surface_first_causal_money_contract_v5",
+        "selection_formula": "six_observers_weather_surface_first_causal_money_contract_v6",
         "all_observations_retained": True,
         "paper_only": True,
         "shadow_only": True,
