@@ -57,6 +57,40 @@ def timestamp(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def peak_profile_provenance(
+    peak: Mapping[str, Any],
+    global_generated_at_utc: str,
+    target_local_date: str,
+) -> dict[str, Any]:
+    """Return strict, station-level provenance for a causal peak profile.
+
+    Older profile rows inherit the generation timestamp of the immutable
+    profile bundle.  A station row added later must carry its own timestamp;
+    that timestamp overrides the bundle timestamp so a retrospective repair
+    cannot become pre-decision evidence by accident.
+    """
+
+    station_generated = str(peak.get("profile_generated_at_utc") or "")
+    effective_generated = station_generated or str(global_generated_at_utc or "")
+    source_end_local_date = str(peak.get("source_end_local_date") or "")
+    generated_before_target = bool(
+        effective_generated
+        and target_local_date
+        and effective_generated[:10] < target_local_date
+    )
+    source_ends_before_target = bool(
+        not source_end_local_date or source_end_local_date < target_local_date
+    )
+    return {
+        "effective_generated_at_utc": effective_generated or None,
+        "generation_scope": "station" if station_generated else "bundle",
+        "source_end_local_date": source_end_local_date or None,
+        "generated_before_target": generated_before_target,
+        "source_ends_before_target": source_ends_before_target,
+        "causal": bool(generated_before_target and source_ends_before_target),
+    }
+
+
 def rows(path: Path) -> Iterable[dict[str, Any]]:
     opener = gzip.open if path.suffix == ".gz" else open
     try:
@@ -316,10 +350,12 @@ def build(
             if group_key[:2] == key and value
         ]
         peak = ((peaks.get("stations") or {}).get(station) or {})
+        peak_provenance = peak_profile_provenance(
+            peak, peak_generated, local_date,
+        )
         peak_causal = bool(
             int(peak.get("sample_count") or 0) >= 3
-            and peak_generated
-            and peak_generated[:10] < local_date
+            and peak_provenance["causal"]
         )
         four = sum(row["four_roles"] for row in inspections)
         source = sum(row["explicit_source_contract"] for row in inspections)
@@ -415,7 +451,21 @@ def build(
                 "p10_local": peak.get("p10_local"),
                 "median_peak_local": peak.get("median_peak_local"),
                 "p90_local": peak.get("p90_local"),
-                "profile_generated_at_utc": peak_generated or None,
+                "profile_generated_at_utc": peak_provenance[
+                    "effective_generated_at_utc"
+                ],
+                "profile_generation_scope": peak_provenance[
+                    "generation_scope"
+                ],
+                "source_end_local_date": peak_provenance[
+                    "source_end_local_date"
+                ],
+                "generated_before_target": peak_provenance[
+                    "generated_before_target"
+                ],
+                "source_ends_before_target": peak_provenance[
+                    "source_ends_before_target"
+                ],
             },
             "official_token_settlement": "PROVEN" if settlement_proven else "NO_EVIDENCE",
             "causal_replay_readiness_status": "PROVEN" if causal_ready else "NO_EVIDENCE",

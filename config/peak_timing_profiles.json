@@ -473,6 +473,28 @@
         "2026-07-31"
       ]
     },
+    "ZGSZ": {
+      "city": "Shenzhen",
+      "sample_count": 10,
+      "median_peak_local": "14:00",
+      "observed_min_peak_local": "08:00",
+      "observed_median_peak_local": "14:00",
+      "observed_max_peak_local": "17:00",
+      "observed_spread_minutes": 540,
+      "timing_variability": "high",
+      "p10_local": "09:48",
+      "p90_local": "16:06",
+      "official_clean": true,
+      "source_start_local_date": "2026-07-20",
+      "source_end_local_date": "2026-07-30",
+      "profile_generated_at_utc": "2026-08-05T21:50:05Z",
+      "profile_source": "WU_daily_history:ZGSZ",
+      "profile_source_sha256": "7e4b82161c651f4827735aa2f8c7094bc1ecea977586ed47e3fe2b8279266191",
+      "profile_rule": "first_station_observation_of_daily_max_with_18_observations_and_08:00_20:00_peak_window",
+      "excluded_station_days": 19,
+      "excluded_identity_mismatch_days": 18,
+      "excluded_outside_daytime_window_days": 1
+    },
     "ZHHH": {
       "city": "Wuhan",
       "sample_count": 2,
@@ -601,9 +623,13 @@
       "city": "Shenzhen",
       "timezone": "Asia/Shanghai",
       "settlement_station": "ZGSZ",
-      "timing_basis": "regional_prior_pending_city_history",
+      "timing_basis": "station_history_with_strict_wu_identity",
       "evidence": {
-        "official_clean_peak_days": 0,
+        "official_clean_peak_days": 10,
+        "official_peak_source_start_local_date": "2026-07-20",
+        "official_peak_source_end_local_date": "2026-07-30",
+        "excluded_identity_mismatch_days": 18,
+        "excluded_outside_daytime_window_days": 1,
         "independent_screenshot_days": 3,
         "screenshot_dates": [
           "2026-07-16",
@@ -628,7 +654,7 @@
         "winner_recovers_from_deep_dip",
         "current_bucket_wins_as_next_bucket_collapses"
       ],
-      "operator_note": "The window is provisional. Preserve all observations and learn the city range from official ZGSZ peaks before narrowing it."
+      "operator_note": "The station-specific window is broad because Shenzhen has marine and convective variability. Never accept a WU payload whose obs_id is not ZGSZ; preserve mismatches as evidence instead of silently substituting a nearby station."
     },
     "ZGGG": {
       "passport_version": 1,

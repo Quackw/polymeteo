@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 from work.audit_screenshot18_causal_replay_readiness import (
     build, causal_wu_join, compact_row, inspect_generation, load_wu_snapshots,
+    peak_profile_provenance,
 )
 
 
@@ -169,6 +170,39 @@ def test_build_accepts_only_causal_expected_wu_source(tmp_path):
     )["rows"][0]
     assert hko["reconstructed_source_contract_generations"] == 0
     assert hko["causal_replay_readiness_status"] == "NO_EVIDENCE"
+
+
+def test_station_peak_generation_overrides_older_bundle_timestamp():
+    provenance = peak_profile_provenance(
+        {
+            "sample_count": 10,
+            "profile_generated_at_utc": "2026-08-05T13:48:20Z",
+            "source_end_local_date": "2026-07-30",
+        },
+        "2026-07-28T00:00:00Z",
+        "2026-07-31",
+    )
+
+    assert provenance["generation_scope"] == "station"
+    assert provenance["generated_before_target"] is False
+    assert provenance["source_ends_before_target"] is True
+    assert provenance["causal"] is False
+
+
+def test_station_peak_source_must_end_before_target_date():
+    provenance = peak_profile_provenance(
+        {
+            "sample_count": 10,
+            "profile_generated_at_utc": "2026-07-29T13:48:20Z",
+            "source_end_local_date": "2026-07-31",
+        },
+        "2026-07-28T00:00:00Z",
+        "2026-07-31",
+    )
+
+    assert provenance["generated_before_target"] is True
+    assert provenance["source_ends_before_target"] is False
+    assert provenance["causal"] is False
 
 
 def test_build_does_not_call_uncalibrated_replay_money_ready(tmp_path):
