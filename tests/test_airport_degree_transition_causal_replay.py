@@ -10,6 +10,8 @@ from work.replay_airport_degree_transition_shadow_v1 import (
     read_timing_history,
     replay,
     snapshot_cases,
+    snapshot_set_provenance,
+    timing_input_provenance,
 )
 
 
@@ -54,6 +56,37 @@ def test_timing_history_streams_only_requested_station_days(tmp_path):
     result = read_timing_history(path, {("KATL", "2026-07-30")})
 
     assert result["rows"] == [rows[0]]
+
+
+def test_timing_provenance_distinguishes_state_from_immutable_journal(tmp_path):
+    state = tmp_path / "state.json"
+    journal = tmp_path / "journal.jsonl"
+    state.write_text(json.dumps({"rows": []}))
+    journal.write_text(json.dumps({
+        "station": "KSFO", "local_date": "2026-07-30",
+        "as_of_utc": "2026-07-30T18:00:00Z",
+    }) + "\n")
+
+    state_proof = timing_input_provenance(state, read_timing_history(state))
+    journal_proof = timing_input_provenance(journal, read_timing_history(journal))
+
+    assert state_proof["format"] == "state_json"
+    assert state_proof["loaded_row_count"] == 0
+    assert journal_proof["format"] == "journal_jsonl"
+    assert journal_proof["loaded_row_count"] == 1
+    assert state_proof["sha256"] != journal_proof["sha256"]
+
+
+def test_snapshot_set_provenance_changes_with_snapshot_content(tmp_path):
+    snapshot = tmp_path / "one.json"
+    snapshot.write_text('{"capture_generation_id":"g1"}')
+    first = snapshot_set_provenance([snapshot], tmp_path)
+    snapshot.write_text('{"capture_generation_id":"g2"}')
+    second = snapshot_set_provenance([snapshot], tmp_path)
+
+    assert first["status"] == "PROVEN"
+    assert first["snapshot_count"] == 1
+    assert first["sha256"] != second["sha256"]
 
 
 def test_snapshot_cases_reads_only_valid_station_dates(tmp_path):

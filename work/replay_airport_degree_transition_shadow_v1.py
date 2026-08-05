@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 import os
 import sys
@@ -30,12 +31,67 @@ from work.build_airport_degree_transition_shadow_v1 import (  # noqa: E402
     build_payload,
     read_json,
 )
-from work.pair_settlement import token_settlements  # noqa: E402
+from work.pair_settlement import (  # noqa: E402
+    CACHE_NAME,
+    LEGACY_CACHE_NAMES,
+    token_settlements,
+)
 
 
 def _capture_key(path: Path) -> str:
     payload = read_json(path)
     return str(payload.get("captured_at_utc") or payload.get("generated_at_utc") or "")
+
+
+def file_provenance(path: Path) -> dict[str, Any]:
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return {"path": str(path), "status": "NO_EVIDENCE", "sha256": None}
+    return {"path": str(path), "status": "PROVEN", "sha256": digest.hexdigest()}
+
+
+def snapshot_set_provenance(paths: list[Path], root: Path) -> dict[str, Any]:
+    """Fingerprint the exact ordered atomic snapshot set used by replay."""
+
+    digest = hashlib.sha256()
+    for path in sorted(paths, key=lambda item: str(item)):
+        try:
+            relative = path.relative_to(root)
+        except ValueError:
+            relative = path
+        digest.update(str(relative).encode("utf-8"))
+        digest.update(b"\0")
+        try:
+            digest.update(path.read_bytes())
+        except OSError:
+            return {
+                "path": str(root), "status": "NO_EVIDENCE",
+                "snapshot_count": len(paths), "sha256": None,
+            }
+        digest.update(b"\0")
+    return {
+        "path": str(root), "status": "PROVEN",
+        "snapshot_count": len(paths), "sha256": digest.hexdigest(),
+    }
+
+
+def timing_input_provenance(path: Path, timing: Mapping[str, Any]) -> dict[str, Any]:
+    rows = [row for row in timing.get("rows") or [] if isinstance(row, Mapping)]
+    cases = {
+        (str(row.get("station") or "").upper(), str(row.get("local_date") or ""))
+        for row in rows
+        if row.get("station") and row.get("local_date")
+    }
+    return {
+        **file_provenance(path),
+        "format": "journal_jsonl" if path.suffix.lower() == ".jsonl" else "state_json",
+        "loaded_row_count": len(rows),
+        "loaded_case_count": len(cases),
+    }
 
 
 def read_timing_history(
@@ -395,9 +451,11 @@ def main() -> int:
         if path.is_file()
         and is_atomic_snapshot(read_json(path))
     )
+    wanted_cases = snapshot_cases(snapshots)
+    timing_history = read_timing_history(args.timing, wanted_cases)
     report = replay(
         snapshots,
-        read_timing_history(args.timing, snapshot_cases(snapshots)),
+        timing_history,
         stake_usd=args.stake_usd,
         fee_rate=args.fee_rate,
         settlements=(
@@ -413,6 +471,25 @@ def main() -> int:
             read_json(args.readiness) if args.readiness else {}
         ),
     )
+    settlement_inputs = []
+    if args.settlement_cache:
+        settlement_inputs = [
+            file_provenance(args.settlement_cache.parent / name)
+            for name in (*LEGACY_CACHE_NAMES, CACHE_NAME)
+            if (args.settlement_cache.parent / name).exists()
+        ]
+    report["input_provenance"] = {
+        "atomic_snapshot_set": snapshot_set_provenance(snapshots, args.atomic_dir),
+        "timing": timing_input_provenance(args.timing, timing_history),
+        "readiness": (
+            file_provenance(args.readiness) if args.readiness else None
+        ),
+        "settlement_caches": settlement_inputs,
+        "official_weather_closeouts": (
+            file_provenance(args.official_weather_closeouts)
+            if args.official_weather_closeouts else None
+        ),
+    }
     atomic_json(args.output, report)
     print(json.dumps({
         "snapshots": report["snapshot_count"], "cases": report["case_count"],
