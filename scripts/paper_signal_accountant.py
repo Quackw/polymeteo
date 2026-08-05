@@ -636,7 +636,7 @@ def run(
         and int(state.get("offset", 0)) <= stat.st_size
         and bool(state.get("source_verified", False))
         == bool(source_completeness["verified"])
-        and (not manifest_cohort or state.get("cohort_id") == manifest_cohort)
+        and (not manifest_cohort or state_manifest_cohort == manifest_cohort)
         and (
             not state.get("cursor_guard")
             or state.get("cursor_guard")

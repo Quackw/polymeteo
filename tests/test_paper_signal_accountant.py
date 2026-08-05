@@ -375,6 +375,10 @@ def test_atomic_snapshot_replacement_resumes_verified_manifest_cohort(
         max_rows_per_run=1,
     )
     first = run(**kwargs)
+    legacy_state = json.loads((tmp_path / "state.json").read_text())
+    legacy_state["cohort_id"] += ":rollover:15"
+    legacy_state.pop("source_manifest_cohort_id", None)
+    (tmp_path / "state.json").write_text(json.dumps(legacy_state))
     write_snapshot(rows + [
         signal(icao="KATL", token="three", ask=.2, depth=10)
     ])
@@ -384,7 +388,7 @@ def test_atomic_snapshot_replacement_resumes_verified_manifest_cohort(
 
     monkeypatch.setattr(PaperSignalLedger, "iter_events", fail_if_ledger_is_scanned)
     second = run(**{**kwargs, "max_rows_per_run": 5})
-    assert second["cohort_id"] == first["cohort_id"]
+    assert second["cohort_id"] == first["cohort_id"] + ":rollover:15"
     assert second["census"] == 3
     assert second["rows_processed_this_run"] == 2
     assert second["ledger_scan_mode"] == "incremental_cursor"
