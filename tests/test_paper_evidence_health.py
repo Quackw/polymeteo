@@ -54,6 +54,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     write_json(tmp_path / "atomic_probability_passport/latest.json", {
         "summary": {"complete_events": 1},
         "capture_generation_id": generation,
+        "captured_at_utc": "2026-08-05T12:00:00Z",
         "events": [{
             "icao": "EHAM",
             "city": "Amsterdam",

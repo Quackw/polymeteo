@@ -449,6 +449,30 @@
       "observed_spread_minutes": 8,
       "timing_variability": "insufficient_history"
     },
+    "ZGGG": {
+      "city": "Guangzhou",
+      "sample_count": 88,
+      "median_peak_local": "14:00",
+      "observed_min_peak_local": "08:30",
+      "observed_median_peak_local": "14:00",
+      "observed_max_peak_local": "18:00",
+      "observed_spread_minutes": 570,
+      "timing_variability": "high",
+      "p10_local": "11:00",
+      "p90_local": "15:39",
+      "official_clean": true,
+      "source_end_local_date": "2026-07-31",
+      "profile_generated_at_utc": "2026-08-05T13:48:20Z",
+      "profile_source": "ZGGG_daily_max_series:IEM_ASOS_METAR",
+      "profile_rule": "first_station_observation_of_daily_max_with_18_observations_and_08:00_20:00_peak_window",
+      "excluded_station_days": 5,
+      "wu_alignment_control_dates": [
+        "2026-07-07",
+        "2026-07-27",
+        "2026-07-30",
+        "2026-07-31"
+      ]
+    },
     "ZHHH": {
       "city": "Wuhan",
       "sample_count": 2,
@@ -611,9 +635,11 @@
       "city": "Guangzhou",
       "timezone": "Asia/Shanghai",
       "settlement_station": "ZGGG",
-      "timing_basis": "regional_prior_pending_city_history",
+      "timing_basis": "station_history_with_wu_alignment_controls",
       "evidence": {
-        "official_clean_peak_days": 0,
+        "official_clean_peak_days": 4,
+        "station_aligned_peak_days": 88,
+        "wu_alignment_control_days": 4,
         "independent_screenshot_days": 3,
         "screenshot_dates": [
           "2026-07-18",
@@ -623,9 +649,9 @@
         "exact_market_time_from_screenshot": false
       },
       "baseline_watch_window_local": {
-        "start": "10:53",
-        "center": "12:45",
-        "end": "15:16"
+        "start": "11:00",
+        "center": "14:00",
+        "end": "15:39"
       },
       "weather_scenarios_to_record": [
         "convective_rain_causes_temporary_cooling",
@@ -638,7 +664,7 @@
         "next_degree_wins_after_neighbor_spike",
         "late_sustained_repricing"
       ],
-      "operator_note": "The window is provisional. Separate a temporary convective drop from a durable end of heating and keep adjacent buckets under observation."
+      "operator_note": "The station-specific window is deliberately wide because convection and post-rain reheating create late tails. Separate temporary cooling from a durable end of heating and keep adjacent buckets under observation."
     },
     "RCSS": {
       "passport_version": 1,

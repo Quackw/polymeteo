@@ -38,11 +38,29 @@ def event(station: str = "EHAM") -> dict:
 
 
 def profiles(station: str = "EHAM", count: int = 4) -> dict:
-    return {"stations": {station: {"sample_count": count, "p10_local": "14:11", "median_peak_local": "15:40", "p90_local": "18:39"}}}
+    return {
+        "profiles_are_official_clean": True,
+        "generated_at_utc": "2026-08-01T00:00:00Z",
+        "source_window": {"end_local_date": "2026-07-31"},
+        "stations": {station: {"sample_count": count, "p10_local": "14:11", "median_peak_local": "15:40", "p90_local": "18:39"}},
+    }
+
+
+CAPTURED_AT = "2026-08-05T12:00:00Z"
+
+
+def evaluate(item: dict, *, board_generation: str, profiles: dict, closeouts: dict):
+    return health.event_health(
+        item,
+        board_generation=board_generation,
+        profiles=profiles,
+        closeouts=closeouts,
+        captured_at_utc=CAPTURED_AT,
+    )
 
 
 def test_wu_source_reporting_rule_is_not_confused_with_market_interval_rule() -> None:
-    row = health.event_health(
+    row = evaluate(
         event(), board_generation="g-1", profiles=profiles(), closeouts={}
     )
     expected = row["source_contract"]["expected"]
@@ -55,7 +73,7 @@ def test_wu_source_reporting_rule_is_not_confused_with_market_interval_rule() ->
 def test_wrong_market_bucket_rule_is_broken() -> None:
     item = event()
     item["bucket_rule"] = "one_decimal_floor"
-    row = health.event_health(
+    row = evaluate(
         item, board_generation="g-1", profiles=profiles(), closeouts={}
     )
     assert row["status"] == "BROKEN"
@@ -65,7 +83,7 @@ def test_wrong_market_bucket_rule_is_broken() -> None:
 def test_current_day_wrong_weather_date_is_broken() -> None:
     item = event()
     item["weather"].update({"date_aligned": False, "source_status": "date_mismatch"})
-    row = health.event_health(
+    row = evaluate(
         item, board_generation="g-1", profiles=profiles(), closeouts={}
     )
     assert row["status"] == "BROKEN"
@@ -78,7 +96,7 @@ def test_market_topology_boundary_is_evidence_not_silent_missing_book() -> None:
         "present": False,
         "status": "market_bucket_not_listed",
     }
-    row = health.event_health(
+    row = evaluate(
         item, board_generation="g-1", profiles=profiles(), closeouts={}
     )
     assert row["ladder"]["status"] == "PROVEN"
@@ -88,7 +106,7 @@ def test_market_topology_boundary_is_evidence_not_silent_missing_book() -> None:
 def test_missing_current_no_is_no_evidence() -> None:
     item = event()
     item["ladder_roles"]["current_no"] = {"present": False, "status": "source_missing"}
-    row = health.event_health(
+    row = evaluate(
         item, board_generation="g-1", profiles=profiles(), closeouts={}
     )
     assert row["ladder"]["status"] == "NO_EVIDENCE"
@@ -98,7 +116,7 @@ def test_missing_current_no_is_no_evidence() -> None:
 def test_generation_mismatch_is_broken() -> None:
     item = event()
     item["ladder_roles"]["higher_step_1_yes"]["capture_generation_id"] = "g-2"
-    row = health.event_health(
+    row = evaluate(
         item, board_generation="g-1", profiles=profiles(), closeouts={}
     )
     assert row["ladder"]["status"] == "BROKEN"
@@ -106,11 +124,36 @@ def test_generation_mismatch_is_broken() -> None:
 
 
 def test_insufficient_peak_history_is_explicit_no_evidence() -> None:
-    row = health.event_health(
+    row = evaluate(
         event(), board_generation="g-1", profiles=profiles(count=2), closeouts={}
     )
     assert row["peak_timing"]["status"] == "NO_EVIDENCE"
     assert row["status"] == "NO_EVIDENCE"
+
+
+def test_peak_profile_created_after_capture_is_not_false_green() -> None:
+    profile = profiles()
+    profile["generated_at_utc"] = "2026-08-05T13:00:00Z"
+
+    row = evaluate(
+        event(), board_generation="g-1", profiles=profile, closeouts={}
+    )
+
+    assert row["peak_timing"]["status"] == "NO_EVIDENCE"
+    assert row["peak_timing"]["reason"] == "station_peak_profile_not_cutoff_safe"
+    assert row["status"] == "NO_EVIDENCE"
+
+
+def test_peak_profile_requires_explicit_clean_provenance() -> None:
+    profile = profiles()
+    profile["profiles_are_official_clean"] = False
+
+    row = evaluate(
+        event(), board_generation="g-1", profiles=profile, closeouts={}
+    )
+
+    assert row["peak_timing"]["status"] == "NO_EVIDENCE"
+    assert row["peak_timing"]["reason"] == "station_peak_profile_not_declared_clean"
 
 
 def test_fallback_probability_surface_is_explicit_no_evidence() -> None:
@@ -119,7 +162,7 @@ def test_fallback_probability_surface_is_explicit_no_evidence() -> None:
         "calibration_method": "fallback",
         "calibration_sample_size": 0,
     }
-    row = health.event_health(
+    row = evaluate(
         item, board_generation="g-1", profiles=profiles(), closeouts={}
     )
     assert row["probability_surface"]["status"] == "NO_EVIDENCE"
@@ -132,7 +175,7 @@ def test_fallback_probability_surface_is_explicit_no_evidence() -> None:
 def test_malformed_probability_mass_is_broken() -> None:
     item = event()
     item["probability_surface"]["total_probability_mass"] = 1.2
-    row = health.event_health(
+    row = evaluate(
         item, board_generation="g-1", profiles=profiles(), closeouts={}
     )
     assert row["probability_surface"]["status"] == "BROKEN"
@@ -141,7 +184,7 @@ def test_malformed_probability_mass_is_broken() -> None:
 
 def test_hko_contract_keeps_hko_and_floor_rule() -> None:
     item = event("HKO")
-    row = health.event_health(
+    row = evaluate(
         item, board_generation="g-1", profiles=profiles("HKO"), closeouts={}
     )
     expected = row["source_contract"]["expected"]
@@ -154,7 +197,7 @@ def test_hko_contract_keeps_hko_and_floor_rule() -> None:
 def test_unknown_station_timezone_is_no_evidence() -> None:
     item = event("XXXX")
     item["city"] = "Unknown"
-    row = health.event_health(
+    row = evaluate(
         item, board_generation="g-1", profiles=profiles("XXXX"), closeouts={}
     )
     assert row["source_contract"]["status"] == "NO_EVIDENCE"

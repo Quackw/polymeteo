@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import json
 import math
 import os
@@ -82,7 +82,33 @@ def atomic_text(path: Path, text: str) -> None:
             os.unlink(temporary)
 
 
-def peak_for_station(profiles: Mapping[str, Any], station: str) -> dict[str, Any]:
+def _parse_date(value: Any) -> date | None:
+    try:
+        return date.fromisoformat(str(value or "")[:10])
+    except ValueError:
+        return None
+
+
+def _parse_time(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def peak_for_station(
+    profiles: Mapping[str, Any],
+    station: str,
+    *,
+    local_date: str,
+    captured_at_utc: Any,
+) -> dict[str, Any]:
     row = (profiles.get("stations") or {}).get(station)
     if not isinstance(row, dict):
         return {
@@ -91,14 +117,52 @@ def peak_for_station(profiles: Mapping[str, Any], station: str) -> dict[str, Any
             "sample_count": 0,
         }
     count = int(row.get("sample_count") or 0)
+    source_window = profiles.get("source_window") if isinstance(profiles.get("source_window"), dict) else {}
+    source_end_text = str(row.get("source_end_local_date") or source_window.get("end_local_date") or "")
+    generated_text = str(row.get("profile_generated_at_utc") or profiles.get("generated_at_utc") or "")
+    target = _parse_date(local_date)
+    source_end = _parse_date(source_end_text)
+    generated = _parse_time(generated_text)
+    captured = _parse_time(captured_at_utc)
+    declared_clean = (
+        profiles.get("profiles_are_official_clean") is True
+        and row.get("official_clean", True) is True
+    )
+    complete_window = all(
+        str(row.get(key) or "").strip()
+        for key in ("p10_local", "median_peak_local", "p90_local")
+    )
+    cutoff_safe = bool(
+        target is not None
+        and source_end is not None
+        and source_end < target
+        and generated is not None
+        and captured is not None
+        and generated <= captured
+    )
+    proven = bool(count >= 3 and declared_clean and complete_window and cutoff_safe)
+    if count < 3:
+        reason = "station_peak_history_insufficient"
+    elif not declared_clean:
+        reason = "station_peak_profile_not_declared_clean"
+    elif not complete_window:
+        reason = "station_peak_window_incomplete"
+    elif not cutoff_safe:
+        reason = "station_peak_profile_not_cutoff_safe"
+    else:
+        reason = "station_peak_profile_available_and_cutoff_safe"
     return {
-        "status": "PROVEN" if count >= 3 else "NO_EVIDENCE",
-        "reason": "station_peak_profile_available" if count >= 3 else "station_peak_history_insufficient",
+        "status": "PROVEN" if proven else "NO_EVIDENCE",
+        "reason": reason,
         "sample_count": count,
         "p10_local": row.get("p10_local"),
         "median_peak_local": row.get("median_peak_local"),
         "p90_local": row.get("p90_local"),
         "timing_variability": row.get("timing_variability"),
+        "official_clean": declared_clean,
+        "source_end_local_date": source_end_text or None,
+        "profile_generated_at_utc": generated_text or None,
+        "cutoff_safe": cutoff_safe,
     }
 
 
@@ -291,12 +355,18 @@ def event_health(
     board_generation: str,
     profiles: Mapping[str, Any],
     closeouts: Mapping[str, Any],
+    captured_at_utc: Any = None,
 ) -> dict[str, Any]:
     station = str(event.get("icao") or "").upper()
     local_date = str(event.get("local_date") or "")
     source = source_health(event)
     ladder = ladder_health(event, board_generation)
-    peak = peak_for_station(profiles, station)
+    peak = peak_for_station(
+        profiles,
+        station,
+        local_date=local_date,
+        captured_at_utc=captured_at_utc,
+    )
     probability = probability_health(event)
     official = official_health(closeouts, station, local_date)
     statuses = (
@@ -326,12 +396,14 @@ def build(
     closeouts: Mapping[str, Any],
 ) -> dict[str, Any]:
     generation = str(atomic.get("capture_generation_id") or "")
+    captured_at_utc = atomic.get("captured_at_utc") or atomic.get("generated_at_utc")
     rows = [
         event_health(
             event,
             board_generation=generation,
             profiles=profiles,
             closeouts=closeouts,
+            captured_at_utc=captured_at_utc,
         )
         for event in atomic.get("events") or []
         if isinstance(event, dict)

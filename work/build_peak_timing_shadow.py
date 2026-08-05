@@ -1102,6 +1102,33 @@ def baseline_city_passport(
     }
 
 
+def profile_with_provenance(
+    profile: dict[str, Any],
+    *,
+    global_source_end: Any,
+    global_generated_at: Any,
+    profiles_declared_clean: bool,
+    city_passport: dict[str, Any],
+) -> dict[str, Any]:
+    """Attach causal provenance without erasing station-specific cutoffs."""
+
+    return {
+        **profile,
+        "city_passport": city_passport,
+        "source_end_local_date": (
+            profile.get("source_end_local_date") or global_source_end
+        ),
+        "profile_generated_at_utc": (
+            profile.get("profile_generated_at_utc") or global_generated_at
+        ),
+        "official_clean": bool(
+            profile
+            and profiles_declared_clean
+            and profile.get("official_clean", True) is True
+        ),
+    }
+
+
 def build_rows(
     weather_rows: dict[tuple[str, str], dict[str, Any]],
     profiles_payload: dict[str, Any],
@@ -1183,17 +1210,13 @@ def build_rows(
             timezone_name=None,
             profile=profile,
         )
-        profile = {
-            **profile,
-            "city_passport": passport,
-            "source_end_local_date": source_end,
-            "profile_generated_at_utc": profiles_generated_at,
-            "official_clean": bool(
-                profile
-                and profiles_clean
-                and profile.get("official_clean", True) is True
-            ),
-        }
+        profile = profile_with_provenance(
+            profile,
+            global_source_end=source_end,
+            global_generated_at=profiles_generated_at,
+            profiles_declared_clean=profiles_clean,
+            city_passport=passport,
+        )
         context = physical_context(weather_row, now=now)
         try:
             advisory = build_peak_timing_advisory(

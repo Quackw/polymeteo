@@ -42,6 +42,25 @@ def test_time_layer_has_no_trading_or_messaging_imports() -> None:
         )
 
 
+def test_station_profile_provenance_is_not_overwritten_by_global_cutoff() -> None:
+    profile = shadow.profile_with_provenance(
+        {
+            "sample_count": 20,
+            "source_end_local_date": "2026-07-31",
+            "profile_generated_at_utc": "2026-08-05T12:00:00Z",
+            "official_clean": True,
+        },
+        global_source_end="2026-07-27",
+        global_generated_at="2026-07-28T16:15:00Z",
+        profiles_declared_clean=True,
+        city_passport={"passport_scope": "generated_baseline"},
+    )
+
+    assert profile["source_end_local_date"] == "2026-07-31"
+    assert profile["profile_generated_at_utc"] == "2026-08-05T12:00:00Z"
+    assert profile["official_clean"] is True
+
+
 def test_shadow_builder_keeps_latest_cutoff_safe_row_and_is_non_blocking(
     tmp_path: Path,
 ) -> None:
