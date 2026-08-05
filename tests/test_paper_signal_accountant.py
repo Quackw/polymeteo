@@ -338,6 +338,59 @@ def test_incremental_append_does_not_reload_the_historical_ledger(tmp_path, monk
     assert report["ledger_scan_mode"] == "incremental_cursor"
 
 
+def test_atomic_snapshot_replacement_resumes_verified_manifest_cohort(
+    tmp_path, monkeypatch
+):
+    signals = tmp_path / "signals.jsonl"
+    manifest = tmp_path / "manifest.json"
+    rows = [
+        signal(icao="UUWW", token="one", ask=.2, depth=10),
+        signal(icao="KSEA", token="two", ask=.2, depth=10),
+    ]
+
+    def write_snapshot(values):
+        replacement = tmp_path / "signals.next"
+        replacement.write_text(
+            "".join(json.dumps(row) + "\n" for row in values),
+            encoding="utf-8",
+        )
+        replacement.replace(signals)
+        manifest.write_text(json.dumps({
+            "emitted_rows": len(values),
+            "signals_sha256": hashlib.sha256(signals.read_bytes()).hexdigest(),
+            "pre_filter_census": True,
+            "cohort_id": "degree-transition:2026-07-24",
+        }))
+
+    write_snapshot(rows)
+    kwargs = dict(
+        signals=signals,
+        ledger_path=tmp_path / "ledger.jsonl",
+        report_path=tmp_path / "report.json",
+        state_path=tmp_path / "state.json",
+        source_manifest=manifest,
+        portfolio_snapshot_id="p1",
+        min_shares=1,
+        chunk_rows=1,
+        max_rows_per_run=1,
+    )
+    first = run(**kwargs)
+    write_snapshot(rows + [
+        signal(icao="KATL", token="three", ask=.2, depth=10)
+    ])
+
+    def fail_if_ledger_is_scanned(_self):
+        raise AssertionError("same verified logical source must not rescan ledger")
+
+    monkeypatch.setattr(PaperSignalLedger, "iter_events", fail_if_ledger_is_scanned)
+    second = run(**{**kwargs, "max_rows_per_run": 5})
+    assert second["cohort_id"] == first["cohort_id"]
+    assert second["census"] == 3
+    assert second["rows_processed_this_run"] == 2
+    assert second["ledger_scan_mode"] == "incremental_cursor"
+    assert second["source_identity_mode"] == "verified_manifest_cohort_and_cursor"
+
+
 def test_incremental_run_obeys_bounded_work_budget(tmp_path):
     signals = tmp_path / "signals.jsonl"
     rows = [

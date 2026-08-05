@@ -86,10 +86,15 @@ def stream_fingerprint(path: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     rows = 0
     with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    with path.open("rb") as stream:
+        try:
+            os.posix_fadvise(
+                stream.fileno(), 0, 0, os.POSIX_FADV_SEQUENTIAL
+            )
+        except (AttributeError, OSError):
+            pass
+        drop_start = 0
         for line_number, raw in enumerate(stream, 1):
+            digest.update(raw)
             if not raw.strip():
                 continue
             try:
@@ -99,6 +104,18 @@ def stream_fingerprint(path: Path) -> tuple[str, int]:
             if not isinstance(row, dict):
                 raise ValueError(f"non-object JSONL row at line {line_number}")
             rows += 1
+            current = stream.tell()
+            if current - drop_start >= 8 * 1024 * 1024:
+                try:
+                    os.posix_fadvise(
+                        stream.fileno(),
+                        drop_start,
+                        current - drop_start,
+                        os.POSIX_FADV_DONTNEED,
+                    )
+                    drop_start = current
+                except (AttributeError, OSError):
+                    pass
     return digest.hexdigest(), rows
 
 
@@ -600,9 +617,22 @@ def run(
         state = {}
     had_state = bool(state)
     stat = signals.stat()
-    same_source = (
+    physical_source_same = (
         state.get("device") == stat.st_dev
         and state.get("inode") == stat.st_ino
+    )
+    state_manifest_cohort = state.get("source_manifest_cohort_id")
+    if not state_manifest_cohort and manifest_cohort:
+        state_manifest_cohort = str(state.get("cohort_id") or "").split(
+            ":rollover:", 1
+        )[0]
+    logical_manifest_source_same = bool(
+        source_completeness["verified"]
+        and manifest_cohort
+        and state_manifest_cohort == manifest_cohort
+    )
+    same_source = (
+        (physical_source_same or logical_manifest_source_same)
         and int(state.get("offset", 0)) <= stat.st_size
         and bool(state.get("source_verified", False))
         == bool(source_completeness["verified"])
@@ -628,11 +658,15 @@ def run(
             "offset": 0, "rows_processed": 0,
             "cursor_guard": "",
             "source_verified": bool(source_completeness["verified"]),
+            "source_manifest_cohort_id": manifest_cohort,
             "accumulator": _empty_accumulator(),
         }
     else:
         cohort_id = str(state["cohort_id"])
         state["schema_version"] = "paper_signal_accountant_state_v1"
+        state["device"] = stat.st_dev
+        state["inode"] = stat.st_ino
+        state["source_manifest_cohort_id"] = manifest_cohort
     ledger = PaperSignalLedger(ledger_path)
     # A valid cursor means earlier source rows are already committed and this
     # run only appends later source rows.  Do not load the entire historical
@@ -733,6 +767,15 @@ def run(
         "rows_processed_this_run": rows_processed_this_run,
         "remaining_source_rows": max(0, input_rows - row_number),
         "ledger_scan_mode": "incremental_cursor" if same_source else "rollover_rebuild",
+        "source_identity_mode": (
+            "physical_inode"
+            if physical_source_same
+            else (
+                "verified_manifest_cohort_and_cursor"
+                if logical_manifest_source_same
+                else "new_cohort"
+            )
+        ),
         "allocation_policy": {
             "name": "observation_only_until_causal_lifecycle",
             "research_signals_unlimited": True,
