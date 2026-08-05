@@ -1,0 +1,104 @@
+from __future__ import annotations
+
+import gzip
+import json
+import os
+from datetime import date, datetime, timezone
+from pathlib import Path
+
+from work.archive_closed_daily_journals import (
+    archive_one,
+    file_hash_and_lines,
+    restore_archive,
+    run,
+)
+
+
+def config(root: Path) -> dict:
+    return {
+        "root": str(root),
+        "archive_root": str(root / "archive/cold"),
+        "report_path": str(root / "outputs/JOURNAL_ARCHIVE_REPORT.json"),
+        "hot_days": 3,
+        "min_age_hours": 6,
+        "targets": [{
+            "name": "books",
+            "directory": "outputs/books",
+            "glob": "books_*.jsonl",
+            "date_regex": r"books_(\d{4}-\d{2}-\d{2})\.jsonl$",
+        }],
+    }
+
+
+def write_old(path: Path, body: bytes = b'{"row":1}\n{"row":2}\n') -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(body)
+    old = datetime(2026, 8, 1, tzinfo=timezone.utc).timestamp()
+    os.utime(path, (old, old))
+
+
+def test_apply_verifies_archive_before_removing_hot_copy_and_can_restore(tmp_path: Path) -> None:
+    source = tmp_path / "outputs/books/books_2026-08-01.jsonl"
+    write_old(source)
+    expected = file_hash_and_lines(source)
+    report = run(
+        config(tmp_path),
+        True,
+        today=date(2026, 8, 5),
+        now_timestamp=datetime(2026, 8, 5, tzinfo=timezone.utc).timestamp(),
+    )
+    row = report["rows"][0]
+    archive = Path(row["archive"])
+    assert report["archived_count"] == 1
+    assert row["restore_verified"] is True
+    assert not source.exists()
+    assert archive.exists()
+    with gzip.open(archive, "rb") as stream:
+        assert stream.read() == b'{"row":1}\n{"row":2}\n'
+    restored = tmp_path / "restored/books_2026-08-01.jsonl"
+    result = restore_archive(archive, restored)
+    assert result["status"] == "restored"
+    assert file_hash_and_lines(restored) == expected
+    manifest = tmp_path / "archive/cold/manifest.jsonl"
+    assert json.loads(manifest.read_text().splitlines()[0])["sha256_uncompressed"] == expected[0]
+
+
+def test_dry_run_and_hot_window_do_not_remove_observations(tmp_path: Path) -> None:
+    old = tmp_path / "outputs/books/books_2026-08-01.jsonl"
+    hot = tmp_path / "outputs/books/books_2026-08-04.jsonl"
+    write_old(old)
+    write_old(hot)
+    report = run(
+        config(tmp_path),
+        False,
+        today=date(2026, 8, 5),
+        now_timestamp=datetime(2026, 8, 5, tzinfo=timezone.utc).timestamp(),
+    )
+    assert report["candidate_count"] == 1
+    assert old.exists() and hot.exists()
+    assert report["rows"][0]["source"].endswith("books_2026-08-01.jsonl")
+
+
+def test_existing_identical_archive_recovers_interrupted_manifest_window(tmp_path: Path) -> None:
+    source = tmp_path / "books_2026-08-01.jsonl"
+    write_old(source)
+    destination = tmp_path / "archive/books_2026-08-01.jsonl.gz"
+    first = archive_one(source, destination, "books", date(2026, 8, 1))
+    assert first["status"] == "archived"
+    write_old(source)
+    second = archive_one(source, destination, "books", date(2026, 8, 1))
+    assert second["status"] == "archived_existing_verified"
+    assert second["restore_verified"] is True
+    assert not source.exists()
+
+
+def test_existing_conflicting_archive_keeps_hot_source(tmp_path: Path) -> None:
+    source = tmp_path / "books_2026-08-01.jsonl"
+    write_old(source)
+    destination = tmp_path / "archive/books_2026-08-01.jsonl.gz"
+    destination.parent.mkdir(parents=True)
+    with gzip.open(destination, "wb") as stream:
+        stream.write(b"different\n")
+    result = archive_one(source, destination, "books", date(2026, 8, 1))
+    assert result["status"] == "archive_conflict"
+    assert source.exists()

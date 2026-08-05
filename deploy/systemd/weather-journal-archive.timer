@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily closed weather journal archive
+
+[Timer]
+OnCalendar=*-*-* 02:40:00 UTC
+RandomizedDelaySec=20m
+Persistent=true
+Unit=weather-journal-archive.service
+
+[Install]
+WantedBy=timers.target

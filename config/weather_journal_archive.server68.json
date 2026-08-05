@@ -1,0 +1,28 @@
+{
+  "root": "/opt/weather-hunt/new-chat",
+  "archive_root": "/opt/weather-hunt/new-chat/archive/cold",
+  "report_path": "/opt/weather-hunt/new-chat/outputs/JOURNAL_ARCHIVE_REPORT.json",
+  "lock_path": "/run/lock/weather-journal-archive.lock",
+  "hot_days": 3,
+  "min_age_hours": 6,
+  "targets": [
+    {
+      "name": "temperature_ladder_books",
+      "directory": "outputs/temperature_ladder_books",
+      "glob": "books_*.jsonl",
+      "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$"
+    },
+    {
+      "name": "us_temperature_ladder_books",
+      "directory": "outputs/us_temperature_ladder_books",
+      "glob": "books_*.jsonl",
+      "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$"
+    },
+    {
+      "name": "degree_transition_census_archive",
+      "directory": "outputs/degree_transition_fee_v4/census_archive",
+      "glob": "prefilter_signals.*.jsonl",
+      "date_regex": ".*_(\\d{4}-\\d{2}-\\d{2})\\.[0-9TZ]+\\.jsonl$"
+    }
+  ]
+}

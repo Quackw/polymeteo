@@ -1,0 +1,14 @@
+[Unit]
+Description=Archive closed weather JSONL journals with restore verification
+After=local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/archive_closed_daily_journals.py --config /etc/weather-journal-archive.json --apply
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=50%
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target
