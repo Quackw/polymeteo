@@ -149,7 +149,10 @@ def inspect_snapshot(
     errors: list[str] = []
     warnings: list[str] = []
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        # Avoid holding both a multi-megabyte text copy and the decoded object
+        # graph at once.  The verifier runs under a fixed 100 MB cgroup limit.
+        with path.open("r", encoding="utf-8") as stream:
+            payload = json.load(stream)
     except (OSError, json.JSONDecodeError) as exc:
         return {"path": str(path), "status": "FAIL", "errors": [f"unreadable:{exc}"], "warnings": []}
     if not isinstance(payload, dict):

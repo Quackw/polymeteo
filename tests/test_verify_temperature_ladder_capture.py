@@ -185,6 +185,26 @@ def test_summary_only_keeps_role_counts_without_duplicate_role_payload(tmp_path)
     assert result["role_observations"] == {}
 
 
+def test_snapshot_is_streamed_without_a_second_full_text_copy(tmp_path, monkeypatch):
+    path = snapshot(tmp_path)
+    monkeypatch.setattr(
+        Path,
+        "read_text",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("inspect_snapshot must use json.load on the file stream")
+        ),
+    )
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+        include_role_observations=False,
+    )
+
+    assert result["status"] == "PASS"
+
+
 def test_official_fallback_counts_as_available_weather_source(tmp_path):
     path = snapshot(tmp_path)
     payload = json.loads(path.read_text(encoding="utf-8"))
