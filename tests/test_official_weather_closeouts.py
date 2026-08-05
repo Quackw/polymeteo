@@ -100,12 +100,87 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
     assert board["passports"]["XXXX|2026-08-03"]["status"] == "NO_EVIDENCE"
     assert board["summary"] == {
         "requested": 3,
+        "total_passports": 3,
+        "retained_unrequested": 0,
         "proven": 2,
         "no_evidence": 1,
         "finalized_preserved_across_refresh_failure": 0,
         "source_kinds": ["hko_daily_extract", "source_unknown", "wu_daily_history"],
     }
     assert all(row["decision_influence"] is False for row in board["passports"].values())
+
+
+def test_unrequested_previous_passport_remains_in_durable_board(tmp_path: Path) -> None:
+    request = {
+        "station": "KSFO", "market_date": "2026-07-30",
+        "source_kind": "wu_daily_history",
+    }
+    passport = closeouts.finalized_passport(
+        request,
+        collected_at="2026-07-31T08:00:00Z",
+        value_c=22.0,
+        source_url="https://example.test/wu/KSFO",
+        source_observed_at="2026-07-31T08:00:00Z",
+        source_payload_hash="a" * 64,
+        detail={},
+    )
+    passport["passport_sha256"] = closeouts.canonical_hash(
+        closeouts.passport_identity_material(passport)
+    )
+
+    board = closeouts.build(
+        {}, executor_root=tmp_path, hko_archive=tmp_path / "missing",
+        previous={"passports": {"KSFO|2026-07-30": passport}},
+        collected_at="2026-08-05T20:00:00Z",
+    )
+
+    assert board["passports"]["KSFO|2026-07-30"] == passport
+    assert board["summary"] == {
+        "requested": 0,
+        "total_passports": 1,
+        "retained_unrequested": 1,
+        "proven": 1,
+        "no_evidence": 0,
+        "finalized_preserved_across_refresh_failure": 0,
+        "source_kinds": ["wu_daily_history"],
+    }
+
+
+def test_journal_recovers_proven_passport_missing_from_latest(tmp_path: Path) -> None:
+    journal = tmp_path / "journal.jsonl"
+    request = {
+        "station": "KSFO", "market_date": "2026-07-30",
+        "source_kind": "wu_daily_history",
+    }
+    passport = closeouts.finalized_passport(
+        request,
+        collected_at="2026-07-31T08:00:00Z",
+        value_c=22.0,
+        source_url="https://example.test/wu/KSFO",
+        source_observed_at="2026-07-31T08:00:00Z",
+        source_payload_hash="a" * 64,
+        detail={},
+    )
+    passport["passport_sha256"] = closeouts.canonical_hash(
+        closeouts.passport_identity_material(passport)
+    )
+    journal.write_text(json.dumps({
+        "schema_version": closeouts.JOURNAL_SCHEMA_VERSION,
+        "event": "official_weather_closeout_observed",
+        "recorded_at_utc": "2026-07-31T08:00:00Z",
+        "position_key": "KSFO|2026-07-30",
+        "passport": passport,
+    }) + "\n")
+
+    recovered = closeouts.previous_board_with_journal_recovery(
+        {"passports": {}}, journal,
+    )
+
+    assert recovered["journal_recovered_passports"] == 1
+    assert recovered["passports"]["KSFO|2026-07-30"][
+        "official_daily_max_c"
+    ] == 22.0
+    assert recovered["passports"]["KSFO|2026-07-30"]["status"] == "PROVEN"
 
 
 def test_airport_transition_positions_are_included_with_v11_requests() -> None:

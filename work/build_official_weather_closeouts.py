@@ -121,6 +121,81 @@ def append_jsonl(path: Path, payload: dict[str, Any]) -> None:
         os.fsync(stream.fileno())
 
 
+def previous_board_with_journal_recovery(
+    latest: dict[str, Any], journal: Path,
+) -> dict[str, Any]:
+    """Recover durable passport evidence that disappeared from ``latest``.
+
+    ``latest`` is a current board, while the append-only journal is the
+    evidence ledger.  A position leaving active accounting must not erase its
+    already collected official final.  Fold journal events monotonically,
+    then overlay the latest board through the same final-preservation rule.
+    """
+
+    recovered: dict[str, dict[str, Any]] = {}
+    try:
+        stream = journal.open(encoding="utf-8")
+    except OSError:
+        stream = None
+    if stream is not None:
+        with stream:
+            for line in stream:
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                key = str(event.get("position_key") or "")
+                passport = event.get("passport")
+                if not key or not isinstance(passport, dict):
+                    continue
+                station, separator, market_date = key.partition("|")
+                if (
+                    not separator
+                    or str(passport.get("station") or "").upper() != station.upper()
+                    or str(passport.get("market_date") or "") != market_date
+                ):
+                    continue
+                collected_at = str(
+                    event.get("recorded_at_utc")
+                    or passport.get("collected_at_utc")
+                    or now_utc()
+                )
+                merged = preserve_finalized_evidence(
+                    dict(passport), recovered.get(key),
+                    collected_at=collected_at,
+                )
+                merged["passport_sha256"] = canonical_hash(
+                    passport_identity_material(merged)
+                )
+                recovered[key] = merged
+
+    latest_passports = (
+        latest.get("passports")
+        if isinstance(latest, dict) and isinstance(latest.get("passports"), dict)
+        else {}
+    )
+    for key, raw in latest_passports.items():
+        if not isinstance(raw, dict):
+            continue
+        collected_at = str(raw.get("collected_at_utc") or now_utc())
+        merged = preserve_finalized_evidence(
+            dict(raw), recovered.get(str(key)), collected_at=collected_at,
+        )
+        merged["passport_sha256"] = canonical_hash(
+            passport_identity_material(merged)
+        )
+        recovered[str(key)] = merged
+    return {
+        **(latest if isinstance(latest, dict) else {}),
+        "passports": recovered,
+        "journal_recovered_passports": max(
+            0, len(recovered) - len(latest_passports)
+        ),
+    }
+
+
 def number(value: Any) -> float | None:
     try:
         result = float(value)
@@ -687,9 +762,18 @@ def build(
         if isinstance(previous, dict) and isinstance(previous.get("passports"), dict)
         else {}
     )
-    passports: dict[str, dict[str, Any]] = {}
+    # Keep every earlier passport.  Current requests refresh a subset, but a
+    # closed/quarantined paper position must not make its official evidence
+    # disappear from the durable board.
+    passports: dict[str, dict[str, Any]] = {
+        str(key): dict(value)
+        for key, value in previous_passports.items()
+        if isinstance(value, dict)
+    }
+    requested_keys: set[str] = set()
     for request in requests:
         position_key = f"{request['station']}|{request['market_date']}"
+        requested_keys.add(position_key)
         kind = request["source_kind"]
         if kind == "wu_daily_history":
             if isinstance(wu_source, Exception) or wu_source is None:
@@ -742,7 +826,9 @@ def build(
         "collector_code_sha256": file_hash(Path(__file__).resolve()),
         "passports": passports,
         "summary": {
-            "requested": len(passports),
+            "requested": len(requested_keys),
+            "total_passports": len(passports),
+            "retained_unrequested": len(set(passports) - requested_keys),
             "proven": proven,
             "no_evidence": len(passports) - proven,
             "finalized_preserved_across_refresh_failure": monotonic_preserved,
@@ -801,7 +887,9 @@ def main() -> int:
     )
     args = parser.parse_args()
     state = read_json(args.v11_state, {})
-    previous = read_json(args.output, {})
+    previous = previous_board_with_journal_recovery(
+        read_json(args.output, {}), args.journal,
+    )
     board = build(
         state,
         executor_root=args.executor_root,
