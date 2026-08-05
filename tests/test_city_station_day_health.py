@@ -182,6 +182,16 @@ def test_malformed_probability_mass_is_broken() -> None:
     assert row["status"] == "BROKEN"
 
 
+def test_rounded_probability_mass_uses_same_tolerance_as_atomic_core() -> None:
+    item = event()
+    item["probability_surface"]["total_probability_mass"] = 0.99998929
+    row = evaluate(
+        item, board_generation="g-1", profiles=profiles(), closeouts={}
+    )
+    assert row["probability_surface"]["status"] == "PROVEN"
+    assert row["status"] == "PROVEN"
+
+
 def test_hko_contract_keeps_hko_and_floor_rule() -> None:
     item = event("HKO")
     row = evaluate(

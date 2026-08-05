@@ -12,6 +12,7 @@ from forecast.bucket_probability_surface import build_normal_ensemble_surface, n
 
 SCHEMA_VERSION = "atomic_probability_passport_v1"
 FORMULA_VERSION = "market_interval_normal_calibrated_v1"
+PROBABILITY_MASS_TOLERANCE = 0.001
 
 
 def _num(value: Any) -> float | None:
@@ -223,7 +224,11 @@ def build_atomic_probability_passport(
                     }
                 )
         mass = sum(float(row["probability"]) for row in surface_rows)
-        topology = "complete" if surface_rows and abs(mass - 1.0) <= 0.001 else "gap_or_overlap"
+        topology = (
+            "complete"
+            if surface_rows and abs(mass - 1.0) <= PROBABILITY_MASS_TOLERANCE
+            else "gap_or_overlap"
+        )
 
         current_index = None
         if observed_c is not None:

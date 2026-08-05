@@ -28,6 +28,7 @@ WORK = ROOT / "work"
 if str(WORK) not in sys.path:
     sys.path.insert(0, str(WORK))
 
+from core.atomic_probability_passport import PROBABILITY_MASS_TOLERANCE  # noqa: E402
 from core.market_source_passports import market_source_passport  # noqa: E402
 from settlement_guard import station_timezone  # noqa: E402
 
@@ -196,7 +197,11 @@ def probability_health(event: Mapping[str, Any]) -> dict[str, Any]:
     if status != "available":
         health_status = "NO_EVIDENCE"
         reason = "probability_surface_not_available"
-    elif not rows or not math.isfinite(total_mass) or abs(total_mass - 1.0) > 1e-5:
+    elif (
+        not rows
+        or not math.isfinite(total_mass)
+        or abs(total_mass - 1.0) > PROBABILITY_MASS_TOLERANCE
+    ):
         health_status = "BROKEN"
         reason = "probability_surface_not_normalized"
     elif sample_count <= 0 or method in {"", "fallback"}:
