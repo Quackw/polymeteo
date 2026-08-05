@@ -131,3 +131,29 @@ def test_each_position_uses_its_own_cutoff_for_same_station_day():
     assert by_key["duplicate-research-leg"]["v12_board_generated_at_utc"] == (
         "2026-08-03T14:58:00Z"
     )
+
+
+def test_future_rows_are_rejected_before_expensive_json_parse(tmp_path: Path, monkeypatch):
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    path = journal / "decisions_2026-08-05.jsonl"
+    future = record("2026-08-05T14:59:00Z")
+    future["large_unused_board"] = "x" * 1_000_000
+    causal = record("2026-08-03T14:59:00Z")
+    path.write_bytes(json.dumps(future).encode() + b"\n" + json.dumps(causal).encode() + b"\n")
+
+    calls = 0
+    original = compare.json.loads
+    def counted_loads(value, *args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return original(value, *args, **kwargs)
+    monkeypatch.setattr(compare.json, "loads", counted_loads)
+
+    rows = list(compare.journal_records(
+        journal,
+        latest_cutoff=compare.parse_time("2026-08-03T15:00:00Z"),
+        required_station_dates={("LIMC", "2026-08-03")},
+    ))
+    assert len(rows) == 1
+    assert calls == 1

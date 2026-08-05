@@ -7,6 +7,7 @@ import argparse
 import json
 import math
 import os
+import re
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -23,6 +24,7 @@ SAFETY = {
     "live_changed": False,
     "risk_changed": False,
 }
+BOARD_TIME_PATTERN = re.compile(rb'"board_generated_at_utc"\s*:\s*"([^"]+)"')
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -58,7 +60,12 @@ def atomic_json(path: Path, payload: dict[str, Any]) -> None:
             os.unlink(temporary)
 
 
-def journal_records(directory: Path) -> Iterator[dict[str, Any]]:
+def journal_records(
+    directory: Path,
+    *,
+    latest_cutoff: datetime | None = None,
+    required_station_dates: set[tuple[str, str]] | None = None,
+) -> Iterator[dict[str, Any]]:
     """Yield journal rows without retaining the multi-hundred-MB archive.
 
     A v12 JSONL row contains the complete board.  Keeping every parsed row in
@@ -68,11 +75,25 @@ def journal_records(directory: Path) -> Iterator[dict[str, Any]]:
     """
     for path in sorted(directory.glob("decisions_*.jsonl")):
         try:
-            stream = path.open("r", encoding="utf-8")
+            stream = path.open("rb")
         except OSError:
             continue
         with stream:
             for line in stream:
+                if latest_cutoff is not None:
+                    match = BOARD_TIME_PATTERN.search(line)
+                    generated = parse_time(
+                        match.group(1).decode("utf-8", errors="replace")
+                        if match else None
+                    )
+                    if generated is None or generated > latest_cutoff:
+                        continue
+                if required_station_dates and not any(
+                    station.encode("utf-8") in line
+                    and market_date.encode("utf-8") in line
+                    for station, market_date in required_station_dates
+                ):
+                    continue
                 try:
                     row = json.loads(line)
                 except json.JSONDecodeError:
@@ -90,6 +111,25 @@ def station_date(position: dict[str, Any]) -> tuple[str, str]:
         or ""
     ).upper()
     return station, str(position.get("market_date") or "")
+
+
+def journal_prefilter(v11_state: dict[str, Any]) -> tuple[datetime | None, set[tuple[str, str]]]:
+    cutoffs: list[datetime] = []
+    station_dates: set[tuple[str, str]] = set()
+    for lifecycle in ("closed", "active"):
+        collection = v11_state.get(lifecycle)
+        if not isinstance(collection, dict):
+            continue
+        for position in collection.values():
+            if not isinstance(position, dict):
+                continue
+            cutoff = parse_time(position.get("opened_at_utc"))
+            station, market_date = station_date(position)
+            if cutoff is not None:
+                cutoffs.append(cutoff)
+            if station and market_date:
+                station_dates.add((station, market_date))
+    return (max(cutoffs) if cutoffs else None), station_dates
 
 
 def record_event(
@@ -339,9 +379,15 @@ def main() -> int:
         default=ROOT / "outputs/v11_v12_causal_comparison/latest.json",
     )
     args = parser.parse_args()
+    v11_state = read_json(args.v11_state)
+    latest_cutoff, station_dates = journal_prefilter(v11_state)
     report = build(
-        read_json(args.v11_state),
-        journal_records(args.v12_journal_dir),
+        v11_state,
+        journal_records(
+            args.v12_journal_dir,
+            latest_cutoff=latest_cutoff,
+            required_station_dates=station_dates,
+        ),
         read_json(args.official_weather_closeouts),
     )
     atomic_json(args.output, report)
