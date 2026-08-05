@@ -62,6 +62,7 @@ def test_historical_calibration_excludes_target_and_future_rows(tmp_path, monkey
         writer.writerow({"local_date": "2026-08-01", "forecast_error_c": 100.0})
     monkeypatch.setattr(calibration_module, "BASE_DIR", tmp_path)
     calibration_module._ERROR_CACHE.clear()
+    calibration_module._HASH_CACHE.clear()
 
     result = load_normal_error_calibration("KTEST", target_local_date="2026-07-09")
 
@@ -69,6 +70,31 @@ def test_historical_calibration_excludes_target_and_future_rows(tmp_path, monkey
     assert result.sample_size == 8
     assert result.mean_error_c == 1.0
     assert result.window == "before:2026-07-09"
+    assert result.source_path == "reports/analysis/KTEST_forecast_error_memory.csv"
+    assert len(result.source_sha256 or "") == 64
+
+
+def test_versioned_calibration_artifact_precedes_legacy_report(tmp_path, monkeypatch):
+    legacy = tmp_path / "reports" / "analysis"
+    versioned = tmp_path / "config" / "station_error_calibration"
+    legacy.mkdir(parents=True)
+    versioned.mkdir(parents=True)
+    for directory, error in ((legacy, 50.0), (versioned, 1.0)):
+        path = directory / "KTEST_forecast_error_memory.csv"
+        with path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=["local_date", "forecast_error_c"])
+            writer.writeheader()
+            for day in range(1, 9):
+                writer.writerow({"local_date": f"2026-07-{day:02d}", "forecast_error_c": error})
+    monkeypatch.setattr(calibration_module, "BASE_DIR", tmp_path)
+    calibration_module._ERROR_CACHE.clear()
+    calibration_module._HASH_CACHE.clear()
+
+    result = load_normal_error_calibration("KTEST", target_local_date="2026-07-09")
+
+    assert result is not None
+    assert result.mean_error_c == 1.0
+    assert result.source_path == "config/station_error_calibration/KTEST_forecast_error_memory.csv"
 
 
 if __name__ == "__main__":

@@ -112,3 +112,6 @@ var/
 
 # Reproducible, reviewed input for the non-blocking peak-timing shadow layer.
 !config/peak_timing_profiles.json
+!config/station_error_calibration/
+!config/station_error_calibration/*.csv
+!config/station_error_calibration/README.md

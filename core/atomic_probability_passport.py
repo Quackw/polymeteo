@@ -340,6 +340,14 @@ def build_atomic_probability_passport(
                     "std_true_tmax_c": None if base is None else base.std_true_tmax_c,
                     "calibration_method": method,
                     "calibration_sample_size": sample_size,
+                    "calibration_source_path": (
+                        None if calibration is None
+                        else getattr(calibration, "source_path", None)
+                    ),
+                    "calibration_source_sha256": (
+                        None if calibration is None
+                        else getattr(calibration, "source_sha256", None)
+                    ),
                 },
                 "probability_surface": {
                     "status": "available" if surface_rows else "source_missing",

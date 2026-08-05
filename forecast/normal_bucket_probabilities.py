@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import math
 from dataclasses import dataclass
 from datetime import date
@@ -11,6 +12,7 @@ from project_paths import BASE_DIR
 
 
 _ERROR_CACHE: Dict[str, Tuple[float, List[Tuple[date, float]]]] = {}
+_HASH_CACHE: Dict[str, Tuple[float, str]] = {}
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,8 @@ class NormalErrorCalibration:
     method: str
     month: Optional[int] = None
     window: Optional[str] = None
+    source_path: Optional[str] = None
+    source_sha256: Optional[str] = None
 
 
 def _safe_float(value: object) -> Optional[float]:
@@ -87,6 +91,35 @@ def _load_station_errors(path: Path) -> List[Tuple[date, float]]:
     return errors
 
 
+def _file_sha256(path: Path) -> Optional[str]:
+    key = str(path)
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    cached = _HASH_CACHE.get(key)
+    if cached and cached[0] == mtime:
+        return cached[1]
+    try:
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    except OSError:
+        return None
+    _HASH_CACHE[key] = (mtime, digest)
+    return digest
+
+
+def _station_error_path(station: str) -> Path:
+    """Prefer the versioned deployment artifact, retain legacy compatibility."""
+
+    versioned = (
+        BASE_DIR / "config" / "station_error_calibration"
+        / f"{station}_forecast_error_memory.csv"
+    )
+    if versioned.is_file():
+        return versioned
+    return BASE_DIR / "reports" / "analysis" / f"{station}_forecast_error_memory.csv"
+
+
 def load_normal_error_calibration(
     station: str,
     *,
@@ -100,7 +133,7 @@ def load_normal_error_calibration(
     station = str(station or "").strip().upper()
     if not station:
         return None
-    path = BASE_DIR / "reports" / "analysis" / f"{station}_forecast_error_memory.csv"
+    path = _station_error_path(station)
     errors = _load_station_errors(path)
     if not errors:
         return None
@@ -149,6 +182,8 @@ def load_normal_error_calibration(
         method=method,
         month=month,
         window=window,
+        source_path=str(path.relative_to(BASE_DIR)) if path.is_relative_to(BASE_DIR) else str(path),
+        source_sha256=_file_sha256(path),
     )
 
 
