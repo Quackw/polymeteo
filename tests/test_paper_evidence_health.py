@@ -390,9 +390,10 @@ def test_health_snapshot_older_than_fifteen_minutes_is_no_evidence(tmp_path: Pat
     assert row["evidence"]["airport_board_age_minutes"] == 60.0
 
 
-def test_health_timer_refreshes_every_five_minutes() -> None:
+def test_health_timer_runs_after_ten_minute_master_accounting_cycle() -> None:
     timer = (ROOT / "deploy/systemd/weather-paper-evidence-health.timer").read_text()
-    assert "OnUnitActiveSec=5min" in timer
+    assert "OnCalendar=*:08,18,28,38,48,58" in timer
+    assert "OnUnitActiveSec" not in timer
 
 
 def test_daily_health_cli_runs_outside_repository_working_directory(tmp_path: Path) -> None:

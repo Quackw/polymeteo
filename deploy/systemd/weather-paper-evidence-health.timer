@@ -1,10 +1,11 @@
 [Unit]
-Description=Build daily Polymeteo paper evidence health summary
+Description=Refresh Polymeteo paper evidence health after master accounting
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=5min
-AccuracySec=30s
+OnCalendar=*:08,18,28,38,48,58
+RandomizedDelaySec=5
+AccuracySec=10s
 Persistent=true
 Unit=weather-paper-evidence-health.service
 
