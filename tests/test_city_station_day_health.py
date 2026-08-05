@@ -182,6 +182,25 @@ def test_malformed_probability_mass_is_broken() -> None:
     assert row["status"] == "BROKEN"
 
 
+def test_elapsed_partial_market_surface_is_no_evidence_not_false_broken() -> None:
+    item = event()
+    item["source_status"] = "past_event_pending_closeout"
+    item["probability_surface"].update({
+        "status": "partial_market_topology",
+        "total_probability_mass": 0.485,
+    })
+
+    row = evaluate(
+        item, board_generation="g-1", profiles=profiles(), closeouts={}
+    )
+
+    assert row["probability_surface"]["status"] == "NO_EVIDENCE"
+    assert row["probability_surface"]["reason"] == (
+        "probability_surface_partial_elapsed_or_future_market"
+    )
+    assert row["status"] == "NO_EVIDENCE"
+
+
 def test_rounded_probability_mass_uses_same_tolerance_as_atomic_core() -> None:
     item = event()
     item["probability_surface"]["total_probability_mass"] = 0.99998929

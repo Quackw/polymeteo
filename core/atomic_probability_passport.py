@@ -320,6 +320,17 @@ def build_atomic_probability_passport(
             if past_event_pending_closeout
             else "complete" if not missing else "source_missing"
         )
+        probability_surface_status = "available" if surface_rows else "source_missing"
+        if (
+            surface_rows
+            and event_status in {"future_event_pending", "past_event_pending_closeout"}
+            and abs(mass - 1.0) > PROBABILITY_MASS_TOLERANCE
+        ):
+            # An unopened or already elapsed market can expose only part of
+            # its original bucket ladder.  Preserve the probabilities, but
+            # never advertise the surviving rows as a complete normalized
+            # surface that a decision consumer could mistake for evidence.
+            probability_surface_status = "partial_market_topology"
         unavailable_roles = [
             name
             for name, quote in roles.items()
@@ -383,7 +394,7 @@ def build_atomic_probability_passport(
                     ),
                 },
                 "probability_surface": {
-                    "status": "available" if surface_rows else "source_missing",
+                    "status": probability_surface_status,
                     "interval_topology": topology,
                     "total_probability_mass": round(mass, 8),
                     "conditioning": "final_tmax_at_or_above_observed_running_max",

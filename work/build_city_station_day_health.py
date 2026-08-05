@@ -194,7 +194,10 @@ def probability_health(event: Mapping[str, Any]) -> dict[str, Any]:
     method = str(model.get("calibration_method") or "")
     rows = surface.get("rows") if isinstance(surface.get("rows"), list) else []
 
-    if status != "available":
+    if status == "partial_market_topology":
+        health_status = "NO_EVIDENCE"
+        reason = "probability_surface_partial_elapsed_or_future_market"
+    elif status != "available":
         health_status = "NO_EVIDENCE"
         reason = "probability_surface_not_available"
     elif (

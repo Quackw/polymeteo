@@ -232,6 +232,36 @@ def test_past_hko_market_uses_archive_while_official_final_is_pending() -> None:
     assert event["all_observations_retained"] is True
 
 
+def test_past_partial_market_is_not_advertised_as_complete_probability_surface() -> None:
+    source = payload(captured="2026-08-05T18:55:00+00:00")
+    source["rows"] = [
+        item for item in source["rows"] if item["bucket_label"] == "28"
+    ]
+    for item in source["rows"]:
+        item["local_date"] = "2026-08-05"
+        item["captured_at_utc"] = "2026-08-05T18:55:00+00:00"
+        item["weather_facts"]["capture_local_time"] = (
+            "2026-08-06T02:55:00+08:00"
+        )
+        contract = item["weather_facts"]["market_source_contract_v10"]
+        contract["market_date"] = "2026-08-05"
+        contract["source_status"] = "verified_live_provisional"
+        contract["date_aligned"] = True
+        contract["market_final_daily_max_c"] = None
+
+    result = build_atomic_probability_passport(
+        source,
+        calibration_loader=calibration,
+        reference_utc=datetime(2026, 8, 5, 19, 0, tzinfo=timezone.utc),
+    )
+    event = result["events"][0]
+
+    assert event["source_status"] == "past_event_pending_closeout"
+    assert event["probability_surface"]["status"] == "partial_market_topology"
+    assert event["probability_surface"]["total_probability_mass"] < 1.0
+    assert event["all_observations_retained"] is True
+
+
 def test_old_official_final_is_complete_without_live_weather_freshness() -> None:
     source = payload(captured="2026-08-05T18:55:00+00:00")
     for item in source["rows"]:
