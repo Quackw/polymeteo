@@ -106,22 +106,34 @@ def load_normal_error_calibration(
         return None
 
     target_month = None
+    target_date = None
     if target_local_date:
         parsed = _parse_date(target_local_date)
         if parsed is not None:
+            target_date = parsed
             target_month = parsed.month
 
-    month_errors = [err for dt, err in errors if target_month is not None and dt.month == target_month]
+    # Historical replay must not learn from the target day or any later
+    # official outcome.  For current/future station-days this also freezes
+    # calibration at the decision boundary.
+    eligible_errors = [
+        (dt, err) for dt, err in errors
+        if target_date is None or dt < target_date
+    ]
+    month_errors = [
+        err for dt, err in eligible_errors
+        if target_month is not None and dt.month == target_month
+    ]
     if target_month is not None and len(month_errors) >= int(min_samples):
         used = month_errors
         method = "month"
         month = int(target_month)
-        window = None
+        window = f"before:{target_date.isoformat()}" if target_date else None
     else:
-        used = [err for _, err in errors]
+        used = [err for _, err in eligible_errors]
         method = "all_time"
         month = None
-        window = None
+        window = f"before:{target_date.isoformat()}" if target_date else None
 
     if len(used) < 8:
         return None

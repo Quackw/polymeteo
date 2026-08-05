@@ -1,6 +1,12 @@
+import csv
 import unittest
 
-from forecast.normal_bucket_probabilities import NormalErrorCalibration, bucket_probabilities_for_exact_strike
+import forecast.normal_bucket_probabilities as calibration_module
+from forecast.normal_bucket_probabilities import (
+    NormalErrorCalibration,
+    bucket_probabilities_for_exact_strike,
+    load_normal_error_calibration,
+)
 
 
 class NormalBucketProbabilityTests(unittest.TestCase):
@@ -41,6 +47,28 @@ class NormalBucketProbabilityTests(unittest.TestCase):
         )
         self.assertTrue(probs["evt_tail_diagnostic_flag"])
         self.assertEqual(probs["evt_tail_diagnostic_side"], "upper")
+
+
+def test_historical_calibration_excludes_target_and_future_rows(tmp_path, monkeypatch):
+    analysis = tmp_path / "reports" / "analysis"
+    analysis.mkdir(parents=True)
+    path = analysis / "KTEST_forecast_error_memory.csv"
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["local_date", "forecast_error_c"])
+        writer.writeheader()
+        for day in range(1, 9):
+            writer.writerow({"local_date": f"2026-07-{day:02d}", "forecast_error_c": 1.0})
+        writer.writerow({"local_date": "2026-07-09", "forecast_error_c": 50.0})
+        writer.writerow({"local_date": "2026-08-01", "forecast_error_c": 100.0})
+    monkeypatch.setattr(calibration_module, "BASE_DIR", tmp_path)
+    calibration_module._ERROR_CACHE.clear()
+
+    result = load_normal_error_calibration("KTEST", target_local_date="2026-07-09")
+
+    assert result is not None
+    assert result.sample_size == 8
+    assert result.mean_error_c == 1.0
+    assert result.window == "before:2026-07-09"
 
 
 if __name__ == "__main__":
