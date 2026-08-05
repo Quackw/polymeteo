@@ -323,6 +323,7 @@ def test_runtime_unit_uses_persistent_index_under_existing_limits():
 
     assert "--incremental-state outputs/temperature_ladder_radar_state_v1.json" in service
     assert "--book-dir temperature_ladder_books" in service
-    assert "MemoryMax=700M" in service
+    assert "MemoryMax=192M" in service
+    assert "TimeoutStartSec=45min" in service
     assert "CPUQuota=20%" in service
     assert "OnCalendar=*-*-* *:08/15:00" in timer
