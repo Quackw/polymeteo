@@ -683,8 +683,33 @@ def apply_combined_portfolio(
             continue
         event = chosen_event
         selection = event.get("single_monetary_shadow_selection")
+        if current is not None and (
+            (current.get("entry_monetary_shadow_contract") or {}).get("status")
+            != "ELIGIBLE"
+        ):
+            actions.append({
+                "exposure_key": key,
+                "action": "HOLD_QUARANTINED",
+                "reason": "legacy_entry_contract_not_proven",
+                "token_id": current.get("token_id"),
+                "observations_retained": True,
+            })
+            continue
         if not selection:
             actions.append({"exposure_key": key, "action": "OBSERVE", "reason": "no_positive_executable_selection"})
+            continue
+        selection_contract = selection.get("monetary_shadow_contract") or {}
+        if selection_contract.get("status") != "ELIGIBLE":
+            # Defense in depth: never trust a producer-side selection alone.
+            # This also makes old/replayed payloads fail closed.
+            actions.append({
+                "exposure_key": key,
+                "action": "HOLD" if current is not None else "OBSERVE",
+                "reason": "monetary_shadow_contract_not_eligible",
+                "contract_reasons": selection_contract.get("reasons") or [
+                    "monetary_shadow_contract_missing"
+                ],
+            })
             continue
         token = str(selection.get("token_id") or "")
         economics = selection.get("economics") or {}
@@ -712,6 +737,9 @@ def apply_combined_portfolio(
                 "opened_at_utc": event.get("captured_at_utc"),
                 "decision_at_utc": event.get("decision_at_utc"),
                 "capture_generation_id": event.get("capture_generation_id"),
+                "entry_monetary_shadow_contract": deepcopy(selection_contract),
+                "entry_timing_evidence": deepcopy(event.get("timing_evidence") or {}),
+                "entry_weather": deepcopy(event.get("weather") or {}),
                 "prior_realized_pnl_usd": 0.0,
             }
             actions.append({"exposure_key": key, "action": "OPEN", "token_id": token, "strategy": selection.get("strategy")})
@@ -827,6 +855,9 @@ def apply_combined_portfolio(
             "opened_at_utc": event.get("captured_at_utc"),
             "decision_at_utc": event.get("decision_at_utc"),
             "capture_generation_id": event.get("capture_generation_id"),
+            "entry_monetary_shadow_contract": deepcopy(selection_contract),
+            "entry_timing_evidence": deepcopy(event.get("timing_evidence") or {}),
+            "entry_weather": deepcopy(event.get("weather") or {}),
             "replaced_token_id": current.get("token_id"),
             "prior_realized_pnl_usd": round(
                 float(current.get("prior_realized_pnl_usd") or 0.0)
@@ -880,6 +911,22 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         add("mutually_exclusive_probability_mass", "PROVEN", "all surfaces sum to one")
     missing_strategies = [e.get("icao") for e in events if set((e.get("strategy_observations") or {}).keys()) != set(STRATEGIES)]
     add("six_strategy_observers", "PROVEN" if not missing_strategies else "BROKEN", "all observers retained" if not missing_strategies else f"missing observers: {missing_strategies}")
+    invalid_money = [
+        f"{event.get('icao')}|{event.get('local_date')}"
+        for event in events
+        if event.get("single_monetary_shadow_selection") is not None
+        and (
+            ((event.get("single_monetary_shadow_selection") or {}).get(
+                "monetary_shadow_contract"
+            ) or {}).get("status") != "ELIGIBLE"
+        )
+    ]
+    add(
+        "advisory_observation_cannot_move_shadow_money",
+        "BROKEN" if invalid_money else "PROVEN",
+        f"ineligible monetary selections: {invalid_money}"
+        if invalid_money else "every monetary selection passed the causal money contract",
+    )
     input_counts = Counter(
         f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}"
         for event in events
@@ -919,6 +966,20 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if one_position_ok else
         f"duplicate_actions={duplicate_actions}; malformed_active={malformed_active}; "
         f"missing_actions={missing_action_keys}; unknown_actions={unknown_action_keys}",
+    )
+    active_contract_missing = [
+        str(key) for key, position in (state.get("active_positions") or {}).items()
+        if (position.get("entry_monetary_shadow_contract") or {}).get("status")
+        != "ELIGIBLE"
+    ]
+    add(
+        "active_position_entry_contract",
+        "NO_EVIDENCE" if active_contract_missing else
+        "PROVEN" if state.get("active_positions") else "NO_EVIDENCE",
+        f"legacy positions quarantined={active_contract_missing}"
+        if active_contract_missing else
+        "all active entries carry an eligible causal money contract"
+        if state.get("active_positions") else "no active positions",
     )
     positions = {
         **(state.get("closed_positions") or {}),

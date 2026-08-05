@@ -299,8 +299,113 @@ def test_reheat_and_pre_hit_can_overlap_without_duplicate_money() -> None:
     assert result["strategy_observations"]["REHEAT_REVERSAL_YES"]["status"] == "OBSERVED"
     assert result["single_monetary_shadow_selection"] is not None
     assert result["selection_formula"] == (
-        "six_observers_weather_surface_first_full_ladder_then_executable_arbiter_v4"
+        "six_observers_weather_surface_first_causal_money_contract_v5"
     )
+
+
+def test_many_hours_before_peak_is_observation_only_even_with_cheap_ask() -> None:
+    source = event()
+    source["ladder_roles"]["higher_step_1_yes"].update({
+        "best_ask": .001,
+        "best_bid": .0005,
+        "asks_top": [{"price": .001, "size": 5000.0}],
+        "bids_top": [{"price": .0005, "size": 5000.0}],
+    })
+    early = timing(phase="BEFORE_EXPECTED_WINDOW", verdict="HEATING_CONTINUES")
+    early["minutes_to_peak"] = {"p10": 430, "p50": 510, "p90": 660}
+
+    result = build_airport_transition_event(source, peak_timing=early)
+
+    assert result["strategy_observations"]["PRE_HIT_NEXT_YES"]["status"] == "OBSERVED"
+    assert result["single_monetary_shadow_selection"] is None
+    assert result["selection_status"] == "OBSERVATION_ONLY"
+    candidate = result["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+    assert "too_early_for_transition_money" in candidate[
+        "monetary_shadow_contract"
+    ]["reasons"]
+
+
+def test_positive_time_to_peak_does_not_override_cooling_started() -> None:
+    early = timing(phase="BEFORE_EXPECTED_WINDOW", verdict="COOLING_STARTED")
+    early["minutes_to_peak"] = {"p10": 300, "p50": 420, "p90": 540}
+
+    result = build_airport_transition_event(event(), peak_timing=early)
+
+    assert result["strategy_observations"]["PRE_HIT_NEXT_YES"]["status"] == "NO_EVIDENCE"
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_early_forecast_value_is_retained_but_never_moves_shadow_money() -> None:
+    early = timing(phase="BEFORE_EXPECTED_WINDOW", verdict="HEATING_CONTINUES")
+    early["minutes_to_peak"] = {"p10": 360, "p50": 480, "p90": 600}
+
+    result = build_airport_transition_event(event(), peak_timing=early)
+
+    observer = result["strategy_observations"]["EARLY_FORECAST_VALUE"]
+    assert observer["status"] == "OBSERVED"
+    assert observer["candidate"] is not None
+    assert observer["candidate"]["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
+    assert "forecast_only_requires_causal_forward_calibration" in observer[
+        "candidate"
+    ]["monetary_shadow_contract"]["reasons"]
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_ask_only_candidate_is_observation_not_monetary_selection() -> None:
+    source = event(missing_next_bid=True)
+    # Remove competing monetary candidates so the assertion targets +1 YES.
+    source["ladder_roles"]["current_yes"]["present"] = False
+    source["ladder_roles"]["current_no"]["present"] = False
+    source["strategy_roles"]["higher_step_1_no"]["present"] = False
+
+    result = build_airport_transition_event(source, peak_timing=timing())
+
+    candidate = result["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+    assert candidate["economics"]["exit_status"] == "missing_bid"
+    assert candidate["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_uncalibrated_surface_cannot_open_money() -> None:
+    source = event()
+    source["model"]["calibration_sample_size"] = 0
+
+    result = build_airport_transition_event(source, peak_timing=timing())
+
+    assert result["single_monetary_shadow_selection"] is None
+    candidate = result["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+    assert "probability_surface_not_calibrated" in candidate[
+        "monetary_shadow_contract"
+    ]["reasons"]
+
+
+def test_confirmed_fact_early_is_observation_because_exact_bucket_can_overshoot() -> None:
+    result = build_airport_transition_event(event(), peak_timing=timing())
+    candidate = result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"]["candidate"]
+
+    assert candidate["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
+    assert "exact_bucket_can_still_overshoot" in candidate[
+        "monetary_shadow_contract"
+    ]["reasons"]
+
+
+def test_before_window_near_p10_requires_observed_warming_sequence() -> None:
+    early = timing(phase="BEFORE_EXPECTED_WINDOW", verdict="HEATING_CONTINUES")
+    early["minutes_to_peak"] = {"p10": 60, "p50": 120, "p90": 180}
+    previous = {
+        "current_bucket_label": "31",
+        "weather": {"current_temp_c": 30.5, "running_daily_max_c": 30.5},
+        "timing_evidence": {"fifth_layer_verdict": "HEATING_CONTINUES"},
+    }
+
+    result = build_airport_transition_event(
+        event(), peak_timing=early, previous_event=previous,
+    )
+
+    assert result["single_monetary_shadow_selection"] is not None
+    assert result["single_monetary_shadow_selection"][
+        "monetary_shadow_contract"
+    ]["status"] == "ELIGIBLE"
 
 
 def test_continuous_heating_is_not_mislabeled_as_reheat_reversal() -> None:
@@ -472,6 +577,7 @@ def test_combined_portfolio_replacement_uses_real_old_bid_before_new_ask() -> No
                 "token_id": "yes-31", "strategy": "CONFIRMED_FACT_LAG_YES",
                 "role": "current_yes", "bucket_label": "31", "side": "YES",
                 "shares": 2.0, "stake_usd": .9, "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
             }
         },
     }
@@ -519,6 +625,7 @@ def test_existing_active_position_is_migrated_to_station_passport_without_reopen
                 "token_id": "yes-32", "strategy": "PRE_HIT_NEXT_YES",
                 "role": "higher_step_1_yes", "bucket_label": "32", "side": "YES",
                 "shares": 10.0, "stake_usd": 1.0, "entry_fee_usd": .005,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
             }
         },
     }
@@ -528,6 +635,32 @@ def test_existing_active_position_is_migrated_to_station_passport_without_reopen
     assert migrated["settlement_station"] == "WMKK"
     assert migrated["market_date"] == "2026-08-03"
     assert migrated["entry_passport"]["station_contract"]["source_roles"]["official_settlement"] == "weather_underground_daily_history_summary"
+
+
+def test_legacy_active_position_is_quarantined_from_replacement() -> None:
+    raw = event()
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-31",
+                "strategy": "EARLY_FORECAST_VALUE",
+                "role": "current_yes",
+                "bucket_label": "31",
+                "side": "YES",
+                "shares": 2.0,
+                "stake_usd": .9,
+                "entry_fee_usd": 0.0,
+            }
+        },
+    }
+
+    actions = BUILDER.apply_combined_portfolio([built], [raw], state, fee_rate=.05)
+
+    assert actions[0]["action"] == "HOLD_QUARANTINED"
+    assert actions[0]["reason"] == "legacy_entry_contract_not_proven"
+    assert state["active_positions"]["WMKK|2026-08-03"]["token_id"] == "yes-31"
 
 
 def test_absent_legacy_position_gets_passport_without_market_event() -> None:
@@ -560,6 +693,7 @@ def test_combined_portfolio_does_not_replace_when_old_bid_is_missing() -> None:
                 "token_id": "yes-31", "strategy": "CONFIRMED_FACT_LAG_YES",
                 "role": "current_yes", "bucket_label": "31", "side": "YES",
                 "shares": 2.0, "stake_usd": .9, "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
             }
         },
     }

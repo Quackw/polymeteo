@@ -418,7 +418,10 @@ def build_strategy_observations(
         and event.get("source_status") == "complete"
         and source_integrity["status"] == "PROVEN"
     )
-    heating = verdict == "HEATING_CONTINUES" or (minutes is not None and minutes > 0)
+    # Remaining time before the climatological peak is context, not proof that
+    # the station is warming.  In particular, COOLING_STARTED must never be
+    # promoted to a heating signal merely because the clock is still early.
+    heating = verdict == "HEATING_CONTINUES"
     before_or_inside = phase in {"BEFORE_EXPECTED_WINDOW", "EXPECTED_PEAK_WINDOW"}
     after = phase == "AFTER_EXPECTED_WINDOW"
     previous_weather = (
@@ -500,6 +503,105 @@ def build_strategy_observations(
         ["source_aligned_forecast_surface", "pre_peak_timing"],
     )
     return observations
+
+
+def monetary_shadow_contract(
+    strategy: str,
+    candidate: Mapping[str, Any],
+    *,
+    timing: Mapping[str, Any],
+    source_integrity: Mapping[str, Any],
+    surface: Mapping[str, Any],
+    event: Mapping[str, Any],
+    previous_event: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Separate retained strategy observations from monetary shadow actions.
+
+    This is deliberately a shadow accounting contract, not a live/order gate.
+    Every candidate remains in the event even when it is observation-only.
+    """
+    reasons: list[str] = []
+    phase = str(timing.get("phase") or "")
+    verdict = str(timing.get("fifth_layer_verdict") or "")
+    minutes = timing.get("minutes_to_peak") or {}
+    p10 = _num(minutes.get("p10"))
+    economics = candidate.get("economics") or {}
+
+    if source_integrity.get("status") != "PROVEN":
+        reasons.append("source_integrity_not_proven")
+    if timing.get("status") != "causal_available":
+        reasons.append("causal_timing_not_available")
+    if surface.get("status") != "available":
+        reasons.append("probability_surface_not_available")
+    if int(surface.get("calibration_sample_size") or 0) <= 0:
+        reasons.append("probability_surface_not_calibrated")
+    if economics.get("entry_status") != "executable":
+        reasons.append("entry_not_executable")
+    # An ask-only quote is retained as settlement research, but is not a
+    # reversible paper trade and therefore cannot open/replace money.
+    if economics.get("exit_status") != "executable":
+        reasons.append("real_exit_not_executable")
+
+    weather = event.get("weather") or {}
+    previous_weather = (previous_event or {}).get("weather") or {}
+    current = _num(weather.get("current_temp_c"))
+    running = _num(weather.get("running_daily_max_c"))
+    previous_current = _num(previous_weather.get("current_temp_c"))
+    previous_running = _num(previous_weather.get("running_daily_max_c"))
+    warming_sequence = bool(
+        previous_event
+        and (
+            current is not None
+            and previous_current is not None
+            and current >= previous_current + 0.2
+            or running is not None
+            and previous_running is not None
+            and running > previous_running
+        )
+    )
+    near_peak = phase == "EXPECTED_PEAK_WINDOW" or (
+        phase == "BEFORE_EXPECTED_WINDOW"
+        and p10 is not None
+        and 0.0 <= p10 <= 120.0
+    )
+
+    if strategy == "EARLY_FORECAST_VALUE":
+        reasons.append("forecast_only_requires_causal_forward_calibration")
+    elif strategy == "PRE_HIT_NEXT_YES":
+        if verdict != "HEATING_CONTINUES":
+            reasons.append("heating_not_confirmed")
+        if not near_peak:
+            reasons.append("too_early_for_transition_money")
+        if phase == "BEFORE_EXPECTED_WINDOW" and not warming_sequence:
+            reasons.append("warming_sequence_not_confirmed")
+    elif strategy == "REHEAT_REVERSAL_YES":
+        if verdict != "HEATING_CONTINUES":
+            reasons.append("reheating_not_confirmed")
+        if not near_peak:
+            reasons.append("reheat_outside_transition_window")
+    elif strategy == "CONFIRMED_FACT_LAG_YES":
+        # Reaching an exact bucket early does not prove the final daily maximum
+        # will stop there.  Exact-bucket money waits for post-peak cooling.
+        if not (phase == "AFTER_EXPECTED_WINDOW" and verdict == "COOLING_STARTED"):
+            reasons.append("exact_bucket_can_still_overshoot")
+    elif strategy == "OVERSHOOT_ROTATION":
+        if verdict != "HEATING_CONTINUES":
+            reasons.append("continued_heating_not_confirmed")
+        if not near_peak:
+            reasons.append("rotation_outside_transition_window")
+        if previous_event is None:
+            reasons.append("previous_generation_missing")
+    elif strategy == "POST_PEAK_UPPER_NO":
+        if not (phase == "AFTER_EXPECTED_WINDOW" and verdict == "COOLING_STARTED"):
+            reasons.append("post_peak_cooling_not_confirmed")
+
+    return {
+        "status": "ELIGIBLE" if not reasons else "OBSERVATION_ONLY",
+        "reasons": sorted(set(reasons)),
+        "all_observations_retained": True,
+        "live_orders_allowed": False,
+        "decision_influence": False,
+    }
 
 
 def execution_economics(
@@ -652,6 +754,15 @@ def build_airport_transition_event(
                 "observer_status": observation["status"],
                 "decision_influence": False,
             })
+            strategy_candidates[-1]["monetary_shadow_contract"] = monetary_shadow_contract(
+                strategy,
+                strategy_candidates[-1],
+                timing=_timing_evidence(event, peak_timing),
+                source_integrity=source_integrity,
+                surface=surface,
+                event=event,
+                previous_event=previous_event,
+            )
         if strategy_candidates:
             if strategy == "EARLY_FORECAST_VALUE":
                 # Degree selection is meteorological.  A one-tick tail must
@@ -690,6 +801,7 @@ def build_airport_transition_event(
     eligible = [
         row for row in candidates
         if row["observer_status"] == "OBSERVED"
+        and (row.get("monetary_shadow_contract") or {}).get("status") == "ELIGIBLE"
         and row["economics"]["entry_status"] == "executable"
         and (row["economics"].get("expected_settlement_pnl_usd") or 0.0) > 0.0
     ]
@@ -733,8 +845,13 @@ def build_airport_transition_event(
         "strategy_observations": observers,
         "strategy_candidates": candidates,
         "single_monetary_shadow_selection": selected,
-        "selection_status": "selected" if selected is not None else "NO_EVIDENCE",
-        "selection_formula": "six_observers_weather_surface_first_full_ladder_then_executable_arbiter_v4",
+        "selection_status": (
+            "selected" if selected is not None else
+            "OBSERVATION_ONLY" if any(
+                row.get("status") == "OBSERVED" for row in observers.values()
+            ) else "NO_EVIDENCE"
+        ),
+        "selection_formula": "six_observers_weather_surface_first_causal_money_contract_v5",
         "all_observations_retained": True,
         "paper_only": True,
         "shadow_only": True,
