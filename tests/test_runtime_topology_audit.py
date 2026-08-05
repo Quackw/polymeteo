@@ -1,0 +1,166 @@
+from pathlib import Path
+
+from work.audit_runtime_topology import (
+    build_report,
+    inspect_unit,
+    inferred_source_write_targets,
+    owned_write_targets,
+    write_targets,
+)
+
+
+def row(service: str, command: str, environment: list[str] | None = None) -> dict:
+    return {
+        "timer": service.replace(".service", ".timer"),
+        "service": service,
+        "active": True,
+        "exec_start": command,
+        "environment": environment or [],
+    }
+
+
+def test_write_targets_are_explicit_and_deduplicated() -> None:
+    assert write_targets("python x.py --state /tmp/a --output /tmp/b --state /tmp/a") == [
+        "/tmp/a",
+        "/tmp/b",
+    ]
+
+
+def test_unknown_active_unit_is_not_false_green(tmp_path: Path) -> None:
+    script = tmp_path / "mystery.py"
+    script.write_text("print('ok')\n", encoding="utf-8")
+    report = build_report([row("weather-mystery.service", f"python {script}")], tmp_path)
+    assert report["status"] == "NO_EVIDENCE"
+    assert report["units"][0]["evidence_state"] == "NO_EVIDENCE"
+    assert "role_not_registered" in report["units"][0]["reasons"]
+
+
+def test_money_writer_without_output_contract_is_no_evidence(tmp_path: Path) -> None:
+    script = tmp_path / "run_weatherbuck_early_paper.py"
+    script.write_text("active_positions = {}\n", encoding="utf-8")
+    unit = inspect_unit(
+        row("weather-weatherbuck-early-paper.service", f"python {script}"), tmp_path
+    )
+    assert unit["role"] == "EXECUTOR"
+    assert unit["money_capable"] is True
+    assert unit["evidence_state"] == "NO_EVIDENCE"
+
+
+def test_shared_state_writer_is_broken(tmp_path: Path) -> None:
+    first = tmp_path / "first.py"
+    second = tmp_path / "second.py"
+    first.write_text("print('a')\n", encoding="utf-8")
+    second.write_text("print('b')\n", encoding="utf-8")
+    report = build_report(
+        [
+            row("weather-event-shadow.service", f"python {first} --state /tmp/shared.json"),
+            row("weather-world-cloud-shadow.service", f"python {second} --state /tmp/shared.json"),
+        ],
+        tmp_path,
+    )
+    assert report["status"] == "BROKEN"
+    assert report["shared_write_targets"] == {
+        "/tmp/shared.json": [
+            "weather-event-shadow.service",
+            "weather-world-cloud-shadow.service",
+        ]
+    }
+
+
+def test_official_closeout_consumed_state_is_not_owned() -> None:
+    command = "python closeout.py --state /tmp/positions.json --output /tmp/closeout.json"
+    assert owned_write_targets(
+        command, "weather-official-closeout-shadow.service", "ACCOUNTANT"
+    ) == ["/tmp/closeout.json"]
+
+
+def test_legacy_constant_backed_outputs_are_inferred() -> None:
+    source = '''
+STATE_NAME = "state.json"
+REPORT_NAME = "report.json"
+SOURCE_NAME = "input.json"
+state_path = outputs / STATE_NAME
+source_path = outputs / SOURCE_NAME
+atomic_json(state_path, state)
+atomic_json(outputs / REPORT_NAME, report)
+'''
+    assert inferred_source_write_targets(source, "python run.py") == [
+        "/opt/weather-hunt/new-chat/outputs/report.json",
+        "/opt/weather-hunt/new-chat/outputs/state.json",
+    ]
+
+
+def test_live_or_telegram_true_is_broken(tmp_path: Path) -> None:
+    script = tmp_path / "observer.py"
+    script.write_text("print('safe')\n", encoding="utf-8")
+    unit = inspect_unit(
+        row(
+            "weather-event-shadow.service",
+            f"python {script} --output /tmp/out.json",
+            ["POLYMETEO_LIVE_TRADING_ENABLED=true"],
+        ),
+        tmp_path,
+    )
+    assert unit["evidence_state"] == "BROKEN"
+    assert unit["external_side_effects_allowed"] is True
+
+
+def test_dry_run_telegram_observer_is_proven(tmp_path: Path) -> None:
+    script = tmp_path / "notify.py"
+    script.write_text("print('dry')\n", encoding="utf-8")
+    unit = inspect_unit(
+        row(
+            "weather-price-dislocation-observer.service",
+            f"python {script} --dry-run --output /tmp/out.json",
+        ),
+        tmp_path,
+    )
+    assert unit["evidence_state"] == "PROVEN"
+    assert unit["telegram_dry_run"] is None
+    assert unit["external_side_effects_allowed"] is False
+
+
+def test_executor_authority_separates_master_from_counterfactual(tmp_path: Path) -> None:
+    frozen = tmp_path / "degree_transition_shadow_adapter.py"
+    isolated = tmp_path / "run_flip_paper_shadow.py"
+    frozen.write_text("active_positions = {}\n", encoding="utf-8")
+    isolated.write_text("active_positions = {}\n", encoding="utf-8")
+    report = build_report(
+        [
+            row(
+                "weather-degree-transition-prospective-shadow.service",
+                f"python {frozen} --state /tmp/v9.json",
+            ),
+            row(
+                "weather-flip-paper-shadow.service",
+                f"python {isolated} --state /tmp/flip.json",
+            ),
+        ],
+        tmp_path,
+    )
+    assert report["summary"]["master_ledger_executor_units"] == 1
+    assert report["summary"]["isolated_counterfactual_executors"] == 1
+
+
+def test_health_unit_does_not_wait_for_heavy_strategy_services() -> None:
+    unit = (
+        Path(__file__).resolve().parents[1]
+        / "deploy/systemd/weather-paper-evidence-health.service"
+    ).read_text(encoding="utf-8")
+    assert "After=local-fs.target" in unit
+    assert "After=weather-" not in unit
+    assert "audit_runtime_topology.py" in unit
+
+
+def test_weatherbuck_v2_is_canonical_and_not_scheduled_continuously() -> None:
+    root = Path(__file__).resolve().parents[1]
+    service = (root / "deploy/systemd/weather-weatherbuck-v2.service").read_text(
+        encoding="utf-8"
+    )
+    timer = (root / "deploy/systemd/weather-weatherbuck-v2.timer").read_text(
+        encoding="utf-8"
+    )
+    assert "MemoryMax=500M" in service
+    assert "MemorySwapMax=0" in service
+    assert "OnCalendar=*-*-* *:04/15:00" in timer
+    assert "*:04/5:00" not in timer

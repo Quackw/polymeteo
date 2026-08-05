@@ -1,0 +1,14 @@
+[Unit]
+Description=Run WeatherBuck 2 paper research in a lower-load fifteen-minute batch
+
+[Timer]
+# Temperature ladder books remain captured every five minutes. WeatherBuck 2
+# reads the retained recent book journals, so a fifteen-minute rebuild keeps
+# all source observations while avoiding an almost continuous four-minute job.
+OnCalendar=*-*-* *:04/15:00
+AccuracySec=20s
+RandomizedDelaySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,12 +1,13 @@
 [Unit]
 Description=Polymeteo daily paper evidence health summary
-After=weather-degree-transition-v10-forward.service weather-atomic-probability-passport.service weather-source-aligned-v12-shadow.service weather-airport-degree-transition-shadow-v1.service weather-project-paper-accounting-v1.service weather-official-closeout-shadow.service weather-v11-v12-causal-comparison.service
+After=local-fs.target
 
 [Service]
 Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/audit_runtime_topology.py --project-root /opt/weather-hunt/new-chat --output-json /opt/weather-hunt/new-chat/outputs/runtime_topology_audit/latest.json --output-md /opt/weather-hunt/new-chat/outputs/runtime_topology_audit/latest.md
 ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_paper_evidence_health.py --outputs /opt/weather-hunt/new-chat/outputs
 Nice=15
 NoNewPrivileges=true
@@ -15,5 +16,5 @@ PrivateDevices=true
 PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_paper_evidence_health.py /opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow/latest.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/report.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/state.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/latest.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal_state.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json /opt/weather-hunt/new-chat/outputs/project_paper_accounting/master.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/health.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/journal/index.json /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json /opt/weather-hunt/new-chat/outputs/v11_v12_causal_comparison/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/audit_runtime_topology.py /opt/weather-hunt/new-chat/work/build_paper_evidence_health.py /opt/weather-hunt/new-chat/outputs/degree_transition_v10_shadow/latest.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/report.json /opt/weather-hunt/new-chat/outputs/degree_transition_v10_forward/state.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/latest.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal_state.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json /opt/weather-hunt/new-chat/outputs/project_paper_accounting/master.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/health.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/journal/index.json /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json /opt/weather-hunt/new-chat/outputs/v11_v12_causal_comparison/latest.json
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs

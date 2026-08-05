@@ -1,0 +1,553 @@
+#!/usr/bin/env python3
+"""Read-only audit of Polymeteo runtime services and state writers.
+
+The audit deliberately fails open questions as NO_EVIDENCE.  It never starts,
+stops or reloads a unit and has no route to Telegram, orders, risk or live
+trading.  Its purpose is to make the ownership of every active paper/shadow
+artifact explicit before any runtime consolidation is attempted.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shlex
+import subprocess
+import tempfile
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable
+
+
+ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("ARCHIVE", ("journal-archive", "archive-")),
+    (
+        "ACCOUNTANT",
+        ("accounting", "account-", "ledger", "settlement", "reconciliation", "closeout"),
+    ),
+    (
+        "EXECUTOR",
+        (
+            "degree-transition-prospective",
+            "degree-transition-v10-forward",
+            "post-peak-upper-no-v11-forward",
+            "airport-degree-transition-shadow-v1",
+            "weatherbuck-early-paper",
+            "flip-paper-shadow",
+            "portfolio-execution-shadow",
+            "one-active-degree-city-shadow",
+            "next-degree-limit-entry-shadow",
+            "wu-exact-reentry-shadow",
+            "weatherbuck-v2",
+        ),
+    ),
+    (
+        "SOURCE",
+        (
+            "ladder-books",
+            "official-sources",
+            "wu-fast-current",
+            "source-shadow",
+            "source-provenance",
+            "context-shadow",
+            "context-pull",
+            "executor-state-pull",
+            "compute-sync",
+            "compute-",
+            "enrichment-shadow",
+            "official-source-bench",
+            "noaa-wrh",
+        ),
+    ),
+    (
+        "OBSERVER",
+        (
+            "shadow",
+            "radar",
+            "research",
+            "lab",
+            "board",
+            "audit",
+            "comparison",
+            "candidate",
+            "passport",
+            "health",
+            "arbiter",
+            "observer",
+            "weatherbuck",
+            "calibration",
+            "confirmed-heating",
+            "transition-evidence",
+        ),
+    ),
+)
+
+WRITE_FLAGS = {
+    "--archive-dir",
+    "--census-manifest",
+    "--census-signals",
+    "--export",
+    "--health",
+    "--journal",
+    "--journal-dir",
+    "--journal-index",
+    "--journal-state",
+    "--ledger",
+    "--output",
+    "--output-csv",
+    "--output-json",
+    "--output-md",
+    "--output-root",
+    "--out-dir",
+    "--report",
+    "--state",
+    "--status",
+}
+
+MONEY_MARKERS = re.compile(
+    r"active_positions|closed_positions|single_monetary|new.position.mode|"
+    r"paper_position|position_pnl|realized_pnl",
+    re.IGNORECASE,
+)
+LIVE_TRUE = re.compile(
+    r"(?:LIVE_TRADING|AUTO_BOT|TELEGRAM_(?:OUTBOUND|LISTENER)|NOTIFY_TELEGRAM)"
+    r"[^\n=]*=(?:1|true|yes|on)\b",
+    re.IGNORECASE,
+)
+
+EXECUTOR_CONTRACTS: dict[str, dict[str, Any]] = {
+    "weather-degree-transition-prospective-shadow.service": {
+        "model_version": "v9",
+        "authority": "FROZEN_FORWARD_BASELINE",
+        "master_ledger": True,
+    },
+    "weather-degree-transition-v10-forward.service": {
+        "model_version": "v10",
+        "authority": "QUARANTINED_OBSERVATION_ONLY",
+        "master_ledger": True,
+    },
+    "weather-post-peak-upper-no-v11-forward.service": {
+        "model_version": "v11",
+        "authority": "FROZEN_FORWARD_BASELINE",
+        "master_ledger": True,
+    },
+    "weather-airport-degree-transition-shadow-v1.service": {
+        "model_version": "airport_transition_shadow_v1",
+        "authority": "QUARANTINED_MODEL_CANDIDATE",
+        "master_ledger": True,
+    },
+}
+
+
+def run_text(*args: str) -> str:
+    return subprocess.run(
+        args,
+        check=False,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    ).stdout
+
+
+def systemd_snapshot() -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for line in run_text("systemctl", "list-unit-files", "--no-legend", "--no-pager").splitlines():
+        fields = line.split()
+        if len(fields) < 2:
+            continue
+        name, listed_state = fields[:2]
+        if not name.endswith(".timer") or not name.startswith(("weather-", "polymeteo-")):
+            continue
+        if run_text("systemctl", "is-active", name).strip() != "active":
+            continue
+        service = f"{name[:-6]}.service"
+        unit_text = run_text("systemctl", "cat", service)
+        exec_lines = [
+            item.strip().split("=", 1)[1]
+            for item in unit_text.splitlines()
+            if item.strip().startswith("ExecStart=") and item.strip() != "ExecStart="
+        ]
+        environment = [
+            item.strip().split("=", 1)[1]
+            for item in unit_text.splitlines()
+            if item.strip().startswith("Environment=")
+        ]
+        memory_peak = run_text(
+            "systemctl", "show", service, "-p", "MemoryPeak", "--value"
+        ).strip()
+        rows.append(
+            {
+                "timer": name,
+                "service": service,
+                "listed_state": listed_state,
+                "active": True,
+                "exec_start": exec_lines[-1] if exec_lines else "",
+                "all_exec_start": exec_lines,
+                "environment": environment,
+                "fragment_path": run_text(
+                    "systemctl", "show", service, "-p", "FragmentPath", "--value"
+                ).strip(),
+                "memory_peak_bytes": int(memory_peak) if memory_peak.isdigit() else None,
+            }
+        )
+    return rows
+
+
+def load_snapshot(path: Path) -> list[dict[str, Any]]:
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, list):
+        raise ValueError("snapshot must be a JSON list")
+    return [row for row in value if isinstance(row, dict)]
+
+
+def classify(service: str) -> str:
+    key = service.lower()
+    for role, markers in ROLE_PATTERNS:
+        if any(marker in key for marker in markers):
+            return role
+    return "UNREGISTERED"
+
+
+def command_tokens(command: str) -> list[str]:
+    try:
+        return shlex.split(command)
+    except ValueError:
+        return command.split()
+
+
+def script_path(command: str, project_root: Path) -> Path | None:
+    for token in command_tokens(command):
+        if not token.endswith((".py", ".sh")):
+            continue
+        path = Path(token)
+        if path.is_absolute():
+            for prefix in (Path("/opt/weather-hunt/new-chat"), Path("/opt/polymeteo_executor")):
+                try:
+                    return project_root / path.relative_to(prefix)
+                except ValueError:
+                    pass
+            return path
+        return project_root / path
+    return None
+
+
+def write_targets(command: str) -> list[str]:
+    tokens = command_tokens(command)
+    targets: list[str] = []
+    for index, token in enumerate(tokens[:-1]):
+        if token in WRITE_FLAGS:
+            targets.append(tokens[index + 1])
+    return sorted(set(targets))
+
+
+def owned_write_targets(command: str, service: str, role: str) -> list[str]:
+    """Return output paths owned by this unit, excluding known input states.
+
+    ``--state`` is historically overloaded in the project.  Most observers
+    and executors own it, while the official closeout collector consumes two
+    foreign position states.  Treating every ``--state`` as an output creates
+    a false writer collision, so that input contract is explicit here.
+    """
+    tokens = command_tokens(command)
+    targets: list[str] = []
+    for index, token in enumerate(tokens[:-1]):
+        if token not in WRITE_FLAGS:
+            continue
+        if token == "--state" and service == "weather-official-closeout-shadow.service":
+            continue
+        targets.append(tokens[index + 1])
+    return sorted(set(targets))
+
+
+def inferred_source_write_targets(source: str, command: str) -> list[str]:
+    """Infer constant-backed writes used by legacy no-argument entrypoints."""
+    tokens = command_tokens(command)
+    base = "/opt/weather-hunt/new-chat/outputs"
+    for index, token in enumerate(tokens[:-1]):
+        if token == "--outputs":
+            base = tokens[index + 1].rstrip("/")
+            break
+    constants = {
+        name: value
+        for name, value in re.findall(
+            r"^([A-Z][A-Z0-9_]*(?:NAME|FILENAME))\s*=\s*[\"']([^\"']+)[\"']",
+            source,
+            flags=re.MULTILINE,
+        )
+    }
+    assignments: dict[str, str] = {}
+    for variable, expression in re.findall(
+        r"^\s*([a-z_][a-z0-9_]*)\s*=\s*(?:args\.outputs|outputs|out)\s*/\s*([^\n]+)$",
+        source,
+        flags=re.MULTILINE,
+    ):
+        token = expression.strip().split()[0].rstrip(",)")
+        token = token.strip("\"'")
+        value = constants.get(token, token)
+        if value and not any(char in value for char in "(){}"):
+            assignments[variable] = f"{base}/{value.lstrip('/')}"
+    targets: set[str] = set()
+    writer = r"(?:atomic_json|atomic_text|append_journal|append_jsonl|write|save_state)"
+    for variable, target in assignments.items():
+        if re.search(rf"\b{writer}\s*\(\s*{re.escape(variable)}\b", source):
+            targets.add(target)
+    direct = re.compile(
+        rf"\b{writer}\s*\(\s*(?:args\.outputs|outputs|out)\s*/\s*"
+        r"(?:(?P<const>[A-Z][A-Z0-9_]*)|[\"'](?P<literal>[^\"']+)[\"'])"
+    )
+    for match in direct.finditer(source):
+        value = match.group("literal") or constants.get(match.group("const") or "", "")
+        if value:
+            targets.add(f"{base}/{value.lstrip('/')}")
+    for match in re.finditer(
+        r"with\s*\(?(?:args\.outputs|outputs|out)\s*/\s*"
+        r"(?:(?P<const>[A-Z][A-Z0-9_]*)|[\"'](?P<literal>[^\"']+)[\"'])\)?\.open\(\s*[\"'][awx]",
+        source,
+    ):
+        value = match.group("literal") or constants.get(match.group("const") or "", "")
+        if value:
+            targets.add(f"{base}/{value.lstrip('/')}")
+    return sorted(targets)
+
+
+def inspect_unit(
+    row: dict[str, Any],
+    project_root: Path,
+    read_source: Callable[[Path], str] | None = None,
+) -> dict[str, Any]:
+    service = str(row.get("service") or "")
+    command = str(row.get("exec_start") or "")
+    role = classify(service)
+    path = script_path(command, project_root)
+    reader = read_source or (lambda item: item.read_text(encoding="utf-8"))
+    source = ""
+    source_present = False
+    if path is not None:
+        try:
+            source = reader(path)
+            source_present = True
+        except OSError:
+            pass
+    explicit_targets = owned_write_targets(command, service, role)
+    inferred_targets = inferred_source_write_targets(source, command) if source else []
+    targets = sorted(set(explicit_targets + inferred_targets))
+    money_terms_present = bool(MONEY_MARKERS.search(source))
+    money_capable = role == "EXECUTOR"
+    executor_contract = EXECUTOR_CONTRACTS.get(service) if money_capable else None
+    if money_capable and executor_contract is None:
+        executor_contract = {
+            "model_version": None,
+            "authority": "ISOLATED_COUNTERFACTUAL",
+            "master_ledger": False,
+        }
+    environment_text = "\n".join(str(item) for item in row.get("environment") or [])
+    unsafe_enabled = bool(LIVE_TRUE.search(environment_text))
+    telegram_named = "telegram" in service.lower() or bool(
+        path and "telegram" in path.name.lower()
+    )
+    dry_run = "--dry-run" in command
+    reasons: list[str] = []
+    state = "PROVEN"
+    if not command:
+        state = "BROKEN"
+        reasons.append("active_timer_has_no_exec_start")
+    if role == "UNREGISTERED":
+        state = "NO_EVIDENCE" if state != "BROKEN" else state
+        reasons.append("role_not_registered")
+    if not source_present:
+        state = "NO_EVIDENCE" if state != "BROKEN" else state
+        reasons.append("entrypoint_not_present_in_canonical_tree")
+    if money_capable and not targets:
+        state = "NO_EVIDENCE" if state != "BROKEN" else state
+        reasons.append("money_capable_writer_has_no_explicit_output_contract")
+    if unsafe_enabled:
+        state = "BROKEN"
+        reasons.append("live_telegram_or_auto_bot_environment_enabled")
+    if telegram_named and not dry_run and "board" not in service and "audit" not in service:
+        state = "BROKEN"
+        reasons.append("telegram_named_runtime_without_dry_run")
+    return {
+        **row,
+        "role": role,
+        "evidence_state": state,
+        "reasons": reasons or ["role_entrypoint_and_explicit_safety_contract_present"],
+        "entrypoint": str(path) if path else None,
+        "entrypoint_present": source_present,
+        "write_targets": targets,
+        "explicit_write_targets": explicit_targets,
+        "inferred_write_targets": inferred_targets,
+        "money_capable": money_capable,
+        "money_contract_terms_present": money_terms_present,
+        "executor_contract": executor_contract,
+        "external_side_effects_allowed": unsafe_enabled,
+        "telegram_dry_run": dry_run if telegram_named else None,
+    }
+
+
+def build_report(rows: list[dict[str, Any]], project_root: Path) -> dict[str, Any]:
+    inspected = [inspect_unit(row, project_root) for row in rows]
+    now_timestamp = datetime.now(timezone.utc).timestamp()
+    for row in inspected:
+        target_runtime: list[dict[str, Any]] = []
+        for target in row["write_targets"]:
+            path = Path(target)
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            target_runtime.append(
+                {
+                    "path": target,
+                    "is_file": path.is_file(),
+                    "size_bytes": stat.st_size if path.is_file() else None,
+                    "age_minutes": round((now_timestamp - stat.st_mtime) / 60.0, 1),
+                }
+            )
+        row["write_target_runtime"] = target_runtime
+    owners: dict[str, list[str]] = defaultdict(list)
+    for row in inspected:
+        for target in row["write_targets"]:
+            owners[target].append(row["service"])
+    collisions = {
+        target: sorted(services)
+        for target, services in owners.items()
+        if len(set(services)) > 1
+    }
+    for row in inspected:
+        collisions_for_row = sorted(
+            target for target in row["write_targets"] if target in collisions
+        )
+        if collisions_for_row:
+            row["evidence_state"] = "BROKEN"
+            row["reasons"] = sorted(set(row["reasons"] + ["shared_write_target"]))
+            row["write_target_collisions"] = collisions_for_row
+    counts = Counter(row["evidence_state"] for row in inspected)
+    role_counts = Counter(row["role"] for row in inspected)
+    overall = (
+        "BROKEN"
+        if counts["BROKEN"]
+        else "NO_EVIDENCE"
+        if counts["NO_EVIDENCE"]
+        else "PROVEN"
+    )
+    large_targets = [
+        {"service": row["service"], **target}
+        for row in inspected
+        for target in row["write_target_runtime"]
+        if int(target.get("size_bytes") or 0) >= 512 * 1024 * 1024
+    ]
+    high_memory_units = [
+        {"service": row["service"], "memory_peak_bytes": row.get("memory_peak_bytes")}
+        for row in inspected
+        if int(row.get("memory_peak_bytes") or 0) >= 450 * 1024 * 1024
+    ]
+    return {
+        "schema_version": 1,
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "status": overall,
+        "summary": {
+            "active_timers": len(inspected),
+            "roles": dict(sorted(role_counts.items())),
+            "states": dict(sorted(counts.items())),
+            "money_capable_units": sum(row["money_capable"] for row in inspected),
+            "total_write_targets": len(owners),
+            "shared_write_targets": len(collisions),
+            "master_ledger_executor_units": sum(
+                bool((row.get("executor_contract") or {}).get("master_ledger"))
+                for row in inspected
+            ),
+            "isolated_counterfactual_executors": sum(
+                (row.get("executor_contract") or {}).get("authority")
+                == "ISOLATED_COUNTERFACTUAL"
+                for row in inspected
+            ),
+            "external_side_effect_units": sum(
+                row["external_side_effects_allowed"] for row in inspected
+            ),
+            "large_write_targets": len(large_targets),
+            "high_memory_units": len(high_memory_units),
+        },
+        "resource_warnings": {
+            "write_targets_over_512mib": large_targets,
+            "unit_memory_peaks_over_450mib": high_memory_units,
+        },
+        "shared_write_targets": collisions,
+        "units": sorted(inspected, key=lambda row: row["service"]),
+        "safety": {
+            "read_only_audit": True,
+            "units_started_or_stopped": 0,
+            "telegram_sent": 0,
+            "orders_sent": 0,
+            "risk_changed": False,
+            "live_changed": False,
+        },
+    }
+
+
+def atomic_text(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def render_markdown(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    lines = [
+        "# Polymeteo runtime topology audit",
+        "",
+        f"- status: **{report['status']}**",
+        f"- active timers: **{summary['active_timers']}**",
+        f"- money-capable state writers: **{summary['money_capable_units']}**",
+        f"- shared write targets: **{summary['shared_write_targets']}**",
+        f"- real side-effect units: **{summary['external_side_effect_units']}**",
+        "",
+        "| Unit | Role | Evidence | Money writer | Explicit targets | Reason |",
+        "|---|---|---|---:|---:|---|",
+    ]
+    for row in report["units"]:
+        lines.append(
+            f"| {row['service']} | {row['role']} | {row['evidence_state']} | "
+            f"{str(row['money_capable']).lower()} | {len(row['write_targets'])} | "
+            f"{', '.join(row['reasons'])} |"
+        )
+    lines += [
+        "",
+        "`NO_EVIDENCE` means the runtime must not be treated as healthy until its role or output ownership is explicit.",
+        "",
+        "Safety: read-only; no units, Telegram, orders, risk or live settings were changed.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--project-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--snapshot", type=Path)
+    parser.add_argument("--output-json", type=Path)
+    parser.add_argument("--output-md", type=Path)
+    parser.add_argument("--fail-on-broken", action="store_true")
+    args = parser.parse_args()
+    rows = load_snapshot(args.snapshot) if args.snapshot else systemd_snapshot()
+    report = build_report(rows, args.project_root)
+    if args.output_json:
+        atomic_text(args.output_json, json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+    if args.output_md:
+        atomic_text(args.output_md, render_markdown(report))
+    print(json.dumps({"status": report["status"], **report["summary"]}, ensure_ascii=False, sort_keys=True))
+    return 2 if args.fail_on_broken and report["status"] == "BROKEN" else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

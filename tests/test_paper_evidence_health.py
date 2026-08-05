@@ -34,6 +34,18 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
 
 
 def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) -> None:
+    write_json(tmp_path / "runtime_topology_audit/latest.json", {
+        "status": "PROVEN",
+        "summary": {
+            "active_timers": 1,
+            "money_capable_units": 1,
+            "master_ledger_executor_units": 1,
+            "isolated_counterfactual_executors": 0,
+            "shared_write_targets": 0,
+            "external_side_effect_units": 0,
+            "states": {"PROVEN": 1},
+        },
+    })
     write_json(tmp_path / "atomic_probability_passport/latest.json", {"summary": {"complete_events": 1}})
     safety = {"paper_only": True, "telegram_sent": False, "orders_sent": False, "live_changed": False, "risk_changed": False}
     write_json(tmp_path / "degree_transition_v10_shadow/latest.json", {
@@ -216,7 +228,9 @@ def test_daily_health_service_reads_airport_transition_proof_artifacts() -> None
     service = (
         ROOT / "deploy/systemd/weather-paper-evidence-health.service"
     ).read_text(encoding="utf-8")
-    assert "weather-airport-degree-transition-shadow-v1.service" in service
+    assert "After=local-fs.target" in service
+    assert "After=weather-airport-degree-transition-shadow-v1.service" not in service
+    assert "audit_runtime_topology.py" in service
     assert "airport_degree_transition_shadow_v1/latest.json" in service
     assert "airport_degree_transition_shadow_v1/health.json" in service
     assert "airport_degree_transition_shadow_v1/state.json" in service

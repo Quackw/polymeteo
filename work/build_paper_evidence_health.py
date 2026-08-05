@@ -57,6 +57,7 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     causal_comparison = read_json(
         outputs / "v11_v12_causal_comparison" / "latest.json"
     )
+    runtime_topology = read_json(outputs / "runtime_topology_audit" / "latest.json")
     master = read_json(outputs / "project_paper_accounting" / "master.json")
     airport_transition = read_json(
         outputs / "airport_degree_transition_shadow_v1" / "latest.json"
@@ -264,7 +265,33 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         else {}
     )
     causal_comparable = int(causal_summary.get("causally_comparable") or 0)
+    topology_status = str(runtime_topology.get("status") or "NO_EVIDENCE")
+    topology_summary = (
+        runtime_topology.get("summary")
+        if isinstance(runtime_topology.get("summary"), dict)
+        else {}
+    )
     checks = [
+        check(
+            "runtime_topology_ownership",
+            topology_status if topology_status in {"PROVEN", "NO_EVIDENCE", "BROKEN"} else "NO_EVIDENCE",
+            "all_active_runtime_roles_and_write_owners_proven"
+            if topology_status == "PROVEN"
+            else "runtime_writer_conflict"
+            if topology_status == "BROKEN"
+            else "one_or_more_active_runtime_roles_or_entrypoints_not_proven",
+            {
+                "active_timers": int(topology_summary.get("active_timers") or 0),
+                "money_capable_units": int(topology_summary.get("money_capable_units") or 0),
+                "master_ledger_executor_units": int(topology_summary.get("master_ledger_executor_units") or 0),
+                "isolated_counterfactual_executors": int(topology_summary.get("isolated_counterfactual_executors") or 0),
+                "shared_write_targets": int(topology_summary.get("shared_write_targets") or 0),
+                "external_side_effect_units": int(topology_summary.get("external_side_effect_units") or 0),
+                "large_write_targets": int(topology_summary.get("large_write_targets") or 0),
+                "high_memory_units": int(topology_summary.get("high_memory_units") or 0),
+                "states": topology_summary.get("states") or {},
+            },
+        ),
         check(
             "weather_to_book_generation",
             "PROVEN" if atomic_cases else "NO_EVIDENCE",

@@ -1,0 +1,29 @@
+[Unit]
+Description=WeatherBuck 2 hotter-edge isolated paper research layer
+After=weather-weatherbuck-market-first.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/build_weatherbuck_v2.py
+Nice=15
+CPUQuota=10%
+MemoryMax=500M
+MemorySwapMax=0
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+AmbientCapabilities=
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs
