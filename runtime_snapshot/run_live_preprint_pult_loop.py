@@ -32,7 +32,9 @@ NON_FATAL_STEPS = {
     "refresh_hko_official_source",
     "build_project_integrity_audit",
 }
-WARNING_STATUSES = {"warning", "warning_observation_incomplete"}
+WARNING_STATUSES = {
+    "warning", "warning_observation_incomplete", "warning_integrity_incomplete",
+}
 
 
 def run_date() -> str:
@@ -125,6 +127,12 @@ def aggregate_cycle_status(steps: list[dict[str, Any]]) -> str:
     """A later green consumer can never mask an earlier failed producer."""
     if any(step.get("status") == "error" for step in steps):
         return "degraded_weather_refresh"
+    if any(
+        step.get("name") == "build_project_integrity_audit"
+        and step.get("status") in WARNING_STATUSES
+        for step in steps
+    ):
+        return "warning_integrity_incomplete"
     if any(step.get("status") in WARNING_STATUSES for step in steps):
         return "warning_observation_incomplete"
     return "ok"

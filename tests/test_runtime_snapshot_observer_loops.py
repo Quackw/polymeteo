@@ -65,3 +65,28 @@ def test_unknown_step_timeout_remains_fatal(monkeypatch, filename: str) -> None:
 
     assert result["status"] == "error"
     assert result["returncode"] is None
+
+
+def test_integrity_warning_is_not_mislabelled_as_observation_gap() -> None:
+    module = load_runtime_module("run_live_preprint_pult_loop.py")
+    status = module.aggregate_cycle_status([
+        {"name": "build_project_integrity_audit", "status": "warning"},
+    ])
+
+    assert status == "warning_integrity_incomplete"
+
+
+def test_hot_loop_never_calls_blocking_integrity_result_ok(monkeypatch) -> None:
+    module = load_runtime_module("run_hot_city_watch_loop.py")
+    monkeypatch.setattr(
+        module.subprocess,
+        "run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 2, "", ""),
+    )
+
+    result = module.run_step(
+        "build_project_integrity_audit", ["/unused/audit.py"], timeout=60,
+    )
+
+    assert result["status"] == "degraded"
+    assert result["returncode"] == 2

@@ -96,8 +96,6 @@ def run_step(name: str, args: list[str], *, timeout: int) -> dict[str, Any]:
             "stderr_tail": f"TimeoutExpired: {exc}",
         }
     ok_codes = {0}
-    if name in {"build_project_integrity_audit"}:
-        ok_codes.add(2)
     status = "ok" if completed.returncode in ok_codes else "error"
     if status == "error" and name in NON_FATAL_STEPS:
         status = "degraded"

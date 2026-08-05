@@ -24,6 +24,8 @@ OUT = ROOT / "outputs"
 WORK = ROOT / "work"
 DEPLOY = ROOT / "deploy"
 MAX_FAST_JSON_BYTES = 25 * 1024 * 1024
+MAX_FAST_JSON_TOTAL_BYTES = 512 * 1024 * 1024
+MAX_FAST_JSON_FILES = 2000
 MAX_FAST_CSV_BYTES = 50 * 1024 * 1024
 ACTIVE_AGE_HOURS = 48
 
@@ -79,14 +81,38 @@ def relative(path: Path, root: Path) -> str:
 def check_json_files(out: Path = OUT, root: Path = ROOT) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     bad: list[dict[str, Any]] = []
     skipped: list[dict[str, Any]] = []
-    for path in sorted(active_files(out, ".json")):
+    checked_files = 0
+    checked_bytes = 0
+    candidates: list[tuple[float, Path]] = []
+    for path in active_files(out, ".json"):
+        try:
+            candidates.append((path.stat().st_mtime, path))
+        except OSError as exc:
+            bad.append({
+                "path": relative(path, root),
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+    candidates.sort(key=lambda item: (-item[0], str(item[1])))
+    for _, path in candidates:
         try:
             size = path.stat().st_size
             if size > MAX_FAST_JSON_BYTES:
                 skipped.append({"path": relative(path, root), "size": size, "reason": "large_json_deferred"})
                 continue
+            if (
+                checked_files >= MAX_FAST_JSON_FILES
+                or checked_bytes + size > MAX_FAST_JSON_TOTAL_BYTES
+            ):
+                skipped.append({
+                    "path": relative(path, root),
+                    "size": size,
+                    "reason": "fast_json_budget_deferred",
+                })
+                continue
             with path.open("r", encoding="utf-8") as handle:
                 json.load(handle)
+            checked_files += 1
+            checked_bytes += size
         except Exception as exc:
             bad.append({"path": relative(path, root), "error": f"{type(exc).__name__}: {exc}"})
     return bad, skipped
@@ -173,8 +199,18 @@ def build_payload(root: Path = ROOT, out: Path = OUT) -> dict[str, Any]:
         warnings.append(f"active csv read/header issues: {len(bad_csv)}")
     if stale_core:
         warnings.append(f"stale/missing core files: {len(stale_core)}")
-    if skipped_json or skipped_csv:
-        warnings.append(f"large active artifacts deferred: {len(skipped_json) + len(skipped_csv)}")
+    deferred_reasons = Counter(
+        str(row.get("reason") or "unknown")
+        for row in (skipped_json + skipped_csv)
+    )
+    if deferred_reasons:
+        warnings.append(
+            "active artifacts outside fast verification: "
+            + ", ".join(
+                f"{reason}={count}"
+                for reason, count in sorted(deferred_reasons.items())
+            )
+        )
     if board.get("hardening_status") == "block":
         blockers.append("hardening guard is block")
     elif board.get("hardening_status") != "warn":
@@ -186,11 +222,20 @@ def build_payload(root: Path = ROOT, out: Path = OUT) -> dict[str, Any]:
         "status": "block" if blockers else "warn" if warnings else "ok",
         "blockers": blockers,
         "warnings": warnings,
-        "audit_scope": {"active_age_hours": ACTIVE_AGE_HOURS, "max_json_bytes": MAX_FAST_JSON_BYTES, "max_csv_bytes": MAX_FAST_CSV_BYTES, "historical_archive_fully_scanned": False},
+        "audit_scope": {
+            "active_age_hours": ACTIVE_AGE_HOURS,
+            "max_json_bytes": MAX_FAST_JSON_BYTES,
+            "max_json_total_bytes": MAX_FAST_JSON_TOTAL_BYTES,
+            "max_json_files": MAX_FAST_JSON_FILES,
+            "max_csv_bytes": MAX_FAST_CSV_BYTES,
+            "historical_archive_fully_scanned": False,
+        },
         "core_freshness": core,
         "bad_json": bad_json[:50],
         "bad_csv": bad_csv[:50],
         "bad_python": bad_python,
+        "deferred_artifact_count": len(skipped_json) + len(skipped_csv),
+        "deferred_artifact_reasons": dict(sorted(deferred_reasons.items())),
         "deferred_large_artifacts": (skipped_json + skipped_csv)[:100],
         "current_board": board,
         "policy": "bounded active-runtime audit only; no deletion, orders, Telegram, risk or live changes",
@@ -235,8 +280,8 @@ def main() -> int:
     report_md = OUT / f"weather_project_integrity_audit_{date}.md"
     atomic_text(report_json, json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     atomic_text(report_md, render_md(payload))
-    print(json.dumps({"status": payload["status"], "blockers": payload["blockers"], "warnings": payload["warnings"], "deferred": len(payload["deferred_large_artifacts"])}, ensure_ascii=False))
-    return 2 if payload["status"] == "block" else 0
+    print(json.dumps({"status": payload["status"], "blockers": payload["blockers"], "warnings": payload["warnings"], "deferred": payload["deferred_artifact_count"], "deferred_reasons": payload["deferred_artifact_reasons"]}, ensure_ascii=False))
+    return 2 if payload["status"] == "block" else 1 if payload["status"] == "warn" else 0
 
 
 if __name__ == "__main__":

@@ -19,7 +19,10 @@ REQUIRED_PREFIXES = (
     "weather_system_control_board_",
 )
 DERIVED_BOARD_MAX_AGE_MULTIPLIER = 3
-NONCRITICAL_STATUSES = {"warning_observation_incomplete"}
+NONCRITICAL_STATUSES = {
+    "warning_observation_incomplete",
+    "warning_integrity_incomplete",
+}
 
 
 def latest_file(prefix: str, outputs: Path = OUTPUTS) -> Path | None:
@@ -104,7 +107,7 @@ def main() -> int:
         print("WARN transient status error; waiting for confirmation: " + ", ".join(observed))
         return 0
     if warnings:
-        print("WARN noncritical observation gaps: " + ", ".join(warnings))
+        print("WARN noncritical runtime evidence gaps: " + ", ".join(warnings))
         return 0
     print("OK weather hunt loops and control board are fresh")
     return 0

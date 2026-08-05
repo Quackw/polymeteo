@@ -42,7 +42,7 @@ def test_late_nonfatal_warning_cannot_be_masked_by_earlier_green_steps():
             {"name": "refresh_weather_cycle", "status": "ok"},
             {"name": "build_project_integrity_audit", "status": "warning"},
         ]
-    ) == "warning_observation_incomplete"
+    ) == "warning_integrity_incomplete"
 
 
 def test_blocking_integrity_audit_is_a_visible_warning(tmp_path):

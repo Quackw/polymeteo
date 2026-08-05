@@ -38,3 +38,50 @@ def test_old_json_is_outside_fast_scope(tmp_path):
     bad, skipped = MODULE.check_json_files(tmp_path, tmp_path)
     assert bad == []
     assert skipped == []
+
+
+def test_cumulative_json_budget_is_explicitly_deferred(tmp_path):
+    first = tmp_path / "first.json"
+    second = tmp_path / "second.json"
+    first.write_text("{}", encoding="utf-8")
+    second.write_text("{}", encoding="utf-8")
+    original = MODULE.MAX_FAST_JSON_TOTAL_BYTES
+    MODULE.MAX_FAST_JSON_TOTAL_BYTES = 2
+    try:
+        bad, skipped = MODULE.check_json_files(tmp_path, tmp_path)
+    finally:
+        MODULE.MAX_FAST_JSON_TOTAL_BYTES = original
+    assert bad == []
+    assert len(skipped) == 1
+    assert skipped[0]["reason"] == "fast_json_budget_deferred"
+
+
+def test_payload_reports_full_deferred_counts_by_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(MODULE, "run_date", lambda: "2026-08-06")
+    monkeypatch.setattr(
+        MODULE,
+        "check_json_files",
+        lambda out, root: (
+            [],
+            [
+                {"path": f"outputs/{index}.json", "reason": "fast_json_budget_deferred"}
+                for index in range(105)
+            ],
+        ),
+    )
+    monkeypatch.setattr(MODULE, "check_csv_files", lambda out, root: ([], []))
+    monkeypatch.setattr(MODULE, "check_python_compile", lambda root: [])
+    monkeypatch.setattr(
+        MODULE,
+        "current_board",
+        lambda date, out: {"hardening_status": "warn"},
+    )
+
+    payload = MODULE.build_payload(tmp_path, tmp_path)
+
+    assert payload["status"] == "warn"
+    assert payload["deferred_artifact_count"] == 105
+    assert payload["deferred_artifact_reasons"] == {
+        "fast_json_budget_deferred": 105,
+    }
+    assert len(payload["deferred_large_artifacts"]) == 100
