@@ -55,8 +55,15 @@ def test_complete_city_health_replaces_legacy_full_universe_row_assumption(
         "current_day_no_evidence": 0,
         "current_day_broken": 0,
     }})
-    write_json(out / f"weather_live_preprint_loop_{guard.RUN_DATE}.json", {"status": "running"})
+    write_json(out / f"weather_live_preprint_loop_{guard.RUN_DATE}.json", {
+        "status": "blocked_integrity",
+        "failed_steps": ["build_project_integrity_audit"],
+    })
     write_json(out / f"weather_hot_city_watch_loop_{guard.RUN_DATE}.json", {"status": "ok", "mode": "hot"})
+    write_json(out / f"weather_core_data_integrity_audit_{guard.RUN_DATE}.json", {
+        "status": "repair_first",
+        "blockers": ["live loop status=blocked_integrity"],
+    })
     for name in (
         "weather_signal_passport", "weather_city_passports",
         "weather_live_preprint_pult",
@@ -72,3 +79,4 @@ def test_complete_city_health_replaces_legacy_full_universe_row_assumption(
     assert result["protected_weather"]["guard_path"] == str(guard.DAY_STATE_GUARD)
     assert result["protected_weather"]["city_station_day_health"]["status"] == "PROVEN"
     assert sum("intentionally narrow" in row for row in result["warnings"]) == 3
+    assert any("integrity latch is recoverable" in row for row in result["warnings"])

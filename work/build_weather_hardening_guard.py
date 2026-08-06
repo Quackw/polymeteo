@@ -109,6 +109,7 @@ def loop_payload(name: str) -> dict[str, Any]:
         "age_minutes": age_minutes(path),
         "cycles_completed": payload.get("cycles_completed", ""),
         "hot_count": payload.get("hot_count", ""),
+        "failed_steps": payload.get("failed_steps", []),
     }
 
 
@@ -182,12 +183,26 @@ def main() -> None:
     if guard.get("status") not in {"ok", "running"}:
         blockers.append("day_state guard is not ok")
 
+    live_integrity_latch_only = bool(
+        city_station_day_proven
+        and guard.get("status") == "ok"
+        and live_loop.get("status") == "blocked_integrity"
+        and set(live_loop.get("failed_steps") or [])
+        == {"build_project_integrity_audit"}
+    )
+
     for label, loop, stale_limit in [
         ("live pre-print", live_loop, 5),
         ("hot/scout", hot_loop, 8),
     ]:
         if loop["status"] not in {"ok", "running"}:
-            blockers.append(f"{label} loop status is {loop['status']}")
+            if label == "live pre-print" and live_integrity_latch_only:
+                warnings.append(
+                    "live pre-print integrity latch is recoverable from proven "
+                    "primary weather and city evidence"
+                )
+            else:
+                blockers.append(f"{label} loop status is {loop['status']}")
         if loop["age_minutes"] is None or loop["age_minutes"] > stale_limit:
             blockers.append(f"{label} loop is stale")
 
@@ -219,8 +234,19 @@ def main() -> None:
 
     if safety_summary and safety_summary.get("status") not in {"pass", "", None}:
         blockers.append(f"outcome safety status is {safety_summary.get('status')}")
+    integrity_blockers = set(integrity.get("blockers") or [])
+    derived_integrity_latch_only = bool(
+        live_integrity_latch_only
+        and integrity_status == "repair_first"
+        and integrity_blockers == {"live loop status=blocked_integrity"}
+    )
     if integrity_status == "repair_first":
-        blockers.append("core data integrity audit says repair_first")
+        if derived_integrity_latch_only:
+            warnings.append(
+                "core integrity contains only the recoverable live-loop latch"
+            )
+        else:
+            blockers.append("core data integrity audit says repair_first")
     elif integrity_status == "watch_warnings":
         warnings.append("core data integrity audit has warnings")
     elif integrity_status not in {"ok", "missing"}:
