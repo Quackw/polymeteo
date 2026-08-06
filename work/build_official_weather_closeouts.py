@@ -877,9 +877,28 @@ def needs_wu_web_source_repair(passport: dict[str, Any] | None) -> bool:
         row.get("source_kind") == "wu_daily_history"
         and row.get("status") == "PROVEN"
         and row.get("settlement_query_contract_version")
-        != "declared_wu_history_page_v1"
+        != wu_settlement_query_contract_version(
+            str(row.get("station") or "")
+        )
     )
-    return legacy_web_proxy or settlement_identity_contract
+    settlement_identity_broken = bool(
+        row.get("source_kind") == "wu_daily_history"
+        and row.get("status") == "PROVEN"
+        and row.get("settlement_source_identity_status") == "BROKEN"
+    )
+    return (
+        legacy_web_proxy
+        or settlement_identity_contract
+        or settlement_identity_broken
+    )
+
+
+def wu_settlement_query_contract_version(station: str) -> str:
+    """Return the station-specific identity contract for WU closeouts."""
+
+    if str(station or "").strip().upper() == "ZGSZ":
+        return "declared_wu_history_page_station_identity_v2"
+    return "declared_wu_history_page_v1"
 
 
 def wu_web_source_repair_requests(
@@ -1440,7 +1459,9 @@ def collect_wu_web_history_observations(
             else f"location:{meta.get('location_id')}"
         ),
         "settlement_declared_page_url": meta.get("settlement_page_url"),
-        "settlement_query_contract_version": "declared_wu_history_page_v1",
+        "settlement_query_contract_version": (
+            wu_settlement_query_contract_version(station)
+        ),
         "settlement_query_matches_registry": query_matches_registry,
         "settlement_source_identity_status": (
             "BROKEN" if declared_conflict else
@@ -2142,8 +2163,7 @@ def build(
             and needs_wu_web_source_repair(prior_passport)
         ):
             legacy_reason = (
-                "declared_settlement_query_not_interchangeable_with_"
-                "physical_airport_query"
+                "legacy_location_id_resolved_to_non_airport_observation"
                 if (
                     str(prior_passport.get("station") or "").upper()
                     == "ZGSZ"

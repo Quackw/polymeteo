@@ -114,7 +114,7 @@ def test_join_requires_both_models_and_computes_one_error_per_station_day():
     assert counts["insufficient_models"] == 1
 
 
-def test_declared_station_identity_conflict_does_not_train():
+def test_non_airport_shenzhen_identity_does_not_train():
     zgsz_payload = {
         "observations": [{
             "valid_time_gmt": int(datetime(2026, 7, 12, 8, tzinfo=timezone.utc).timestamp()),
@@ -128,8 +128,33 @@ def test_declared_station_identity_conflict_does_not_train():
     )
     assert truth == {}
     assert status["rejected_days"] == {
-        "2026-07-12": "declared_wu_history_page_resolves_to_non_airport_observation"
+        "2026-07-12": "settlement_observation_identity_unproven"
     }
+
+
+def test_airport_shenzhen_identity_is_accepted_for_training():
+    zgsz_payload = {
+        "observations": [{
+            "valid_time_gmt": int(datetime(
+                2026, 7, 12, 8, tzinfo=timezone.utc
+            ).timestamp()),
+            "temp": 31.0,
+            "obs_id": "ZGSZ",
+            "obs_name": "Shenzhen/Bao'An",
+        }]
+    }
+
+    truth, status = builder.group_wu_truth(
+        "ZGSZ",
+        zgsz_payload,
+        market_unit="C",
+        start_date="2026-07-12",
+        end_date="2026-07-12",
+    )
+
+    assert status["status"] == "PROVEN"
+    assert truth["2026-07-12"]["value_c"] == 31.0
+    assert truth["2026-07-12"]["observation_ids"] == ["ZGSZ"]
 
 
 def test_hko_uses_absolute_daily_max_from_daily_extract():

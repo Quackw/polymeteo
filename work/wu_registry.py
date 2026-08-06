@@ -43,21 +43,20 @@ WU_META: dict[str, dict[str, str]] = {
     "WSSS": {"location_id": "WSSS:9:SG", "timezone": "Asia/Singapore", "units": "m"},
     "ZBAA": {"location_id": "ZBAA:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZGGG": {"location_id": "ZGGG:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
-    # The operational airport query and the literal Polymarket settlement
-    # page do not resolve to the same WU observation series.  Keep both
-    # identities: weather/physics must use Bao'An, while official closeout
-    # evidence must reproduce the declared /history/.../ZGSZ page semantics.
+    # Polymarket names Shenzhen Bao'an International Airport and links the
+    # /history/.../ZGSZ page.  The WU location-id API route currently resolves
+    # to Lau Fau Shan (45035), while the page's airport coordinates resolve to
+    # the declared ZGSZ observation series.  Settlement evidence must therefore
+    # use the airport geocode and prove the returned station identity.
     "ZGSZ": {
         "location_id": "ZGSZ:9:CN",
         "latitude": "22.639",
         "longitude": "113.811",
-        "settlement_location_id": "ZGSZ:9:CN",
         "settlement_page_url": (
             "https://www.wunderground.com/history/daily/cn/shenzhen/ZGSZ"
         ),
-        "settlement_expected_observation_id": "45035",
-        "settlement_expected_observation_name": "Lau Fau Shan",
-        "settlement_source_identity_conflict": "true",
+        "settlement_expected_observation_id": "ZGSZ",
+        "settlement_expected_observation_name": "Shenzhen/Bao'An",
         "timezone": "Asia/Shanghai",
         "units": "m",
     },
@@ -89,9 +88,9 @@ def settlement_observation_url(
     """Return the endpoint matching the market's declared WU history page.
 
     Most stations use the same identity for operations and settlement.  A
-    station-specific ``settlement_location_id`` deliberately overrides a
-    geocode operational query when the rendered WU page follows a different
-    backend identity (currently Shenzhen/ZGSZ).
+    station-specific ``settlement_location_id`` may override that identity,
+    but only when the declared market page has been proved to follow the
+    alternate observation series.
     """
 
     settlement_location_id = meta.get("settlement_location_id")
