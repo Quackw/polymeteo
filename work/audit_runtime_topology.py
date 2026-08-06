@@ -150,6 +150,8 @@ EXTERNAL_ENTRYPOINT_CONTRACTS: dict[str, dict[str, str]] = {
     },
 }
 
+NONFAILURE_SYSTEMD_RESULTS = {"", "success", "exec-condition"}
+
 
 def run_text(*args: str) -> str:
     return subprocess.run(
@@ -184,9 +186,31 @@ def systemd_snapshot() -> list[dict[str, Any]]:
             for item in unit_text.splitlines()
             if item.strip().startswith("Environment=")
         ]
-        memory_peak = run_text(
-            "systemctl", "show", service, "-p", "MemoryPeak", "--value"
-        ).strip()
+        runtime_properties: dict[str, str] = {}
+        for property_line in run_text(
+            "systemctl",
+            "show",
+            service,
+            "-p",
+            "MemoryPeak",
+            "-p",
+            "MemoryMax",
+            "-p",
+            "Result",
+            "-p",
+            "ExecMainStatus",
+            "-p",
+            "ActiveState",
+            "-p",
+            "SubState",
+            "-p",
+            "NRestarts",
+        ).splitlines():
+            key, separator, value = property_line.partition("=")
+            if separator:
+                runtime_properties[key] = value
+        memory_peak = runtime_properties.get("MemoryPeak", "")
+        memory_max = runtime_properties.get("MemoryMax", "")
         rows.append(
             {
                 "timer": name,
@@ -200,6 +224,16 @@ def systemd_snapshot() -> list[dict[str, Any]]:
                     "systemctl", "show", service, "-p", "FragmentPath", "--value"
                 ).strip(),
                 "memory_peak_bytes": int(memory_peak) if memory_peak.isdigit() else None,
+                "memory_max_bytes": int(memory_max) if memory_max.isdigit() else None,
+                "last_result": runtime_properties.get("Result") or None,
+                "exec_main_status": int(runtime_properties["ExecMainStatus"])
+                if runtime_properties.get("ExecMainStatus", "").lstrip("-").isdigit()
+                else None,
+                "active_state": runtime_properties.get("ActiveState") or None,
+                "sub_state": runtime_properties.get("SubState") or None,
+                "restart_count": int(runtime_properties["NRestarts"])
+                if runtime_properties.get("NRestarts", "").isdigit()
+                else None,
             }
         )
     return rows
@@ -393,6 +427,14 @@ def inspect_unit(
     if telegram_named and not dry_run and "board" not in service and "audit" not in service:
         state = "BROKEN"
         reasons.append("telegram_named_runtime_without_dry_run")
+    last_result = str(row.get("last_result") or "").strip().lower()
+    exec_main_status = row.get("exec_main_status")
+    if last_result not in NONFAILURE_SYSTEMD_RESULTS:
+        state = "BROKEN"
+        reasons.append(f"last_service_result_{last_result.replace('-', '_')}")
+    elif isinstance(exec_main_status, int) and exec_main_status != 0:
+        state = "BROKEN"
+        reasons.append("last_service_exit_status_nonzero")
     return {
         **row,
         "role": role,
@@ -471,6 +513,20 @@ def build_report(rows: list[dict[str, Any]], project_root: Path) -> dict[str, An
         for row in inspected
         if int(row.get("memory_peak_bytes") or 0) >= 450 * 1024 * 1024
     ]
+    failed_last_run_units = [
+        {
+            "service": row["service"],
+            "last_result": row.get("last_result"),
+            "exec_main_status": row.get("exec_main_status"),
+        }
+        for row in inspected
+        if str(row.get("last_result") or "").strip().lower()
+        not in NONFAILURE_SYSTEMD_RESULTS
+        or (
+            isinstance(row.get("exec_main_status"), int)
+            and row.get("exec_main_status") != 0
+        )
+    ]
     return {
         "schema_version": 1,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -496,10 +552,12 @@ def build_report(rows: list[dict[str, Any]], project_root: Path) -> dict[str, An
             ),
             "large_write_targets": len(large_targets),
             "high_memory_units": len(high_memory_units),
+            "failed_last_run_units": len(failed_last_run_units),
         },
         "resource_warnings": {
             "write_targets_over_512mib": large_targets,
             "unit_memory_peaks_over_450mib": high_memory_units,
+            "units_with_failed_last_run": failed_last_run_units,
         },
         "shared_write_targets": collisions,
         "units": sorted(inspected, key=lambda row: row["service"]),

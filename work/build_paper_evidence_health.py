@@ -690,6 +690,7 @@ def build(
                 "external_side_effect_units": int(topology_summary.get("external_side_effect_units") or 0),
                 "large_write_targets": int(topology_summary.get("large_write_targets") or 0),
                 "high_memory_units": int(topology_summary.get("high_memory_units") or 0),
+                "failed_last_run_units": int(topology_summary.get("failed_last_run_units") or 0),
                 "states": topology_summary.get("states") or {},
             },
         ),

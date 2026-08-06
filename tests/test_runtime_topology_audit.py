@@ -106,6 +106,42 @@ def test_live_or_telegram_true_is_broken(tmp_path: Path) -> None:
     assert unit["external_side_effects_allowed"] is True
 
 
+def test_failed_last_service_result_is_not_false_green(tmp_path: Path) -> None:
+    script = tmp_path / "observer.py"
+    script.write_text("print('safe')\n", encoding="utf-8")
+    unit = inspect_unit(
+        {
+            **row(
+                "weather-event-shadow.service",
+                f"python {script} --output /tmp/out.json",
+            ),
+            "last_result": "oom-kill",
+            "exec_main_status": 9,
+        },
+        tmp_path,
+    )
+    assert unit["evidence_state"] == "BROKEN"
+    assert "last_service_result_oom_kill" in unit["reasons"]
+    assert "last_service_exit_status_nonzero" not in unit["reasons"]
+
+
+def test_exec_condition_skip_is_not_a_failed_service_result(tmp_path: Path) -> None:
+    script = tmp_path / "observer.py"
+    script.write_text("print('safe')\n", encoding="utf-8")
+    unit = inspect_unit(
+        {
+            **row(
+                "weather-event-shadow.service",
+                f"python {script} --output /tmp/out.json",
+            ),
+            "last_result": "exec-condition",
+            "exec_main_status": 0,
+        },
+        tmp_path,
+    )
+    assert unit["evidence_state"] == "PROVEN"
+
+
 def test_dry_run_telegram_observer_is_proven(tmp_path: Path) -> None:
     script = tmp_path / "notify.py"
     script.write_text("print('dry')\n", encoding="utf-8")
