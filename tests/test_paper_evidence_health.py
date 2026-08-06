@@ -148,6 +148,41 @@ def test_contract_freeze_is_visible_without_false_initial_publication_proof(
     }
 
 
+def test_invalid_collector_first_seen_transition_is_broken(tmp_path: Path) -> None:
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "passports": {
+            "LIMC|2026-08-03": {
+                "status": "PROVEN",
+                "source_finalized": True,
+                "date_aligned": True,
+                "station_aligned": True,
+                "official_daily_max_c": 31.0,
+                "market_contract_freeze_policy": (
+                    "first_published_value_no_later_revisions"
+                ),
+                "market_contract_freeze_evidence_basis": (
+                    "first_proven_provider_value_observed_by_collector"
+                ),
+                "market_contract_frozen_at_utc": "2026-08-04T01:00:00Z",
+                "market_contract_frozen_official_daily_max_c": 31.0,
+                "market_contract_initial_publication_status": "NO_EVIDENCE",
+                "collector_first_seen_final_transition_status": "PROVEN",
+                "collector_first_seen_final_transition": {
+                    "polling_gap_minutes": 31.0,
+                    "provider_exact_publication_time_proven": False,
+                },
+            },
+        },
+    })
+    report = build(tmp_path)
+    row = next(
+        item for item in report["checks"]
+        if item["invariant"] == "official_weather_collector_first_seen_final"
+    )
+    assert row["state"] == "BROKEN"
+    assert row["reason"] == "collector_first_seen_transition_evidence_invalid"
+
+
 def test_weather_to_official_market_payout_mismatch_breaks_health(
     tmp_path: Path,
 ) -> None:
@@ -394,9 +429,17 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                         "first_proven_provider_value_observed_by_collector"
                     ),
                     "market_contract_frozen_at_utc": "2026-08-04T01:00:00Z",
-                    "market_contract_frozen_official_daily_max_c": 31.0,
-                    "market_contract_initial_publication_status": "PROVEN",
-                    "control_case_ids": ["COMPLETE_CHAIN_CONTROL"],
+                        "market_contract_frozen_official_daily_max_c": 31.0,
+                        "market_contract_initial_publication_status": "PROVEN",
+                        "collector_first_seen_final_transition_status": "PROVEN",
+                        "collector_first_seen_final_transition": {
+                            "nonfinal_observed_at_utc": "2026-08-04T00:45:00+00:00",
+                            "final_first_seen_at_utc": "2026-08-04T01:00:00+00:00",
+                            "polling_gap_minutes": 15.0,
+                            "provider_exact_publication_time_proven": False,
+                            "decision_influence": False,
+                        },
+                        "control_case_ids": ["COMPLETE_CHAIN_CONTROL"],
                     "market_settlement_reconciliation": {
                         "status": "PROVEN",
                         "official_source_bucket": "31",

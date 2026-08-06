@@ -425,6 +425,113 @@ def test_observed_station_day_is_registered_then_finalized_after_rollover(
     assert final["official_daily_max_c"] == 31.4
 
 
+def test_hko_observation_collection_starts_after_local_not_utc_rollover(
+    tmp_path: Path,
+) -> None:
+    requests = closeouts.observation_board_requests({"events": [{
+        "icao": "HKO",
+        "local_date": "2026-08-06",
+        "market_unit": "C",
+        "bucket_rule": "one_decimal_floor",
+        "event_slug": "highest-temperature-in-hong-kong-on-august-6-2026",
+        "weather": {"settlement_station": "HKO"},
+    }]})
+    archive = tmp_path / "hko"
+    archive.mkdir()
+    (archive / "snapshots.jsonl").write_text(json.dumps({
+        "date": "2026-08-06",
+        "settlement_station": "HKO",
+        "hko_final_daily_max_c": 31.4,
+        "final_published": True,
+        "final_source_status": "published",
+    }) + "\n")
+
+    board = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=archive,
+        # UTC is still August 6, but Hong Kong has rolled to August 7.
+        collected_at="2026-08-06T16:30:00Z",
+        additional_requests=requests,
+    )
+
+    passport = board["passports"]["HKO|2026-08-06"]
+    assert passport["status"] == "PROVEN"
+    assert passport["official_daily_max_c"] == 31.4
+    assert passport["station_day_collection_due_evidence"] == {
+        "status": "PROVEN",
+        "reason": "station_local_date_compared_with_market_date",
+        "station_timezone": "Asia/Hong_Kong",
+        "station_local_date": "2026-08-07",
+        "collection_due": True,
+    }
+
+
+def test_west_coast_observation_waits_for_local_rollover_even_after_utc_rollover(
+    tmp_path: Path,
+) -> None:
+    request = {
+        "station": "KSFO",
+        "market_date": "2026-08-05",
+        "source_kind": "wu_daily_history",
+        "request_origins": ["observation_board"],
+        "control_case_ids": [],
+        "observed_event_slugs": ["san-francisco-august-5"],
+        "market_temperature_unit": "F",
+    }
+
+    class MustNotFetch:
+        @staticmethod
+        def fetch_wu_daily_history_summary_for_units(*args, **kwargs):
+            raise AssertionError("local station day is still open")
+
+    board = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        # UTC is August 6 while San Francisco is still on August 5.
+        collected_at="2026-08-06T01:00:00Z",
+        additional_requests=[request],
+        wu_context=({"KSFO": {"tz": "America/Los_Angeles"}}, MustNotFetch()),
+    )
+
+    passport = board["passports"]["KSFO|2026-08-05"]
+    assert passport["status"] == "NO_EVIDENCE"
+    assert passport["reason"] == "station_day_registered_closeout_not_due"
+    assert passport["station_day_collection_due_evidence"] == {
+        "status": "PROVEN",
+        "reason": "station_local_date_compared_with_market_date",
+        "station_timezone": "America/Los_Angeles",
+        "station_local_date": "2026-08-05",
+        "collection_due": False,
+    }
+
+
+def test_unknown_station_timezone_never_silently_uses_utc_for_due_status(
+    tmp_path: Path,
+) -> None:
+    request = {
+        "station": "XXXX",
+        "market_date": "2026-08-05",
+        "source_kind": "source_unknown",
+        "request_origins": ["observation_board"],
+        "control_case_ids": [],
+        "observed_event_slugs": ["unknown-station"],
+        "market_temperature_unit": "C",
+    }
+    board = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        collected_at="2026-08-06T01:00:00Z",
+        additional_requests=[request],
+    )
+    passport = board["passports"]["XXXX|2026-08-05"]
+    assert passport["status"] == "NO_EVIDENCE"
+    assert passport["reason"] == "station_timezone_unknown_closeout_due_unproven"
+    assert passport["station_day_collection_due_evidence"]["collection_due"] is None
+
+
 def test_observation_board_preserves_fahrenheit_market_unit() -> None:
     requests = closeouts.observation_board_requests({"events": [{
         "icao": "KLGA",
@@ -554,6 +661,75 @@ def test_wu_open_day_is_not_mislabeled_as_final(tmp_path: Path) -> None:
     assert passport["status"] == "NO_EVIDENCE"
     assert passport["reason"] == "current_day_summary_open"
     assert passport["official_daily_max_c"] is None
+
+
+def test_bounded_nonfinal_to_final_poll_transition_is_recorded_without_claiming_exact_publication(
+    tmp_path: Path,
+) -> None:
+    request = {
+        "station": "LIMC",
+        "market_date": "2026-08-03",
+        "source_kind": "wu_daily_history",
+    }
+    previous = closeouts.base_passport(
+        request,
+        collected_at="2026-08-04T00:06:00Z",
+    )
+    previous["reason"] = "current_day_summary_open"
+    current = closeouts.finalized_passport(
+        request,
+        collected_at="2026-08-04T00:21:00Z",
+        value_c=31.0,
+        source_url="https://example.test/wu/LIMC",
+        source_observed_at="2026-08-03T07:00:00+02:00",
+        source_payload_hash="abc",
+        detail={},
+    )
+
+    merged = closeouts.preserve_finalized_evidence(
+        current,
+        previous,
+        collected_at="2026-08-04T00:21:00Z",
+    )
+
+    assert merged["market_contract_initial_publication_status"] == "NO_EVIDENCE"
+    assert merged["collector_first_seen_final_transition_status"] == "PROVEN"
+    assert merged["collector_first_seen_final_transition"]["polling_gap_minutes"] == 15.0
+    assert merged["collector_first_seen_final_transition"][
+        "provider_exact_publication_time_proven"
+    ] is False
+
+
+def test_late_nonfinal_to_final_transition_does_not_gain_bounded_proof(
+    tmp_path: Path,
+) -> None:
+    request = {
+        "station": "LIMC",
+        "market_date": "2026-08-03",
+        "source_kind": "wu_daily_history",
+    }
+    previous = closeouts.base_passport(
+        request,
+        collected_at="2026-08-04T00:06:00Z",
+    )
+    previous["reason"] = "current_day_summary_open"
+    current = closeouts.finalized_passport(
+        request,
+        collected_at="2026-08-04T02:21:00Z",
+        value_c=31.0,
+        source_url="https://example.test/wu/LIMC",
+        source_observed_at="2026-08-03T07:00:00+02:00",
+        source_payload_hash="abc",
+        detail={},
+    )
+
+    merged = closeouts.preserve_finalized_evidence(
+        current,
+        previous,
+        collected_at="2026-08-04T02:21:00Z",
+    )
+
+    assert "collector_first_seen_final_transition_status" not in merged
 
 
 def test_fahrenheit_closeout_preserves_native_wu_value_without_metric_roundtrip(

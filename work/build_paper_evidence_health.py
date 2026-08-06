@@ -77,6 +77,14 @@ def age_minutes(value: Any, now: datetime) -> float | None:
     return max(0.0, (now - observed.astimezone(timezone.utc)).total_seconds() / 60.0)
 
 
+def finite_float(value: Any) -> float | None:
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    return result if result == result and abs(result) != float("inf") else None
+
+
 def build(
     outputs: Path,
     *,
@@ -425,6 +433,30 @@ def build(
         len(row.get("official_source_revision_observations") or [])
         for row in freeze_valid_rows
     )
+    first_seen_rows = [
+        row for row in freeze_valid_rows
+        if row.get("collector_first_seen_final_transition_status") == "PROVEN"
+    ]
+    invalid_first_seen_rows = [
+        row for row in first_seen_rows
+        if not isinstance(row.get("collector_first_seen_final_transition"), dict)
+        or row["collector_first_seen_final_transition"].get(
+            "provider_exact_publication_time_proven"
+        ) is not False
+        or row["collector_first_seen_final_transition"].get(
+            "polling_gap_minutes"
+        ) is None
+        or finite_float(
+            row["collector_first_seen_final_transition"].get(
+                "polling_gap_minutes"
+            )
+        ) is None
+        or finite_float(
+            row["collector_first_seen_final_transition"].get(
+                "polling_gap_minutes"
+            )
+        ) > 30.0
+    ]
     closeout_reconciliations = [
         row.get("market_settlement_reconciliation")
         for row in closeout_passports.values()
@@ -740,6 +772,22 @@ def build(
                     len(freeze_valid_rows) - initial_publication_proven
                 ),
                 "retained_revision_observations": retained_revision_observations,
+            },
+        ),
+        check(
+            "official_weather_collector_first_seen_final",
+            "BROKEN" if invalid_first_seen_rows else
+            "PROVEN" if first_seen_rows else "NO_EVIDENCE",
+            "collector_first_seen_transition_evidence_invalid"
+            if invalid_first_seen_rows else
+            "bounded_nonfinal_to_final_transition_observed"
+            if first_seen_rows else
+            "no_bounded_nonfinal_to_final_transition_observed_yet",
+            {
+                "bounded_transitions_proven": len(first_seen_rows),
+                "invalid_transitions": len(invalid_first_seen_rows),
+                "provider_exact_publication_time_proven": False,
+                "decision_influence": False,
             },
         ),
         check(

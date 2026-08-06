@@ -23,6 +23,7 @@ import urllib.error
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +35,7 @@ from core.wu_market_units import (
     normalize_history_entry,
     wu_market_unit,
 )
+from core.peak_timing_advisory import ICAO_TIMEZONES
 
 SCHEMA_VERSION = "official_weather_closeout_board_v3"
 PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v5"
@@ -50,10 +52,83 @@ HKO_DAILY_EXTRACT_URL = (
     "https://www.weather.gov.hk/cis/dailyExtract/"
     "dailyExtract_{year}{month:02d}.xml"
 )
+FIRST_SEEN_MAX_GAP_MINUTES = 30.0
+NONFINAL_PUBLICATION_REASONS = {
+    "current_day_summary_open",
+    "hko_final_not_published",
+    "noaa_wrh_daily_max_preliminary_not_finalized",
+    "station_day_registered_closeout_not_due",
+}
 
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def station_day_collection_due(
+    request: dict[str, Any],
+    *,
+    collected_at: str,
+    stations: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Prove whether the requested station day has ended locally.
+
+    Official closeout collection must follow the settlement station's civil
+    day, not the collector's UTC date.  An unknown/invalid timezone is retained
+    as missing evidence instead of silently falling back to UTC.
+    """
+
+    station = str(request.get("station") or "").strip().upper()
+    configured = (stations or {}).get(station)
+    configured_tz = (
+        configured.get("tz")
+        if isinstance(configured, dict)
+        else None
+    )
+    timezone_name = str(
+        request.get("station_timezone")
+        or configured_tz
+        or ICAO_TIMEZONES.get(station)
+        or ""
+    ).strip()
+    try:
+        observed = datetime.fromisoformat(collected_at.replace("Z", "+00:00"))
+        if observed.tzinfo is None:
+            observed = observed.replace(tzinfo=timezone.utc)
+        market_day = date.fromisoformat(str(request.get("market_date") or ""))
+    except ValueError:
+        return {
+            "status": "BROKEN",
+            "reason": "station_day_collection_time_or_date_invalid",
+            "station_timezone": timezone_name or None,
+            "station_local_date": None,
+            "collection_due": None,
+        }
+    if not timezone_name:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "station_timezone_unknown_closeout_due_unproven",
+            "station_timezone": None,
+            "station_local_date": None,
+            "collection_due": None,
+        }
+    try:
+        local_day = observed.astimezone(ZoneInfo(timezone_name)).date()
+    except ZoneInfoNotFoundError:
+        return {
+            "status": "BROKEN",
+            "reason": "station_timezone_invalid_closeout_due_unproven",
+            "station_timezone": timezone_name,
+            "station_local_date": None,
+            "collection_due": None,
+        }
+    return {
+        "status": "PROVEN",
+        "reason": "station_local_date_compared_with_market_date",
+        "station_timezone": timezone_name,
+        "station_local_date": local_day.isoformat(),
+        "collection_due": market_day < local_day,
+    }
 
 
 def canonical_hash(value: Any) -> str:
@@ -744,6 +819,64 @@ def freeze_market_contract_evidence(
     return passport
 
 
+def attach_collector_first_seen_transition(
+    current: dict[str, Any],
+    previous: dict[str, Any] | None,
+    *,
+    collected_at: str,
+) -> dict[str, Any]:
+    """Record a bounded nonfinal-to-final polling transition.
+
+    This proves when our collector first saw a final within a bounded interval.
+    It deliberately does *not* claim the provider's exact initial publication
+    timestamp, so ``market_contract_initial_publication_status`` remains
+    ``NO_EVIDENCE`` unless a provider-native publication proof exists.
+    """
+
+    prior = previous if isinstance(previous, dict) else {}
+    same_identity = all(
+        str(prior.get(field) or "") == str(current.get(field) or "")
+        for field in ("station", "market_date", "source_kind")
+    )
+    if not (
+        same_identity
+        and prior.get("status") != "PROVEN"
+        and str(prior.get("reason") or "") in NONFINAL_PUBLICATION_REASONS
+        and current.get("status") == "PROVEN"
+        and current.get("source_finalized") is True
+    ):
+        return current
+    try:
+        before = datetime.fromisoformat(
+            str(prior.get("collected_at_utc") or "").replace("Z", "+00:00")
+        )
+        after = datetime.fromisoformat(collected_at.replace("Z", "+00:00"))
+        if before.tzinfo is None:
+            before = before.replace(tzinfo=timezone.utc)
+        if after.tzinfo is None:
+            after = after.replace(tzinfo=timezone.utc)
+        gap_minutes = (after - before).total_seconds() / 60.0
+    except ValueError:
+        return current
+    if not 0.0 <= gap_minutes <= FIRST_SEEN_MAX_GAP_MINUTES:
+        return current
+    current["collector_first_seen_final_transition_status"] = "PROVEN"
+    current["collector_first_seen_final_transition"] = {
+        "nonfinal_observed_at_utc": before.astimezone(timezone.utc).isoformat(
+            timespec="seconds"
+        ),
+        "nonfinal_reason": prior.get("reason"),
+        "final_first_seen_at_utc": after.astimezone(timezone.utc).isoformat(
+            timespec="seconds"
+        ),
+        "polling_gap_minutes": round(gap_minutes, 3),
+        "maximum_proven_gap_minutes": FIRST_SEEN_MAX_GAP_MINUTES,
+        "provider_exact_publication_time_proven": False,
+        "decision_influence": False,
+    }
+    return current
+
+
 def preserve_finalized_evidence(
     current: dict[str, Any],
     previous: dict[str, Any] | None,
@@ -777,7 +910,12 @@ def preserve_finalized_evidence(
     )
 
     if not prior_proven:
-        return freeze_market_contract_evidence(current, frozen_at=collected_at)
+        current = freeze_market_contract_evidence(current, frozen_at=collected_at)
+        return attach_collector_first_seen_transition(
+            current,
+            prior,
+            collected_at=collected_at,
+        )
 
     retained = {
         key: value for key, value in prior.items() if key != "passport_sha256"
@@ -1380,7 +1518,12 @@ def build(
         observation_only = set(request.get("request_origins", [])) == {
             "observation_board"
         }
-        collection_due = request["market_date"] < collected_at[:10]
+        due_evidence = station_day_collection_due(
+            request,
+            collected_at=collected_at,
+            stations=stations,
+        )
+        collection_due = due_evidence.get("collection_due") is True
         control_only = set(request.get("request_origins", [])) == {
             "control_manifest"
         }
@@ -1420,10 +1563,17 @@ def build(
                 **base_passport(request, collected_at=collected_at),
                 "reason": request["request_error"],
             }
+        elif observation_only and due_evidence.get("status") != "PROVEN":
+            passport = {
+                **base_passport(request, collected_at=collected_at),
+                "reason": due_evidence["reason"],
+                "station_day_collection_due_evidence": due_evidence,
+            }
         elif observation_only and not collection_due:
             passport = {
                 **base_passport(request, collected_at=collected_at),
                 "reason": "station_day_registered_closeout_not_due",
+                "station_day_collection_due_evidence": due_evidence,
             }
         elif kind == "wu_daily_history":
             if isinstance(wu_source, Exception) or wu_source is None:
@@ -1455,6 +1605,8 @@ def build(
                 **base_passport(request, collected_at=collected_at),
                 "reason": "official_source_adapter_missing",
             }
+        if observation_only:
+            passport["station_day_collection_due_evidence"] = due_evidence
         if needs_native_unit_repair(prior_passport):
             passport["legacy_lossy_evidence_retained"] = {
                 "schema_version": prior_passport.get("schema_version"),
