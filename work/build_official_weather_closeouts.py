@@ -383,6 +383,71 @@ def load_control_manifest(path: Path) -> list[dict[str, Any]]:
     return control_manifest_requests(payload)
 
 
+def observation_board_requests(payload: Any) -> list[dict[str, Any]]:
+    """Register every observed station/day, independently of paper entries."""
+
+    from core.market_source_passports import market_source_passport
+
+    rows: dict[str, dict[str, Any]] = {}
+    events = payload.get("events") if isinstance(payload, dict) else []
+    for raw in events if isinstance(events, list) else []:
+        if not isinstance(raw, dict):
+            continue
+        weather = raw.get("weather") if isinstance(raw.get("weather"), dict) else {}
+        station = str(
+            weather.get("settlement_station") or raw.get("icao") or ""
+        ).strip().upper()
+        market_date = str(raw.get("local_date") or "").strip()
+        try:
+            date.fromisoformat(market_date)
+        except ValueError:
+            continue
+        if not re.fullmatch(r"[A-Z0-9]{3,5}", station):
+            continue
+        market_unit = str(raw.get("market_unit") or "").strip().upper()
+        contract = market_source_passport(station)
+        key = f"{station}|{market_date}"
+        row = rows.setdefault(key, {
+            "station": station,
+            "market_date": market_date,
+            "source_kind": canonical_station_source_kind(station) or "source_unknown",
+            "settlement_source": contract.settlement_source,
+            "bucket_rule": str(raw.get("bucket_rule") or contract.market_bucket_rule),
+            "market_temperature_unit": market_unit if market_unit in {"C", "F"} else None,
+            "request_origins": ["observation_board"],
+            "control_case_ids": [],
+            "observed_event_slugs": [],
+        })
+        slug = str(raw.get("event_slug") or "").strip()
+        if slug and slug not in row["observed_event_slugs"]:
+            row["observed_event_slugs"].append(slug)
+        if market_unit not in {"C", "F"}:
+            row["request_error"] = "market_temperature_unit_missing"
+    return [rows[key] for key in sorted(rows)]
+
+
+def unfinished_observation_requests(
+    previous_passports: dict[str, Any],
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for raw in previous_passports.values():
+        if not isinstance(raw, dict):
+            continue
+        if "observation_board" not in set(raw.get("request_origins", [])):
+            continue
+        if raw.get("status") == "PROVEN" and raw.get("source_finalized") is True:
+            continue
+        rows.append({
+            field: raw.get(field)
+            for field in (
+                "station", "market_date", "source_kind", "settlement_source",
+                "bucket_rule", "market_temperature_unit", "request_origins",
+                "control_case_ids", "observed_event_slugs", "request_error",
+            )
+        })
+    return rows
+
+
 def official_market_buckets(
     replay_reports: list[dict[str, Any]],
 ) -> dict[str, dict[str, Any]]:
@@ -509,6 +574,7 @@ def base_passport(request: dict[str, Any], *, collected_at: str) -> dict[str, An
         "market_temperature_unit": request.get("market_temperature_unit"),
         "request_origins": request.get("request_origins", ["paper_position"]),
         "control_case_ids": request.get("control_case_ids", []),
+        "observed_event_slugs": request.get("observed_event_slugs", []),
         "collected_at_utc": collected_at,
         "status": "NO_EVIDENCE",
         "reason": "source_not_collected",
@@ -1054,7 +1120,17 @@ def build(
             set(existing.get("control_case_ids", []))
             | set(row.get("control_case_ids", []))
         )
+        merged["observed_event_slugs"] = sorted(
+            set(existing.get("observed_event_slugs", []))
+            | set(row.get("observed_event_slugs", []))
+        )
+        if not merged.get("request_error") and row.get("request_error"):
+            merged["request_error"] = row["request_error"]
         requested_by_key[key] = merged
+    for row in unfinished_observation_requests(previous_passports):
+        requested_by_key.setdefault(
+            f"{row['station']}|{row['market_date']}", row
+        )
     for row in native_unit_repair_requests(previous_passports):
         requested_by_key.setdefault(
             f"{row['station']}|{row['market_date']}", row
@@ -1083,6 +1159,10 @@ def build(
         position_key = f"{request['station']}|{request['market_date']}"
         requested_keys.add(position_key)
         prior_passport = previous_passports.get(position_key)
+        observation_only = set(request.get("request_origins", [])) == {
+            "observation_board"
+        }
+        collection_due = request["market_date"] < collected_at[:10]
         control_only = set(request.get("request_origins", [])) == {
             "control_manifest"
         }
@@ -1112,7 +1192,17 @@ def build(
             cached_control_finals += 1
             continue
         kind = request["source_kind"]
-        if kind == "wu_daily_history":
+        if request.get("request_error"):
+            passport = {
+                **base_passport(request, collected_at=collected_at),
+                "reason": request["request_error"],
+            }
+        elif observation_only and not collection_due:
+            passport = {
+                **base_passport(request, collected_at=collected_at),
+                "reason": "station_day_registered_closeout_not_due",
+            }
+        elif kind == "wu_daily_history":
             if isinstance(wu_source, Exception) or wu_source is None:
                 passport = {
                     **base_passport(request, collected_at=collected_at),
@@ -1226,6 +1316,7 @@ def main() -> int:
     )
     parser.add_argument("--state", type=Path, action="append", default=[])
     parser.add_argument("--request-manifest", type=Path)
+    parser.add_argument("--observation-board", type=Path)
     parser.add_argument("--market-replay-report", type=Path, action="append", default=[])
     parser.add_argument("--executor-root", type=Path, required=True)
     parser.add_argument(
@@ -1257,6 +1348,10 @@ def main() -> int:
         additional_requests=(
             load_control_manifest(args.request_manifest)
             if args.request_manifest is not None
+            else []
+        ) + (
+            observation_board_requests(read_json(args.observation_board, {}))
+            if args.observation_board is not None
             else []
         ),
         market_replay_reports=[read_json(path, {}) for path in args.market_replay_report],

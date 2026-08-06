@@ -378,6 +378,66 @@ def test_weather_final_matching_official_market_payout_is_proven() -> None:
     assert counts == {"proven": 1, "broken": 0, "no_evidence": 0}
 
 
+def test_observed_station_day_is_registered_then_finalized_after_rollover(
+    tmp_path: Path,
+) -> None:
+    requests = closeouts.observation_board_requests({"events": [{
+        "icao": "HKO",
+        "local_date": "2026-08-06",
+        "market_unit": "C",
+        "bucket_rule": "one_decimal_floor",
+        "event_slug": "highest-temperature-in-hong-kong-on-august-6-2026",
+        "weather": {"settlement_station": "HKO"},
+    }]})
+    first = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        collected_at="2026-08-06T12:00:00Z",
+        additional_requests=requests,
+        noaa_opener=lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("current station day must not fetch final source")
+        ),
+    )
+    pending = first["passports"]["HKO|2026-08-06"]
+    assert pending["status"] == "NO_EVIDENCE"
+    assert pending["reason"] == "station_day_registered_closeout_not_due"
+    assert pending["request_origins"] == ["observation_board"]
+
+    archive = tmp_path / "hko"
+    archive.mkdir()
+    (archive / "snapshots.jsonl").write_text(json.dumps({
+        "date": "2026-08-06",
+        "settlement_station": "HKO",
+        "hko_final_daily_max_c": 31.4,
+        "final_published": True,
+        "final_source_status": "published",
+    }) + "\n")
+    second = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=archive,
+        previous=first,
+        collected_at="2026-08-07T01:00:00Z",
+    )
+    final = second["passports"]["HKO|2026-08-06"]
+    assert final["status"] == "PROVEN"
+    assert final["official_daily_max_c"] == 31.4
+
+
+def test_observation_board_preserves_fahrenheit_market_unit() -> None:
+    requests = closeouts.observation_board_requests({"events": [{
+        "icao": "KLGA",
+        "local_date": "2026-08-06",
+        "market_unit": "F",
+        "bucket_rule": "nearest_integer",
+        "event_slug": "highest-temperature-in-nyc-on-august-6-2026",
+        "weather": {"settlement_station": "KLGA"},
+    }]})
+    assert requests[0]["market_temperature_unit"] == "F"
+    assert requests[0]["source_kind"] == "wu_daily_history"
+
+
 def test_unknown_airport_position_does_not_silently_default_to_wu() -> None:
     airport = {"active_positions": {
         "XXXX|2026-08-03": {
