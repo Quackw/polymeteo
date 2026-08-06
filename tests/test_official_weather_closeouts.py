@@ -260,6 +260,31 @@ def test_old_proven_wu_final_is_selected_for_bounded_peak_timing_enrichment() ->
     assert all(row["wu_peak_timing_enrichment"] is True for row in requests)
 
 
+def test_finalized_noaa_and_hko_rows_are_selected_for_station_timing_enrichment() -> None:
+    rows = {}
+    for station, kind in (("LTFM", "noaa_wrh_timeseries"), ("HKO", "hko_daily_extract")):
+        rows[f"{station}|2026-08-03"] = {
+            "station": station,
+            "market_date": "2026-08-03",
+            "source_kind": kind,
+            "settlement_source": f"official/{station}",
+            "bucket_rule": "one_decimal_floor" if station == "HKO" else "nearest_integer",
+            "market_temperature_unit": "C",
+            "status": "PROVEN",
+            "source_finalized": True,
+            "settlement_source_identity_status": "PROVEN",
+            "source_detail": {},
+        }
+
+    requests = closeouts.station_peak_timing_enrichment_requests(rows)
+
+    assert {(row["station"], row["source_kind"]) for row in requests} == {
+        ("HKO", "hko_daily_extract"),
+        ("LTFM", "noaa_wrh_timeseries"),
+    }
+    assert all(row["station_peak_timing_enrichment"] is True for row in requests)
+
+
 def test_same_final_value_enriches_peak_time_without_creating_revision() -> None:
     prior = closeouts.finalized_passport(
         {
@@ -297,6 +322,45 @@ def test_same_final_value_enriches_peak_time_without_creating_revision() -> None
     assert enriched["source_detail"]["wu_web_history_observation"][
         "first_daily_max_local_time"
     ] == "16:20"
+    assert "official_source_revision_observations" not in enriched
+
+
+def test_same_final_value_enriches_station_peak_time_without_revision() -> None:
+    request = {
+        "station": "LTFM",
+        "market_date": "2026-08-03",
+        "source_kind": "noaa_wrh_timeseries",
+        "settlement_source": "NOAA WRH timeseries Temp / LTFM",
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+    }
+    prior = closeouts.finalized_passport(
+        request,
+        collected_at="2026-08-04T06:00:00Z",
+        value_c=28.0,
+        source_url="https://example.test/wrh/LTFM",
+        source_observed_at="2026-08-04T00:20:00+03:00",
+        source_payload_hash="a" * 64,
+        detail={},
+    )
+    current = {
+        **prior,
+        "collected_at_utc": "2026-08-06T08:00:00Z",
+        "source_detail": {
+            "first_daily_max_local_time": "15:20",
+            "first_daily_max_observation_local": "2026-08-03T15:20:00+03:00",
+            "peak_timing_source": "noaa_wrh_station_timeseries",
+            "peak_timing_status": "PROVEN",
+            "peak_timing_station": "LTFM",
+        },
+    }
+
+    enriched = closeouts.preserve_finalized_evidence(
+        current, prior, collected_at="2026-08-06T08:00:00Z"
+    )
+
+    assert enriched["station_peak_timing_enrichment_status"] == "PROVEN"
+    assert enriched["source_detail"]["first_daily_max_local_time"] == "15:20"
     assert "official_source_revision_observations" not in enriched
 
 
@@ -648,6 +712,8 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
         "finalized_preserved_across_refresh_failure": 0,
             "native_unit_repair_requests": 0,
             "wu_peak_timing_enrichment_requests": 0,
+            "station_peak_timing_enrichment_requests": 0,
+            "hko_peak_history_requests": 0,
         "cached_control_finals": 0,
         "market_settlement_reconciliation": {
             "proven": 0, "broken": 0, "no_evidence": 0,
@@ -691,6 +757,8 @@ def test_unrequested_previous_passport_remains_in_durable_board(tmp_path: Path) 
         "finalized_preserved_across_refresh_failure": 0,
             "native_unit_repair_requests": 0,
             "wu_peak_timing_enrichment_requests": 0,
+            "station_peak_timing_enrichment_requests": 0,
+            "hko_peak_history_requests": 0,
         "cached_control_finals": 0,
         "market_settlement_reconciliation": {
             "proven": 0, "broken": 0, "no_evidence": 0,
@@ -2067,6 +2135,15 @@ def test_noaa_target_day_finalizes_after_next_day_freeze_trigger() -> None:
     assert passport["source_detail"]["finalization_rule"] == (
         "polymarket_first_next_day_datapoint_freeze"
     )
+    assert passport["source_detail"]["first_daily_max_local_time"] == "23:50"
+    assert passport["source_detail"]["first_daily_max_observation_local"] == (
+        "2026-08-03T23:50:00+0300"
+    )
+    assert passport["source_detail"]["first_daily_max_observation_utc"] == (
+        "2026-08-03T20:50:00+00:00"
+    )
+    assert passport["source_detail"]["peak_timing_status"] == "PROVEN"
+    assert passport["source_detail"]["peak_timing_station"] == "LTFM"
 
 
 def test_hko_fetches_target_date_final_when_live_archive_has_no_final() -> None:
@@ -2108,6 +2185,80 @@ def test_hko_fetches_target_date_final_when_live_archive_has_no_final() -> None:
     assert passport["status"] == "PROVEN"
     assert passport["official_daily_max_c"] == 28.4
     assert passport["source_detail"]["date"] == "2026-08-03"
+
+
+def test_hko_peak_time_uses_hko_regional_observation_not_vhhh() -> None:
+    rows = [
+        {
+            "date": "2026-08-05",
+            "station": "HKO",
+            "actual_observation_station": "HKO",
+            "hko_source_day_epoch_confirmed": True,
+            "hko_running_daily_max_c": 32.8,
+            "observed_at_local": "2026-08-05T14:50:00+08:00",
+            "observed_at_utc": "2026-08-05T06:50:00+00:00",
+        },
+        {
+            "date": "2026-08-05",
+            "station": "HKO",
+            "actual_observation_station": "HKO",
+            "hko_source_day_epoch_confirmed": True,
+            "hko_running_daily_max_c": 33.1,
+            "observed_at_local": "2026-08-05T15:10:00+08:00",
+            "observed_at_utc": "2026-08-05T07:10:00+00:00",
+            "vhhh_running_daily_max_c": 31.3,
+        },
+    ]
+
+    timing = closeouts.hko_official_peak_timing(
+        rows, market_date="2026-08-05", official_final_c=33.1
+    )
+
+    assert timing["first_daily_max_local_time"] == "15:10"
+    assert timing["peak_timing_station"] == "HKO"
+    assert timing["nearby_aviation_reference_excluded"] == "VHHH"
+
+
+def test_hko_peak_time_is_not_proven_when_regional_max_disagrees_with_final() -> None:
+    timing = closeouts.hko_official_peak_timing(
+        [{
+            "date": "2026-08-05",
+            "station": "HKO",
+            "actual_observation_station": "HKO",
+            "hko_source_day_epoch_confirmed": True,
+            "hko_running_daily_max_c": 33.2,
+            "observed_at_local": "2026-08-05T15:10:00+08:00",
+            "observed_at_utc": "2026-08-05T07:10:00+00:00",
+        }],
+        market_date="2026-08-05",
+        official_final_c=33.1,
+    )
+
+    assert timing == {}
+
+
+def test_hko_archive_registers_missing_prior_days_for_peak_history() -> None:
+    rows = [{
+        "date": day,
+        "station": "HKO",
+        "actual_observation_station": "HKO",
+        "hko_source_day_epoch_confirmed": True,
+        "hko_running_daily_max_c": 30.0,
+    } for day in ("2026-08-03", "2026-08-04", "2026-08-05")]
+    previous = {
+        "HKO|2026-08-03": {
+            "source_detail": {"first_daily_max_local_time": "15:30"}
+        }
+    }
+
+    requests = closeouts.hko_peak_history_requests(
+        rows, previous, collected_at="2026-08-06T12:00:00Z"
+    )
+
+    assert [row["market_date"] for row in requests] == [
+        "2026-08-05", "2026-08-04"
+    ]
+    assert all(row["request_origins"] == ["peak_timing_profile"] for row in requests)
 
 
 def test_hko_missing_daily_extract_day_uses_official_monthly_report() -> None:

@@ -62,6 +62,7 @@ SAFETY = {
 }
 FIRST_SEEN_MAX_GAP_MINUTES = 30.0
 WU_PEAK_TIMING_ENRICHMENT_BATCH = 8
+STATION_PEAK_TIMING_ENRICHMENT_BATCH = 8
 NONFINAL_PUBLICATION_REASONS = {
     "current_day_summary_open",
     "hko_final_not_published",
@@ -1080,6 +1081,51 @@ def wu_peak_timing_enrichment_requests(
     return requests
 
 
+def needs_station_peak_timing_enrichment(
+    passport: dict[str, Any] | None,
+) -> bool:
+    """Find finalized NOAA/HKO rows missing their station-specific peak time."""
+
+    row = passport if isinstance(passport, dict) else {}
+    detail = row.get("source_detail") if isinstance(row.get("source_detail"), dict) else {}
+    return bool(
+        row.get("source_kind") in {"noaa_wrh_timeseries", "hko_daily_extract"}
+        and row.get("status") == "PROVEN"
+        and row.get("source_finalized") is True
+        and row.get("settlement_source_identity_status") == "PROVEN"
+        and not detail.get("first_daily_max_local_time")
+    )
+
+
+def station_peak_timing_enrichment_requests(
+    previous_passports: dict[str, Any],
+    *,
+    limit: int = STATION_PEAK_TIMING_ENRICHMENT_BATCH,
+) -> list[dict[str, Any]]:
+    """Bound refreshes that can add NOAA/HKO timing without changing finals."""
+
+    requests: list[dict[str, Any]] = []
+    for key in sorted(previous_passports):
+        raw = previous_passports[key]
+        if not needs_station_peak_timing_enrichment(raw):
+            continue
+        station, separator, market_date = str(key).partition("|")
+        if not separator or not station or not market_date:
+            continue
+        requests.append({
+            "station": station.upper(),
+            "market_date": market_date,
+            "source_kind": raw.get("source_kind"),
+            "settlement_source": raw.get("settlement_source"),
+            "bucket_rule": raw.get("bucket_rule"),
+            "market_temperature_unit": raw.get("market_temperature_unit"),
+            "station_peak_timing_enrichment": True,
+        })
+        if len(requests) >= max(0, limit):
+            break
+    return requests
+
+
 def native_unit_repair_requests(
     previous_passports: dict[str, Any],
 ) -> list[dict[str, Any]]:
@@ -1390,6 +1436,24 @@ def preserve_finalized_evidence(
                 retained_detail["wu_web_history_observation"] = dict(current_web)
                 retained["source_detail"] = retained_detail
                 retained["wu_peak_timing_enrichment_status"] = "PROVEN"
+            if (
+                not retained_detail.get("first_daily_max_local_time")
+                and current_detail.get("first_daily_max_local_time")
+                and current_detail.get("peak_timing_status") == "PROVEN"
+            ):
+                for field in (
+                    "first_daily_max_local_time",
+                    "first_daily_max_observation_local",
+                    "first_daily_max_observation_utc",
+                    "peak_timing_source",
+                    "peak_timing_status",
+                    "peak_timing_station",
+                    "nearby_aviation_reference_excluded",
+                ):
+                    if current_detail.get(field) is not None:
+                        retained_detail[field] = current_detail[field]
+                retained["source_detail"] = retained_detail
+                retained["station_peak_timing_enrichment_status"] = "PROVEN"
         frozen_values = (
             number(retained.get("market_contract_frozen_official_daily_max_c")),
             number(retained.get(
@@ -2007,6 +2071,114 @@ def hko_archive_rows(archive: Path) -> list[dict[str, Any]]:
     return result
 
 
+def hko_official_peak_timing(
+    archive_rows: list[dict[str, Any]],
+    *,
+    market_date: str,
+    official_final_c: float,
+) -> dict[str, Any]:
+    """Align HKO Regional Weather timing to the Daily Extract final value.
+
+    VHHH is intentionally ignored.  The time is accepted only when the HKO
+    running maximum reaches, and never exceeds, the finalized HKO value.
+    """
+
+    rows = [
+        row
+        for row in archive_rows
+        if str(row.get("date") or "") == market_date
+        and str(row.get("actual_observation_station") or row.get("station") or "").upper()
+        == "HKO"
+        and row.get("hko_source_day_epoch_confirmed") is True
+        and number(row.get("hko_running_daily_max_c")) is not None
+    ]
+    running = [number(row.get("hko_running_daily_max_c")) for row in rows]
+    if not running or max(value for value in running if value is not None) != official_final_c:
+        return {}
+    matching = [
+        row for row in rows
+        if number(row.get("hko_running_daily_max_c")) == official_final_c
+        and row.get("observed_at_local")
+        and row.get("observed_at_utc")
+    ]
+    if not matching:
+        return {}
+    first = min(matching, key=lambda row: str(row.get("observed_at_utc") or ""))
+    observed_local = str(first["observed_at_local"])
+    match = re.search(r"T(\d{2}:\d{2})", observed_local)
+    if not match:
+        return {}
+    return {
+        "first_daily_max_local_time": match.group(1),
+        "first_daily_max_observation_local": observed_local,
+        "first_daily_max_observation_utc": first.get("observed_at_utc"),
+        "peak_timing_source": (
+            "hko_regional_weather_aligned_to_daily_extract_final"
+        ),
+        "peak_timing_status": "PROVEN",
+        "peak_timing_station": "HKO",
+        "nearby_aviation_reference_excluded": "VHHH",
+    }
+
+
+def hko_peak_history_requests(
+    archive_rows: list[dict[str, Any]],
+    previous_passports: dict[str, Any],
+    *,
+    collected_at: str,
+    limit: int = 8,
+) -> list[dict[str, Any]]:
+    """Register recent archived HKO days needed by the forward peak profile."""
+
+    try:
+        observed = datetime.fromisoformat(collected_at.replace("Z", "+00:00"))
+        if observed.tzinfo is None:
+            observed = observed.replace(tzinfo=timezone.utc)
+        current_hko_date = observed.astimezone(ZoneInfo("Asia/Hong_Kong")).date()
+    except ValueError:
+        return []
+    available_dates: set[str] = set()
+    for row in archive_rows:
+        raw_date = str(row.get("date") or "")
+        try:
+            archive_date = date.fromisoformat(raw_date)
+        except ValueError:
+            continue
+        if (
+            row.get("hko_source_day_epoch_confirmed") is True
+            and number(row.get("hko_running_daily_max_c")) is not None
+            and str(
+                row.get("actual_observation_station") or row.get("station") or ""
+            ).upper() == "HKO"
+            and archive_date < current_hko_date
+        ):
+            available_dates.add(raw_date)
+    dates = sorted(available_dates, reverse=True)
+    requests: list[dict[str, Any]] = []
+    for market_date in dates:
+        prior = previous_passports.get(f"HKO|{market_date}")
+        detail = (
+            prior.get("source_detail")
+            if isinstance(prior, dict) and isinstance(prior.get("source_detail"), dict)
+            else {}
+        )
+        if detail.get("first_daily_max_local_time"):
+            continue
+        requests.append({
+            "station": "HKO",
+            "market_date": market_date,
+            "source_kind": "hko_daily_extract",
+            "settlement_source": "HKO Daily Extract / Absolute Daily Max",
+            "bucket_rule": "one_decimal_floor",
+            "market_temperature_unit": "C",
+            "request_origins": ["peak_timing_profile"],
+            "hko_peak_history": True,
+        })
+        if len(requests) >= max(0, limit):
+            break
+    return requests
+
+
 def collect_hko(
     request: dict[str, Any],
     *,
@@ -2075,6 +2247,11 @@ def collect_hko(
                     }
                 fallback_value = number(report.get("maximum_temp_c"))
                 assert fallback_value is not None
+                timing = hko_official_peak_timing(
+                    archive_rows,
+                    market_date=request["market_date"],
+                    official_final_c=fallback_value,
+                )
                 return finalized_passport(
                     request,
                     collected_at=collected_at,
@@ -2084,6 +2261,7 @@ def collect_hko(
                     source_payload_hash=canonical_hash(fallback_html),
                     detail={
                         **report,
+                        **timing,
                         "final_published": True,
                         "final_source_status": (
                             "published_from_official_monthly_report_fallback"
@@ -2097,6 +2275,11 @@ def collect_hko(
                         "bucket_rule": "one_decimal_floor",
                     },
                 )
+            timing = hko_official_peak_timing(
+                archive_rows,
+                market_date=request["market_date"],
+                official_final_c=value,
+            )
             return finalized_passport(
                 request,
                 collected_at=collected_at,
@@ -2109,6 +2292,7 @@ def collect_hko(
                     "final_published": True,
                     "final_source_status": "published_from_target_date_daily_extract",
                     "bucket_rule": "one_decimal_floor",
+                    **timing,
                 },
             )
         except urllib.error.HTTPError as exc:
@@ -2134,6 +2318,11 @@ def collect_hko(
             "bucket_rule",
         )
     }
+    detail.update(hko_official_peak_timing(
+        archive_rows,
+        market_date=request["market_date"],
+        official_final_c=value,
+    ))
     return finalized_passport(
         request,
         collected_at=collected_at,
@@ -2201,11 +2390,32 @@ def collect_noaa(
     observations = row.get("OBSERVATIONS") if isinstance(row.get("OBSERVATIONS"), dict) else {}
     times = list(observations.get("date_time") or [])
     temperatures = list(observations.get("air_temp_set_1") or [])
-    values = [
-        value
+    station_day_values = [
+        (str(timestamp), value)
         for timestamp, raw_value in zip(times, temperatures)
         if str(timestamp or "")[:10] == market_date and (value := number(raw_value)) is not None
     ]
+    values = [value for _, value in station_day_values]
+    daily_max = max(values) if values else None
+    first_daily_max_local = next(
+        (timestamp for timestamp, value in station_day_values if value == daily_max),
+        None,
+    )
+    first_daily_max_clock = (
+        match.group(1)
+        if first_daily_max_local
+        and (match := re.search(r"T(\d{2}:\d{2})", first_daily_max_local))
+        else None
+    )
+    try:
+        first_daily_max_utc = (
+            datetime.fromisoformat(first_daily_max_local)
+            .astimezone(timezone.utc)
+            .isoformat()
+            if first_daily_max_local else None
+        )
+    except ValueError:
+        first_daily_max_utc = None
     aligned = observed_station == station
     next_day_observations = [
         str(timestamp)
@@ -2223,6 +2433,12 @@ def collect_noaa(
             next_day_observations[0] if next_day_observations else None
         ),
         "market_contract_freeze_trigger_observed": bool(next_day_observations),
+        "first_daily_max_observation_local": first_daily_max_local,
+        "first_daily_max_observation_utc": first_daily_max_utc,
+        "first_daily_max_local_time": first_daily_max_clock,
+        "peak_timing_source": "noaa_wrh_station_timeseries",
+        "peak_timing_status": "PROVEN" if first_daily_max_clock else "NO_EVIDENCE",
+        "peak_timing_station": observed_station or None,
         "source_note": (
             "WRH labels displayed observations preliminary; the Polymarket "
             "contract freezes revisions once the first next-day datapoint is published"
@@ -2304,6 +2520,7 @@ def build(
         if isinstance(previous, dict) and isinstance(previous.get("passports"), dict)
         else {}
     )
+    hko_rows = hko_archive_rows(hko_archive)
     requested_by_key = {
         f"{row['station']}|{row['market_date']}": row
         for row in required_station_dates(state, *(additional_states or []))
@@ -2362,6 +2579,20 @@ def build(
                 requested_by_key[key]["wu_peak_timing_enrichment"] = True
             else:
                 requested_by_key[key] = row
+    for row in station_peak_timing_enrichment_requests(previous_passports):
+        key = f"{row['station']}|{row['market_date']}"
+        if key in requested_by_key:
+            requested_by_key[key]["station_peak_timing_enrichment"] = True
+        else:
+            requested_by_key[key] = row
+    for row in hko_peak_history_requests(
+        hko_rows,
+        previous_passports,
+        collected_at=collected_at,
+    ):
+        requested_by_key.setdefault(
+            f"{row['station']}|{row['market_date']}", row
+        )
     requests = [requested_by_key[key] for key in sorted(requested_by_key)]
     need_wu = any(row["source_kind"] == "wu_daily_history" for row in requests)
     stations: dict[str, Any] = {}
@@ -2371,7 +2602,6 @@ def build(
             stations, wu_source = wu_context or load_executor(executor_root)
         except Exception as exc:
             wu_source = exc
-    hko_rows = hko_archive_rows(hko_archive)
     # Keep every earlier passport.  Current requests refresh a subset, but a
     # closed/quarantined paper position must not make its official evidence
     # disappear from the durable board.
@@ -2429,6 +2659,7 @@ def build(
                 and needs_wu_web_source_repair(prior_passport)
             )
             and request.get("wu_peak_timing_enrichment") is not True
+            and request.get("station_peak_timing_enrichment") is not True
             and (prior_passport.get("market_settlement_reconciliation") or {}).get(
                 "status"
             ) != "BROKEN"
@@ -2683,6 +2914,13 @@ def build(
             ),
             "wu_peak_timing_enrichment_requests": sum(
                 row.get("wu_peak_timing_enrichment") is True for row in requests
+            ),
+            "station_peak_timing_enrichment_requests": sum(
+                row.get("station_peak_timing_enrichment") is True
+                for row in requests
+            ),
+            "hko_peak_history_requests": sum(
+                row.get("hko_peak_history") is True for row in requests
             ),
             "cached_control_finals": cached_control_finals,
             "market_settlement_reconciliation": reconciliation,

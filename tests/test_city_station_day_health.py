@@ -258,6 +258,43 @@ def test_three_official_forward_peak_days_can_prove_health_without_promotion() -
     assert row["status"] == "PROVEN"
 
 
+def test_station_specific_noaa_peak_times_can_prove_forward_profile() -> None:
+    passports = {}
+    for index, (day, peak) in enumerate((
+        ("2026-08-01", "14:10"),
+        ("2026-08-02", "15:00"),
+        ("2026-08-03", "16:20"),
+    )):
+        passports[f"EHAM|{day}"] = {
+            "station": "EHAM",
+            "market_date": day,
+            "status": "PROVEN",
+            "source_finalized": True,
+            "date_aligned": True,
+            "station_aligned": True,
+            "settlement_source_identity_status": "PROVEN",
+            "market_contract_frozen_at_utc": f"2026-08-0{index + 2}T23:00:00Z",
+            "source_detail": {
+                "first_daily_max_local_time": peak,
+                "peak_timing_status": "PROVEN",
+                "peak_timing_source": "noaa_wrh_station_timeseries",
+            },
+        }
+
+    row = evaluate(
+        event(),
+        board_generation="g-1",
+        profiles=profiles(count=2),
+        closeouts={"passports": passports},
+    )
+
+    assert row["official_forward_peak_profile"]["status"] == "PROVEN"
+    assert row["official_forward_peak_profile"]["profile_source_families"] == [
+        "noaa_wrh_station_timeseries"
+    ]
+    assert row["status"] == "PROVEN"
+
+
 def test_forward_peak_after_capture_is_not_causal_evidence() -> None:
     closeouts = official_peak_closeouts()
     closeouts["passports"]["EHAM|2026-08-03"][

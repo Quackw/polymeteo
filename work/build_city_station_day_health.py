@@ -194,6 +194,23 @@ def _percentile(values: list[int], quantile: float) -> int:
     ))
 
 
+def _closeout_peak_time(detail: Mapping[str, Any]) -> tuple[int | None, str | None]:
+    web = (
+        detail.get("wu_web_history_observation")
+        if isinstance(detail.get("wu_web_history_observation"), Mapping)
+        else {}
+    )
+    if web.get("status") == "PROVEN":
+        peak = _clock_minutes(web.get("first_daily_max_local_time"))
+        if peak is not None:
+            return peak, "wu_web_history_station_observations"
+    if detail.get("peak_timing_status") == "PROVEN":
+        peak = _clock_minutes(detail.get("first_daily_max_local_time"))
+        if peak is not None:
+            return peak, str(detail.get("peak_timing_source") or "station_specific")
+    return None, None
+
+
 def forward_peak_for_station(
     closeouts: Mapping[str, Any],
     station: str,
@@ -205,7 +222,7 @@ def forward_peak_for_station(
 
     target = _parse_date(local_date)
     captured = _parse_time(captured_at_utc)
-    samples: list[tuple[str, int, str]] = []
+    samples: list[tuple[str, int, str, str]] = []
     for key, raw in (closeouts.get("passports") or {}).items():
         if not isinstance(raw, Mapping):
             continue
@@ -216,12 +233,7 @@ def forward_peak_for_station(
             or raw.get("collected_at_utc")
         )
         detail = raw.get("source_detail") if isinstance(raw.get("source_detail"), Mapping) else {}
-        web = (
-            detail.get("wu_web_history_observation")
-            if isinstance(detail.get("wu_web_history_observation"), Mapping)
-            else {}
-        )
-        peak_minutes = _clock_minutes(web.get("first_daily_max_local_time"))
+        peak_minutes, peak_source = _closeout_peak_time(detail)
         causal = bool(
             raw_station.upper() == station
             and target is not None
@@ -235,15 +247,18 @@ def forward_peak_for_station(
             and raw.get("date_aligned") is True
             and raw.get("station_aligned") is True
             and raw.get("settlement_source_identity_status") == "PROVEN"
-            and web.get("status") == "PROVEN"
             and peak_minutes is not None
+            and peak_source is not None
         )
         if causal:
-            samples.append((sample_date.isoformat(), peak_minutes, collected.isoformat()))
+            samples.append((
+                sample_date.isoformat(), peak_minutes, collected.isoformat(), peak_source,
+            ))
 
     unique_by_date = {item[0]: item for item in samples}
     ordered = [unique_by_date[key] for key in sorted(unique_by_date)]
     minutes = [item[1] for item in ordered]
+    profile_sources = sorted({item[3] for item in ordered})
     if len(minutes) < 3:
         return {
             "status": "NO_EVIDENCE",
@@ -266,7 +281,8 @@ def forward_peak_for_station(
         "profile_generated_at_utc": ordered[-1][2],
         "official_clean": True,
         "cutoff_safe": True,
-        "profile_source": "official_weather_closeouts_wu_hourly_history",
+        "profile_source": "official_weather_closeouts_station_specific",
+        "profile_source_families": profile_sources,
         "decision_influence": False,
     }
 
