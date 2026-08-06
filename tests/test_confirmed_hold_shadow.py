@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from work.build_confirmed_hold_shadow import build
+from work.build_confirmed_hold_shadow import build, write
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -157,3 +157,15 @@ def test_systemd_contract_is_incremental_paper_only_and_hardened() -> None:
     assert "NoNewPrivileges=true" in service
     assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs" in service
     assert "OnUnitInactiveSec=30min" in timer
+
+
+def test_canary_output_can_be_separated_from_source_outputs(tmp_path: Path) -> None:
+    source_outputs = setup(tmp_path)
+    report, state = build(source_outputs, {})
+    canary = tmp_path / "canary"
+    state_path = canary / "state.json"
+    write(report, state, canary, state_path)
+    assert (canary / "CONFIRMED_HOLD_SHADOW.json").exists()
+    assert (canary / "CONFIRMED_HOLD_SHADOW.md").exists()
+    assert state_path.exists()
+    assert not (source_outputs / "CONFIRMED_HOLD_SHADOW.json").exists()

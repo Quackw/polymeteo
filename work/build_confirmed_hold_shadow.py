@@ -501,9 +501,14 @@ def build(outputs: Path, previous_state: dict[str, Any]) -> tuple[dict[str, Any]
     }, state
 
 
-def write(report: dict[str, Any], state: dict[str, Any], outputs: Path, state_path: Path) -> None:
+def write(
+    report: dict[str, Any],
+    state: dict[str, Any],
+    output_dir: Path,
+    state_path: Path,
+) -> None:
     atomic_json(state_path, state)
-    atomic_json(outputs / "CONFIRMED_HOLD_SHADOW.json", report)
+    atomic_json(output_dir / "CONFIRMED_HOLD_SHADOW.json", report)
     summary = report["summary"]
     lines = [
         "# Confirmed Hold Shadow", "",
@@ -515,7 +520,8 @@ def write(report: dict[str, Any], state: dict[str, Any], outputs: Path, state_pa
         f"- confirmation-aware 25/75: `${summary['treatment_pnl_usd']}`", "",
         "Paper-only. TARGET_REACHED_NOT_GUARANTEED is reported separately from GUARANTEED_WINNER.",
     ]
-    (outputs / "CONFIRMED_HOLD_SHADOW.md").write_text(
+    output_dir.mkdir(parents=True, exist_ok=True)
+    (output_dir / "CONFIRMED_HOLD_SHADOW.md").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"
     )
 
@@ -523,11 +529,13 @@ def write(report: dict[str, Any], state: dict[str, Any], outputs: Path, state_pa
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outputs", type=Path, default=OUT)
+    parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--state", type=Path)
     args = parser.parse_args()
-    state_path = args.state or args.outputs / "confirmed_hold_shadow" / "state.json"
+    output_dir = args.output_dir or args.outputs
+    state_path = args.state or output_dir / "confirmed_hold_shadow" / "state.json"
     report, state = build(args.outputs, read_json(state_path))
-    write(report, state, args.outputs, state_path)
+    write(report, state, output_dir, state_path)
     print(json.dumps(report["summary"], ensure_ascii=False, sort_keys=True))
     return 0
 
