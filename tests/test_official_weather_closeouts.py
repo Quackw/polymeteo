@@ -701,6 +701,7 @@ def test_proven_control_only_final_is_cached_without_refetch(tmp_path: Path) -> 
         "station": "EHAM",
         "market_date": "2026-08-03",
         "market_temperature_unit": "C",
+        "event_slug": "highest-temperature-in-amsterdam-on-august-3-2026",
     }]})
     prior = closeouts.finalized_passport(
         control[0],
@@ -728,6 +729,9 @@ def test_proven_control_only_final_is_cached_without_refetch(tmp_path: Path) -> 
     passport = board["passports"]["EHAM|2026-08-03"]
     assert passport["status"] == "PROVEN"
     assert passport["official_daily_max_c"] == 31.0
+    assert passport["observed_event_slugs"] == [
+        "highest-temperature-in-amsterdam-on-august-3-2026"
+    ]
     assert board["summary"]["cached_control_finals"] == 1
 
 

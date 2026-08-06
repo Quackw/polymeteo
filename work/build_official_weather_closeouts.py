@@ -2328,9 +2328,18 @@ def build(
             passport = {
                 **prior_passport,
                 "schema_version": PASSPORT_SCHEMA_VERSION,
-                "request_origins": request["request_origins"],
-                "control_case_ids": request["control_case_ids"],
             }
+            for field in (
+                "request_origins", "control_case_ids", "observed_event_slugs",
+            ):
+                passport[field] = sorted({
+                    str(value)
+                    for value in (
+                        list(prior_passport.get(field) or [])
+                        + list(request.get(field) or [])
+                    )
+                    if str(value)
+                })
             passport.pop("passport_sha256", None)
             passport = freeze_market_contract_evidence(
                 passport,
