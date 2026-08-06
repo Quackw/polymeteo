@@ -238,7 +238,7 @@ def test_runtime_compaction_keeps_recent_window_and_trade_evidence() -> None:
         weatherbuck_v2.WEATHER_TIMELINE_LIMIT
     )
     assert len(case["dynamic_rotation_lane"]["observations"]) == (
-        weatherbuck_v2.WEATHER_TIMELINE_LIMIT
+        weatherbuck_v2.ROTATION_OBSERVATION_LIMIT
     )
     assert case["latest_weather_snapshot"] is case["weather_timeline"][-1]
     assert case["entry_execution_passport"]["fully_filled"] is True
@@ -252,10 +252,87 @@ def test_runtime_compaction_keeps_recent_window_and_trade_evidence() -> None:
             60 - weatherbuck_v2.WEATHER_TIMELINE_LIMIT
         ),
         "dynamic_rotation_observations": (
-            60 - weatherbuck_v2.WEATHER_TIMELINE_LIMIT
+            60 - weatherbuck_v2.ROTATION_OBSERVATION_LIMIT
         ),
     }
+    history = case["dynamic_rotation_lane"]["observation_history_summary"]
+    assert history["observations"] == 60 - weatherbuck_v2.ROTATION_OBSERVATION_LIMIT
+    assert history["raw_weather_and_books_preserved_in_source_journals"] is True
     assert state["runtime_compaction"]["entry_or_settlement_evidence_removed"] is False
+
+
+def test_runtime_compaction_replaces_duplicate_observed_legs_with_source_receipt() -> None:
+    state = {
+        "observed_cases": {
+            "KSEA|2026-08-05": {
+                "classification": "selected_hotter_rank_3",
+                "entry_legs": [
+                    {
+                        "rank": 1,
+                        "bucket": "31",
+                        "token_id": "yes-31",
+                        "interval_low_c": 30.5,
+                        "interval_high_c": 31.5,
+                        "entry_avg_ask": 0.2,
+                        "entry_best_bid": 0.18,
+                        "large_unused_payload": {"levels": list(range(100))},
+                    }
+                ],
+            }
+        }
+    }
+
+    removed = weatherbuck_v2.compact_runtime_state(state)
+    row = state["observed_cases"]["KSEA|2026-08-05"]
+
+    assert "entry_legs" not in row
+    assert row["entry_legs_receipt"] == [{
+        "rank": 1,
+        "bucket": "31",
+        "token_id": "yes-31",
+        "interval_low_c": 30.5,
+        "interval_high_c": 31.5,
+        "entry_avg_ask": 0.2,
+        "entry_best_bid": 0.18,
+    }]
+    assert row["entry_legs_source_reference"] == {
+        "source_filename": weatherbuck_v2.SOURCE_FILENAME,
+        "source_case_key": "KSEA|2026-08-05",
+        "full_source_observation_preserved": True,
+    }
+    assert removed["observed_case_full_entry_legs"] == 1
+
+
+def test_dynamic_rotation_report_keeps_compacted_attempt_counts() -> None:
+    result = weatherbuck_v2.dynamic_rotation_results([{
+        "dynamic_rotation_lane": {
+            "observation_history_summary": {"rotation_attempted": 7},
+            "observations": [
+                {"rotation_attempted": True},
+                {"rotation_attempted": False},
+            ],
+            "replacements": [],
+        }
+    }])
+
+    assert result["replacement_attempts"] == 8
+
+
+def test_pruned_runtime_observations_are_archived_idempotently(tmp_path: Path) -> None:
+    records = [{
+        "group": "cases",
+        "source_case_key": "KSEA|2026-08-05",
+        "observation": {"captured_at_utc": "2026-08-05T20:00:00+00:00"},
+    }]
+
+    first = weatherbuck_v2.archive_runtime_observations(tmp_path, records)
+    second = weatherbuck_v2.archive_runtime_observations(tmp_path, records)
+
+    assert first["status"] == "archived"
+    assert second["status"] == "already_archived"
+    assert first["batch_id"] == second["batch_id"]
+    archived = Path(first["path"]).read_text(encoding="utf-8")
+    assert json.loads(archived) == records[0]
 
 
 def leg(rank: int, center: float, token: str, *, price: float = 0.2) -> dict:

@@ -12,9 +12,11 @@ from __future__ import annotations
 import argparse
 import copy
 import gc
+import hashlib
 import json
 import math
 import os
+import sys
 from collections import Counter, defaultdict, deque
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -29,6 +31,7 @@ SOURCE_FILENAME = "weatherbuck_market_first_state.json"
 STATE_FILENAME = "weatherbuck_v2_state.json"
 REPORT_FILENAME = "WEATHERBUCK_2.json"
 JOURNAL_FILENAME = "weatherbuck_v2_journal.jsonl"
+RUNTIME_OBSERVATION_ARCHIVE_DIR = "weatherbuck_v2_runtime_observation_archive"
 SCHEMA_VERSION = "weatherbuck_v2_state_v1"
 PAPER_STAKE_USD = 1.0
 AVIATION_FILENAME = "aviation_weather_enrichment/latest.json"
@@ -44,6 +47,12 @@ BOOK_DIRECTORIES = ("temperature_ladder_books", "us_temperature_ladder_books")
 # this compacts duplicate cache data without hiding a signal or changing an
 # entry rule.
 WEATHER_TIMELINE_LIMIT = 24
+# Rotation observations do not feed the 30/60/90-minute heating calculation;
+# that calculation uses ``weather_timeline`` above.  Keep a small detailed
+# tail plus lossless counters, while the canonical weather/book journals retain
+# the raw observations.  This avoids multiplying three full book receipts by
+# every watched case on each run.
+ROTATION_OBSERVATION_LIMIT = 4
 DYNAMIC_FEE_RATE = 0.05
 DYNAMIC_BOOK_MAX_AGE_MINUTES = 7.5
 EXIT_TARGETS = {
@@ -59,6 +68,25 @@ def read_json(path: Path) -> dict[str, Any]:
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def trace_memory(stage: str) -> None:
+    """Emit opt-in Linux RSS/HWM diagnostics for memory-budget canaries."""
+    if os.environ.get("WEATHERBUCK_MEMORY_TRACE") != "1":
+        return
+    try:
+        values = {}
+        for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition(":")
+            if key in {"VmRSS", "VmHWM"}:
+                values[key] = value.strip()
+        print(
+            json.dumps({"memory_stage": stage, **values}, sort_keys=True),
+            file=sys.stderr,
+            flush=True,
+        )
+    except OSError:
+        return
 
 
 def read_jsonl(
@@ -119,7 +147,11 @@ def atomic_json(path: Path, payload: dict[str, Any]) -> None:
     os.replace(incoming, path)
 
 
-def compact_runtime_state(state: dict[str, Any]) -> dict[str, int]:
+def compact_runtime_state(
+    state: dict[str, Any],
+    *,
+    archived_observations: list[dict[str, Any]] | None = None,
+) -> dict[str, int]:
     """Compact duplicated runtime cache while preserving trade evidence.
 
     Full raw weather observations live in their source journals.  WeatherBuck
@@ -132,7 +164,7 @@ def compact_runtime_state(state: dict[str, Any]) -> dict[str, int]:
         group = state.get(group_name)
         if not isinstance(group, dict):
             continue
-        for target in group.values():
+        for source_key, target in group.items():
             if not isinstance(target, dict):
                 continue
             for timeline_name in (
@@ -158,13 +190,71 @@ def compact_runtime_state(state: dict[str, Any]) -> dict[str, int]:
             if not isinstance(lane, dict):
                 continue
             observations = lane.get("observations")
-            if isinstance(observations, list) and len(observations) > WEATHER_TIMELINE_LIMIT:
-                removed["dynamic_rotation_observations"] += (
-                    len(observations) - WEATHER_TIMELINE_LIMIT
+            if (
+                isinstance(observations, list)
+                and len(observations) > ROTATION_OBSERVATION_LIMIT
+            ):
+                archived = observations[:-ROTATION_OBSERVATION_LIMIT]
+                summary = lane.setdefault("observation_history_summary", {})
+                summary["observations"] = int(summary.get("observations") or 0) + len(
+                    archived
                 )
-                del observations[:-WEATHER_TIMELINE_LIMIT]
+                reason_counts = Counter(summary.get("reasons") or {})
+                scenario_counts = Counter(summary.get("scenarios") or {})
+                attempted = int(summary.get("rotation_attempted") or 0)
+                executed = int(summary.get("rotation_executed") or 0)
+                for observation in archived:
+                    if not isinstance(observation, dict):
+                        continue
+                    if archived_observations is not None:
+                        archived_observations.append({
+                            "group": group_name,
+                            "source_case_key": source_key,
+                            "observation": observation,
+                        })
+                    reason_counts[str(observation.get("reason") or "none")] += 1
+                    scenario_counts[str(observation.get("scenario") or "unknown")] += 1
+                    attempted += observation.get("rotation_attempted") is True
+                    executed += observation.get("rotation_executed") is True
+                summary.update({
+                    "reasons": dict(sorted(reason_counts.items())),
+                    "scenarios": dict(sorted(scenario_counts.items())),
+                    "rotation_attempted": attempted,
+                    "rotation_executed": executed,
+                    "raw_weather_and_books_preserved_in_source_journals": True,
+                    "full_derived_observations_archived_by_content_hash": (
+                        archived_observations is not None
+                    ),
+                })
+                removed["dynamic_rotation_observations"] += len(archived)
+                del observations[:-ROTATION_OBSERVATION_LIMIT]
+
+    observed_cases = state.get("observed_cases")
+    if isinstance(observed_cases, dict):
+        for source_key, target in observed_cases.items():
+            if not isinstance(target, dict):
+                continue
+            legs = target.pop("entry_legs", None)
+            if isinstance(legs, list):
+                target["entry_legs_receipt"] = [
+                    {
+                        key: leg.get(key)
+                        for key in (
+                            "rank", "bucket", "token_id", "interval_low_c",
+                            "interval_high_c", "entry_avg_ask", "entry_best_bid",
+                        )
+                    }
+                    for leg in legs if isinstance(leg, dict)
+                ]
+                target["entry_legs_source_reference"] = {
+                    "source_filename": SOURCE_FILENAME,
+                    "source_case_key": source_key,
+                    "full_source_observation_preserved": True,
+                }
+                removed["observed_case_full_entry_legs"] += len(legs)
     state["runtime_compaction"] = {
         "detailed_history_limit": WEATHER_TIMELINE_LIMIT,
+        "rotation_observation_detail_limit": ROTATION_OBSERVATION_LIMIT,
         "raw_observations_preserved_in_source_journals": True,
         "entry_or_settlement_evidence_removed": False,
     }
@@ -175,6 +265,34 @@ def atomic_text(path: Path, payload: str) -> None:
     incoming = path.with_name(path.name + ".incoming")
     incoming.write_text(payload, encoding="utf-8")
     os.replace(incoming, path)
+
+
+def archive_runtime_observations(
+    outputs: Path,
+    records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Persist pruned derived observations as one idempotent content batch."""
+    if not records:
+        return {"status": "nothing_to_archive", "records": 0, "batch_id": None}
+    lines = [
+        json.dumps(record, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+        for record in records
+    ]
+    payload = "\n".join(lines) + "\n"
+    batch_id = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    archive_dir = outputs / RUNTIME_OBSERVATION_ARCHIVE_DIR
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    path = archive_dir / f"batch_{batch_id}.jsonl"
+    status = "already_archived" if path.exists() else "archived"
+    if not path.exists():
+        atomic_text(path, payload)
+    return {
+        "status": status,
+        "records": len(records),
+        "batch_id": batch_id,
+        "path": str(path),
+        "bytes": path.stat().st_size,
+    }
 
 
 def parse_time(value: Any) -> datetime | None:
@@ -2527,6 +2645,12 @@ def dynamic_rotation_results(cases: list[dict[str, Any]]) -> dict[str, Any]:
             else {}
         )
         replacements += len(lane.get("replacements") or [])
+        history = (
+            lane.get("observation_history_summary")
+            if isinstance(lane.get("observation_history_summary"), dict)
+            else {}
+        )
+        attempted += int(history.get("rotation_attempted") or 0)
         attempted += sum(
             observation.get("rotation_attempted") is True
             for observation in lane.get("observations") or []
@@ -2750,17 +2874,30 @@ def main() -> int:
     parser.add_argument("--outputs", type=Path, default=OUT)
     args = parser.parse_args()
     source = read_json(args.outputs / SOURCE_FILENAME)
+    trace_memory("source_loaded")
     # Historical results are a compact reference, not an input to the live
     # pass.  Build it before state mutation so the original 17 MB source tree
     # can be released before report serialization.
     historical = historical_reference(
         source.get("cases") if isinstance(source.get("cases"), dict) else {}
     )
+    trace_memory("historical_built")
     prior = read_json(args.outputs / STATE_FILENAME)
+    trace_memory("prior_loaded")
     # Release old duplicate cache rows before loading the other weather and
     # order-book inputs.  This is what keeps the service below its fixed memory
     # budget without increasing the limit.
-    compact_runtime_state(prior)
+    archived_runtime_observations: list[dict[str, Any]] = []
+    compact_runtime_state(
+        prior,
+        archived_observations=archived_runtime_observations,
+    )
+    # Release objects removed by compaction before loading the book snapshots.
+    # The service has a fixed 500 MB cgroup budget, so delaying collection until
+    # after all inputs are loaded can transiently exceed the budget even though
+    # the compact state itself is much smaller.
+    gc.collect()
+    trace_memory("prior_compacted")
     aviation = read_json(args.outputs / AVIATION_FILENAME)
     day_state = read_json(args.outputs / DAY_STATE_FILENAME)
     fifth_rows = read_jsonl(args.outputs / FIFTH_JOURNAL_FILENAME)
@@ -2776,6 +2913,7 @@ def main() -> int:
         book_paths = sorted((args.outputs / directory).glob("books_*.jsonl"))[-2:]
         for book_path in book_paths:
             book_rows.extend(read_jsonl_tail_bytes(book_path))
+    trace_memory("all_inputs_loaded")
     state, opened, observations = build(
         source,
         prior,
@@ -2786,15 +2924,27 @@ def main() -> int:
         book_rows=book_rows,
         hko_official=hko_official,
     )
+    trace_memory("state_built")
     # Each input may contain many full book levels or weather rows.  The
     # durable evidence is now in ``state`` and canonical journals; retaining
     # all inputs while encoding both state and report caused avoidable peaks on
     # the 1 GB observer.  This is cache release, not evidence deletion.
     del source, prior, aviation, day_state, fifth_rows, peak_timing, book_rows
     gc.collect()
-    compact_runtime_state(state)
+    trace_memory("inputs_released")
+    compact_runtime_state(
+        state,
+        archived_observations=archived_runtime_observations,
+    )
+    archive_result = archive_runtime_observations(
+        args.outputs,
+        archived_runtime_observations,
+    )
+    state.setdefault("runtime_compaction", {})["latest_archive_batch"] = archive_result
     payload = report(state, historical, opened, observations)
+    trace_memory("report_built")
     write(args.outputs, state, payload, opened)
+    trace_memory("canonical_outputs_written")
     # Learning passports consume reports already produced by the paper system.
     # They are intentionally written after the canonical state and cannot feed
     # an entry, exit, Telegram alert, live order, risk, or orders path.
@@ -2802,6 +2952,7 @@ def main() -> int:
         read_json(args.outputs / "WEATHERBUCK_EARLY_VALUE.json"),
         payload,
     )
+    trace_memory("city_passports_built")
     atomic_json(args.outputs / "WEATHERBUCK2_CITY_PASSPORTS.json", city_passports)
     print(json.dumps(payload["summary"], ensure_ascii=False, sort_keys=True))
     return 0
