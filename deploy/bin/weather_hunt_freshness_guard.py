@@ -16,9 +16,9 @@ STATE_PATH = OUTPUTS / "weather_hunt_freshness_guard_state.json"
 REQUIRED_PREFIXES = (
     "weather_live_preprint_loop_",
     "weather_hot_city_watch_loop_",
-    "weather_system_control_board_",
 )
-DERIVED_BOARD_MAX_AGE_MULTIPLIER = 3
+PAPER_EVIDENCE_HEALTH = "PAPER_EVIDENCE_HEALTH.json"
+ACCEPTABLE_PAPER_EVIDENCE_STATUSES = {"proven", "needs_evidence"}
 NONCRITICAL_STATUSES = {
     "blocked_integrity",
     "running",
@@ -32,10 +32,6 @@ def latest_file(prefix: str, outputs: Path = OUTPUTS) -> Path | None:
     return max(candidates, key=lambda path: path.stat().st_mtime) if candidates else None
 
 
-def max_age_for_prefix(prefix: str, max_age_sec: int) -> int:
-    return max_age_sec * DERIVED_BOARD_MAX_AGE_MULTIPLIER if prefix == "weather_system_control_board_" else max_age_sec
-
-
 def check(max_age_sec: int, outputs: Path = OUTPUTS) -> tuple[list[str], list[str]]:
     problems: list[str] = []
     warnings: list[str] = []
@@ -46,7 +42,7 @@ def check(max_age_sec: int, outputs: Path = OUTPUTS) -> tuple[list[str], list[st
             problems.append(f"{prefix}:missing")
             continue
         age = now - path.stat().st_mtime
-        if age > max_age_for_prefix(prefix, max_age_sec):
+        if age > max_age_sec:
             problems.append(f"{path.name}:stale:{age:.0f}s")
             continue
         try:
@@ -55,13 +51,32 @@ def check(max_age_sec: int, outputs: Path = OUTPUTS) -> tuple[list[str], list[st
             problems.append(f"{path.name}:invalid_json:{type(exc).__name__}")
             continue
         status = str(payload.get("status", "")).lower()
-        if prefix == "weather_system_control_board_" or status == "ok":
+        if status == "ok":
             continue
         finding = f"{path.name}:status:{status or 'missing'}"
         if status in NONCRITICAL_STATUSES:
             warnings.append(finding)
         else:
             problems.append(finding)
+
+    evidence_path = outputs / PAPER_EVIDENCE_HEALTH
+    if not evidence_path.exists():
+        problems.append(f"{PAPER_EVIDENCE_HEALTH}:missing")
+        return problems, warnings
+    evidence_age = now - evidence_path.stat().st_mtime
+    if evidence_age > max_age_sec:
+        problems.append(f"{PAPER_EVIDENCE_HEALTH}:stale:{evidence_age:.0f}s")
+        return problems, warnings
+    try:
+        evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        problems.append(f"{PAPER_EVIDENCE_HEALTH}:invalid_json:{type(exc).__name__}")
+        return problems, warnings
+    evidence_status = str(evidence.get("overall_status", "")).lower()
+    if evidence_status not in ACCEPTABLE_PAPER_EVIDENCE_STATUSES:
+        problems.append(
+            f"{PAPER_EVIDENCE_HEALTH}:overall_status:{evidence_status or 'missing'}"
+        )
     return problems, warnings
 
 
@@ -111,7 +126,7 @@ def main() -> int:
     if warnings:
         print("WARN noncritical runtime evidence gaps: " + ", ".join(warnings))
         return 0
-    print("OK weather hunt loops and control board are fresh")
+    print("OK weather hunt loops and paper evidence health are fresh")
     return 0
 
 

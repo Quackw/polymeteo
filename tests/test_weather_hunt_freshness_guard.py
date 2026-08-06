@@ -14,10 +14,16 @@ def write_board(root: Path, prefix: str, status: str) -> None:
     (root / f"{prefix}2026-08-03.json").write_text(json.dumps({"status": status}), encoding="utf-8")
 
 
+def write_paper_health(root: Path, status: str = "NEEDS_EVIDENCE") -> None:
+    (root / "PAPER_EVIDENCE_HEALTH.json").write_text(
+        json.dumps({"overall_status": status}), encoding="utf-8"
+    )
+
+
 def test_noncritical_gap_is_warning_not_failure(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "warning_observation_incomplete")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
-    write_board(tmp_path, "weather_system_control_board_", "anything")
+    write_paper_health(tmp_path)
     problems, warnings = MODULE.check(300, tmp_path)
     assert problems == []
     assert warnings == [
@@ -28,7 +34,7 @@ def test_noncritical_gap_is_warning_not_failure(tmp_path):
 def test_integrity_gap_is_warning_not_observation_failure(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "warning_integrity_incomplete")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
-    write_board(tmp_path, "weather_system_control_board_", "anything")
+    write_paper_health(tmp_path)
     problems, warnings = MODULE.check(300, tmp_path)
     assert problems == []
     assert warnings == [
@@ -39,7 +45,7 @@ def test_integrity_gap_is_warning_not_observation_failure(tmp_path):
 def test_running_cycle_is_warming_warning_not_false_green(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "running")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
-    write_board(tmp_path, "weather_system_control_board_", "anything")
+    write_paper_health(tmp_path)
 
     problems, warnings = MODULE.check(300, tmp_path)
 
@@ -52,7 +58,7 @@ def test_running_cycle_is_warming_warning_not_false_green(tmp_path):
 def test_integrity_block_is_visible_but_does_not_restart_live_process(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "blocked_integrity")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
-    write_board(tmp_path, "weather_system_control_board_", "anything")
+    write_paper_health(tmp_path)
 
     problems, warnings = MODULE.check(300, tmp_path)
 
@@ -65,7 +71,39 @@ def test_integrity_block_is_visible_but_does_not_restart_live_process(tmp_path):
 def test_critical_degradation_still_fails(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "degraded_weather_refresh")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
-    write_board(tmp_path, "weather_system_control_board_", "ok")
+    write_paper_health(tmp_path)
     problems, warnings = MODULE.check(300, tmp_path)
     assert problems == ["weather_live_preprint_loop_2026-08-03.json:status:degraded_weather_refresh"]
+    assert warnings == []
+
+
+def test_missing_owned_paper_health_fails(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "ok")
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == ["PAPER_EVIDENCE_HEALTH.json:missing"]
+    assert warnings == []
+
+
+def test_broken_paper_health_fails_instead_of_false_green(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "ok")
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path, "BROKEN")
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == ["PAPER_EVIDENCE_HEALTH.json:overall_status:broken"]
+    assert warnings == []
+
+
+def test_needs_evidence_is_truthful_healthy_runtime_state(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "ok")
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path, "NEEDS_EVIDENCE")
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == []
     assert warnings == []
