@@ -7,6 +7,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
+
 from core.airport_degree_transition_shadow_v1 import (
     STRATEGIES,
     build_airport_transition_event,
@@ -853,6 +855,80 @@ def test_decision_time_not_capture_time_controls_five_minute_freshness() -> None
     assert candidate["economics"]["freshness"]["status"] == "stale_quote"
     assert candidate["economics"]["entry_status"] == "not_executable"
     assert result["single_monetary_shadow_selection"] is None
+
+
+def test_open_position_freezes_atomic_entry_execution_receipt() -> None:
+    raw = event()
+    payload, state = BUILDER.build_payload(
+        {
+            "capture_generation_id": "g-airport-v1",
+            "captured_at_utc": "2026-08-03T14:00:00+00:00",
+            "events": [raw],
+        },
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+        decision_at=datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc),
+    )
+
+    assert payload["portfolio_actions"][0]["action"] == "OPEN"
+    position = state["active_positions"]["WMKK|2026-08-03"]
+    receipt = position["entry_execution_receipt"]
+    assert receipt["status"] == "PROVEN"
+    assert receipt["capture_generation_id"] == "g-airport-v1"
+    assert receipt["quote"]["best_ask"] == .1
+    assert receipt["quote"]["best_bid"] == .08
+    assert receipt["quote"]["ask_depth_usd"] == 100.0
+    assert receipt["quote"]["bid_depth_usd"] == 100.0
+    assert receipt["quote"]["spread"] == pytest.approx(.02)
+    assert receipt["fill"]["fully_filled"] is True
+    assert receipt["freshness"]["status"] == "fresh"
+    invariant = next(
+        row for row in BUILDER.build_health(payload, state)["invariants"]
+        if row["invariant"] == "position_entry_execution_receipts"
+    )
+    assert invariant["status"] == "PROVEN"
+
+
+def test_existing_position_receipt_is_recovered_only_from_entry_generation() -> None:
+    raw = event()
+    raw["capture_generation_id"] = "g-airport-v1"
+    raw["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    position = {
+        "token_id": "yes-32", "role": "higher_step_1_yes",
+        "bucket_label": "32", "side": "YES", "stake_usd": 1.0,
+        "entry_fee_usd": .0475, "entry_average_ask": .1,
+        "shares": 10.0, "capture_generation_id": "g-airport-v1",
+        "decision_at_utc": "2026-08-03T14:00:00+00:00",
+    }
+    state = {"active_positions": {"WMKK|2026-08-03": position}}
+
+    result = BUILDER.backfill_position_entry_receipts(
+        state, {"WMKK|2026-08-03": raw},
+    )
+
+    assert result == {"changed": 1, "proven": 1, "no_evidence": 0}
+    assert position["entry_execution_receipt"]["status"] == "PROVEN"
+
+
+def test_entry_receipt_uses_same_best_ask_depth_fallback_as_execution() -> None:
+    raw = event()
+    next_yes = raw["ladder_roles"]["higher_step_1_yes"]
+    next_yes["asks_top"] = []
+    payload, state = BUILDER.build_payload(
+        {
+            "capture_generation_id": "g-airport-v1",
+            "captured_at_utc": "2026-08-03T14:00:00+00:00",
+            "events": [raw],
+        },
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+        decision_at=datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc),
+    )
+
+    assert payload["portfolio_actions"][0]["action"] == "OPEN"
+    receipt = state["active_positions"]["WMKK|2026-08-03"][
+        "entry_execution_receipt"
+    ]
+    assert receipt["status"] == "PROVEN"
+    assert receipt["fill"]["average_ask"] == .1
 
 
 def test_duplicate_station_date_is_grouped_to_one_action_and_health_breaks() -> None:

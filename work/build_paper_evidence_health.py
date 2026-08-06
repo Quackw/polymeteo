@@ -158,6 +158,36 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         for position in legacy_v10_positions.values()
         if isinstance(position, dict)
     )
+    airport_entry_receipt_rows = [
+        position.get("entry_execution_receipt") or {}
+        for position in airport_replacement_positions.values()
+        if isinstance(position, dict)
+    ]
+    airport_entry_receipt_invalid = 0
+    airport_entry_receipt_proven = 0
+    for receipt in airport_entry_receipt_rows:
+        if not receipt:
+            continue
+        material = {k: v for k, v in receipt.items() if k != "receipt_sha256"}
+        valid = bool(
+            receipt.get("version")
+            == "airport_transition_entry_execution_receipt_v1"
+            and receipt.get("receipt_sha256") == hashlib.sha256(
+                json.dumps(
+                    material, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"),
+                ).encode()
+            ).hexdigest()
+            and (receipt.get("quote") or {}).get("best_ask") is not None
+            and (receipt.get("quote") or {}).get("ask_depth_usd") is not None
+            and "best_bid" in (receipt.get("quote") or {})
+            and "spread" in (receipt.get("quote") or {})
+            and (receipt.get("fill") or {}).get("fully_filled") is True
+            and (receipt.get("freshness") or {}).get("status") == "fresh"
+            and receipt.get("entry_fee_usd") is not None
+        )
+        airport_entry_receipt_invalid += not valid
+        airport_entry_receipt_proven += valid and receipt.get("status") == "PROVEN"
     gate = forward.get("evidence_gate") if isinstance(forward.get("evidence_gate"), dict) else {}
     closed = int(gate.get("eligible_officially_closed") or 0)
     safety = board.get("safety") if isinstance(board.get("safety"), dict) else {}
@@ -580,6 +610,29 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
             if airport_closed_valid else
             "no_officially_settled_airport_transition_position_yet",
             {"closed_positions": len(airport_closed)},
+        ),
+        check(
+            "airport_transition_entry_execution_receipts",
+            "BROKEN" if airport_entry_receipt_invalid else
+            "PROVEN" if airport_entry_receipt_rows
+            and airport_entry_receipt_proven == len(airport_entry_receipt_rows)
+            else "NO_EVIDENCE",
+            "one_or_more_position_entry_receipts_are_invalid"
+            if airport_entry_receipt_invalid else
+            "every_position_retains_fresh_ask_depth_spread_fill_and_fee_evidence"
+            if airport_entry_receipt_rows
+            and airport_entry_receipt_proven == len(airport_entry_receipt_rows)
+            else "position_entry_execution_receipt_missing_or_unproven",
+            {
+                "positions": len(airport_entry_receipt_rows),
+                "proven": airport_entry_receipt_proven,
+                "invalid": airport_entry_receipt_invalid,
+                "no_evidence": (
+                    len(airport_entry_receipt_rows)
+                    - airport_entry_receipt_proven
+                    - airport_entry_receipt_invalid
+                ),
+            },
         ),
         check(
             "official_weather_closeout_passports",

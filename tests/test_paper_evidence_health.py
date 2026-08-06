@@ -42,6 +42,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["airport_transition_indexed_journal"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_official_settlement_pnl"]["state"] == "NO_EVIDENCE"
+    assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
 
 
 def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None:
@@ -224,6 +225,22 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "closed": {"one": {"official_weather_result_confirmed": True}},
         "active": {"two": {}},
     })
+    entry_receipt = {
+        "version": "airport_transition_entry_execution_receipt_v1",
+        "status": "PROVEN",
+        "reasons": [],
+        "quote": {
+            "best_ask": .3, "best_bid": .2, "ask_depth_usd": 10.0,
+            "bid_depth_usd": 10.0, "spread": .1,
+        },
+        "fill": {"fully_filled": True, "average_ask": .3},
+        "freshness": {"status": "fresh", "age_seconds": 10.0},
+        "entry_fee_usd": .01,
+    }
+    entry_receipt["receipt_sha256"] = hashlib.sha256(json.dumps(
+        entry_receipt, ensure_ascii=False, sort_keys=True,
+        separators=(",", ":"),
+    ).encode()).hexdigest()
     state_path = tmp_path / "airport_degree_transition_shadow_v1/state.json"
     write_json(state_path, {
         "last_capture_generation_id": "airport-generation-1",
@@ -236,6 +253,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                 "official_result_confirmed": True,
                 "final_value_per_share": 1.0,
                 "position_pnl_after_costs_usd": 2.0,
+                "entry_execution_receipt": entry_receipt,
                 "replacement_history": [{
                     "replacement_economics": {
                         "old_average_bid": 0.2,

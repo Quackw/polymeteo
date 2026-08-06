@@ -42,6 +42,7 @@ DEFAULT_SETTLEMENT_CACHE = ROOT / "outputs/pair_market_settlement_cache.json"
 DEFAULT_OFFICIAL_WEATHER_CLOSEOUTS = ROOT / "outputs/official_weather_closeouts/latest.json"
 CAPTURE_GAP_TOLERANCE_SECONDS = 10 * 60
 POSITION_PASSPORT_VERSION = "airport_transition_position_passport_v3"
+ENTRY_EXECUTION_RECEIPT_VERSION = "airport_transition_entry_execution_receipt_v1"
 REQUIRED_LADDER_ROLES = (
     "current_yes",
     "current_no",
@@ -385,6 +386,197 @@ def _position_identity(
     }
 
 
+def _entry_quote(event: Mapping[str, Any], token_id: str) -> Mapping[str, Any] | None:
+    selection = event.get("single_monetary_shadow_selection")
+    if isinstance(selection, Mapping):
+        quote = selection.get("quote")
+        if isinstance(quote, Mapping) and str(quote.get("token_id") or "") == token_id:
+            return quote
+    observations = event.get("strategy_observations")
+    if isinstance(observations, Mapping):
+        for observation in observations.values():
+            candidate = (
+                observation.get("candidate")
+                if isinstance(observation, Mapping) else None
+            )
+            quote = candidate.get("quote") if isinstance(candidate, Mapping) else None
+            if isinstance(quote, Mapping) and str(quote.get("token_id") or "") == token_id:
+                return quote
+    ladder_roles = event.get("ladder_roles")
+    if isinstance(ladder_roles, Mapping):
+        for row in ladder_roles.values():
+            if isinstance(row, Mapping) and str(row.get("token_id") or "") == token_id:
+                return row
+    for field in ("market_ladder", "full_ladder"):
+        for row in event.get(field) or []:
+            if isinstance(row, Mapping) and str(row.get("token_id") or "") == token_id:
+                return row
+    return None
+
+
+def _entry_fill_from_asks(quote: Mapping[str, Any], budget_usd: float) -> dict[str, Any]:
+    remaining = max(float(budget_usd), 0.0)
+    cost = shares = 0.0
+    levels: list[dict[str, float]] = []
+    for level in quote.get("asks_top") or []:
+        try:
+            price = float(level.get("price"))
+            size = float(level.get("size"))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        if 0.0 < price <= 1.0 and size > 0.0:
+            levels.append({"price": price, "size": size})
+    levels.sort(key=lambda row: row["price"])
+    if not levels:
+        try:
+            best_ask = float(quote.get("best_ask"))
+            ask_depth = float(quote.get("ask_depth_usd"))
+        except (TypeError, ValueError):
+            best_ask = ask_depth = 0.0
+        if 0.0 < best_ask <= 1.0 and ask_depth > 0.0:
+            levels = [{"price": best_ask, "size": ask_depth / best_ask}]
+    for level in levels:
+        price = level["price"]
+        size = level["size"]
+        level_cost = price * size
+        used_cost = min(remaining, level_cost)
+        shares += used_cost / price
+        cost += used_cost
+        remaining -= used_cost
+        if remaining <= 1e-9:
+            break
+    return {
+        "fully_filled": remaining <= 1e-9,
+        "cost_usd": round(cost, 8),
+        "shares": round(shares, 8),
+        "average_ask": round(cost / shares, 8) if shares > 0 else None,
+    }
+
+
+def entry_execution_receipt(
+    event: Mapping[str, Any], position: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Freeze the exact entry book proof inside the position itself."""
+
+    token_id = str(position.get("token_id") or "")
+    quote = _entry_quote(event, token_id)
+    generation = str(position.get("capture_generation_id") or "")
+    event_generation = str(event.get("capture_generation_id") or "")
+    stake = float(position.get("stake_usd") or 0.0)
+    decision_at = _time(
+        position.get("decision_at_utc")
+        or event.get("decision_at_utc")
+        or event.get("captured_at_utc")
+    )
+    reasons: list[str] = []
+    fill: dict[str, Any] = {
+        "fully_filled": False, "cost_usd": 0.0,
+        "shares": 0.0, "average_ask": None,
+    }
+    freshness = {"status": "quote_missing", "age_seconds": None}
+    if not token_id:
+        reasons.append("entry_token_missing")
+    if not generation or generation != event_generation:
+        reasons.append("entry_generation_mismatch")
+    if quote is None:
+        reasons.append("entry_quote_missing_from_atomic_generation")
+    else:
+        fill = _entry_fill_from_asks(quote, stake)
+        freshness = quote_freshness(quote, capture_at=decision_at)
+        if freshness.get("status") != "fresh":
+            reasons.append(str(freshness.get("status") or "entry_quote_not_fresh"))
+        if not fill.get("fully_filled"):
+            reasons.append("entry_ask_depth_insufficient")
+        try:
+            ask_depth = float(quote.get("ask_depth_usd"))
+        except (TypeError, ValueError):
+            ask_depth = None
+        if ask_depth is None:
+            reasons.append("entry_ask_depth_missing")
+        elif ask_depth + 1e-8 < stake:
+            reasons.append("entry_ask_depth_below_stake")
+        expected_ask = position.get("entry_average_ask")
+        if (
+            expected_ask is None or fill.get("average_ask") is None
+            or abs(float(expected_ask) - float(fill["average_ask"])) > 1e-7
+        ):
+            reasons.append("entry_average_ask_mismatch")
+        expected_shares = position.get("shares")
+        if (
+            expected_shares is None
+            or abs(float(expected_shares) - float(fill.get("shares") or 0.0)) > 1e-7
+        ):
+            reasons.append("entry_shares_mismatch")
+    receipt = {
+        "version": ENTRY_EXECUTION_RECEIPT_VERSION,
+        "status": "PROVEN" if not reasons else "NO_EVIDENCE",
+        "reasons": reasons,
+        "capture_generation_id": generation or None,
+        "captured_at_utc": event.get("captured_at_utc"),
+        "decision_at_utc": (
+            decision_at.isoformat() if decision_at is not None else None
+        ),
+        "token_id": token_id or None,
+        "side": position.get("side"),
+        "bucket_label": position.get("bucket_label"),
+        "role": position.get("role"),
+        "quote": ({
+            field: quote.get(field)
+            for field in (
+                "fetch_status", "status", "best_bid", "best_ask",
+                "bid_depth_usd", "ask_depth_usd", "spread",
+                "book_timestamp", "captured_at_utc", "capture_generation_id",
+            )
+        } if quote is not None else None),
+        "fill": fill,
+        "freshness": freshness,
+        "stake_usd": stake,
+        "entry_fee_usd": position.get("entry_fee_usd"),
+        "missing_bid": bool(quote is not None and quote.get("best_bid") is None),
+        "decision_influence": False,
+    }
+    receipt["receipt_sha256"] = hashlib.sha256(
+        _canonical(receipt).encode()
+    ).hexdigest()
+    return receipt
+
+
+def backfill_position_entry_receipts(
+    state: dict[str, Any], archived_events: Mapping[str, Mapping[str, Any]],
+) -> dict[str, int]:
+    changed = proven = no_evidence = 0
+    for lifecycle in ("active_positions", "closed_positions"):
+        for key, position in (state.get(lifecycle) or {}).items():
+            if not isinstance(position, dict):
+                continue
+            existing = position.get("entry_execution_receipt") or {}
+            material = {k: v for k, v in existing.items() if k != "receipt_sha256"}
+            valid = bool(
+                existing.get("version") == ENTRY_EXECUTION_RECEIPT_VERSION
+                and existing.get("receipt_sha256") == hashlib.sha256(
+                    _canonical(material).encode()
+                ).hexdigest()
+            )
+            if valid:
+                if existing.get("status") == "PROVEN":
+                    proven += 1
+                else:
+                    no_evidence += 1
+                continue
+            event = archived_events.get(str(key))
+            if not isinstance(event, Mapping):
+                no_evidence += 1
+                continue
+            receipt = entry_execution_receipt(event, position)
+            position["entry_execution_receipt"] = receipt
+            changed += 1
+            if receipt["status"] == "PROVEN":
+                proven += 1
+            else:
+                no_evidence += 1
+    return {"changed": changed, "proven": proven, "no_evidence": no_evidence}
+
+
 def backfill_position_identities(
     state: dict[str, Any], events_by_key: Mapping[str, Mapping[str, Any]],
 ) -> dict[str, int]:
@@ -458,9 +650,12 @@ def load_archived_position_events(
             if not isinstance(position, Mapping):
                 continue
             passport = position.get("entry_passport") or {}
+            receipt = position.get("entry_execution_receipt") or {}
             if (
                 passport.get("version") == POSITION_PASSPORT_VERSION
                 and passport.get("status") == "PROVEN"
+                and receipt.get("version") == ENTRY_EXECUTION_RECEIPT_VERSION
+                and receipt.get("status") == "PROVEN"
             ):
                 continue
             generation = str(position.get("capture_generation_id") or "")
@@ -469,9 +664,15 @@ def load_archived_position_events(
             board = cache.setdefault(
                 generation, read_json(archive_dir / f"{generation}.json")
             )
-            for raw in board.get("events") or []:
-                if not isinstance(raw, Mapping) or _station_date_key(raw) != str(key):
-                    continue
+            candidates = [
+                raw for raw in board.get("events") or []
+                if isinstance(raw, Mapping) and _station_date_key(raw) == str(key)
+            ]
+            token_id = str(position.get("token_id") or "")
+            matching = [
+                raw for raw in candidates if token_id in _quote_index(raw)
+            ]
+            for raw in matching or candidates[:1]:
                 event = dict(raw)
                 event["captured_at_utc"] = (
                     board.get("captured_at_utc") or board.get("generated_at_utc")
@@ -836,7 +1037,7 @@ def apply_combined_portfolio(
                 actions.append({"exposure_key": key, "action": "NO_EVIDENCE", "reason": "paper_cash_insufficient"})
                 continue
             state["cash_usd"] = float(state["cash_usd"]) - total
-            active[key] = {
+            new_position = {
                 **_position_identity(event),
                 "token_id": token,
                 "strategy": selection.get("strategy"),
@@ -855,6 +1056,10 @@ def apply_combined_portfolio(
                 "entry_weather": deepcopy(event.get("weather") or {}),
                 "prior_realized_pnl_usd": 0.0,
             }
+            new_position["entry_execution_receipt"] = entry_execution_receipt(
+                event, new_position,
+            )
+            active[key] = new_position
             actions.append({"exposure_key": key, "action": "OPEN", "token_id": token, "strategy": selection.get("strategy")})
             continue
         if str(current.get("token_id")) == token:
@@ -988,7 +1193,7 @@ def apply_combined_portfolio(
         state["realized_pnl_usd"] = (
             float(state.get("realized_pnl_usd") or 0.0) + replacement_realized
         )
-        active[key] = {
+        new_position = {
             **_position_identity(event),
             "token_id": token, "strategy": selection.get("strategy"),
             "role": selection.get("role"), "bucket_label": selection.get("bucket_label"),
@@ -1009,6 +1214,10 @@ def apply_combined_portfolio(
             ),
             "replacement_history": replacement_history,
         }
+        new_position["entry_execution_receipt"] = entry_execution_receipt(
+            event, new_position,
+        )
+        active[key] = new_position
         actions.append({
             "exposure_key": key, "action": "REPLACE", "sold_token_id": current.get("token_id"),
             "bought_token_id": token, "sale_net_usd": round(sale_net, 8),
@@ -1153,6 +1362,50 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         **(state.get("closed_positions") or {}),
         **(state.get("active_positions") or {}),
     }
+    invalid_entry_receipts: list[str] = []
+    no_evidence_entry_receipts: list[str] = []
+    for key, position in current_positions.items():
+        receipt = position.get("entry_execution_receipt") or {}
+        if not receipt:
+            no_evidence_entry_receipts.append(str(key))
+            continue
+        material = {k: v for k, v in receipt.items() if k != "receipt_sha256"}
+        valid_hash = receipt.get("receipt_sha256") == hashlib.sha256(
+            _canonical(material).encode()
+        ).hexdigest()
+        quote = receipt.get("quote") or {}
+        fill = receipt.get("fill") or {}
+        structurally_valid = bool(
+            receipt.get("version") == ENTRY_EXECUTION_RECEIPT_VERSION
+            and valid_hash
+            and receipt.get("token_id") == position.get("token_id")
+            and receipt.get("capture_generation_id")
+            == position.get("capture_generation_id")
+            and quote.get("best_ask") is not None
+            and quote.get("ask_depth_usd") is not None
+            and "best_bid" in quote
+            and "spread" in quote
+            and fill.get("fully_filled") is True
+            and fill.get("average_ask") is not None
+            and (receipt.get("freshness") or {}).get("status") == "fresh"
+            and receipt.get("entry_fee_usd") is not None
+        )
+        if not structurally_valid:
+            invalid_entry_receipts.append(str(key))
+        elif receipt.get("status") != "PROVEN":
+            no_evidence_entry_receipts.append(str(key))
+    add(
+        "position_entry_execution_receipts",
+        "BROKEN" if invalid_entry_receipts else
+        "NO_EVIDENCE" if no_evidence_entry_receipts else
+        "PROVEN" if current_positions else "NO_EVIDENCE",
+        f"invalid entry receipts={invalid_entry_receipts}"
+        if invalid_entry_receipts else
+        f"entry execution not proven={no_evidence_entry_receipts}"
+        if no_evidence_entry_receipts else
+        "each position retains fresh ask, depth, spread, fill and fee evidence"
+        if current_positions else "no current monetary positions",
+    )
     premature_entries = [
         str(key) for key, position in current_positions.items()
         if str((position.get("entry_timing_evidence") or {}).get("phase") or "")
@@ -1611,6 +1864,9 @@ def build_payload(
         **{_station_date_key(event): event for event in events},
     }
     migrated_positions = backfill_position_identities(state, events_by_key)
+    migrated_entry_receipts = backfill_position_entry_receipts(
+        state, passport_event_history or {},
+    )
     board_passports = (
         official_weather_closeouts.get("passports")
         if isinstance(official_weather_closeouts, Mapping)
@@ -1680,6 +1936,9 @@ def build_payload(
             "position_passports_migrated": migrated_positions["changed"],
             "position_passports_proven": migrated_positions["proven"],
             "position_passports_no_evidence": migrated_positions["no_evidence"],
+            "entry_receipts_migrated": migrated_entry_receipts["changed"],
+            "entry_receipts_proven": migrated_entry_receipts["proven"],
+            "entry_receipts_no_evidence": migrated_entry_receipts["no_evidence"],
             "active_positions": state.get("active_positions"),
             "closed_positions": state.get("closed_positions"),
             "one_position_per_station_date": True,
@@ -1703,6 +1962,9 @@ def build_payload(
             "position_passports_migrated": migrated_positions["changed"],
             "position_passports_proven": migrated_positions["proven"],
             "position_passports_no_evidence": migrated_positions["no_evidence"],
+            "entry_receipts_migrated": migrated_entry_receipts["changed"],
+            "entry_receipts_proven": migrated_entry_receipts["proven"],
+            "entry_receipts_no_evidence": migrated_entry_receipts["no_evidence"],
             "officially_settled_positions": len(state.get("closed_positions") or {}),
             "wins": sum(
                 float(row.get("position_pnl_after_costs_usd") or 0.0) > 0.0
