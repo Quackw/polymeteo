@@ -85,6 +85,23 @@ def finite_float(value: Any) -> float | None:
     return result if result == result and abs(result) != float("inf") else None
 
 
+def latest_screenshot18_replay(outputs: Path) -> tuple[Path | None, dict[str, Any]]:
+    """Return the newest immutable 18-case replay without inventing a latest file."""
+
+    candidates = [
+        path
+        for path in outputs.glob("screenshot18_causal_replay_v*.json")
+        if path.is_file()
+    ]
+    if not candidates:
+        return None, {}
+    try:
+        path = max(candidates, key=lambda candidate: candidate.stat().st_mtime_ns)
+    except OSError:
+        return None, {}
+    return path, read_json(path)
+
+
 def build(
     outputs: Path,
     *,
@@ -135,6 +152,55 @@ def build(
     )
     airport_transition_index = read_json(
         outputs / "airport_degree_transition_shadow_v1" / "journal" / "index.json"
+    )
+    screenshot18_replay_path, screenshot18_replay = latest_screenshot18_replay(
+        outputs
+    )
+    screenshot18_rows = (
+        screenshot18_replay.get("case_results")
+        if isinstance(screenshot18_replay.get("case_results"), list)
+        else []
+    )
+    screenshot18_case_count = int(screenshot18_replay.get("case_count") or 0)
+    screenshot18_causal_proven = sum(
+        isinstance(row, dict)
+        and row.get("causal_replay_input_status") == "PROVEN"
+        for row in screenshot18_rows
+    )
+    screenshot18_official_weather = sum(
+        isinstance(row, dict)
+        and row.get("official_weather_final_status") == "PROVEN"
+        for row in screenshot18_rows
+    )
+    screenshot18_official_market = sum(
+        isinstance(row, dict)
+        and row.get("official_market_settlement_status") == "PROVEN"
+        for row in screenshot18_rows
+    )
+    screenshot18_safety = (
+        screenshot18_replay.get("safety")
+        if isinstance(screenshot18_replay.get("safety"), dict)
+        else {}
+    )
+    screenshot18_integrity_broken = bool(screenshot18_replay) and (
+        screenshot18_case_count != 18
+        or len(screenshot18_rows) != 18
+        or screenshot18_replay.get("negative_set_preserved") is not True
+        or screenshot18_replay.get("winner_only_selection") is not False
+        or screenshot18_safety != {
+            "live_changed": False,
+            "orders_sent": False,
+            "paper_only": True,
+            "risk_changed": False,
+            "shadow_only": True,
+            "telegram_sent": False,
+        }
+    )
+    screenshot18_complete = bool(screenshot18_replay) and (
+        not screenshot18_integrity_broken
+        and screenshot18_causal_proven == 18
+        and screenshot18_official_weather == 18
+        and screenshot18_official_market == 18
     )
     airport_state_path = outputs / "airport_degree_transition_shadow_v1" / "state.json"
     airport_state_sha256 = file_sha256(airport_state_path)
@@ -668,6 +734,44 @@ def build(
                 "causal_replay_ready_events": v12_replay_ready,
                 "required_new_official_closures": 20,
                 "paper_version_created": False,
+            },
+        ),
+        check(
+            "screenshot18_causal_replay",
+            "BROKEN" if screenshot18_integrity_broken else
+            "PROVEN" if screenshot18_complete else "NO_EVIDENCE",
+            "control_replay_integrity_broken"
+            if screenshot18_integrity_broken else
+            "all_18_cases_causally_replayable_and_officially_aligned"
+            if screenshot18_complete else
+            "replay_completed_but_historical_causal_inputs_incomplete"
+            if screenshot18_replay else
+            "no_screenshot18_causal_replay_artifact",
+            {
+                "path": (
+                    str(screenshot18_replay_path.relative_to(outputs))
+                    if screenshot18_replay_path is not None else None
+                ),
+                "sha256": (
+                    file_sha256(screenshot18_replay_path)
+                    if screenshot18_replay_path is not None else None
+                ),
+                "cases": screenshot18_case_count,
+                "causal_input_proven": screenshot18_causal_proven,
+                "causal_input_no_evidence": max(
+                    0, screenshot18_case_count - screenshot18_causal_proven
+                ),
+                "official_weather_proven": screenshot18_official_weather,
+                "official_market_settlement_proven": screenshot18_official_market,
+                "snapshots": int(screenshot18_replay.get("snapshot_count") or 0),
+                "money_movements": int(
+                    screenshot18_replay.get("money_movement_count") or 0
+                ),
+                "paper_pnl_status": (
+                    "PROVEN"
+                    if int(screenshot18_replay.get("officially_scored_cases") or 0)
+                    else "NO_EVIDENCE"
+                ),
             },
         ),
         check(

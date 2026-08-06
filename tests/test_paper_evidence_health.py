@@ -35,6 +35,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["book_to_entry"]["evidence"]["missing_entry_execution_proof"] == 0
     assert checks["v12_four_way_shadow"]["state"] == "NO_EVIDENCE"
     assert checks["v12_promotion_gate"]["state"] == "NO_EVIDENCE"
+    assert checks["screenshot18_causal_replay"]["state"] == "NO_EVIDENCE"
     assert checks["v12_decision_journal"]["state"] == "NO_EVIDENCE"
     assert checks["v11_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["official_weather_closeout_passports"]["state"] == "NO_EVIDENCE"
@@ -47,6 +48,50 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["airport_transition_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_official_settlement_pnl"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
+
+
+def test_screenshot18_replay_remains_no_evidence_until_all_inputs_are_causal(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "screenshot18_causal_replay_v33.json", {
+        "case_count": 18,
+        "snapshot_count": 770,
+        "negative_set_preserved": True,
+        "winner_only_selection": False,
+        "money_movement_count": 0,
+        "officially_scored_cases": 0,
+        "safety": {
+            "live_changed": False,
+            "orders_sent": False,
+            "paper_only": True,
+            "risk_changed": False,
+            "shadow_only": True,
+            "telegram_sent": False,
+        },
+        "case_results": [
+            {
+                "causal_replay_input_status": "PROVEN" if index < 5 else "NO_EVIDENCE",
+                "official_weather_final_status": "PROVEN",
+                "official_market_settlement_status": "PROVEN",
+            }
+            for index in range(18)
+        ],
+    })
+
+    report = build(tmp_path)
+    row = next(
+        item for item in report["checks"]
+        if item["invariant"] == "screenshot18_causal_replay"
+    )
+
+    assert row["state"] == "NO_EVIDENCE"
+    assert row["reason"] == "replay_completed_but_historical_causal_inputs_incomplete"
+    assert row["evidence"]["cases"] == 18
+    assert row["evidence"]["causal_input_proven"] == 5
+    assert row["evidence"]["causal_input_no_evidence"] == 13
+    assert row["evidence"]["official_weather_proven"] == 18
+    assert row["evidence"]["official_market_settlement_proven"] == 18
+    assert row["evidence"]["paper_pnl_status"] == "NO_EVIDENCE"
 
 
 def test_critical_storage_pressure_is_broken_before_writes_fail(
@@ -543,6 +588,30 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
             "no_evidence": 1,
             "v12_scored": 1,
         }
+    })
+    write_json(tmp_path / "screenshot18_causal_replay_v1.json", {
+        "case_count": 18,
+        "snapshot_count": 18,
+        "negative_set_preserved": True,
+        "winner_only_selection": False,
+        "money_movement_count": 1,
+        "officially_scored_cases": 1,
+        "safety": {
+            "live_changed": False,
+            "orders_sent": False,
+            "paper_only": True,
+            "risk_changed": False,
+            "shadow_only": True,
+            "telegram_sent": False,
+        },
+        "case_results": [
+            {
+                "causal_replay_input_status": "PROVEN",
+                "official_weather_final_status": "PROVEN",
+                "official_market_settlement_status": "PROVEN",
+            }
+            for _index in range(18)
+        ],
     })
     report = build(tmp_path, now=now)
     assert report["overall_status"] == "NEEDS_EVIDENCE"
