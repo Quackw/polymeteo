@@ -7,7 +7,7 @@
     {"case_id": "SCREENSHOT18_MADRID_2026-07-30_40C", "station": "LEMD", "market_date": "2026-07-30", "market_temperature_unit": "C"},
     {"case_id": "SCREENSHOT18_MOSCOW_2026-07-30_21C", "station": "UUWW", "market_date": "2026-07-30", "market_temperature_unit": "C"},
     {"case_id": "SCREENSHOT18_WARSAW_2026-07-31_33C", "station": "EPWA", "market_date": "2026-07-31", "market_temperature_unit": "C"},
-    {"case_id": "SCREENSHOT18_HONG_KONG_2026-07-31_28C", "station": "HKO", "market_date": "2026-07-31", "market_temperature_unit": "C"},
+    {"case_id": "SCREENSHOT18_HONG_KONG_2026-07-31_28C", "station": "HKO", "market_date": "2026-07-31", "market_temperature_unit": "C", "event_slug": "highest-temperature-in-hong-kong-on-july-31-2026"},
     {"case_id": "SCREENSHOT18_MILAN_2026-07-31_35C", "station": "LIMC", "market_date": "2026-07-31", "market_temperature_unit": "C"},
     {"case_id": "SCREENSHOT18_KARACHI_2026-07-31_36C", "station": "OPKC", "market_date": "2026-07-31", "market_temperature_unit": "C"},
     {"case_id": "SCREENSHOT18_TAIPEI_2026-07-31_37C", "station": "RCSS", "market_date": "2026-07-31", "market_temperature_unit": "C"},

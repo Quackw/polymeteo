@@ -18,6 +18,7 @@ from pair_settlement import CACHE_NAME, event_slug
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs"
+DEFAULT_CONTROL_MANIFEST = ROOT / "config" / "screenshot_control_official_closeouts.json"
 CANONICAL = re.compile(r"weather_strategy_arbiter_\d{4}-\d{2}-\d{2}\.json")
 WEATHERBUCK_STATE_FILES = (
     "weatherbuck_state.json",
@@ -398,6 +399,7 @@ def fetch(slug: str) -> dict[str, Any]:
     if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
         return {"resolution_status": "event_unavailable", "checked_at_utc": now_utc()}
     token_settlements: dict[str, float] = {}
+    winning_yes_markets: list[dict[str, Any]] = []
     closed_times = []
     unresolved = False
     for market in payload[0].get("markets") or []:
@@ -418,6 +420,26 @@ def fetch(slug: str) -> dict[str, Any]:
                 continue
             if price in {0.0, 1.0}:
                 token_settlements[token] = price
+        yes_price: float | None = None
+        if prices:
+            try:
+                yes_price = float(prices[0])
+            except (TypeError, ValueError):
+                pass
+        if (
+            market_resolved
+            and prices
+            and tokens
+            and str((json_list(market.get("outcomes")) or [""])[0]).lower() == "yes"
+            and yes_price == 1.0
+        ):
+            winning_yes_markets.append({
+                "market_slug": market.get("slug"),
+                "label": market.get("groupItemTitle") or market.get("question"),
+                "question": market.get("question"),
+                "yes_token_id": tokens[0],
+                "closed_time": market.get("closedTime"),
+            })
         if market.get("closedTime"):
             closed_times.append(str(market["closedTime"]))
     return {
@@ -425,11 +447,36 @@ def fetch(slug: str) -> dict[str, Any]:
         "checked_at_utc": now_utc(),
         "closed_time": max(closed_times) if closed_times else None,
         "token_settlements": token_settlements,
+        "event_slug": slug,
+        "winning_yes_markets": winning_yes_markets,
     }
 
 
-def candidate_slugs(out: Path, today: date) -> set[str]:
+def control_manifest_slugs(path: Path, today: date) -> set[str]:
+    payload = read(path)
+    result: set[str] = set()
+    for row in payload.get("requests", []) if isinstance(payload, dict) else []:
+        if not isinstance(row, dict):
+            continue
+        try:
+            market_day = date.fromisoformat(str(row.get("market_date") or ""))
+        except ValueError:
+            continue
+        slug = str(row.get("event_slug") or "").strip().strip("/")
+        if market_day < today and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", slug):
+            result.add(slug)
+    return result
+
+
+def candidate_slugs(
+    out: Path,
+    today: date,
+    *,
+    control_manifest: Path | None = None,
+) -> set[str]:
     slugs = transition_state_slugs(out, today)
+    if control_manifest is not None:
+        slugs.update(control_manifest_slugs(control_manifest, today))
     for path in sorted(out.glob("weather_strategy_arbiter_*.json")):
         if not CANONICAL.fullmatch(path.name):
             continue
@@ -472,11 +519,18 @@ def candidate_slugs(out: Path, today: date) -> set[str]:
     return slugs
 
 
-def refresh(out: Path, *, max_fetch: int = 50) -> dict[str, Any]:
+def refresh(
+    out: Path,
+    *,
+    max_fetch: int = 50,
+    control_manifest: Path | None = None,
+) -> dict[str, Any]:
     cache_path = out / CACHE_NAME
     cache = read(cache_path)
     today = datetime.now(timezone.utc).date()
-    slugs = sorted(candidate_slugs(out, today))
+    slugs = sorted(candidate_slugs(
+        out, today, control_manifest=control_manifest,
+    ))
     cohort_readiness = cohort_settlement_readiness(out, today)
     unresolved = [
         slug for slug in slugs
@@ -508,8 +562,17 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outputs", type=Path, default=OUT)
     parser.add_argument("--max-fetch", type=int, default=50)
+    parser.add_argument(
+        "--control-manifest",
+        type=Path,
+        default=DEFAULT_CONTROL_MANIFEST,
+    )
     args = parser.parse_args()
-    print(json.dumps(refresh(args.outputs, max_fetch=args.max_fetch), ensure_ascii=False, sort_keys=True))
+    print(json.dumps(refresh(
+        args.outputs,
+        max_fetch=args.max_fetch,
+        control_manifest=args.control_manifest,
+    ), ensure_ascii=False, sort_keys=True))
 
 
 if __name__ == "__main__":

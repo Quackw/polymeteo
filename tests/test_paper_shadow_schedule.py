@@ -44,10 +44,13 @@ def test_duplicate_path_trigger_is_removed_and_accounting_is_spaced_out() -> Non
 
 def test_official_outcomes_refresh_is_separate_from_heavy_reconciliation() -> None:
     refresh = unit("weather-pair-settlement-refresh-shadow.timer")
+    refresh_service = unit("weather-pair-settlement-refresh-shadow.service")
     settlement = unit("weather-degree-transition-settlement-shadow.timer")
     service = unit("weather-degree-transition-settlement-shadow.service")
 
     assert "OnCalendar=*-*-* *:41:00" in refresh
+    assert "--control-manifest /opt/weather-hunt/new-chat/config/screenshot_control_official_closeouts.json" in refresh_service
+    assert "/opt/weather-hunt/new-chat/config/screenshot_control_official_closeouts.json" in refresh_service
     assert "OnCalendar=*-*-* 03/6:19:00" in settlement
     assert "pair_market_settlement_cache.json" in service
     assert "/run/weather-degree-transition/settlement.lock" in service

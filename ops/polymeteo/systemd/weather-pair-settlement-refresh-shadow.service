@@ -8,7 +8,7 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/refresh_pair_market_settlements.py --outputs /opt/weather-hunt/new-chat/outputs --max-fetch 50
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/refresh_pair_market_settlements.py --outputs /opt/weather-hunt/new-chat/outputs --max-fetch 50 --control-manifest /opt/weather-hunt/new-chat/config/screenshot_control_official_closeouts.json
 Nice=15
 IOSchedulingClass=idle
 CPUQuota=10%
@@ -18,6 +18,6 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/config/screenshot_control_official_closeouts.json
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs
 InaccessiblePaths=/root/.ssh /root/.config

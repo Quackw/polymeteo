@@ -501,6 +501,7 @@ def control_manifest_requests(payload: Any) -> list[dict[str, Any]]:
         market_date = str(raw.get("market_date") or "").strip()
         market_unit = str(raw.get("market_temperature_unit") or "").strip().upper()
         case_id = str(raw.get("case_id") or "").strip()
+        event_slug = str(raw.get("event_slug") or "").strip().strip("/")
         if not re.fullmatch(r"[A-Z0-9]{3,5}", station):
             raise ValueError(f"control closeout request {index} has invalid station")
         try:
@@ -515,6 +516,10 @@ def control_manifest_requests(payload: Any) -> list[dict[str, Any]]:
             )
         if not case_id:
             raise ValueError(f"control closeout request {index} has no case_id")
+        if event_slug and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", event_slug):
+            raise ValueError(
+                f"control closeout request {index} has invalid event_slug"
+            )
 
         contract = market_source_passport(station)
         inferred_kind = canonical_station_source_kind(station)
@@ -534,6 +539,7 @@ def control_manifest_requests(payload: Any) -> list[dict[str, Any]]:
             "market_temperature_unit": market_unit,
             "request_origins": ["control_manifest"],
             "control_case_ids": [case_id],
+            "observed_event_slugs": [event_slug] if event_slug else [],
         }
     return [rows[key] for key in sorted(rows)]
 
@@ -716,6 +722,99 @@ def official_market_buckets(
     return result
 
 
+def official_market_buckets_from_settlement_cache(
+    passports: dict[str, dict[str, Any]],
+    settlement_cache: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Index official winning YES labels for explicitly identified controls.
+
+    The pair settlement cache is populated from the official Gamma event API.
+    A control manifest must carry the exact event slug; city/date inference is
+    deliberately not accepted here.  This lets late-resolving markets become
+    provable without rewriting historical quote replays.
+    """
+
+    result: dict[str, dict[str, Any]] = {}
+    for key, passport in passports.items():
+        candidates: list[dict[str, Any]] = []
+        for slug in passport.get("observed_event_slugs") or []:
+            record = settlement_cache.get(str(slug))
+            if not isinstance(record, dict) or record.get("resolution_status") != "resolved":
+                continue
+            for market in record.get("winning_yes_markets") or []:
+                if not isinstance(market, dict):
+                    continue
+                label = str(market.get("label") or "")
+                match = re.search(r"-?\d+(?:\.\d+)?", label)
+                if not match:
+                    continue
+                candidates.append({
+                    "bucket": match.group(0),
+                    "event_url": f"https://polymarket.com/event/{slug}",
+                    "checked_at_utc": record.get("checked_at_utc"),
+                    "market_slug": market.get("market_slug"),
+                })
+        if not candidates:
+            continue
+        buckets = sorted({row["bucket"] for row in candidates})
+        result[key] = {
+            "status": "PROVEN" if len(buckets) == 1 else "BROKEN",
+            "official_market_bucket": buckets[0] if len(buckets) == 1 else None,
+            "observed_winning_buckets": buckets,
+            "event_urls": sorted({row["event_url"] for row in candidates}),
+            "market_slugs": sorted({
+                str(row.get("market_slug") or "") for row in candidates
+                if row.get("market_slug")
+            }),
+            "report_generated_at_utc": max(
+                (str(row.get("checked_at_utc") or "") for row in candidates),
+                default="",
+            ) or None,
+            "settlement_evidence_source": "official_gamma_event_settlement_cache",
+        }
+    return result
+
+
+def merge_official_market_buckets(
+    *indexes: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Merge independent official settlement evidence without hiding conflict."""
+
+    merged: dict[str, list[dict[str, Any]]] = {}
+    for index in indexes:
+        for key, row in index.items():
+            merged.setdefault(key, []).append(row)
+    result: dict[str, dict[str, Any]] = {}
+    for key, rows in merged.items():
+        buckets = sorted({
+            str(bucket)
+            for row in rows
+            for bucket in (row.get("observed_winning_buckets") or [])
+            if str(bucket)
+        })
+        urls = sorted({
+            str(url)
+            for row in rows
+            for url in (row.get("event_urls") or [])
+            if str(url)
+        })
+        result[key] = {
+            "status": "PROVEN" if len(buckets) == 1 else "BROKEN",
+            "official_market_bucket": buckets[0] if len(buckets) == 1 else None,
+            "observed_winning_buckets": buckets,
+            "event_urls": urls,
+            "report_generated_at_utc": max(
+                (str(row.get("report_generated_at_utc") or "") for row in rows),
+                default="",
+            ) or None,
+            "settlement_evidence_sources": sorted({
+                str(row.get("settlement_evidence_source") or "market_replay_report")
+                for row in rows
+            }),
+        }
+    return result
+
+
 def source_market_bucket(passport: dict[str, Any]) -> str | None:
     value = number(
         passport.get("market_contract_frozen_official_daily_max_market_unit")
@@ -763,8 +862,14 @@ def market_bucket_matches_source(
 def attach_market_settlement_reconciliation(
     passports: dict[str, dict[str, Any]],
     replay_reports: list[dict[str, Any]],
+    settlement_cache: dict[str, Any] | None = None,
 ) -> dict[str, int]:
-    market = official_market_buckets(replay_reports)
+    market = merge_official_market_buckets(
+        official_market_buckets(replay_reports),
+        official_market_buckets_from_settlement_cache(
+            passports, settlement_cache or {},
+        ),
+    )
     counts = {"proven": 0, "broken": 0, "no_evidence": 0}
     for key, passport in passports.items():
         if not passport.get("control_case_ids"):
@@ -2087,6 +2192,7 @@ def build(
     additional_states: list[dict[str, Any]] | None = None,
     additional_requests: list[dict[str, Any]] | None = None,
     market_replay_reports: list[dict[str, Any]] | None = None,
+    market_settlement_cache: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     collected_at = collected_at or now_utc()
     previous_passports = (
@@ -2427,7 +2533,7 @@ def build(
         )
         passports[position_key] = passport
     reconciliation = attach_market_settlement_reconciliation(
-        passports, market_replay_reports or []
+        passports, market_replay_reports or [], market_settlement_cache
     )
     proven = sum(row.get("status") == "PROVEN" for row in passports.values())
     monotonic_preserved = sum(
@@ -2497,6 +2603,7 @@ def main() -> int:
     parser.add_argument("--request-manifest", type=Path)
     parser.add_argument("--observation-board", type=Path)
     parser.add_argument("--market-replay-report", type=Path, action="append", default=[])
+    parser.add_argument("--market-settlement-cache", type=Path)
     parser.add_argument("--executor-root", type=Path, required=True)
     parser.add_argument(
         "--hko-archive",
@@ -2534,6 +2641,11 @@ def main() -> int:
             else []
         ),
         market_replay_reports=[read_json(path, {}) for path in args.market_replay_report],
+        market_settlement_cache=(
+            read_json(args.market_settlement_cache, {})
+            if args.market_settlement_cache is not None
+            else {}
+        ),
         wu_web_opener=urllib.request.urlopen,
     )
     publish(args.output, args.journal, board, previous)

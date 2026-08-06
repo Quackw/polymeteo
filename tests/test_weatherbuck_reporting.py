@@ -245,6 +245,76 @@ def test_settlement_refresh_includes_weatherbuck_events(tmp_path: Path) -> None:
     assert "weatherbuck-case" in slugs
 
 
+def test_settlement_refresh_includes_explicit_past_control_event(tmp_path: Path) -> None:
+    manifest = tmp_path / "controls.json"
+    manifest.write_text(json.dumps({"requests": [
+        {
+            "market_date": "2026-07-31",
+            "event_slug": "highest-temperature-in-hong-kong-on-july-31-2026",
+        },
+        {
+            "market_date": "2026-08-07",
+            "event_slug": "future-event-must-not-fetch",
+        },
+        {
+            "market_date": "2026-07-31",
+            "event_slug": "https://invalid/event",
+        },
+    ]}), encoding="utf-8")
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 8, 6, tzinfo=timezone.utc).date(),
+        control_manifest=manifest,
+    )
+
+    assert slugs == {
+        "highest-temperature-in-hong-kong-on-july-31-2026"
+    }
+
+
+def test_gamma_fetch_records_winning_yes_market(monkeypatch) -> None:
+    payload = [{"markets": [{
+        "slug": "highest-temperature-in-hong-kong-on-july-31-2026-27c",
+        "question": "Will the highest temperature be 27°C?",
+        "groupItemTitle": "27°C",
+        "closed": True,
+        "umaResolutionStatus": "resolved",
+        "closedTime": "2026-08-03T07:22:41Z",
+        "outcomes": json.dumps(["Yes", "No"]),
+        "outcomePrices": json.dumps(["1", "0"]),
+        "clobTokenIds": json.dumps(["yes-27", "no-27"]),
+    }]}]
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(payload).encode("utf-8")
+
+    monkeypatch.setattr(
+        settlement_refresh.urllib.request, "urlopen", lambda *_a, **_kw: Response()
+    )
+
+    row = settlement_refresh.fetch(
+        "highest-temperature-in-hong-kong-on-july-31-2026"
+    )
+
+    assert row["resolution_status"] == "resolved"
+    assert row["token_settlements"] == {"yes-27": 1.0, "no-27": 0.0}
+    assert row["winning_yes_markets"] == [{
+        "market_slug": "highest-temperature-in-hong-kong-on-july-31-2026-27c",
+        "label": "27°C",
+        "question": "Will the highest temperature be 27°C?",
+        "yes_token_id": "yes-27",
+        "closed_time": "2026-08-03T07:22:41Z",
+    }]
+
+
 def test_settlement_refresh_includes_compact_executor_events(tmp_path: Path) -> None:
     (tmp_path / "compact_portfolio_execution_shadow_state.json").write_text(
         json.dumps(

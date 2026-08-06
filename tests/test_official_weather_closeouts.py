@@ -647,6 +647,20 @@ def test_control_manifest_requests_official_result_without_paper_position() -> N
     assert by_key["HKO|2026-08-03"]["request_origins"] == ["control_manifest"]
 
 
+def test_control_manifest_preserves_exact_market_event_slug() -> None:
+    request = closeouts.control_manifest_requests({"requests": [{
+        "case_id": "HONG_KONG_CONTROL",
+        "station": "HKO",
+        "market_date": "2026-07-31",
+        "market_temperature_unit": "C",
+        "event_slug": "highest-temperature-in-hong-kong-on-july-31-2026",
+    }]})[0]
+
+    assert request["observed_event_slugs"] == [
+        "highest-temperature-in-hong-kong-on-july-31-2026"
+    ]
+
+
 def test_control_manifest_request_is_merged_with_position_provenance(
     tmp_path: Path,
 ) -> None:
@@ -730,6 +744,19 @@ def test_invalid_control_manifest_fails_loudly() -> None:
     else:
         raise AssertionError("invalid control manifest must not be ignored")
 
+    try:
+        closeouts.control_manifest_requests({"requests": [{
+            "case_id": "BROKEN_SLUG",
+            "station": "HKO",
+            "market_date": "2026-07-31",
+            "market_temperature_unit": "C",
+            "event_slug": "https://polymarket.com/event/not-an-exact-slug",
+        }]})
+    except ValueError as exc:
+        assert "invalid event_slug" in str(exc)
+    else:
+        raise AssertionError("ambiguous event URL must not be accepted as a slug")
+
 
 def test_weather_final_and_official_market_payout_mismatch_is_broken() -> None:
     request = {
@@ -797,6 +824,80 @@ def test_weather_final_matching_official_market_payout_is_proven() -> None:
     )
     assert passport["market_settlement_reconciliation"]["status"] == "PROVEN"
     assert counts == {"proven": 1, "broken": 0, "no_evidence": 0}
+
+
+def test_hko_weather_final_matches_late_official_settlement_cache() -> None:
+    slug = "highest-temperature-in-hong-kong-on-july-31-2026"
+    passport = {
+        "station": "HKO",
+        "market_date": "2026-07-31",
+        "status": "PROVEN",
+        "source_finalized": True,
+        "official_daily_max_c": 27.6,
+        "official_daily_max_market_unit": 27.6,
+        "bucket_rule": "one_decimal_floor",
+        "market_temperature_unit": "C",
+        "control_case_ids": ["HONG_KONG_CONTROL"],
+        "observed_event_slugs": [slug],
+    }
+    cache = {slug: {
+        "resolution_status": "resolved",
+        "checked_at_utc": "2026-08-06T08:00:00Z",
+        "winning_yes_markets": [{
+            "market_slug": f"{slug}-27c",
+            "label": "27°C",
+            "question": "Will the highest temperature be 27°C?",
+            "yes_token_id": "yes-27",
+        }],
+    }}
+
+    counts = closeouts.attach_market_settlement_reconciliation(
+        {"HKO|2026-07-31": passport}, [], cache,
+    )
+
+    reconciliation = passport["market_settlement_reconciliation"]
+    assert reconciliation["status"] == "PROVEN"
+    assert reconciliation["official_source_bucket"] == "27"
+    assert reconciliation["official_market_bucket"] == "27"
+    assert reconciliation["settlement_evidence_sources"] == [
+        "official_gamma_event_settlement_cache"
+    ]
+    assert counts == {"proven": 1, "broken": 0, "no_evidence": 0}
+
+
+def test_market_replay_and_settlement_cache_disagreement_is_broken() -> None:
+    slug = "highest-temperature-in-hong-kong-on-july-31-2026"
+    passport = {
+        "station": "HKO",
+        "market_date": "2026-07-31",
+        "status": "PROVEN",
+        "official_daily_max_c": 27.6,
+        "bucket_rule": "one_decimal_floor",
+        "market_temperature_unit": "C",
+        "control_case_ids": ["HONG_KONG_CONTROL"],
+        "observed_event_slugs": [slug],
+    }
+    replay = {"rows": [{
+        "station": "HKO",
+        "date": "2026-07-31",
+        "side": "BUY YES",
+        "bucket": "28",
+        "official_final_value_per_share": 1.0,
+        "outcome_truth_status": "official_token_settlement",
+    }]}
+    cache = {slug: {
+        "resolution_status": "resolved",
+        "winning_yes_markets": [{"label": "27°C"}],
+    }}
+
+    counts = closeouts.attach_market_settlement_reconciliation(
+        {"HKO|2026-07-31": passport}, [replay], cache,
+    )
+
+    reconciliation = passport["market_settlement_reconciliation"]
+    assert reconciliation["status"] == "BROKEN"
+    assert reconciliation["observed_winning_buckets"] == ["27", "28"]
+    assert counts == {"proven": 0, "broken": 1, "no_evidence": 0}
 
 
 def test_observed_station_day_is_registered_then_finalized_after_rollover(
