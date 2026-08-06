@@ -1,0 +1,12 @@
+{
+  "stations": {
+    "ZGGG": {
+      "city": "Guangzhou / Baiyun 🇨🇳",
+      "enabled": true,
+      "expected_obs_ids": ["ZGGG"],
+      "market_unit": "C",
+      "timezone": "Asia/Shanghai"
+    }
+  },
+  "policy": "shadow-only provisional trajectory evidence; never final settlement truth"
+}
