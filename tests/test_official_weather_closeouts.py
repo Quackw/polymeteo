@@ -12,6 +12,15 @@ closeouts = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(closeouts)
 
 
+def test_closeout_wu_registry_is_self_contained_and_unit_safe() -> None:
+    stations = closeouts.wu_station_registry()
+
+    assert stations["LIMC"]["tz"] == "Europe/Rome"
+    assert stations["LIMC"]["market_temperature_unit"] == "C"
+    assert stations["KLAX"]["market_temperature_unit"] == "F"
+    assert stations["ZGSZ"]["source_url"].endswith("/cn/shenzhen/ZGSZ")
+
+
 def position(station: str, source: str, market_date: str = "2026-08-03") -> dict:
     return {
         "settlement_station": station,

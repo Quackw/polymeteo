@@ -2492,13 +2492,43 @@ def collect_noaa(
     }
 
 
+def wu_station_registry() -> dict[str, dict[str, Any]]:
+    """Build the closeout-only WU registry without importing the executor.
+
+    Importing ``polymeteo_unified`` only to read ``STATIONS`` also runs its
+    history-loader side effects.  The closeout collector needs just timezone,
+    display identity, source URL, and market unit, all of which are already
+    owned by the canonical WU registry.
+    """
+
+    stations: dict[str, dict[str, Any]] = {}
+    for station, meta in WU_META.items():
+        location_id = str(meta.get("location_id") or station)
+        country = location_id.rsplit(":", 1)[-1].lower()
+        source_url = str(meta.get("settlement_page_url") or "")
+        if not source_url:
+            source_url = (
+                f"https://www.wunderground.com/history/daily/"
+                f"{country}/{station}"
+            )
+        stations[station] = {
+            "name": station,
+            "tz": meta.get("timezone"),
+            "source_url": source_url,
+            "wu_location": location_id,
+            "market_temperature_unit": (
+                "F" if str(meta.get("units") or "").lower() == "e" else "C"
+            ),
+        }
+    return stations
+
+
 def load_executor(executor_root: Path) -> tuple[dict[str, Any], Any]:
     root = str(executor_root.resolve())
     sys.path.insert(0, root)
     try:
-        unified = importlib.import_module("polymeteo_unified")
         source = importlib.import_module("project_wu_history_confirm")
-        return dict(unified.STATIONS), source
+        return wu_station_registry(), source
     finally:
         if root in sys.path:
             sys.path.remove(root)
