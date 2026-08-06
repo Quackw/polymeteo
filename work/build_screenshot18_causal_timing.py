@@ -21,7 +21,49 @@ if str(ROOT) not in sys.path:
 
 from core.peak_timing_advisory import build_peak_timing_advisory  # noqa: E402
 from work.build_airport_degree_transition_shadow_v1 import atomic_json  # noqa: E402
-from work.build_screenshot18_diagnostic_timing import _profile, _read_json, _time  # noqa: E402
+
+
+def _time(value: Any) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _read_json(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _profile(profiles: Mapping[str, Any], station: str) -> dict[str, Any]:
+    stations = profiles.get("stations")
+    raw = stations.get(station) if isinstance(stations, Mapping) else None
+    if not isinstance(raw, Mapping):
+        return {}
+    source_window = profiles.get("source_window")
+    source_end = (
+        source_window.get("end_local_date")
+        if isinstance(source_window, Mapping) else None
+    )
+    return {
+        **dict(raw),
+        "profile_basis": "city_history",
+        "source_end_local_date": raw.get("source_end_local_date") or source_end,
+        "profile_generated_at_utc": (
+            raw.get("profile_generated_at_utc")
+            or profiles.get("generated_at_utc")
+        ),
+        "official_clean": bool(
+            profiles.get("profiles_are_official_clean") is True
+            and raw.get("official_clean", True) is True
+        ),
+    }
 
 
 def reconstruct_row(
