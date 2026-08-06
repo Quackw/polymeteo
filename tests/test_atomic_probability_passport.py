@@ -8,7 +8,11 @@ NOW = datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc)
 
 
 def calibration(*_args):
-    return SimpleNamespace(mean_error_c=0.0, std_error_c=0.5, sample_size=20, method="station")
+    return SimpleNamespace(
+        mean_error_c=0.0, std_error_c=0.5, sample_size=20,
+        method="station", anchor_models=("ifs", "aifs", "herbie"),
+        anchor_sources=("test",), anchor_runs=("causal",),
+    )
 
 
 def row(label, bucket, side, low, high, *, generation="g1", station="HKO", observed=28.9):
@@ -93,6 +97,45 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     assert len(event["market_ladder"]) == 8
     assert abs(event["probability_surface"]["total_probability_mass"] - 1.0) < 1e-6
     assert event["decision_influence"] is False
+
+
+def test_incompatible_gfs_error_memory_cannot_shift_ifs_aifs_herbie_surface() -> None:
+    incompatible = SimpleNamespace(
+        mean_error_c=4.185,
+        std_error_c=1.05,
+        sample_size=62,
+        method="month",
+        anchor_models=("gfs_seamless",),
+        anchor_sources=("open_meteo_previous_runs",),
+        anchor_runs=("previous_day1",),
+        source_path="config/station_error_calibration/RKSI_forecast_error_memory.csv",
+        source_sha256="a" * 64,
+    )
+    source = payload()
+    for item in source["rows"]:
+        item["icao"] = "RKSI"
+        item["city"] = "Seoul"
+        item["event_slug"] = "seoul-august-3"
+        item["weather_facts"]["market_source_contract_v10"]["market_station"] = "RKSI"
+        item["weather_facts"]["market_source_contract_v10"]["settlement_station"] = "RKSI"
+
+    result = build_atomic_probability_passport(
+        source,
+        calibration_loader=lambda *_args: incompatible,
+        reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert event["model"]["calibration_sample_size"] == 0
+    assert event["model"]["calibration_method"] == "fallback"
+    assert event["model"]["calibration_candidate_sample_size"] == 62
+    assert event["model"]["calibration_compatibility"]["status"] == "BROKEN"
+    assert event["model"]["calibration_compatibility"]["reason"] == (
+        "calibration_anchor_model_incompatible_with_forecast_ensemble"
+    )
+    assert event["model"]["mean_true_tmax_c"] < 30.0
+    assert event["probability_surface"]["status"] == "available"
+    assert event["all_observations_retained"] is True
 
 
 def test_generation_mismatch_is_preserved_not_silently_green() -> None:

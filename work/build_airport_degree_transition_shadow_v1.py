@@ -1267,6 +1267,30 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         )
     else:
         add("mutually_exclusive_probability_mass", "PROVEN", "all surfaces sum to one")
+    incompatible_calibration = [
+        f"{event.get('icao')}|{event.get('local_date')}"
+        for event in events
+        if ((event.get("model") or {}).get("calibration_compatibility") or {}).get(
+            "status"
+        ) == "BROKEN"
+    ]
+    unproven_calibration = [
+        f"{event.get('icao')}|{event.get('local_date')}"
+        for event in events
+        if ((event.get("model") or {}).get("calibration_compatibility") or {}).get(
+            "status"
+        ) != "PROVEN"
+    ]
+    add(
+        "station_specific_calibration_compatibility",
+        "BROKEN" if incompatible_calibration else
+        "NO_EVIDENCE" if unproven_calibration else "PROVEN",
+        f"incompatible calibration provenance: {incompatible_calibration}"
+        if incompatible_calibration else
+        f"calibration provenance missing: {unproven_calibration}"
+        if unproven_calibration else
+        "every applied calibration matches a model in the forecast ensemble",
+    )
     missing_strategies = [e.get("icao") for e in events if set((e.get("strategy_observations") or {}).keys()) != set(STRATEGIES)]
     add("six_strategy_observers", "PROVEN" if not missing_strategies else "BROKEN", "all observers retained" if not missing_strategies else f"missing observers: {missing_strategies}")
     invalid_money = [
@@ -1721,7 +1745,7 @@ def _compact_journal_event(event: Mapping[str, Any]) -> dict[str, Any]:
             "schema_version", "icao", "city", "local_date", "event_slug",
             "capture_generation_id", "captured_at_utc", "decision_at_utc",
             "capture_age_at_decision_seconds", "source_status", "weather",
-            "source_integrity",
+            "source_integrity", "model",
             "timing_evidence", "current_bucket_label",
             "joint_probability_surface", "selection_status",
             "selection_formula", "all_observations_retained", "paper_only",
@@ -1921,12 +1945,24 @@ def build_payload(
             "passport_sha256": passport.get("passport_sha256"),
         }
         for key, passport in board_passports.items()
-        if isinstance(passport, Mapping) and passport.get("status") == "PROVEN"
+        if (
+            isinstance(passport, Mapping)
+            and passport.get("status") == "PROVEN"
+            and passport.get("source_finalized") is True
+            and (
+                passport.get("station_day_collection_due_evidence") or {}
+            ).get("collection_due") is True
+        )
     }
     for event in events:
         key = _station_date_key(event)
+        event_weather = event.get("weather") or {}
         official_weather.setdefault(key, {
-            "official_final_c": (event.get("weather") or {}).get("official_final_c"),
+            "official_final_c": (
+                event_weather.get("official_final_c")
+                if event_weather.get("official_history_finalized") is True
+                else None
+            ),
             "source_status": event.get("source_status"),
             "passport_sha256": None,
         })

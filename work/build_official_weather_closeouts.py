@@ -136,6 +136,47 @@ def station_day_collection_due(
     }
 
 
+def premature_finalization_evidence(
+    passport: dict[str, Any] | None,
+    request: dict[str, Any],
+    *,
+    stations: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    """Return proof that a stored final was frozen before local rollover.
+
+    Older collector versions could treat a complete intraday WU observation
+    series as the final daily maximum.  Preserve that payload for forensics,
+    but never let monotonic-final preservation promote it across the corrected
+    station-day boundary.
+    """
+
+    prior = passport if isinstance(passport, dict) else {}
+    if not (
+        prior.get("status") == "PROVEN"
+        and prior.get("source_finalized") is True
+        and number(prior.get("official_daily_max_c")) is not None
+        and prior.get("collected_at_utc")
+    ):
+        return None
+    due = station_day_collection_due(
+        request,
+        collected_at=str(prior["collected_at_utc"]),
+        stations=stations,
+    )
+    if due.get("status") != "PROVEN" or due.get("collection_due") is not False:
+        return None
+    return {
+        "status": "BROKEN",
+        "reason": "stored_final_preceded_station_local_rollover",
+        "prior_passport_sha256": prior.get("passport_sha256"),
+        "prior_collected_at_utc": prior.get("collected_at_utc"),
+        "prior_official_daily_max_c": prior.get("official_daily_max_c"),
+        "prior_source_payload_sha256": prior.get("source_payload_sha256"),
+        "station_day_collection_due_evidence": due,
+        "decision_influence": False,
+    }
+
+
 def canonical_hash(value: Any) -> str:
     raw = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     return hashlib.sha256(raw).hexdigest()
@@ -1910,6 +1951,11 @@ def build(
         position_key = f"{request['station']}|{request['market_date']}"
         requested_keys.add(position_key)
         prior_passport = previous_passports.get(position_key)
+        premature_prior = premature_finalization_evidence(
+            prior_passport,
+            request,
+            stations=stations,
+        )
         observation_only = set(request.get("request_origins", [])) == {
             "observation_board"
         }
@@ -1962,13 +2008,13 @@ def build(
                 **base_passport(request, collected_at=collected_at),
                 "reason": request["request_error"],
             }
-        elif observation_only and due_evidence.get("status") != "PROVEN":
+        elif due_evidence.get("status") != "PROVEN":
             passport = {
                 **base_passport(request, collected_at=collected_at),
                 "reason": due_evidence["reason"],
                 "station_day_collection_due_evidence": due_evidence,
             }
-        elif observation_only and not collection_due:
+        elif not collection_due:
             passport = {
                 **base_passport(request, collected_at=collected_at),
                 "reason": "station_day_registered_closeout_not_due",
@@ -2005,9 +2051,23 @@ def build(
                 **base_passport(request, collected_at=collected_at),
                 "reason": "official_source_adapter_missing",
             }
-        if observation_only:
-            passport["station_day_collection_due_evidence"] = due_evidence
-        if (
+        passport["station_day_collection_due_evidence"] = due_evidence
+        if premature_prior is not None:
+            passport["premature_finalization_evidence_retained"] = premature_prior
+            passport["premature_finalization_repair_status"] = (
+                "PROVEN"
+                if (
+                    passport.get("status") == "PROVEN"
+                    and passport.get("source_finalized") is True
+                    and collection_due
+                )
+                else "NO_EVIDENCE"
+            )
+        if premature_prior is not None:
+            # The old payload remains nested evidence, but cannot be restored
+            # as the canonical final by monotonic-final preservation.
+            pass
+        elif (
             wu_web_opener is not None
             and needs_wu_web_source_repair(prior_passport)
         ):

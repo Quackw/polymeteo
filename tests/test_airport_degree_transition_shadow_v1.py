@@ -76,7 +76,13 @@ def event(*, stale_next: bool = False, missing_next_bid: bool = False) -> dict:
             "current_temp_c": 31.0, "running_daily_max_c": 31.0,
             "official_final_c": None,
         },
-        "model": {"calibration_sample_size": 20},
+        "model": {
+            "calibration_sample_size": 20,
+            "calibration_compatibility": {
+                "status": "PROVEN",
+                "reason": "test_calibration_matches_forecast_ensemble",
+            },
+        },
         "probability_surface": {
             "status": "available", "total_probability_mass": 1.0,
             "rows": [
@@ -121,6 +127,41 @@ def test_joint_surface_keeps_transition_observation_without_unproven_money() -> 
     ]["reasons"]
     assert result["paper_only"] is True
     assert result["safety"]["orders_sent"] is False
+
+
+def test_incompatible_calibration_is_retained_but_cannot_move_shadow_money() -> None:
+    source = event()
+    source["model"]["calibration_compatibility"] = {
+        "status": "BROKEN",
+        "reason": "calibration_anchor_model_incompatible_with_forecast_ensemble",
+        "forecast_models": ["ifs", "aifs", "herbie"],
+        "calibration_anchor_models": ["gfs_seamless"],
+    }
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"),
+    )
+
+    assert result["model"]["calibration_compatibility"]["status"] == "BROKEN"
+    assert result["single_monetary_shadow_selection"] is None
+    contracts = [
+        row["monetary_shadow_contract"]
+        for row in result["strategy_candidates"]
+    ]
+    assert contracts
+    assert all(
+        "calibration_model_horizon_compatibility_not_proven" in row["reasons"]
+        for row in contracts
+    )
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-calibration-broken",
+        "events": [result],
+    }, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["station_specific_calibration_compatibility"]
+    assert invariant["status"] == "BROKEN"
+    assert "WMKK|2026-08-03" in invariant["reason"]
 
 
 def test_hko_reaching_next_degree_is_not_terminal_exact_bucket_proof() -> None:
@@ -1188,6 +1229,7 @@ def test_official_token_settlement_closes_once_and_accounts_pnl() -> None:
 
     settled_event = event()
     settled_event["weather"]["official_final_c"] = 32.0
+    settled_event["weather"]["official_history_finalized"] = True
     settled_payload, state = BUILDER.build_payload(
         {"capture_generation_id": "g-settle", "events": [settled_event]},
         {"rows": [timing()]}, state, stake_usd=1.0, fee_rate=.05,
@@ -1203,6 +1245,61 @@ def test_official_token_settlement_closes_once_and_accounts_pnl() -> None:
     assert state["realized_pnl_usd"] == round(expected, 10)
     assert settled_payload["summary"]["officially_settled_positions"] == 1
     assert settled_payload["summary"]["wins"] == 1
+
+
+def test_exchange_settlement_does_not_promote_intraday_weather_final() -> None:
+    _, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-open", "events": [event()]},
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    position = state["active_positions"]["WMKK|2026-08-03"]
+    token = position["token_id"]
+    provisional = event()
+    provisional["weather"]["official_final_c"] = 32.0
+    provisional["weather"]["official_history_finalized"] = False
+
+    _, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-settle", "events": [provisional]},
+        {"rows": [timing()]}, state, stake_usd=1.0, fee_rate=.05,
+        settlements={token: (1.0, "2026-08-04T00:00:00+00:00")},
+    )
+
+    closed = state["closed_positions"]["WMKK|2026-08-03"]
+    assert closed["official_weather_final_c"] is None
+    assert closed["official_weather_result_confirmed"] is False
+
+
+def test_closeout_board_requires_finalized_source_after_local_rollover() -> None:
+    state = {
+        "closed_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-32", "official_result_confirmed": True,
+                "final_value_per_share": 1.0,
+                "position_pnl_after_costs_usd": 2.0,
+                "official_weather_result_confirmed": False,
+            }
+        }
+    }
+    _, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-no-market", "events": []},
+        {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
+        official_weather_closeouts={"passports": {
+            "WMKK|2026-08-03": {
+                "status": "PROVEN", "source_finalized": True,
+                "official_daily_max_c": 32.0,
+                "station_day_collection_due_evidence": {
+                    "status": "PROVEN", "collection_due": False,
+                },
+                "passport_sha256": "premature",
+            }
+        }},
+    )
+    archived = state["quarantined_accounting_epochs"][0]["closed_positions"][
+        "WMKK|2026-08-03"
+    ]
+    assert archived["official_weather_result_confirmed"] is False
+    assert "official_weather_final_c" not in archived
 
 
 def _set_generation(raw: dict, generation: str, captured_at: str | None = None) -> None:
@@ -1465,10 +1562,14 @@ def test_official_weather_board_can_enrich_closed_position_after_market_disappea
         {"capture_generation_id": "g-no-market", "events": []},
         {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
         official_weather_closeouts={"passports": {
-            "WMKK|2026-08-03": {
-                "status": "PROVEN", "official_daily_max_c": 32.0,
-                "passport_sha256": "abc",
-            }
+                "WMKK|2026-08-03": {
+                    "status": "PROVEN", "official_daily_max_c": 32.0,
+                    "source_finalized": True,
+                    "station_day_collection_due_evidence": {
+                        "status": "PROVEN", "collection_due": True,
+                    },
+                    "passport_sha256": "abc",
+                }
         }},
     )
     assert state["closed_positions"] == {}

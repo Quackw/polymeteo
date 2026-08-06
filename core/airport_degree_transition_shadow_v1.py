@@ -16,7 +16,7 @@ from core.degree_transition_shadow_contract import taker_fee
 
 
 SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
-MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v4"
+MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v5"
 STRATEGIES = (
     "PRE_HIT_NEXT_YES",
     "REHEAT_REVERSAL_YES",
@@ -561,6 +561,11 @@ def monetary_shadow_contract(
         reasons.append("probability_surface_not_available")
     if int(surface.get("calibration_sample_size") or 0) <= 0:
         reasons.append("probability_surface_not_calibrated")
+    calibration_compatibility = (
+        (event.get("model") or {}).get("calibration_compatibility") or {}
+    )
+    if calibration_compatibility.get("status") != "PROVEN":
+        reasons.append("calibration_model_horizon_compatibility_not_proven")
     if economics.get("entry_status") != "executable":
         reasons.append("entry_not_executable")
     # An ask-only quote is retained as settlement research, but is not a
@@ -875,6 +880,7 @@ def build_airport_transition_event(
         "source_status": event.get("source_status"),
         "source_integrity": source_integrity,
         "weather": event.get("weather"),
+        "model": event.get("model"),
         "timing_evidence": _timing_evidence(event, peak_timing),
         "current_bucket_label": current_label,
         "joint_probability_surface": surface,

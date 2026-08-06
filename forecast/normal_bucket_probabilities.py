@@ -11,7 +11,9 @@ from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from project_paths import BASE_DIR
 
 
-_ERROR_CACHE: Dict[str, Tuple[float, List[Tuple[date, float]]]] = {}
+_ERROR_CACHE: Dict[
+    str, Tuple[float, List[Tuple[date, float, str, str, str]]]
+] = {}
 _HASH_CACHE: Dict[str, Tuple[float, str]] = {}
 
 
@@ -26,6 +28,9 @@ class NormalErrorCalibration:
     window: Optional[str] = None
     source_path: Optional[str] = None
     source_sha256: Optional[str] = None
+    anchor_models: Tuple[str, ...] = ()
+    anchor_sources: Tuple[str, ...] = ()
+    anchor_runs: Tuple[str, ...] = ()
 
 
 def _safe_float(value: object) -> Optional[float]:
@@ -61,7 +66,9 @@ def _std(values: Sequence[float], mean_value: float) -> float:
     return math.sqrt(var)
 
 
-def _load_station_errors(path: Path) -> List[Tuple[date, float]]:
+def _load_station_errors(
+    path: Path,
+) -> List[Tuple[date, float, str, str, str]]:
     key = str(path)
     try:
         mtime = path.stat().st_mtime
@@ -71,7 +78,7 @@ def _load_station_errors(path: Path) -> List[Tuple[date, float]]:
     if cached and cached[0] == mtime:
         return cached[1]
 
-    errors: List[Tuple[date, float]] = []
+    errors: List[Tuple[date, float, str, str, str]] = []
     try:
         with path.open("r", encoding="utf-8") as handle:
             reader = csv.DictReader(handle)
@@ -82,7 +89,13 @@ def _load_station_errors(path: Path) -> List[Tuple[date, float]]:
                 err = _safe_float(row.get("forecast_error_c") or row.get("forecast_error"))
                 if err is None:
                     continue
-                errors.append((parsed_date, float(err)))
+                errors.append((
+                    parsed_date,
+                    float(err),
+                    str(row.get("anchor_model") or "").strip().lower(),
+                    str(row.get("anchor_source") or "").strip().lower(),
+                    str(row.get("anchor_run") or "").strip().lower(),
+                ))
     except Exception:
         errors = []
 
@@ -150,11 +163,13 @@ def load_normal_error_calibration(
     # official outcome.  For current/future station-days this also freezes
     # calibration at the decision boundary.
     eligible_errors = [
-        (dt, err) for dt, err in errors
+        row for row in errors
+        for dt in [row[0]]
         if target_date is None or dt < target_date
     ]
     month_errors = [
-        err for dt, err in eligible_errors
+        row for row in eligible_errors
+        for dt in [row[0]]
         if target_month is not None and dt.month == target_month
     ]
     if target_month is not None and len(month_errors) >= int(min_samples):
@@ -163,7 +178,7 @@ def load_normal_error_calibration(
         month = int(target_month)
         window = f"before:{target_date.isoformat()}" if target_date else None
     else:
-        used = [err for _, err in eligible_errors]
+        used = eligible_errors
         method = "all_time"
         month = None
         window = f"before:{target_date.isoformat()}" if target_date else None
@@ -171,8 +186,9 @@ def load_normal_error_calibration(
     if len(used) < 8:
         return None
 
-    mean_err = _mean(used)
-    std_err = _std(used, mean_err)
+    used_errors = [row[1] for row in used]
+    mean_err = _mean(used_errors)
+    std_err = _std(used_errors, mean_err)
     std_err = max(float(std_err), 0.25)
     return NormalErrorCalibration(
         station=station,
@@ -184,6 +200,9 @@ def load_normal_error_calibration(
         window=window,
         source_path=str(path.relative_to(BASE_DIR)) if path.is_relative_to(BASE_DIR) else str(path),
         source_sha256=_file_sha256(path),
+        anchor_models=tuple(sorted({row[2] for row in used if row[2]})),
+        anchor_sources=tuple(sorted({row[3] for row in used if row[3]})),
+        anchor_runs=tuple(sorted({row[4] for row in used if row[4]})),
     )
 
 

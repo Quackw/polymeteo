@@ -931,8 +931,88 @@ def test_wu_open_day_is_not_mislabeled_as_final(tmp_path: Path) -> None:
     )
     passport = board["passports"]["LIMC|2026-08-03"]
     assert passport["status"] == "NO_EVIDENCE"
-    assert passport["reason"] == "current_day_summary_open"
+    assert passport["reason"] == "station_day_registered_closeout_not_due"
     assert passport["official_daily_max_c"] is None
+
+
+def test_current_day_paper_position_cannot_bypass_rollover_via_wu_web(
+    tmp_path: Path,
+) -> None:
+    state = {
+        "active_positions": {
+            "RKSI|2026-08-06": position(
+                "RKSI", "weather_underground_daily_history_summary", "2026-08-06"
+            )
+        }
+    }
+
+    class MustNotFetch:
+        @staticmethod
+        def fetch_wu_daily_history_summary(*args, **kwargs):
+            raise AssertionError("current station day must not fetch final source")
+
+    board = closeouts.build(
+        state,
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        collected_at="2026-08-06T06:21:00Z",
+        wu_context=({"RKSI": {"tz": "Asia/Seoul"}}, MustNotFetch()),
+        wu_web_opener=lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("current station day must not fetch WU web history")
+        ),
+    )
+
+    passport = board["passports"]["RKSI|2026-08-06"]
+    assert passport["status"] == "NO_EVIDENCE"
+    assert passport["reason"] == "station_day_registered_closeout_not_due"
+    assert passport["source_finalized"] is False
+    assert passport["official_daily_max_c"] is None
+    assert passport["request_origins"] == ["paper_position"]
+
+
+def test_premature_stored_final_is_quarantined_instead_of_monotonically_preserved(
+    tmp_path: Path,
+) -> None:
+    state = {"active_positions": {
+        "RKSI|2026-08-06": position(
+            "RKSI", "weather_underground_daily_history_summary", "2026-08-06"
+        )
+    }}
+    request = closeouts.required_station_dates(state)[0]
+    premature = closeouts.finalized_passport(
+        request,
+        collected_at="2026-08-06T06:21:00Z",
+        value_c=35.0,
+        source_url="https://example.test/wu/RKSI",
+        source_observed_at="2026-08-06T06:00:00Z",
+        source_payload_hash="premature",
+        detail={},
+    )
+    premature["passport_sha256"] = closeouts.canonical_hash(
+        closeouts.passport_identity_material(premature)
+    )
+
+    board = closeouts.build(
+        state,
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        previous={"passports": {"RKSI|2026-08-06": premature}},
+        collected_at="2026-08-06T08:00:00Z",
+        wu_context=({"RKSI": {"tz": "Asia/Seoul"}}, object()),
+        wu_web_opener=lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("current station day must not fetch final source")
+        ),
+    )
+
+    passport = board["passports"]["RKSI|2026-08-06"]
+    assert passport["status"] == "NO_EVIDENCE"
+    assert passport["source_finalized"] is False
+    assert passport["official_daily_max_c"] is None
+    assert passport["premature_finalization_repair_status"] == "NO_EVIDENCE"
+    retained = passport["premature_finalization_evidence_retained"]
+    assert retained["status"] == "BROKEN"
+    assert retained["prior_official_daily_max_c"] == 35.0
+    assert retained["decision_influence"] is False
 
 
 def test_bounded_nonfinal_to_final_poll_transition_is_recorded_without_claiming_exact_publication(

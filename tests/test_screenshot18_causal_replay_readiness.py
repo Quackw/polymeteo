@@ -160,6 +160,7 @@ def test_build_exposes_separate_operational_diagnostic_lane(tmp_path):
         },
         calibration_loader=lambda _station, _date: SimpleNamespace(
             sample_size=12, method="all_time", source_sha256="a" * 64,
+            anchor_models=("ifs",),
         ),
     )["rows"][0]
 
@@ -227,6 +228,7 @@ def test_build_accepts_only_causal_expected_wu_source(tmp_path):
         [archive], peaks, settlement, [wu],
         calibration_loader=lambda _station, _date: SimpleNamespace(
             sample_size=12, method="all_time", source_sha256="a" * 64,
+            anchor_models=("ifs",),
         ),
     )
     row = result["rows"][0]
@@ -234,6 +236,7 @@ def test_build_accepts_only_causal_expected_wu_source(tmp_path):
     assert row["causal_replay_readiness_status"] == "PROVEN"
     assert row["money_contract_ready_generations"] == 1
     assert row["causal_probability_calibration"]["status"] == "PROVEN"
+    assert row["causal_probability_calibration"]["compatible_models"] == ["ifs"]
 
     for book_row in book_rows:
         book_row["icao"] = "HKO"
@@ -307,6 +310,41 @@ def test_build_does_not_call_uncalibrated_replay_money_ready(tmp_path):
     assert row["money_contract_ready_generations"] == 0
     assert row["causal_replay_readiness_status"] == "NO_EVIDENCE"
     assert "causal_probability_calibration_before_target_date" in row["missing_evidence"]
+
+
+def test_build_rejects_calibration_from_different_forecast_model(tmp_path):
+    archive = tmp_path / "books.jsonl"
+    archive.write_text(
+        "\n".join(__import__("json").dumps(row) for row in generation()) + "\n"
+    )
+    row = build(
+        {"cases": [{"station": "TEST", "local_date": "2026-07-31"}]},
+        [archive],
+        {
+            "generated_at_utc": "2026-07-28T00:00:00Z",
+            "stations": {"TEST": {"sample_count": 3}},
+        },
+        {
+            "event": {
+                "resolution_status": "resolved",
+                "token_settlements": {"y30": 1.0},
+            }
+        },
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=62,
+            method="rolling_60d",
+            source_sha256="b" * 64,
+            anchor_models=("gfs_seamless",),
+        ),
+    )["rows"][0]
+
+    assert row["causal_probability_calibration"]["status"] == "BROKEN"
+    assert row["causal_probability_calibration"]["forecast_models"] == ["aifs", "ifs"]
+    assert row["causal_probability_calibration"]["anchor_models"] == ["gfs_seamless"]
+    assert row["causal_probability_calibration"]["compatible_models"] == []
+    assert row["money_contract_ready_generations"] == 0
+    assert row["causal_replay_readiness_status"] == "NO_EVIDENCE"
+    assert "causal_probability_calibration_model_mismatch" in row["missing_evidence"]
 
 
 def test_build_does_not_combine_model_and_source_from_different_generations(tmp_path):

@@ -114,14 +114,55 @@ def _next_contiguous_row(
     return None
 
 
-def _model_values(row: Mapping[str, Any]) -> list[float]:
+def _model_values(row: Mapping[str, Any]) -> tuple[list[float], list[str]]:
     features = row.get("model_features") or {}
     values = []
+    identities = []
     for name, key in (("ifs", "tmax_c"), ("aifs", "tmax_c"), ("herbie", "adjusted_tmax_c")):
         value = _num((features.get(name) or {}).get(key))
         if value is not None:
             values.append(value)
-    return values
+            identities.append(name)
+    return values, identities
+
+
+def _calibration_compatibility(
+    calibration: Any,
+    forecast_models: Sequence[str],
+) -> dict[str, Any]:
+    if calibration is None:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "station_calibration_missing",
+            "forecast_models": sorted(set(forecast_models)),
+            "calibration_anchor_models": [],
+        }
+    anchor_models = sorted({
+        str(value or "").strip().lower()
+        for value in getattr(calibration, "anchor_models", ())
+        if str(value or "").strip()
+    })
+    current = sorted({str(value).strip().lower() for value in forecast_models})
+    if not anchor_models:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "calibration_model_provenance_missing",
+            "forecast_models": current,
+            "calibration_anchor_models": [],
+        }
+    if set(anchor_models).isdisjoint(current):
+        return {
+            "status": "BROKEN",
+            "reason": "calibration_anchor_model_incompatible_with_forecast_ensemble",
+            "forecast_models": current,
+            "calibration_anchor_models": anchor_models,
+        }
+    return {
+        "status": "PROVEN",
+        "reason": "calibration_anchor_model_matches_forecast_ensemble",
+        "forecast_models": current,
+        "calibration_anchor_models": anchor_models,
+    }
 
 
 def _quote(
@@ -208,8 +249,16 @@ def build_atomic_probability_passport(
             _num(source_contract.get("market_reference_max_c"))
             if source_aligned else None
         )
-        values = _model_values(first)
-        calibration = calibration_loader(icao, local_date)
+        values, forecast_models = _model_values(first)
+        calibration_candidate = calibration_loader(icao, local_date)
+        calibration_compatibility = _calibration_compatibility(
+            calibration_candidate, forecast_models,
+        )
+        calibration = (
+            calibration_candidate
+            if calibration_compatibility["status"] == "PROVEN"
+            else None
+        )
         if calibration is None:
             mean_error, std_error, sample_size, method = 0.0, 1.5, 0, "fallback"
         else:
@@ -431,13 +480,31 @@ def build_atomic_probability_passport(
                     "std_true_tmax_c": None if base is None else base.std_true_tmax_c,
                     "calibration_method": method,
                     "calibration_sample_size": sample_size,
+                    "forecast_models": forecast_models,
+                    "calibration_compatibility": calibration_compatibility,
+                    "calibration_candidate_method": (
+                        None if calibration_candidate is None
+                        else str(calibration_candidate.method)
+                    ),
+                    "calibration_candidate_sample_size": (
+                        0 if calibration_candidate is None
+                        else int(calibration_candidate.sample_size)
+                    ),
+                    "calibration_candidate_anchor_sources": (
+                        [] if calibration_candidate is None
+                        else list(getattr(calibration_candidate, "anchor_sources", ()))
+                    ),
+                    "calibration_candidate_anchor_runs": (
+                        [] if calibration_candidate is None
+                        else list(getattr(calibration_candidate, "anchor_runs", ()))
+                    ),
                     "calibration_source_path": (
-                        None if calibration is None
-                        else getattr(calibration, "source_path", None)
+                        None if calibration_candidate is None
+                        else getattr(calibration_candidate, "source_path", None)
                     ),
                     "calibration_source_sha256": (
-                        None if calibration is None
-                        else getattr(calibration, "source_sha256", None)
+                        None if calibration_candidate is None
+                        else getattr(calibration_candidate, "source_sha256", None)
                     ),
                 },
                 "probability_surface": {

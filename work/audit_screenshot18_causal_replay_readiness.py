@@ -141,6 +141,7 @@ def compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
     )
     features = row.get("model_features") if isinstance(row.get("model_features"), Mapping) else {}
     model_values = []
+    forecast_models = []
     for source, field in (
         ("ifs", "tmax_c"),
         ("aifs", "tmax_c"),
@@ -150,6 +151,7 @@ def compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
         value = number(source_row.get(field))
         if value is not None:
             model_values.append(value)
+            forecast_models.append(source)
     return {
         "icao": row.get("icao"),
         "local_date": row.get("local_date"),
@@ -164,6 +166,7 @@ def compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "fill_1usd": row.get("fill_1usd"),
         "captured_at_utc": row.get("captured_at_utc"),
         "model_values_c": model_values,
+        "forecast_models": forecast_models,
         "weather_facts": {
             "date_aligned": weather.get("date_aligned"),
             "fresh": weather.get("fresh"),
@@ -311,6 +314,12 @@ def inspect_generation(group: list[dict[str, Any]]) -> dict[str, Any]:
         "legacy_weather": legacy_weather,
         "legacy_operational_source": legacy_operational,
         "model_value_count": len(first.get("model_values_c") or []),
+        "forecast_models": sorted({
+            str(model).lower()
+            for row in group
+            for model in row.get("forecast_models") or []
+            if str(model).strip()
+        }),
         "observed_max_c": observed,
         "captured_at_utc": first.get("captured_at_utc"),
     }
@@ -474,7 +483,31 @@ def build(
         calibration_sample_size = int(
             getattr(calibration, "sample_size", 0) or 0
         )
-        calibration_ready = calibration_sample_size > 0
+        forecast_models = sorted({
+            model
+            for inspection in inspections
+            for model in inspection.get("forecast_models") or []
+        })
+        calibration_anchor_models = sorted({
+            str(model).lower()
+            for model in getattr(calibration, "anchor_models", ()) or ()
+            if str(model).strip()
+        })
+        calibration_model_overlap = sorted(
+            set(forecast_models) & set(calibration_anchor_models)
+        )
+        calibration_ready = bool(
+            calibration_sample_size > 0 and calibration_model_overlap
+        )
+        if calibration_ready:
+            calibration_status = "PROVEN"
+            calibration_failure_reason = None
+        elif calibration_sample_size > 0 and calibration_anchor_models and forecast_models:
+            calibration_status = "BROKEN"
+            calibration_failure_reason = "forecast_calibration_model_mismatch"
+        else:
+            calibration_status = "NO_EVIDENCE"
+            calibration_failure_reason = "calibration_model_provenance_missing"
         source_ready = bool(source or reconstructed_source)
         same_generation_ready = sum(
             row["same_generation_replay_input"] for row in inspections
@@ -505,7 +538,11 @@ def build(
         if not model_ready:
             missing.append("causal_model_values_at_decision_time")
         if not calibration_ready:
-            missing.append("causal_probability_calibration_before_target_date")
+            missing.append(
+                "causal_probability_calibration_model_mismatch"
+                if calibration_status == "BROKEN"
+                else "causal_probability_calibration_before_target_date"
+            )
         if not same_generation_ready:
             missing.append("same_generation_weather_model_books")
         if not peak_causal:
@@ -522,7 +559,11 @@ def build(
         if not model_ready:
             diagnostic_missing.append("causal_model_values_at_decision_time")
         if not calibration_ready:
-            diagnostic_missing.append("causal_probability_calibration_before_target_date")
+            diagnostic_missing.append(
+                "causal_probability_calibration_model_mismatch"
+                if calibration_status == "BROKEN"
+                else "causal_probability_calibration_before_target_date"
+            )
         if not operational_diagnostic_same_generation_ready:
             diagnostic_missing.append("same_generation_operational_weather_model_books")
         if not peak_causal:
@@ -552,10 +593,14 @@ def build(
                 same_generation_ready if calibration_ready else 0
             ),
             "causal_probability_calibration": {
-                "status": "PROVEN" if calibration_ready else "NO_EVIDENCE",
+                "status": calibration_status,
+                "failure_reason": calibration_failure_reason,
                 "sample_size": calibration_sample_size,
                 "method": getattr(calibration, "method", None),
                 "source_sha256": getattr(calibration, "source_sha256", None),
+                "forecast_models": forecast_models,
+                "anchor_models": calibration_anchor_models,
+                "compatible_models": calibration_model_overlap,
                 "target_local_date": local_date,
             },
             "expected_settlement_source": settlement_source or None,
