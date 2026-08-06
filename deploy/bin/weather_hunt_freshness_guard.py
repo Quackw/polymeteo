@@ -19,6 +19,11 @@ REQUIRED_PREFIXES = (
 )
 PAPER_EVIDENCE_HEALTH = "PAPER_EVIDENCE_HEALTH.json"
 ACCEPTABLE_PAPER_EVIDENCE_STATUSES = {"proven", "needs_evidence"}
+DAY_STATE_GUARD = "weather_day_state_guard.json"
+UPSTREAM_DAY_STATE_STEPS = {
+    "refresh_weather_cycle",
+    "guard_day_state_full_snapshot",
+}
 NONCRITICAL_STATUSES = {
     "blocked_integrity",
     "running",
@@ -30,6 +35,49 @@ NONCRITICAL_STATUSES = {
 def latest_file(prefix: str, outputs: Path = OUTPUTS) -> Path | None:
     candidates = list(outputs.glob(f"{prefix}*.json"))
     return max(candidates, key=lambda path: path.stat().st_mtime) if candidates else None
+
+
+def active_cycle_evidence(payload: dict) -> bool:
+    steps = payload.get("last_steps")
+    if not isinstance(steps, list) or not steps:
+        return False
+    last = steps[-1]
+    return (
+        isinstance(last, dict)
+        and str(last.get("name") or "") == "cycle_started"
+        and str(last.get("status") or "").lower() == "running"
+    )
+
+
+def upstream_day_state_degradation(
+    payload: dict,
+    *,
+    outputs: Path,
+    now: float,
+    max_age_sec: int,
+) -> bool:
+    failed = payload.get("failed_steps")
+    failed_steps = {str(value) for value in failed} if isinstance(failed, list) else set()
+    if (
+        "guard_day_state_full_snapshot" not in failed_steps
+        or not failed_steps.issubset(UPSTREAM_DAY_STATE_STEPS)
+    ):
+        return False
+    guard_path = outputs / DAY_STATE_GUARD
+    if not guard_path.is_file() or now - guard_path.stat().st_mtime > max_age_sec:
+        return False
+    try:
+        guard = json.loads(guard_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    health = guard.get("merged_health") or guard.get("current_health") or {}
+    return (
+        str(guard.get("status") or "").lower() == "degraded"
+        and isinstance(health, dict)
+        and health.get("all_observations_retained") is True
+        and health.get("blocking_signal_filter_added") is False
+        and guard.get("stale_snapshot_promoted_as_healthy") is False
+    )
 
 
 def check(max_age_sec: int, outputs: Path = OUTPUTS) -> tuple[list[str], list[str]]:
@@ -54,7 +102,16 @@ def check(max_age_sec: int, outputs: Path = OUTPUTS) -> tuple[list[str], list[st
         if status == "ok":
             continue
         finding = f"{path.name}:status:{status or 'missing'}"
-        if status in NONCRITICAL_STATUSES:
+        if active_cycle_evidence(payload):
+            warnings.append(f"{path.name}:status:running")
+        elif upstream_day_state_degradation(
+            payload,
+            outputs=outputs,
+            now=now,
+            max_age_sec=max_age_sec,
+        ):
+            warnings.append(f"{path.name}:upstream_day_state_degraded")
+        elif status in NONCRITICAL_STATUSES:
             warnings.append(finding)
         else:
             problems.append(finding)

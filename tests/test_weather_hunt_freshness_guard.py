@@ -107,3 +107,83 @@ def test_needs_evidence_is_truthful_healthy_runtime_state(tmp_path):
 
     assert problems == []
     assert warnings == []
+
+
+def test_fresh_retained_upstream_degradation_does_not_restart_local_loop(tmp_path):
+    (tmp_path / "weather_live_preprint_loop_2026-08-03.json").write_text(
+        json.dumps(
+            {
+                "status": "error",
+                "failed_steps": [
+                    "refresh_weather_cycle",
+                    "guard_day_state_full_snapshot",
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path)
+    (tmp_path / "weather_day_state_guard.json").write_text(
+        json.dumps(
+            {
+                "status": "degraded",
+                "stale_snapshot_promoted_as_healthy": False,
+                "merged_health": {
+                    "all_observations_retained": True,
+                    "blocking_signal_filter_added": False,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == []
+    assert warnings == [
+        "weather_live_preprint_loop_2026-08-03.json:upstream_day_state_degraded"
+    ]
+
+
+def test_upstream_degradation_without_truth_contract_still_fails(tmp_path):
+    (tmp_path / "weather_live_preprint_loop_2026-08-03.json").write_text(
+        json.dumps(
+            {
+                "status": "error",
+                "failed_steps": ["guard_day_state_full_snapshot"],
+            }
+        ),
+        encoding="utf-8",
+    )
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path)
+    (tmp_path / "weather_day_state_guard.json").write_text(
+        json.dumps({"status": "degraded"}), encoding="utf-8"
+    )
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == ["weather_live_preprint_loop_2026-08-03.json:status:error"]
+    assert warnings == []
+
+
+def test_fresh_cycle_started_evidence_does_not_restart_active_loop(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "ok")
+    (tmp_path / "weather_hot_city_watch_loop_2026-08-03.json").write_text(
+        json.dumps(
+            {
+                "status": "error",
+                "last_steps": [{"name": "cycle_started", "status": "running"}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    write_paper_health(tmp_path)
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == []
+    assert warnings == [
+        "weather_hot_city_watch_loop_2026-08-03.json:status:running"
+    ]
