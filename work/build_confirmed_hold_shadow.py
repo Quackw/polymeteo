@@ -14,6 +14,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import tempfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -39,6 +40,7 @@ SAFETY = {
     "live_changed": False,
     "risk_changed": False,
 }
+TOKEN_ID_PATTERN = re.compile(rb'"token_id"\s*:\s*"([^"\\]+)"')
 
 
 def now_utc() -> str:
@@ -281,14 +283,19 @@ def scan_jsonl(
                 # the completed line instead of silently losing it.
                 stream.seek(line_start)
                 break
+            token_match = TOKEN_ID_PATTERN.search(raw)
+            if token_match is None:
+                continue
+            token = token_match.group(1).decode("ascii", errors="ignore")
+            if token not in tokens:
+                continue
             try:
                 row = json.loads(raw.decode("utf-8", errors="replace"))
             except json.JSONDecodeError:
                 continue
             if not isinstance(row, dict):
                 continue
-            token = str(row.get("token_id") or "")
-            if token not in tokens:
+            if str(row.get("token_id") or "") != token:
                 continue
             process_book_row(candidates[token], evaluations[token], row)
             processed += 1

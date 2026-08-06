@@ -234,3 +234,14 @@ def test_first_candidate_backfill_reads_verified_cold_gzip_archive(
         item["status"] == "archive_unchanged_cached"
         for item in repeated_state["last_scans"]
     )
+
+
+def test_non_candidate_lines_are_skipped_before_json_decoding(tmp_path: Path) -> None:
+    outputs = setup(tmp_path)
+    book = outputs / "temperature_ladder_books/books_2026-08-05.jsonl"
+    with book.open("a", encoding="utf-8") as stream:
+        stream.write('{"token_id":"not-a-candidate",BROKEN_JSON\n')
+    report, _ = build(outputs, {})
+    assert report["rows"][0]["confirmation_at_tp"] == (
+        "TARGET_REACHED_NOT_GUARANTEED"
+    )
