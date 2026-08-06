@@ -64,6 +64,42 @@ def test_legacy_weather_does_not_become_v12_source_proof():
     assert result["explicit_source_contract"] is False
 
 
+def test_station_bound_legacy_weather_is_diagnostic_only():
+    rows = generation()
+    for row in rows:
+        row["weather_facts"].pop("market_source_contract_v10")
+        row["weather_facts"].update({
+            "source": "NOAA txt",
+            "observation_age_minutes": 4.0,
+            "observed_max_observation_id": "TEST|2026-07-31|30.2|09:55",
+            "verification_ready": True,
+            "stale_flags": [],
+        })
+    result = inspect_generation(rows)
+    assert result["legacy_operational_source"] is True
+    assert result["explicit_source_contract"] is False
+
+
+def test_legacy_operational_source_rejects_wrong_station_or_stale_age():
+    rows = generation()
+    for row in rows:
+        row["weather_facts"].pop("market_source_contract_v10")
+        row["weather_facts"].update({
+            "source": "NOAA txt",
+            "observation_age_minutes": 4.0,
+            "observed_max_observation_id": "OTHER|2026-07-31|30.2|09:55",
+            "verification_ready": True,
+            "stale_flags": [],
+        })
+    assert inspect_generation(rows)["legacy_operational_source"] is False
+    for row in rows:
+        row["weather_facts"]["observed_max_observation_id"] = (
+            "TEST|2026-07-31|30.2|09:55"
+        )
+        row["weather_facts"]["observation_age_minutes"] = 31.0
+    assert inspect_generation(rows)["legacy_operational_source"] is False
+
+
 def test_compaction_drops_large_unneeded_payloads():
     row = generation()[0]
     row["model_features"] = {"large": "x" * 10_000}
@@ -92,6 +128,45 @@ def test_build_preserves_no_evidence_for_missing_contract(monkeypatch, tmp_path)
     assert row["legacy_diagnostic_only"] is True
     assert row["causal_replay_readiness_status"] == "NO_EVIDENCE"
     assert "causal_station_source_at_decision_time" in row["missing_evidence"]
+
+
+def test_build_exposes_separate_operational_diagnostic_lane(tmp_path):
+    book_rows = generation()
+    for row in book_rows:
+        row["weather_facts"].pop("market_source_contract_v10")
+        row["weather_facts"].update({
+            "source": "NOAA txt",
+            "observation_age_minutes": 4.0,
+            "observed_max_observation_id": "TEST|2026-07-31|30.2|09:55",
+            "verification_ready": True,
+            "stale_flags": [],
+        })
+    archive = tmp_path / "books.jsonl"
+    archive.write_text(
+        "\n".join(__import__("json").dumps(row) for row in book_rows) + "\n"
+    )
+    result = build(
+        {"cases": [{"station": "TEST", "local_date": "2026-07-31"}]},
+        [archive],
+        {
+            "generated_at_utc": "2026-07-28T00:00:00Z",
+            "stations": {"TEST": {"sample_count": 3}},
+        },
+        {
+            "event": {
+                "resolution_status": "resolved",
+                "token_settlements": {"y30": 1.0},
+            }
+        },
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12, method="all_time", source_sha256="a" * 64,
+        ),
+    )["rows"][0]
+
+    assert result["causal_replay_readiness_status"] == "NO_EVIDENCE"
+    assert result["operational_diagnostic_replay_status"] == "PROVEN"
+    assert result["operational_diagnostic_is_not_v12_proof"] is True
+    assert result["legacy_operational_source_generations"] == 1
 
 
 def test_wu_join_is_causal_and_date_aligned():

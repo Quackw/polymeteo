@@ -31,6 +31,7 @@ from work.audit_screenshot18_causal_replay_readiness import (  # noqa: E402
     causal_wu_join,
     compact_row,
     inspect_generation,
+    legacy_operational_source_evidence,
     load_wu_snapshots,
     number,
     rows,
@@ -109,6 +110,95 @@ def _source_contract(
     }
 
 
+def _legacy_operational_source_contract(
+    station: str,
+    local_date: str,
+    evidence: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Build a diagnostic-only contract from weather frozen with the books."""
+
+    source_snapshot = evidence["source_snapshot_utc"]
+    return {
+        "schema_version": "market_source_contract_v10",
+        "source_status": "legacy_operational_diagnostic_only",
+        "date_aligned": True,
+        "market_station": station,
+        "physical_pass_station": station,
+        "settlement_station": station,
+        "market_reference_source": "legacy_operational_station_source",
+        "market_reference_max_c": evidence["observed_max_c"],
+        "operational_running_daily_max_c": evidence["observed_max_c"],
+        "market_current_temp_c": evidence.get("current_temp_c"),
+        "market_final_daily_max_c": None,
+        "source_local_date": local_date,
+        "source_observed_at_utc": None,
+        "source_fetched_at_utc": source_snapshot.isoformat(),
+        "observation_age_minutes": round(
+            float(evidence["observation_age_minutes"]), 6
+        ),
+        "source_age_minutes": round(
+            float(evidence["observation_age_minutes"]), 6
+        ),
+        "fetch_age_minutes": round(
+            max(
+                0.0,
+                (
+                    evidence["decision_at_utc"] - source_snapshot
+                ).total_seconds() / 60.0,
+            ),
+            6,
+        ),
+        "bucket_rule": "one_decimal_floor" if station == "HKO" else "market_intervals",
+        "legacy_operational_source": evidence.get("source"),
+        "legacy_observed_max_observation_id": evidence.get(
+            "observed_max_observation_id"
+        ),
+        "legacy_observation_time_status": "captured_age_only",
+        "strict_settlement_source_aligned": False,
+        "diagnostic_only": True,
+        "decision_influence": False,
+    }
+
+
+def _diagnostic_operational_weather_context(
+    row: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Retain the causal weather fields needed by the existing physics core.
+
+    The legacy book archive did not contain a fifth-layer decision journal,
+    but it did freeze a station observation beside every book.  Keeping this
+    compact subset lets a separate diagnostic replay evaluate that observation
+    with the canonical aviation-weather function.  It is provenance only and
+    never changes the atomic source contract or strict v12 evidence.
+    """
+
+    weather = (
+        row.get("weather_facts")
+        if isinstance(row.get("weather_facts"), Mapping)
+        else {}
+    )
+    fields = (
+        "observation_utc", "weather_snapshot_utc", "source_snapshot_utc",
+        "observation_age_minutes", "observation_cadence_minutes",
+        "local_time", "day_state", "time_of_day_phase", "temperature_phase",
+        "closeout_mode", "current_temp_c", "observed_max_c", "remaining_gain_c",
+        "trend_15m_c", "trend_30m_c", "trend_60m_c",
+        "cloud_cover_category", "cloud_cover_pct", "low_cloud_pct",
+        "sun_shortwave_wm2", "clear_sky_shortwave_wm2",
+        "cloud_cover_change_30m_pct", "shortwave_change_30m_wm2",
+        "humidity_pct", "dewpoint_c", "wind_speed_knots", "wind_gust_knots",
+        "wind_direction_deg", "precip_mm_h", "cape_jkg", "lifted_index",
+        "t850_c", "t925_c", "phenomena", "recent_precipitation_60m",
+        "sea_breeze_arrived", "cold_advection", "minutes_to_window_end",
+        "source_conflict_flags", "verification_ready", "date_aligned", "fresh",
+    )
+    return {
+        "icao": str(row.get("icao") or "").upper(),
+        "local_date": str(row.get("local_date") or ""),
+        **{field: weather.get(field) for field in fields},
+    }
+
+
 def _generation_identity(key: tuple[str, str, str, str]) -> str:
     return "historical-" + hashlib.sha256("|".join(key).encode("utf-8")).hexdigest()[:24]
 
@@ -165,23 +255,40 @@ def _flush_generation(
     wu_index: Mapping[tuple[str, str], list[dict[str, Any]]],
     output_dir: Path,
     calibration_loader: Callable[[str, str], Any],
+    source_mode: str,
 ) -> dict[str, Any]:
     station, local_date, original_generation, event_slug = key
     inspection = inspect_generation([compact_row(row) for row in group])
     decision_at = generation_decision_time(
         group, inspection.get("captured_at_utc")
     )
-    wu = causal_wu_join(
-        wu_index.get((station, local_date), []),
-        inspection.get("captured_at_utc"),
-        local_date,
-    )
+    wu = None
+    legacy_operational = None
+    if source_mode == "strict_settlement_aligned":
+        wu = causal_wu_join(
+            wu_index.get((station, local_date), []),
+            inspection.get("captured_at_utc"),
+            local_date,
+        )
+    elif source_mode == "legacy_operational_diagnostic":
+        legacy_operational = legacy_operational_source_evidence(
+            group[0], decision_at=decision_at,
+        )
     if decision_at is None:
         return {"status": "NO_EVIDENCE", "reason": "capture_time_missing"}
     if not inspection["four_roles"] or not inspection["three_entry_asks"]:
         return {"status": "NO_EVIDENCE", "reason": "four_role_entry_books_missing"}
-    if wu is None:
+    if source_mode == "strict_settlement_aligned" and wu is None:
         return {"status": "NO_EVIDENCE", "reason": "causal_wu_source_missing"}
+    if source_mode == "legacy_operational_diagnostic" and legacy_operational is None:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "captured_station_operational_source_missing",
+        }
+    if source_mode not in {
+        "strict_settlement_aligned", "legacy_operational_diagnostic",
+    }:
+        return {"status": "BROKEN", "reason": "unknown_replay_source_mode"}
     if not group or _model_count(group[0]) < 2:
         return {"status": "NO_EVIDENCE", "reason": "causal_model_values_missing"}
     calibration = calibration_loader(station, local_date)
@@ -192,7 +299,22 @@ def _flush_generation(
         }
 
     generation = _generation_identity(key)
-    contract = _source_contract(station, local_date, decision_at, wu)
+    assert wu is not None or legacy_operational is not None
+    contract = (
+        _source_contract(station, local_date, decision_at, wu)
+        if wu is not None
+        else _legacy_operational_source_contract(
+            station, local_date, legacy_operational
+        )
+    )
+    observed_max_c = (
+        wu["max_c"] if wu is not None
+        else legacy_operational["observed_max_c"]
+    )
+    source_snapshot_utc = (
+        wu["observed"].isoformat() if wu is not None
+        else legacy_operational["source_snapshot_utc"].isoformat()
+    )
     prepared = []
     for original in group:
         row = dict(original)
@@ -201,8 +323,8 @@ def _flush_generation(
             "market_source_contract_v10": contract,
             "date_aligned": True,
             "fresh": True,
-            "observed_max_c": wu["max_c"],
-            "source_snapshot_utc": wu["observed"].isoformat(),
+            "observed_max_c": observed_max_c,
+            "source_snapshot_utc": source_snapshot_utc,
         })
         row.update({
             "icao": station,
@@ -250,8 +372,23 @@ def _flush_generation(
         "local_date": local_date,
         "original_generation_key": original_generation,
         "decision_at_after_last_book_utc": decision_at.isoformat(),
-        "causal_weather_observed_at_utc": wu["observed"].isoformat(),
-        "causal_weather_captured_at_utc": wu["captured"].isoformat(),
+        "replay_source_mode": source_mode,
+        "strict_settlement_source_aligned": (
+            source_mode == "strict_settlement_aligned"
+        ),
+        "diagnostic_only": source_mode != "strict_settlement_aligned",
+        "diagnostic_operational_weather_context": (
+            _diagnostic_operational_weather_context(group[0])
+            if source_mode == "legacy_operational_diagnostic"
+            else None
+        ),
+        "causal_weather_observed_at_utc": (
+            wu["observed"].isoformat() if wu is not None else None
+        ),
+        "causal_weather_captured_at_utc": (
+            wu["captured"].isoformat() if wu is not None
+            else legacy_operational["source_snapshot_utc"].isoformat()
+        ),
         "official_settlement_joined": False,
         "official_final_joined": False,
         "decision_influence": False,
@@ -271,15 +408,27 @@ def export(
     output_dir: Path,
     *,
     calibration_loader: Callable[[str, str], Any] | None = None,
+    include_operational_diagnostic: bool = False,
 ) -> dict[str, Any]:
     if calibration_loader is None:
         calibration_loader = causal_calibration
-    allowed = {
-        (str(row.get("station") or "").upper(), str(row.get("local_date") or ""))
-        for row in readiness.get("rows") or []
-        if isinstance(row, Mapping)
-        and row.get("causal_replay_readiness_status") == "PROVEN"
-    }
+    allowed: dict[tuple[str, str], str] = {}
+    for row in readiness.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        key = (
+            str(row.get("station") or "").upper(),
+            str(row.get("local_date") or ""),
+        )
+        if not all(key):
+            continue
+        if row.get("causal_replay_readiness_status") == "PROVEN":
+            allowed[key] = "strict_settlement_aligned"
+        elif (
+            include_operational_diagnostic
+            and row.get("operational_diagnostic_replay_status") == "PROVEN"
+        ):
+            allowed[key] = "legacy_operational_diagnostic"
     wu_index = load_wu_snapshots(wu_paths)
     output_dir.mkdir(parents=True, exist_ok=True)
     current_key: tuple[str, str, str, str] | None = None
@@ -313,6 +462,7 @@ def export(
                 wu_index=wu_index,
                 output_dir=output_dir,
                 calibration_loader=calibration_loader,
+                source_mode=allowed[current_key[:2]],
             )
             status = str(result["status"])
             counts[status] += 1
@@ -349,7 +499,13 @@ def export(
     manifest = {
         "schema_version": "screenshot18_causal_replay_inputs_v1",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "allowed_cases": sorted("|".join(key) for key in allowed),
+        "allowed_cases": sorted(
+            [
+                {"case": "|".join(key), "source_mode": mode}
+                for key, mode in allowed.items()
+            ],
+            key=lambda row: row["case"],
+        ),
         "counts": counts,
         "no_evidence_reasons": dict(sorted(reasons.items())),
         "duplicate_generations_deduplicated": duplicate_generations_deduplicated,
@@ -357,6 +513,8 @@ def export(
         "negative_set_preserved": True,
         "settlement_used_at_decision_time": False,
         "official_final_used_at_decision_time": False,
+        "includes_operational_diagnostic": include_operational_diagnostic,
+        "operational_diagnostic_is_not_v12_proof": True,
         "safety": {
             "paper_only": True,
             "shadow_only": True,
@@ -377,12 +535,14 @@ def main() -> int:
     parser.add_argument("--archive", type=Path, action="append", required=True)
     parser.add_argument("--wu-snapshot", type=Path, action="append", required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--include-operational-diagnostic", action="store_true")
     args = parser.parse_args()
     result = export(
         read_json(args.readiness),
         args.archive,
         args.wu_snapshot,
         args.output_dir,
+        include_operational_diagnostic=args.include_operational_diagnostic,
     )
     print(json.dumps(result["counts"], sort_keys=True))
     return 1 if result["counts"]["BROKEN"] else 0

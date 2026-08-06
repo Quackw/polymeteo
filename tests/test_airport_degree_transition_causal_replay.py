@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 
+import work.replay_airport_degree_transition_shadow_v1 as replay_module
+
 from work.replay_airport_degree_transition_shadow_v1 import (
     causal_timing_at,
     expected_cases_from_readiness,
@@ -150,6 +152,26 @@ def test_expected_cases_preserve_no_evidence_control_rows():
     }
 
 
+def test_expected_cases_can_read_operational_diagnostic_lane():
+    result = expected_cases_from_readiness(
+        {"rows": [{
+            "station": "OPKC",
+            "local_date": "2026-07-31",
+            "causal_replay_readiness_status": "NO_EVIDENCE",
+            "operational_diagnostic_replay_status": "PROVEN",
+            "operational_diagnostic_same_generation_ready_generations": 7,
+            "operational_diagnostic_missing_evidence": [],
+        }]},
+        mode="operational-diagnostic",
+    )
+
+    assert result[("OPKC", "2026-07-31")] == {
+        "status": "PROVEN",
+        "missing_evidence": [],
+        "same_generation_replay_ready_generations": 7,
+    }
+
+
 def test_replay_report_keeps_expected_case_without_snapshot():
     report = replay(
         [], {"rows": []}, stake_usd=1.0, fee_rate=0.05,
@@ -166,3 +188,70 @@ def test_replay_report_keeps_expected_case_without_snapshot():
     assert report["causal_input_no_evidence_cases"] == 1
     assert report["case_results"][0]["icao"] == "HKO"
     assert report["case_results"][0]["causal_snapshot_count"] == 0
+
+
+def test_replay_separates_repeated_selection_from_actual_money_movement(
+    tmp_path, monkeypatch,
+):
+    paths = []
+    for index, captured in enumerate(
+        ("2026-07-31T03:15:00Z", "2026-07-31T03:20:00Z"), start=1
+    ):
+        path = tmp_path / f"{index}.json"
+        path.write_text(json.dumps({
+            "capture_generation_id": f"g{index}",
+            "captured_at_utc": captured,
+            "events": [{"icao": "RKPK", "local_date": "2026-07-31"}],
+        }))
+        paths.append(path)
+
+    calls = {"count": 0}
+
+    def fake_build_payload(atomic, timing, state, **kwargs):
+        calls["count"] += 1
+        action = "OPEN" if calls["count"] == 1 else "HOLD"
+        event = {
+            "icao": "RKPK", "city": "Busan", "local_date": "2026-07-31",
+            "capture_generation_id": atomic["capture_generation_id"],
+            "source_status": "complete", "selection_status": "selected",
+            "single_monetary_shadow_selection": {
+                "strategy": "PRE_HIT_NEXT_YES", "role": "higher_step_1_yes",
+            },
+            "timing_evidence": {"status": "causal_available"},
+            "strategy_observations": {}, "strategy_candidates": [], "weather": {},
+        }
+        next_state = {
+            "active_positions": {}, "closed_positions": {},
+            "cash_usd": 1.0, "realized_pnl_usd": 0.0,
+        }
+        return {
+            "events": [event],
+            "portfolio_actions": [{
+                "exposure_key": "RKPK|2026-07-31", "action": action,
+            }],
+        }, next_state
+
+    monkeypatch.setattr(replay_module, "build_payload", fake_build_payload)
+    monkeypatch.setattr(
+        replay_module, "build_health",
+        lambda payload, state: {"overall_status": "PROVEN"},
+    )
+    monkeypatch.setattr(
+        replay_module, "apply_official_settlements", lambda *args, **kwargs: {},
+    )
+    monkeypatch.setattr(
+        replay_module, "attach_official_weather_to_closed_positions",
+        lambda *args, **kwargs: None,
+    )
+
+    report = replay_module.replay(
+        paths, {"rows": []}, stake_usd=1.0, fee_rate=0.05,
+    )
+
+    assert report["selection_status_counts"] == {"selected": 2}
+    assert report["portfolio_action_counts"] == {"HOLD": 1, "OPEN": 1}
+    assert report["money_movement_count"] == 1
+    assert report["money_movement_counts_by_case"] == {
+        "RKPK|2026-07-31": 1,
+    }
+    assert report["case_results"][0]["money_movement_count"] == 1

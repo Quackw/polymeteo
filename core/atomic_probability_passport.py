@@ -13,6 +13,7 @@ from forecast.bucket_probability_surface import build_normal_ensemble_surface, n
 SCHEMA_VERSION = "atomic_probability_passport_v1"
 FORMULA_VERSION = "market_interval_normal_calibrated_v1"
 PROBABILITY_MASS_TOLERANCE = 0.001
+INTERVAL_BOUNDARY_TOLERANCE_C = 1e-6
 
 
 def _num(value: Any) -> float | None:
@@ -81,6 +82,32 @@ def _conditional_interval_probability(
 
 def _inside(value: float, low: float | None, high: float | None) -> bool:
     return (low is None or value >= low) and (high is None or value < high)
+
+
+def _next_contiguous_row(
+    current: Mapping[str, Any] | None,
+    rows: Sequence[Mapping[str, Any]],
+) -> Mapping[str, Any] | None:
+    """Return the next physical market interval, never the next listed row.
+
+    Markets can temporarily omit one or more degree buckets.  Treating the
+    next surviving row as ``+1`` silently changes the weather meaning of the
+    role (for example 36 C -> 39 C).  Adjacency is therefore defined by the
+    normalized interval boundary shared by the two market buckets.
+    """
+
+    if not isinstance(current, Mapping):
+        return None
+    _, current_high = _interval(current)
+    if current_high is None:
+        return None
+    for candidate in rows:
+        candidate_low, _ = _interval(candidate)
+        if candidate_low is None:
+            continue
+        if abs(candidate_low - current_high) <= INTERVAL_BOUNDARY_TOLERANCE_C:
+            return candidate
+    return None
 
 
 def _model_values(row: Mapping[str, Any]) -> list[float]:
@@ -241,8 +268,8 @@ def build_atomic_probability_passport(
             for row in event_rows
         }
         current_yes = yes_rows[current_index] if current_index is not None else None
-        next_yes = yes_rows[current_index + 1] if current_index is not None and current_index + 1 < len(yes_rows) else None
-        next2_yes = yes_rows[current_index + 2] if current_index is not None and current_index + 2 < len(yes_rows) else None
+        next_yes = _next_contiguous_row(current_yes, yes_rows)
+        next2_yes = _next_contiguous_row(next_yes, yes_rows)
         current_no = None if current_yes is None else by_side_label.get(("NO", str(current_yes.get("bucket_label") or "")))
         roles = {
             "current_yes": _quote(current_yes),
@@ -299,6 +326,22 @@ def build_atomic_probability_passport(
         capture_local_date = _local_date(
             weather.get("capture_local_time") or weather.get("local_time")
         )
+        # A finite current/next interval proves that a hotter adjacent role
+        # should exist.  If its row is absent, keep every surviving market row
+        # but do not advertise the current-day four-role capture as complete.
+        # Historical/future partial ladders remain explicit pending evidence.
+        _, current_high = _interval(current_yes or {})
+        _, next_high = _interval(next_yes or {})
+        roles_expected_now = not capture_local_date or local_date == capture_local_date
+        if roles_expected_now and current_high is not None and next_yes is None:
+            missing.append("higher_step_1_yes")
+        if (
+            roles_expected_now
+            and next_yes is not None
+            and next_high is not None
+            and next2_yes is None
+        ):
+            missing.append("higher_step_2_yes")
         future_event_pending = bool(
             capture_local_date and local_date and local_date > capture_local_date
         )

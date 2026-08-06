@@ -88,6 +88,63 @@ def test_export_builds_causal_atomic_without_settlement(tmp_path):
     assert payload["historical_replay_provenance"]["official_settlement_joined"] is False
 
 
+def test_export_operational_diagnostic_is_separate_from_strict_v12(tmp_path):
+    book = tmp_path / "books.jsonl"
+    rows = []
+    for label, low, high in (("30", 29.5, 30.5), ("31", 30.5, 31.5), ("32", 31.5, 32.5)):
+        rows.extend((
+            _row("YES", label, low, high, "y" + label),
+            _row("NO", label, low, high, "n" + label),
+        ))
+    for row in rows:
+        row["weather_facts"].update({
+            "source": "NOAA txt",
+            "source_snapshot_utc": "2026-07-30T14:59:00Z",
+            "observation_age_minutes": 4.0,
+            "observed_max_observation_id": "KATL|2026-07-30|30|10:55",
+            "verification_ready": True,
+            "stale_flags": [],
+            "current_temp_c": 29.0,
+        })
+    book.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    readiness = {"rows": [{
+        "station": "KATL",
+        "local_date": "2026-07-30",
+        "causal_replay_readiness_status": "NO_EVIDENCE",
+        "operational_diagnostic_replay_status": "PROVEN",
+    }]}
+    calibration = lambda _station, _date: SimpleNamespace(
+        sample_size=12, mean_error_c=0.0, std_error_c=1.0,
+        method="all_time",
+    )
+
+    strict = export(
+        readiness, [book], [], tmp_path / "strict",
+        calibration_loader=calibration,
+    )
+    diagnostic = export(
+        readiness, [book], [], tmp_path / "diagnostic",
+        calibration_loader=calibration,
+        include_operational_diagnostic=True,
+    )
+
+    assert strict["counts"]["EXPORTED"] == 0
+    assert diagnostic["counts"] == {
+        "EXPORTED": 1, "NO_EVIDENCE": 0, "BROKEN": 0,
+    }
+    exported = [
+        path for path in (tmp_path / "diagnostic").glob("*.json")
+        if path.name != "manifest.json"
+    ]
+    payload = json.loads(exported[0].read_text())
+    provenance = payload["historical_replay_provenance"]
+    assert provenance["replay_source_mode"] == "legacy_operational_diagnostic"
+    assert provenance["strict_settlement_source_aligned"] is False
+    assert provenance["diagnostic_only"] is True
+    contract = payload["events"][0]["weather"]
+    assert contract["source"] == "legacy_operational_station_source"
+
+
 def test_export_default_calibration_loader_uses_historical_cutoff(monkeypatch, tmp_path):
     calls = []
     monkeypatch.setattr(

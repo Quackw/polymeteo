@@ -244,12 +244,29 @@ def monetary_rejection_reasons(event: Mapping[str, Any]) -> list[str]:
 
 def expected_cases_from_readiness(
     readiness: Mapping[str, Any] | None,
+    *,
+    mode: str = "strict",
 ) -> dict[tuple[str, str], dict[str, Any]]:
     """Retain the full control set, including cases with no replay input."""
 
     result: dict[tuple[str, str], dict[str, Any]] = {}
     if not isinstance(readiness, Mapping):
         return result
+    status_field = (
+        "operational_diagnostic_replay_status"
+        if mode == "operational-diagnostic"
+        else "causal_replay_readiness_status"
+    )
+    missing_field = (
+        "operational_diagnostic_missing_evidence"
+        if mode == "operational-diagnostic"
+        else "missing_evidence"
+    )
+    generation_field = (
+        "operational_diagnostic_same_generation_ready_generations"
+        if mode == "operational-diagnostic"
+        else "same_generation_replay_ready_generations"
+    )
     for row in readiness.get("rows") or []:
         if not isinstance(row, Mapping):
             continue
@@ -261,13 +278,13 @@ def expected_cases_from_readiness(
             continue
         result[key] = {
             "status": str(
-                row.get("causal_replay_readiness_status") or "NO_EVIDENCE"
+                row.get(status_field) or "NO_EVIDENCE"
             ),
             "missing_evidence": sorted(
-                str(value) for value in row.get("missing_evidence") or []
+                str(value) for value in row.get(missing_field) or []
             ),
             "same_generation_replay_ready_generations": int(
-                row.get("same_generation_replay_ready_generations") or 0
+                row.get(generation_field) or 0
             ),
         }
     return result
@@ -285,13 +302,28 @@ def replay(
     ordered = sorted(snapshots, key=lambda path: (_capture_key(path), str(path)))
     for path in ordered:
         atomic = read_json(path)
+        replay_provenance = (
+            atomic.get("historical_replay_provenance")
+            if isinstance(atomic.get("historical_replay_provenance"), Mapping)
+            else {}
+        )
         decision_timing = causal_timing_at(timing, _capture_key(path))
         payload, state = build_payload(
             atomic, decision_timing, state, stake_usd=stake_usd, fee_rate=fee_rate
         )
         health = build_health(payload, state)
         health_counts[health["overall_status"]] += 1
+        actions_by_key = {
+            str(action.get("exposure_key") or ""): action
+            for action in payload.get("portfolio_actions") or []
+            if isinstance(action, Mapping)
+        }
         for event in payload["events"]:
+            exposure_key = (
+                f"{str(event.get('icao') or '').upper()}|"
+                f"{str(event.get('local_date') or '')}"
+            )
+            portfolio_action = actions_by_key.get(exposure_key) or {}
             receipts.append({
                 "snapshot_path": str(path),
                 "capture_generation_id": event.get("capture_generation_id"),
@@ -307,6 +339,9 @@ def replay(
                 "selected_strategy": (event.get("single_monetary_shadow_selection") or {}).get("strategy"),
                 "selected_role": (event.get("single_monetary_shadow_selection") or {}).get("role"),
                 "selection_status": event.get("selection_status"),
+                "portfolio_action": portfolio_action.get("action"),
+                "portfolio_action_reason": portfolio_action.get("reason"),
+                "money_moved": portfolio_action.get("action") in {"OPEN", "REPLACE"},
                 "monetary_rejection_reasons": monetary_rejection_reasons(event),
                 "official_weather_final_status": (
                     "available" if (event.get("weather") or {}).get("official_final_c") is not None
@@ -314,6 +349,15 @@ def replay(
                 ),
                 "official_token_settlement_status": "NO_EVIDENCE",
                 "paper_pnl_status": "NO_EVIDENCE",
+                "replay_source_mode": replay_provenance.get(
+                    "replay_source_mode", "strict_settlement_aligned"
+                ),
+                "strict_settlement_source_aligned": replay_provenance.get(
+                    "strict_settlement_source_aligned", True
+                ),
+                "diagnostic_only": replay_provenance.get(
+                    "diagnostic_only", False
+                ),
             })
     # Settlement and official final evidence are deliberately applied only
     # after the final historical decision.  They can score a frozen action,
@@ -334,6 +378,18 @@ def replay(
     active = state.get("active_positions") or {}
     case_results = []
     receipt_counts = Counter((row["icao"], row["local_date"]) for row in receipts)
+    case_action_counts: dict[tuple[str, str], Counter[str]] = {}
+    for receipt in receipts:
+        key = (receipt["icao"], receipt["local_date"])
+        case_action_counts.setdefault(key, Counter())[str(
+            receipt.get("portfolio_action") or "missing"
+        )] += 1
+    receipt_source_modes: dict[tuple[str, str], set[str]] = {}
+    for receipt in receipts:
+        key = (receipt["icao"], receipt["local_date"])
+        receipt_source_modes.setdefault(key, set()).add(
+            str(receipt.get("replay_source_mode") or "unknown")
+        )
     for icao, local_date in sorted(all_cases):
         key = f"{icao}|{local_date}"
         position = closed.get(key) or active.get(key)
@@ -347,6 +403,17 @@ def replay(
             "local_date": local_date,
             "causal_replay_input_status": input_status,
             "causal_snapshot_count": receipt_counts[(icao, local_date)],
+            "portfolio_action_counts": dict(sorted(
+                case_action_counts.get((icao, local_date), Counter()).items()
+            )),
+            "money_movement_count": sum(
+                count for action, count in
+                case_action_counts.get((icao, local_date), Counter()).items()
+                if action in {"OPEN", "REPLACE"}
+            ),
+            "replay_source_modes": sorted(
+                receipt_source_modes.get((icao, local_date), set())
+            ),
             "missing_input_evidence": list(
                 input_evidence.get("missing_evidence") or []
             ),
@@ -379,6 +446,13 @@ def replay(
     selection_status_counts = Counter(
         str(row.get("selection_status") or "missing") for row in receipts
     )
+    portfolio_action_counts = Counter(
+        str(row.get("portfolio_action") or "missing") for row in receipts
+    )
+    money_movement_counts = Counter(
+        (row["icao"], row["local_date"])
+        for row in receipts if row.get("money_moved") is True
+    )
     monetary_rejection_reason_counts = Counter(
         reason
         for row in receipts
@@ -401,10 +475,23 @@ def replay(
         ),
         "selected_case_count": len(selected_cases),
         "source_missing_case_count": len(source_missing_cases),
+        "strict_settlement_aligned_snapshot_count": sum(
+            row.get("strict_settlement_source_aligned") is True for row in receipts
+        ),
+        "operational_diagnostic_snapshot_count": sum(
+            row.get("diagnostic_only") is True for row in receipts
+        ),
+        "operational_diagnostic_is_not_v12_proof": True,
         "negative_set_preserved": True,
         "winner_only_selection": False,
         "health_counts": health_counts,
         "selection_status_counts": dict(sorted(selection_status_counts.items())),
+        "portfolio_action_counts": dict(sorted(portfolio_action_counts.items())),
+        "money_movement_count": sum(money_movement_counts.values()),
+        "money_movement_counts_by_case": {
+            f"{icao}|{local_date}": count
+            for (icao, local_date), count in sorted(money_movement_counts.items())
+        },
         "monetary_rejection_reason_counts": dict(
             sorted(monetary_rejection_reason_counts.items())
         ),
@@ -442,6 +529,11 @@ def main() -> int:
     parser.add_argument("--settlement-cache", type=Path)
     parser.add_argument("--official-weather-closeouts", type=Path)
     parser.add_argument("--readiness", type=Path)
+    parser.add_argument(
+        "--readiness-mode",
+        choices=("strict", "operational-diagnostic"),
+        default="strict",
+    )
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--stake-usd", type=float, default=1.0)
     parser.add_argument("--fee-rate", type=float, default=0.05)
@@ -468,7 +560,8 @@ def main() -> int:
             if args.official_weather_closeouts else {}
         ),
         expected_cases=expected_cases_from_readiness(
-            read_json(args.readiness) if args.readiness else {}
+            read_json(args.readiness) if args.readiness else {},
+            mode=args.readiness_mode,
         ),
     )
     settlement_inputs = []
@@ -489,6 +582,7 @@ def main() -> int:
             file_provenance(args.official_weather_closeouts)
             if args.official_weather_closeouts else None
         ),
+        "readiness_mode": args.readiness_mode,
     }
     atomic_json(args.output, report)
     print(json.dumps({

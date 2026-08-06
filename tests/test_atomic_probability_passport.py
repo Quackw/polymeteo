@@ -307,6 +307,59 @@ def test_top_bucket_missing_hotter_steps_is_structural_not_source_failure() -> N
     assert event["market_unavailable_roles"] == ["higher_step_1_yes", "higher_step_2_yes"]
 
 
+def test_missing_adjacent_degrees_never_relabels_hotter_rows_as_plus_one() -> None:
+    rows = []
+    intervals = [
+        ("36", 36, 35.5, 36.5),
+        ("39", 39, 38.5, 39.5),
+        ("41", 41, 40.5, 41.5),
+    ]
+    for label, bucket, low, high in intervals:
+        rows.append(
+            row(
+                label, bucket, "YES", low, high,
+                station="RKPK", observed=36.0,
+            )
+        )
+    rows.append(
+        row(
+            "36", 36, "NO", 35.5, 36.5,
+            station="RKPK", observed=36.0,
+        )
+    )
+    source = {
+        "schema_version": "temperature_ladder_books_latest_v2",
+        "captured_at_utc": "2026-08-03T13:55:00+00:00",
+        "capture_generation_id": "g1",
+        "rows": rows,
+    }
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW
+    )
+    event = result["events"][0]
+
+    assert event["ladder_roles"]["current_yes"]["bucket_label"] == "36"
+    assert event["ladder_roles"]["current_no"]["bucket_label"] == "36"
+    assert event["ladder_roles"]["higher_step_1_yes"] == {
+        "status": "market_bucket_not_listed",
+        "present": False,
+    }
+    assert event["ladder_roles"]["higher_step_2_yes"] == {
+        "status": "market_bucket_not_listed",
+        "present": False,
+    }
+    assert event["source_status"] == "source_missing"
+    assert "higher_step_1_yes" in event["source_missing"]
+    assert event["market_unavailable_roles"] == [
+        "higher_step_1_yes",
+        "higher_step_2_yes",
+    ]
+    assert [item["bucket_label"] for item in event["probability_surface"]["rows"]] == [
+        "36", "39", "41",
+    ]
+
+
 def test_settlement_source_max_selects_amsterdam_31_not_legacy_32() -> None:
     rows = []
     intervals = [

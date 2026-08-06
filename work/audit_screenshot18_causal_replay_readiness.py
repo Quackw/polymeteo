@@ -151,6 +151,8 @@ def compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
         if value is not None:
             model_values.append(value)
     return {
+        "icao": row.get("icao"),
+        "local_date": row.get("local_date"),
         "side": row.get("side"),
         "bucket_label": row.get("bucket_label"),
         "bucket_interval_c": row.get("bucket_interval_c")
@@ -167,8 +169,83 @@ def compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
             "fresh": weather.get("fresh"),
             "observed_max_c": weather.get("observed_max_c"),
             "source_snapshot_utc": weather.get("source_snapshot_utc"),
+            "source": weather.get("source"),
+            "observation_utc": weather.get("observation_utc"),
+            "observation_age_minutes": weather.get("observation_age_minutes"),
+            "observed_max_observation_id": weather.get("observed_max_observation_id"),
+            "observation_preference": weather.get("observation_preference"),
+            "source_quality_grade": weather.get("source_quality_grade"),
+            "verification_ready": weather.get("verification_ready"),
+            "stale_flags": list(weather.get("stale_flags") or []),
+            "current_temp_c": weather.get("current_temp_c"),
             "market_source_contract_v10": dict(contract) if contract is not None else None,
         },
+    }
+
+
+def legacy_operational_source_evidence(
+    row: Mapping[str, Any],
+    *,
+    decision_at: Any | None = None,
+    max_age_minutes: float = 30.0,
+) -> dict[str, Any] | None:
+    """Validate a station observation that was frozen beside a legacy book.
+
+    This is intentionally weaker than the settlement-aligned WU contract.  It
+    can support a separate diagnostic replay lane, but never v12 promotion.
+    The observation identity must bind the value to the same station and
+    station-day, and the captured age must still be fresh at the last book.
+    """
+
+    weather = row.get("weather_facts")
+    if not isinstance(weather, Mapping):
+        return None
+    station = str(row.get("icao") or "").upper()
+    local_date = str(row.get("local_date") or "")
+    source = str(weather.get("source") or "").strip()
+    observation_id = str(weather.get("observed_max_observation_id") or "")
+    observed_max_c = number(weather.get("observed_max_c"))
+    captured = timestamp(row.get("captured_at_utc"))
+    source_snapshot = timestamp(weather.get("source_snapshot_utc"))
+    decision = timestamp(decision_at) if decision_at is not None else captured
+    age_at_capture = number(weather.get("observation_age_minutes"))
+    stale_flags = {str(value) for value in weather.get("stale_flags") or []}
+    forbidden_stale = {
+        "source_missing", "row_missing", "date_mismatch", "fetch_failed",
+        "stale_metar",
+    }
+    if not all((station, local_date, source, observation_id)):
+        return None
+    if weather.get("date_aligned") is not True or weather.get("fresh") is not True:
+        return None
+    if weather.get("verification_ready") is not True or observed_max_c is None:
+        return None
+    if not observation_id.startswith(f"{station}|{local_date}|"):
+        return None
+    if captured is None or source_snapshot is None or decision is None:
+        return None
+    if source_snapshot > captured or captured > decision:
+        return None
+    if age_at_capture is None or age_at_capture < 0.0:
+        return None
+    age_at_decision = age_at_capture + (decision - captured).total_seconds() / 60.0
+    if age_at_decision > max_age_minutes or stale_flags & forbidden_stale:
+        return None
+    return {
+        "station": station,
+        "local_date": local_date,
+        "source": source,
+        "source_snapshot_utc": source_snapshot,
+        "captured_at_utc": captured,
+        "decision_at_utc": decision,
+        "observation_age_minutes": age_at_decision,
+        "observed_max_c": observed_max_c,
+        "current_temp_c": number(weather.get("current_temp_c")),
+        "observed_max_observation_id": observation_id,
+        "observation_preference": weather.get("observation_preference"),
+        "source_quality_grade": weather.get("source_quality_grade"),
+        "strict_settlement_source_aligned": False,
+        "diagnostic_only": True,
     }
 
 
@@ -223,6 +300,7 @@ def inspect_generation(group: list[dict[str, Any]]) -> dict[str, Any]:
         and observed is not None
         and weather.get("source_snapshot_utc")
     )
+    legacy_operational = legacy_operational_source_evidence(first) is not None
     return {
         "four_roles": all(quote_present(row) for row in roles),
         "three_entry_asks": all(ask_executable(row) for row in (current_yes, plus1, plus2)),
@@ -231,6 +309,7 @@ def inspect_generation(group: list[dict[str, Any]]) -> dict[str, Any]:
         "any_exit_bid": any(bid_executable(row) for row in (current_yes, plus1, plus2)),
         "explicit_source_contract": explicit_source,
         "legacy_weather": legacy_weather,
+        "legacy_operational_source": legacy_operational,
         "model_value_count": len(first.get("model_values_c") or []),
         "observed_max_c": observed,
         "captured_at_utc": first.get("captured_at_utc"),
@@ -385,6 +464,9 @@ def build(
         reconstructed_source = sum(
             row["causal_reconstructed_source"] for row in inspections
         )
+        legacy_operational_source = sum(
+            row["legacy_operational_source"] for row in inspections
+        )
         entry = sum(row["four_roles"] and row["three_entry_asks"] for row in inspections)
         bid_ready = sum(row["four_roles"] and row["all_exit_bids"] for row in inspections)
         settlement_proven = bool(case_tokens[key] & settled_tokens)
@@ -397,10 +479,21 @@ def build(
         same_generation_ready = sum(
             row["same_generation_replay_input"] for row in inspections
         )
+        operational_diagnostic_same_generation_ready = sum(
+            row["four_roles"]
+            and row["three_entry_asks"]
+            and row["legacy_operational_source"]
+            and row["model_value_count"] >= 2
+            for row in inspections
+        )
         model_ready = sum(row["model_value_count"] >= 2 for row in inspections)
         causal_ready = bool(
             same_generation_ready and peak_causal and settlement_proven
             and calibration_ready
+        )
+        operational_diagnostic_ready = bool(
+            operational_diagnostic_same_generation_ready
+            and peak_causal and settlement_proven and calibration_ready
         )
         missing = []
         if not inspections:
@@ -419,6 +512,23 @@ def build(
             missing.append("causal_station_peak_profile")
         if not settlement_proven:
             missing.append("official_token_settlement")
+        diagnostic_missing = []
+        if not inspections:
+            diagnostic_missing.append("primary_book_generations")
+        if not four:
+            diagnostic_missing.append("four_role_generation")
+        if not legacy_operational_source:
+            diagnostic_missing.append("captured_station_operational_source_at_decision_time")
+        if not model_ready:
+            diagnostic_missing.append("causal_model_values_at_decision_time")
+        if not calibration_ready:
+            diagnostic_missing.append("causal_probability_calibration_before_target_date")
+        if not operational_diagnostic_same_generation_ready:
+            diagnostic_missing.append("same_generation_operational_weather_model_books")
+        if not peak_causal:
+            diagnostic_missing.append("causal_station_peak_profile")
+        if not settlement_proven:
+            diagnostic_missing.append("official_token_settlement")
         report_rows.append({
             "station": station,
             "local_date": local_date,
@@ -432,8 +542,12 @@ def build(
             "legacy_weather_generations": legacy,
             "explicit_source_contract_generations": source,
             "reconstructed_source_contract_generations": reconstructed_source,
+            "legacy_operational_source_generations": legacy_operational_source,
             "model_ready_generations": model_ready,
             "same_generation_replay_ready_generations": same_generation_ready,
+            "operational_diagnostic_same_generation_ready_generations": (
+                operational_diagnostic_same_generation_ready
+            ),
             "money_contract_ready_generations": (
                 same_generation_ready if calibration_ready else 0
             ),
@@ -470,6 +584,11 @@ def build(
             "official_token_settlement": "PROVEN" if settlement_proven else "NO_EVIDENCE",
             "causal_replay_readiness_status": "PROVEN" if causal_ready else "NO_EVIDENCE",
             "missing_evidence": missing,
+            "operational_diagnostic_replay_status": (
+                "PROVEN" if operational_diagnostic_ready else "NO_EVIDENCE"
+            ),
+            "operational_diagnostic_missing_evidence": diagnostic_missing,
+            "operational_diagnostic_is_not_v12_proof": True,
             "legacy_diagnostic_only": bool(legacy and not source_ready),
         })
     counts = {status: sum(row["causal_replay_readiness_status"] == status for row in report_rows) for status in ("PROVEN", "NO_EVIDENCE", "BROKEN")}
@@ -491,6 +610,7 @@ def build(
             "missing_bid_is_not_fabricated": True,
             "settlement_used_after_decision_only": True,
             "money_contract_requires_causal_probability_calibration": True,
+            "legacy_operational_diagnostic_is_not_source_aligned_v12_proof": True,
         },
     }
 
