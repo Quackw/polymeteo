@@ -3,7 +3,7 @@
   "archive_root": "/opt/weather-hunt/new-chat/archive/cold",
   "report_path": "/opt/weather-hunt/new-chat/outputs/JOURNAL_ARCHIVE_REPORT.json",
   "lock_path": "/run/lock/weather-journal-archive.lock",
-  "hot_days": 3,
+  "hot_days": 2,
   "min_age_hours": 6,
   "targets": [
     {

@@ -22,6 +22,12 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
     )
     config = json.loads(config_path.read_text(encoding="utf-8"))
 
+    # Runtime readers consume current + previous day; the third uncompressed
+    # day would add roughly one full daily capture volume without improving
+    # their evidence window.  Older observations remain restorable in the
+    # verified gzip archive.
+    assert config["hot_days"] == 2
+
     targets = {row["name"]: row for row in config["targets"]}
     target = targets["degree_transition_fee_v9_census_archive"]
     assert target["directory"] == "outputs/degree_transition_fee_v9/census_archive"
