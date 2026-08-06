@@ -4,15 +4,30 @@ import csv
 import hashlib
 import math
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime, time, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from zoneinfo import ZoneInfo
 
 from project_paths import BASE_DIR
 
 
 _ERROR_CACHE: Dict[
-    str, Tuple[float, List[Tuple[date, float, Tuple[str, ...], str, str]]]
+    str,
+    Tuple[
+        float,
+        List[
+            Tuple[
+                date,
+                float,
+                Tuple[str, ...],
+                str,
+                str,
+                Optional[datetime],
+                str,
+            ]
+        ],
+    ],
 ] = {}
 _HASH_CACHE: Dict[str, Tuple[float, str]] = {}
 
@@ -64,6 +79,19 @@ def _parse_date(value: object) -> Optional[date]:
         return None
 
 
+def _parse_datetime(value: object) -> Optional[datetime]:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def _mean(values: Sequence[float]) -> float:
     return sum(values) / float(len(values))
 
@@ -77,7 +105,17 @@ def _std(values: Sequence[float], mean_value: float) -> float:
 
 def _load_station_errors(
     path: Path,
-) -> List[Tuple[date, float, Tuple[str, ...], str, str]]:
+) -> List[
+    Tuple[
+        date,
+        float,
+        Tuple[str, ...],
+        str,
+        str,
+        Optional[datetime],
+        str,
+    ]
+]:
     key = str(path)
     try:
         mtime = path.stat().st_mtime
@@ -87,7 +125,17 @@ def _load_station_errors(
     if cached and cached[0] == mtime:
         return cached[1]
 
-    errors: List[Tuple[date, float, Tuple[str, ...], str, str]] = []
+    errors: List[
+        Tuple[
+            date,
+            float,
+            Tuple[str, ...],
+            str,
+            str,
+            Optional[datetime],
+            str,
+        ]
+    ] = []
     try:
         with path.open("r", encoding="utf-8") as handle:
             reader = csv.DictReader(handle)
@@ -106,6 +154,8 @@ def _load_station_errors(
                     ),
                     str(row.get("anchor_source") or "").strip().lower(),
                     str(row.get("anchor_run") or "").strip().lower(),
+                    _parse_datetime(row.get("official_available_at_utc")),
+                    str(row.get("station_timezone") or "").strip(),
                 ))
     except Exception:
         errors = []
@@ -179,11 +229,21 @@ def load_normal_error_calibration(
     # Historical replay must not learn from the target day or any later
     # official outcome.  For current/future station-days this also freezes
     # calibration at the decision boundary.
-    eligible_errors = [
-        row for row in errors
-        for dt in [row[0]]
-        if target_date is None or dt < target_date
-    ]
+    eligible_errors = []
+    for row in errors:
+        dt, available_at, timezone_name = row[0], row[5], row[6]
+        if target_date is not None and dt >= target_date:
+            continue
+        if target_date is not None and available_at is not None:
+            try:
+                cutoff = datetime.combine(
+                    target_date, time.min, ZoneInfo(timezone_name)
+                ).astimezone(timezone.utc)
+            except (KeyError, ValueError):
+                continue
+            if available_at >= cutoff:
+                continue
+        eligible_errors.append(row)
     month_errors = [
         row for row in eligible_errors
         for dt in [row[0]]

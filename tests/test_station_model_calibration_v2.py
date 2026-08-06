@@ -159,6 +159,89 @@ def test_hko_uses_absolute_daily_max_from_daily_extract():
     )
 
 
+def resolved_event(label="31°C", *, yes_price="1", no_price="0"):
+    return [{
+        "id": "event-1",
+        "closed": True,
+        "markets": [{
+            "id": "market-1",
+            "conditionId": "condition-1",
+            "closed": True,
+            "closedTime": "2026-07-12T21:45:41Z",
+            "umaResolutionStatus": "resolved",
+            "groupItemTitle": label,
+            "outcomePrices": json.dumps([yes_price, no_price]),
+        }],
+    }]
+
+
+def test_polymarket_exact_resolved_outcome_is_prior_day_calibration_truth():
+    def opener(request, **_kwargs):
+        assert "highest-temperature-in-istanbul-on-july-12-2026" in request.full_url
+        return FakeResponse(resolved_event("31°C"))
+
+    truth, status = builder.fetch_polymarket_resolved_range(
+        "LTFM", start_date="2026-07-12", end_date="2026-07-12", opener=opener
+    )
+
+    assert status["status"] == "PROVEN"
+    assert status["intraday_weather_source"] is False
+    assert status["open_event_finalizer"] is False
+    assert truth["2026-07-12"]["value_c"] == 31.0
+    assert truth["2026-07-12"]["official_source_family"] == (
+        "polymarket_resolved_exact_degree_outcome"
+    )
+    assert truth["2026-07-12"]["official_available_at_utc"] == (
+        "2026-07-12T21:45:41+00:00"
+    )
+
+
+def test_polymarket_tail_winner_is_not_fabricated_as_exact_temperature():
+    truth, status = builder.fetch_polymarket_resolved_range(
+        "UUWW",
+        start_date="2026-07-12",
+        end_date="2026-07-12",
+        opener=lambda *_args, **_kwargs: FakeResponse(
+            resolved_event("22°C or higher")
+        ),
+    )
+
+    assert truth == {}
+    assert status["status"] == "NO_EVIDENCE"
+    assert status["rejected_days"] == {
+        "2026-07-12": "resolved_winner_is_tail_not_exact_degree"
+    }
+
+
+def test_shenzhen_market_final_does_not_hide_declared_source_identity_conflict():
+    truth, status = builder.fetch_polymarket_resolved_range(
+        "ZGSZ",
+        start_date="2026-07-12",
+        end_date="2026-07-12",
+        opener=lambda *_args, **_kwargs: FakeResponse(resolved_event("34°C")),
+    )
+
+    assert truth["2026-07-12"]["value_c"] == 34.0
+    assert status["status"] == "PROVEN"
+    assert status["declared_settlement_source_identity_status"] == "BROKEN"
+    assert "lau_fau_shan" in status["declared_settlement_source_identity_reason"]
+
+
+def test_polymarket_resolved_outcome_requires_one_closed_resolved_yes_market():
+    unresolved = resolved_event("31°C", yes_price="0.75", no_price="0.25")
+    truth, status = builder.fetch_polymarket_resolved_range(
+        "LTFM",
+        start_date="2026-07-12",
+        end_date="2026-07-12",
+        opener=lambda *_args, **_kwargs: FakeResponse(unresolved),
+    )
+
+    assert truth == {}
+    assert status["rejected_days"] == {
+        "2026-07-12": "single_exact_resolved_winner_not_proven"
+    }
+
+
 def test_fetch_failure_is_no_evidence_and_redacts_key():
     def opener(*_args, **_kwargs):
         raise OSError("offline")

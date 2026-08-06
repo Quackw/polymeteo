@@ -10,17 +10,19 @@ silently converted into a calibration row.
 from __future__ import annotations
 
 import argparse
+import calendar
 import csv
 import hashlib
 import importlib
 import json
 import math
 import os
+import re
 import tempfile
 import urllib.parse
 import urllib.request
 from collections import defaultdict
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Sequence
 from zoneinfo import ZoneInfo
@@ -46,6 +48,12 @@ HKO_DAILY_EXTRACT_URL = (
     "https://www.weather.gov.hk/cis/dailyExtract/"
     "dailyExtract_{year}{month:02d}.xml"
 )
+POLYMARKET_GAMMA_EVENT_URL = "https://gamma-api.polymarket.com/events?slug={slug}"
+POLYMARKET_RESOLVED_OUTCOME_STATIONS: Mapping[str, str] = {
+    "LTFM": "istanbul",
+    "UUWW": "moscow",
+    "ZGSZ": "shenzhen",
+}
 SAFETY = {
     "paper_only": True,
     "shadow_only": True,
@@ -69,6 +77,8 @@ CSV_FIELDS = (
     "model_cycles_json",
     "model_values_json",
     "official_source_family",
+    "official_available_at_utc",
+    "official_availability_basis",
     "official_source_payload_sha256",
     "official_observation_ids",
     "official_observation_names",
@@ -110,6 +120,16 @@ def station_midnight_utc(local_date: str, timezone_name: str) -> datetime:
     return datetime.combine(day, time.min, ZoneInfo(timezone_name)).astimezone(
         timezone.utc
     )
+
+
+def conservative_daily_final_availability(
+    local_date: str, timezone_name: str,
+) -> datetime:
+    """Return a safe fallback when a history page omits publication time."""
+
+    next_day = date.fromisoformat(local_date) + timedelta(days=1)
+    local_noon = datetime.combine(next_day, time(hour=12), ZoneInfo(timezone_name))
+    return local_noon.astimezone(timezone.utc)
 
 
 def read_model_histories(paths: Iterable[Path]) -> list[dict[str, Any]]:
@@ -252,6 +272,12 @@ def group_wu_truth(
             continue
         truth[local_day] = {
             "value_c": float(value_c),
+            "official_available_at_utc": conservative_daily_final_availability(
+                local_day, timezone_name
+            ).isoformat(),
+            "official_availability_basis": (
+                "conservative_next_station_day_noon_no_publication_timestamp"
+            ),
             "source_payload_sha256": canonical_hash(day_rows),
             "observation_count": len(day_rows),
             **identity,
@@ -326,6 +352,177 @@ def month_sequence(start_date: str, end_date: str) -> list[tuple[int, int]]:
     return months
 
 
+def _json_list(value: Any) -> list[Any]:
+    if isinstance(value, list):
+        return value
+    if not isinstance(value, str):
+        return []
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def exact_resolved_degree(event: Mapping[str, Any]) -> tuple[float | None, dict[str, Any]]:
+    """Return the single paid exact-degree outcome, never a tail bucket."""
+
+    winners: list[tuple[float, Mapping[str, Any]]] = []
+    rejected_winners: list[str] = []
+    for market in event.get("markets", []) if isinstance(event, Mapping) else []:
+        if not isinstance(market, Mapping) or market.get("closed") is not True:
+            continue
+        if str(market.get("umaResolutionStatus") or "").lower() != "resolved":
+            continue
+        prices = [safe_number(value) for value in _json_list(market.get("outcomePrices"))]
+        if len(prices) != 2 or prices[0] is None or prices[1] is None:
+            continue
+        if prices[0] < 0.999 or prices[1] > 0.001:
+            continue
+        label = str(market.get("groupItemTitle") or "").strip()
+        match = re.fullmatch(r"(-?\d+(?:\.\d+)?)\s*°C", label)
+        if match is None:
+            rejected_winners.append(label or "missing_group_item_title")
+            continue
+        winners.append((float(match.group(1)), market))
+
+    if len(winners) != 1:
+        return None, {
+            "status": "NO_EVIDENCE",
+            "reason": (
+                "resolved_winner_is_tail_not_exact_degree"
+                if rejected_winners and not winners
+                else "single_exact_resolved_winner_not_proven"
+            ),
+            "rejected_winners": rejected_winners,
+            "exact_winner_count": len(winners),
+        }
+    value, market = winners[0]
+    resolved_at = parse_utc(market.get("closedTime") or market.get("umaEndDate"))
+    if resolved_at is None:
+        return None, {
+            "status": "NO_EVIDENCE",
+            "reason": "resolved_winner_publication_time_missing",
+            "rejected_winners": [],
+            "exact_winner_count": 1,
+        }
+    return value, {
+        "status": "PROVEN",
+        "reason": "single_exact_resolved_polymarket_degree",
+        "winning_market_id": str(market.get("id") or ""),
+        "winning_condition_id": str(market.get("conditionId") or ""),
+        "winning_label": str(market.get("groupItemTitle") or ""),
+        "resolved_at_utc": resolved_at.isoformat(),
+    }
+
+
+def fetch_polymarket_resolved_range(
+    station: str,
+    *,
+    start_date: str,
+    end_date: str,
+    opener: Callable[..., Any] = urllib.request.urlopen,
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Collect already-paid exact-degree outcomes for source-aligned calibration.
+
+    This is not an intraday weather source and cannot finalize an open event.  It
+    only supplies immutable prior-day truth to the shadow calibration.  A paid
+    tail bucket is deliberately rejected because it does not reveal an exact
+    temperature.
+    """
+
+    city_slug = POLYMARKET_RESOLVED_OUTCOME_STATIONS.get(station)
+    if not city_slug:
+        return {}, {
+            "status": "NO_EVIDENCE",
+            "reason": "polymarket_resolved_outcome_station_missing",
+        }
+    start = date.fromisoformat(start_date)
+    end = date.fromisoformat(end_date)
+    if end < start:
+        raise ValueError("end_date_precedes_start_date")
+
+    truth: dict[str, dict[str, Any]] = {}
+    rejected: dict[str, str] = {}
+    source_urls: list[str] = []
+    current = start
+    while current <= end:
+        month = calendar.month_name[current.month].lower()
+        slug = (
+            f"highest-temperature-in-{city_slug}-on-"
+            f"{month}-{current.day}-{current.year}"
+        )
+        source_url = POLYMARKET_GAMMA_EVENT_URL.format(
+            slug=urllib.parse.quote(slug, safe="")
+        )
+        source_urls.append(source_url)
+        request = urllib.request.Request(
+            source_url,
+            headers={"User-Agent": "polymeteo-station-calibration-shadow/2.0"},
+        )
+        local_day = current.isoformat()
+        try:
+            with opener(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:
+            rejected[local_day] = f"polymarket_event_fetch_failed:{type(exc).__name__}"
+            current += timedelta(days=1)
+            continue
+        events = payload if isinstance(payload, list) else []
+        event = events[0] if len(events) == 1 and isinstance(events[0], Mapping) else None
+        if event is None or event.get("closed") is not True:
+            rejected[local_day] = "single_closed_polymarket_event_not_proven"
+            current += timedelta(days=1)
+            continue
+        value, winner_status = exact_resolved_degree(event)
+        if value is None:
+            rejected[local_day] = str(winner_status["reason"])
+            current += timedelta(days=1)
+            continue
+        truth[local_day] = {
+            "value_c": value,
+            "official_available_at_utc": winner_status["resolved_at_utc"],
+            "official_availability_basis": "polymarket_winning_market_closed_time",
+            "source_payload_sha256": canonical_hash(event),
+            "observation_count": 1,
+            "observation_ids": [
+                str(event.get("id") or ""),
+                str(winner_status.get("winning_market_id") or ""),
+            ],
+            "observation_names": [
+                f"Polymarket paid outcome: {winner_status.get('winning_label')}"
+            ],
+            "official_source_family": "polymarket_resolved_exact_degree_outcome",
+        }
+        current += timedelta(days=1)
+
+    identity_conflict_retained = station == "ZGSZ"
+    return truth, {
+        "status": "PROVEN" if truth else "NO_EVIDENCE",
+        "reason": (
+            "polymarket_exact_resolved_outcomes_grouped"
+            if truth else "polymarket_exact_resolved_outcomes_empty"
+        ),
+        "truth_days": len(truth),
+        "rejected_days": rejected,
+        "source_urls": source_urls,
+        "station_timezone": {
+            "LTFM": "Europe/Istanbul",
+            "UUWW": "Europe/Moscow",
+            "ZGSZ": "Asia/Shanghai",
+        }[station],
+        "intraday_weather_source": False,
+        "open_event_finalizer": False,
+        "declared_settlement_source_identity_status": (
+            "BROKEN" if identity_conflict_retained else "PROVEN"
+        ),
+        "declared_settlement_source_identity_reason": (
+            "wu_zgsz_page_resolves_to_lau_fau_shan_conflict_retained"
+            if identity_conflict_retained else "market_station_and_declared_source_match"
+        ),
+    }
+
+
 def fetch_hko_range(
     *,
     start_date: str,
@@ -367,6 +564,12 @@ def fetch_hko_range(
                     continue
                 truth[local_day] = {
                     "value_c": float(value),
+                    "official_available_at_utc": conservative_daily_final_availability(
+                        local_day, "Asia/Hong_Kong"
+                    ).isoformat(),
+                    "official_availability_basis": (
+                        "conservative_next_station_day_noon_no_publication_timestamp"
+                    ),
                     "source_payload_sha256": payload_hash,
                     "observation_count": 1,
                     "observation_ids": ["HKO"],
@@ -440,6 +643,8 @@ def build_station_rows(
             "model_values_json": json.dumps(model_values, sort_keys=True, separators=(",", ":")),
             "official_source_family": official.get("official_source_family")
             or "wu_web_history_station_observations",
+            "official_available_at_utc": official.get("official_available_at_utc"),
+            "official_availability_basis": official.get("official_availability_basis"),
             "official_source_payload_sha256": official.get("source_payload_sha256"),
             "official_observation_ids": "|".join(official.get("observation_ids") or ()),
             "official_observation_names": "|".join(official.get("observation_names") or ()),
@@ -521,6 +726,12 @@ def main() -> int:
     for station in stations:
         if station == "HKO":
             truth, source_status = fetch_hko_range(
+                start_date=args.start_date,
+                end_date=args.end_date,
+            )
+        elif station in POLYMARKET_RESOLVED_OUTCOME_STATIONS:
+            truth, source_status = fetch_polymarket_resolved_range(
+                station,
                 start_date=args.start_date,
                 end_date=args.end_date,
             )
