@@ -202,7 +202,11 @@ def build_v12_event(
         "city": event.get("city"),
         "local_date": event.get("local_date"),
         "event_slug": event.get("event_slug"),
-        "capture_generation_id": next(
+        # The atomic passport generation belongs to the whole event.  Quote
+        # rows may legitimately omit their own id when the weather source is
+        # missing during station-day rollover; retain the observation's
+        # causal generation even though no monetary selection is allowed.
+        "capture_generation_id": event.get("capture_generation_id") or next(
             (
                 (alternative.get("quote") or {}).get("capture_generation_id")
                 for alternative in alternatives.values()

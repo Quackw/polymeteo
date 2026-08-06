@@ -38,6 +38,7 @@ def quote(label: str, side: str, ask: float, bid: float | None) -> dict:
 
 def event(*, source_status: str = "complete", current_no_ask: float = 0.25) -> dict:
     return {
+        "capture_generation_id": "g-v12",
         "icao": "EHAM",
         "city": "Amsterdam",
         "local_date": "2026-08-03",
@@ -112,6 +113,18 @@ def test_incomplete_source_preserves_comparison_without_selection() -> None:
     assert len(result["alternatives"]) == 4
     assert result["single_monetary_shadow_selection"] is None
     assert "source_evidence_incomplete" in result["promotion_gate"]["reasons"]
+
+
+def test_incomplete_source_retains_atomic_generation_without_quote_ids() -> None:
+    source = event(source_status="source_missing")
+    for quote_row in source["ladder_roles"].values():
+        quote_row.pop("capture_generation_id")
+
+    result = build_v12_event(source, peak_timing=timing())
+
+    assert result["capture_generation_id"] == "g-v12"
+    assert result["all_observations_retained"] is True
+    assert result["single_monetary_shadow_selection"] is None
 
 
 def test_conflicting_same_station_maxima_keep_all_roles_without_selection() -> None:
