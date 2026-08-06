@@ -273,6 +273,89 @@ def test_not_due_official_closeouts_are_explicit_pending_not_missing(
     }
 
 
+def test_preliminary_noaa_closeout_is_expected_pending_not_missing(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "summary": {"requested": 1, "retained_unrequested": 0},
+        "passports": {
+            "LTFM|2026-08-06": {
+                "status": "PARTIAL",
+                "reason": "noaa_wrh_daily_max_preliminary_not_finalized",
+                "source_finalized": False,
+                "date_aligned": True,
+                "station_aligned": True,
+                "official_daily_max_c": 31.0,
+            },
+        },
+    })
+
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "official_weather_closeout_passports"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["reason"] == (
+        "registered_closeouts_pending_publication_no_overdue_gap"
+    )
+    assert check_row["evidence"]["expected_pending"] == 1
+    assert check_row["evidence"]["unexpected_missing"] == 0
+
+
+def test_midnight_rollover_is_explicit_expected_pending_not_generic_gap(
+    tmp_path: Path,
+) -> None:
+    generation = "rollover-generation"
+    quote = {"present": True, "capture_generation_id": generation}
+    write_json(tmp_path / "atomic_probability_passport/latest.json", {
+        "capture_generation_id": generation,
+        "captured_at_utc": "2026-08-06T21:15:00Z",
+        "events": [{
+            "icao": "EFHK",
+            "station": "EFHK",
+            "city": "Helsinki",
+            "local_date": "2026-08-07",
+            "capture_local_date": "2026-08-07",
+            "event_slug": "highest-temperature-in-helsinki-on-august-7-2026",
+            "bucket_rule": "nearest_integer",
+            "all_observations_retained": True,
+            "weather": {
+                "market_station": "EFHK",
+                "settlement_station": "EFHK",
+                "source_status": "source_missing",
+                "date_aligned": True,
+                "observation_age_minutes": None,
+                "fetch_age_minutes": 0.0,
+            },
+            "model": {
+                "calibration_method": "station_error_calibration_v1",
+                "calibration_sample_size": 12,
+            },
+            "probability_surface": {
+                "status": "available",
+                "total_probability_mass": 1.0,
+                "rows": [{"bucket_label": "20", "probability": 1.0}],
+            },
+            "ladder_roles": {
+                "current_yes": quote,
+                "current_no": quote,
+                "higher_step_1_yes": quote,
+                "higher_step_2_yes": quote,
+            },
+        }],
+    })
+
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "city_station_day_contracts"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["reason"] == (
+        "station_day_sources_pending_first_local_observation_no_contradiction"
+    )
+    assert check_row["evidence"]["expected_source_day_rollover_pending"] == 1
+
+
 def test_contract_freeze_is_visible_without_false_initial_publication_proof(
     tmp_path: Path,
 ) -> None:

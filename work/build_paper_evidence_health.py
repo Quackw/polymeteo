@@ -505,6 +505,7 @@ def build(
     expected_closeout_pending_reasons = {
         "station_day_registered_closeout_not_due",
         "hko_final_not_published",
+        "noaa_wrh_daily_max_preliminary_not_finalized",
     }
     closeout_expected_pending = sum(
         row.get("reason") in expected_closeout_pending_reasons
@@ -629,6 +630,15 @@ def build(
     city_current_broken = int(city_summary.get("current_day_broken") or 0)
     city_current_no_evidence = int(city_summary.get("current_day_no_evidence") or 0)
     city_current_events = int(city_summary.get("current_day_events") or 0)
+    city_current_rollover_pending = sum(
+        (row.get("source_contract") or {}).get("actual", {}).get(
+            "source_day_rollover_pending"
+        ) is True
+        for row in city_current_problem_rows
+    )
+    city_current_only_rollover_pending = bool(city_current_problem_rows) and (
+        city_current_rollover_pending == len(city_current_problem_rows)
+    )
     current_replay_safety = (
         airport_current_contract_replay.get("safety")
         if isinstance(airport_current_contract_replay.get("safety"), dict)
@@ -804,9 +814,12 @@ def build(
             if city_current_events and not city_current_broken and not city_current_no_evidence else
             "one_or_more_station_day_contracts_contradict"
             if city_current_broken else
+            "station_day_sources_pending_first_local_observation_no_contradiction"
+            if city_current_only_rollover_pending else
             "one_or_more_station_day_contracts_lack_evidence",
             {
                 **city_summary,
+                "expected_source_day_rollover_pending": city_current_rollover_pending,
                 "problem_station_dates": [
                     {
                         "station": row.get("station"),
