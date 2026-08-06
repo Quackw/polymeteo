@@ -167,6 +167,110 @@ def peak_for_station(
     }
 
 
+def _clock_minutes(value: Any) -> int | None:
+    text = str(value or "").strip()
+    try:
+        hour_text, minute_text = text.split(":", 1)
+        hour = int(hour_text)
+        minute = int(minute_text)
+    except (TypeError, ValueError):
+        return None
+    if not 0 <= hour <= 23 or not 0 <= minute <= 59:
+        return None
+    return hour * 60 + minute
+
+
+def _clock_text(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
+def _percentile(values: list[int], quantile: float) -> int:
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * quantile
+    lower = int(position)
+    upper = min(lower + 1, len(ordered) - 1)
+    return int(round(
+        ordered[lower] + (ordered[upper] - ordered[lower]) * (position - lower)
+    ))
+
+
+def forward_peak_for_station(
+    closeouts: Mapping[str, Any],
+    station: str,
+    *,
+    local_date: str,
+    captured_at_utc: Any,
+) -> dict[str, Any]:
+    """Build causal forward-only timing evidence from official closeouts."""
+
+    target = _parse_date(local_date)
+    captured = _parse_time(captured_at_utc)
+    samples: list[tuple[str, int, str]] = []
+    for key, raw in (closeouts.get("passports") or {}).items():
+        if not isinstance(raw, Mapping):
+            continue
+        raw_station, separator, raw_date = str(key).partition("|")
+        sample_date = _parse_date(raw.get("market_date") or raw_date)
+        collected = _parse_time(
+            raw.get("market_contract_frozen_at_utc")
+            or raw.get("collected_at_utc")
+        )
+        detail = raw.get("source_detail") if isinstance(raw.get("source_detail"), Mapping) else {}
+        web = (
+            detail.get("wu_web_history_observation")
+            if isinstance(detail.get("wu_web_history_observation"), Mapping)
+            else {}
+        )
+        peak_minutes = _clock_minutes(web.get("first_daily_max_local_time"))
+        causal = bool(
+            raw_station.upper() == station
+            and target is not None
+            and sample_date is not None
+            and sample_date < target
+            and captured is not None
+            and collected is not None
+            and collected <= captured
+            and raw.get("status") == "PROVEN"
+            and raw.get("source_finalized") is True
+            and raw.get("date_aligned") is True
+            and raw.get("station_aligned") is True
+            and raw.get("settlement_source_identity_status") == "PROVEN"
+            and web.get("status") == "PROVEN"
+            and peak_minutes is not None
+        )
+        if causal:
+            samples.append((sample_date.isoformat(), peak_minutes, collected.isoformat()))
+
+    unique_by_date = {item[0]: item for item in samples}
+    ordered = [unique_by_date[key] for key in sorted(unique_by_date)]
+    minutes = [item[1] for item in ordered]
+    if len(minutes) < 3:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "official_forward_peak_history_insufficient",
+            "sample_count": len(minutes),
+            "source_dates": [item[0] for item in ordered],
+            "decision_influence": False,
+        }
+    return {
+        "status": "PROVEN",
+        "reason": "official_forward_peak_history_available_and_cutoff_safe",
+        "sample_count": len(minutes),
+        "p10_local": _clock_text(_percentile(minutes, 0.1)),
+        "median_peak_local": _clock_text(_percentile(minutes, 0.5)),
+        "p90_local": _clock_text(_percentile(minutes, 0.9)),
+        "observed_min_peak_local": _clock_text(min(minutes)),
+        "observed_max_peak_local": _clock_text(max(minutes)),
+        "source_dates": [item[0] for item in ordered],
+        "source_end_local_date": ordered[-1][0],
+        "profile_generated_at_utc": ordered[-1][2],
+        "official_clean": True,
+        "cutoff_safe": True,
+        "profile_source": "official_weather_closeouts_wu_hourly_history",
+        "decision_influence": False,
+    }
+
+
 def operational_peak_advisory(
     timing_state: Mapping[str, Any],
     station: str,
@@ -432,11 +536,24 @@ def event_health(
     local_date = str(event.get("local_date") or "")
     source = source_health(event)
     ladder = ladder_health(event, board_generation)
-    peak = peak_for_station(
+    static_peak = peak_for_station(
         profiles,
         station,
         local_date=local_date,
         captured_at_utc=captured_at_utc,
+    )
+    forward_peak = forward_peak_for_station(
+        closeouts,
+        station,
+        local_date=local_date,
+        captured_at_utc=captured_at_utc,
+    )
+    peak = (
+        static_peak
+        if static_peak["status"] == "PROVEN"
+        else forward_peak
+        if forward_peak["status"] == "PROVEN"
+        else static_peak
     )
     operational_peak = operational_peak_advisory(
         timing_state or {}, station, local_date
@@ -456,6 +573,8 @@ def event_health(
         "status": status,
         "source_contract": source,
         "peak_timing": peak,
+        "static_peak_profile": static_peak,
+        "official_forward_peak_profile": forward_peak,
         "operational_peak_advisory": operational_peak,
         "probability_surface": probability,
         "ladder": ladder,

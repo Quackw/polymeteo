@@ -211,6 +211,72 @@ def test_build_summarizes_operational_peak_coverage_without_changing_proof() -> 
     assert report["summary"]["current_day_operational_peak_missing"] == 0
 
 
+def official_peak_closeouts(station: str = "EHAM") -> dict:
+    passports = {}
+    for index, (day, peak) in enumerate((
+        ("2026-08-01", "14:10"),
+        ("2026-08-02", "15:00"),
+        ("2026-08-03", "16:20"),
+    )):
+        passports[f"{station}|{day}"] = {
+            "station": station,
+            "market_date": day,
+            "status": "PROVEN",
+            "source_finalized": True,
+            "date_aligned": True,
+            "station_aligned": True,
+            "settlement_source_identity_status": "PROVEN",
+            "market_contract_frozen_at_utc": f"2026-08-0{index + 2}T23:00:00Z",
+            "source_detail": {
+                "wu_web_history_observation": {
+                    "status": "PROVEN",
+                    "first_daily_max_local_time": peak,
+                }
+            },
+        }
+    return {"passports": passports}
+
+
+def test_three_official_forward_peak_days_can_prove_health_without_promotion() -> None:
+    row = evaluate(
+        event(),
+        board_generation="g-1",
+        profiles=profiles(count=2),
+        closeouts=official_peak_closeouts(),
+    )
+
+    assert row["static_peak_profile"]["status"] == "NO_EVIDENCE"
+    assert row["official_forward_peak_profile"]["status"] == "PROVEN"
+    assert row["official_forward_peak_profile"]["sample_count"] == 3
+    assert row["official_forward_peak_profile"]["p10_local"] == "14:20"
+    assert row["official_forward_peak_profile"]["median_peak_local"] == "15:00"
+    assert row["official_forward_peak_profile"]["p90_local"] == "16:04"
+    assert row["official_forward_peak_profile"]["decision_influence"] is False
+    assert row["peak_timing"]["reason"] == (
+        "official_forward_peak_history_available_and_cutoff_safe"
+    )
+    assert row["status"] == "PROVEN"
+
+
+def test_forward_peak_after_capture_is_not_causal_evidence() -> None:
+    closeouts = official_peak_closeouts()
+    closeouts["passports"]["EHAM|2026-08-03"][
+        "market_contract_frozen_at_utc"
+    ] = "2026-08-05T13:00:00Z"
+
+    row = evaluate(
+        event(),
+        board_generation="g-1",
+        profiles=profiles(count=2),
+        closeouts=closeouts,
+    )
+
+    assert row["official_forward_peak_profile"]["status"] == "NO_EVIDENCE"
+    assert row["official_forward_peak_profile"]["sample_count"] == 2
+    assert row["peak_timing"]["status"] == "NO_EVIDENCE"
+    assert row["status"] == "NO_EVIDENCE"
+
+
 def test_peak_profile_created_after_capture_is_not_false_green() -> None:
     profile = profiles()
     profile["generated_at_utc"] = "2026-08-05T13:00:00Z"

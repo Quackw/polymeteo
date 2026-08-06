@@ -198,6 +198,10 @@ def test_shenzhen_settlement_uses_observed_market_backend_identity(
     assert result["settlement_source_identity_reason"] == (
         "declared_wu_history_page_backend_identity_matched"
     )
+    assert result["first_daily_max_observation_utc"] == "2026-08-04T01:00:00+00:00"
+    assert result["first_daily_max_observation_local"] == "2026-08-04T09:00:00+08:00"
+    assert result["first_daily_max_local_time"] == "09:00"
+    assert result["daily_max_observation_count"] == 1
 
 
 def test_shenzhen_physical_airport_query_is_separate_diagnostic(

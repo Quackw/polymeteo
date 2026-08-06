@@ -1509,6 +1509,21 @@ def collect_wu_web_history_observations(
         for value in (number(row.get("valid_time_gmt")) for row in scoped)
         if value is not None
     )
+    peak_timestamps = sorted(
+        int(valid_time)
+        for row in scoped
+        if number(row.get("temp")) == native_max
+        for valid_time in [number(row.get("valid_time_gmt"))]
+        if valid_time is not None
+    )
+    first_peak_utc = (
+        datetime.fromtimestamp(peak_timestamps[0], timezone.utc)
+        if peak_timestamps else None
+    )
+    first_peak_local = (
+        first_peak_utc.astimezone(ZoneInfo(timezone_name))
+        if first_peak_utc is not None else None
+    )
     names = sorted({
         str(row.get("obs_name") or "").strip()
         for row in scoped
@@ -1565,6 +1580,19 @@ def collect_wu_web_history_observations(
             )
             if timestamps else None
         ),
+        "first_daily_max_observation_utc": (
+            first_peak_utc.isoformat(timespec="seconds")
+            if first_peak_utc is not None else None
+        ),
+        "first_daily_max_observation_local": (
+            first_peak_local.isoformat(timespec="seconds")
+            if first_peak_local is not None else None
+        ),
+        "first_daily_max_local_time": (
+            first_peak_local.strftime("%H:%M")
+            if first_peak_local is not None else None
+        ),
+        "daily_max_observation_count": len(peak_timestamps),
         "target_local_date": market_date,
         "station_timezone": timezone_name,
         "query_units": units,
