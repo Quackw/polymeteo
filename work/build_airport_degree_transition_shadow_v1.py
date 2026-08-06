@@ -716,6 +716,9 @@ def _position_scenarios(
     sold = sell_to_bids(quote, shares)
     if not sold["fully_filled"]:
         return {
+            "status": "NO_EVIDENCE",
+            "reason": "missing_or_insufficient_bid",
+            "quote_freshness": freshness,
             "quick_exit": {"status": "NO_EVIDENCE", "reason": "missing_or_insufficient_bid"},
             "stake_recovery": {"status": "NO_EVIDENCE", "reason": "missing_or_insufficient_bid"},
             "partial_25_percent": {"status": "NO_EVIDENCE", "reason": "missing_or_insufficient_bid"},
@@ -730,6 +733,9 @@ def _position_scenarios(
     partial_shares = shares * 0.25
     partial_fee = taker_fee(partial_shares, bid, fee_rate)
     return {
+        "status": "PROVEN",
+        "reason": "fresh_real_bid_depth_available",
+        "quote_freshness": freshness,
         "quick_exit": {
             "status": "executable", "net_proceeds_usd": round(net, 8),
             "realized_pnl_usd": round(net - entry_cost, 8),
@@ -1206,6 +1212,7 @@ def apply_combined_portfolio(
                 "old_average_bid": sold.get("average_bid"),
                 "old_bid_depth_usd": old_quote.get("bid_depth_usd"),
                 "old_spread": old_quote.get("spread"),
+                "old_quote_freshness": freshness,
                 "exit_fee_usd": round(exit_fee, 8),
                 "sale_net_usd": round(sale_net, 8),
                 "old_entry_cost_usd": round(old_entry_cost, 8),
@@ -1446,6 +1453,58 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         f"replacement violated weather-first degree choice: {invalid_weather_replacements}"
         if invalid_weather_replacements else
         "replacement target must be more weather-supported before economics",
+    )
+    replacement_actions = [
+        action for action in payload.get("portfolio_actions") or []
+        if action.get("action") == "REPLACE"
+    ]
+    replacement_freshness_violations = [
+        str(action.get("exposure_key") or "unknown")
+        for action in replacement_actions
+        if (
+            (action.get("replacement_economics") or {})
+            .get("old_quote_freshness", {})
+            .get("status") != "fresh"
+        )
+    ]
+    add(
+        "replacement_exit_quote_freshness",
+        "BROKEN" if replacement_freshness_violations else
+        "PROVEN" if replacement_actions else "NO_EVIDENCE",
+        f"replacement used non-fresh incumbent bid={replacement_freshness_violations}"
+        if replacement_freshness_violations else
+        f"fresh incumbent exit bid proven for replacements={len(replacement_actions)}"
+        if replacement_actions else "no replacement occurred in this generation",
+    )
+    lifecycle_with_freshness = [
+        event for event in payload.get("events") or []
+        if isinstance(event.get("lifecycle_scenarios"), Mapping)
+        and isinstance(
+            (event.get("lifecycle_scenarios") or {}).get("quote_freshness"),
+            Mapping,
+        )
+    ]
+    stale_lifecycle_violations: list[str] = []
+    for event in lifecycle_with_freshness:
+        scenarios = event.get("lifecycle_scenarios") or {}
+        if (scenarios.get("quote_freshness") or {}).get("status") == "fresh":
+            continue
+        if any(
+            (scenarios.get(name) or {}).get("status") == "executable"
+            for name in ("quick_exit", "stake_recovery", "partial_25_percent")
+        ):
+            stale_lifecycle_violations.append(
+                f"{event.get('icao')}|{event.get('local_date')}"
+            )
+    add(
+        "position_exit_quote_freshness",
+        "BROKEN" if stale_lifecycle_violations else
+        "PROVEN" if lifecycle_with_freshness else "NO_EVIDENCE",
+        f"non-fresh bid marked executable={stale_lifecycle_violations}"
+        if stale_lifecycle_violations else
+        f"exit scenarios respect decision-time freshness={len(lifecycle_with_freshness)}"
+        if lifecycle_with_freshness else
+        "no active position has a current quote in this generation",
     )
     active_contract_missing = [
         str(key) for key, position in (state.get("active_positions") or {}).items()

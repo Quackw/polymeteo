@@ -755,6 +755,7 @@ def test_combined_portfolio_replacement_uses_real_old_bid_before_new_ask() -> No
     assert economics["new_ask_depth_usd"] == 100.0
     assert economics["exit_fee_usd"] > 0
     assert economics["new_entry_fee_usd"] > 0
+    assert economics["old_quote_freshness"]["status"] == "fresh"
     assert economics["old_weather_probability"] == .2
     assert economics["new_weather_probability"] == .7
     assert actions[0]["old_weather_probability"] == .2
@@ -1039,6 +1040,16 @@ def test_replacement_and_exit_scenarios_use_decision_time_freshness() -> None:
     assert scenarios["reason"] == "stale_quote"
     assert scenarios["quick_exit"]["status"] == "NO_EVIDENCE"
     assert scenarios["partial_25_percent"]["status"] == "NO_EVIDENCE"
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-stale-exit",
+        "events": [built],
+        "portfolio_actions": actions,
+    }, state)
+    exit_invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "position_exit_quote_freshness"
+    )
+    assert exit_invariant["status"] == "PROVEN"
 
 
 def test_health_exposes_active_position_missing_from_current_board() -> None:
