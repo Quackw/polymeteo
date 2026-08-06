@@ -495,6 +495,9 @@ def control_manifest_requests(payload: Any) -> list[dict[str, Any]]:
 
     from core.market_source_passports import market_source_passport
 
+    default_evidence_role = str(
+        payload.get("evidence_role") or "market_control"
+    ).strip()
     rows: dict[str, dict[str, Any]] = {}
     for index, raw in enumerate(payload["requests"]):
         if not isinstance(raw, dict):
@@ -504,6 +507,9 @@ def control_manifest_requests(payload: Any) -> list[dict[str, Any]]:
         market_unit = str(raw.get("market_temperature_unit") or "").strip().upper()
         case_id = str(raw.get("case_id") or "").strip()
         event_slug = str(raw.get("event_slug") or "").strip().strip("/")
+        evidence_role = str(
+            raw.get("evidence_role") or default_evidence_role
+        ).strip()
         if not re.fullmatch(r"[A-Z0-9]{3,5}", station):
             raise ValueError(f"control closeout request {index} has invalid station")
         try:
@@ -518,6 +524,14 @@ def control_manifest_requests(payload: Any) -> list[dict[str, Any]]:
             )
         if not case_id:
             raise ValueError(f"control closeout request {index} has no case_id")
+        if evidence_role not in {"market_control", "peak_timing_profile"}:
+            raise ValueError(
+                f"control closeout request {index} has invalid evidence_role"
+            )
+        if evidence_role == "peak_timing_profile" and event_slug:
+            raise ValueError(
+                f"control closeout request {index} peak profile has event_slug"
+            )
         if event_slug and not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", event_slug):
             raise ValueError(
                 f"control closeout request {index} has invalid event_slug"
@@ -539,8 +553,17 @@ def control_manifest_requests(payload: Any) -> list[dict[str, Any]]:
             "settlement_source": contract.settlement_source,
             "bucket_rule": contract.market_bucket_rule,
             "market_temperature_unit": market_unit,
-            "request_origins": ["control_manifest"],
-            "control_case_ids": [case_id],
+            "request_origins": [
+                "peak_timing_profile"
+                if evidence_role == "peak_timing_profile"
+                else "control_manifest"
+            ],
+            "control_case_ids": (
+                [] if evidence_role == "peak_timing_profile" else [case_id]
+            ),
+            "peak_profile_case_ids": (
+                [case_id] if evidence_role == "peak_timing_profile" else []
+            ),
             "observed_event_slugs": [event_slug] if event_slug else [],
         }
     return [rows[key] for key in sorted(rows)]
@@ -622,14 +645,17 @@ def unfinished_observation_requests(
             continue
         if raw.get("status") == "PROVEN" and raw.get("source_finalized") is True:
             continue
-        rows.append({
+        request = {
             field: raw.get(field)
             for field in (
                 "station", "market_date", "source_kind", "settlement_source",
                 "bucket_rule", "market_temperature_unit", "request_origins",
                 "control_case_ids", "observed_event_slugs", "request_error",
             )
-        })
+        }
+        if raw.get("peak_profile_case_ids"):
+            request["peak_profile_case_ids"] = raw["peak_profile_case_ids"]
+        rows.append(request)
     return rows
 
 
@@ -671,6 +697,8 @@ def unfinished_closeout_requests(
                 "request_origins", "control_case_ids", "observed_event_slugs",
             )
         }
+        if raw.get("peak_profile_case_ids"):
+            request["peak_profile_case_ids"] = raw["peak_profile_case_ids"]
         request.update({
             "station": station,
             "market_date": market_date,
@@ -945,6 +973,30 @@ def attach_market_settlement_reconciliation(
     return counts
 
 
+def separate_peak_profile_case_ids(passport: dict[str, Any]) -> None:
+    """Keep forward timing evidence out of market-settlement accounting.
+
+    The first canary briefly used the legacy control-case field for peak
+    backfill rows.  Move those explicit IDs to their observation-only field so
+    retained passports self-heal without rewriting or deleting old journal
+    events.  Genuine screenshot control IDs remain untouched.
+    """
+
+    control_ids = {
+        str(value)
+        for value in (passport.get("control_case_ids") or [])
+        if str(value)
+    }
+    peak_ids = {
+        str(value)
+        for value in (passport.get("peak_profile_case_ids") or [])
+        if str(value)
+    }
+    moved = {value for value in control_ids if value.startswith("PEAK_PROFILE_")}
+    passport["control_case_ids"] = sorted(control_ids - moved)
+    passport["peak_profile_case_ids"] = sorted(peak_ids | moved)
+
+
 def base_passport(request: dict[str, Any], *, collected_at: str) -> dict[str, Any]:
     return {
         "schema_version": PASSPORT_SCHEMA_VERSION,
@@ -956,6 +1008,7 @@ def base_passport(request: dict[str, Any], *, collected_at: str) -> dict[str, An
         "market_temperature_unit": request.get("market_temperature_unit"),
         "request_origins": request.get("request_origins", ["paper_position"]),
         "control_case_ids": request.get("control_case_ids", []),
+        "peak_profile_case_ids": request.get("peak_profile_case_ids", []),
         "observed_event_slugs": request.get("observed_event_slugs", []),
         "collected_at_utc": collected_at,
         "status": "NO_EVIDENCE",
@@ -1366,7 +1419,10 @@ def preserve_finalized_evidence(
         retained,
         frozen_at=str(prior.get("collected_at_utc") or collected_at),
     )
-    for field in ("request_origins", "control_case_ids", "observed_event_slugs"):
+    for field in (
+        "request_origins", "control_case_ids", "peak_profile_case_ids",
+        "observed_event_slugs",
+    ):
         retained[field] = sorted(
             {
                 str(value)
@@ -2593,6 +2649,10 @@ def build(
             set(existing.get("control_case_ids", []))
             | set(row.get("control_case_ids", []))
         )
+        merged["peak_profile_case_ids"] = sorted(
+            set(existing.get("peak_profile_case_ids", []))
+            | set(row.get("peak_profile_case_ids", []))
+        )
         merged["observed_event_slugs"] = sorted(
             set(existing.get("observed_event_slugs", []))
             | set(row.get("observed_event_slugs", []))
@@ -2674,6 +2734,7 @@ def build(
             )
     requested_keys: set[str] = set()
     cached_control_finals = 0
+    cached_peak_profile_finals = 0
     for request in requests:
         position_key = f"{request['station']}|{request['market_date']}"
         requested_keys.add(position_key)
@@ -2692,11 +2753,12 @@ def build(
             stations=stations,
         )
         collection_due = due_evidence.get("collection_due") is True
-        control_only = set(request.get("request_origins", [])) == {
-            "control_manifest"
-        }
+        request_origins = set(request.get("request_origins", []))
+        immutable_manifest_only = request_origins in (
+            {"control_manifest"}, {"peak_timing_profile"}
+        )
         if (
-            control_only
+            immutable_manifest_only
             and isinstance(prior_passport, dict)
             and prior_passport.get("status") == "PROVEN"
             and prior_passport.get("source_finalized") is True
@@ -2719,7 +2781,8 @@ def build(
                 "schema_version": PASSPORT_SCHEMA_VERSION,
             }
             for field in (
-                "request_origins", "control_case_ids", "observed_event_slugs",
+                "request_origins", "control_case_ids", "peak_profile_case_ids",
+                "observed_event_slugs",
             ):
                 passport[field] = sorted({
                     str(value)
@@ -2738,7 +2801,10 @@ def build(
                 passport_identity_material(passport)
             )
             passports[position_key] = passport
-            cached_control_finals += 1
+            if "control_manifest" in request_origins:
+                cached_control_finals += 1
+            else:
+                cached_peak_profile_finals += 1
             continue
         kind = request["source_kind"]
         if request.get("request_error"):
@@ -2930,6 +2996,11 @@ def build(
             passport_identity_material(passport)
         )
         passports[position_key] = passport
+    for passport in passports.values():
+        separate_peak_profile_case_ids(passport)
+        passport["passport_sha256"] = canonical_hash(
+            passport_identity_material(passport)
+        )
     reconciliation = attach_market_settlement_reconciliation(
         passports, market_replay_reports or [], market_settlement_cache
     )
@@ -2970,6 +3041,7 @@ def build(
                 row.get("hko_peak_history") is True for row in requests
             ),
             "cached_control_finals": cached_control_finals,
+            "cached_peak_profile_finals": cached_peak_profile_finals,
             "market_settlement_reconciliation": reconciliation,
             "source_kinds": sorted({row.get("source_kind") for row in passports.values()}),
         },

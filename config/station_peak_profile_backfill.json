@@ -1,6 +1,7 @@
 {
   "schema_version": "station_peak_profile_backfill_v1",
   "purpose": "Forward-only official station-day peak timing evidence; never retroactively causal.",
+  "evidence_role": "peak_timing_profile",
   "requests": [
     {"case_id": "PEAK_PROFILE_CYYZ_2026-08-03", "station": "CYYZ", "market_date": "2026-08-03", "market_temperature_unit": "C"},
     {"case_id": "PEAK_PROFILE_CYYZ_2026-08-04", "station": "CYYZ", "market_date": "2026-08-04", "market_temperature_unit": "C"},

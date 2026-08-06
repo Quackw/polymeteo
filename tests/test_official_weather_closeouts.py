@@ -32,7 +32,9 @@ def test_multiple_control_manifests_preserve_duplicate_station_day_origins(
         "market_date": "2026-08-04",
         "market_temperature_unit": "C",
     }]}), encoding="utf-8")
-    second.write_text(json.dumps({"requests": [{
+    second.write_text(json.dumps({
+        "evidence_role": "peak_timing_profile",
+        "requests": [{
         "case_id": "PEAK_PROFILE_ZUCK_2026_08_04",
         "station": "ZUCK",
         "market_date": "2026-08-04",
@@ -44,7 +46,28 @@ def test_multiple_control_manifests_preserve_duplicate_station_day_origins(
     assert len(requests) == 2
     assert [row["control_case_ids"] for row in requests] == [
         ["SCREENSHOT_ZUCK_2026_08_04"],
-        ["PEAK_PROFILE_ZUCK_2026_08_04"],
+        [],
+    ]
+    assert requests[1]["request_origins"] == ["peak_timing_profile"]
+    assert requests[1]["peak_profile_case_ids"] == [
+        "PEAK_PROFILE_ZUCK_2026_08_04"
+    ]
+
+
+def test_peak_profile_ids_are_removed_from_market_reconciliation_scope() -> None:
+    passport = {
+        "control_case_ids": [
+            "SCREENSHOT_ZUCK_2026_08_04",
+            "PEAK_PROFILE_ZUCK_2026-08-04",
+        ],
+        "peak_profile_case_ids": [],
+    }
+
+    closeouts.separate_peak_profile_case_ids(passport)
+
+    assert passport["control_case_ids"] == ["SCREENSHOT_ZUCK_2026_08_04"]
+    assert passport["peak_profile_case_ids"] == [
+        "PEAK_PROFILE_ZUCK_2026-08-04"
     ]
 
 
@@ -752,7 +775,8 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
             "wu_peak_timing_enrichment_requests": 0,
             "station_peak_timing_enrichment_requests": 0,
             "hko_peak_history_requests": 0,
-        "cached_control_finals": 0,
+            "cached_control_finals": 0,
+            "cached_peak_profile_finals": 0,
         "market_settlement_reconciliation": {
             "proven": 0, "broken": 0, "no_evidence": 0,
         },
@@ -797,7 +821,8 @@ def test_unrequested_previous_passport_remains_in_durable_board(tmp_path: Path) 
             "wu_peak_timing_enrichment_requests": 0,
             "station_peak_timing_enrichment_requests": 0,
             "hko_peak_history_requests": 0,
-        "cached_control_finals": 0,
+            "cached_control_finals": 0,
+            "cached_peak_profile_finals": 0,
         "market_settlement_reconciliation": {
             "proven": 0, "broken": 0, "no_evidence": 0,
         },
