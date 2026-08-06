@@ -996,6 +996,15 @@ def separate_peak_profile_case_ids(passport: dict[str, Any]) -> None:
     passport["control_case_ids"] = sorted(control_ids - moved)
     passport["peak_profile_case_ids"] = sorted(peak_ids | moved)
     if not passport["control_case_ids"]:
+        origins = {
+            str(value)
+            for value in (passport.get("request_origins") or [])
+            if str(value)
+        }
+        if passport["peak_profile_case_ids"]:
+            origins.discard("control_manifest")
+            origins.add("peak_timing_profile")
+        passport["request_origins"] = sorted(origins)
         # Reconciliation is derived from a real market control.  A stale
         # value left by the first peak-backfill canary is not evidence and
         # must not keep a profile-only passport falsely red.

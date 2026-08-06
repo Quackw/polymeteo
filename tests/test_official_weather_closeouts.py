@@ -76,10 +76,12 @@ def test_peak_profile_ids_are_removed_from_market_reconciliation_scope() -> None
 
     profile_only = {
         "control_case_ids": ["PEAK_PROFILE_CYYZ_2026-08-03"],
+        "request_origins": ["control_manifest", "peak_timing_profile"],
         "market_settlement_reconciliation": {"status": "NO_EVIDENCE"},
     }
     closeouts.separate_peak_profile_case_ids(profile_only)
     assert profile_only["control_case_ids"] == []
+    assert profile_only["request_origins"] == ["peak_timing_profile"]
     assert "market_settlement_reconciliation" not in profile_only
 
 
