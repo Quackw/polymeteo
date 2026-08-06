@@ -889,6 +889,75 @@ def test_retained_proven_passport_is_migrated_without_changing_result(
     assert migrated["market_contract_initial_publication_status"] == "NO_EVIDENCE"
 
 
+def test_journal_recovery_enriches_same_value_without_false_revision(
+    tmp_path: Path,
+) -> None:
+    request = {
+        "station": "HKO",
+        "market_date": "2026-08-03",
+        "source_kind": "hko_daily_extract",
+        "settlement_source": "hko_daily_extract_absolute_daily_max",
+        "bucket_rule": "one_decimal_floor",
+        "market_temperature_unit": "C",
+    }
+    early = closeouts.finalized_passport(
+        request,
+        collected_at="2026-08-04T01:00:00Z",
+        value_c=28.4,
+        source_url="https://example.test/hko",
+        source_observed_at="2026-08-04T01:00:00Z",
+        source_payload_hash="a" * 64,
+        detail={},
+    )
+    for field in list(early):
+        if field.startswith("market_contract_"):
+            early.pop(field)
+    early.pop("official_daily_max_market_unit")
+    early.pop("official_daily_max_native")
+    early.pop("official_source_unit")
+    latest = closeouts.finalized_passport(
+        {
+            **request,
+            "request_origins": ["control_manifest"],
+            "control_case_ids": ["HONG_KONG_CONTROL"],
+        },
+        collected_at="2026-08-06T01:00:00Z",
+        value_c=28.4,
+        value_market_unit=28.4,
+        source_unit="C",
+        source_url="https://example.test/hko",
+        source_observed_at="2026-08-06T01:00:00Z",
+        source_payload_hash="b" * 64,
+        detail={},
+    )
+    journal = tmp_path / "journal.jsonl"
+    journal.write_text(json.dumps({
+        "position_key": "HKO|2026-08-03",
+        "recorded_at_utc": "2026-08-04T01:00:00Z",
+        "passport": early,
+    }) + "\n")
+
+    recovered = closeouts.previous_board_with_journal_recovery(
+        {"passports": {"HKO|2026-08-03": latest}}, journal
+    )["passports"]["HKO|2026-08-03"]
+
+    assert recovered["official_daily_max_c"] == 28.4
+    assert recovered["official_daily_max_market_unit"] == 28.4
+    assert recovered["market_contract_frozen_official_daily_max_market_unit"] == 28.4
+    assert recovered["control_case_ids"] == ["HONG_KONG_CONTROL"]
+    assert "official_source_revision_observations" not in recovered
+
+    incomplete_same_value = dict(early)
+    incomplete_same_value["collected_at_utc"] = "2026-08-06T02:00:00Z"
+    stable = closeouts.preserve_finalized_evidence(
+        incomplete_same_value,
+        recovered,
+        collected_at="2026-08-06T02:00:00Z",
+    )
+    assert stable["official_daily_max_market_unit"] == 28.4
+    assert "official_source_revision_observations" not in stable
+
+
 def test_different_station_date_cannot_inherit_previous_final() -> None:
     request = {
         "station": "EHAM",

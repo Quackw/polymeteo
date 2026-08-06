@@ -769,8 +769,58 @@ def preserve_finalized_evidence(
         retained,
         frozen_at=str(prior.get("collected_at_utc") or collected_at),
     )
+    for field in ("request_origins", "control_case_ids", "observed_event_slugs"):
+        retained[field] = sorted(
+            {
+                str(value)
+                for value in (
+                    list(retained.get(field) or []) + list(current.get(field) or [])
+                )
+                if str(value)
+            }
+        )
+    for field in (
+        "settlement_source",
+        "bucket_rule",
+        "market_temperature_unit",
+    ):
+        if retained.get(field) in (None, "") and current.get(field) not in (None, ""):
+            retained[field] = current[field]
 
     if current_proven:
+        frozen_c = number(
+            retained.get("market_contract_frozen_official_daily_max_c")
+        )
+        current_c = number(current.get("official_daily_max_c"))
+        if frozen_c == current_c:
+            # Older passport schemas stored only Celsius.  Filling the absent
+            # native/market-unit representation of the same Celsius value is
+            # evidence enrichment, not a provider revision.
+            enrichment_fields = (
+                (
+                    "market_contract_frozen_official_daily_max_market_unit",
+                    "official_daily_max_market_unit",
+                ),
+                (
+                    "market_contract_frozen_official_daily_max_native",
+                    "official_daily_max_native",
+                ),
+            )
+            for frozen_field, current_field in enrichment_fields:
+                if (
+                    number(retained.get(frozen_field)) is None
+                    and number(current.get(current_field)) is not None
+                ):
+                    retained[frozen_field] = current[current_field]
+                if (
+                    number(retained.get(current_field)) is None
+                    and number(current.get(current_field)) is not None
+                ):
+                    retained[current_field] = current[current_field]
+            if not retained.get("official_source_unit") and current.get(
+                "official_source_unit"
+            ):
+                retained["official_source_unit"] = current["official_source_unit"]
         frozen_values = (
             number(retained.get("market_contract_frozen_official_daily_max_c")),
             number(retained.get(
@@ -778,11 +828,14 @@ def preserve_finalized_evidence(
             )),
             number(retained.get("market_contract_frozen_official_daily_max_native")),
         )
-        current_values = (
-            number(current.get("official_daily_max_c")),
-            number(current.get("official_daily_max_market_unit")),
-            number(current.get("official_daily_max_native")),
-        )
+        current_market_unit = number(current.get("official_daily_max_market_unit"))
+        current_native = number(current.get("official_daily_max_native"))
+        if frozen_c == current_c:
+            if current_market_unit is None:
+                current_market_unit = frozen_values[1]
+            if current_native is None:
+                current_native = frozen_values[2]
+        current_values = (current_c, current_market_unit, current_native)
         if frozen_values != current_values:
             observation = {
                 "observed_at_utc": collected_at,
@@ -805,7 +858,7 @@ def preserve_finalized_evidence(
             )
             revision_key = (
                 current_values,
-                observation.get("source_payload_sha256"),
+                str(observation.get("official_source_unit") or ""),
             )
             known = {
                 (
@@ -814,7 +867,7 @@ def preserve_finalized_evidence(
                         number(row.get("official_daily_max_market_unit")),
                         number(row.get("official_daily_max_native")),
                     ),
-                    row.get("source_payload_sha256"),
+                    str(row.get("official_source_unit") or ""),
                 )
                 for row in observations
                 if isinstance(row, dict)
