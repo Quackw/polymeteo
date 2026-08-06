@@ -308,6 +308,11 @@ def owned_write_targets(command: str, service: str, role: str) -> list[str]:
             continue
         if token == "--state" and service == "weather-official-closeout-shadow.service":
             continue
+        if (
+            token == "--journal-dir"
+            and service == "weather-source-aligned-v12-forward-score.service"
+        ):
+            continue
         targets.append(tokens[index + 1])
     return sorted(set(targets))
 

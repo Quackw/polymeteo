@@ -80,6 +80,16 @@ def test_forward_score_is_registered_as_read_only_observer() -> None:
     assert classify("weather-source-aligned-v12-forward-score.service") == "OBSERVER"
 
 
+def test_forward_score_consumes_v12_journal_without_claiming_writer_ownership() -> None:
+    command = (
+        "python score.py --journal-dir /tmp/v12-journal "
+        "--state /tmp/score-state.json --output /tmp/score.json"
+    )
+    assert owned_write_targets(
+        command, "weather-source-aligned-v12-forward-score.service", "OBSERVER"
+    ) == ["/tmp/score-state.json", "/tmp/score.json"]
+
+
 def test_legacy_constant_backed_outputs_are_inferred() -> None:
     source = '''
 STATE_NAME = "state.json"
