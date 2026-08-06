@@ -996,6 +996,75 @@ def test_combined_portfolio_does_not_replace_when_old_bid_is_missing() -> None:
     assert state["active_positions"]["WMKK|2026-08-03"]["token_id"] == "yes-31"
 
 
+def test_replacement_and_exit_scenarios_use_decision_time_freshness() -> None:
+    raw = event()
+    # The incumbent quote is five minutes old while the replacement quote is
+    # genuinely current.  Reload time must not refresh the incumbent bid.
+    for role in ("higher_step_1_yes", "higher_step_2_yes"):
+        raw["ladder_roles"][role]["captured_at_utc"] = (
+            "2026-08-03T14:05:00+00:00"
+        )
+        raw["ladder_roles"][role]["book_timestamp"] = (
+            "2026-08-03T14:05:00+00:00"
+        )
+    raw["strategy_roles"]["higher_step_1_no"]["captured_at_utc"] = (
+        "2026-08-03T14:05:00+00:00"
+    )
+    raw["strategy_roles"]["higher_step_1_no"]["book_timestamp"] = (
+        "2026-08-03T14:05:00+00:00"
+    )
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        decision_at=datetime(2026, 8, 3, 14, 5, 1, tzinfo=timezone.utc),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-31", "strategy": "CONFIRMED_FACT_LAG_YES",
+                "role": "current_yes", "bucket_label": "31", "side": "YES",
+                "shares": 2.0, "stake_usd": .9, "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+            }
+        },
+    }
+
+    actions = BUILDER.apply_combined_portfolio([built], [raw], state, fee_rate=.05)
+
+    assert actions[0]["action"] == "REPLACEMENT_NO_EVIDENCE"
+    assert actions[0]["reason"] == "stale_quote"
+    scenarios = built["lifecycle_scenarios"]
+    assert scenarios["status"] == "NO_EVIDENCE"
+    assert scenarios["reason"] == "stale_quote"
+    assert scenarios["quick_exit"]["status"] == "NO_EVIDENCE"
+    assert scenarios["partial_25_percent"]["status"] == "NO_EVIDENCE"
+
+
+def test_health_exposes_active_position_missing_from_current_board() -> None:
+    raw = event()
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-current", "events": [raw]},
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    state["active_positions"]["ZGGG|2026-08-03"] = {
+        "token_id": "zggg-token",
+        "entry_monetary_shadow_contract": {
+            "status": "ELIGIBLE", "contract_version": BUILDER.MONEY_CONTRACT_VERSION,
+        },
+    }
+
+    health = BUILDER.build_health(payload, state)
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "active_position_current_board_evidence"
+    )
+
+    assert invariant["status"] == "NO_EVIDENCE"
+    assert "ZGGG|2026-08-03" in invariant["reason"]
+
+
 def test_health_calls_missing_probability_surface_no_evidence_not_broken() -> None:
     raw = event()
     raw["source_status"] = "source_missing"

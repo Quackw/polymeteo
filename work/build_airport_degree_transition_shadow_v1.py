@@ -688,7 +688,30 @@ def load_archived_position_events(
     return recovered
 
 
-def _position_scenarios(position: Mapping[str, Any], quote: Mapping[str, Any], *, fee_rate: float) -> dict[str, Any]:
+def _position_scenarios(
+    position: Mapping[str, Any], quote: Mapping[str, Any], *,
+    fee_rate: float, decision_at: datetime | None,
+) -> dict[str, Any]:
+    freshness = quote_freshness(quote, capture_at=decision_at)
+    if freshness["status"] != "fresh":
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": str(freshness.get("status") or "quote_not_fresh"),
+            "quote_freshness": freshness,
+            "quick_exit": {
+                "status": "NO_EVIDENCE",
+                "reason": "quote_not_fresh_at_decision",
+            },
+            "stake_recovery": {
+                "status": "NO_EVIDENCE",
+                "reason": "quote_not_fresh_at_decision",
+            },
+            "partial_25_percent": {
+                "status": "NO_EVIDENCE",
+                "reason": "quote_not_fresh_at_decision",
+            },
+            "hold": {"status": "observed", "official_result": "NO_EVIDENCE"},
+        }
     shares = float(position.get("shares") or 0.0)
     sold = sell_to_bids(quote, shares)
     if not sold["fully_filled"]:
@@ -980,7 +1003,11 @@ def apply_combined_portfolio(
                 old_quote = quotes.get(str(current.get("token_id") or ""))
                 if old_quote:
                     event["lifecycle_scenarios"] = _position_scenarios(
-                        current, old_quote, fee_rate=fee_rate
+                        current, old_quote, fee_rate=fee_rate,
+                        decision_at=_time(
+                            event.get("decision_at_utc")
+                            or event.get("captured_at_utc")
+                        ),
                     )
                 else:
                     event["lifecycle_scenarios"] = {
@@ -1111,8 +1138,13 @@ def apply_combined_portfolio(
                 "replacement_economics": {"old_bid": None, "exit_status": "NO_EVIDENCE"},
             })
             continue
-        capture = datetime.fromisoformat(str(event.get("captured_at_utc")).replace("Z", "+00:00")) if event.get("captured_at_utc") else None
-        freshness = quote_freshness(old_quote, capture_at=capture)
+        # Entry, replacement and exit evidence share one freshness clock: the
+        # actual decision time.  Using the board generation time here could
+        # make an old quote look fresh merely because it was loaded recently.
+        decision_at = _time(
+            event.get("decision_at_utc") or event.get("captured_at_utc")
+        )
+        freshness = quote_freshness(old_quote, capture_at=decision_at)
         sold = sell_to_bids(old_quote, float(current.get("shares") or 0.0))
         if freshness["status"] != "fresh" or not sold["fully_filled"]:
             reason = freshness["status"] if freshness["status"] != "fresh" else "missing_or_insufficient_exit_bid"
@@ -1383,6 +1415,19 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if one_position_ok else
         f"duplicate_actions={duplicate_actions}; malformed_active={malformed_active}; "
         f"missing_actions={missing_action_keys}; unknown_actions={unknown_action_keys}",
+    )
+    input_key_set = set(input_counts)
+    active_without_current_board = sorted(set(active_keys) - input_key_set)
+    active_with_current_board = sorted(set(active_keys) & input_key_set)
+    add(
+        "active_position_current_board_evidence",
+        "NO_EVIDENCE" if active_without_current_board else
+        "PROVEN" if active_keys else "NO_EVIDENCE",
+        f"active positions without a current atomic board={active_without_current_board}; "
+        "positions remain open for official settlement and no bid is inferred"
+        if active_without_current_board else
+        f"current atomic board present for active positions={active_with_current_board}"
+        if active_keys else "no active positions",
     )
     invalid_weather_replacements = [
         str(action.get("exposure_key") or "unknown")
