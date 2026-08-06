@@ -1099,9 +1099,10 @@ def test_health_snapshot_older_than_fifteen_minutes_is_no_evidence(tmp_path: Pat
     assert row["evidence"]["airport_board_age_minutes"] == 60.0
 
 
-def test_health_timer_runs_after_ten_minute_master_accounting_cycle() -> None:
+def test_health_timer_is_inactivity_fallback_for_master_accounting_chain() -> None:
     timer = (ROOT / "deploy/systemd/weather-paper-evidence-health.timer").read_text()
-    assert "OnCalendar=*:08,18,28,38,48,58" in timer
+    assert "OnUnitInactiveSec=10min" in timer
+    assert "OnCalendar=" not in timer
     assert "OnUnitActiveSec" not in timer
 
 

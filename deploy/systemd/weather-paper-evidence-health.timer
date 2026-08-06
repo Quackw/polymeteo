@@ -3,9 +3,10 @@ Description=Refresh Polymeteo paper evidence health after master accounting
 
 [Timer]
 OnBootSec=2min
-OnCalendar=*:08,18,28,38,48,58
-RandomizedDelaySec=5
-AccuracySec=10s
+# Master accounting completion normally starts health through OnSuccess.  A
+# fallback is still required, but it must not read the pipeline mid-publish.
+OnUnitInactiveSec=10min
+AccuracySec=20s
 Persistent=true
 Unit=weather-paper-evidence-health.service
 

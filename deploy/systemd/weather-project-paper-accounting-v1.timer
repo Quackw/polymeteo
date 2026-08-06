@@ -3,8 +3,9 @@ Description=Refresh canonical Polymeteo paper accounting without trading effects
 
 [Timer]
 OnBootSec=7min
-OnCalendar=*:06,16,26,36,46,56
-RandomizedDelaySec=10
+# Airport shadow completion normally starts accounting through OnSuccess.
+# Keep one inactivity fallback without racing board/state publication.
+OnUnitInactiveSec=10min
 AccuracySec=20s
 Persistent=true
 Unit=weather-project-paper-accounting-v1.service

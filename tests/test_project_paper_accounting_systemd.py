@@ -25,5 +25,6 @@ def test_accounting_unit_is_paper_only_and_network_isolated() -> None:
 
 def test_accounting_timer_is_bounded() -> None:
     text = TIMER.read_text(encoding="utf-8")
-    assert "OnCalendar=*:06,16,26,36,46,56" in text
+    assert "OnUnitInactiveSec=10min" in text
+    assert "OnCalendar=" not in text
     assert "Persistent=true" in text

@@ -26,6 +26,8 @@ def test_airport_transition_unit_is_isolated_shadow_only() -> None:
     assert "orders.py" not in service
     assert "risk" not in service.lower()
     assert "Unit=weather-airport-degree-transition-shadow-v1.service" in timer
+    assert "OnUnitInactiveSec=10min" in timer
+    assert "OnCalendar=" not in timer
     atomic_service = (
         ROOT / "deploy/systemd/weather-atomic-probability-passport.service"
     ).read_text()
