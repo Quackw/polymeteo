@@ -98,6 +98,39 @@ def test_current_day_wrong_weather_date_is_broken() -> None:
     assert "current_day_weather_date_mismatch" in row["source_contract"]["contradictions"]
 
 
+def test_source_day_behind_during_local_midnight_grace_is_no_evidence() -> None:
+    item = event("VILK")
+    item.update(
+        {
+            "city": "Lucknow",
+            "event_slug": "highest-temperature-in-lucknow-on-august-7-2026",
+            "local_date": "2026-08-07",
+            "capture_local_date": "2026-08-07",
+        }
+    )
+    item["weather"].update(
+        {
+            "date_aligned": False,
+            "source_status": "date_mismatch",
+            "observation_age_minutes": None,
+        }
+    )
+    row = health.event_health(
+        item,
+        board_generation="g-1",
+        profiles=profiles("VILK"),
+        closeouts={},
+        captured_at_utc="2026-08-06T18:31:00Z",
+    )
+    source = row["source_contract"]
+    assert row["status"] == "NO_EVIDENCE"
+    assert source["status"] == "NO_EVIDENCE"
+    assert source["reason"] == "station_day_contract_incomplete"
+    assert source["contradictions"] == []
+    assert "source_day_rollover_pending" in source["missing_evidence"]
+    assert source["actual"]["source_day_rollover_pending"] is True
+
+
 def test_market_topology_boundary_is_evidence_not_silent_missing_book() -> None:
     item = event()
     item["ladder_roles"]["higher_step_2_yes"] = {

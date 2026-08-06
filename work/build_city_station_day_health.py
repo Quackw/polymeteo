@@ -19,6 +19,7 @@ from pathlib import Path
 import sys
 import tempfile
 from typing import Any, Mapping
+from zoneinfo import ZoneInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +36,7 @@ from settlement_guard import station_timezone  # noqa: E402
 
 ROLE_ORDER = ("current_yes", "current_no", "higher_step_1_yes", "higher_step_2_yes")
 EXPLICIT_MARKET_ABSENCE = {"market_bucket_not_listed"}
+SOURCE_DAY_ROLLOVER_GRACE_MINUTES = 30
 SAFETY = {
     "paper_only": True,
     "shadow_only": True,
@@ -491,7 +493,9 @@ def official_health(closeouts: Mapping[str, Any], station: str, local_date: str)
     }
 
 
-def source_health(event: Mapping[str, Any]) -> dict[str, Any]:
+def source_health(
+    event: Mapping[str, Any], *, captured_at_utc: Any = None
+) -> dict[str, Any]:
     station = str(event.get("icao") or "").upper()
     city = str(event.get("city") or "")
     passport = market_source_passport(station, city=city, event_url=event.get("event_slug"))
@@ -521,9 +525,26 @@ def source_health(event: Mapping[str, Any]) -> dict[str, Any]:
     local_date = str(event.get("local_date") or "")
     phase = "current_day" if capture_date == local_date else "future_day" if local_date > capture_date else "past_day"
     weather_status = str(weather.get("source_status") or event.get("source_status") or "source_missing")
+    captured = _parse_time(captured_at_utc)
+    local_minutes_after_midnight: int | None = None
+    if captured is not None and timezone_name:
+        try:
+            local_capture = captured.astimezone(ZoneInfo(timezone_name))
+        except (KeyError, ValueError):
+            local_capture = None
+        if local_capture is not None:
+            local_minutes_after_midnight = local_capture.hour * 60 + local_capture.minute
+    rollover_pending = bool(
+        phase == "current_day"
+        and weather_status == "date_mismatch"
+        and local_minutes_after_midnight is not None
+        and local_minutes_after_midnight <= SOURCE_DAY_ROLLOVER_GRACE_MINUTES
+    )
     if phase == "current_day":
         if weather.get("date_aligned") is not True:
-            if weather_status == "date_mismatch":
+            if rollover_pending:
+                missing.append("source_day_rollover_pending")
+            elif weather_status == "date_mismatch":
                 contradictions.append("current_day_weather_date_mismatch")
             else:
                 missing.append("current_day_weather_date_alignment")
@@ -558,6 +579,8 @@ def source_health(event: Mapping[str, Any]) -> dict[str, Any]:
             "date_aligned": weather.get("date_aligned"),
             "observation_age_minutes": weather.get("observation_age_minutes"),
             "fetch_age_minutes": weather.get("fetch_age_minutes"),
+            "local_minutes_after_midnight": local_minutes_after_midnight,
+            "source_day_rollover_pending": rollover_pending,
         },
         "contradictions": contradictions,
         "missing_evidence": missing,
@@ -575,7 +598,7 @@ def event_health(
 ) -> dict[str, Any]:
     station = str(event.get("icao") or "").upper()
     local_date = str(event.get("local_date") or "")
-    source = source_health(event)
+    source = source_health(event, captured_at_utc=captured_at_utc)
     ladder = ladder_health(event, board_generation)
     static_peak = peak_for_station(
         profiles,
