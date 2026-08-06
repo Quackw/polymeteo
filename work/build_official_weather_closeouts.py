@@ -171,10 +171,22 @@ def previous_board_with_journal_recovery(
                     or passport.get("collected_at_utc")
                     or now_utc()
                 )
-                merged = preserve_finalized_evidence(
-                    dict(passport), recovered.get(key),
-                    collected_at=collected_at,
-                )
+                prior = recovered.get(key)
+                if (
+                    passport.get("native_unit_repair_status") == "PROVEN"
+                    and needs_native_unit_repair(prior)
+                ):
+                    # A proven native-unit repair supersedes an older lossy
+                    # Celsius-only representation.  Replaying the journal
+                    # must not resurrect the lossy row and refetch it forever.
+                    merged = freeze_market_contract_evidence(
+                        dict(passport), frozen_at=collected_at
+                    )
+                else:
+                    merged = preserve_finalized_evidence(
+                        dict(passport), prior,
+                        collected_at=collected_at,
+                    )
                 merged["passport_sha256"] = canonical_hash(
                     passport_identity_material(merged)
                 )
@@ -189,9 +201,18 @@ def previous_board_with_journal_recovery(
         if not isinstance(raw, dict):
             continue
         collected_at = str(raw.get("collected_at_utc") or now_utc())
-        merged = preserve_finalized_evidence(
-            dict(raw), recovered.get(str(key)), collected_at=collected_at,
-        )
+        prior = recovered.get(str(key))
+        if (
+            raw.get("native_unit_repair_status") == "PROVEN"
+            and needs_native_unit_repair(prior)
+        ):
+            merged = freeze_market_contract_evidence(
+                dict(raw), frozen_at=collected_at
+            )
+        else:
+            merged = preserve_finalized_evidence(
+                dict(raw), prior, collected_at=collected_at,
+            )
         merged["passport_sha256"] = canonical_hash(
             passport_identity_material(merged)
         )

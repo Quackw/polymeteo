@@ -958,6 +958,58 @@ def test_journal_recovery_enriches_same_value_without_false_revision(
     assert "official_source_revision_observations" not in stable
 
 
+def test_journal_recovery_keeps_proven_native_unit_repair_idempotent(
+    tmp_path: Path,
+) -> None:
+    lossy = {
+        "schema_version": "official_weather_closeout_passport_v4",
+        "station": "KSFO",
+        "market_date": "2026-07-30",
+        "source_kind": "wu_daily_history",
+        "market_temperature_unit": "F",
+        "bucket_rule": "nearest_integer",
+        "status": "PROVEN",
+        "source_finalized": True,
+        "official_daily_max_c": 22.0,
+    }
+    repaired = closeouts.finalized_passport(
+        {
+            "station": "KSFO",
+            "market_date": "2026-07-30",
+            "source_kind": "wu_daily_history",
+            "market_temperature_unit": "F",
+            "bucket_rule": "nearest_integer",
+        },
+        collected_at="2026-08-06T01:00:00Z",
+        value_c=22.777778,
+        value_market_unit=73.0,
+        source_unit="F",
+        source_url="https://example.test/wu/KSFO",
+        source_observed_at="2026-08-06T01:00:00Z",
+        source_payload_hash="b" * 64,
+        detail={},
+    )
+    repaired["native_unit_repair_status"] = "PROVEN"
+    journal = tmp_path / "journal.jsonl"
+    journal.write_text("".join(json.dumps(row) + "\n" for row in ({
+        "position_key": "KSFO|2026-07-30",
+        "recorded_at_utc": "2026-08-05T01:00:00Z",
+        "passport": lossy,
+    }, {
+        "position_key": "KSFO|2026-07-30",
+        "recorded_at_utc": "2026-08-06T01:00:00Z",
+        "passport": repaired,
+    })))
+
+    recovered = closeouts.previous_board_with_journal_recovery(
+        {"passports": {}}, journal
+    )["passports"]["KSFO|2026-07-30"]
+
+    assert recovered["official_daily_max_market_unit"] == 73.0
+    assert recovered["native_unit_repair_status"] == "PROVEN"
+    assert closeouts.needs_native_unit_repair(recovered) is False
+
+
 def test_different_station_date_cannot_inherit_previous_final() -> None:
     request = {
         "station": "EHAM",
