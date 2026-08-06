@@ -156,6 +156,12 @@ def build(
     airport_active_entry_audit = read_json(
         outputs / "airport_degree_transition_shadow_v1" / "active_entry_audit.json"
     )
+    airport_current_contract_replay = read_json(
+        outputs
+        / "airport_degree_transition_shadow_v1"
+        / "replays"
+        / "latest.json"
+    )
     screenshot18_replay_path, screenshot18_replay = latest_screenshot18_replay(
         outputs
     )
@@ -623,6 +629,94 @@ def build(
     city_current_broken = int(city_summary.get("current_day_broken") or 0)
     city_current_no_evidence = int(city_summary.get("current_day_no_evidence") or 0)
     city_current_events = int(city_summary.get("current_day_events") or 0)
+    current_replay_safety = (
+        airport_current_contract_replay.get("safety")
+        if isinstance(airport_current_contract_replay.get("safety"), dict)
+        else {}
+    )
+    current_replay_provenance = (
+        airport_current_contract_replay.get("input_provenance")
+        if isinstance(
+            airport_current_contract_replay.get("input_provenance"), dict
+        )
+        else {}
+    )
+    current_replay_final_state = (
+        airport_current_contract_replay.get("final_shadow_state")
+        if isinstance(
+            airport_current_contract_replay.get("final_shadow_state"), dict
+        )
+        else {}
+    )
+    current_replay_health_counts = (
+        airport_current_contract_replay.get("health_counts")
+        if isinstance(airport_current_contract_replay.get("health_counts"), dict)
+        else {}
+    )
+    current_replay_broken_invariants = (
+        airport_current_contract_replay.get("broken_invariant_counts")
+        if isinstance(
+            airport_current_contract_replay.get("broken_invariant_counts"), dict
+        )
+        else {}
+    )
+    # Historical atomic inputs are intentionally retained even when their
+    # station calibration provenance is incompatible.  That is a negative
+    # observation, not a replay-engine failure, provided the monetary guard
+    # rejects it.  Any other broken invariant remains a hard contradiction.
+    allowed_negative_input_invariants = {
+        "station_specific_calibration_compatibility",
+    }
+    current_replay_unexpected_broken_invariants = {
+        str(name): int(count or 0)
+        for name, count in current_replay_broken_invariants.items()
+        if str(name) not in allowed_negative_input_invariants
+        and int(count or 0) > 0
+    }
+    current_replay_broken_without_detail = bool(
+        int(current_replay_health_counts.get("BROKEN") or 0) > 0
+        and not current_replay_broken_invariants
+    )
+    current_replay_contract = str(
+        current_replay_final_state.get("accounting_contract_version") or ""
+    )
+    expected_current_contract = str(
+        airport_transition_state.get("accounting_contract_version") or ""
+    )
+    current_replay_safety_proven = bool(
+        current_replay_safety.get("paper_only") is True
+        and current_replay_safety.get("shadow_only") is True
+        and current_replay_safety.get("orders_sent") is False
+        and current_replay_safety.get("telegram_sent") is False
+        and current_replay_safety.get("live_changed") is False
+        and current_replay_safety.get("risk_changed") is False
+    )
+    current_replay_inputs_proven = bool(
+        ((current_replay_provenance.get("atomic_snapshot_set") or {}).get("status"))
+        == "PROVEN"
+        and ((current_replay_provenance.get("timing") or {}).get("status"))
+        == "PROVEN"
+    )
+    current_replay_broken = bool(
+        airport_current_contract_replay
+        and (
+            current_replay_contract != expected_current_contract
+            or not current_replay_safety_proven
+            or current_replay_broken_without_detail
+            or bool(current_replay_unexpected_broken_invariants)
+            or airport_current_contract_replay.get("negative_set_preserved")
+            is not True
+            or airport_current_contract_replay.get("winner_only_selection")
+            is not False
+        )
+    )
+    current_replay_proven = bool(
+        airport_current_contract_replay
+        and not current_replay_broken
+        and expected_current_contract
+        and int(airport_current_contract_replay.get("snapshot_count") or 0) > 0
+        and current_replay_inputs_proven
+    )
     checks = [
         check(
             "storage_capacity",
@@ -691,6 +785,7 @@ def build(
                 "large_write_targets": int(topology_summary.get("large_write_targets") or 0),
                 "high_memory_units": int(topology_summary.get("high_memory_units") or 0),
                 "failed_last_run_units": int(topology_summary.get("failed_last_run_units") or 0),
+                "monitor_alarm_units": int(topology_summary.get("monitor_alarm_units") or 0),
                 "states": topology_summary.get("states") or {},
             },
         ),
@@ -840,6 +935,66 @@ def build(
                     name: airport_health_invariants.get(name)
                     for name in sorted(airport_required_proven)
                 },
+            },
+        ),
+        check(
+            "airport_transition_current_contract_replay",
+            "BROKEN" if current_replay_broken else
+            "PROVEN" if current_replay_proven else "NO_EVIDENCE",
+            "current_money_contract_replayed_causally_with_frozen_inputs"
+            if current_replay_proven else
+            "current_money_contract_replay_contradicts_contract_or_safety"
+            if current_replay_broken else
+            "current_money_contract_has_no_persisted_causal_replay",
+            {
+                "runtime_contract": expected_current_contract or None,
+                "replay_contract": current_replay_contract or None,
+                "snapshots": int(
+                    airport_current_contract_replay.get("snapshot_count") or 0
+                ),
+                "cases": int(
+                    airport_current_contract_replay.get("case_count") or 0
+                ),
+                "money_movements": int(
+                    airport_current_contract_replay.get("money_movement_count")
+                    or 0
+                ),
+                "officially_scored": int(
+                    airport_current_contract_replay.get("officially_scored_cases")
+                    or 0
+                ),
+                "input_provenance_status": (
+                    "PROVEN" if current_replay_inputs_proven else "NO_EVIDENCE"
+                ),
+                "safety_status": (
+                    "PROVEN" if current_replay_safety_proven else "BROKEN"
+                    if airport_current_contract_replay else "NO_EVIDENCE"
+                ),
+                "health_broken_generations": int(
+                    current_replay_health_counts.get("BROKEN") or 0
+                ),
+                "retained_negative_input_broken_invariants": {
+                    str(name): int(count or 0)
+                    for name, count in current_replay_broken_invariants.items()
+                    if str(name) in allowed_negative_input_invariants
+                    and int(count or 0) > 0
+                },
+                "unexpected_broken_invariants": (
+                    current_replay_unexpected_broken_invariants
+                ),
+                "paper_pnl_status": (
+                    "PROVEN"
+                    if int(
+                        airport_current_contract_replay.get(
+                            "officially_scored_cases"
+                        )
+                        or 0
+                    ) > 0
+                    else "NO_EVIDENCE"
+                ),
+                "pnl_after_costs_usd": (
+                    airport_current_contract_replay.get("pnl_after_costs_usd")
+                ),
             },
         ),
         check(

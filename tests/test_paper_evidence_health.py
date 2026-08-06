@@ -44,11 +44,93 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["official_weather_settlement_source_identity"]["state"] == "NO_EVIDENCE"
     assert checks["v11_v12_causal_comparison"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_runtime_contract"]["state"] == "NO_EVIDENCE"
+    assert checks["airport_transition_current_contract_replay"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_active_entry_quality"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_indexed_journal"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_official_settlement_pnl"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
+
+
+def test_current_contract_replay_with_live_side_effect_is_broken(
+    tmp_path: Path,
+) -> None:
+    write_json(
+        tmp_path / "airport_degree_transition_shadow_v1/state.json",
+        {"accounting_contract_version": "airport_transition_money_contract_v5"},
+    )
+    write_json(
+        tmp_path / "airport_degree_transition_shadow_v1/replays/latest.json",
+        {
+            "snapshot_count": 1,
+            "negative_set_preserved": True,
+            "winner_only_selection": False,
+            "health_counts": {"BROKEN": 0},
+            "final_shadow_state": {
+                "accounting_contract_version": "airport_transition_money_contract_v5",
+            },
+            "input_provenance": {
+                "atomic_snapshot_set": {"status": "PROVEN"},
+                "timing": {"status": "PROVEN"},
+            },
+            "safety": {
+                "paper_only": True,
+                "shadow_only": True,
+                "orders_sent": False,
+                "telegram_sent": False,
+                "live_changed": True,
+                "risk_changed": False,
+            },
+        },
+    )
+    checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
+    replay = checks["airport_transition_current_contract_replay"]
+    assert replay["state"] == "BROKEN"
+    assert replay["evidence"]["safety_status"] == "BROKEN"
+
+
+def test_current_contract_replay_retains_rejected_calibration_inputs(
+    tmp_path: Path,
+) -> None:
+    write_json(
+        tmp_path / "airport_degree_transition_shadow_v1/state.json",
+        {"accounting_contract_version": "airport_transition_money_contract_v5"},
+    )
+    write_json(
+        tmp_path / "airport_degree_transition_shadow_v1/replays/latest.json",
+        {
+            "snapshot_count": 20,
+            "negative_set_preserved": True,
+            "winner_only_selection": False,
+            "health_counts": {"BROKEN": 3, "NO_EVIDENCE": 17, "PROVEN": 0},
+            "broken_invariant_counts": {
+                "station_specific_calibration_compatibility": 3,
+            },
+            "final_shadow_state": {
+                "accounting_contract_version": "airport_transition_money_contract_v5",
+            },
+            "input_provenance": {
+                "atomic_snapshot_set": {"status": "PROVEN"},
+                "timing": {"status": "PROVEN"},
+            },
+            "safety": {
+                "paper_only": True,
+                "shadow_only": True,
+                "orders_sent": False,
+                "telegram_sent": False,
+                "live_changed": False,
+                "risk_changed": False,
+            },
+        },
+    )
+    replay = {
+        row["invariant"]: row for row in build(tmp_path)["checks"]
+    }["airport_transition_current_contract_replay"]
+    assert replay["state"] == "PROVEN"
+    assert replay["evidence"]["retained_negative_input_broken_invariants"] == {
+        "station_specific_calibration_compatibility": 3,
+    }
+    assert replay["evidence"]["unexpected_broken_invariants"] == {}
 
 
 def test_screenshot18_replay_remains_no_evidence_until_all_inputs_are_causal(
@@ -598,6 +680,34 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "rows": [],
         "decision_influence": False,
     })
+    write_json(
+        tmp_path / "airport_degree_transition_shadow_v1/replays/latest.json",
+        {
+            "snapshot_count": 4,
+            "case_count": 1,
+            "money_movement_count": 1,
+            "officially_scored_cases": 1,
+            "pnl_after_costs_usd": 2.0,
+            "negative_set_preserved": True,
+            "winner_only_selection": False,
+            "health_counts": {"PROVEN": 4, "NO_EVIDENCE": 0, "BROKEN": 0},
+            "final_shadow_state": {
+                "accounting_contract_version": "airport_transition_money_contract_v3",
+            },
+            "input_provenance": {
+                "atomic_snapshot_set": {"status": "PROVEN"},
+                "timing": {"status": "PROVEN"},
+            },
+            "safety": {
+                "paper_only": True,
+                "shadow_only": True,
+                "orders_sent": False,
+                "telegram_sent": False,
+                "live_changed": False,
+                "risk_changed": False,
+            },
+        },
+    )
     write_json(tmp_path / "official_weather_closeouts/latest.json", {
         "passports": {
                 "one": {
@@ -671,6 +781,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     assert checks["health_input_snapshot"]["state"] == "PROVEN"
     assert checks["city_station_day_contracts"]["state"] == "PROVEN"
     assert checks["replacement_economics"]["state"] == "PROVEN"
+    assert checks["airport_transition_current_contract_replay"]["state"] == "PROVEN"
     assert checks["replacement_economics"]["evidence"]["contract_version"] == (
         "airport_transition_money_contract_v3"
     )

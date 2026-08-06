@@ -151,6 +151,9 @@ EXTERNAL_ENTRYPOINT_CONTRACTS: dict[str, dict[str, str]] = {
 }
 
 NONFAILURE_SYSTEMD_RESULTS = {"", "success", "exec-condition"}
+MONITOR_ALARM_EXIT_CODES = {
+    "weather-hunt-healthcheck.service": {2},
+}
 
 
 def run_text(*args: str) -> str:
@@ -429,7 +432,15 @@ def inspect_unit(
         reasons.append("telegram_named_runtime_without_dry_run")
     last_result = str(row.get("last_result") or "").strip().lower()
     exec_main_status = row.get("exec_main_status")
-    if last_result not in NONFAILURE_SYSTEMD_RESULTS:
+    monitor_alarm = bool(
+        service in MONITOR_ALARM_EXIT_CODES
+        and isinstance(exec_main_status, int)
+        and exec_main_status in MONITOR_ALARM_EXIT_CODES[service]
+    )
+    if monitor_alarm:
+        state = "NO_EVIDENCE" if state != "BROKEN" else state
+        reasons.append("monitor_reported_downstream_health_alarm")
+    elif last_result not in NONFAILURE_SYSTEMD_RESULTS:
         state = "BROKEN"
         reasons.append(f"last_service_result_{last_result.replace('-', '_')}")
     elif isinstance(exec_main_status, int) and exec_main_status != 0:
@@ -520,12 +531,32 @@ def build_report(rows: list[dict[str, Any]], project_root: Path) -> dict[str, An
             "exec_main_status": row.get("exec_main_status"),
         }
         for row in inspected
-        if str(row.get("last_result") or "").strip().lower()
-        not in NONFAILURE_SYSTEMD_RESULTS
-        or (
+        if not bool(
+            row["service"] in MONITOR_ALARM_EXIT_CODES
+            and isinstance(row.get("exec_main_status"), int)
+            and row.get("exec_main_status")
+            in MONITOR_ALARM_EXIT_CODES[row["service"]]
+        )
+        and (
+            str(row.get("last_result") or "").strip().lower()
+            not in NONFAILURE_SYSTEMD_RESULTS
+            or (
             isinstance(row.get("exec_main_status"), int)
             and row.get("exec_main_status") != 0
+            )
         )
+    ]
+    monitor_alarm_units = [
+        {
+            "service": row["service"],
+            "last_result": row.get("last_result"),
+            "exec_main_status": row.get("exec_main_status"),
+        }
+        for row in inspected
+        if row["service"] in MONITOR_ALARM_EXIT_CODES
+        and isinstance(row.get("exec_main_status"), int)
+        and row.get("exec_main_status")
+        in MONITOR_ALARM_EXIT_CODES[row["service"]]
     ]
     return {
         "schema_version": 1,
@@ -553,11 +584,13 @@ def build_report(rows: list[dict[str, Any]], project_root: Path) -> dict[str, An
             "large_write_targets": len(large_targets),
             "high_memory_units": len(high_memory_units),
             "failed_last_run_units": len(failed_last_run_units),
+            "monitor_alarm_units": len(monitor_alarm_units),
         },
         "resource_warnings": {
             "write_targets_over_512mib": large_targets,
             "unit_memory_peaks_over_450mib": high_memory_units,
             "units_with_failed_last_run": failed_last_run_units,
+            "units_with_monitor_alarm": monitor_alarm_units,
         },
         "shared_write_targets": collisions,
         "units": sorted(inspected, key=lambda row: row["service"]),

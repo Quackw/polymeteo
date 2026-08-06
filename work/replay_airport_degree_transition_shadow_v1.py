@@ -314,6 +314,8 @@ def replay(
     state: dict[str, Any] = {}
     receipts: list[dict[str, Any]] = []
     health_counts = {"PROVEN": 0, "NO_EVIDENCE": 0, "BROKEN": 0}
+    health_invariant_status_counts: Counter[str] = Counter()
+    broken_invariant_counts: Counter[str] = Counter()
     ordered = sorted(snapshots, key=lambda path: (_capture_key(path), str(path)))
     for path in ordered:
         atomic = read_json(path)
@@ -328,6 +330,14 @@ def replay(
         )
         health = build_health(payload, state)
         health_counts[health["overall_status"]] += 1
+        for invariant in health.get("invariants") or []:
+            if not isinstance(invariant, Mapping):
+                continue
+            name = str(invariant.get("invariant") or "unknown")
+            status = str(invariant.get("status") or "NO_EVIDENCE")
+            health_invariant_status_counts[f"{name}|{status}"] += 1
+            if status == "BROKEN":
+                broken_invariant_counts[name] += 1
         actions_by_key = {
             str(action.get("exposure_key") or ""): action
             for action in payload.get("portfolio_actions") or []
@@ -513,6 +523,10 @@ def replay(
         "negative_set_preserved": True,
         "winner_only_selection": False,
         "health_counts": health_counts,
+        "health_invariant_status_counts": dict(
+            sorted(health_invariant_status_counts.items())
+        ),
+        "broken_invariant_counts": dict(sorted(broken_invariant_counts.items())),
         "selection_status_counts": dict(sorted(selection_status_counts.items())),
         "portfolio_action_counts": dict(sorted(portfolio_action_counts.items())),
         "money_movement_count": sum(money_movement_counts.values()),

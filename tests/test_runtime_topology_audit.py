@@ -142,6 +142,26 @@ def test_exec_condition_skip_is_not_a_failed_service_result(tmp_path: Path) -> N
     assert unit["evidence_state"] == "PROVEN"
 
 
+def test_healthcheck_alarm_is_not_misclassified_as_healthcheck_crash(
+    tmp_path: Path,
+) -> None:
+    script = tmp_path / "healthcheck.py"
+    script.write_text("raise SystemExit(2)\n", encoding="utf-8")
+    unit = inspect_unit(
+        {
+            **row(
+                "weather-hunt-healthcheck.service",
+                f"python {script} --output /tmp/out.json",
+            ),
+            "last_result": "exit-code",
+            "exec_main_status": 2,
+        },
+        tmp_path,
+    )
+    assert unit["evidence_state"] == "NO_EVIDENCE"
+    assert "monitor_reported_downstream_health_alarm" in unit["reasons"]
+
+
 def test_dry_run_telegram_observer_is_proven(tmp_path: Path) -> None:
     script = tmp_path / "notify.py"
     script.write_text("print('dry')\n", encoding="utf-8")
