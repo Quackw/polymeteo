@@ -858,6 +858,35 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
             "v12_scored": 1,
         }
     })
+    write_json(tmp_path / "source_aligned_v12_forward_score/latest.json", {
+        "status": "PROVEN",
+        "promotion_status": "PROVEN",
+        "promotion_reason": "forward_sample_complete_and_positive_after_entry_costs",
+        "epoch": {"epoch_id": "epoch-1", "frozen_at_utc": "2026-08-01T00:00:00Z"},
+        "negative_set_preserved": True,
+        "winner_only_selection": False,
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+        "forward": {"summary": {
+            "first_selection_cases": 20,
+            "officially_scored": 20,
+            "pending_or_no_evidence": 0,
+            "wins": 12,
+            "losses": 8,
+            "hold_pnl_after_entry_costs_usd": 1.0,
+            "independent_local_dates": 3,
+            "required_official_closures": 20,
+            "required_independent_local_dates": 3,
+            "sample_complete": True,
+            "profit_proven": True,
+        }},
+    })
     write_json(tmp_path / "screenshot18_causal_replay_v1.json", {
         "case_count": 18,
         "snapshot_count": 18,
@@ -1017,6 +1046,48 @@ def test_daily_health_service_reads_airport_transition_proof_artifacts() -> None
     assert "airport_degree_transition_shadow_v1/journal/index.json" in service
     assert "build_city_station_day_health.py" in service
     assert "config/peak_timing_profiles.json" in service
+    assert "source_aligned_v12_forward_score/latest.json" in service
+
+
+def test_v12_forward_score_is_explicit_health_evidence(tmp_path: Path) -> None:
+    write_json(tmp_path / "source_aligned_v12_forward_score/latest.json", {
+        "status": "PROVEN",
+        "promotion_status": "NO_EVIDENCE",
+        "promotion_reason": "waiting_for_forward_official_closures_and_dates",
+        "epoch": {
+            "epoch_id": "epoch-1",
+            "frozen_at_utc": "2026-08-06T23:26:41Z",
+        },
+        "negative_set_preserved": True,
+        "winner_only_selection": False,
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+        "forward": {"summary": {
+            "first_selection_cases": 4,
+            "officially_scored": 2,
+            "pending_or_no_evidence": 2,
+            "wins": 1,
+            "losses": 1,
+            "hold_pnl_after_entry_costs_usd": -0.12,
+            "independent_local_dates": 1,
+            "required_official_closures": 20,
+            "required_independent_local_dates": 3,
+            "sample_complete": False,
+            "profit_proven": False,
+        }},
+    })
+    checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
+    forward = checks["v12_forward_official_score"]
+    assert forward["state"] == "NO_EVIDENCE"
+    assert forward["evidence"]["officially_scored"] == 2
+    assert forward["evidence"]["pnl_after_entry_costs_usd"] == -0.12
+    assert checks["v12_promotion_gate"]["evidence"]["forward_officially_scored"] == 2
 
 
 def test_health_snapshot_fresh_writer_transition_is_no_evidence(tmp_path: Path) -> None:

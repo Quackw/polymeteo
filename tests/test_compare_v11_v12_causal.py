@@ -91,6 +91,39 @@ def test_same_event_pre_entry_v12_board_is_compared_and_scored():
     assert row["v12_score"]["hold_pnl_after_entry_costs_usd"] == 0.98
 
 
+def test_tail_bucket_is_scored_from_celsius_interval_not_label_text():
+    event = record("2026-08-03T14:59:00Z")["selection_events"][0]
+    event["single_monetary_shadow_selection"].update({
+        "bucket_label": "≤35",
+        "side": "YES",
+    })
+    event["alternatives"]["current_yes"]["quote"] = {
+        "bucket_interval_c": {"low": None, "high": 35.5},
+    }
+    passport = closeout()["passports"]["LIMC|2026-08-03"]
+    passport["official_daily_max_c"] = 35.4
+    score = compare.score_v12(event, passport)
+    assert score["status"] == "scored"
+    assert score["won"] is True
+    assert score["official_value_inside_selected_interval"] is True
+
+
+def test_upper_tail_no_wins_when_official_value_is_below_interval():
+    event = record("2026-08-03T14:59:00Z")["selection_events"][0]
+    event["single_monetary_shadow_selection"].update({
+        "bucket_label": "≥37",
+        "side": "NO",
+    })
+    event["alternatives"]["current_yes"]["quote"] = {
+        "bucket_interval_c": {"low": 36.5, "high": None},
+    }
+    passport = closeout()["passports"]["LIMC|2026-08-03"]
+    score = compare.score_v12(event, passport)
+    assert score["status"] == "scored"
+    assert score["won"] is True
+    assert score["official_value_inside_selected_interval"] is False
+
+
 def test_journal_is_streamed_and_only_compact_match_is_retained(tmp_path: Path, monkeypatch):
     journal = tmp_path / "journal"
     journal.mkdir()

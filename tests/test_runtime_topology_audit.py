@@ -3,6 +3,7 @@ from pathlib import Path
 from work.audit_runtime_topology import (
     EXTERNAL_ENTRYPOINT_CONTRACTS,
     build_report,
+    classify,
     inspect_unit,
     inferred_source_write_targets,
     owned_write_targets,
@@ -73,6 +74,10 @@ def test_official_closeout_consumed_state_is_not_owned() -> None:
     assert owned_write_targets(
         command, "weather-official-closeout-shadow.service", "ACCOUNTANT"
     ) == ["/tmp/closeout.json"]
+
+
+def test_forward_score_is_registered_as_read_only_observer() -> None:
+    assert classify("weather-source-aligned-v12-forward-score.service") == "OBSERVER"
 
 
 def test_legacy_constant_backed_outputs_are_inferred() -> None:

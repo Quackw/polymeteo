@@ -1,0 +1,14 @@
+{
+  "schema_version": "source_aligned_v12_forward_epoch_v1",
+  "epoch_id": "source-aligned-v12-forward-20260806T232641Z",
+  "frozen_at_utc": "2026-08-06T23:26:41Z",
+  "selection_policy": "first_selection_per_station_date",
+  "selection_formula": "normalized_source_weather_then_executable_economics",
+  "atomic_probability_formula_version": "market_interval_normal_calibrated_v1",
+  "selection_code_baseline_commit": "fbdc653e",
+  "required_official_closures": 20,
+  "required_independent_local_dates": 3,
+  "paper_only": true,
+  "shadow_only": true,
+  "decision_influence": false
+}

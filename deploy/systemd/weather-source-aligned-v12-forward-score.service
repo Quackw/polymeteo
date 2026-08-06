@@ -1,0 +1,22 @@
+[Unit]
+Description=Score frozen source-aligned v12 forward paper cohort
+After=weather-source-aligned-v12-shadow.service weather-official-closeout-shadow.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/source_aligned_v12_forward_score
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/score_source_aligned_v12_forward.py --config /opt/weather-hunt/new-chat/config/source_aligned_v12_forward_epoch.json --journal-dir /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal --official-weather-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --state /opt/weather-hunt/new-chat/outputs/source_aligned_v12_forward_score/state.json --output /opt/weather-hunt/new-chat/outputs/source_aligned_v12_forward_score/latest.json
+Nice=19
+CPUQuota=10%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/score_source_aligned_v12_forward.py /opt/weather-hunt/new-chat/work/compare_v11_v12_causal.py /opt/weather-hunt/new-chat/config/source_aligned_v12_forward_epoch.json /opt/weather-hunt/new-chat/outputs/source_aligned_v12_shadow/journal /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/source_aligned_v12_forward_score
+InaccessiblePaths=/root/.ssh /root/.config

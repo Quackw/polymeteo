@@ -229,13 +229,40 @@ def score_v12(
     value_c = weather_passport.get("official_daily_max_c")
     try:
         value_c = float(value_c)
-        selected_bucket = int(float(selection.get("bucket_label")))
     except (TypeError, ValueError):
-        return {"status": "NO_EVIDENCE", "reason": "non_numeric_bucket_or_weather_max"}
+        return {"status": "NO_EVIDENCE", "reason": "official_weather_max_not_numeric"}
+    alternative = (event.get("alternatives") or {}).get(selection.get("role")) or {}
+    quote = alternative.get("quote") if isinstance(alternative, dict) else {}
+    interval = quote.get("bucket_interval_c") if isinstance(quote, dict) else None
+    inside_interval: bool | None = None
+    if isinstance(interval, dict):
+        low = interval.get("low")
+        high = interval.get("high")
+        try:
+            low_value = float(low) if low is not None else None
+            high_value = float(high) if high is not None else None
+        except (TypeError, ValueError):
+            return {"status": "NO_EVIDENCE", "reason": "selected_bucket_interval_invalid"}
+        if low_value is None and high_value is None:
+            return {"status": "NO_EVIDENCE", "reason": "selected_bucket_interval_empty"}
+        inside_interval = (
+            (low_value is None or value_c >= low_value)
+            and (high_value is None or value_c < high_value)
+        )
+    if inside_interval is None:
+        try:
+            selected_bucket = int(float(selection.get("bucket_label")))
+        except (TypeError, ValueError):
+            return {
+                "status": "NO_EVIDENCE",
+                "reason": "non_numeric_bucket_without_interval",
+            }
+        inside_interval = winning_bucket(value_c, weather_passport) == selected_bucket
     actual_bucket = winning_bucket(value_c, weather_passport)
     side = str(selection.get("side") or "").upper()
-    won = actual_bucket == selected_bucket if side == "YES" else actual_bucket != selected_bucket
-    alternative = (event.get("alternatives") or {}).get(selection.get("role")) or {}
+    if side not in {"YES", "NO"}:
+        return {"status": "NO_EVIDENCE", "reason": "selected_side_invalid"}
+    won = inside_interval if side == "YES" else not inside_interval
     execution = alternative.get("execution") if isinstance(alternative, dict) else {}
     if not isinstance(execution, dict) or execution.get("entry_execution_status") != "executable":
         return {"status": "NO_EVIDENCE", "reason": "v12_execution_not_proven"}
@@ -247,6 +274,8 @@ def score_v12(
         "status": "scored",
         "won": won,
         "actual_bucket": actual_bucket,
+        "selected_bucket_label": selection.get("bucket_label"),
+        "official_value_inside_selected_interval": inside_interval,
         "official_daily_max_c": value_c,
         "hold_pnl_after_entry_costs_usd": round(pnl, 6),
     }

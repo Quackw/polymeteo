@@ -139,6 +139,9 @@ def build(
     causal_comparison = read_json(
         outputs / "v11_v12_causal_comparison" / "latest.json"
     )
+    v12_forward_score = read_json(
+        outputs / "source_aligned_v12_forward_score" / "latest.json"
+    )
     runtime_topology = read_json(outputs / "runtime_topology_audit" / "latest.json")
     master = read_json(outputs / "project_paper_accounting" / "master.json")
     airport_transition = read_json(
@@ -625,6 +628,32 @@ def build(
         else {}
     )
     causal_comparable = int(causal_summary.get("causally_comparable") or 0)
+    v12_forward = (
+        v12_forward_score.get("forward")
+        if isinstance(v12_forward_score.get("forward"), dict)
+        else {}
+    )
+    v12_forward_summary = (
+        v12_forward.get("summary")
+        if isinstance(v12_forward.get("summary"), dict)
+        else {}
+    )
+    v12_forward_status = str(v12_forward_score.get("status") or "NO_EVIDENCE")
+    v12_forward_promotion = str(
+        v12_forward_score.get("promotion_status") or "NO_EVIDENCE"
+    )
+    v12_forward_integrity_proven = bool(
+        v12_forward_score
+        and v12_forward_status == "PROVEN"
+        and v12_forward_score.get("negative_set_preserved") is True
+        and v12_forward_score.get("winner_only_selection") is False
+        and (v12_forward_score.get("safety") or {}).get("paper_only") is True
+        and (v12_forward_score.get("safety") or {}).get("shadow_only") is True
+        and (v12_forward_score.get("safety") or {}).get("orders_sent") is False
+        and (v12_forward_score.get("safety") or {}).get("telegram_sent") is False
+        and (v12_forward_score.get("safety") or {}).get("live_changed") is False
+        and (v12_forward_score.get("safety") or {}).get("risk_changed") is False
+    )
     topology_status = str(runtime_topology.get("status") or "NO_EVIDENCE")
     topology_summary = (
         runtime_topology.get("summary")
@@ -870,12 +899,45 @@ def build(
             },
         ),
         check(
+            "v12_forward_official_score",
+            "BROKEN" if v12_forward_score and not v12_forward_integrity_proven else
+            "PROVEN" if v12_forward_promotion == "PROVEN" else
+            "NO_EVIDENCE",
+            "forward_sample_complete_and_positive_after_entry_costs"
+            if v12_forward_promotion == "PROVEN" else
+            "forward_score_integrity_broken"
+            if v12_forward_score and not v12_forward_integrity_proven else
+            str(v12_forward_score.get("promotion_reason") or "forward_score_not_available"),
+            {
+                "epoch_id": (v12_forward_score.get("epoch") or {}).get("epoch_id"),
+                "frozen_at_utc": (v12_forward_score.get("epoch") or {}).get("frozen_at_utc"),
+                "first_selection_cases": int(v12_forward_summary.get("first_selection_cases") or 0),
+                "officially_scored": int(v12_forward_summary.get("officially_scored") or 0),
+                "pending_or_no_evidence": int(v12_forward_summary.get("pending_or_no_evidence") or 0),
+                "wins": int(v12_forward_summary.get("wins") or 0),
+                "losses": int(v12_forward_summary.get("losses") or 0),
+                "pnl_after_entry_costs_usd": finite_float(v12_forward_summary.get("hold_pnl_after_entry_costs_usd")),
+                "independent_local_dates": int(v12_forward_summary.get("independent_local_dates") or 0),
+                "required_official_closures": int(v12_forward_summary.get("required_official_closures") or 20),
+                "required_independent_local_dates": int(v12_forward_summary.get("required_independent_local_dates") or 3),
+                "sample_complete": v12_forward_summary.get("sample_complete") is True,
+                "profit_proven": v12_forward_summary.get("profit_proven") is True,
+            },
+        ),
+        check(
             "v12_promotion_gate",
             "NO_EVIDENCE",
-            "shadow_only_requires_replay_and_20_new_official_closures",
+            "forward_proof_complete_paper_version_not_created"
+            if v12_forward_promotion == "PROVEN"
+            else "shadow_only_requires_replay_and_20_new_official_closures",
             {
                 "causal_replay_ready_events": v12_replay_ready,
-                "required_new_official_closures": 20,
+                "forward_officially_scored": int(v12_forward_summary.get("officially_scored") or 0),
+                "forward_independent_local_dates": int(v12_forward_summary.get("independent_local_dates") or 0),
+                "forward_pnl_after_entry_costs_usd": finite_float(v12_forward_summary.get("hold_pnl_after_entry_costs_usd")),
+                "required_new_official_closures": int(v12_forward_summary.get("required_official_closures") or 20),
+                "required_independent_local_dates": int(v12_forward_summary.get("required_independent_local_dates") or 3),
+                "promotion_ready": v12_forward_promotion == "PROVEN",
                 "paper_version_created": False,
             },
         ),

@@ -73,6 +73,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "board",
             "audit",
             "comparison",
+            "forward-score",
             "candidate",
             "passport",
             "health",
