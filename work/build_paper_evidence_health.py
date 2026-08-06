@@ -319,6 +319,7 @@ def build(
         "stale_over_5m_not_executable",
         "nonfresh_quote_not_executable",
         "missing_bid_not_fabricated",
+        "position_exit_quote_freshness",
     }
     airport_broken = sorted(
         name for name, status in airport_health_invariants.items()
@@ -682,7 +683,7 @@ def build(
         check(
             "airport_transition_runtime_contract",
             "BROKEN" if airport_broken else "PROVEN" if airport_technical_ok else "NO_EVIDENCE",
-            "decision_time_freshness_one_grouped_action_and_missing_bid_contract_proven"
+            "decision_time_entry_replacement_exit_freshness_and_grouped_action_contract_proven"
             if airport_technical_ok else
             "airport_transition_runtime_invariant_broken"
             if airport_broken else

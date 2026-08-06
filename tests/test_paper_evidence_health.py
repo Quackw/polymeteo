@@ -494,6 +494,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                 "stale_over_5m_not_executable",
                 "nonfresh_quote_not_executable",
                 "missing_bid_not_fabricated",
+                "position_exit_quote_freshness",
             )
         ],
     })
