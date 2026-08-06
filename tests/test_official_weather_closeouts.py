@@ -161,7 +161,46 @@ def test_wu_web_station_observations_replace_daily_summary_proxy(
     }
 
 
-def test_shenzhen_closeout_uses_airport_geocode_and_proves_zgsz_identity(
+def test_shenzhen_settlement_uses_observed_market_backend_identity(
+) -> None:
+    requested_urls: list[str] = []
+
+    def opener(url, **_kwargs):
+        requested_urls.append(str(url))
+        return FakeWebResponse(wu_web_payload(
+            "2026-08-04",
+            [29.0, 31.0, 30.0],
+            name="Lau Fau Shan",
+            obs_id="45035",
+        ))
+
+    result = closeouts.collect_wu_web_history_observations(
+        "ZGSZ",
+        "2026-08-04",
+        market_unit="C",
+        api_key="test-key",
+        opener=opener,
+    )
+
+    assert result["status"] == "PROVEN"
+    assert result["value_c"] == 31.0
+    assert "/v1/location/ZGSZ:9:CN/" in requested_urls[0]
+    assert "/v1/geocode/22.639/113.811/" not in requested_urls[0]
+    assert result["station_query_identity"] == "location:ZGSZ:9:CN"
+    assert result["operational_station_query_identity"] == (
+        "geocode:22.639,113.811"
+    )
+    assert result["settlement_query_matches_registry"] is True
+    assert result["settlement_query_contract_version"] == (
+        "declared_wu_history_page_backend_plus_physical_station_v3"
+    )
+    assert result["settlement_source_identity_status"] == "PROVEN"
+    assert result["settlement_source_identity_reason"] == (
+        "declared_wu_history_page_backend_identity_matched"
+    )
+
+
+def test_shenzhen_physical_airport_query_is_separate_diagnostic(
 ) -> None:
     requested_urls: list[str] = []
 
@@ -180,27 +219,18 @@ def test_shenzhen_closeout_uses_airport_geocode_and_proves_zgsz_identity(
         market_unit="C",
         api_key="test-key",
         opener=opener,
+        query_role="physical_airport",
     )
 
     assert result["status"] == "PROVEN"
     assert result["value_c"] == 30.0
     assert "/v1/geocode/22.639/113.811/" in requested_urls[0]
-    assert "/v1/location/ZGSZ:9:CN/" not in requested_urls[0]
     assert result["station_query_identity"] == "geocode:22.639,113.811"
-    assert result["operational_station_query_identity"] == (
-        "geocode:22.639,113.811"
-    )
-    assert result["settlement_query_matches_registry"] is True
-    assert result["settlement_query_contract_version"] == (
-        "declared_wu_history_page_station_identity_v2"
-    )
-    assert result["settlement_source_identity_status"] == "PROVEN"
-    assert result["settlement_source_identity_reason"] == (
-        "declared_wu_history_page_matches_station_registry"
-    )
+    assert result["physical_station_identity_status"] == "PROVEN"
+    assert result["settlement_source_identity_status"] is None
 
 
-def test_legacy_shenzhen_location_final_requires_airport_identity_repair(
+def test_legacy_shenzhen_single_source_final_requires_role_separation_repair(
 ) -> None:
     legacy = {
         "station": "ZGSZ",
@@ -208,22 +238,24 @@ def test_legacy_shenzhen_location_final_requires_airport_identity_repair(
         "source_kind": "wu_daily_history",
         "status": "PROVEN",
         "official_source_family": "wu_web_history_station_observations",
-        "official_daily_max_c": 31.0,
-        "settlement_query_contract_version": "declared_wu_history_page_v1",
-        "settlement_source_identity_status": "BROKEN",
+        "official_daily_max_c": 30.0,
+        "settlement_query_contract_version": (
+            "declared_wu_history_page_station_identity_v2"
+        ),
+        "settlement_source_identity_status": "PROVEN",
     }
 
     assert closeouts.needs_wu_web_source_repair(legacy) is True
     repaired = dict(legacy)
-    repaired["official_daily_max_c"] = 30.0
+    repaired["official_daily_max_c"] = 31.0
     repaired["settlement_query_contract_version"] = (
-        "declared_wu_history_page_station_identity_v2"
+        "declared_wu_history_page_backend_plus_physical_station_v3"
     )
     repaired["settlement_source_identity_status"] = "PROVEN"
     assert closeouts.needs_wu_web_source_repair(repaired) is False
 
 
-def test_shenzhen_repair_replaces_wrong_final_and_retains_legacy_evidence(
+def test_shenzhen_repair_restores_settlement_and_retains_physical_evidence(
     tmp_path: Path,
 ) -> None:
     class FakeShenzhenWu:
@@ -266,18 +298,20 @@ def test_shenzhen_repair_replaces_wrong_final_and_retains_legacy_evidence(
             "market_temperature_unit": "C",
         },
         collected_at="2026-08-05T02:00:00Z",
-        value_c=31.0,
-        source_url="https://api.weather.com/v1/location/ZGSZ:9:CN/",
+        value_c=30.0,
+        source_url="https://api.weather.com/v1/geocode/22.639/113.811/",
         source_observed_at="2026-08-04T15:00:00Z",
         source_payload_hash="b" * 64,
         detail={},
     )
     legacy.update({
         "official_source_family": "wu_web_history_station_observations",
-        "settlement_query_contract_version": "declared_wu_history_page_v1",
-        "settlement_source_identity_status": "BROKEN",
-        "settlement_source_observation_names": ["Lau Fau Shan"],
-        "settlement_source_observation_ids": ["45035"],
+        "settlement_query_contract_version": (
+            "declared_wu_history_page_station_identity_v2"
+        ),
+        "settlement_source_identity_status": "PROVEN",
+        "settlement_source_observation_names": ["Shenzhen/Bao'An"],
+        "settlement_source_observation_ids": ["ZGSZ"],
     })
 
     board = closeouts.build(
@@ -294,30 +328,40 @@ def test_shenzhen_repair_replaces_wrong_final_and_retains_legacy_evidence(
             {"ZGSZ": {"tz": "Asia/Shanghai"}},
             FakeShenzhenWu(),
         ),
-        wu_web_opener=lambda *_args, **_kwargs: FakeWebResponse(
+        wu_web_opener=lambda url, **_kwargs: FakeWebResponse(
             wu_web_payload(
                 "2026-08-04",
-                [29.0, 30.0, 30.0],
-                name="Shenzhen/Bao'An",
-                obs_id="ZGSZ",
+                [29.0, 31.0, 30.0]
+                if "/location/" in str(url)
+                else [29.0, 30.0, 30.0],
+                name=(
+                    "Lau Fau Shan"
+                    if "/location/" in str(url)
+                    else "Shenzhen/Bao'An"
+                ),
+                obs_id="45035" if "/location/" in str(url) else "ZGSZ",
             )
         ),
     )
 
     passport = board["passports"]["ZGSZ|2026-08-04"]
-    assert passport["official_daily_max_c"] == 30.0
+    assert passport["official_daily_max_c"] == 31.0
+    assert passport["physical_airport_daily_max_c"] == 30.0
+    assert passport["physical_settlement_delta_c"] == 1.0
     assert passport["settlement_source_identity_status"] == "PROVEN"
+    assert passport["physical_station_identity_status"] == "PROVEN"
+    assert passport["physical_settlement_role_separation_status"] == "PROVEN"
     assert passport["wu_web_source_repair_status"] == "PROVEN"
     retained = passport["legacy_wu_source_evidence_retained"]
-    assert retained["official_daily_max_c"] == 31.0
-    assert retained["official_daily_max_market_unit"] == 31.0
+    assert retained["official_daily_max_c"] == 30.0
+    assert retained["official_daily_max_market_unit"] == 30.0
     assert retained["settlement_query_contract_version"] == (
-        "declared_wu_history_page_v1"
+        "declared_wu_history_page_station_identity_v2"
     )
-    assert retained["settlement_source_identity_status"] == "BROKEN"
+    assert retained["settlement_source_identity_status"] == "PROVEN"
     assert retained["source_payload_sha256"] == "b" * 64
     assert retained["reason"] == (
-        "legacy_location_id_resolved_to_non_airport_observation"
+        "legacy_physical_airport_series_used_as_settlement_truth"
     )
     assert retained["decision_influence"] is False
 

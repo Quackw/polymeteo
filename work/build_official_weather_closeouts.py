@@ -897,7 +897,7 @@ def wu_settlement_query_contract_version(station: str) -> str:
     """Return the station-specific identity contract for WU closeouts."""
 
     if str(station or "").strip().upper() == "ZGSZ":
-        return "declared_wu_history_page_station_identity_v2"
+        return "declared_wu_history_page_backend_plus_physical_station_v3"
     return "declared_wu_history_page_v1"
 
 
@@ -1293,6 +1293,7 @@ def collect_wu_web_history_observations(
     market_unit: str,
     api_key: str,
     opener: Callable[..., Any],
+    query_role: str = "settlement",
 ) -> dict[str, Any]:
     """Collect the station observations rendered by WU's history surface.
 
@@ -1324,9 +1325,20 @@ def collect_wu_web_history_observations(
         "startDate": market_date.replace("-", ""),
         "endDate": market_date.replace("-", ""),
     }
-    # Reproduce the source named by the market.  This is intentionally not
-    # always the same query used for operational airport weather.
-    base_url = settlement_observation_url(meta, "historical")
+    if query_role not in {"settlement", "physical_airport"}:
+        return {
+            "status": "BROKEN",
+            "reason": "wu_web_history_query_role_invalid",
+            "query_role": query_role,
+        }
+    # Settlement reproduces the backend used by the market's declared WU page.
+    # Physical-airport context follows the airport geocode and is never
+    # interchangeable with settlement truth for a declared divergent station.
+    base_url = (
+        settlement_observation_url(meta, "historical")
+        if query_role == "settlement"
+        else observation_url(meta, "historical")
+    )
     fetch_url = f"{base_url}?{urllib.parse.urlencode(params)}"
     public_url = (
         f"{base_url}?"
@@ -1399,16 +1411,18 @@ def collect_wu_web_history_observations(
         for row in scoped
         if str(row.get("obs_id") or row.get("key") or "").strip()
     })
-    declared_conflict = (
-        str(meta.get("settlement_source_identity_conflict") or "").lower()
-        == "true"
+    expected_name_key = (
+        "settlement_expected_observation_name"
+        if query_role == "settlement"
+        else "physical_expected_observation_name"
     )
-    expected_name = str(
-        meta.get("settlement_expected_observation_name") or ""
-    ).strip()
-    expected_id = str(
-        meta.get("settlement_expected_observation_id") or station
-    ).strip()
+    expected_id_key = (
+        "settlement_expected_observation_id"
+        if query_role == "settlement"
+        else "physical_expected_observation_id"
+    )
+    expected_name = str(meta.get(expected_name_key) or "").strip()
+    expected_id = str(meta.get(expected_id_key) or station).strip()
     query_matches_registry = bool(
         (not expected_name or expected_name in names)
         and (not expected_id or expected_id in observation_ids)
@@ -1446,9 +1460,11 @@ def collect_wu_web_history_observations(
         "target_local_date": market_date,
         "station_timezone": timezone_name,
         "query_units": units,
+        "query_role": query_role,
         "station_query_identity": (
             f"location:{meta.get('settlement_location_id')}"
-            if meta.get("settlement_location_id")
+            if query_role == "settlement"
+            and meta.get("settlement_location_id")
             else f"geocode:{meta.get('latitude')},{meta.get('longitude')}"
             if meta.get("latitude") and meta.get("longitude")
             else f"location:{meta.get('location_id')}"
@@ -1464,15 +1480,24 @@ def collect_wu_web_history_observations(
         ),
         "settlement_query_matches_registry": query_matches_registry,
         "settlement_source_identity_status": (
-            "BROKEN" if declared_conflict else
             "PROVEN" if query_matches_registry else "NO_EVIDENCE"
-        ),
+        ) if query_role == "settlement" else None,
         "settlement_source_identity_reason": (
-            "declared_wu_history_page_resolves_to_non_airport_observation"
-            if declared_conflict else
-            "declared_wu_history_page_matches_station_registry"
+            "declared_wu_history_page_backend_identity_matched"
             if query_matches_registry else
             "declared_wu_history_page_observation_identity_unproven"
+        ) if query_role == "settlement" else None,
+        "physical_station_identity_status": (
+            "PROVEN" if query_matches_registry else "NO_EVIDENCE"
+        ) if query_role == "physical_airport" else None,
+        "physical_station_identity_reason": (
+            "physical_airport_observation_identity_matched"
+            if query_matches_registry else
+            "physical_airport_observation_identity_unproven"
+        ) if query_role == "physical_airport" else None,
+        "physical_settlement_role_divergence_declared": (
+            str(meta.get("physical_settlement_role_divergence") or "").lower()
+            == "true"
         ),
         "wu_registry_sha256": file_hash(
             Path(observation_url.__code__.co_filename).resolve()
@@ -1562,6 +1587,21 @@ def collect_wu(
             api_key=str(getattr(wu_source, "WU_HISTORY_API_KEY", "")),
             opener=web_opener,
         )
+        physical_airport = None
+        if (
+            str(WU_META.get(station, {}).get(
+                "physical_settlement_role_divergence"
+            ) or "").lower()
+            == "true"
+        ):
+            physical_airport = collect_wu_web_history_observations(
+                station,
+                request["market_date"],
+                market_unit=market_unit,
+                api_key=str(getattr(wu_source, "WU_HISTORY_API_KEY", "")),
+                opener=web_opener,
+                query_role="physical_airport",
+            )
         detail["wu_daily_summary_observation"] = {
             "status": "PROVEN" if entry is not None else "NO_EVIDENCE",
             "reason": (
@@ -1587,6 +1627,21 @@ def collect_wu(
             for key, value in web.items()
             if key not in {"value_c", "value_market_unit"}
         }
+        if physical_airport is not None:
+            detail["physical_airport_history_observation"] = {
+                **{
+                    key: value
+                    for key, value in physical_airport.items()
+                    if key not in {"value_c", "value_market_unit"}
+                },
+                "physical_airport_daily_max_c": physical_airport.get(
+                    "value_c"
+                ),
+                "physical_airport_daily_max_market_unit": (
+                    physical_airport.get("value_market_unit")
+                ),
+                "decision_influence": False,
+            }
         if web.get("status") != "PROVEN":
             return {
                 **passport,
@@ -1644,6 +1699,50 @@ def collect_wu(
         result["operational_station_query_identity"] = web.get(
             "operational_station_query_identity"
         )
+        if physical_airport is not None:
+            physical_status = physical_airport.get(
+                "physical_station_identity_status"
+            )
+            settlement_status = web.get("settlement_source_identity_status")
+            role_separation_proven = bool(
+                physical_airport.get("status") == "PROVEN"
+                and web.get("status") == "PROVEN"
+                and physical_status == "PROVEN"
+                and settlement_status == "PROVEN"
+                and physical_airport.get("station_query_identity")
+                != web.get("station_query_identity")
+            )
+            result["settlement_backend_query_identity"] = web.get(
+                "station_query_identity"
+            )
+            result["physical_station_query_identity"] = physical_airport.get(
+                "station_query_identity"
+            )
+            result["physical_station_identity_status"] = physical_status
+            result["physical_station_identity_reason"] = physical_airport.get(
+                "physical_station_identity_reason"
+            )
+            result["physical_airport_daily_max_c"] = physical_airport.get(
+                "value_c"
+            )
+            result["physical_airport_daily_max_market_unit"] = (
+                physical_airport.get("value_market_unit")
+            )
+            settlement_c = number(web.get("value_c"))
+            physical_c = number(physical_airport.get("value_c"))
+            result["physical_settlement_delta_c"] = (
+                settlement_c - physical_c
+                if settlement_c is not None and physical_c is not None
+                else None
+            )
+            result["physical_settlement_role_separation_status"] = (
+                "PROVEN" if role_separation_proven else "NO_EVIDENCE"
+            )
+            result["physical_settlement_role_separation_reason"] = (
+                "divergent_physical_and_settlement_series_collected_separately"
+                if role_separation_proven else
+                "divergent_physical_and_settlement_series_not_both_proven"
+            )
         return result
     if entry is None:
         return {
@@ -2163,7 +2262,7 @@ def build(
             and needs_wu_web_source_repair(prior_passport)
         ):
             legacy_reason = (
-                "legacy_location_id_resolved_to_non_airport_observation"
+                "legacy_physical_airport_series_used_as_settlement_truth"
                 if (
                     str(prior_passport.get("station") or "").upper()
                     == "ZGSZ"
@@ -2221,6 +2320,18 @@ def build(
                 ),
                 "settlement_source_identity_status": prior_passport.get(
                     "settlement_source_identity_status"
+                ),
+                "settlement_source_observation_names": prior_passport.get(
+                    "settlement_source_observation_names"
+                ),
+                "settlement_source_observation_ids": prior_passport.get(
+                    "settlement_source_observation_ids"
+                ),
+                "physical_station_identity_status": prior_passport.get(
+                    "physical_station_identity_status"
+                ),
+                "physical_airport_daily_max_c": prior_passport.get(
+                    "physical_airport_daily_max_c"
                 ),
                 "reason": legacy_reason,
                 "decision_influence": False,

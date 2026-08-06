@@ -208,19 +208,14 @@ def settlement_identity(
     })
     expected_name = str(meta.get("settlement_expected_observation_name") or "").strip()
     expected_id = str(meta.get("settlement_expected_observation_id") or station).strip()
-    declared_conflict = (
-        str(meta.get("settlement_source_identity_conflict") or "").lower() == "true"
-    )
     matches = bool(
         (not expected_name or expected_name in names)
         and (not expected_id or expected_id in identifiers)
     )
     return {
-        "status": "BROKEN" if declared_conflict else "PROVEN" if matches else "NO_EVIDENCE",
+        "status": "PROVEN" if matches else "NO_EVIDENCE",
         "reason": (
-            "declared_wu_history_page_resolves_to_non_airport_observation"
-            if declared_conflict
-            else "settlement_observation_identity_matched"
+            "settlement_observation_identity_matched"
             if matches
             else "settlement_observation_identity_unproven"
         ),

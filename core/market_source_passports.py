@@ -17,6 +17,9 @@ class MarketSourcePassport:
     strict_source_identity: bool = True
     live_temperature_station: str | None = None
     settlement_source: str | None = None
+    settlement_backend_observation_id: str | None = None
+    settlement_backend_observation_name: str | None = None
+    physical_settlement_role_divergence: bool = False
     # ``bucket_rule`` is retained as the legacy source/reporting label.  Do
     # not use it to validate the Polymarket interval topology: WU can report
     # whole degrees while the corresponding exact-degree market is still
@@ -60,6 +63,9 @@ MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
         nearby_aviation_references=("VHHH", "HKO", "ZGGG"),
         live_temperature_station="ZGSZ",
         settlement_source="Weather Underground daily history / ZGSZ",
+        settlement_backend_observation_id="45035",
+        settlement_backend_observation_name="Lau Fau Shan",
+        physical_settlement_role_divergence=True,
         bucket_rule="reported_whole_degree",
         source_reporting_rule="reported_whole_degree",
         market_bucket_rule="nearest_integer",

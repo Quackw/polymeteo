@@ -43,20 +43,25 @@ WU_META: dict[str, dict[str, str]] = {
     "WSSS": {"location_id": "WSSS:9:SG", "timezone": "Asia/Singapore", "units": "m"},
     "ZBAA": {"location_id": "ZBAA:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZGGG": {"location_id": "ZGGG:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
-    # Polymarket names Shenzhen Bao'an International Airport and links the
-    # /history/.../ZGSZ page.  The WU location-id API route currently resolves
-    # to Lau Fau Shan (45035), while the page's airport coordinates resolve to
-    # the declared ZGSZ observation series.  Settlement evidence must therefore
-    # use the airport geocode and prove the returned station identity.
+    # Polymarket names Shenzhen Bao'an International Airport but the linked WU
+    # history page's backend settlement series resolves through location-id
+    # ZGSZ:9:CN to Lau Fau Shan (45035).  Observed Polymarket payouts follow
+    # that backend series.  Keep it strictly separate from the physical airport
+    # geocode, which resolves to ZGSZ / Shenzhen/Bao'An and remains weather
+    # context rather than official settlement truth.
     "ZGSZ": {
         "location_id": "ZGSZ:9:CN",
         "latitude": "22.639",
         "longitude": "113.811",
+        "settlement_location_id": "ZGSZ:9:CN",
         "settlement_page_url": (
             "https://www.wunderground.com/history/daily/cn/shenzhen/ZGSZ"
         ),
-        "settlement_expected_observation_id": "ZGSZ",
-        "settlement_expected_observation_name": "Shenzhen/Bao'An",
+        "settlement_expected_observation_id": "45035",
+        "settlement_expected_observation_name": "Lau Fau Shan",
+        "physical_expected_observation_id": "ZGSZ",
+        "physical_expected_observation_name": "Shenzhen/Bao'An",
+        "physical_settlement_role_divergence": "true",
         "timezone": "Asia/Shanghai",
         "units": "m",
     },

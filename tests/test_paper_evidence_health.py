@@ -256,6 +256,50 @@ def test_declared_wu_url_station_identity_conflict_is_not_false_green(
     }
 
 
+def test_shenzhen_dual_source_requires_explicit_role_separation(
+    tmp_path: Path,
+) -> None:
+    passport = {
+        "station": "ZGSZ",
+        "market_date": "2026-08-04",
+        "status": "PROVEN",
+        "source_finalized": True,
+        "date_aligned": True,
+        "station_aligned": True,
+        "official_daily_max_c": 31.0,
+        "official_source_family": "wu_web_history_station_observations",
+        "settlement_source_identity_status": "PROVEN",
+        "physical_station_identity_status": "PROVEN",
+    }
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "passports": {"ZGSZ|2026-08-04": passport},
+    })
+
+    report = build(tmp_path)
+    checks = {row["invariant"]: row for row in report["checks"]}
+    separation = checks[
+        "official_weather_physical_settlement_role_separation"
+    ]
+    assert separation["state"] == "NO_EVIDENCE"
+    assert separation["evidence"]["no_evidence"] == 1
+
+    passport["physical_settlement_role_separation_status"] = "PROVEN"
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "passports": {"ZGSZ|2026-08-04": passport},
+    })
+    proven = {
+        row["invariant"]: row for row in build(tmp_path)["checks"]
+    }["official_weather_physical_settlement_role_separation"]
+    assert proven["state"] == "PROVEN"
+    assert proven["evidence"] == {
+        "assessed": 1,
+        "proven": 1,
+        "broken": 0,
+        "no_evidence": 0,
+        "stations": ["ZGSZ"],
+    }
+
+
 def test_legacy_replacement_does_not_prove_current_airport_contract(
     tmp_path: Path,
 ) -> None:

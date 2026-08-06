@@ -113,6 +113,15 @@ def test_shenzhen_passport_refuses_neighboring_zggg() -> None:
     assert check["observation_source_role"] == "nearby_aviation_reference"
 
 
+def test_shenzhen_passport_declares_physical_settlement_divergence() -> None:
+    passport = market_source_passport("ZGSZ", city="Shenzhen")
+    assert passport.physical_pass_station == "ZGSZ"
+    assert passport.settlement_station == "ZGSZ"
+    assert passport.settlement_backend_observation_id == "45035"
+    assert passport.settlement_backend_observation_name == "Lau Fau Shan"
+    assert passport.physical_settlement_role_divergence is True
+
+
 def test_neighbor_observation_cannot_exit_case_as_physically_passed(monkeypatch) -> None:
     case = open_case("HKO", city="Hong Kong")
     source_row = row("VHHH", 34.0, city="Hong Kong")

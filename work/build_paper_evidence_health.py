@@ -483,6 +483,18 @@ def build(
         row.get("settlement_source_identity_status") == "PROVEN"
         for row in wu_identity_rows
     )
+    divergent_role_rows = [
+        row for row in wu_identity_rows
+        if str(row.get("station") or "").upper() == "ZGSZ"
+    ]
+    divergent_role_proven = sum(
+        row.get("physical_settlement_role_separation_status") == "PROVEN"
+        for row in divergent_role_rows
+    )
+    divergent_role_broken = [
+        row for row in divergent_role_rows
+        if row.get("physical_settlement_role_separation_status") == "BROKEN"
+    ]
     causal_summary = (
         causal_comparison.get("summary")
         if isinstance(causal_comparison.get("summary"), dict)
@@ -855,6 +867,33 @@ def build(
                     f"{row.get('station')}|{row.get('market_date')}"
                     for row in wu_identity_broken_rows
                 ),
+            },
+        ),
+        check(
+            "official_weather_physical_settlement_role_separation",
+            "BROKEN" if divergent_role_broken else
+            "PROVEN" if divergent_role_rows
+            and divergent_role_proven == len(divergent_role_rows)
+            else "PROVEN" if not divergent_role_rows else "NO_EVIDENCE",
+            "physical_airport_and_market_settlement_backend_collected_separately"
+            if divergent_role_rows
+            and divergent_role_proven == len(divergent_role_rows) else
+            "no_declared_physical_settlement_divergence_in_proven_closeouts"
+            if not divergent_role_rows else
+            "one_or_more_divergent_station_roles_not_proven_separate",
+            {
+                "assessed": len(divergent_role_rows),
+                "proven": divergent_role_proven,
+                "broken": len(divergent_role_broken),
+                "no_evidence": (
+                    len(divergent_role_rows)
+                    - divergent_role_proven
+                    - len(divergent_role_broken)
+                ),
+                "stations": sorted({
+                    str(row.get("station") or "").upper()
+                    for row in divergent_role_rows
+                }),
             },
         ),
         check(
