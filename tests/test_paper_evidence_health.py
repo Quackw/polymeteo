@@ -40,6 +40,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["official_weather_closeout_passports"]["state"] == "NO_EVIDENCE"
     assert checks["official_weather_contract_freeze"]["state"] == "NO_EVIDENCE"
     assert checks["official_weather_market_settlement_alignment"]["state"] == "NO_EVIDENCE"
+    assert checks["official_weather_settlement_source_identity"]["state"] == "NO_EVIDENCE"
     assert checks["v11_v12_causal_comparison"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_runtime_contract"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_indexed_journal"]["state"] == "NO_EVIDENCE"
@@ -210,6 +211,48 @@ def test_weather_to_official_market_payout_mismatch_breaks_health(
     assert checks["official_weather_market_settlement_alignment"]["state"] == "BROKEN"
     assert checks["official_weather_market_settlement_alignment"]["evidence"] == {
         "controls": 1, "proven": 0, "broken": 1, "no_evidence": 0,
+    }
+
+
+def test_declared_wu_url_station_identity_conflict_is_not_false_green(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "passports": {
+            "ZGSZ|2026-08-04": {
+                "station": "ZGSZ",
+                "market_date": "2026-08-04",
+                "status": "PROVEN",
+                "source_finalized": True,
+                "date_aligned": True,
+                "station_aligned": True,
+                "official_daily_max_c": 31.0,
+                "official_source_family": (
+                    "wu_web_history_station_observations"
+                ),
+                "settlement_source_identity_status": "BROKEN",
+                "settlement_source_identity_reason": (
+                    "declared_wu_history_page_resolves_to_"
+                    "non_airport_observation"
+                ),
+            },
+        },
+    })
+
+    report = build(tmp_path)
+    checks = {row["invariant"]: row for row in report["checks"]}
+    row = checks["official_weather_settlement_source_identity"]
+    assert report["overall_status"] == "BROKEN"
+    assert row["state"] == "BROKEN"
+    assert row["reason"] == (
+        "declared_settlement_url_resolves_to_non_airport_observation"
+    )
+    assert row["evidence"] == {
+        "assessed": 1,
+        "proven": 0,
+        "broken": 1,
+        "no_evidence": 0,
+        "conflict_station_dates": ["ZGSZ|2026-08-04"],
     }
 
 

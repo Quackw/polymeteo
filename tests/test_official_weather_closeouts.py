@@ -76,7 +76,13 @@ class FakeWebResponse:
         return json.dumps(self.payload).encode("utf-8")
 
 
-def wu_web_payload(station_day: str, values: list[float], *, name="Milano"):
+def wu_web_payload(
+    station_day: str,
+    values: list[float],
+    *,
+    name="Milano",
+    obs_id="LIMC",
+):
     base = datetime.fromisoformat(station_day + "T00:00:00+00:00")
     return {
         "observations": [
@@ -84,6 +90,7 @@ def wu_web_payload(station_day: str, values: list[float], *, name="Milano"):
                 "valid_time_gmt": int(base.timestamp()) + index * 3600,
                 "temp": value,
                 "obs_name": name,
+                "obs_id": obs_id,
             }
             for index, value in enumerate(values)
         ]
@@ -111,6 +118,11 @@ def test_wu_web_station_observations_replace_daily_summary_proxy(
     legacy["passport_sha256"] = closeouts.canonical_hash(
         closeouts.passport_identity_material(legacy)
     )
+    legacy["collector_first_seen_final_transition_status"] = "PROVEN"
+    legacy["collector_first_seen_final_transition"] = {
+        "polling_gap_minutes": 15.0,
+        "provider_exact_publication_time_proven": False,
+    }
 
     board = closeouts.build(
         {"closed": {"LIMC|2026-08-03": position(
@@ -135,12 +147,91 @@ def test_wu_web_station_observations_replace_daily_summary_proxy(
     assert passport["legacy_daily_summary_evidence_retained"][
         "official_daily_max_c"
     ] == 36.0
+    assert passport["legacy_wu_source_evidence_retained"][
+        "collector_first_seen_final_transition"
+    ] == {
+        "polling_gap_minutes": 15.0,
+        "provider_exact_publication_time_proven": False,
+    }
     assert passport["source_detail"]["source_selection"] == {
         "selected": "wu_web_history_station_observations",
         "daily_summary_retained_as_observation": True,
         "daily_summary_disagrees": True,
         "decision_influence": False,
     }
+
+
+def test_shenzhen_closeout_reproduces_declared_wu_page_not_operational_geocode(
+) -> None:
+    requested_urls: list[str] = []
+
+    def opener(url, **_kwargs):
+        requested_urls.append(str(url))
+        return FakeWebResponse(wu_web_payload(
+            "2026-08-04",
+            [29.0, 31.0, 30.0],
+            name="Lau Fau Shan",
+            obs_id="45035",
+        ))
+
+    result = closeouts.collect_wu_web_history_observations(
+        "ZGSZ",
+        "2026-08-04",
+        market_unit="C",
+        api_key="test-key",
+        opener=opener,
+    )
+
+    assert result["status"] == "PROVEN"
+    assert result["value_c"] == 31.0
+    assert "/v1/location/ZGSZ:9:CN/" in requested_urls[0]
+    assert "/v1/geocode/22.639/113.811/" not in requested_urls[0]
+    assert result["station_query_identity"] == "location:ZGSZ:9:CN"
+    assert result["operational_station_query_identity"] == (
+        "geocode:22.639,113.811"
+    )
+    assert result["settlement_query_matches_registry"] is True
+    assert result["settlement_source_identity_status"] == "BROKEN"
+    assert result["settlement_source_identity_reason"] == (
+        "declared_wu_history_page_resolves_to_non_airport_observation"
+    )
+
+
+def test_legacy_shenzhen_geocode_final_requires_settlement_identity_repair(
+) -> None:
+    legacy = {
+        "station": "ZGSZ",
+        "market_date": "2026-08-04",
+        "source_kind": "wu_daily_history",
+        "status": "PROVEN",
+        "official_source_family": "wu_web_history_station_observations",
+        "official_daily_max_c": 30.0,
+    }
+
+    assert closeouts.needs_wu_web_source_repair(legacy) is True
+    repaired = dict(legacy)
+    repaired["official_daily_max_c"] = 31.0
+    repaired["settlement_query_contract_version"] = (
+        "declared_wu_history_page_v1"
+    )
+    assert closeouts.needs_wu_web_source_repair(repaired) is False
+
+
+def test_existing_wu_web_final_without_identity_contract_is_recollected() -> None:
+    legacy = {
+        "station": "LIMC",
+        "market_date": "2026-08-03",
+        "source_kind": "wu_daily_history",
+        "status": "PROVEN",
+        "official_source_family": "wu_web_history_station_observations",
+        "official_daily_max_c": 35.0,
+    }
+
+    assert closeouts.needs_wu_web_source_repair(legacy) is True
+    legacy["settlement_query_contract_version"] = (
+        "declared_wu_history_page_v1"
+    )
+    assert closeouts.needs_wu_web_source_repair(legacy) is False
 
 
 def test_wu_web_missing_is_no_evidence_not_daily_summary_success(

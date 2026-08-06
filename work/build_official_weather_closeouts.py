@@ -36,7 +36,11 @@ from core.wu_market_units import (
     wu_market_unit,
 )
 from core.peak_timing_advisory import ICAO_TIMEZONES
-from work.wu_registry import WU_META, observation_url
+from work.wu_registry import (
+    WU_META,
+    observation_url,
+    settlement_observation_url,
+)
 
 SCHEMA_VERSION = "official_weather_closeout_board_v3"
 PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v5"
@@ -759,12 +763,19 @@ def needs_wu_web_source_repair(passport: dict[str, Any] | None) -> bool:
     """Identify legacy WU daily-summary finals that need source-aligned replay."""
 
     row = passport if isinstance(passport, dict) else {}
-    return bool(
+    legacy_web_proxy = bool(
         row.get("source_kind") == "wu_daily_history"
         and row.get("status") == "PROVEN"
         and row.get("official_source_family")
         != "wu_web_history_station_observations"
     )
+    settlement_identity_contract = bool(
+        row.get("source_kind") == "wu_daily_history"
+        and row.get("status") == "PROVEN"
+        and row.get("settlement_query_contract_version")
+        != "declared_wu_history_page_v1"
+    )
+    return legacy_web_proxy or settlement_identity_contract
 
 
 def wu_web_source_repair_requests(
@@ -1190,7 +1201,9 @@ def collect_wu_web_history_observations(
         "startDate": market_date.replace("-", ""),
         "endDate": market_date.replace("-", ""),
     }
-    base_url = observation_url(meta, "historical")
+    # Reproduce the source named by the market.  This is intentionally not
+    # always the same query used for operational airport weather.
+    base_url = settlement_observation_url(meta, "historical")
     fetch_url = f"{base_url}?{urllib.parse.urlencode(params)}"
     public_url = (
         f"{base_url}?"
@@ -1258,6 +1271,25 @@ def collect_wu_web_history_observations(
         for row in scoped
         if str(row.get("obs_name") or "").strip()
     })
+    observation_ids = sorted({
+        str(row.get("obs_id") or row.get("key") or "").strip()
+        for row in scoped
+        if str(row.get("obs_id") or row.get("key") or "").strip()
+    })
+    declared_conflict = (
+        str(meta.get("settlement_source_identity_conflict") or "").lower()
+        == "true"
+    )
+    expected_name = str(
+        meta.get("settlement_expected_observation_name") or ""
+    ).strip()
+    expected_id = str(
+        meta.get("settlement_expected_observation_id") or station
+    ).strip()
+    query_matches_registry = bool(
+        (not expected_name or expected_name in names)
+        and (not expected_id or expected_id in observation_ids)
+    )
     return {
         "status": "PROVEN",
         "reason": "wu_web_history_station_day_observations_collected",
@@ -1275,6 +1307,7 @@ def collect_wu_web_history_observations(
         "source_payload_sha256": canonical_hash(raw),
         "observation_count": len(scoped),
         "observation_names": names,
+        "observation_ids": observation_ids,
         "first_observation_utc": (
             datetime.fromtimestamp(timestamps[0], timezone.utc).isoformat(
                 timespec="seconds"
@@ -1291,9 +1324,30 @@ def collect_wu_web_history_observations(
         "station_timezone": timezone_name,
         "query_units": units,
         "station_query_identity": (
+            f"location:{meta.get('settlement_location_id')}"
+            if meta.get("settlement_location_id")
+            else f"geocode:{meta.get('latitude')},{meta.get('longitude')}"
+            if meta.get("latitude") and meta.get("longitude")
+            else f"location:{meta.get('location_id')}"
+        ),
+        "operational_station_query_identity": (
             f"geocode:{meta.get('latitude')},{meta.get('longitude')}"
             if meta.get("latitude") and meta.get("longitude")
             else f"location:{meta.get('location_id')}"
+        ),
+        "settlement_declared_page_url": meta.get("settlement_page_url"),
+        "settlement_query_contract_version": "declared_wu_history_page_v1",
+        "settlement_query_matches_registry": query_matches_registry,
+        "settlement_source_identity_status": (
+            "BROKEN" if declared_conflict else
+            "PROVEN" if query_matches_registry else "NO_EVIDENCE"
+        ),
+        "settlement_source_identity_reason": (
+            "declared_wu_history_page_resolves_to_non_airport_observation"
+            if declared_conflict else
+            "declared_wu_history_page_matches_station_registry"
+            if query_matches_registry else
+            "declared_wu_history_page_observation_identity_unproven"
         ),
         "wu_registry_sha256": file_hash(
             Path(observation_url.__code__.co_filename).resolve()
@@ -1446,6 +1500,24 @@ def collect_wu(
         )
         result["official_source_family"] = (
             "wu_web_history_station_observations"
+        )
+        result["settlement_query_contract_version"] = web.get(
+            "settlement_query_contract_version"
+        )
+        result["settlement_source_identity_status"] = web.get(
+            "settlement_source_identity_status"
+        )
+        result["settlement_source_identity_reason"] = web.get(
+            "settlement_source_identity_reason"
+        )
+        result["settlement_source_observation_names"] = web.get(
+            "observation_names"
+        )
+        result["settlement_source_observation_ids"] = web.get(
+            "observation_ids"
+        )
+        result["operational_station_query_identity"] = web.get(
+            "operational_station_query_identity"
         )
         return result
     if entry is None:
@@ -1939,8 +2011,21 @@ def build(
             wu_web_opener is not None
             and needs_wu_web_source_repair(prior_passport)
         ):
-            passport["legacy_daily_summary_evidence_retained"] = {
+            legacy_reason = (
+                "declared_settlement_query_not_interchangeable_with_"
+                "physical_airport_query"
+                if (
+                    str(prior_passport.get("station") or "").upper()
+                    == "ZGSZ"
+                    and prior_passport.get("official_source_family")
+                    == "wu_web_history_station_observations"
+                )
+                else "daily_summary_not_interchangeable_with_"
+                "wu_web_station_observations"
+            )
+            legacy_evidence = {
                 "schema_version": prior_passport.get("schema_version"),
+                "passport_sha256": prior_passport.get("passport_sha256"),
                 "official_daily_max_c": prior_passport.get(
                     "official_daily_max_c"
                 ),
@@ -1950,12 +2035,54 @@ def build(
                 "official_source_family": prior_passport.get(
                     "official_source_family"
                 ),
-                "reason": (
-                    "daily_summary_not_interchangeable_with_"
-                    "wu_web_station_observations"
+                "settlement_query_contract_version": prior_passport.get(
+                    "settlement_query_contract_version"
                 ),
+                "source_url": prior_passport.get("source_url"),
+                "source_payload_sha256": prior_passport.get(
+                    "source_payload_sha256"
+                ),
+                "market_contract_freeze_policy": prior_passport.get(
+                    "market_contract_freeze_policy"
+                ),
+                "market_contract_frozen_at_utc": prior_passport.get(
+                    "market_contract_frozen_at_utc"
+                ),
+                "market_contract_frozen_official_daily_max_c": (
+                    prior_passport.get(
+                        "market_contract_frozen_official_daily_max_c"
+                    )
+                ),
+                "market_contract_initial_publication_status": (
+                    prior_passport.get(
+                        "market_contract_initial_publication_status"
+                    )
+                ),
+                "collector_first_seen_final_transition_status": (
+                    prior_passport.get(
+                        "collector_first_seen_final_transition_status"
+                    )
+                ),
+                "collector_first_seen_final_transition": prior_passport.get(
+                    "collector_first_seen_final_transition"
+                ),
+                "official_source_revision_observations": prior_passport.get(
+                    "official_source_revision_observations"
+                ),
+                "settlement_source_identity_status": prior_passport.get(
+                    "settlement_source_identity_status"
+                ),
+                "reason": legacy_reason,
                 "decision_influence": False,
             }
+            passport["legacy_wu_source_evidence_retained"] = legacy_evidence
+            if (
+                prior_passport.get("official_source_family")
+                != "wu_web_history_station_observations"
+            ):
+                passport["legacy_daily_summary_evidence_retained"] = (
+                    legacy_evidence
+                )
             if (
                 passport.get("status") == "PROVEN"
                 and passport.get("official_source_family")

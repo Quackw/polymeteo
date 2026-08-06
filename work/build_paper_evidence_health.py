@@ -470,6 +470,19 @@ def build(
     reconciliation_proven = sum(
         row.get("status") == "PROVEN" for row in closeout_reconciliations
     )
+    wu_identity_rows = [
+        row for row in proven_closeout_rows
+        if row.get("official_source_family")
+        == "wu_web_history_station_observations"
+    ]
+    wu_identity_broken_rows = [
+        row for row in wu_identity_rows
+        if row.get("settlement_source_identity_status") == "BROKEN"
+    ]
+    wu_identity_proven = sum(
+        row.get("settlement_source_identity_status") == "PROVEN"
+        for row in wu_identity_rows
+    )
     causal_summary = (
         causal_comparison.get("summary")
         if isinstance(causal_comparison.get("summary"), dict)
@@ -812,6 +825,35 @@ def build(
                     len(closeout_reconciliations)
                     - reconciliation_proven
                     - reconciliation_broken
+                ),
+            },
+        ),
+        check(
+            "official_weather_settlement_source_identity",
+            "BROKEN" if wu_identity_broken_rows else
+            "PROVEN" if wu_identity_rows
+            and wu_identity_proven == len(wu_identity_rows)
+            else "PROVEN" if proven_closeout_rows and not wu_identity_rows
+            else "NO_EVIDENCE",
+            "declared_settlement_url_resolves_to_non_airport_observation"
+            if wu_identity_broken_rows else
+            "all_wu_settlement_urls_match_their_station_identity"
+            if wu_identity_rows and wu_identity_proven == len(wu_identity_rows)
+            else "no_wu_settlement_identity_applicable_to_proven_closeouts"
+            if proven_closeout_rows and not wu_identity_rows
+            else "one_or_more_wu_settlement_url_identities_lack_evidence",
+            {
+                "assessed": len(wu_identity_rows),
+                "proven": wu_identity_proven,
+                "broken": len(wu_identity_broken_rows),
+                "no_evidence": (
+                    len(wu_identity_rows)
+                    - wu_identity_proven
+                    - len(wu_identity_broken_rows)
+                ),
+                "conflict_station_dates": sorted(
+                    f"{row.get('station')}|{row.get('market_date')}"
+                    for row in wu_identity_broken_rows
                 ),
             },
         ),

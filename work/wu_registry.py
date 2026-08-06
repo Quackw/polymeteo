@@ -43,13 +43,21 @@ WU_META: dict[str, dict[str, str]] = {
     "WSSS": {"location_id": "WSSS:9:SG", "timezone": "Asia/Singapore", "units": "m"},
     "ZBAA": {"location_id": "ZBAA:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZGGG": {"location_id": "ZGGG:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
-    # The location-id endpoint resolves this ICAO to Lau Fau Shan. The
-    # official WU page and geocode endpoint resolve these coordinates to
-    # Shenzhen/Bao'An (ZGSZ), so this station must use geocode queries.
+    # The operational airport query and the literal Polymarket settlement
+    # page do not resolve to the same WU observation series.  Keep both
+    # identities: weather/physics must use Bao'An, while official closeout
+    # evidence must reproduce the declared /history/.../ZGSZ page semantics.
     "ZGSZ": {
         "location_id": "ZGSZ:9:CN",
         "latitude": "22.639",
         "longitude": "113.811",
+        "settlement_location_id": "ZGSZ:9:CN",
+        "settlement_page_url": (
+            "https://www.wunderground.com/history/daily/cn/shenzhen/ZGSZ"
+        ),
+        "settlement_expected_observation_id": "45035",
+        "settlement_expected_observation_name": "Lau Fau Shan",
+        "settlement_source_identity_conflict": "true",
         "timezone": "Asia/Shanghai",
         "units": "m",
     },
@@ -73,3 +81,25 @@ def observation_url(meta: dict[str, str], observation_type: str) -> str:
     else:
         target = f"location/{meta['location_id']}"
     return f"https://api.weather.com/v1/{target}/observations/{observation_type}.json"
+
+
+def settlement_observation_url(
+    meta: dict[str, str], observation_type: str,
+) -> str:
+    """Return the endpoint matching the market's declared WU history page.
+
+    Most stations use the same identity for operations and settlement.  A
+    station-specific ``settlement_location_id`` deliberately overrides a
+    geocode operational query when the rendered WU page follows a different
+    backend identity (currently Shenzhen/ZGSZ).
+    """
+
+    settlement_location_id = meta.get("settlement_location_id")
+    if settlement_location_id:
+        target = f"location/{settlement_location_id}"
+    else:
+        return observation_url(meta, observation_type)
+    return (
+        f"https://api.weather.com/v1/{target}/observations/"
+        f"{observation_type}.json"
+    )
