@@ -11,6 +11,7 @@ from scripts.build_polymarket_day_ladder_replay import (
     write_reports,
 )
 import json
+import csv
 from pathlib import Path
 
 
@@ -244,6 +245,31 @@ def test_resolved_token_cache_scores_replay_only_after_quote_path(tmp_path):
     assert rows[0]["final_bucket"] == "35"
     assert rows[0]["outcome_truth_status"] == "official_token_settlement"
     assert rows[0]["official_final_value_per_share"] == 1.0
+
+
+def test_write_reports_accepts_mixed_resolved_and_open_token_rows(tmp_path):
+    unresolved = {
+        **execution(),
+        "token_id": "open36",
+        "bucket": "36",
+    }
+    rows, summary = build(
+        "2026-07-24",
+        [execution(), unresolved],
+        [],
+        [],
+        official_token_settlements={"yes35": 1.0},
+    )
+
+    write_reports("2026-07-24", rows, summary, tmp_path)
+
+    with (tmp_path / "polymarket_day_ladder_replay_2026-07-24.csv").open(
+        encoding="utf-8", newline=""
+    ) as handle:
+        written = list(csv.DictReader(handle))
+    assert len(written) == 2
+    assert "official_final_value_per_share" in (written[0].keys())
+    assert sorted(row["official_final_value_per_share"] for row in written) == ["", "1.0"]
 
 
 def test_jsonl_cursor_does_not_consume_incomplete_final_row(tmp_path):

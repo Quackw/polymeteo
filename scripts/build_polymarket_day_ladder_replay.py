@@ -696,7 +696,19 @@ def write_reports(
     safe_suffix = re.sub(r"[^a-zA-Z0-9_-]+", "-", report_suffix).strip("-_")
     suffix = f"_{safe_suffix}" if safe_suffix else ""
     stem = out_dir / f"polymarket_day_ladder_replay_{date}{suffix}"
-    fields = list(rows[0]) if rows else ["station", "city", "date", "pattern"]
+    # Token settlement is intentionally sparse: resolved rows carry
+    # ``official_final_value_per_share`` while still-open rows do not.  CSV
+    # columns must therefore be the stable union of every row, not merely the
+    # first row's schema.
+    fields: list[str] = []
+    seen_fields: set[str] = set()
+    for row in rows:
+        for field in row:
+            if field not in seen_fields:
+                seen_fields.add(field)
+                fields.append(field)
+    if not fields:
+        fields = ["station", "city", "date", "pattern"]
     with stem.with_suffix(".csv").open("w", encoding="utf-8", newline="") as handle:
         writer = csv.DictWriter(handle, fieldnames=fields); writer.writeheader(); writer.writerows(rows)
     stem.with_suffix(".json").write_text(json.dumps({"summary": summary, "rows": rows}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
