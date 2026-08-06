@@ -860,6 +860,87 @@ def attach_official_weather_to_closed_positions(
     return attached
 
 
+def update_quarantined_accounting_epochs(
+    state: dict[str, Any],
+    settlements: Mapping[str, tuple[float, str | None]],
+    official_weather: Mapping[str, Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Finish archived shadow positions without changing current-epoch PnL.
+
+    A money-contract upgrade intentionally quarantines the old accounting
+    epoch. Its evidence must still receive later market settlement and the
+    official weather final, otherwise versioning would silently orphan active
+    paper cases.
+    """
+
+    actions: list[dict[str, Any]] = []
+    for epoch in state.get("quarantined_accounting_epochs") or []:
+        active = epoch.setdefault("active_positions", {})
+        closed = epoch.setdefault("closed_positions", {})
+        for key, position in list(active.items()):
+            settlement = settlements.get(str(position.get("token_id") or ""))
+            if settlement is None:
+                continue
+            payout_per_share, closed_at = settlement
+            if payout_per_share not in {0.0, 1.0} or not closed_at:
+                continue
+            shares = float(position.get("shares") or 0.0)
+            payout = shares * float(payout_per_share)
+            leg_cost = (
+                float(position.get("stake_usd") or 0.0)
+                + float(position.get("entry_fee_usd") or 0.0)
+            )
+            leg_pnl = payout - leg_cost
+            total_pnl = (
+                float(position.get("prior_realized_pnl_usd") or 0.0)
+                + leg_pnl
+            )
+            weather = official_weather.get(key) or {}
+            official_final = weather.get("official_final_c")
+            closed[key] = {
+                **position,
+                "status": "officially_settled",
+                "closed_at_utc": str(closed_at),
+                "official_result_confirmed": True,
+                "final_value_per_share": float(payout_per_share),
+                "official_payout_usd": round(payout, 8),
+                "current_leg_pnl_after_costs_usd": round(leg_pnl, 8),
+                "position_pnl_after_costs_usd": round(total_pnl, 8),
+                "settlement_evidence": "polymarket_resolved_token_outcomes",
+                "official_weather_final_c": official_final,
+                "official_weather_result_confirmed": official_final is not None,
+                "official_weather_source_status": weather.get("source_status"),
+                "accounting_scope": "quarantined_research_epoch",
+            }
+            del active[key]
+            epoch["post_quarantine_realized_pnl_usd"] = round(
+                float(epoch.get("post_quarantine_realized_pnl_usd") or 0.0)
+                + leg_pnl,
+                10,
+            )
+            actions.append({
+                "quarantine_id": epoch.get("quarantine_id"),
+                "exposure_key": key,
+                "action": "SETTLE_QUARANTINED_OFFICIAL",
+                "pnl_after_costs_usd": round(total_pnl, 8),
+            })
+        for key, position in closed.items():
+            weather = official_weather.get(key) or {}
+            official_final = weather.get("official_final_c")
+            if (
+                official_final is None
+                or position.get("official_weather_result_confirmed") is True
+            ):
+                continue
+            position["official_weather_final_c"] = official_final
+            position["official_weather_result_confirmed"] = True
+            position["official_weather_source_status"] = weather.get("source_status")
+            position["official_weather_passport_sha256"] = weather.get(
+                "passport_sha256"
+            )
+    return actions
+
+
 def quarantine_unproven_accounting_epoch(
     state: dict[str, Any],
     *,
@@ -1767,14 +1848,23 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         f"proven_completed_windows={continuous}/{len(completed_windows)}; max_gap={CAPTURE_GAP_TOLERANCE_SECONDS}s",
     )
     source_statuses = Counter(str(event.get("source_status") or "unknown") for event in events)
+    non_active_source_statuses = {
+        "future_event_pending",
+        "past_event_pending_closeout",
+    }
     future_pending = source_statuses.get("future_event_pending", 0)
-    active_events = len(events) - future_pending
+    past_pending_closeout = source_statuses.get(
+        "past_event_pending_closeout", 0
+    )
+    active_events = len(events) - future_pending - past_pending_closeout
     active_incomplete = active_events - source_statuses.get("complete", 0)
     add(
         "source_aligned_weather",
         "PROVEN" if active_events and active_incomplete == 0 else "NO_EVIDENCE",
         f"active_complete={source_statuses.get('complete', 0)}/{active_events}; "
-        f"future_event_pending={future_pending}; statuses={dict(sorted(source_statuses.items()))}",
+        f"future_event_pending={future_pending}; "
+        f"past_event_pending_closeout={past_pending_closeout}; "
+        f"statuses={dict(sorted(source_statuses.items()))}",
     )
     source_integrity_codes = Counter(
         str((event.get("source_integrity") or {}).get("code") or "missing")
@@ -1784,7 +1874,7 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         f"{event.get('icao')}:{(event.get('source_integrity') or {}).get('code')}"
         for event in events
         if (event.get("source_integrity") or {}).get("status") != "PROVEN"
-        and event.get("source_status") != "future_event_pending"
+        and event.get("source_status") not in non_active_source_statuses
     ]
     add(
         "source_integrity_no_silent_green",
@@ -2131,6 +2221,9 @@ def build_payload(
             decision_time or datetime.now(timezone.utc)
         ).isoformat(timespec="seconds"),
     )
+    quarantined_settlement_actions = update_quarantined_accounting_epochs(
+        state, settlements or {}, official_weather,
+    )
     actions = apply_combined_portfolio(
         events, raw_events, state, fee_rate=fee_rate,
         settlement_actions=settlement_actions,
@@ -2151,6 +2244,7 @@ def build_payload(
         },
         "portfolio_actions": actions,
         "accounting_quarantine": accounting_quarantine,
+        "quarantined_settlement_actions": quarantined_settlement_actions,
         "official_weather_updates": weather_attached,
         "combined_portfolio": {
             "initial_cash_usd": state.get("initial_cash_usd"),
@@ -2172,6 +2266,9 @@ def build_payload(
             "accounting_epoch_id": state.get("accounting_epoch_id"),
             "quarantined_accounting_epochs": len(
                 state.get("quarantined_accounting_epochs") or []
+            ),
+            "quarantined_positions_settled_this_cycle": len(
+                quarantined_settlement_actions
             ),
         },
         "summary": {
@@ -2205,9 +2302,19 @@ def build_payload(
             "quarantined_accounting_epochs": len(
                 state.get("quarantined_accounting_epochs") or []
             ),
+            "quarantined_positions_settled_this_cycle": len(
+                quarantined_settlement_actions
+            ),
             "quarantined_legacy_realized_pnl_usd": round(
                 sum(
                     float(row.get("realized_pnl_usd") or 0.0)
+                    for row in state.get("quarantined_accounting_epochs") or []
+                ),
+                10,
+            ),
+            "quarantined_post_settlement_pnl_usd": round(
+                sum(
+                    float(row.get("post_quarantine_realized_pnl_usd") or 0.0)
                     for row in state.get("quarantined_accounting_epochs") or []
                 ),
                 10,

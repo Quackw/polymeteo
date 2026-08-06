@@ -372,6 +372,51 @@ def test_health_exposes_source_gap_with_aviation_context() -> None:
     assert health["overall_status"] == "NO_EVIDENCE"
 
 
+def test_past_event_waiting_closeout_does_not_poison_active_source_health() -> None:
+    current = {
+        "icao": "LTAC",
+        "local_date": "2026-08-07",
+        "source_status": "complete",
+        "source_integrity": {"status": "PROVEN", "code": "SOURCE_ALIGNED"},
+        "joint_probability_surface": {
+            "status": "available",
+            "total_probability_mass": 1.0,
+        },
+        "model": {"calibration_compatibility": {"status": "PROVEN"}},
+        "strategy_observations": {name: {} for name in STRATEGIES},
+    }
+    past = {
+        "icao": "LTAC",
+        "local_date": "2026-08-06",
+        "source_status": "past_event_pending_closeout",
+        "source_integrity": {
+            "status": "NO_EVIDENCE",
+            "code": "SOURCE_EVIDENCE_INCOMPLETE",
+        },
+        "joint_probability_surface": {
+            "status": "available",
+            "total_probability_mass": 1.0,
+        },
+        "model": {"calibration_compatibility": {"status": "PROVEN"}},
+        "strategy_observations": {name: {} for name in STRATEGIES},
+    }
+
+    health = BUILDER.build_health(
+        {"capture_generation_id": "g-closeout", "events": [current, past]},
+        {},
+    )
+    invariants = {
+        row["invariant"]: row for row in health["invariants"]
+    }
+    assert invariants["source_aligned_weather"]["status"] == "PROVEN"
+    assert "past_event_pending_closeout=1" in invariants[
+        "source_aligned_weather"
+    ]["reason"]
+    assert invariants["source_integrity_no_silent_green"]["status"] == (
+        "PROVEN"
+    )
+
+
 def test_cheap_ask_does_not_turn_one_dollar_into_one_thousand_shares() -> None:
     source = event()
     cheap = source["ladder_roles"]["higher_step_1_yes"]
@@ -424,6 +469,139 @@ def test_post_peak_upper_no_uses_real_plus_one_no_book() -> None:
     assert observer["candidate"]["token_id"] == "no-32"
 
 
+def test_same_station_physical_max_keeps_upper_no_as_observation_only() -> None:
+    source = event()
+    source.update({"icao": "ZGGG", "city": "Guangzhou"})
+    source["weather"].update({
+        "market_station": "ZGGG",
+        "settlement_station": "ZGGG",
+        "running_daily_max_c": 31.0,
+        "operational_running_daily_max_c": 31.0,
+        "aviation_context": {
+            "station": "ZGGG",
+            "running_daily_max_c": 32.0,
+            "decision_influence": False,
+        },
+    })
+
+    zggg_timing = timing(
+        phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+    )
+    zggg_timing["station"] = "ZGGG"
+    result = build_airport_transition_event(
+        source,
+        peak_timing=zggg_timing,
+    )
+    candidate = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]
+
+    assert candidate["observer_status"] == "OBSERVED"
+    assert candidate["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
+    assert "same_station_physical_max_reached_candidate_bucket" in candidate[
+        "monetary_shadow_contract"
+    ]["reasons"]
+    assert candidate["monetary_shadow_contract"][
+        "same_station_physical_bucket"
+    ]["candidate_bucket_physically_reached"] is True
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_hko_nearby_vhhh_max_cannot_block_or_choose_hko_money() -> None:
+    source = event()
+    source.update({
+        "icao": "HKO",
+        "city": "Hong Kong",
+        "bucket_rule": "one_decimal_floor",
+    })
+    source["weather"].update({
+        "market_station": "HKO",
+        "settlement_station": "HKO",
+        "nearby_aviation_reference": "VHHH",
+        "running_daily_max_c": 31.0,
+        "operational_running_daily_max_c": 31.0,
+        "aviation_context": {
+            "station": "VHHH",
+            "role": "nearby_aviation_reference",
+            "running_daily_max_c": 32.5,
+            "cannot_set_hko_maximum": True,
+            "decision_influence": False,
+        },
+    })
+
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+    )
+    contract = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]["monetary_shadow_contract"]
+
+    assert "same_station_physical_max_reached_candidate_bucket" not in contract[
+        "reasons"
+    ]
+    assert contract["same_station_physical_bucket"]["context_only"] is True
+    assert contract["same_station_physical_bucket"]["same_station"] is False
+
+
+def test_date_mismatched_aviation_max_cannot_claim_physical_bucket() -> None:
+    source = event()
+    source["weather"].update({
+        "date_aligned": False,
+        "aviation_context": {
+            "station": "WMKK",
+            "running_daily_max_c": 32.0,
+            "decision_influence": False,
+        },
+    })
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+    )
+    physical = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]["monetary_shadow_contract"]["same_station_physical_bucket"]
+
+    assert physical["date_aligned"] is False
+    assert physical["same_station"] is False
+    assert physical["candidate_bucket_physically_reached"] is False
+
+
+def test_fahrenheit_two_degree_bucket_uses_native_market_interval() -> None:
+    source = event()
+    source["market_unit"] = "F"
+    source["weather"].update({
+        "market_station": "WMKK",
+        "settlement_station": "WMKK",
+        "aviation_context": {
+            "station": "WMKK",
+            "running_daily_max_c": 31.2,
+            "decision_influence": False,
+        },
+    })
+    next_no = source["strategy_roles"]["higher_step_1_no"]
+    next_no.update({"bucket_label": "88-89", "bucket_market_unit": 88.0})
+    source["probability_surface"]["rows"].append({
+        "bucket_label": "88-89", "probability": 0.01,
+    })
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+    )
+    physical = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]["monetary_shadow_contract"]["same_station_physical_bucket"]
+
+    assert physical["running_daily_max_market_unit"] == 88.16
+    assert physical["candidate_bucket_physically_reached"] is True
+
+
 def test_reheat_and_pre_hit_can_overlap_without_duplicate_money() -> None:
     previous = {
         "current_bucket_label": "31",
@@ -443,7 +621,7 @@ def test_reheat_and_pre_hit_can_overlap_without_duplicate_money() -> None:
     assert result["strategy_observations"]["REHEAT_REVERSAL_YES"]["status"] == "OBSERVED"
     assert result["single_monetary_shadow_selection"] is None
     assert result["selection_formula"] == (
-        "six_observers_horizon_separated_causal_money_contract_v7"
+        "six_observers_horizon_separated_causal_money_contract_v8"
     )
 
 
@@ -1721,3 +1899,51 @@ def test_legacy_money_epoch_is_quarantined_once_and_current_pnl_restarts() -> No
         if row["invariant"] == "legacy_accounting_isolated"
     )
     assert invariant["status"] == "PROVEN"
+
+
+def test_quarantined_active_position_still_receives_official_settlement() -> None:
+    state = {
+        "initial_cash_usd": 100.0,
+        "cash_usd": 99.0,
+        "realized_pnl_usd": 0.0,
+        "active_positions": {
+            "ZGGG|2026-08-06": {
+                "token_id": "legacy-zggg-no-37",
+                "shares": 20.0,
+                "stake_usd": 0.04,
+                "entry_fee_usd": 0.002,
+                "prior_realized_pnl_usd": 0.0,
+                "entry_monetary_shadow_contract": {
+                    "status": "ELIGIBLE",
+                    "contract_version": "airport_transition_money_contract_v5",
+                },
+            }
+        },
+        "closed_positions": {},
+    }
+    _, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-v6-start", "events": []},
+        {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
+    )
+
+    assert state["active_positions"] == {}
+    assert "ZGGG|2026-08-06" in state[
+        "quarantined_accounting_epochs"
+    ][0]["active_positions"]
+
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-v6-settle", "events": []},
+        {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
+        settlements={
+            "legacy-zggg-no-37": (0.0, "2026-08-06T16:57:11+00:00")
+        },
+    )
+
+    epoch = state["quarantined_accounting_epochs"][0]
+    assert epoch["active_positions"] == {}
+    closed = epoch["closed_positions"]["ZGGG|2026-08-06"]
+    assert closed["status"] == "officially_settled"
+    assert closed["position_pnl_after_costs_usd"] == -0.042
+    assert closed["accounting_scope"] == "quarantined_research_epoch"
+    assert state["realized_pnl_usd"] == 0.0
+    assert payload["summary"]["quarantined_positions_settled_this_cycle"] == 1

@@ -32,6 +32,11 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
     target = targets["degree_transition_fee_v9_census_archive"]
     assert target["directory"] == "outputs/degree_transition_fee_v9/census_archive"
     assert target["glob"] == "prefilter_signals.*.jsonl"
+    airport = targets["airport_degree_transition_shadow"]
+    assert airport["directory"] == (
+        "outputs/airport_degree_transition_shadow_v1/journal"
+    )
+    assert airport["glob"] == "airport_degree_transition_*.jsonl"
 
 
 def config(root: Path) -> dict:

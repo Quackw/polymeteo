@@ -16,7 +16,7 @@ from core.degree_transition_shadow_contract import taker_fee
 
 
 SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
-MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v5"
+MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v6"
 STRATEGIES = (
     "PRE_HIT_NEXT_YES",
     "REHEAT_REVERSAL_YES",
@@ -176,6 +176,79 @@ def _num(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return parsed if math.isfinite(parsed) else None
+
+
+def _same_station_aviation_physical_bucket(
+    event: Mapping[str, Any], candidate: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Map same-airport aviation evidence to the candidate market bucket.
+
+    This evidence never replaces the settlement source. It only prevents a
+    POST_PEAK_UPPER_NO paper action from betting against an exact bucket that
+    the same airport has already physically reported. Nearby references such
+    as VHHH for HKO remain context-only.
+    """
+
+    weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+    aviation = (
+        weather.get("aviation_context")
+        if isinstance(weather.get("aviation_context"), Mapping) else {}
+    )
+    settlement_station = str(
+        weather.get("settlement_station")
+        or weather.get("market_station")
+        or event.get("icao")
+        or ""
+    ).upper()
+    aviation_station = str(aviation.get("station") or "").upper()
+    context_only = bool(
+        settlement_station == "HKO"
+        or aviation.get("cannot_set_hko_maximum") is True
+        or str(aviation.get("role") or "").lower() == "nearby_aviation_reference"
+    )
+    date_aligned = weather.get("date_aligned") is not False
+    same_station = bool(
+        settlement_station
+        and aviation_station == settlement_station
+        and not context_only
+        and date_aligned
+    )
+    maximum_c = _num(aviation.get("running_daily_max_c"))
+    bucket_value = _num((candidate.get("quote") or {}).get("bucket_market_unit"))
+    unit = str(event.get("market_unit") or "C").upper()
+    maximum_market_unit = (
+        maximum_c * 9.0 / 5.0 + 32.0
+        if maximum_c is not None and unit == "F"
+        else maximum_c
+    )
+    contains = False
+    if same_station and maximum_market_unit is not None and bucket_value is not None:
+        if unit == "F":
+            rounded = math.floor(maximum_market_unit + 0.5)
+            contains = bucket_value <= rounded <= bucket_value + 1.0
+        elif str(event.get("bucket_rule") or "") == "one_decimal_floor":
+            contains = math.floor(maximum_market_unit) == math.floor(bucket_value)
+        else:
+            contains = (
+                math.floor(maximum_market_unit + 0.5)
+                == math.floor(bucket_value + 0.5)
+            )
+    return {
+        "status": "PROVEN" if same_station and maximum_c is not None else "NO_EVIDENCE",
+        "settlement_station": settlement_station or None,
+        "aviation_station": aviation_station or None,
+        "same_station": same_station,
+        "context_only": context_only,
+        "date_aligned": date_aligned,
+        "running_daily_max_c": maximum_c,
+        "running_daily_max_market_unit": (
+            round(maximum_market_unit, 4)
+            if maximum_market_unit is not None else None
+        ),
+        "candidate_bucket_market_unit": bucket_value,
+        "candidate_bucket_physically_reached": contains,
+        "decision_influence": False,
+    }
 
 
 def _time(value: Any) -> datetime | None:
@@ -552,6 +625,7 @@ def monetary_shadow_contract(
     economics = candidate.get("economics") or {}
     strategy_horizon = STRATEGY_HORIZONS[strategy]
     exit_policy = dict(transition_exit_policy or {})
+    physical_bucket = _same_station_aviation_physical_bucket(event, candidate)
 
     if source_integrity.get("status") != "PROVEN":
         reasons.append("source_integrity_not_proven")
@@ -608,6 +682,8 @@ def monetary_shadow_contract(
     elif strategy == "POST_PEAK_UPPER_NO":
         if not (phase == "AFTER_EXPECTED_WINDOW" and verdict == "COOLING_STARTED"):
             reasons.append("post_peak_cooling_not_confirmed")
+        if physical_bucket["candidate_bucket_physically_reached"]:
+            reasons.append("same_station_physical_max_reached_candidate_bucket")
 
     # PRE_HIT/REHEAT/OVERSHOOT evidence describes a path event: the next
     # degree may be reached while heating continues.  A Polymarket YES token,
@@ -635,6 +711,7 @@ def monetary_shadow_contract(
             "version": exit_policy.get("version"),
             "replay_report_sha256": exit_policy.get("replay_report_sha256"),
         } if strategy in TRANSITION_STRATEGIES else None,
+        "same_station_physical_bucket": physical_bucket,
         "all_observations_retained": True,
         "live_orders_allowed": False,
         "decision_influence": False,
@@ -893,7 +970,7 @@ def build_airport_transition_event(
                 row.get("status") == "OBSERVED" for row in observers.values()
             ) else "NO_EVIDENCE"
         ),
-        "selection_formula": "six_observers_horizon_separated_causal_money_contract_v7",
+        "selection_formula": "six_observers_horizon_separated_causal_money_contract_v8",
         "all_observations_retained": True,
         "paper_only": True,
         "shadow_only": True,

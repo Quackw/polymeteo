@@ -19,6 +19,12 @@
       "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$"
     },
     {
+      "name": "airport_degree_transition_shadow",
+      "directory": "outputs/airport_degree_transition_shadow_v1/journal",
+      "glob": "airport_degree_transition_*.jsonl",
+      "date_regex": "airport_degree_transition_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$"
+    },
+    {
       "name": "degree_transition_census_archive",
       "directory": "outputs/degree_transition_fee_v4/census_archive",
       "glob": "prefilter_signals.*.jsonl",
