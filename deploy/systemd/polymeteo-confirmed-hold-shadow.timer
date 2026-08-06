@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh incremental confirmation-aware hold paper shadow
+
+[Timer]
+OnBootSec=4min
+OnUnitInactiveSec=30min
+AccuracySec=1min
+Persistent=true
+Unit=polymeteo-confirmed-hold-shadow.service
+
+[Install]
+WantedBy=timers.target
