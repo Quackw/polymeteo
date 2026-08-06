@@ -153,6 +153,9 @@ def build(
     airport_transition_index = read_json(
         outputs / "airport_degree_transition_shadow_v1" / "journal" / "index.json"
     )
+    airport_active_entry_audit = read_json(
+        outputs / "airport_degree_transition_shadow_v1" / "active_entry_audit.json"
+    )
     screenshot18_replay_path, screenshot18_replay = latest_screenshot18_replay(
         outputs
     )
@@ -816,6 +819,41 @@ def build(
                     name: airport_health_invariants.get(name)
                     for name in sorted(airport_required_proven)
                 },
+            },
+        ),
+        check(
+            "airport_transition_active_entry_quality",
+            (
+                "BROKEN"
+                if airport_active_entry_audit.get("overall_status") == "BROKEN"
+                else "PROVEN"
+                if airport_active_entry_audit.get("overall_status") == "PROVEN"
+                else "NO_EVIDENCE"
+            ),
+            (
+                "one_or_more_active_entries_contradict_the_entry_contract"
+                if airport_active_entry_audit.get("overall_status") == "BROKEN"
+                else "all_active_entries_have_complete_execution_and_timing_evidence"
+                if airport_active_entry_audit.get("overall_status") == "PROVEN"
+                else "one_or_more_active_entries_lack_timing_or_execution_evidence"
+            ),
+            {
+                "active_positions": int(
+                    airport_active_entry_audit.get("active_positions") or 0
+                ),
+                "status_counts": airport_active_entry_audit.get("status_counts") or {},
+                "problem_entries": [
+                    {
+                        "exposure_key": row.get("exposure_key"),
+                        "status": row.get("status"),
+                        "reasons": row.get("reasons") or [],
+                        "entry_phase": row.get("entry_phase"),
+                        "entry_minutes_to_peak": row.get("entry_minutes_to_peak") or {},
+                    }
+                    for row in airport_active_entry_audit.get("rows") or []
+                    if isinstance(row, dict) and row.get("status") != "PROVEN"
+                ],
+                "decision_influence": False,
             },
         ),
         check(

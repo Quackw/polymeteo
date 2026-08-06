@@ -122,3 +122,52 @@ def test_active_entry_audit_uses_embedded_current_receipt_without_journal_scan(
         "PROVEN": 1, "NO_EVIDENCE": 0, "BROKEN": 0,
     }
     assert report["rows"][0]["proof_source"] == "embedded_position_receipt"
+
+
+def test_active_entry_audit_does_not_call_sparse_low_confidence_timing_proven(
+    tmp_path: Path,
+) -> None:
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    state = {
+        "active_positions": {
+            "EPWA|2026-08-06": {
+                "token_id": "token-1",
+                "capture_generation_id": "g1",
+                "strategy": "POST_PEAK_UPPER_NO",
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+                "entry_timing_evidence": {
+                    "status": "causal_available",
+                    "confidence": "low",
+                    "sample_count": 1,
+                    "phase": "AFTER_EXPECTED_WINDOW",
+                    "minutes_to_peak": {"p10": -500, "p50": -400, "p90": -300},
+                },
+                "entry_passport": {"status": "PROVEN", "capture_generation_id": "g1"},
+                "entry_execution_receipt": {
+                    "status": "PROVEN",
+                    "token_id": "token-1",
+                    "capture_generation_id": "g1",
+                    "entry_fee_usd": 0.01,
+                    "freshness": {"status": "fresh", "age_seconds": 20.0},
+                    "fill": {"fully_filled": True},
+                    "quote": {
+                        "best_ask": 0.2,
+                        "ask_depth_usd": 10.0,
+                        "spread": 0.03,
+                    },
+                },
+            }
+        }
+    }
+
+    report = MODULE.audit(state, journal)
+
+    assert report["overall_status"] == "NO_EVIDENCE"
+    assert report["status_counts"] == {
+        "PROVEN": 0, "NO_EVIDENCE": 1, "BROKEN": 0,
+    }
+    assert report["rows"][0]["reasons"] == [
+        "timing_profile_low_confidence",
+        "timing_profile_sparse_history",
+    ]

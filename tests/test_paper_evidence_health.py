@@ -44,6 +44,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["official_weather_settlement_source_identity"]["state"] == "NO_EVIDENCE"
     assert checks["v11_v12_causal_comparison"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_runtime_contract"]["state"] == "NO_EVIDENCE"
+    assert checks["airport_transition_active_entry_quality"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_indexed_journal"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_official_settlement_pnl"]["state"] == "NO_EVIDENCE"
@@ -546,6 +547,13 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     write_json(tmp_path / "airport_degree_transition_shadow_v1/journal/index.json", {
         "journal_rows": 1,
         "generation_records": {"airport-generation-1": "record-1"},
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/active_entry_audit.json", {
+        "overall_status": "PROVEN",
+        "active_positions": 0,
+        "status_counts": {"PROVEN": 0, "NO_EVIDENCE": 0, "BROKEN": 0},
+        "rows": [],
+        "decision_influence": False,
     })
     write_json(tmp_path / "official_weather_closeouts/latest.json", {
         "passports": {

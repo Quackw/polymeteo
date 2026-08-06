@@ -75,6 +75,7 @@ def audit(state: Mapping[str, Any], journal_dir: Path) -> dict[str, Any]:
             timing = position.get("entry_timing_evidence") or {}
             minutes = timing.get("minutes_to_peak") or {}
             reasons: list[str] = []
+            evidence_reasons: list[str] = []
             if receipt.get("status") != "PROVEN":
                 reasons.append("entry_execution_receipt_not_proven")
             if str(receipt.get("token_id") or "") != str(position.get("token_id") or ""):
@@ -110,6 +111,14 @@ def audit(state: Mapping[str, Any], journal_dir: Path) -> dict[str, Any]:
                 reasons.append("entry_contract_not_proven")
             if timing.get("status") != "causal_available":
                 reasons.append("causal_timing_not_available_at_entry")
+            timing_sample_count = timing.get("sample_count")
+            if (
+                isinstance(timing_sample_count, (int, float))
+                and timing_sample_count < 3
+            ):
+                evidence_reasons.append("timing_profile_sparse_history")
+            if str(timing.get("confidence") or "").lower() == "low":
+                evidence_reasons.append("timing_profile_low_confidence")
             p10 = minutes.get("p10")
             if (
                 timing.get("phase") == "BEFORE_EXPECTED_WINDOW"
@@ -117,11 +126,15 @@ def audit(state: Mapping[str, Any], journal_dir: Path) -> dict[str, Any]:
                 and p10 > 120
             ):
                 reasons.append("entry_more_than_two_hours_before_p10")
-            status = "PROVEN" if not reasons else "BROKEN"
+            status = (
+                "BROKEN" if reasons else
+                "NO_EVIDENCE" if evidence_reasons else
+                "PROVEN"
+            )
             rows.append({
                 "exposure_key": exposure,
                 "status": status,
-                "reasons": sorted(set(reasons)),
+                "reasons": sorted(set(reasons + evidence_reasons)),
                 "proof_source": "embedded_position_receipt",
                 "strategy": position.get("strategy"),
                 "bucket_label": position.get("bucket_label"),
@@ -152,6 +165,7 @@ def audit(state: Mapping[str, Any], journal_dir: Path) -> dict[str, Any]:
         economics = selection.get("economics") or {}
         surface = event.get("joint_probability_surface") or {}
         reasons: list[str] = []
+        evidence_reasons: list[str] = []
         if not snapshot:
             reasons.append("entry_generation_not_found")
         if snapshot and snapshot.get("token_id") != str(position.get("token_id") or ""):
@@ -166,6 +180,14 @@ def audit(state: Mapping[str, Any], journal_dir: Path) -> dict[str, Any]:
             reasons.append("source_not_complete_at_entry")
         if timing.get("status") != "causal_available":
             reasons.append("causal_timing_not_available_at_entry")
+        timing_sample_count = timing.get("sample_count")
+        if (
+            isinstance(timing_sample_count, (int, float))
+            and timing_sample_count < 3
+        ):
+            evidence_reasons.append("timing_profile_sparse_history")
+        if str(timing.get("confidence") or "").lower() == "low":
+            evidence_reasons.append("timing_profile_low_confidence")
         p10 = minutes.get("p10")
         if timing.get("phase") == "BEFORE_EXPECTED_WINDOW" and isinstance(p10, (int, float)) and p10 > 120:
             reasons.append("entry_more_than_two_hours_before_p10")
@@ -178,11 +200,16 @@ def audit(state: Mapping[str, Any], journal_dir: Path) -> dict[str, Any]:
             reasons.append("heating_not_confirmed_at_entry")
         if economics.get("exit_status") != "executable":
             reasons.append("real_exit_not_executable_at_entry")
-        status = "PROVEN" if not reasons else "BROKEN" if snapshot else "NO_EVIDENCE"
+        status = (
+            "NO_EVIDENCE" if not snapshot else
+            "BROKEN" if reasons else
+            "NO_EVIDENCE" if evidence_reasons else
+            "PROVEN"
+        )
         rows.append({
             "exposure_key": exposure,
             "status": status,
-            "reasons": sorted(set(reasons)),
+            "reasons": sorted(set(reasons + evidence_reasons)),
             "strategy": position.get("strategy"),
             "bucket_label": position.get("bucket_label"),
             "side": position.get("side"),
