@@ -16,7 +16,7 @@ from core.degree_transition_shadow_contract import taker_fee
 
 
 SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
-MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v6"
+MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v7"
 STRATEGIES = (
     "PRE_HIT_NEXT_YES",
     "REHEAT_REVERSAL_YES",
@@ -247,6 +247,63 @@ def _same_station_aviation_physical_bucket(
         ),
         "candidate_bucket_market_unit": bucket_value,
         "candidate_bucket_physically_reached": contains,
+        "decision_influence": False,
+    }
+
+
+def _settlement_source_candidate_confirmation(
+    event: Mapping[str, Any], candidate: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Require the settlement-source running maximum for exact-bucket money."""
+
+    weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+    station = str(
+        weather.get("settlement_station")
+        or weather.get("market_station")
+        or event.get("icao")
+        or ""
+    ).upper()
+    if station == "HKO":
+        value_c = _num(weather.get("hko_running_daily_max_c"))
+        if value_c is None and str(weather.get("source") or "").lower().startswith("hko"):
+            value_c = _num(weather.get("operational_running_daily_max_c"))
+        source_role = "hko_regional_weather_running_max"
+    else:
+        value_c = _num(weather.get("official_history_running_daily_max_c"))
+        source_role = "settlement_station_official_history_running_max"
+    bucket_value = _num((candidate.get("quote") or {}).get("bucket_market_unit"))
+    unit = str(event.get("market_unit") or "C").upper()
+    value_market_unit = (
+        value_c * 9.0 / 5.0 + 32.0
+        if value_c is not None and unit == "F"
+        else value_c
+    )
+    confirmed = False
+    if value_market_unit is not None and bucket_value is not None:
+        if unit == "F":
+            rounded = math.floor(value_market_unit + 0.5)
+            confirmed = bucket_value <= rounded <= bucket_value + 1.0
+        elif str(event.get("bucket_rule") or "") == "one_decimal_floor":
+            confirmed = math.floor(value_market_unit) == math.floor(bucket_value)
+        else:
+            confirmed = (
+                math.floor(value_market_unit + 0.5)
+                == math.floor(bucket_value + 0.5)
+            )
+    return {
+        "status": "PROVEN" if confirmed else "NO_EVIDENCE",
+        "station": station or None,
+        "source_role": source_role,
+        "running_daily_max_c": value_c,
+        "running_daily_max_market_unit": (
+            round(value_market_unit, 4)
+            if value_market_unit is not None else None
+        ),
+        "candidate_bucket_market_unit": bucket_value,
+        "candidate_bucket_confirmed": confirmed,
+        "official_history_confirm_status": weather.get(
+            "official_history_confirm_status"
+        ),
         "decision_influence": False,
     }
 
@@ -626,6 +683,9 @@ def monetary_shadow_contract(
     strategy_horizon = STRATEGY_HORIZONS[strategy]
     exit_policy = dict(transition_exit_policy or {})
     physical_bucket = _same_station_aviation_physical_bucket(event, candidate)
+    settlement_confirmation = _settlement_source_candidate_confirmation(
+        event, candidate,
+    )
 
     if source_integrity.get("status") != "PROVEN":
         reasons.append("source_integrity_not_proven")
@@ -672,6 +732,8 @@ def monetary_shadow_contract(
         # will stop there.  Exact-bucket money waits for post-peak cooling.
         if not (phase == "AFTER_EXPECTED_WINDOW" and verdict == "COOLING_STARTED"):
             reasons.append("exact_bucket_can_still_overshoot")
+        if not settlement_confirmation["candidate_bucket_confirmed"]:
+            reasons.append("settlement_source_candidate_bucket_not_confirmed")
     elif strategy == "OVERSHOOT_ROTATION":
         if verdict != "HEATING_CONTINUES":
             reasons.append("continued_heating_not_confirmed")
@@ -712,6 +774,7 @@ def monetary_shadow_contract(
             "replay_report_sha256": exit_policy.get("replay_report_sha256"),
         } if strategy in TRANSITION_STRATEGIES else None,
         "same_station_physical_bucket": physical_bucket,
+        "settlement_source_candidate_confirmation": settlement_confirmation,
         "all_observations_retained": True,
         "live_orders_allowed": False,
         "decision_influence": False,
@@ -970,7 +1033,7 @@ def build_airport_transition_event(
                 row.get("status") == "OBSERVED" for row in observers.values()
             ) else "NO_EVIDENCE"
         ),
-        "selection_formula": "six_observers_horizon_separated_causal_money_contract_v8",
+        "selection_formula": "six_observers_horizon_separated_causal_money_contract_v9",
         "all_observations_retained": True,
         "paper_only": True,
         "shadow_only": True,

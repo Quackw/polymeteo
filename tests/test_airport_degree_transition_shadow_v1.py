@@ -621,7 +621,7 @@ def test_reheat_and_pre_hit_can_overlap_without_duplicate_money() -> None:
     assert result["strategy_observations"]["REHEAT_REVERSAL_YES"]["status"] == "OBSERVED"
     assert result["single_monetary_shadow_selection"] is None
     assert result["selection_formula"] == (
-        "six_observers_horizon_separated_causal_money_contract_v8"
+        "six_observers_horizon_separated_causal_money_contract_v9"
     )
 
 
@@ -712,6 +712,116 @@ def test_confirmed_fact_early_is_observation_because_exact_bucket_can_overshoot(
     assert "exact_bucket_can_still_overshoot" in candidate[
         "monetary_shadow_contract"
     ]["reasons"]
+
+
+def test_confirmed_fact_requires_settlement_source_candidate_bucket() -> None:
+    source = event()
+    source.update({"icao": "OEJN", "city": "Jeddah"})
+    source["weather"].update({
+        "market_station": "OEJN",
+        "settlement_station": "OEJN",
+        "current_temp_c": 40.0,
+        "running_daily_max_c": 41.0,
+        "operational_running_daily_max_c": 41.0,
+        "official_history_running_daily_max_c": None,
+        "official_history_confirm_status": "row_missing",
+        "aviation_context": {"running_daily_max_c": 41.0},
+    })
+    current = source["ladder_roles"]["current_yes"]
+    current.update({"bucket_label": "41", "bucket_market_unit": 41.0})
+    source["probability_surface"]["rows"] = [
+        {"bucket_label": "41", "probability": .80},
+        {"bucket_label": "42", "probability": .15},
+        {"bucket_label": "43", "probability": .05},
+    ]
+
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+
+    candidate = result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"][
+        "candidate"
+    ]
+    contract = candidate["monetary_shadow_contract"]
+    assert candidate["bucket_label"] == "41"
+    assert contract["status"] == "OBSERVATION_ONLY"
+    assert "settlement_source_candidate_bucket_not_confirmed" in contract[
+        "reasons"
+    ]
+    assert contract["settlement_source_candidate_confirmation"]["status"] == (
+        "NO_EVIDENCE"
+    )
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_confirmed_fact_accepts_matching_settlement_source_running_max() -> None:
+    source = event()
+    source["weather"].update({
+        "official_history_running_daily_max_c": 31.0,
+        "official_history_confirm_status": "confirmed",
+    })
+
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+
+    contract = result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"][
+        "candidate"
+    ]["monetary_shadow_contract"]
+    assert "settlement_source_candidate_bucket_not_confirmed" not in contract[
+        "reasons"
+    ]
+    assert contract["settlement_source_candidate_confirmation"]["status"] == (
+        "PROVEN"
+    )
+
+
+def test_hko_confirmation_uses_hko_running_max_not_vhhh() -> None:
+    source = event()
+    source.update({
+        "icao": "HKO",
+        "city": "Hong Kong",
+        "bucket_rule": "one_decimal_floor",
+    })
+    source["weather"].update({
+        "source": "hko_regional_weather",
+        "market_station": "HKO",
+        "settlement_station": "HKO",
+        "nearby_aviation_reference": "VHHH",
+        "hko_running_daily_max_c": 31.2,
+        "operational_running_daily_max_c": 31.2,
+        "aviation_context": {
+            "station": "VHHH", "running_daily_max_c": 32.5,
+        },
+    })
+    current = source["ladder_roles"]["current_yes"]
+    current.update({"bucket_label": "31", "bucket_market_unit": 31.0})
+
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+
+    confirmation = result["strategy_observations"][
+        "CONFIRMED_FACT_LAG_YES"
+    ]["candidate"]["monetary_shadow_contract"][
+        "settlement_source_candidate_confirmation"
+    ]
+    assert confirmation["status"] == "PROVEN"
+    assert confirmation["station"] == "HKO"
+    assert confirmation["running_daily_max_c"] == 31.2
+    assert confirmation["candidate_bucket_market_unit"] == 31.0
 
 
 def test_before_window_near_p10_retains_warming_but_cannot_move_money() -> None:
