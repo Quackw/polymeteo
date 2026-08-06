@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import gzip
+import shutil
 from pathlib import Path
 
 from work.build_confirmed_hold_shadow import build, write
@@ -197,4 +199,38 @@ def test_partial_trailing_jsonl_record_is_retried_not_lost(tmp_path: Path) -> No
     second, _ = build(outputs, state)
     assert second["rows"][0]["confirmation_at_tp"] == (
         "TARGET_REACHED_NOT_GUARANTEED"
+    )
+
+
+def test_first_candidate_backfill_reads_verified_cold_gzip_archive(
+    tmp_path: Path,
+) -> None:
+    outputs = setup(tmp_path)
+    hot = outputs / "temperature_ladder_books/books_2026-08-05.jsonl"
+    archive = (
+        tmp_path
+        / "archive/cold/temperature_ladder_books/2026/08"
+        / "books_2026-08-05.jsonl.gz"
+    )
+    archive.parent.mkdir(parents=True)
+    with hot.open("rb") as source, gzip.open(archive, "wb") as destination:
+        shutil.copyfileobj(source, destination)
+    hot.unlink()
+
+    report, state = build(outputs, {})
+    row = report["rows"][0]
+    assert row["confirmation_at_tp"] == "TARGET_REACHED_NOT_GUARANTEED"
+    assert row["treatment_status"] == "CLOSED_75_PERCENT"
+    logical = str(hot.resolve())
+    assert state["path_offsets"][logical]["compressed"] is True
+    assert state["path_offsets"][logical]["physical_path"] == str(archive)
+    assert any(
+        item["status"] == "scanned_archive" for item in state["last_scans"]
+    )
+    repeated, repeated_state = build(outputs, state)
+    assert repeated["rows"] == report["rows"]
+    assert repeated["summary"]["incremental_index"]["matched_rows_this_cycle"] == 0
+    assert any(
+        item["status"] == "archive_unchanged_cached"
+        for item in repeated_state["last_scans"]
     )

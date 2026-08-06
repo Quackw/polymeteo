@@ -9,6 +9,7 @@ candidate receives a one-time causal backfill for only its station-day files.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import math
@@ -156,6 +157,28 @@ def candidate_paths(outputs: Path, source: dict[str, Any]) -> tuple[Path, ...]:
     )
 
 
+def resolved_book_source(logical_path: Path) -> tuple[Path | None, bool]:
+    """Resolve a hot JSONL or its verified cold gzip archive."""
+
+    if logical_path.exists():
+        return logical_path, False
+    try:
+        day = date.fromisoformat(logical_path.stem.removeprefix("books_"))
+        project_root = logical_path.parents[2]
+    except (ValueError, IndexError):
+        return None, False
+    archived = (
+        project_root
+        / "archive"
+        / "cold"
+        / logical_path.parent.name
+        / f"{day:%Y}"
+        / f"{day:%m}"
+        / f"{logical_path.name}.gz"
+    )
+    return (archived, True) if archived.exists() else (None, False)
+
+
 def load_candidates(outputs: Path) -> dict[str, dict[str, Any]]:
     candidates: dict[str, dict[str, Any]] = {}
     for path in sorted(outputs.glob("weather_causal_candidates_*.json")):
@@ -236,6 +259,7 @@ def scan_jsonl(
     path: Path,
     *,
     offset: int,
+    compressed: bool,
     tokens: set[str],
     candidates: dict[str, dict[str, Any]],
     evaluations: dict[str, dict[str, Any]],
@@ -243,7 +267,8 @@ def scan_jsonl(
     if not path.exists() or not tokens:
         return offset, 0
     processed = 0
-    with path.open("rb") as stream:
+    opener = gzip.open if compressed else Path.open
+    with opener(path, "rb") as stream:
         stream.seek(offset)
         while True:
             line_start = stream.tell()
@@ -306,15 +331,24 @@ def update_incremental_state(
     }
     rebuild_tokens = set(new_or_changed)
     for path_text, path_tokens in tokens_by_path.items():
-        path = Path(path_text)
-        if not path.exists():
+        logical_path = Path(path_text)
+        path, compressed = resolved_book_source(logical_path)
+        if path is None:
             continue
         stat = path.stat()
         prior_offset = path_offsets.get(path_text, {})
         stored_offset = int(prior_offset.get("offset") or 0)
+        same_physical_source = (
+            str(prior_offset.get("physical_path") or "") == str(path)
+            and bool(prior_offset.get("compressed")) is compressed
+            and int(prior_offset.get("inode") or 0) == stat.st_ino
+        )
+        offset_valid = (
+            stored_offset >= 0
+            and (compressed or stored_offset <= stat.st_size)
+        )
         if not (
-            int(prior_offset.get("inode") or 0) == stat.st_ino
-            and 0 <= stored_offset <= stat.st_size
+            same_physical_source and offset_valid
         ):
             rebuild_tokens.update(path_tokens)
     for token in rebuild_tokens:
@@ -322,8 +356,9 @@ def update_incremental_state(
 
     scans: list[dict[str, Any]] = []
     for path_text, path_tokens in sorted(tokens_by_path.items()):
-        path = Path(path_text)
-        if not path.exists():
+        logical_path = Path(path_text)
+        path, compressed = resolved_book_source(logical_path)
+        if path is None:
             scans.append({
                 "path": path_text,
                 "status": "source_missing_cached_evidence_retained",
@@ -335,8 +370,11 @@ def update_incremental_state(
         prior_offset = path_offsets.get(path_text, {})
         stored_offset = int(prior_offset.get("offset") or 0)
         same_file = (
-            int(prior_offset.get("inode") or 0) == stat.st_ino
-            and 0 <= stored_offset <= stat.st_size
+            str(prior_offset.get("physical_path") or "") == str(path)
+            and bool(prior_offset.get("compressed")) is compressed
+            and int(prior_offset.get("inode") or 0) == stat.st_ino
+            and stored_offset >= 0
+            and (compressed or stored_offset <= stat.st_size)
         )
         reset_tokens = path_tokens & rebuild_tokens
         if not same_file:
@@ -346,28 +384,44 @@ def update_incremental_state(
         full_end, full_rows = scan_jsonl(
             path,
             offset=0,
+            compressed=compressed,
             tokens=full_scan_tokens,
             candidates=candidates,
             evaluations=evaluations,
         )
-        incremental_tokens = path_tokens - full_scan_tokens
+        # Verified cold archives are immutable.  Seeking to their uncompressed
+        # EOF would decompress the whole file again, so existing candidates
+        # reuse cached evidence and only newly introduced candidates backfill.
+        incremental_tokens = (
+            set()
+            if compressed and same_file
+            else path_tokens - full_scan_tokens
+        )
         incremental_end, incremental_rows = scan_jsonl(
             path,
             offset=stored_offset,
+            compressed=compressed,
             tokens=incremental_tokens,
             candidates=candidates,
             evaluations=evaluations,
         )
         end = max(full_end if full_scan_tokens else 0, incremental_end)
         path_offsets[path_text] = {
+            "physical_path": str(path),
+            "compressed": compressed,
             "inode": stat.st_ino,
             "offset": end,
-            "size": stat.st_size,
+            "physical_size": stat.st_size,
             "mtime_ns": stat.st_mtime_ns,
         }
         scans.append({
             "path": path_text,
-            "status": "scanned",
+            "physical_path": str(path),
+            "status": (
+                "archive_unchanged_cached"
+                if compressed and same_file and not full_scan_tokens
+                else "scanned_archive" if compressed else "scanned_hot"
+            ),
             "full_scan_tokens": len(full_scan_tokens),
             "incremental_tokens": len(incremental_tokens),
             "matched_rows": full_rows + incremental_rows,
@@ -501,7 +555,8 @@ def build(outputs: Path, previous_state: dict[str, Any]) -> tuple[dict[str, Any]
                 int(row.get("full_scan_tokens") or 0) for row in state["last_scans"]
             ),
             "source_missing_paths": sum(
-                row.get("status") != "scanned" for row in state["last_scans"]
+                str(row.get("status") or "").startswith("source_missing")
+                for row in state["last_scans"]
             ),
         },
     }
