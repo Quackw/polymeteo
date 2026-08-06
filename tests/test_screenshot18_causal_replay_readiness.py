@@ -3,7 +3,9 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from work.audit_screenshot18_causal_replay_readiness import (
-    build, causal_wu_join, compact_row, inspect_generation, load_wu_snapshots,
+    archive_generation_groups, build, causal_model_join, causal_wu_join,
+    compact_row, inspect_generation,
+    load_model_histories, load_wu_snapshots, normalized_bucket_interval_c,
     peak_profile_provenance,
 )
 
@@ -44,6 +46,65 @@ def test_generation_requires_real_four_roles_and_exit_bids():
     assert result["three_entry_asks"] is True
     assert result["all_exit_bids"] is True
     assert result["explicit_source_contract"] is True
+
+
+def test_legacy_native_intervals_are_normalized_without_changing_identity():
+    fahrenheit = {
+        "bucket_c": 68,
+        "market_unit": "F",
+        "bucket_interval_market_unit": {"low": 67.5, "high": 69.5, "unit": "F"},
+    }
+    celsius = {
+        "bucket_c": 31,
+        "bucket_label": "31",
+        "market_unit": "C",
+    }
+
+    assert normalized_bucket_interval_c(fahrenheit) == {
+        "low": (67.5 - 32.0) * 5.0 / 9.0,
+        "high": (69.5 - 32.0) * 5.0 / 9.0,
+    }
+    assert normalized_bucket_interval_c(celsius) == {"low": 30.5, "high": 31.5}
+
+
+def test_missing_legacy_labels_match_yes_and_no_by_interval_identity():
+    rows = []
+    for bucket in (30, 31, 32):
+        for side in ("YES", "NO"):
+            row = quote(side, str(bucket), bucket - 0.5, bucket + 0.5, f"{side}{bucket}")
+            row["bucket_label"] = None
+            row["bucket_c"] = bucket
+            row["bucket_interval_c"] = None
+            row["market_unit"] = "C"
+            rows.append(compact_row(row))
+
+    result = inspect_generation(rows)
+
+    assert result["four_roles"] is True
+    assert result["three_entry_asks"] is True
+
+
+def test_legacy_collector_batch_can_span_adjacent_book_seconds(tmp_path):
+    raw = generation()
+    for index, row in enumerate(raw):
+        row.pop("capture_generation_id")
+        row["event_slug"] = "test-day"
+        row["captured_at_utc"] = (
+            "2026-07-31T10:00:00Z" if index < 3
+            else "2026-07-31T10:00:01Z"
+        )
+    archive = tmp_path / "books.jsonl"
+    archive.write_text(
+        "\n".join(__import__("json").dumps(row) for row in raw) + "\n"
+    )
+
+    groups = list(archive_generation_groups(archive, {("TEST", "2026-07-31")}))
+
+    assert len(groups) == 1
+    assert len(groups[0][1]) == 6
+    assert inspect_generation([compact_row(row) for row in groups[0][1]])[
+        "four_roles"
+    ] is True
 
 
 def test_missing_bid_stays_non_executable():
@@ -179,6 +240,32 @@ def test_wu_join_is_causal_and_date_aligned():
     assert causal_wu_join(values, "2026-07-31T10:00:00Z", "2026-07-31") is not None
     assert causal_wu_join(values, "2026-07-31T09:57:00Z", "2026-07-31") is None
     assert causal_wu_join(values, "2026-07-31T10:00:00Z", "2026-07-30") is None
+
+
+def test_model_history_join_requires_full_day_and_excludes_future(tmp_path):
+    history = tmp_path / "ifs_history.jsonl"
+    history.write_text("\n".join(__import__("json").dumps(row) for row in [
+        {
+            "icao": "TEST", "local_date": "2026-07-31", "model": "ifs",
+            "generated_at_utc": "2026-07-31T09:00:00Z", "tmax_c": 31.0,
+            "full_day_coverage": True, "coverage_status": "full_day",
+        },
+        {
+            "icao": "TEST", "local_date": "2026-07-31", "model": "ifs",
+            "generated_at_utc": "2026-07-31T09:30:00Z", "tmax_c": 99.0,
+            "full_day_coverage": False, "coverage_status": "partial_day",
+        },
+        {
+            "icao": "TEST", "local_date": "2026-07-31", "model": "ifs",
+            "generated_at_utc": "2026-07-31T10:01:00Z", "tmax_c": 40.0,
+            "full_day_coverage": True, "coverage_status": "full_day",
+        },
+    ]) + "\n")
+    index = load_model_histories([history])
+
+    assert causal_model_join(
+        index[("TEST", "2026-07-31")], "2026-07-31T10:00:00Z"
+    ) == {"ifs": 31.0}
 
 
 def test_wu_index_uses_observed_station_day_across_market_rollover(tmp_path):

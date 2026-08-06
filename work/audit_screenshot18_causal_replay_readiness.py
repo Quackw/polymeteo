@@ -107,11 +107,63 @@ def rows(path: Path) -> Iterable[dict[str, Any]]:
                 yield row
 
 
-def interval(row: Mapping[str, Any]) -> tuple[float | None, float | None]:
+def _to_c(value: Any, unit: str) -> float | None:
+    parsed = number(value)
+    if parsed is None:
+        return None
+    return (parsed - 32.0) * 5.0 / 9.0 if unit == "F" else parsed
+
+
+def normalized_bucket_interval_c(
+    row: Mapping[str, Any],
+) -> dict[str, float | None] | None:
+    """Recover the market interval from both current and legacy archives.
+
+    The July prefilter archive stored native Fahrenheit intervals under
+    ``bucket_interval_market_unit``.  The WU lag archive stored only a Celsius
+    degree and label.  Converting those already-captured identities is not
+    evidence synthesis; it only makes the old schema readable.
+    """
+
     value = row.get("bucket_interval_c")
+    unit = "C"
     if not isinstance(value, Mapping):
-        value = ((row.get("model_features") or {}).get("bucket_interval_c") or {})
+        features = row.get("model_features") or {}
+        value = features.get("bucket_interval_c") if isinstance(features, Mapping) else None
+    if not isinstance(value, Mapping):
+        value = row.get("bucket_interval_market_unit")
+        if isinstance(value, Mapping):
+            unit = str(value.get("unit") or row.get("market_unit") or "C").upper()
+    if isinstance(value, Mapping):
+        return {
+            "low": _to_c(value.get("low"), unit),
+            "high": _to_c(value.get("high"), unit),
+        }
+    bucket = number(row.get("bucket_c"))
+    if bucket is None:
+        return None
+    unit = str(row.get("market_unit") or "C").upper()
+    label = str(row.get("bucket_label") or "").lower()
+    centre_c = _to_c(bucket, unit)
+    if centre_c is None:
+        return None
+    half_width_c = 0.5 if unit == "C" else 5.0 / 9.0
+    low = None if any(mark in label for mark in ("≤", "below", "or lower")) else centre_c - half_width_c
+    high = None if any(mark in label for mark in ("≥", "above", "or higher")) else centre_c + half_width_c
+    return {"low": low, "high": high}
+
+
+def interval(row: Mapping[str, Any]) -> tuple[float | None, float | None]:
+    value = normalized_bucket_interval_c(row) or {}
     return number(value.get("low")), number(value.get("high"))
+
+
+def bucket_identity(row: Mapping[str, Any]) -> tuple[float | None, float | None]:
+    low, high = interval(row)
+    return (
+        None if low is None else round(low, 6),
+        None if high is None else round(high, 6),
+    )
 
 
 def inside(value: float, bounds: tuple[float | None, float | None]) -> bool:
@@ -128,6 +180,45 @@ def generation_key(row: Mapping[str, Any]) -> str:
         or row.get("captured_at_utc")
         or ""
     )
+
+
+def archive_generation_groups(
+    path: Path,
+    wanted: set[tuple[str, str]] | None = None,
+) -> Iterable[tuple[str, list[dict[str, Any]]]]:
+    """Yield contiguous collector batches from legacy and current archives.
+
+    The July prefilter collector timestamped each HTTP book independently, so
+    one ladder can span adjacent seconds.  Rows for an event are nevertheless
+    written contiguously.  A change of station/date/event is therefore the
+    only evidenced legacy batch boundary; exact per-book seconds are retained
+    inside the group and the decision time remains the last constituent book.
+    """
+
+    current_identity: tuple[str, str, str, str] | None = None
+    current_rows: list[dict[str, Any]] = []
+    ordinal = 0
+    for row in rows(path):
+        station = str(row.get("icao") or "").upper()
+        local_date = str(row.get("local_date") or "")
+        if wanted is not None and (station, local_date) not in wanted:
+            if current_rows:
+                ordinal += 1
+                yield f"{path.resolve()}::batch:{ordinal}", current_rows
+                current_identity, current_rows = None, []
+            continue
+        event_slug = str(row.get("event_slug") or row.get("market_id") or "")
+        explicit_generation = str(row.get("capture_generation_id") or "")
+        identity = (station, local_date, event_slug, explicit_generation)
+        if current_identity is not None and identity != current_identity:
+            ordinal += 1
+            yield f"{path.resolve()}::batch:{ordinal}", current_rows
+            current_rows = []
+        current_identity = identity
+        current_rows.append(row)
+    if current_rows:
+        ordinal += 1
+        yield f"{path.resolve()}::batch:{ordinal}", current_rows
 
 
 def compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -156,9 +247,10 @@ def compact_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "icao": row.get("icao"),
         "local_date": row.get("local_date"),
         "side": row.get("side"),
-        "bucket_label": row.get("bucket_label"),
-        "bucket_interval_c": row.get("bucket_interval_c")
-        or features.get("bucket_interval_c"),
+        "bucket_label": row.get("bucket_label") or (
+            str(row.get("bucket_c")) if row.get("bucket_c") is not None else None
+        ),
+        "bucket_interval_c": normalized_bucket_interval_c(row),
         "token_id": row.get("token_id"),
         "fetch_status": row.get("fetch_status"),
         "best_bid": row.get("best_bid"),
@@ -267,10 +359,19 @@ def bid_executable(row: Mapping[str, Any] | None) -> bool:
     return bool(quote_present(row) and number(row.get("best_bid")) is not None)
 
 
-def inspect_generation(group: list[dict[str, Any]]) -> dict[str, Any]:
+def inspect_generation(
+    group: list[dict[str, Any]],
+    *,
+    observed_max_c: float | None = None,
+    external_models: Mapping[str, float] | None = None,
+) -> dict[str, Any]:
     first = group[0]
     weather = first.get("weather_facts") or {}
-    observed = number(weather.get("observed_max_c"))
+    observed = (
+        number(observed_max_c)
+        if observed_max_c is not None
+        else number(weather.get("observed_max_c"))
+    )
     yes = [row for row in group if str(row.get("side") or "").upper() == "YES"]
     yes.sort(key=lambda row: (-math.inf if interval(row)[0] is None else interval(row)[0]))
     current_index = next(
@@ -280,9 +381,13 @@ def inspect_generation(group: list[dict[str, Any]]) -> dict[str, Any]:
     current_yes = yes[current_index] if current_index is not None else None
     current_no = None
     if current_yes is not None:
-        label = str(current_yes.get("bucket_label") or "")
+        identity = bucket_identity(current_yes)
         current_no = next(
-            (row for row in group if str(row.get("side") or "").upper() == "NO" and str(row.get("bucket_label") or "") == label),
+            (
+                row for row in group
+                if str(row.get("side") or "").upper() == "NO"
+                and bucket_identity(row) == identity
+            ),
             None,
         )
     plus1 = yes[current_index + 1] if current_index is not None and current_index + 1 < len(yes) else None
@@ -313,8 +418,8 @@ def inspect_generation(group: list[dict[str, Any]]) -> dict[str, Any]:
         "explicit_source_contract": explicit_source,
         "legacy_weather": legacy_weather,
         "legacy_operational_source": legacy_operational,
-        "model_value_count": len(first.get("model_values_c") or []),
-        "forecast_models": sorted({
+        "model_value_count": len(external_models or {}) or len(first.get("model_values_c") or []),
+        "forecast_models": sorted(set(external_models or {}) or {
             str(model).lower()
             for row in group
             for model in row.get("forecast_models") or []
@@ -323,6 +428,51 @@ def inspect_generation(group: list[dict[str, Any]]) -> dict[str, Any]:
         "observed_max_c": observed,
         "captured_at_utc": first.get("captured_at_utc"),
     }
+
+
+def load_model_histories(
+    paths: list[Path],
+) -> dict[tuple[str, str], list[dict[str, Any]]]:
+    """Index only full-day model forecasts with explicit causal timestamps."""
+
+    index: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for path in paths:
+        for row in rows(path):
+            station = str(row.get("icao") or row.get("station") or "").upper()
+            local_date = str(row.get("local_date") or row.get("target_local_date") or "")
+            generated = timestamp(row.get("generated_at_utc") or row.get("captured_at_utc"))
+            model = str(row.get("model") or path.stem.split("_")[0]).lower()
+            value = number(row.get("tmax_c"))
+            full_day = row.get("full_day_coverage") is True or row.get("coverage_status") == "full_day"
+            if not station or not local_date or generated is None or value is None or not full_day:
+                continue
+            index[(station, local_date)].append({
+                "generated": generated,
+                "model": model,
+                "tmax_c": value,
+                "cycle_utc": row.get("cycle_utc"),
+            })
+    for values in index.values():
+        values.sort(key=lambda row: row["generated"])
+    return index
+
+
+def causal_model_join(
+    values: list[dict[str, Any]], decision_at: Any,
+) -> dict[str, float]:
+    """Choose the latest complete forecast per model available at decision."""
+
+    decision = timestamp(decision_at)
+    if decision is None:
+        return {}
+    latest: dict[str, dict[str, Any]] = {}
+    for row in values:
+        if row["generated"] > decision:
+            continue
+        model = str(row.get("model") or "").lower()
+        if model and (model not in latest or row["generated"] > latest[model]["generated"]):
+            latest[model] = row
+    return {model: float(row["tmax_c"]) for model, row in latest.items()}
 
 
 def load_wu_snapshots(paths: list[Path]) -> dict[tuple[str, str], list[dict[str, Any]]]:
@@ -394,6 +544,7 @@ def resolved_tokens(cache: Mapping[str, Any]) -> set[str]:
 def build(
     cases_payload: Mapping[str, Any], archive_paths: list[Path], peaks: Mapping[str, Any],
     settlement_cache: Mapping[str, Any], wu_snapshots: list[Path] | None = None,
+    model_histories: list[Path] | None = None,
     *, calibration_loader: Callable[[str, str], Any] | None = None,
 ) -> dict[str, Any]:
     if calibration_loader is None:
@@ -405,22 +556,20 @@ def build(
     grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = defaultdict(list)
     archive_rows = defaultdict(int)
     for path in archive_paths:
-        for row in rows(path):
-            key = (str(row.get("icao") or "").upper(), str(row.get("local_date") or ""))
-            if key not in wanted:
+        for generation, raw_group in archive_generation_groups(path, wanted):
+            if not raw_group:
                 continue
-            raw_generation = generation_key(row)
-            # The legacy global and US collectors can legitimately capture
-            # different books against the same weather snapshot.  Their
-            # weather timestamp is not a market capture generation ID and
-            # must never merge rows across archive origins.
-            if not raw_generation:
-                continue
-            generation = f"{path.resolve()}::{raw_generation}"
-            grouped[(key[0], key[1], generation)].append(compact_row(row))
-            archive_rows[key] += 1
+            key = (
+                str(raw_group[0].get("icao") or "").upper(),
+                str(raw_group[0].get("local_date") or ""),
+            )
+            grouped[(key[0], key[1], generation)] = [
+                compact_row(row) for row in raw_group
+            ]
+            archive_rows[key] += len(raw_group)
     settled_tokens = resolved_tokens(settlement_cache)
     wu_index = load_wu_snapshots(wu_snapshots or [])
+    model_index = load_model_histories(model_histories or [])
     case_tokens: dict[tuple[str, str], set[str]] = defaultdict(set)
     for (station, local_date, _generation), values in grouped.items():
         case_tokens[(station, local_date)].update(
@@ -432,11 +581,32 @@ def build(
         station = str(case.get("station") or "").upper()
         local_date = str(case.get("local_date") or "")
         key = (station, local_date)
-        inspections = [
-            inspect_generation(value)
-            for group_key, value in grouped.items()
-            if group_key[:2] == key and value
-        ]
+        passport = market_source_passport(station)
+        settlement_source = str(passport.settlement_source or "")
+        expects_wu = "weather underground" in settlement_source.lower()
+        inspections = []
+        for group_key, value in grouped.items():
+            if group_key[:2] != key or not value:
+                continue
+            preliminary = inspect_generation(value)
+            decision_at = preliminary.get("captured_at_utc")
+            wu = (
+                causal_wu_join(
+                    wu_index.get(key, []), decision_at, local_date,
+                )
+                if expects_wu else None
+            )
+            models = causal_model_join(
+                model_index.get(key, []), decision_at,
+            )
+            inspection = inspect_generation(
+                value,
+                observed_max_c=(wu.get("max_c") if wu is not None else None),
+                external_models=models,
+            )
+            inspection["causal_reconstructed_source"] = bool(wu is not None)
+            inspection["causal_external_model_values"] = models
+            inspections.append(inspection)
         peak = ((peaks.get("stations") or {}).get(station) or {})
         peak_provenance = peak_profile_provenance(
             peak, peak_generated, local_date,
@@ -448,18 +618,9 @@ def build(
         four = sum(row["four_roles"] for row in inspections)
         source = sum(row["explicit_source_contract"] for row in inspections)
         legacy = sum(row["legacy_weather"] for row in inspections)
-        passport = market_source_passport(station)
-        settlement_source = str(passport.settlement_source or "")
-        expects_wu = "weather underground" in settlement_source.lower()
         for inspection in inspections:
             inspection["causal_reconstructed_source"] = bool(
-                expects_wu
-                and causal_wu_join(
-                    wu_index.get(key, []),
-                    inspection.get("captured_at_utc"),
-                    local_date,
-                )
-                is not None
+                expects_wu and inspection["causal_reconstructed_source"]
             )
             inspection["same_generation_replay_input"] = bool(
                 inspection["four_roles"]
@@ -638,7 +799,7 @@ def build(
         })
     counts = {status: sum(row["causal_replay_readiness_status"] == status for row in report_rows) for status in ("PROVEN", "NO_EVIDENCE", "BROKEN")}
     return {
-        "schema_version": "screenshot18_causal_replay_readiness_v1",
+        "schema_version": "screenshot18_causal_replay_readiness_v2",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "case_count": len(report_rows),
         "status_counts": counts,
@@ -667,11 +828,12 @@ def main() -> int:
     parser.add_argument("--peak-profiles", type=Path, default=DEFAULT_PEAKS)
     parser.add_argument("--settlement-cache", type=Path, required=True)
     parser.add_argument("--wu-snapshot", type=Path, action="append", default=[])
+    parser.add_argument("--model-history", type=Path, action="append", default=[])
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     payload = build(
         read_json(args.cases), args.archive, read_json(args.peak_profiles),
-        read_json(args.settlement_cache), args.wu_snapshot,
+        read_json(args.settlement_cache), args.wu_snapshot, args.model_history,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

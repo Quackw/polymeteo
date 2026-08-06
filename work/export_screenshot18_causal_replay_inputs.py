@@ -27,12 +27,16 @@ if str(ROOT) not in sys.path:
 from core.atomic_probability_passport import build_atomic_probability_passport  # noqa: E402
 from forecast.normal_bucket_probabilities import load_normal_error_calibration  # noqa: E402
 from work.audit_screenshot18_causal_replay_readiness import (  # noqa: E402
+    archive_generation_groups,
     ask_executable,
+    causal_model_join,
     causal_wu_join,
     compact_row,
     inspect_generation,
     legacy_operational_source_evidence,
+    load_model_histories,
     load_wu_snapshots,
+    normalized_bucket_interval_c,
     number,
     rows,
     timestamp,
@@ -253,12 +257,14 @@ def _flush_generation(
     group: list[dict[str, Any]],
     *,
     wu_index: Mapping[tuple[str, str], list[dict[str, Any]]],
+    model_index: Mapping[tuple[str, str], list[dict[str, Any]]],
     output_dir: Path,
     calibration_loader: Callable[[str, str], Any],
     source_mode: str,
 ) -> dict[str, Any]:
     station, local_date, original_generation, event_slug = key
-    inspection = inspect_generation([compact_row(row) for row in group])
+    compact = [compact_row(row) for row in group]
+    inspection = inspect_generation(compact)
     decision_at = generation_decision_time(
         group, inspection.get("captured_at_utc")
     )
@@ -267,7 +273,7 @@ def _flush_generation(
     if source_mode == "strict_settlement_aligned":
         wu = causal_wu_join(
             wu_index.get((station, local_date), []),
-            inspection.get("captured_at_utc"),
+            decision_at,
             local_date,
         )
     elif source_mode == "legacy_operational_diagnostic":
@@ -276,6 +282,20 @@ def _flush_generation(
         )
     if decision_at is None:
         return {"status": "NO_EVIDENCE", "reason": "capture_time_missing"}
+    models = causal_model_join(
+        model_index.get((station, local_date), []), decision_at,
+    )
+    observed_for_roles = (
+        wu.get("max_c") if wu is not None
+        else legacy_operational.get("observed_max_c")
+        if legacy_operational is not None
+        else None
+    )
+    inspection = inspect_generation(
+        compact,
+        observed_max_c=observed_for_roles,
+        external_models=models,
+    )
     if not inspection["four_roles"] or not inspection["three_entry_asks"]:
         return {"status": "NO_EVIDENCE", "reason": "four_role_entry_books_missing"}
     if source_mode == "strict_settlement_aligned" and wu is None:
@@ -289,7 +309,7 @@ def _flush_generation(
         "strict_settlement_aligned", "legacy_operational_diagnostic",
     }:
         return {"status": "BROKEN", "reason": "unknown_replay_source_mode"}
-    if not group or _model_count(group[0]) < 2:
+    if not group or (len(models) < 2 and _model_count(group[0]) < 2):
         return {"status": "NO_EVIDENCE", "reason": "causal_model_values_missing"}
     calibration = calibration_loader(station, local_date)
     if calibration is None or int(getattr(calibration, "sample_size", 0) or 0) <= 0:
@@ -318,6 +338,14 @@ def _flush_generation(
     prepared = []
     for original in group:
         row = dict(original)
+        row["bucket_interval_c"] = normalized_bucket_interval_c(row)
+        row["bucket_label"] = row.get("bucket_label") or (
+            str(row.get("bucket_c")) if row.get("bucket_c") is not None else None
+        )
+        features = dict(row.get("model_features") or {})
+        for model, value in models.items():
+            features[model] = {"tmax_c": value}
+        row["model_features"] = features
         weather = dict(row.get("weather_facts") or {})
         weather.update({
             "market_source_contract_v10": contract,
@@ -406,6 +434,7 @@ def export(
     archive_paths: Iterable[Path],
     wu_paths: list[Path],
     output_dir: Path,
+    model_paths: list[Path] | None = None,
     *,
     calibration_loader: Callable[[str, str], Any] | None = None,
     include_operational_diagnostic: bool = False,
@@ -430,74 +459,42 @@ def export(
         ):
             allowed[key] = "legacy_operational_diagnostic"
     wu_index = load_wu_snapshots(wu_paths)
+    model_index = load_model_histories(model_paths or [])
     output_dir.mkdir(parents=True, exist_ok=True)
-    current_key: tuple[str, str, str, str] | None = None
-    current_group: list[dict[str, Any]] = []
-    seen: dict[tuple[str, str, str, str], str] = {}
     counts = {"EXPORTED": 0, "NO_EVIDENCE": 0, "BROKEN": 0}
     reasons: dict[str, int] = {}
     duplicate_generations_deduplicated = 0
     broken_examples: list[str] = []
 
-    def flush() -> None:
-        nonlocal current_key, current_group, duplicate_generations_deduplicated
-        if current_key is None or not current_group:
-            return
-        digest = _group_digest(current_group)
-        if current_key in seen:
-            if seen[current_key] == digest:
-                duplicate_generations_deduplicated += 1
-            else:
-                counts["BROKEN"] += 1
-                reasons["conflicting_duplicate_generation"] = (
-                    reasons.get("conflicting_duplicate_generation", 0) + 1
-                )
-                if len(broken_examples) < 10:
-                    broken_examples.append("|".join(current_key))
-        else:
-            seen[current_key] = digest
+    for path in archive_paths:
+        for original_generation, group in archive_generation_groups(
+            path, set(allowed),
+        ):
+            if not group:
+                continue
+            station = str(group[0].get("icao") or "").upper()
+            local_date = str(group[0].get("local_date") or "")
+            if (station, local_date) not in allowed:
+                continue
+            event_slug = str(group[0].get("event_slug") or "")
+            key = (station, local_date, original_generation, event_slug)
             result = _flush_generation(
-                current_key,
-                current_group,
+                key,
+                group,
                 wu_index=wu_index,
+                model_index=model_index,
                 output_dir=output_dir,
                 calibration_loader=calibration_loader,
-                source_mode=allowed[current_key[:2]],
+                source_mode=allowed[(station, local_date)],
             )
             status = str(result["status"])
             counts[status] += 1
             if status != "EXPORTED":
                 reason = str(result.get("reason") or "unknown")
                 reasons[reason] = reasons.get(reason, 0) + 1
-        current_key, current_group = None, []
-
-    for path in archive_paths:
-        for row in rows(path):
-            station = str(row.get("icao") or "").upper()
-            local_date = str(row.get("local_date") or "")
-            if (station, local_date) not in allowed:
-                continue
-            weather = row.get("weather_facts") or {}
-            raw_generation = str(
-                row.get("capture_generation_id")
-                or weather.get("weather_snapshot_utc")
-                or weather.get("source_snapshot_utc")
-                or row.get("captured_at_utc")
-                or ""
-            )
-            if not raw_generation:
-                continue
-            original_generation = f"{path.resolve()}::{raw_generation}"
-            event_slug = str(row.get("event_slug") or "")
-            key = (station, local_date, original_generation, event_slug)
-            if current_key is not None and key != current_key:
-                flush()
-            current_key = key
-            current_group.append(row)
-        flush()
 
     manifest = {
-        "schema_version": "screenshot18_causal_replay_inputs_v1",
+        "schema_version": "screenshot18_causal_replay_inputs_v2",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "allowed_cases": sorted(
             [
@@ -534,6 +531,7 @@ def main() -> int:
     parser.add_argument("--readiness", type=Path, required=True)
     parser.add_argument("--archive", type=Path, action="append", required=True)
     parser.add_argument("--wu-snapshot", type=Path, action="append", required=True)
+    parser.add_argument("--model-history", type=Path, action="append", default=[])
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--include-operational-diagnostic", action="store_true")
     args = parser.parse_args()
@@ -542,6 +540,7 @@ def main() -> int:
         args.archive,
         args.wu_snapshot,
         args.output_dir,
+        args.model_history,
         include_operational_diagnostic=args.include_operational_diagnostic,
     )
     print(json.dumps(result["counts"], sort_keys=True))

@@ -88,6 +88,50 @@ def test_export_builds_causal_atomic_without_settlement(tmp_path):
     assert payload["historical_replay_provenance"]["official_settlement_joined"] is False
 
 
+def test_export_joins_only_causal_external_model_history(tmp_path):
+    book = tmp_path / "books.jsonl"
+    rows = []
+    for label, low, high in (("30", 29.5, 30.5), ("31", 30.5, 31.5), ("32", 31.5, 32.5)):
+        rows.extend((
+            _row("YES", label, low, high, "y" + label),
+            _row("NO", label, low, high, "n" + label),
+        ))
+    for row in rows:
+        row["model_features"] = {}
+    book.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    wu = tmp_path / "wu.jsonl"
+    wu.write_text(json.dumps({
+        "station": "KATL", "market_date": "2026-07-30",
+        "captured_at_utc": "2026-07-30T14:59:00Z",
+        "observed_at_utc": "2026-07-30T14:58:00Z",
+        "observed_local_date": "2026-07-30", "fetch_status": "ok",
+        "effective_local_day_max_native": 86.0, "native_unit": "F",
+    }) + "\n")
+    histories = []
+    for model, value in (("ifs", 31.0), ("aifs", 31.5)):
+        path = tmp_path / f"{model}_history.jsonl"
+        path.write_text(json.dumps({
+            "icao": "KATL", "local_date": "2026-07-30", "model": model,
+            "generated_at_utc": "2026-07-30T14:00:00Z", "tmax_c": value,
+            "full_day_coverage": True, "coverage_status": "full_day",
+        }) + "\n")
+        histories.append(path)
+
+    manifest = export(
+        {"rows": [{
+            "station": "KATL", "local_date": "2026-07-30",
+            "causal_replay_readiness_status": "PROVEN",
+        }]},
+        [book], [wu], tmp_path / "out", histories,
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12, mean_error_c=0.0, std_error_c=1.0,
+            method="all_time",
+        ),
+    )
+
+    assert manifest["counts"] == {"EXPORTED": 1, "NO_EVIDENCE": 0, "BROKEN": 0}
+
+
 def test_export_operational_diagnostic_is_separate_from_strict_v12(tmp_path):
     book = tmp_path / "books.jsonl"
     rows = []
