@@ -35,8 +35,8 @@ from core.wu_market_units import (
     wu_market_unit,
 )
 
-SCHEMA_VERSION = "official_weather_closeout_board_v2"
-PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v3"
+SCHEMA_VERSION = "official_weather_closeout_board_v3"
+PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v4"
 JOURNAL_SCHEMA_VERSION = "official_weather_closeout_event_v1"
 SAFETY = {
     "paper_only": True,
@@ -314,6 +314,190 @@ def required_station_dates(*states: dict[str, Any]) -> list[dict[str, Any]]:
     return [rows[key] for key in sorted(rows)]
 
 
+def control_manifest_requests(payload: Any) -> list[dict[str, Any]]:
+    """Build canonical closeout requests for permanent replay/control cases.
+
+    A control case must collect its official station/day result even when no
+    paper strategy opened a position.  Invalid configuration is a hard
+    collector error: silently dropping a control case would create another
+    false-green evidence gap.
+    """
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("requests"), list):
+        raise ValueError("control closeout manifest must contain a requests list")
+
+    from core.market_source_passports import market_source_passport
+
+    rows: dict[str, dict[str, Any]] = {}
+    for index, raw in enumerate(payload["requests"]):
+        if not isinstance(raw, dict):
+            raise ValueError(f"control closeout request {index} must be an object")
+        station = str(raw.get("station") or "").strip().upper()
+        market_date = str(raw.get("market_date") or "").strip()
+        market_unit = str(raw.get("market_temperature_unit") or "").strip().upper()
+        case_id = str(raw.get("case_id") or "").strip()
+        if not re.fullmatch(r"[A-Z0-9]{3,5}", station):
+            raise ValueError(f"control closeout request {index} has invalid station")
+        try:
+            date.fromisoformat(market_date)
+        except ValueError as exc:
+            raise ValueError(
+                f"control closeout request {index} has invalid market_date"
+            ) from exc
+        if market_unit not in {"C", "F"}:
+            raise ValueError(
+                f"control closeout request {index} has invalid market_temperature_unit"
+            )
+        if not case_id:
+            raise ValueError(f"control closeout request {index} has no case_id")
+
+        contract = market_source_passport(station)
+        inferred_kind = canonical_station_source_kind(station)
+        if inferred_kind is None:
+            raise ValueError(
+                f"control closeout request {index} has no canonical source adapter"
+            )
+        key = f"{station}|{market_date}"
+        if key in rows:
+            raise ValueError(f"duplicate control closeout request: {key}")
+        rows[key] = {
+            "station": station,
+            "market_date": market_date,
+            "source_kind": inferred_kind,
+            "settlement_source": contract.settlement_source,
+            "bucket_rule": contract.market_bucket_rule,
+            "market_temperature_unit": market_unit,
+            "request_origins": ["control_manifest"],
+            "control_case_ids": [case_id],
+        }
+    return [rows[key] for key in sorted(rows)]
+
+
+def load_control_manifest(path: Path) -> list[dict[str, Any]]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise ValueError(f"control closeout manifest unavailable: {path}") from exc
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"control closeout manifest is not valid JSON: {path}") from exc
+    return control_manifest_requests(payload)
+
+
+def official_market_buckets(
+    replay_reports: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Index official winning YES buckets from read-only market replays."""
+
+    candidates: dict[str, list[dict[str, Any]]] = {}
+    for report in replay_reports:
+        summary = report.get("summary") if isinstance(report, dict) else {}
+        for row in report.get("rows", []) if isinstance(report, dict) else []:
+            if not isinstance(row, dict):
+                continue
+            if (
+                row.get("side") != "BUY YES"
+                or number(row.get("official_final_value_per_share")) != 1.0
+                or row.get("outcome_truth_status") != "official_token_settlement"
+            ):
+                continue
+            station = str(row.get("station") or "").upper()
+            market_date = str(row.get("date") or "")
+            bucket = str(row.get("bucket") or "")
+            if station and market_date and bucket:
+                candidates.setdefault(f"{station}|{market_date}", []).append({
+                    "bucket": bucket,
+                    "event_url": row.get("event_url"),
+                    "report_generated_at_utc": (
+                        summary.get("generated_at_utc")
+                        if isinstance(summary, dict) else None
+                    ),
+                })
+
+    result: dict[str, dict[str, Any]] = {}
+    for key, rows in candidates.items():
+        buckets = sorted({row["bucket"] for row in rows})
+        result[key] = {
+            "status": "PROVEN" if len(buckets) == 1 else "BROKEN",
+            "official_market_bucket": buckets[0] if len(buckets) == 1 else None,
+            "observed_winning_buckets": buckets,
+            "event_urls": sorted({str(row.get("event_url") or "") for row in rows}),
+            "report_generated_at_utc": max(
+                (str(row.get("report_generated_at_utc") or "") for row in rows),
+                default="",
+            ) or None,
+        }
+    return result
+
+
+def source_market_bucket(passport: dict[str, Any]) -> str | None:
+    value = number(passport.get("official_daily_max_market_unit"))
+    if value is None:
+        value = number(passport.get("official_daily_max_c"))
+    if value is None:
+        return None
+    rule = str(passport.get("bucket_rule") or "")
+    if rule == "one_decimal_floor":
+        bucket = math.floor(value)
+    else:
+        bucket = math.floor(value + 0.5)
+    return str(bucket)
+
+
+def attach_market_settlement_reconciliation(
+    passports: dict[str, dict[str, Any]],
+    replay_reports: list[dict[str, Any]],
+) -> dict[str, int]:
+    market = official_market_buckets(replay_reports)
+    counts = {"proven": 0, "broken": 0, "no_evidence": 0}
+    for key, passport in passports.items():
+        if not passport.get("control_case_ids"):
+            continue
+        payout = market.get(key)
+        source_bucket = source_market_bucket(passport)
+        if payout is None:
+            reconciliation = {
+                "status": "NO_EVIDENCE",
+                "reason": "official_market_payout_replay_missing",
+                "official_source_bucket": source_bucket,
+                "official_market_bucket": None,
+            }
+        elif payout.get("status") != "PROVEN":
+            reconciliation = {
+                **payout,
+                "status": "BROKEN",
+                "reason": "multiple_official_market_winning_buckets",
+                "official_source_bucket": source_bucket,
+            }
+        elif passport.get("status") != "PROVEN" or source_bucket is None:
+            reconciliation = {
+                **payout,
+                "status": "NO_EVIDENCE",
+                "reason": "official_weather_final_missing",
+                "official_source_bucket": source_bucket,
+            }
+        elif source_bucket != payout.get("official_market_bucket"):
+            reconciliation = {
+                **payout,
+                "status": "BROKEN",
+                "reason": "official_weather_bucket_differs_from_market_payout",
+                "official_source_bucket": source_bucket,
+            }
+        else:
+            reconciliation = {
+                **payout,
+                "status": "PROVEN",
+                "reason": "official_weather_bucket_matches_market_payout",
+                "official_source_bucket": source_bucket,
+            }
+        reconciliation["decision_influence"] = False
+        passport["market_settlement_reconciliation"] = reconciliation
+        counts[reconciliation["status"].lower()] += 1
+        passport["passport_sha256"] = canonical_hash(
+            passport_identity_material(passport)
+        )
+    return counts
+
+
 def base_passport(request: dict[str, Any], *, collected_at: str) -> dict[str, Any]:
     return {
         "schema_version": PASSPORT_SCHEMA_VERSION,
@@ -323,6 +507,8 @@ def base_passport(request: dict[str, Any], *, collected_at: str) -> dict[str, An
         "settlement_source": request.get("settlement_source"),
         "bucket_rule": request.get("bucket_rule"),
         "market_temperature_unit": request.get("market_temperature_unit"),
+        "request_origins": request.get("request_origins", ["paper_position"]),
+        "control_case_ids": request.get("control_case_ids", []),
         "collected_at_utc": collected_at,
         "status": "NO_EVIDENCE",
         "reason": "source_not_collected",
@@ -834,6 +1020,8 @@ def build(
     wu_context: tuple[dict[str, Any], Any] | None = None,
     noaa_opener: Callable[..., Any] = urllib.request.urlopen,
     additional_states: list[dict[str, Any]] | None = None,
+    additional_requests: list[dict[str, Any]] | None = None,
+    market_replay_reports: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     collected_at = collected_at or now_utc()
     previous_passports = (
@@ -845,6 +1033,28 @@ def build(
         f"{row['station']}|{row['market_date']}": row
         for row in required_station_dates(state, *(additional_states or []))
     }
+    for row in additional_requests or []:
+        key = f"{row['station']}|{row['market_date']}"
+        existing = requested_by_key.get(key)
+        if existing is None:
+            requested_by_key[key] = dict(row)
+            continue
+        # The live paper position remains the primary contract.  The control
+        # manifest only supplies provenance and fields missing from a legacy
+        # position passport; it never changes the source behind that position.
+        merged = dict(existing)
+        for field in ("settlement_source", "bucket_rule", "market_temperature_unit"):
+            if not merged.get(field) and row.get(field):
+                merged[field] = row[field]
+        merged["request_origins"] = sorted(
+            set(existing.get("request_origins", ["paper_position"]))
+            | set(row.get("request_origins", []))
+        )
+        merged["control_case_ids"] = sorted(
+            set(existing.get("control_case_ids", []))
+            | set(row.get("control_case_ids", []))
+        )
+        requested_by_key[key] = merged
     for row in native_unit_repair_requests(previous_passports):
         requested_by_key.setdefault(
             f"{row['station']}|{row['market_date']}", row
@@ -868,9 +1078,39 @@ def build(
         if isinstance(value, dict)
     }
     requested_keys: set[str] = set()
+    cached_control_finals = 0
     for request in requests:
         position_key = f"{request['station']}|{request['market_date']}"
         requested_keys.add(position_key)
+        prior_passport = previous_passports.get(position_key)
+        control_only = set(request.get("request_origins", [])) == {
+            "control_manifest"
+        }
+        if (
+            control_only
+            and isinstance(prior_passport, dict)
+            and prior_passport.get("status") == "PROVEN"
+            and prior_passport.get("source_finalized") is True
+            and not needs_native_unit_repair(prior_passport)
+            and (prior_passport.get("market_settlement_reconciliation") or {}).get(
+                "status"
+            ) != "BROKEN"
+        ):
+            # Historic permanent controls do not need to hit the provider
+            # every 15 minutes forever.  Their proven passport is immutable
+            # evidence and remains in the append-only journal.
+            passport = {
+                **prior_passport,
+                "schema_version": PASSPORT_SCHEMA_VERSION,
+                "request_origins": request["request_origins"],
+                "control_case_ids": request["control_case_ids"],
+            }
+            passport["passport_sha256"] = canonical_hash(
+                passport_identity_material(passport)
+            )
+            passports[position_key] = passport
+            cached_control_finals += 1
+            continue
         kind = request["source_kind"]
         if kind == "wu_daily_history":
             if isinstance(wu_source, Exception) or wu_source is None:
@@ -902,7 +1142,6 @@ def build(
                 **base_passport(request, collected_at=collected_at),
                 "reason": "official_source_adapter_missing",
             }
-        prior_passport = previous_passports.get(position_key)
         if needs_native_unit_repair(prior_passport) and passport.get("status") != "PROVEN":
             passport["legacy_lossy_evidence_retained"] = {
                 "schema_version": prior_passport.get("schema_version"),
@@ -923,6 +1162,9 @@ def build(
             passport_identity_material(passport)
         )
         passports[position_key] = passport
+    reconciliation = attach_market_settlement_reconciliation(
+        passports, market_replay_reports or []
+    )
     proven = sum(row.get("status") == "PROVEN" for row in passports.values())
     monotonic_preserved = sum(
         row.get("finalization_monotonic_preserved") is True
@@ -944,6 +1186,8 @@ def build(
             "native_unit_repair_requests": sum(
                 row.get("native_unit_repair") is True for row in requests
             ),
+            "cached_control_finals": cached_control_finals,
+            "market_settlement_reconciliation": reconciliation,
             "source_kinds": sorted({row.get("source_kind") for row in passports.values()}),
         },
         "previous_board_sha256": (
@@ -981,6 +1225,8 @@ def main() -> int:
         default=ROOT / "outputs/post_peak_upper_no_v11_forward/state.json",
     )
     parser.add_argument("--state", type=Path, action="append", default=[])
+    parser.add_argument("--request-manifest", type=Path)
+    parser.add_argument("--market-replay-report", type=Path, action="append", default=[])
     parser.add_argument("--executor-root", type=Path, required=True)
     parser.add_argument(
         "--hko-archive",
@@ -1008,6 +1254,12 @@ def main() -> int:
         hko_archive=args.hko_archive,
         previous=previous,
         additional_states=[read_json(path, {}) for path in args.state],
+        additional_requests=(
+            load_control_manifest(args.request_manifest)
+            if args.request_manifest is not None
+            else []
+        ),
+        market_replay_reports=[read_json(path, {}) for path in args.market_replay_report],
     )
     publish(args.output, args.journal, board, previous)
     print(json.dumps(board["summary"], ensure_ascii=False, sort_keys=True))

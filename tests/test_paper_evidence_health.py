@@ -36,6 +36,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["v12_decision_journal"]["state"] == "NO_EVIDENCE"
     assert checks["v11_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["official_weather_closeout_passports"]["state"] == "NO_EVIDENCE"
+    assert checks["official_weather_market_settlement_alignment"]["state"] == "NO_EVIDENCE"
     assert checks["v11_v12_causal_comparison"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_runtime_contract"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_indexed_journal"]["state"] == "NO_EVIDENCE"
@@ -74,6 +75,36 @@ def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None
     )
     assert check_row["evidence"] == {
         "requested": 2, "proven": 1, "no_evidence": 1,
+    }
+
+
+def test_weather_to_official_market_payout_mismatch_breaks_health(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "passports": {
+            "WSSS|2026-08-04": {
+                "status": "PROVEN",
+                "source_finalized": True,
+                "date_aligned": True,
+                "station_aligned": True,
+                "official_daily_max_c": 33.0,
+                "control_case_ids": ["SINGAPORE_CONTROL"],
+                "market_settlement_reconciliation": {
+                    "status": "BROKEN",
+                    "official_source_bucket": "33",
+                    "official_market_bucket": "32",
+                },
+            },
+        },
+    })
+
+    report = build(tmp_path)
+    checks = {row["invariant"]: row for row in report["checks"]}
+    assert report["overall_status"] == "BROKEN"
+    assert checks["official_weather_market_settlement_alignment"]["state"] == "BROKEN"
+    assert checks["official_weather_market_settlement_alignment"]["evidence"] == {
+        "controls": 1, "proven": 0, "broken": 1, "no_evidence": 0,
     }
 
 
@@ -263,13 +294,19 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     })
     write_json(tmp_path / "official_weather_closeouts/latest.json", {
         "passports": {
-            "one": {
-                "status": "PROVEN",
-                "source_finalized": True,
-                "date_aligned": True,
-                "station_aligned": True,
-                "official_daily_max_c": 31.0,
-            }
+                "one": {
+                    "status": "PROVEN",
+                    "source_finalized": True,
+                    "date_aligned": True,
+                    "station_aligned": True,
+                    "official_daily_max_c": 31.0,
+                    "control_case_ids": ["COMPLETE_CHAIN_CONTROL"],
+                    "market_settlement_reconciliation": {
+                        "status": "PROVEN",
+                        "official_source_bucket": "31",
+                        "official_market_bucket": "31",
+                    },
+                }
         }
     })
     write_json(tmp_path / "v11_v12_causal_comparison/latest.json", {

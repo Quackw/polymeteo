@@ -351,6 +351,19 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         and row.get("official_daily_max_c") is not None
         for row in closeout_passports.values()
     )
+    closeout_reconciliations = [
+        row.get("market_settlement_reconciliation")
+        for row in closeout_passports.values()
+        if isinstance(row, dict)
+        and row.get("control_case_ids")
+        and isinstance(row.get("market_settlement_reconciliation"), dict)
+    ]
+    reconciliation_broken = sum(
+        row.get("status") == "BROKEN" for row in closeout_reconciliations
+    )
+    reconciliation_proven = sum(
+        row.get("status") == "PROVEN" for row in closeout_reconciliations
+    )
     causal_summary = (
         causal_comparison.get("summary")
         if isinstance(causal_comparison.get("summary"), dict)
@@ -582,6 +595,31 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
                 "requested": len(closeout_passports),
                 "proven": closeout_proven,
                 "no_evidence": len(closeout_passports) - closeout_proven,
+            },
+        ),
+        check(
+            "official_weather_market_settlement_alignment",
+            "BROKEN"
+            if reconciliation_broken
+            else "PROVEN"
+            if closeout_reconciliations
+            and reconciliation_proven == len(closeout_reconciliations)
+            else "NO_EVIDENCE",
+            "official_weather_bucket_differs_from_market_payout"
+            if reconciliation_broken
+            else "all_control_weather_buckets_match_official_market_payouts"
+            if closeout_reconciliations
+            and reconciliation_proven == len(closeout_reconciliations)
+            else "one_or_more_control_cases_lack_weather_to_payout_reconciliation",
+            {
+                "controls": len(closeout_reconciliations),
+                "proven": reconciliation_proven,
+                "broken": reconciliation_broken,
+                "no_evidence": (
+                    len(closeout_reconciliations)
+                    - reconciliation_proven
+                    - reconciliation_broken
+                ),
             },
         ),
         check(

@@ -11,7 +11,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-official-closeout-shadow
 RuntimeDirectoryPreserve=yes
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/official_weather_closeouts
-ExecStart=/usr/bin/flock --wait 60 /run/weather-official-closeout-shadow/collect.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_official_weather_closeouts.py --v11-state /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json --state /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json --executor-root /opt/polymeteo_executor --hko-archive /opt/weather-hunt/new-chat/outputs/hko_official_temperature_archive --output /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --journal /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/journal.jsonl
+ExecStart=/usr/bin/flock --wait 60 /run/weather-official-closeout-shadow/collect.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_official_weather_closeouts.py --v11-state /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json --state /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json --request-manifest /opt/weather-hunt/new-chat/config/screenshot_control_official_closeouts.json --market-replay-report /opt/weather-hunt/new-chat/outputs/polymarket_day_ladder_replay_2026-08-03_screenshot-controls-v2.json --market-replay-report /opt/weather-hunt/new-chat/outputs/polymarket_day_ladder_replay_2026-08-04_screenshot-controls-v2.json --executor-root /opt/polymeteo_executor --hko-archive /opt/weather-hunt/new-chat/outputs/hko_official_temperature_archive --output /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --journal /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/journal.jsonl
 Nice=19
 CPUQuota=15%
 MemoryMax=256M
@@ -19,6 +19,6 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/polymeteo_executor /opt/weather-hunt/new-chat/work/build_official_weather_closeouts.py /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json /opt/weather-hunt/new-chat/outputs/hko_official_temperature_archive
+ReadOnlyPaths=/opt/polymeteo_executor /opt/weather-hunt/new-chat/work/build_official_weather_closeouts.py /opt/weather-hunt/new-chat/config/screenshot_control_official_closeouts.json -/opt/weather-hunt/new-chat/outputs/polymarket_day_ladder_replay_2026-08-03_screenshot-controls-v2.json -/opt/weather-hunt/new-chat/outputs/polymarket_day_ladder_replay_2026-08-04_screenshot-controls-v2.json /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_v11_forward/state.json -/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json /opt/weather-hunt/new-chat/outputs/hko_official_temperature_archive
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs
 InaccessiblePaths=/root/.ssh /root/.config

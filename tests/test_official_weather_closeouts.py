@@ -106,6 +106,10 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
         "no_evidence": 1,
         "finalized_preserved_across_refresh_failure": 0,
         "native_unit_repair_requests": 0,
+        "cached_control_finals": 0,
+        "market_settlement_reconciliation": {
+            "proven": 0, "broken": 0, "no_evidence": 0,
+        },
         "source_kinds": ["hko_daily_extract", "source_unknown", "wu_daily_history"],
     }
     assert all(row["decision_influence"] is False for row in board["passports"].values())
@@ -144,6 +148,10 @@ def test_unrequested_previous_passport_remains_in_durable_board(tmp_path: Path) 
         "no_evidence": 0,
         "finalized_preserved_across_refresh_failure": 0,
         "native_unit_repair_requests": 0,
+        "cached_control_finals": 0,
+        "market_settlement_reconciliation": {
+            "proven": 0, "broken": 0, "no_evidence": 0,
+        },
         "source_kinds": ["wu_daily_history"],
     }
 
@@ -196,6 +204,178 @@ def test_airport_transition_positions_are_included_with_v11_requests() -> None:
     by_key = {f"{row['station']}|{row['market_date']}": row for row in requests}
     assert set(by_key) == {"HKO|2026-08-03", "WMKK|2026-08-03"}
     assert by_key["WMKK|2026-08-03"]["source_kind"] == "wu_daily_history"
+
+
+def test_control_manifest_requests_official_result_without_paper_position() -> None:
+    requests = closeouts.control_manifest_requests({"requests": [{
+        "case_id": "NEW_YORK_CONTROL",
+        "station": "klga",
+        "market_date": "2026-08-03",
+        "market_temperature_unit": "F",
+    }, {
+        "case_id": "HONG_KONG_CONTROL",
+        "station": "HKO",
+        "market_date": "2026-08-03",
+        "market_temperature_unit": "C",
+    }]})
+    by_key = {f"{row['station']}|{row['market_date']}": row for row in requests}
+    assert by_key["KLGA|2026-08-03"]["source_kind"] == "wu_daily_history"
+    assert by_key["KLGA|2026-08-03"]["market_temperature_unit"] == "F"
+    assert by_key["HKO|2026-08-03"]["source_kind"] == "hko_daily_extract"
+    assert by_key["HKO|2026-08-03"]["bucket_rule"] == "one_decimal_floor"
+    assert by_key["HKO|2026-08-03"]["request_origins"] == ["control_manifest"]
+
+
+def test_control_manifest_request_is_merged_with_position_provenance(
+    tmp_path: Path,
+) -> None:
+    state = {"closed": {"HKO|2026-08-03": position(
+        "HKO", "hko_daily_extract_absolute_daily_max"
+    )}}
+    control = closeouts.control_manifest_requests({"requests": [{
+        "case_id": "HONG_KONG_CONTROL",
+        "station": "HKO",
+        "market_date": "2026-08-03",
+        "market_temperature_unit": "C",
+    }]})
+    archive = tmp_path / "hko"
+    archive.mkdir()
+    (archive / "snapshots.jsonl").write_text(json.dumps({
+        "date": "2026-08-03",
+        "settlement_station": "HKO",
+        "hko_final_daily_max_c": 28.4,
+        "final_published": True,
+        "final_source_status": "published",
+    }) + "\n")
+    board = closeouts.build(
+        state,
+        executor_root=tmp_path,
+        hko_archive=archive,
+        collected_at="2026-08-04T06:05:00Z",
+        additional_requests=control,
+    )
+    passport = board["passports"]["HKO|2026-08-03"]
+    assert passport["request_origins"] == ["control_manifest", "paper_position"]
+    assert passport["control_case_ids"] == ["HONG_KONG_CONTROL"]
+    assert board["summary"]["requested"] == 1
+
+
+def test_proven_control_only_final_is_cached_without_refetch(tmp_path: Path) -> None:
+    control = closeouts.control_manifest_requests({"requests": [{
+        "case_id": "AMSTERDAM_CONTROL",
+        "station": "EHAM",
+        "market_date": "2026-08-03",
+        "market_temperature_unit": "C",
+    }]})
+    prior = closeouts.finalized_passport(
+        control[0],
+        collected_at="2026-08-04T06:00:00Z",
+        value_c=31.0,
+        source_url="https://example.test/wu/EHAM",
+        source_observed_at="2026-08-04T06:00:00Z",
+        source_payload_hash="a" * 64,
+        detail={},
+    )
+    prior["passport_sha256"] = closeouts.canonical_hash(
+        closeouts.passport_identity_material(prior)
+    )
+
+    board = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        previous={"passports": {"EHAM|2026-08-03": prior}},
+        collected_at="2026-08-06T08:00:00Z",
+        additional_requests=control,
+        wu_context=({}, RuntimeError("WU must not be called")),
+    )
+
+    passport = board["passports"]["EHAM|2026-08-03"]
+    assert passport["status"] == "PROVEN"
+    assert passport["official_daily_max_c"] == 31.0
+    assert board["summary"]["cached_control_finals"] == 1
+
+
+def test_invalid_control_manifest_fails_loudly() -> None:
+    try:
+        closeouts.control_manifest_requests({"requests": [{
+            "case_id": "BROKEN",
+            "station": "EHAM",
+            "market_date": "not-a-date",
+            "market_temperature_unit": "C",
+        }]})
+    except ValueError as exc:
+        assert "invalid market_date" in str(exc)
+    else:
+        raise AssertionError("invalid control manifest must not be ignored")
+
+
+def test_weather_final_and_official_market_payout_mismatch_is_broken() -> None:
+    request = {
+        "station": "WSSS",
+        "market_date": "2026-08-04",
+        "source_kind": "wu_daily_history",
+        "settlement_source": "Weather Underground daily history / WSSS",
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+        "request_origins": ["control_manifest"],
+        "control_case_ids": ["SINGAPORE_CONTROL"],
+    }
+    passport = closeouts.finalized_passport(
+        request,
+        collected_at="2026-08-06T08:00:00Z",
+        value_c=33.0,
+        source_url="https://example.test/wu/WSSS",
+        source_observed_at="2026-08-05T00:00:00Z",
+        source_payload_hash="a" * 64,
+        detail={},
+    )
+    counts = closeouts.attach_market_settlement_reconciliation(
+        {"WSSS|2026-08-04": passport},
+        [{
+            "summary": {"generated_at_utc": "2026-08-06T00:00:00Z"},
+            "rows": [{
+                "station": "WSSS",
+                "date": "2026-08-04",
+                "side": "BUY YES",
+                "bucket": "32",
+                "official_final_value_per_share": 1.0,
+                "outcome_truth_status": "official_token_settlement",
+                "event_url": "https://example.test/market",
+            }],
+        }],
+    )
+    reconciliation = passport["market_settlement_reconciliation"]
+    assert reconciliation["status"] == "BROKEN"
+    assert reconciliation["official_source_bucket"] == "33"
+    assert reconciliation["official_market_bucket"] == "32"
+    assert counts == {"proven": 0, "broken": 1, "no_evidence": 0}
+
+
+def test_weather_final_matching_official_market_payout_is_proven() -> None:
+    passport = {
+        "station": "HKO",
+        "market_date": "2026-08-03",
+        "status": "PROVEN",
+        "source_finalized": True,
+        "official_daily_max_c": 28.4,
+        "official_daily_max_market_unit": 28.4,
+        "bucket_rule": "one_decimal_floor",
+        "control_case_ids": ["HONG_KONG_CONTROL"],
+    }
+    counts = closeouts.attach_market_settlement_reconciliation(
+        {"HKO|2026-08-03": passport},
+        [{"rows": [{
+            "station": "HKO",
+            "date": "2026-08-03",
+            "side": "BUY YES",
+            "bucket": "28",
+            "official_final_value_per_share": 1.0,
+            "outcome_truth_status": "official_token_settlement",
+        }]}],
+    )
+    assert passport["market_settlement_reconciliation"]["status"] == "PROVEN"
+    assert counts == {"proven": 1, "broken": 0, "no_evidence": 0}
 
 
 def test_unknown_airport_position_does_not_silently_default_to_wu() -> None:

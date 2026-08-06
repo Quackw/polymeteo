@@ -1,0 +1,21 @@
+{
+  "schema_version": "screenshot_control_official_closeouts_v1",
+  "requests": [
+    {"case_id": "BEIJING_2026-07-30_POST_SHOWER_35C", "station": "ZBAA", "market_date": "2026-07-30", "market_temperature_unit": "C"},
+    {"case_id": "KUALA_LUMPUR_2026-07-30_EARLY_33C", "station": "WMKK", "market_date": "2026-07-30", "market_temperature_unit": "C"},
+    {"case_id": "MANILA_2026-07-30_EARLY_33C", "station": "RPLL", "market_date": "2026-07-30", "market_temperature_unit": "C"},
+    {"case_id": "SEOUL_2026-07-30_COASTAL_PLATEAU", "station": "RKSI", "market_date": "2026-07-30", "market_temperature_unit": "C"},
+    {"case_id": "AMSTERDAM_2026-08-03_WU_31C_VS_NON_SETTLEMENT_32C", "station": "EHAM", "market_date": "2026-08-03", "market_temperature_unit": "C"},
+    {"case_id": "BUSAN_2026-08-03_LATE_WRONG_NO_38C", "station": "RKPK", "market_date": "2026-08-03", "market_temperature_unit": "C"},
+    {"case_id": "CHONGQING_2026-08-03_COLD_RAIN_LOCK_24C", "station": "ZUCK", "market_date": "2026-08-03", "market_temperature_unit": "C"},
+    {"case_id": "HONG_KONG_2026-08-03_LATE_REHEAT_28C", "station": "HKO", "market_date": "2026-08-03", "market_temperature_unit": "C"},
+    {"case_id": "LONDON_2026-08-03_WU_29C_VS_FALSE_31C_MAX", "station": "EGLC", "market_date": "2026-08-03", "market_temperature_unit": "C"},
+    {"case_id": "LUCKNOW_2026-08-03_POST_STORM_REHEAT_33C", "station": "VILK", "market_date": "2026-08-03", "market_temperature_unit": "C"},
+    {"case_id": "MILAN_2026-08-03_LATE_REHEAT_AND_DATE_MISMATCH", "station": "LIMC", "market_date": "2026-08-03", "market_temperature_unit": "C"},
+    {"case_id": "NEW_YORK_2026-08-03_84_85F_LATE_TRANSITION", "station": "KLGA", "market_date": "2026-08-03", "market_temperature_unit": "F"},
+    {"case_id": "CHONGQING_2026-08-04_LATE_32C_TRANSITION_AND_FALSE_GREEN", "station": "ZUCK", "market_date": "2026-08-04", "market_temperature_unit": "C"},
+    {"case_id": "GUANGZHOU_2026-08-04_CONFIRMED_32C_PRICE_CRASH", "station": "ZGGG", "market_date": "2026-08-04", "market_temperature_unit": "C"},
+    {"case_id": "SHENZHEN_2026-08-04_31C_TRANSITION_AND_32C_COLLAPSE", "station": "ZGSZ", "market_date": "2026-08-04", "market_temperature_unit": "C"},
+    {"case_id": "SINGAPORE_2026-08-04_RAIN_REHEAT_AND_32C_33C_SOURCE_CONFLICT", "station": "WSSS", "market_date": "2026-08-04", "market_temperature_unit": "C"}
+  ]
+}
