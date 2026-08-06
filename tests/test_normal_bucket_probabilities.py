@@ -98,6 +98,47 @@ def test_versioned_calibration_artifact_precedes_legacy_report(tmp_path, monkeyp
     assert result.source_path == "config/station_error_calibration/KTEST_forecast_error_memory.csv"
 
 
+def test_source_aligned_v2_artifact_precedes_gfs_and_expands_models(tmp_path, monkeypatch):
+    legacy = tmp_path / "config" / "station_error_calibration"
+    source_aligned = tmp_path / "config" / "station_model_calibration_v2"
+    legacy.mkdir(parents=True)
+    source_aligned.mkdir(parents=True)
+    for directory, error, models in (
+        (legacy, 50.0, "gfs_seamless"),
+        (source_aligned, 1.0, "ifs|aifs"),
+    ):
+        path = directory / "KTEST_forecast_error_memory.csv"
+        with path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(
+                handle,
+                fieldnames=[
+                    "local_date", "forecast_error_c", "anchor_models",
+                    "anchor_source", "anchor_run",
+                ],
+            )
+            writer.writeheader()
+            for day in range(1, 9):
+                writer.writerow({
+                    "local_date": f"2026-07-{day:02d}",
+                    "forecast_error_c": error,
+                    "anchor_models": models,
+                    "anchor_source": "test",
+                    "anchor_run": "day_ahead",
+                })
+    monkeypatch.setattr(calibration_module, "BASE_DIR", tmp_path)
+    calibration_module._ERROR_CACHE.clear()
+    calibration_module._HASH_CACHE.clear()
+
+    result = load_normal_error_calibration("KTEST", target_local_date="2026-07-09")
+
+    assert result is not None
+    assert result.mean_error_c == 1.0
+    assert result.anchor_models == ("aifs", "ifs")
+    assert result.source_path == (
+        "config/station_model_calibration_v2/KTEST_forecast_error_memory.csv"
+    )
+
+
 def test_zggg_versioned_calibration_is_causal_and_sufficient():
     calibration_module._ERROR_CACHE.clear()
     calibration_module._HASH_CACHE.clear()
@@ -105,15 +146,24 @@ def test_zggg_versioned_calibration_is_causal_and_sufficient():
     result = load_normal_error_calibration("ZGGG", target_local_date="2026-08-05")
 
     assert result is not None
-    assert result.sample_size == 92
+    assert result.sample_size >= 8
     assert result.window == "before:2026-08-05"
-    assert result.source_path == "config/station_error_calibration/ZGGG_forecast_error_memory.csv"
+    assert result.source_path == (
+        "config/station_model_calibration_v2/ZGGG_forecast_error_memory.csv"
+    )
+    assert result.anchor_models == ("aifs", "ifs")
+    assert result.anchor_sources == (
+        "ecmwf_shadow_histories_day_ahead_ensemble",
+    )
+    assert result.anchor_runs == (
+        "latest_available_before_station_midnight",
+    )
     assert len(result.source_sha256 or "") == 64
     path = Path(calibration_module.BASE_DIR) / result.source_path
     with path.open(newline="", encoding="utf-8") as handle:
         dates = [row["local_date"] for row in csv.DictReader(handle)]
-    assert max(dates) == "2026-07-31"
-    assert all(item < "2026-08-05" for item in dates)
+    assert max(dates) == "2026-08-05"
+    assert sum(item < "2026-08-05" for item in dates) == result.sample_size
 
 
 if __name__ == "__main__":

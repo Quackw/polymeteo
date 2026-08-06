@@ -1,0 +1,904 @@
+{
+  "end_date": "2026-08-05",
+  "generated_at_utc": "2026-08-06T09:21:30+00:00",
+  "required_models": [
+    "aifs",
+    "ifs"
+  ],
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  },
+  "schema_version": "station_model_calibration_v2",
+  "start_date": "2026-07-11",
+  "stations": {
+    "CYYZ": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/CYYZ:9:CA/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Toronto",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "EDDM": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/EDDM:9:DE/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Europe/Berlin",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "EFHK": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/EFHK:9:FI/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Europe/Helsinki",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "EGLC": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/EGLC:9:GB/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Europe/London",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "EHAM": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/EHAM:9:NL/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Europe/Amsterdam",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "EPWA": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/EPWA:9:PL/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Europe/Warsaw",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "FACT": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/FACT:9:ZA/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Africa/Johannesburg",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "HKO": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 24,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 24,
+      "source_status": {
+        "reason": "hko_daily_extract_days_grouped",
+        "source_errors": [],
+        "source_urls": [
+          "https://www.weather.gov.hk/cis/dailyExtract/dailyExtract_202607.xml",
+          "https://www.weather.gov.hk/cis/dailyExtract/dailyExtract_202608.xml"
+        ],
+        "station_timezone": "Asia/Hong_Kong",
+        "status": "PROVEN",
+        "truth_days": 25
+      },
+      "status": "PROVEN",
+      "truth_days": 25
+    },
+    "KATL": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KATL:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/New_York",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KAUS": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KAUS:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Chicago",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KBKF": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KBKF:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Denver",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KDAL": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KDAL:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Chicago",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KHOU": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KHOU:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Chicago",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KLAX": {
+      "forecast_days": 27,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KLAX:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Los_Angeles",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KLGA": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KLGA:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/New_York",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KMIA": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KMIA:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/New_York",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KORD": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KORD:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Chicago",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KSEA": {
+      "forecast_days": 27,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KSEA:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Los_Angeles",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "KSFO": {
+      "forecast_days": 27,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "e",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/KSFO:9:US/observations/historical.json?apiKey=%3Credacted%3E&units=e&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Los_Angeles",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "LEMD": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/LEMD:9:ES/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Europe/Madrid",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "LFPB": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/LFPB:9:FR/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Europe/Paris",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "LIMC": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/LIMC:9:IT/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Europe/Rome",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "LLBG": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/LLBG:9:IL/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Jerusalem",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "LTAC": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/LTAC:9:TR/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Europe/Istanbul",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "LTFM": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 0,
+      "reason": "causal_model_truth_join_empty",
+      "rows_written": 0,
+      "source_status": {
+        "reason": "wu_station_registry_missing",
+        "status": "NO_EVIDENCE"
+      },
+      "status": "NO_EVIDENCE",
+      "truth_days": 0
+    },
+    "MMMX": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/MMMX:9:MX/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Mexico_City",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "NZWN": {
+      "forecast_days": 27,
+      "insufficient_models": 0,
+      "joined_days": 24,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 24,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/NZWN:9:NZ/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Pacific/Auckland",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "OEJN": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/OEJN:9:SA/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Riyadh",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "OPKC": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/OPKC:9:PK/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Karachi",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "RCSS": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/RCSS:9:TW/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Taipei",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "RJTT": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/RJTT:9:JP/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Tokyo",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "RKPK": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/RKPK:9:KR/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Seoul",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "RKSI": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/RKSI:9:KR/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Seoul",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "RPLL": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/RPLL:9:PH/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Manila",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "SAEZ": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/SAEZ:9:AR/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Argentina/Buenos_Aires",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "SBGR": {
+      "forecast_days": 28,
+      "insufficient_models": 1,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/SBGR:9:BR/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "America/Sao_Paulo",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "UUWW": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 0,
+      "reason": "causal_model_truth_join_empty",
+      "rows_written": 0,
+      "source_status": {
+        "reason": "wu_station_registry_missing",
+        "status": "NO_EVIDENCE"
+      },
+      "status": "NO_EVIDENCE",
+      "truth_days": 0
+    },
+    "VILK": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/VILK:9:IN/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Kolkata",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "WMKK": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/WMKK:9:MY/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Kuala_Lumpur",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "WSSS": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/WSSS:9:SG/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Singapore",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "ZBAA": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/ZBAA:9:CN/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Shanghai",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "ZGGG": {
+      "forecast_days": 18,
+      "insufficient_models": 0,
+      "joined_days": 15,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 15,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/ZGGG:9:CN/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Shanghai",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "ZGSZ": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 0,
+      "reason": "causal_model_truth_join_empty",
+      "rows_written": 0,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_empty",
+        "rejected_days": {
+          "2026-07-11": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-12": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-13": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-14": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-15": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-16": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-17": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-18": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-19": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-20": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-21": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-22": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-23": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-24": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-25": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-26": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-27": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-28": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-29": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-30": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-07-31": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-08-01": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-08-02": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-08-03": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-08-04": "declared_wu_history_page_resolves_to_non_airport_observation",
+          "2026-08-05": "declared_wu_history_page_resolves_to_non_airport_observation"
+        },
+        "source_url": "https://api.weather.com/v1/location/ZGSZ:9:CN/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Shanghai",
+        "status": "NO_EVIDENCE",
+        "truth_days": 0
+      },
+      "status": "NO_EVIDENCE",
+      "truth_days": 0
+    },
+    "ZHHH": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/ZHHH:9:CN/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Shanghai",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "ZSPD": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/ZSPD:9:CN/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Shanghai",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "ZSQD": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/ZSQD:9:CN/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Shanghai",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "ZUCK": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/ZUCK:9:CN/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Shanghai",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    },
+    "ZUUU": {
+      "forecast_days": 28,
+      "insufficient_models": 0,
+      "joined_days": 25,
+      "reason": "causal_model_truth_rows_written",
+      "rows_written": 25,
+      "source_status": {
+        "query_units": "m",
+        "reason": "wu_station_days_grouped",
+        "rejected_days": {},
+        "source_url": "https://api.weather.com/v1/location/ZUUU:9:CN/observations/historical.json?apiKey=%3Credacted%3E&units=m&startDate=20260711&endDate=20260805",
+        "station_timezone": "Asia/Shanghai",
+        "status": "PROVEN",
+        "truth_days": 26
+      },
+      "status": "PROVEN",
+      "truth_days": 26
+    }
+  }
+}

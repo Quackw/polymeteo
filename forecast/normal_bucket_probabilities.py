@@ -12,7 +12,7 @@ from project_paths import BASE_DIR
 
 
 _ERROR_CACHE: Dict[
-    str, Tuple[float, List[Tuple[date, float, str, str, str]]]
+    str, Tuple[float, List[Tuple[date, float, Tuple[str, ...], str, str]]]
 ] = {}
 _HASH_CACHE: Dict[str, Tuple[float, str]] = {}
 
@@ -45,6 +45,15 @@ def _safe_float(value: object) -> Optional[float]:
     return parsed
 
 
+def _model_identities(value: object) -> Tuple[str, ...]:
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return ()
+    for separator in ("+", ",", ";"):
+        raw = raw.replace(separator, "|")
+    return tuple(sorted({part.strip() for part in raw.split("|") if part.strip()}))
+
+
 def _parse_date(value: object) -> Optional[date]:
     text = str(value or "").strip()
     if len(text) < 10:
@@ -68,7 +77,7 @@ def _std(values: Sequence[float], mean_value: float) -> float:
 
 def _load_station_errors(
     path: Path,
-) -> List[Tuple[date, float, str, str, str]]:
+) -> List[Tuple[date, float, Tuple[str, ...], str, str]]:
     key = str(path)
     try:
         mtime = path.stat().st_mtime
@@ -78,7 +87,7 @@ def _load_station_errors(
     if cached and cached[0] == mtime:
         return cached[1]
 
-    errors: List[Tuple[date, float, str, str, str]] = []
+    errors: List[Tuple[date, float, Tuple[str, ...], str, str]] = []
     try:
         with path.open("r", encoding="utf-8") as handle:
             reader = csv.DictReader(handle)
@@ -92,7 +101,9 @@ def _load_station_errors(
                 errors.append((
                     parsed_date,
                     float(err),
-                    str(row.get("anchor_model") or "").strip().lower(),
+                    _model_identities(
+                        row.get("anchor_models") or row.get("anchor_model")
+                    ),
                     str(row.get("anchor_source") or "").strip().lower(),
                     str(row.get("anchor_run") or "").strip().lower(),
                 ))
@@ -124,6 +135,12 @@ def _file_sha256(path: Path) -> Optional[str]:
 def _station_error_path(station: str) -> Path:
     """Prefer the versioned deployment artifact, retain legacy compatibility."""
 
+    source_aligned = (
+        BASE_DIR / "config" / "station_model_calibration_v2"
+        / f"{station}_forecast_error_memory.csv"
+    )
+    if source_aligned.is_file():
+        return source_aligned
     versioned = (
         BASE_DIR / "config" / "station_error_calibration"
         / f"{station}_forecast_error_memory.csv"
@@ -200,7 +217,9 @@ def load_normal_error_calibration(
         window=window,
         source_path=str(path.relative_to(BASE_DIR)) if path.is_relative_to(BASE_DIR) else str(path),
         source_sha256=_file_sha256(path),
-        anchor_models=tuple(sorted({row[2] for row in used if row[2]})),
+        anchor_models=tuple(sorted({
+            model for row in used for model in row[2]
+        })),
         anchor_sources=tuple(sorted({row[3] for row in used if row[3]})),
         anchor_runs=tuple(sorted({row[4] for row in used if row[4]})),
     )
