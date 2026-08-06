@@ -85,6 +85,16 @@ def priority_board_identity_blockers(
     return []
 
 
+def loop_integrity_warning_only(loop: dict[str, Any]) -> bool:
+    """Return true only for the bounded integrity audit's non-fatal warning."""
+    return bool(
+        loop.get("status") == "warning_integrity_incomplete"
+        and not (loop.get("failed_steps") or [])
+        and set(loop.get("warning_steps") or [])
+        <= {"build_project_integrity_audit"}
+    )
+
+
 def age_minutes(value: Any, *, now: datetime) -> float | None:
     parsed = parse_dt(value)
     if parsed is None:
@@ -303,7 +313,10 @@ def main() -> None:
     loop_age = age_minutes(loop.get("generated_at_utc"), now=now)
     hot_loop_age = age_minutes(hot_loop.get("generated_at_utc"), now=now)
     if loop.get("status") not in {"ok", "running"}:
-        blockers.append(f"live loop status={loop.get('status')}")
+        if loop_integrity_warning_only(loop):
+            warnings.append("live loop completed with bounded integrity warning")
+        else:
+            blockers.append(f"live loop status={loop.get('status')}")
     if hot_loop.get("status") not in {"ok", "running"}:
         blockers.append(f"hot loop status={hot_loop.get('status')}")
     if loop_age is None or loop_age > 5:

@@ -110,7 +110,17 @@ def loop_payload(name: str) -> dict[str, Any]:
         "cycles_completed": payload.get("cycles_completed", ""),
         "hot_count": payload.get("hot_count", ""),
         "failed_steps": payload.get("failed_steps", []),
+        "warning_steps": payload.get("warning_steps", []),
     }
+
+
+def loop_integrity_warning_only(loop: dict[str, Any]) -> bool:
+    return bool(
+        loop.get("status") == "warning_integrity_incomplete"
+        and not (loop.get("failed_steps") or [])
+        and set(loop.get("warning_steps") or [])
+        <= {"build_project_integrity_audit"}
+    )
 
 
 def main() -> None:
@@ -190,15 +200,18 @@ def main() -> None:
         and set(live_loop.get("failed_steps") or [])
         == {"build_project_integrity_audit"}
     )
+    live_integrity_warning_only = loop_integrity_warning_only(live_loop)
 
     for label, loop, stale_limit in [
         ("live pre-print", live_loop, 5),
         ("hot/scout", hot_loop, 8),
     ]:
         if loop["status"] not in {"ok", "running"}:
-            if label == "live pre-print" and live_integrity_latch_only:
+            if label == "live pre-print" and (
+                live_integrity_latch_only or live_integrity_warning_only
+            ):
                 warnings.append(
-                    "live pre-print integrity latch is recoverable from proven "
+                    "live pre-print integrity state is non-fatal with proven "
                     "primary weather and city evidence"
                 )
             else:
@@ -236,9 +249,13 @@ def main() -> None:
         blockers.append(f"outcome safety status is {safety_summary.get('status')}")
     integrity_blockers = set(integrity.get("blockers") or [])
     derived_integrity_latch_only = bool(
-        live_integrity_latch_only
+        (live_integrity_latch_only or live_integrity_warning_only)
         and integrity_status == "repair_first"
-        and integrity_blockers == {"live loop status=blocked_integrity"}
+        and integrity_blockers
+        in (
+            {"live loop status=blocked_integrity"},
+            {"live loop status=warning_integrity_incomplete"},
+        )
     )
     if integrity_status == "repair_first":
         if derived_integrity_latch_only:

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from work.build_active_market_coverage_reconciliation import build, runtime_source_stations
 from work.build_weather_core_data_integrity_audit import (
+    loop_integrity_warning_only,
     priority_board_identity_blockers,
     read_csv,
 )
@@ -74,3 +75,16 @@ def test_integrity_audit_reads_large_paper_passports(tmp_path: Path) -> None:
     rows = read_csv(path)
 
     assert rows == [{"station": "AAAA", "passport": payload}]
+
+
+def test_bounded_integrity_warning_is_not_a_live_loop_failure() -> None:
+    assert loop_integrity_warning_only({
+        "status": "warning_integrity_incomplete",
+        "failed_steps": [],
+        "warning_steps": ["build_project_integrity_audit"],
+    })
+    assert not loop_integrity_warning_only({
+        "status": "warning_integrity_incomplete",
+        "failed_steps": ["refresh_market_quotes"],
+        "warning_steps": ["build_project_integrity_audit"],
+    })

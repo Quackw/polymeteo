@@ -79,4 +79,17 @@ def test_complete_city_health_replaces_legacy_full_universe_row_assumption(
     assert result["protected_weather"]["guard_path"] == str(guard.DAY_STATE_GUARD)
     assert result["protected_weather"]["city_station_day_health"]["status"] == "PROVEN"
     assert sum("intentionally narrow" in row for row in result["warnings"]) == 3
-    assert any("integrity latch is recoverable" in row for row in result["warnings"])
+    assert any("integrity state is non-fatal" in row for row in result["warnings"])
+
+
+def test_bounded_integrity_warning_is_non_fatal_only_without_failed_steps() -> None:
+    assert guard.loop_integrity_warning_only({
+        "status": "warning_integrity_incomplete",
+        "failed_steps": [],
+        "warning_steps": ["build_project_integrity_audit"],
+    })
+    assert not guard.loop_integrity_warning_only({
+        "status": "warning_integrity_incomplete",
+        "failed_steps": ["build_live_preprint_pult"],
+        "warning_steps": ["build_project_integrity_audit"],
+    })
