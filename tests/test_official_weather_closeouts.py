@@ -785,6 +785,110 @@ def test_proven_final_survives_later_missing_source_observation(tmp_path: Path) 
     assert second["summary"]["finalized_preserved_across_refresh_failure"] == 1
 
 
+def test_later_proven_source_revision_cannot_replace_market_contract_freeze() -> None:
+    request = {
+        "station": "EHAM",
+        "market_date": "2026-08-03",
+        "source_kind": "wu_daily_history",
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+    }
+    previous = closeouts.finalized_passport(
+        request,
+        collected_at="2026-08-04T01:00:00Z",
+        value_c=31.0,
+        source_url="https://example.test/wu/EHAM",
+        source_observed_at="2026-08-04T00:05:00Z",
+        source_payload_hash="a" * 64,
+        detail={"temperatureMax": 31.0},
+    )
+    previous["passport_sha256"] = closeouts.canonical_hash(
+        closeouts.passport_identity_material(previous)
+    )
+    revised = closeouts.finalized_passport(
+        request,
+        collected_at="2026-08-06T01:00:00Z",
+        value_c=32.0,
+        source_url="https://example.test/wu/EHAM",
+        source_observed_at="2026-08-06T00:05:00Z",
+        source_payload_hash="b" * 64,
+        detail={"temperatureMax": 32.0},
+    )
+
+    merged = closeouts.preserve_finalized_evidence(
+        revised, previous, collected_at="2026-08-06T01:00:00Z"
+    )
+
+    assert merged["official_daily_max_c"] == 31.0
+    assert merged["market_contract_frozen_official_daily_max_c"] == 31.0
+    assert closeouts.source_market_bucket(merged) == "31"
+    assert merged["market_contract_revision_ignored"] is True
+    observations = merged["official_source_revision_observations"]
+    assert len(observations) == 1
+    assert observations[0]["official_daily_max_c"] == 32.0
+    assert observations[0]["decision_influence"] is False
+
+    repeated = closeouts.preserve_finalized_evidence(
+        revised, merged, collected_at="2026-08-06T02:00:00Z"
+    )
+    assert repeated["official_daily_max_c"] == 31.0
+    assert len(repeated["official_source_revision_observations"]) == 1
+    assert closeouts.canonical_hash(
+        closeouts.passport_identity_material(repeated)
+    ) == closeouts.canonical_hash(closeouts.passport_identity_material(merged))
+
+
+def test_source_bucket_prefers_explicit_market_contract_freeze() -> None:
+    passport = {
+        "official_daily_max_c": 32.0,
+        "official_daily_max_market_unit": 32.0,
+        "market_contract_frozen_official_daily_max_c": 31.0,
+        "market_contract_frozen_official_daily_max_market_unit": 31.0,
+        "bucket_rule": "nearest_integer",
+    }
+    assert closeouts.source_market_bucket(passport) == "31"
+
+
+def test_retained_proven_passport_is_migrated_without_changing_result(
+    tmp_path: Path,
+) -> None:
+    legacy = closeouts.finalized_passport(
+        {
+            "station": "EHAM",
+            "market_date": "2026-08-03",
+            "source_kind": "wu_daily_history",
+            "bucket_rule": "nearest_integer",
+            "market_temperature_unit": "C",
+        },
+        collected_at="2026-08-04T01:00:00Z",
+        value_c=31.0,
+        source_url="https://example.test/wu/EHAM",
+        source_observed_at="2026-08-04T00:05:00Z",
+        source_payload_hash="a" * 64,
+        detail={},
+    )
+    for field in list(legacy):
+        if field.startswith("market_contract_"):
+            legacy.pop(field)
+    legacy["schema_version"] = "official_weather_closeout_passport_v4"
+    legacy["passport_sha256"] = closeouts.canonical_hash(
+        closeouts.passport_identity_material(legacy)
+    )
+
+    board = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        previous={"passports": {"EHAM|2026-08-03": legacy}},
+        collected_at="2026-08-06T08:00:00Z",
+    )
+    migrated = board["passports"]["EHAM|2026-08-03"]
+    assert migrated["official_daily_max_c"] == 31.0
+    assert migrated["schema_version"] == closeouts.PASSPORT_SCHEMA_VERSION
+    assert migrated["market_contract_frozen_official_daily_max_c"] == 31.0
+    assert migrated["market_contract_initial_publication_status"] == "NO_EVIDENCE"
+
+
 def test_different_station_date_cannot_inherit_previous_final() -> None:
     request = {
         "station": "EHAM",

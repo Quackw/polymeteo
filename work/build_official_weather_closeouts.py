@@ -36,7 +36,7 @@ from core.wu_market_units import (
 )
 
 SCHEMA_VERSION = "official_weather_closeout_board_v3"
-PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v4"
+PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v5"
 JOURNAL_SCHEMA_VERSION = "official_weather_closeout_event_v1"
 SAFETY = {
     "paper_only": True,
@@ -495,7 +495,13 @@ def official_market_buckets(
 
 
 def source_market_bucket(passport: dict[str, Any]) -> str | None:
-    value = number(passport.get("official_daily_max_market_unit"))
+    value = number(
+        passport.get("market_contract_frozen_official_daily_max_market_unit")
+    )
+    if value is None:
+        value = number(passport.get("market_contract_frozen_official_daily_max_c"))
+    if value is None:
+        value = number(passport.get("official_daily_max_market_unit"))
     if value is None:
         value = number(passport.get("official_daily_max_c"))
     if value is None:
@@ -639,7 +645,7 @@ def finalized_passport(
     source_payload_hash: str,
     detail: dict[str, Any],
 ) -> dict[str, Any]:
-    return {
+    passport = {
         **base_passport(request, collected_at=collected_at),
         "status": "PROVEN",
         "reason": "official_station_date_daily_max_finalized",
@@ -659,6 +665,62 @@ def finalized_passport(
         "source_payload_sha256": source_payload_hash,
         "source_detail": detail,
     }
+    return freeze_market_contract_evidence(passport, frozen_at=collected_at)
+
+
+def freeze_market_contract_evidence(
+    passport: dict[str, Any],
+    *,
+    frozen_at: str,
+) -> dict[str, Any]:
+    """Stamp the first proven provider value used by the market contract.
+
+    Polymarket weather contracts explicitly disregard provider revisions made
+    after the value is initially published.  The frozen fields therefore form
+    an immutable settlement boundary.  Later provider values remain evidence,
+    but cannot silently replace this boundary.
+    """
+
+    if not (
+        passport.get("status") == "PROVEN"
+        and passport.get("source_finalized") is True
+        and number(passport.get("official_daily_max_c")) is not None
+    ):
+        return passport
+    passport.setdefault(
+        "market_contract_freeze_policy",
+        "first_published_value_no_later_revisions",
+    )
+    passport.setdefault(
+        "market_contract_freeze_evidence_basis",
+        "first_proven_provider_value_observed_by_collector",
+    )
+    passport.setdefault(
+        "market_contract_initial_publication_status",
+        "NO_EVIDENCE",
+    )
+    passport.setdefault("market_contract_frozen_at_utc", frozen_at)
+    passport.setdefault(
+        "market_contract_frozen_official_daily_max_c",
+        passport.get("official_daily_max_c"),
+    )
+    passport.setdefault(
+        "market_contract_frozen_official_daily_max_market_unit",
+        passport.get("official_daily_max_market_unit"),
+    )
+    passport.setdefault(
+        "market_contract_frozen_official_daily_max_native",
+        passport.get("official_daily_max_native"),
+    )
+    passport.setdefault(
+        "market_contract_frozen_source_payload_sha256",
+        passport.get("source_payload_sha256"),
+    )
+    passport.setdefault(
+        "market_contract_frozen_source_observed_at",
+        passport.get("source_observed_at"),
+    )
+    return passport
 
 
 def preserve_finalized_evidence(
@@ -672,8 +734,8 @@ def preserve_finalized_evidence(
     Official closeouts are durable evidence.  A later provider outage,
     current-day-shaped response, or missing row must be retained as a refresh
     observation, but it cannot erase an already proven result.  A later
-    *proven* value is still allowed to revise the official result and is
-    recorded as an explicit source revision.
+    *proven* provider revision is retained as a non-decision observation and
+    cannot replace the first published value used by the market contract.
     """
 
     prior = previous if isinstance(previous, dict) else {}
@@ -694,19 +756,7 @@ def preserve_finalized_evidence(
     )
 
     if not prior_proven:
-        return current
-
-    if current_proven:
-        prior_max = number(prior.get("official_daily_max_c"))
-        current_max = number(current.get("official_daily_max_c"))
-        if prior_max != current_max:
-            current["official_source_revision"] = {
-                "previous_official_daily_max_c": prior_max,
-                "revised_official_daily_max_c": current_max,
-                "previous_passport_sha256": prior.get("passport_sha256"),
-                "observed_at_utc": collected_at,
-            }
-        return current
+        return freeze_market_contract_evidence(current, frozen_at=collected_at)
 
     retained = {
         key: value for key, value in prior.items() if key != "passport_sha256"
@@ -714,6 +764,77 @@ def preserve_finalized_evidence(
     retained.update({
         "schema_version": PASSPORT_SCHEMA_VERSION,
         "collected_at_utc": collected_at,
+    })
+    retained = freeze_market_contract_evidence(
+        retained,
+        frozen_at=str(prior.get("collected_at_utc") or collected_at),
+    )
+
+    if current_proven:
+        frozen_values = (
+            number(retained.get("market_contract_frozen_official_daily_max_c")),
+            number(retained.get(
+                "market_contract_frozen_official_daily_max_market_unit"
+            )),
+            number(retained.get("market_contract_frozen_official_daily_max_native")),
+        )
+        current_values = (
+            number(current.get("official_daily_max_c")),
+            number(current.get("official_daily_max_market_unit")),
+            number(current.get("official_daily_max_native")),
+        )
+        if frozen_values != current_values:
+            observation = {
+                "observed_at_utc": collected_at,
+                "official_daily_max_c": current.get("official_daily_max_c"),
+                "official_daily_max_market_unit": current.get(
+                    "official_daily_max_market_unit"
+                ),
+                "official_daily_max_native": current.get(
+                    "official_daily_max_native"
+                ),
+                "official_source_unit": current.get("official_source_unit"),
+                "source_observed_at": current.get("source_observed_at"),
+                "source_payload_sha256": current.get("source_payload_sha256"),
+                "source_url": current.get("source_url"),
+                "source_detail": current.get("source_detail"),
+                "decision_influence": False,
+            }
+            observations = list(
+                retained.get("official_source_revision_observations") or []
+            )
+            revision_key = (
+                current_values,
+                observation.get("source_payload_sha256"),
+            )
+            known = {
+                (
+                    (
+                        number(row.get("official_daily_max_c")),
+                        number(row.get("official_daily_max_market_unit")),
+                        number(row.get("official_daily_max_native")),
+                    ),
+                    row.get("source_payload_sha256"),
+                )
+                for row in observations
+                if isinstance(row, dict)
+            }
+            if revision_key not in known:
+                observations.append(observation)
+                retained["latest_refresh_observation"] = {
+                    "checked_at_utc": collected_at,
+                    "status": "PROVEN",
+                    "reason": "later_source_revision_retained_without_contract_effect",
+                    "revised_official_daily_max_c": current.get(
+                        "official_daily_max_c"
+                    ),
+                    "decision_influence": False,
+                }
+            retained["official_source_revision_observations"] = observations
+            retained["market_contract_revision_ignored"] = True
+        return retained
+
+    retained.update({
         "finalization_monotonic_preserved": True,
         "latest_refresh_observation": {
             "checked_at_utc": collected_at,
@@ -1153,6 +1274,21 @@ def build(
         for key, value in previous_passports.items()
         if isinstance(value, dict)
     }
+    for passport in passports.values():
+        if (
+            passport.get("status") == "PROVEN"
+            and passport.get("source_finalized") is True
+            and number(passport.get("official_daily_max_c")) is not None
+        ):
+            passport.pop("passport_sha256", None)
+            passport["schema_version"] = PASSPORT_SCHEMA_VERSION
+            freeze_market_contract_evidence(
+                passport,
+                frozen_at=str(passport.get("collected_at_utc") or collected_at),
+            )
+            passport["passport_sha256"] = canonical_hash(
+                passport_identity_material(passport)
+            )
     requested_keys: set[str] = set()
     cached_control_finals = 0
     for request in requests:
@@ -1185,6 +1321,11 @@ def build(
                 "request_origins": request["request_origins"],
                 "control_case_ids": request["control_case_ids"],
             }
+            passport.pop("passport_sha256", None)
+            passport = freeze_market_contract_evidence(
+                passport,
+                frozen_at=str(prior_passport.get("collected_at_utc") or collected_at),
+            )
             passport["passport_sha256"] = canonical_hash(
                 passport_identity_material(passport)
             )
@@ -1232,22 +1373,29 @@ def build(
                 **base_passport(request, collected_at=collected_at),
                 "reason": "official_source_adapter_missing",
             }
-        if needs_native_unit_repair(prior_passport) and passport.get("status") != "PROVEN":
+        if needs_native_unit_repair(prior_passport):
             passport["legacy_lossy_evidence_retained"] = {
                 "schema_version": prior_passport.get("schema_version"),
                 "official_daily_max_c": prior_passport.get("official_daily_max_c"),
                 "reason": "whole_degree_celsius_cannot_prove_fahrenheit_bucket",
                 "decision_influence": False,
             }
-            passport["native_unit_repair_status"] = "NO_EVIDENCE"
+            if passport.get("status") == "PROVEN":
+                # A native-unit recollection repairs evidence that could never
+                # prove the original Fahrenheit bucket.  It is not a provider
+                # revision of an already valid contract freeze.
+                passport = freeze_market_contract_evidence(
+                    passport, frozen_at=collected_at
+                )
+                passport["native_unit_repair_status"] = "PROVEN"
+            else:
+                passport["native_unit_repair_status"] = "NO_EVIDENCE"
         else:
             passport = preserve_finalized_evidence(
                 passport,
                 prior_passport,
                 collected_at=collected_at,
             )
-            if request.get("native_unit_repair") is True:
-                passport["native_unit_repair_status"] = "PROVEN"
         passport["passport_sha256"] = canonical_hash(
             passport_identity_material(passport)
         )
