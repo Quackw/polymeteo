@@ -5,6 +5,7 @@ from pathlib import Path
 
 from work.build_active_market_coverage_reconciliation import build, runtime_source_stations
 from work.build_weather_core_data_integrity_audit import (
+    LIVE_LOOP_STALE_LIMIT_MINUTES,
     loop_integrity_warning_only,
     priority_board_identity_blockers,
     read_csv,
@@ -88,3 +89,7 @@ def test_bounded_integrity_warning_is_not_a_live_loop_failure() -> None:
         "failed_steps": ["refresh_market_quotes"],
         "warning_steps": ["build_project_integrity_audit"],
     })
+
+
+def test_live_loop_staleness_allows_configured_ten_minute_cadence() -> None:
+    assert LIVE_LOOP_STALE_LIMIT_MINUTES >= 15.0

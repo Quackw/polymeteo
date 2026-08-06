@@ -14,6 +14,8 @@ PM = Path(os.environ.get("WEATHER_HUNT_POLYMETEO_ROOT", "/Users/mac/Projects/pol
 CAL = Path(os.environ.get("WEATHER_HUNT_CAL_ROOT", "/Users/mac/Documents/Codex/2026-06-19/conformal-tail-calibrator"))
 OUT = ROOT / "outputs"
 RUN_DATE = datetime.now().astimezone().date().isoformat()
+LIVE_LOOP_INTERVAL_SEC = int(os.environ.get("WEATHER_HUNT_LIVE_INTERVAL_SEC", "600"))
+LIVE_LOOP_STALE_LIMIT_MINUTES = max(5.0, LIVE_LOOP_INTERVAL_SEC / 60.0 + 5.0)
 
 DAY_STATE = PM / "data/day_state.json"
 DAY_STATE_SHADOW = OUT / "weather_day_state_full_shadow.json"
@@ -203,7 +205,7 @@ def main() -> None:
     live_integrity_warning_only = loop_integrity_warning_only(live_loop)
 
     for label, loop, stale_limit in [
-        ("live pre-print", live_loop, 5),
+        ("live pre-print", live_loop, LIVE_LOOP_STALE_LIMIT_MINUTES),
         ("hot/scout", hot_loop, 8),
     ]:
         if loop["status"] not in {"ok", "running"}:

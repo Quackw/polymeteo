@@ -93,3 +93,7 @@ def test_bounded_integrity_warning_is_non_fatal_only_without_failed_steps() -> N
         "failed_steps": ["build_live_preprint_pult"],
         "warning_steps": ["build_project_integrity_audit"],
     })
+
+
+def test_live_loop_staleness_allows_configured_ten_minute_cadence() -> None:
+    assert guard.LIVE_LOOP_STALE_LIMIT_MINUTES >= 15.0

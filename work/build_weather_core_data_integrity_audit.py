@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -20,6 +21,8 @@ PM_CANDIDATES = [
 PM = next((path for path in PM_CANDIDATES if path.exists()), PM_CANDIDATES[0])
 OUT = ROOT / "outputs"
 RUN_DATE = datetime.now().astimezone().date().isoformat()
+LIVE_LOOP_INTERVAL_SEC = int(os.environ.get("WEATHER_HUNT_LIVE_INTERVAL_SEC", "600"))
+LIVE_LOOP_STALE_LIMIT_MINUTES = max(5.0, LIVE_LOOP_INTERVAL_SEC / 60.0 + 5.0)
 
 PULT = OUT / f"weather_live_preprint_pult_{RUN_DATE}.csv"
 JOURNAL = OUT / "weather_live_preprint_paper_journal.csv"
@@ -319,7 +322,7 @@ def main() -> None:
             blockers.append(f"live loop status={loop.get('status')}")
     if hot_loop.get("status") not in {"ok", "running"}:
         blockers.append(f"hot loop status={hot_loop.get('status')}")
-    if loop_age is None or loop_age > 5:
+    if loop_age is None or loop_age > LIVE_LOOP_STALE_LIMIT_MINUTES:
         blockers.append("live loop report stale")
     if hot_loop_age is None or hot_loop_age > 5:
         blockers.append("hot loop report stale")
