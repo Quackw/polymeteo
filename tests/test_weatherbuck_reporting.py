@@ -273,6 +273,35 @@ def test_settlement_refresh_includes_explicit_past_control_event(tmp_path: Path)
     }
 
 
+def test_settlement_refresh_includes_same_utc_day_airport_position(tmp_path: Path) -> None:
+    state_dir = tmp_path / "airport_degree_transition_shadow_v1"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps({
+            "active_positions": {
+                "ZGGG|2026-08-06": {
+                    "settlement_station": "ZGGG",
+                    "market_date": "2026-08-06",
+                    "token_id": "guangzhou-no-37",
+                }
+            },
+            "closed_positions": {},
+        }),
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 8, 6, 19, tzinfo=timezone.utc).date(),
+    )
+
+    assert "highest-temperature-in-guangzhou-on-august-6-2026" in slugs
+    readiness = settlement_refresh.airport_transition_settlement_readiness(tmp_path)
+    assert readiness["active_positions"] == 1
+    assert readiness["discoverable_positions"] == 1
+    assert readiness["ready"] is True
+
+
 def test_gamma_fetch_records_winning_yes_market(monkeypatch) -> None:
     payload = [{"markets": [{
         "slug": "highest-temperature-in-hong-kong-on-july-31-2026-27c",
@@ -569,6 +598,13 @@ def test_settlement_refresh_health_names_current_v9_cohort(
         "ready": True,
     }
     assert "degree_transition_v8" not in summary
+    assert summary["airport_transition_shadow_v1"] == {
+        "state_path": "airport_degree_transition_shadow_v1/state.json",
+        "active_positions": 0,
+        "discoverable_positions": 0,
+        "missing_positions": [],
+        "ready": True,
+    }
 
 
 def test_settlement_refresh_recovers_legacy_transition_slug_by_token(

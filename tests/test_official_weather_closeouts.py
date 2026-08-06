@@ -1536,6 +1536,35 @@ def test_premature_stored_final_is_quarantined_instead_of_monotonically_preserve
     assert retained["decision_influence"] is False
 
 
+def test_premature_freeze_is_detected_after_later_refresh_updates_collected_time() -> None:
+    request = {
+        "station": "ZGGG",
+        "market_date": "2026-08-06",
+        "station_timezone": "Asia/Shanghai",
+    }
+    premature = {
+        "status": "PROVEN",
+        "source_finalized": True,
+        "official_daily_max_c": 35.0,
+        "collected_at_utc": "2026-08-06T19:06:18Z",
+        "market_contract_frozen_at_utc": "2026-08-06T05:21:16Z",
+        "passport_sha256": "premature-passport",
+        "source_payload_sha256": "premature-source",
+    }
+
+    evidence = closeouts.premature_finalization_evidence(
+        premature,
+        request,
+        stations={"ZGGG": {"tz": "Asia/Shanghai"}},
+    )
+
+    assert evidence is not None
+    assert evidence["status"] == "BROKEN"
+    assert evidence["prior_finalized_at_utc"] == "2026-08-06T05:21:16Z"
+    assert evidence["prior_collected_at_utc"] == "2026-08-06T19:06:18Z"
+    assert evidence["station_day_collection_due_evidence"]["collection_due"] is False
+
+
 def test_bounded_nonfinal_to_final_poll_transition_is_recorded_without_claiming_exact_publication(
     tmp_path: Path,
 ) -> None:

@@ -1532,6 +1532,8 @@ def test_us_position_passport_keeps_fahrenheit_and_hashes() -> None:
     assert position["market_temperature_unit"] == "F"
     assert passport["version"] == BUILDER.POSITION_PASSPORT_VERSION
     assert passport["status"] == "PROVEN"
+    assert position["event_slug"] == raw["event_slug"]
+    assert position["icao"] == "KLGA"
     assert len(passport["passport_sha256"]) == 64
     assert len(passport["station_contract"]["contract_sha256"]) == 64
     health = BUILDER.build_health(payload, state)

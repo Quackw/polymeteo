@@ -36,11 +36,13 @@ DEGREE_TRANSITION_COHORT_DIRS = (
     Path("degree_transition_fee_v7"),
     Path("degree_transition_fee_v4"),
 )
+AIRPORT_TRANSITION_STATE = Path("airport_degree_transition_shadow_v1/state.json")
 LEGACY_EVENT_CITIES = {
     "EDDM": "munich",
     "EFHK": "helsinki",
     "EHAM": "amsterdam",
     "EPWA": "warsaw",
+    "LFPB": "paris",
     "LIMC": "milan",
     "LTFM": "istanbul",
     "NZWN": "wellington",
@@ -77,7 +79,19 @@ def legacy_transition_event_slug(position: dict[str, Any]) -> str:
     before the settlement adapter can close anything.
     """
 
-    icao = str(position.get("icao") or "").upper()
+    station_contract = (
+        (position.get("entry_passport") or {}).get("station_contract") or {}
+        if isinstance(position.get("entry_passport"), dict)
+        else {}
+    )
+    icao = str(
+        position.get("icao")
+        or position.get("settlement_station")
+        or position.get("market_station")
+        or station_contract.get("settlement_station")
+        or station_contract.get("market_station")
+        or ""
+    ).upper()
     city_slug = LEGACY_EVENT_CITIES.get(icao)
     if not city_slug:
         # The oldest rows stored only the display label, for example
@@ -287,6 +301,67 @@ def transition_state_slugs(out: Path, today: date) -> set[str]:
     return slugs
 
 
+def airport_transition_state_slugs(out: Path) -> set[str]:
+    """Discover every still-open airport-transition event.
+
+    Unlike the legacy cohorts, these positions are queried even on the same
+    UTC date.  The market API remains the authority for whether the event is
+    resolved, while Asian station days can legitimately finish before UTC
+    rollover.
+    """
+
+    state = read(out / AIRPORT_TRANSITION_STATE)
+    positions = state.get("active_positions") or {}
+    slugs: set[str] = set()
+    if not isinstance(positions, dict):
+        return slugs
+    for position in positions.values():
+        if not isinstance(position, dict):
+            continue
+        position_slugs = {
+            slug
+            for row in nested_rows(position)
+            if (slug := row_event_slug(row))
+        }
+        if not position_slugs:
+            fallback = legacy_transition_event_slug(position)
+            if fallback:
+                position_slugs.add(fallback)
+        slugs.update(position_slugs)
+    return slugs
+
+
+def airport_transition_settlement_readiness(out: Path) -> dict[str, Any]:
+    state = read(out / AIRPORT_TRANSITION_STATE)
+    positions = state.get("active_positions") or {}
+    if not isinstance(positions, dict):
+        positions = {}
+    missing: list[str] = []
+    discoverable = 0
+    for key, position in positions.items():
+        if not isinstance(position, dict):
+            missing.append(str(key))
+            continue
+        slugs = {
+            slug
+            for row in nested_rows(position)
+            if (slug := row_event_slug(row))
+        }
+        if not slugs and legacy_transition_event_slug(position):
+            slugs.add(legacy_transition_event_slug(position))
+        if slugs:
+            discoverable += 1
+        else:
+            missing.append(str(key))
+    return {
+        "state_path": str(AIRPORT_TRANSITION_STATE),
+        "active_positions": len(positions),
+        "discoverable_positions": discoverable,
+        "missing_positions": sorted(missing),
+        "ready": not missing,
+    }
+
+
 def cohort_settlement_readiness(
     out: Path,
     today: date,
@@ -477,6 +552,7 @@ def candidate_slugs(
     control_manifest: Path | None = None,
 ) -> set[str]:
     slugs = transition_state_slugs(out, today)
+    slugs.update(airport_transition_state_slugs(out))
     if control_manifest is not None:
         slugs.update(control_manifest_slugs(control_manifest, today))
     for path in sorted(out.glob("weather_strategy_arbiter_*.json")):
@@ -538,6 +614,7 @@ def refresh(
         out, today, control_manifest=control_manifest,
     ))
     cohort_readiness = cohort_settlement_readiness(out, today)
+    airport_readiness = airport_transition_settlement_readiness(out)
     unresolved = [
         slug for slug in slugs
         if (
@@ -563,6 +640,7 @@ def refresh(
         "fetched_this_run": len(fetched),
         "deferred_fetches": max(0, len(unresolved) - len(fetched)),
         "degree_transition_v9": cohort_readiness,
+        "airport_transition_shadow_v1": airport_readiness,
     }
     health_path = out / "PAIR_SETTLEMENT_HEALTH.json"
     health_incoming = health_path.with_name(health_path.name + ".incoming")

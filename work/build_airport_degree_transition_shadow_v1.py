@@ -386,6 +386,9 @@ def _position_identity(
         _canonical(passport).encode()
     ).hexdigest()
     return {
+        "event_slug": event.get("event_slug"),
+        "city": event.get("city"),
+        "icao": str(event.get("icao") or "").upper() or None,
         "settlement_station": contract["settlement_station"],
         "market_date": event.get("local_date"),
         "market_temperature_unit": contract["market_temperature_unit"],
@@ -597,6 +600,15 @@ def backfill_position_identities(
                 continue
             station, _, market_date = str(key).partition("|")
             event = events_by_key.get(str(key))
+            market_identity_before = _canonical(position)
+            if isinstance(event, Mapping):
+                for field, value in (
+                    ("event_slug", event.get("event_slug")),
+                    ("city", event.get("city")),
+                    ("icao", str(event.get("icao") or "").upper() or None),
+                ):
+                    if not position.get(field) and value not in {None, ""}:
+                        position[field] = value
             existing = position.get("entry_passport") or {}
             existing_contract = existing.get("station_contract") or {}
             existing_contract_material = {
@@ -617,6 +629,7 @@ def backfill_position_identities(
             if existing_valid and (
                 existing.get("status") == "PROVEN" or not isinstance(event, Mapping)
             ):
+                changed += _canonical(position) != market_identity_before
                 if existing.get("status") == "PROVEN":
                     proven += 1
                 else:
@@ -635,7 +648,7 @@ def backfill_position_identities(
                     {"icao": station, "local_date": market_date},
                     provenance="state_migration_without_atomic_event",
                 )
-            before = _canonical(position)
+            before = market_identity_before
             for field, value in identity.items():
                 position[field] = value
             changed += _canonical(position) != before

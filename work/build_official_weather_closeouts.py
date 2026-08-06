@@ -169,9 +169,13 @@ def premature_finalization_evidence(
         and prior.get("collected_at_utc")
     ):
         return None
+    finalized_at = str(
+        prior.get("market_contract_frozen_at_utc")
+        or prior.get("collected_at_utc")
+    )
     due = station_day_collection_due(
         request,
-        collected_at=str(prior["collected_at_utc"]),
+        collected_at=finalized_at,
         stations=stations,
     )
     if due.get("status") != "PROVEN" or due.get("collection_due") is not False:
@@ -181,6 +185,7 @@ def premature_finalization_evidence(
         "reason": "stored_final_preceded_station_local_rollover",
         "prior_passport_sha256": prior.get("passport_sha256"),
         "prior_collected_at_utc": prior.get("collected_at_utc"),
+        "prior_finalized_at_utc": finalized_at,
         "prior_official_daily_max_c": prior.get("official_daily_max_c"),
         "prior_source_payload_sha256": prior.get("source_payload_sha256"),
         "station_day_collection_due_evidence": due,
