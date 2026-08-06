@@ -1732,3 +1732,148 @@ def test_hko_fetches_target_date_final_when_live_archive_has_no_final() -> None:
     assert passport["status"] == "PROVEN"
     assert passport["official_daily_max_c"] == 28.4
     assert passport["source_detail"]["date"] == "2026-08-03"
+
+
+def test_unfinished_closeout_requests_retry_due_transient_final() -> None:
+    requests = closeouts.unfinished_closeout_requests(
+        {
+            "UUWW|2026-08-05": {
+                "station": "UUWW",
+                "market_date": "2026-08-05",
+                "status": "PARTIAL",
+                "reason": "noaa_wrh_daily_max_preliminary_not_finalized",
+                "source_finalized": False,
+                "source_kind": "noaa_wrh_timeseries",
+                "settlement_source": "NOAA WRH station time series",
+                "bucket_rule": "whole_degree_celsius",
+                "market_temperature_unit": "C",
+                "station_timezone": "Europe/Moscow",
+                "request_origins": ["paper_position"],
+            }
+        },
+        collected_at="2026-08-06T01:00:00+00:00",
+    )
+
+    assert requests == [{
+        "source_kind": "noaa_wrh_timeseries",
+        "settlement_source": "NOAA WRH station time series",
+        "bucket_rule": "whole_degree_celsius",
+        "market_temperature_unit": "C",
+        "station_timezone": "Europe/Moscow",
+        "request_origins": ["paper_position", "retained_nonfinal_retry"],
+        "control_case_ids": None,
+        "observed_event_slugs": None,
+        "station": "UUWW",
+        "market_date": "2026-08-05",
+        "retained_nonfinal_retry": True,
+    }]
+
+
+def test_unfinished_closeout_requests_skip_open_or_permanent_failure() -> None:
+    requests = closeouts.unfinished_closeout_requests(
+        {
+            "UUWW|2026-08-06": {
+                "station": "UUWW",
+                "market_date": "2026-08-06",
+                "status": "PARTIAL",
+                "reason": "noaa_wrh_daily_max_preliminary_not_finalized",
+                "source_finalized": False,
+                "source_kind": "noaa_wrh_timeseries",
+                "station_timezone": "Europe/Moscow",
+            },
+            "ZGSZ|2026-08-05": {
+                "station": "ZGSZ",
+                "market_date": "2026-08-05",
+                "status": "BROKEN",
+                "reason": "official_source_station_identity_conflict",
+                "source_finalized": False,
+                "source_kind": "wu_daily_history",
+                "station_timezone": "Asia/Shanghai",
+            },
+        },
+        collected_at="2026-08-06T01:00:00+00:00",
+    )
+
+    assert requests == []
+
+
+def test_unfinished_closeout_requests_keep_retrying_after_transient_fetch_failure() -> None:
+    requests = closeouts.unfinished_closeout_requests(
+        {
+            "LTFM|2026-08-05": {
+                "station": "LTFM",
+                "market_date": "2026-08-05",
+                "status": "NO_EVIDENCE",
+                "reason": "noaa_wrh_fetch_failed",
+                "source_finalized": False,
+                "source_kind": "noaa_wrh_timeseries",
+                "station_timezone": "Europe/Istanbul",
+            }
+        },
+        collected_at="2026-08-06T01:00:00+00:00",
+    )
+
+    assert len(requests) == 1
+    assert requests[0]["station"] == "LTFM"
+    assert requests[0]["retained_nonfinal_retry"] is True
+
+
+def test_build_refreshes_unrequested_transient_noaa_passport(tmp_path: Path) -> None:
+    previous = {
+        "station": "UUWW",
+        "market_date": "2026-08-05",
+        "status": "PARTIAL",
+        "reason": "noaa_wrh_daily_max_preliminary_not_finalized",
+        "source_finalized": False,
+        "source_kind": "noaa_wrh_timeseries",
+        "settlement_source": "NOAA WRH station time series",
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+        "station_timezone": "Europe/Moscow",
+        "request_origins": ["paper_position"],
+    }
+
+    payload = {
+        "STATION": [{
+            "STID": "UUWW",
+            "TIMEZONE": "Europe/Moscow",
+            "OBSERVATIONS": {
+                "date_time": [
+                    "2026-08-05T15:00:00+0300",
+                    "2026-08-05T23:50:00+0300",
+                    "2026-08-06T00:20:00+0300",
+                ],
+                "air_temp_set_1": [27.0, 26.0, 21.0],
+            },
+        }],
+    }
+
+    calls = 0
+
+    def noaa_opener(*_args, **_kwargs):
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            class TokenResponse(FakeWebResponse):
+                def read(self):
+                    return b"const mesoToken='testtoken123'"
+
+            return TokenResponse({})
+        return FakeWebResponse(payload)
+
+    board = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        previous={"passports": {"UUWW|2026-08-05": previous}},
+        collected_at="2026-08-06T01:00:00+00:00",
+        noaa_opener=noaa_opener,
+    )
+
+    passport = board["passports"]["UUWW|2026-08-05"]
+    assert passport["status"] == "PROVEN"
+    assert passport["source_finalized"] is True
+    assert passport["official_daily_max_c"] == 27.0
+    assert "retained_nonfinal_retry" in passport["request_origins"]
+    assert board["summary"]["requested"] == 1
+    assert board["summary"]["retained_unrequested"] == 0

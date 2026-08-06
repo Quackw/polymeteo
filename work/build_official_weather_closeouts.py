@@ -64,6 +64,12 @@ NONFINAL_PUBLICATION_REASONS = {
     "noaa_wrh_daily_max_preliminary_not_finalized",
     "station_day_registered_closeout_not_due",
 }
+TRANSIENT_CLOSEOUT_REASONS = NONFINAL_PUBLICATION_REASONS | {
+    "hko_final_fetch_failed",
+    "noaa_wrh_fetch_failed",
+    "noaa_wrh_station_or_date_observations_missing",
+    "wu_fetch_failed",
+}
 
 
 def now_utc() -> str:
@@ -601,6 +607,63 @@ def unfinished_observation_requests(
                 "control_case_ids", "observed_event_slugs", "request_error",
             )
         })
+    return rows
+
+
+def unfinished_closeout_requests(
+    previous_passports: dict[str, Any],
+    *,
+    collected_at: str,
+    stations: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Retry retained, temporarily non-final closeouts after station rollover.
+
+    A paper position can disappear from active state before an official source
+    publishes its final daily value.  Retaining the last passport without
+    polling it again would silently strand accounting at PARTIAL forever.
+
+    Only known publication-lag reasons are retried, and only when the station's
+    civil day is proven complete.  Permanent identity conflicts, malformed
+    passports, current/future days, and unknown timezones remain evidence gaps.
+    """
+
+    rows: list[dict[str, Any]] = []
+    for key, raw in previous_passports.items():
+        if not isinstance(raw, dict):
+            continue
+        if raw.get("status") == "PROVEN" and raw.get("source_finalized") is True:
+            continue
+        if str(raw.get("reason") or "") not in TRANSIENT_CLOSEOUT_REASONS:
+            continue
+        station_from_key, separator, date_from_key = str(key).partition("|")
+        station = str(raw.get("station") or station_from_key or "").strip().upper()
+        market_date = str(raw.get("market_date") or date_from_key or "").strip()
+        if not separator or not re.fullmatch(r"[A-Z0-9]{3,5}", station):
+            continue
+        request = {
+            field: raw.get(field)
+            for field in (
+                "source_kind", "settlement_source", "bucket_rule",
+                "market_temperature_unit", "station_timezone",
+                "request_origins", "control_case_ids", "observed_event_slugs",
+            )
+        }
+        request.update({
+            "station": station,
+            "market_date": market_date,
+            "retained_nonfinal_retry": True,
+        })
+        due = station_day_collection_due(
+            request,
+            collected_at=collected_at,
+            stations=stations,
+        )
+        if due.get("status") != "PROVEN" or due.get("collection_due") is not True:
+            continue
+        origins = set(request.get("request_origins") or [])
+        origins.add("retained_nonfinal_retry")
+        request["request_origins"] = sorted(origins)
+        rows.append(request)
     return rows
 
 
@@ -1900,6 +1963,13 @@ def build(
             merged["request_error"] = row["request_error"]
         requested_by_key[key] = merged
     for row in unfinished_observation_requests(previous_passports):
+        requested_by_key.setdefault(
+            f"{row['station']}|{row['market_date']}", row
+        )
+    for row in unfinished_closeout_requests(
+        previous_passports,
+        collected_at=collected_at,
+    ):
         requested_by_key.setdefault(
             f"{row['station']}|{row['market_date']}", row
         )
