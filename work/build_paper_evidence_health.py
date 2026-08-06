@@ -220,15 +220,26 @@ def build(
         for case in cases
         if isinstance(case, dict) and isinstance(case.get("single_monetary_paper_selection"), dict)
     ]
+    observation_only_selections = [
+        selection for selection in selections
+        if selection.get("selection_status")
+        == "best_executable_shadow_observation"
+    ]
+    entry_decision_selections = [
+        selection for selection in selections
+        if selection not in observation_only_selections
+    ]
     executable = sum(
         selection.get("entry_execution", {}).get("entry_execution_status") == "executable"
-        for selection in selections
+        for selection in entry_decision_selections
     )
     stale_or_missing = sum(
         selection.get("entry_execution", {}).get("entry_execution_status") == "unavailable"
-        for selection in selections
+        for selection in entry_decision_selections
     )
-    missing_entry_proof = len(selections) - executable - stale_or_missing
+    missing_entry_proof = (
+        len(entry_decision_selections) - executable - stale_or_missing
+    )
     legacy_v10_positions = (
         state.get("positions") if isinstance(state.get("positions"), dict) else {}
     )
@@ -1271,7 +1282,14 @@ def build(
             "book_to_entry",
             "PROVEN" if executable else "NO_EVIDENCE",
             "fresh_executable_entry_present" if executable else "no_fresh_executable_entry; observations retained",
-            {"selections": len(selections), "executable": executable, "unavailable_stale_or_missing": stale_or_missing, "missing_entry_execution_proof": missing_entry_proof},
+            {
+                "selections": len(selections),
+                "observation_only_selections": len(observation_only_selections),
+                "entry_decision_selections": len(entry_decision_selections),
+                "executable": executable,
+                "unavailable_stale_or_missing": stale_or_missing,
+                "missing_entry_execution_proof": missing_entry_proof,
+            },
         ),
         check(
             "replacement_economics",

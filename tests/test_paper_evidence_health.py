@@ -52,6 +52,29 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
 
 
+def test_observation_only_selection_is_not_reported_as_missing_entry_proof(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "degree_transition_v10_shadow/latest.json", {
+        "cases": [{
+            "single_monetary_paper_selection": {
+                "selection_status": "best_executable_shadow_observation",
+                "comparison_role": "current_yes",
+            },
+        }],
+    })
+
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "book_to_entry"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["evidence"]["selections"] == 1
+    assert check_row["evidence"]["observation_only_selections"] == 1
+    assert check_row["evidence"]["entry_decision_selections"] == 0
+    assert check_row["evidence"]["missing_entry_execution_proof"] == 0
+
+
 def test_current_contract_replay_with_live_side_effect_is_broken(
     tmp_path: Path,
 ) -> None:
