@@ -215,17 +215,32 @@ def _official_weather_index(closeouts: Mapping[str, Any] | None) -> dict[str, di
         and isinstance(closeouts.get("passports"), Mapping)
         else {}
     )
-    return {
-        str(key): {
+    result: dict[str, dict[str, Any]] = {}
+    for key, row in passports.items():
+        if not (
+            isinstance(row, Mapping)
+            and row.get("status") == "PROVEN"
+            and row.get("official_daily_max_c") is not None
+        ):
+            continue
+        reconciliation = (
+            row.get("market_settlement_reconciliation")
+            if isinstance(row.get("market_settlement_reconciliation"), Mapping)
+            else {}
+        )
+        result[str(key)] = {
             "official_final_c": row.get("official_daily_max_c"),
             "source_status": row.get("status"),
             "passport_sha256": row.get("passport_sha256"),
+            "market_settlement_status": reconciliation.get("status"),
+            "official_market_bucket": reconciliation.get(
+                "official_market_bucket"
+            ),
+            "official_source_bucket": reconciliation.get(
+                "official_source_bucket"
+            ),
         }
-        for key, row in passports.items()
-        if isinstance(row, Mapping)
-        and row.get("status") == "PROVEN"
-        and row.get("official_daily_max_c") is not None
-    }
+    return result
 
 
 def monetary_rejection_reasons(event: Mapping[str, Any]) -> list[str]:
@@ -393,6 +408,7 @@ def replay(
     for icao, local_date in sorted(all_cases):
         key = f"{icao}|{local_date}"
         position = closed.get(key) or active.get(key)
+        official_case_weather = official_weather.get(key) or {}
         input_evidence = expected.get((icao, local_date)) or {}
         input_status = str(
             input_evidence.get("status")
@@ -427,9 +443,21 @@ def replay(
             ),
             "official_weather_final_status": (
                 "PROVEN"
-                if isinstance(position, Mapping)
-                and position.get("official_weather_result_confirmed") is True
+                if official_case_weather.get("source_status") == "PROVEN"
                 else "NO_EVIDENCE"
+            ),
+            "official_weather_final_c": official_case_weather.get(
+                "official_final_c"
+            ),
+            "official_market_settlement_status": (
+                official_case_weather.get("market_settlement_status")
+                or "NO_EVIDENCE"
+            ),
+            "official_market_bucket": official_case_weather.get(
+                "official_market_bucket"
+            ),
+            "official_source_bucket": official_case_weather.get(
+                "official_source_bucket"
             ),
             "paper_pnl_status": "PROVEN" if key in closed else "NO_EVIDENCE",
             "pnl_after_costs_usd": (

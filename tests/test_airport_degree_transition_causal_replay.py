@@ -190,6 +190,38 @@ def test_replay_report_keeps_expected_case_without_snapshot():
     assert report["case_results"][0]["causal_snapshot_count"] == 0
 
 
+def test_replay_reports_official_result_without_fabricating_a_position():
+    report = replay(
+        [], {"rows": []}, stake_usd=1.0, fee_rate=0.05,
+        expected_cases={
+            ("EHAM", "2026-08-03"): {
+                "status": "NO_EVIDENCE",
+                "missing_evidence": ["same_generation_weather_model_books"],
+            }
+        },
+        official_weather_closeouts={"passports": {
+            "EHAM|2026-08-03": {
+                "status": "PROVEN",
+                "official_daily_max_c": 31.0,
+                "passport_sha256": "abc",
+                "market_settlement_reconciliation": {
+                    "status": "PROVEN",
+                    "official_market_bucket": "31",
+                    "official_source_bucket": "31",
+                },
+            }
+        }},
+    )
+
+    case = report["case_results"][0]
+    assert case["official_weather_final_status"] == "PROVEN"
+    assert case["official_weather_final_c"] == 31.0
+    assert case["official_market_settlement_status"] == "PROVEN"
+    assert case["official_market_bucket"] == "31"
+    assert case["selected_position_status"] == "NO_EVIDENCE"
+    assert case["paper_pnl_status"] == "NO_EVIDENCE"
+
+
 def test_replay_separates_repeated_selection_from_actual_money_movement(
     tmp_path, monkeypatch,
 ):
