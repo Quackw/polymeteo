@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -30,6 +31,30 @@ from work.compare_v11_v12_causal import (  # noqa: E402
 
 SCHEMA = "source_aligned_v12_forward_score_v1"
 STATE_SCHEMA = "source_aligned_v12_forward_state_v1"
+
+
+def advise_sequential(fd: int) -> None:
+    function = getattr(os, "posix_fadvise", None)
+    advice = getattr(os, "POSIX_FADV_SEQUENTIAL", None)
+    if function is None or advice is None:
+        return
+    try:
+        function(fd, 0, 0, advice)
+    except OSError:
+        pass
+
+
+def discard_read_cache(fd: int, offset: int, length: int) -> None:
+    """Release journal pages already copied into the parsed line buffer."""
+
+    function = getattr(os, "posix_fadvise", None)
+    advice = getattr(os, "POSIX_FADV_DONTNEED", None)
+    if function is None or advice is None or length <= 0:
+        return
+    try:
+        function(fd, offset, length, advice)
+    except OSError:
+        pass
 
 
 def compact_selection(record: dict[str, Any], event: dict[str, Any]) -> dict[str, Any]:
@@ -96,8 +121,10 @@ def ingest(
             continue
         try:
             with path.open("rb") as stream:
+                advise_sequential(stream.fileno())
                 stream.seek(offset)
                 while True:
+                    line_offset = stream.tell()
                     line = stream.readline()
                     if not line:
                         break
@@ -105,6 +132,7 @@ def ingest(
                         # Do not consume a writer's incomplete final record.
                         stream.seek(-len(line), 1)
                         break
+                    discard_read_cache(stream.fileno(), line_offset, len(line))
                     try:
                         record = json.loads(line)
                     except json.JSONDecodeError:
