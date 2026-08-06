@@ -21,6 +21,33 @@ def test_closeout_wu_registry_is_self_contained_and_unit_safe() -> None:
     assert stations["ZGSZ"]["source_url"].endswith("/cn/shenzhen/ZGSZ")
 
 
+def test_multiple_control_manifests_preserve_duplicate_station_day_origins(
+    tmp_path: Path,
+) -> None:
+    first = tmp_path / "screenshots.json"
+    second = tmp_path / "peak_backfill.json"
+    first.write_text(json.dumps({"requests": [{
+        "case_id": "SCREENSHOT_ZUCK_2026_08_04",
+        "station": "ZUCK",
+        "market_date": "2026-08-04",
+        "market_temperature_unit": "C",
+    }]}), encoding="utf-8")
+    second.write_text(json.dumps({"requests": [{
+        "case_id": "PEAK_PROFILE_ZUCK_2026_08_04",
+        "station": "ZUCK",
+        "market_date": "2026-08-04",
+        "market_temperature_unit": "C",
+    }]}), encoding="utf-8")
+
+    requests = closeouts.load_control_manifests([first, second])
+
+    assert len(requests) == 2
+    assert [row["control_case_ids"] for row in requests] == [
+        ["SCREENSHOT_ZUCK_2026_08_04"],
+        ["PEAK_PROFILE_ZUCK_2026_08_04"],
+    ]
+
+
 def position(station: str, source: str, market_date: str = "2026-08-03") -> dict:
     return {
         "settlement_station": station,

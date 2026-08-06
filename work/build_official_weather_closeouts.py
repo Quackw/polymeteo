@@ -556,6 +556,18 @@ def load_control_manifest(path: Path) -> list[dict[str, Any]]:
     return control_manifest_requests(payload)
 
 
+def load_control_manifests(paths: list[Path]) -> list[dict[str, Any]]:
+    """Load independent request cohorts without merging away provenance.
+
+    The normal request merge in :func:`build` owns station/day de-duplication
+    and combines every ``control_case_id``.  Keeping manifests independent at
+    this boundary lets screenshot controls and forward peak-profile backfills
+    evolve separately while preserving both origins on duplicate station days.
+    """
+
+    return [row for path in paths for row in load_control_manifest(path)]
+
+
 def observation_board_requests(payload: Any) -> list[dict[str, Any]]:
     """Register every observed station/day, independently of paper entries."""
 
@@ -2996,7 +3008,7 @@ def main() -> int:
         default=ROOT / "outputs/post_peak_upper_no_v11_forward/state.json",
     )
     parser.add_argument("--state", type=Path, action="append", default=[])
-    parser.add_argument("--request-manifest", type=Path)
+    parser.add_argument("--request-manifest", type=Path, action="append", default=[])
     parser.add_argument("--observation-board", type=Path)
     parser.add_argument("--market-replay-report", type=Path, action="append", default=[])
     parser.add_argument("--market-settlement-cache", type=Path)
@@ -3027,11 +3039,7 @@ def main() -> int:
         hko_archive=args.hko_archive,
         previous=previous,
         additional_states=[read_json(path, {}) for path in args.state],
-        additional_requests=(
-            load_control_manifest(args.request_manifest)
-            if args.request_manifest is not None
-            else []
-        ) + (
+        additional_requests=load_control_manifests(args.request_manifest) + (
             observation_board_requests(read_json(args.observation_board, {}))
             if args.observation_board is not None
             else []
