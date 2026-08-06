@@ -995,6 +995,11 @@ def separate_peak_profile_case_ids(passport: dict[str, Any]) -> None:
     moved = {value for value in control_ids if value.startswith("PEAK_PROFILE_")}
     passport["control_case_ids"] = sorted(control_ids - moved)
     passport["peak_profile_case_ids"] = sorted(peak_ids | moved)
+    if not passport["control_case_ids"]:
+        # Reconciliation is derived from a real market control.  A stale
+        # value left by the first peak-backfill canary is not evidence and
+        # must not keep a profile-only passport falsely red.
+        passport.pop("market_settlement_reconciliation", None)
 
 
 def base_passport(request: dict[str, Any], *, collected_at: str) -> dict[str, Any]:

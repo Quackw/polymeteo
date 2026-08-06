@@ -61,6 +61,7 @@ def test_peak_profile_ids_are_removed_from_market_reconciliation_scope() -> None
             "PEAK_PROFILE_ZUCK_2026-08-04",
         ],
         "peak_profile_case_ids": [],
+        "market_settlement_reconciliation": {"status": "NO_EVIDENCE"},
     }
 
     closeouts.separate_peak_profile_case_ids(passport)
@@ -69,6 +70,17 @@ def test_peak_profile_ids_are_removed_from_market_reconciliation_scope() -> None
     assert passport["peak_profile_case_ids"] == [
         "PEAK_PROFILE_ZUCK_2026-08-04"
     ]
+    assert passport["market_settlement_reconciliation"] == {
+        "status": "NO_EVIDENCE"
+    }
+
+    profile_only = {
+        "control_case_ids": ["PEAK_PROFILE_CYYZ_2026-08-03"],
+        "market_settlement_reconciliation": {"status": "NO_EVIDENCE"},
+    }
+    closeouts.separate_peak_profile_case_ids(profile_only)
+    assert profile_only["control_case_ids"] == []
+    assert "market_settlement_reconciliation" not in profile_only
 
 
 def position(station: str, source: str, market_date: str = "2026-08-03") -> dict:
