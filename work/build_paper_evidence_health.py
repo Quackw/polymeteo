@@ -381,6 +381,33 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
         and row.get("official_daily_max_c") is not None
         for row in closeout_passports.values()
     )
+    proven_closeout_rows = [
+        row for row in closeout_passports.values()
+        if isinstance(row, dict)
+        and row.get("status") == "PROVEN"
+        and row.get("source_finalized") is True
+        and row.get("official_daily_max_c") is not None
+    ]
+    freeze_valid_rows = [
+        row for row in proven_closeout_rows
+        if row.get("market_contract_freeze_policy")
+        == "first_published_value_no_later_revisions"
+        and row.get("market_contract_frozen_at_utc")
+        and row.get("market_contract_frozen_official_daily_max_c") is not None
+        and row.get("market_contract_freeze_evidence_basis")
+        == "first_proven_provider_value_observed_by_collector"
+        and row.get("market_contract_initial_publication_status")
+        in {"PROVEN", "NO_EVIDENCE", "BROKEN"}
+    ]
+    freeze_invalid = len(proven_closeout_rows) - len(freeze_valid_rows)
+    initial_publication_proven = sum(
+        row.get("market_contract_initial_publication_status") == "PROVEN"
+        for row in freeze_valid_rows
+    )
+    retained_revision_observations = sum(
+        len(row.get("official_source_revision_observations") or [])
+        for row in freeze_valid_rows
+    )
     closeout_reconciliations = [
         row.get("market_settlement_reconciliation")
         for row in closeout_passports.values()
@@ -648,6 +675,31 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
                 "requested": len(closeout_passports),
                 "proven": closeout_proven,
                 "no_evidence": len(closeout_passports) - closeout_proven,
+            },
+        ),
+        check(
+            "official_weather_contract_freeze",
+            "BROKEN" if freeze_invalid else
+            "PROVEN" if freeze_valid_rows
+            and initial_publication_proven == len(freeze_valid_rows)
+            else "NO_EVIDENCE",
+            "one_or_more_proven_finals_lack_immutable_contract_freeze"
+            if freeze_invalid else
+            "all_proven_finals_have_causal_initial_publication_freeze"
+            if freeze_valid_rows
+            and initial_publication_proven == len(freeze_valid_rows)
+            else "contract_freeze_present_but_initial_publication_not_causally_proven"
+            if freeze_valid_rows else
+            "no_proven_official_final_available_for_contract_freeze",
+            {
+                "proven_finals": len(proven_closeout_rows),
+                "freeze_valid": len(freeze_valid_rows),
+                "freeze_invalid": freeze_invalid,
+                "initial_publication_proven": initial_publication_proven,
+                "initial_publication_no_evidence": (
+                    len(freeze_valid_rows) - initial_publication_proven
+                ),
+                "retained_revision_observations": retained_revision_observations,
             },
         ),
         check(

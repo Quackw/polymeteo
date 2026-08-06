@@ -36,6 +36,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["v12_decision_journal"]["state"] == "NO_EVIDENCE"
     assert checks["v11_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["official_weather_closeout_passports"]["state"] == "NO_EVIDENCE"
+    assert checks["official_weather_contract_freeze"]["state"] == "NO_EVIDENCE"
     assert checks["official_weather_market_settlement_alignment"]["state"] == "NO_EVIDENCE"
     assert checks["v11_v12_causal_comparison"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_runtime_contract"]["state"] == "NO_EVIDENCE"
@@ -76,6 +77,55 @@ def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None
     )
     assert check_row["evidence"] == {
         "requested": 2, "proven": 1, "no_evidence": 1,
+    }
+    checks = {row["invariant"]: row for row in report["checks"]}
+    assert checks["official_weather_contract_freeze"]["state"] == "BROKEN"
+
+
+def test_contract_freeze_is_visible_without_false_initial_publication_proof(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "passports": {
+            "HKO|2026-08-03": {
+                "status": "PROVEN",
+                "source_finalized": True,
+                "date_aligned": True,
+                "station_aligned": True,
+                "official_daily_max_c": 28.4,
+                "market_contract_freeze_policy": (
+                    "first_published_value_no_later_revisions"
+                ),
+                "market_contract_freeze_evidence_basis": (
+                    "first_proven_provider_value_observed_by_collector"
+                ),
+                "market_contract_frozen_at_utc": "2026-08-04T01:00:00Z",
+                "market_contract_frozen_official_daily_max_c": 28.4,
+                "market_contract_initial_publication_status": "NO_EVIDENCE",
+                "official_source_revision_observations": [{
+                    "official_daily_max_c": 28.6,
+                    "decision_influence": False,
+                }],
+            },
+        },
+    })
+
+    report = build(tmp_path)
+    row = next(
+        item for item in report["checks"]
+        if item["invariant"] == "official_weather_contract_freeze"
+    )
+    assert row["state"] == "NO_EVIDENCE"
+    assert row["reason"] == (
+        "contract_freeze_present_but_initial_publication_not_causally_proven"
+    )
+    assert row["evidence"] == {
+        "proven_finals": 1,
+        "freeze_valid": 1,
+        "freeze_invalid": 0,
+        "initial_publication_proven": 0,
+        "initial_publication_no_evidence": 1,
+        "retained_revision_observations": 1,
     }
 
 
@@ -318,6 +368,15 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                     "date_aligned": True,
                     "station_aligned": True,
                     "official_daily_max_c": 31.0,
+                    "market_contract_freeze_policy": (
+                        "first_published_value_no_later_revisions"
+                    ),
+                    "market_contract_freeze_evidence_basis": (
+                        "first_proven_provider_value_observed_by_collector"
+                    ),
+                    "market_contract_frozen_at_utc": "2026-08-04T01:00:00Z",
+                    "market_contract_frozen_official_daily_max_c": 31.0,
+                    "market_contract_initial_publication_status": "PROVEN",
                     "control_case_ids": ["COMPLETE_CHAIN_CONTROL"],
                     "market_settlement_reconciliation": {
                         "status": "PROVEN",
