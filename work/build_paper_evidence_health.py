@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import sys
 import tempfile
 from datetime import datetime, timezone
@@ -76,8 +77,24 @@ def age_minutes(value: Any, now: datetime) -> float | None:
     return max(0.0, (now - observed.astimezone(timezone.utc)).total_seconds() / 60.0)
 
 
-def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
+def build(
+    outputs: Path,
+    *,
+    now: datetime | None = None,
+    disk_usage: Any | None = None,
+) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
+    try:
+        usage = disk_usage or shutil.disk_usage(outputs)
+        disk_total = int(usage.total)
+        disk_used = int(usage.used)
+        disk_free = int(usage.free)
+        disk_used_percent = (
+            round(disk_used / disk_total * 100.0, 3) if disk_total else None
+        )
+    except OSError:
+        disk_total = disk_used = disk_free = 0
+        disk_used_percent = None
     board = read_json(outputs / "degree_transition_v10_shadow" / "latest.json")
     forward = read_json(outputs / "degree_transition_v10_forward" / "report.json")
     state = read_json(outputs / "degree_transition_v10_forward" / "state.json")
@@ -444,6 +461,29 @@ def build(outputs: Path, *, now: datetime | None = None) -> dict[str, Any]:
     city_current_no_evidence = int(city_summary.get("current_day_no_evidence") or 0)
     city_current_events = int(city_summary.get("current_day_events") or 0)
     checks = [
+        check(
+            "storage_capacity",
+            "BROKEN" if disk_used_percent is not None
+            and disk_used_percent >= 95.0 else
+            "NO_EVIDENCE" if disk_used_percent is None
+            or disk_used_percent >= 85.0 else "PROVEN",
+            "output_filesystem_at_or_above_critical_capacity"
+            if disk_used_percent is not None and disk_used_percent >= 95.0 else
+            "output_filesystem_capacity_warning"
+            if disk_used_percent is not None and disk_used_percent >= 85.0 else
+            "output_filesystem_usage_below_warning_threshold"
+            if disk_used_percent is not None else
+            "output_filesystem_capacity_unavailable",
+            {
+                "total_bytes": disk_total or None,
+                "used_bytes": disk_used or None,
+                "free_bytes": disk_free or None,
+                "used_percent": disk_used_percent,
+                "warning_percent": 85.0,
+                "critical_percent": 95.0,
+                "decision_influence": False,
+            },
+        ),
         check(
             "health_input_snapshot",
             "BROKEN"

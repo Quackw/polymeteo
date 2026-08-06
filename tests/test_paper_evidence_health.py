@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
 import sys
+from types import SimpleNamespace
 
 from work.build_paper_evidence_health import build
 
@@ -27,6 +28,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert report["overall_status"] == "BROKEN"  # missing safety boundary is unsafe
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["weather_to_book_generation"]["state"] == "NO_EVIDENCE"
+    assert checks["storage_capacity"]["state"] == "PROVEN"
     assert checks["health_input_snapshot"]["state"] == "NO_EVIDENCE"
     assert checks["city_station_day_contracts"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["state"] == "NO_EVIDENCE"
@@ -44,6 +46,23 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["airport_transition_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_official_settlement_pnl"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
+
+
+def test_critical_storage_pressure_is_broken_before_writes_fail(
+    tmp_path: Path,
+) -> None:
+    report = build(
+        tmp_path,
+        disk_usage=SimpleNamespace(total=1000, used=960, free=40),
+    )
+    row = next(
+        item for item in report["checks"]
+        if item["invariant"] == "storage_capacity"
+    )
+    assert row["state"] == "BROKEN"
+    assert row["reason"] == "output_filesystem_at_or_above_critical_capacity"
+    assert row["evidence"]["used_percent"] == 96.0
+    assert row["evidence"]["decision_influence"] is False
 
 
 def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None:
