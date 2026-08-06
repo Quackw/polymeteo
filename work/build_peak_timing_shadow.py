@@ -24,6 +24,7 @@ from core.peak_timing_advisory import (  # noqa: E402
     build_peak_timing_advisory,
     detect_first_sustained_repricing,
 )
+from core.official_peak_profile import forward_peak_for_station  # noqa: E402
 
 
 STATE_SCHEMA = "peak_timing_shadow_state_v2"
@@ -32,6 +33,7 @@ DEFAULT_PROFILES = ROOT / "config/peak_timing_profiles.json"
 DEFAULT_OUTPUT_DIR = ROOT / "outputs/peak_timing_shadow_v2"
 DEFAULT_PAPER_CANDIDATES = ROOT / "outputs/next_degree_selector_shadow.json"
 DEFAULT_LADDER_LATEST = ROOT / "outputs/temperature_ladder_books/weather_latest.json"
+DEFAULT_OFFICIAL_CLOSEOUTS = ROOT / "outputs/official_weather_closeouts/latest.json"
 DEFAULT_MARKET_BOOK_DIRS = (
     ROOT / "outputs/temperature_ladder_books",
     ROOT / "outputs/us_temperature_ladder_books",
@@ -1176,6 +1178,7 @@ def build_rows(
     profiles_payload: dict[str, Any],
     *,
     now: datetime,
+    official_closeouts: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     profiles = (
         profiles_payload.get("stations")
@@ -1221,8 +1224,19 @@ def build_rows(
         )
         if cutoff is not None and cutoff > recorded:
             continue
+        official_profile = forward_peak_for_station(
+            official_closeouts or {},
+            station,
+            local_date=local_date,
+            captured_at_utc=recorded,
+        )
         profile = profiles.get(station) if isinstance(profiles.get(station), dict) else {}
-        if profile:
+        if official_profile.get("status") == "PROVEN":
+            profile = {
+                **official_profile,
+                "profile_basis": "city_history",
+            }
+        elif profile:
             profile = {**profile, "profile_basis": "city_history"}
         else:
             region_name = str(station_regions.get(station) or "")
@@ -1256,7 +1270,11 @@ def build_rows(
             profile,
             global_source_end=source_end,
             global_generated_at=profiles_generated_at,
-            profiles_declared_clean=profiles_clean,
+            profiles_declared_clean=(
+                profiles_clean
+                or profile.get("profile_source")
+                == "official_weather_closeouts_station_specific"
+            ),
             city_passport=passport,
         )
         context = physical_context(weather_row, now=now)
@@ -1430,6 +1448,7 @@ def run(
     market_book_dirs: tuple[Path, ...] = (),
     paper_candidates: Path | None = None,
     ladder_latest: Path | None = None,
+    official_closeouts: Path | None = None,
 ) -> dict[str, Any]:
     weather_rows, source_read = read_latest_weather_rows_incremental(
         fifth_journal,
@@ -1442,10 +1461,14 @@ def run(
         not_after=now,
     )
     profiles_payload = read_json(profiles)
+    official_closeouts_payload = (
+        read_json(official_closeouts) if official_closeouts is not None else {}
+    )
     rows = build_rows(
         weather_rows,
         profiles_payload,
         now=now,
+        official_closeouts=official_closeouts_payload,
     )
     if market_book_dirs:
         market_quotes, frozen_first, market_read = read_market_quotes_incremental(
@@ -1478,6 +1501,9 @@ def run(
         "mode": "shadow_only",
         "source_fifth_journal": str(fifth_journal),
         "source_profiles": str(profiles),
+        "source_official_closeouts": (
+            str(official_closeouts) if official_closeouts is not None else None
+        ),
         "source_paper_candidates": (
             str(paper_candidates) if paper_candidates is not None else None
         ),
@@ -1491,6 +1517,12 @@ def run(
             ),
             "city_history_rows": sum(
                 1 for row in rows if row.get("profile_basis") == "city_history"
+            ),
+            "official_forward_profile_rows": sum(
+                1
+                for row in rows
+                if row.get("profile_source")
+                == "official_weather_closeouts_station_specific"
             ),
             "regional_prior_rows": sum(
                 1 for row in rows if row.get("profile_basis") == "regional_prior"
@@ -1578,6 +1610,11 @@ def main() -> int:
     )
     parser.add_argument("--now")
     parser.add_argument("--ladder-latest", type=Path, default=DEFAULT_LADDER_LATEST)
+    parser.add_argument(
+        "--official-closeouts",
+        type=Path,
+        default=DEFAULT_OFFICIAL_CLOSEOUTS,
+    )
     args = parser.parse_args()
     now = parse_time(args.now) if args.now else datetime.now(timezone.utc)
     if now is None:
@@ -1590,6 +1627,7 @@ def main() -> int:
         market_book_dirs=tuple(args.market_book_dirs or DEFAULT_MARKET_BOOK_DIRS),
         paper_candidates=args.paper_candidates,
         ladder_latest=args.ladder_latest,
+        official_closeouts=args.official_closeouts,
     )
     print(
         json.dumps(

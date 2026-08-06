@@ -649,6 +649,9 @@ def build_peak_timing_advisory(
         "profile_basis": (
             profile.get("profile_basis") if profile_eligible else None
         ),
+        "profile_source": (
+            profile.get("profile_source") if profile_eligible else None
+        ),
         "profile_region": (
             profile.get("profile_region") if profile_eligible else None
         ),

@@ -142,10 +142,53 @@ def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None
         "one_or_more_station_date_official_weather_closeouts_lack_evidence"
     )
     assert check_row["evidence"] == {
-        "requested": 2, "proven": 1, "no_evidence": 1,
+        "total_passports": 2,
+        "requested_this_refresh": None,
+        "retained_unrequested": None,
+        "proven_total": 1,
+        "no_evidence_total": 1,
+        "expected_pending": 0,
+        "unexpected_missing": 1,
     }
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["official_weather_contract_freeze"]["state"] == "BROKEN"
+
+
+def test_not_due_official_closeouts_are_explicit_pending_not_missing(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "summary": {"requested": 2, "retained_unrequested": 1},
+        "passports": {
+            "EPWA|2026-08-06": {
+                "status": "NO_EVIDENCE",
+                "reason": "station_day_registered_closeout_not_due",
+            },
+            "HKO|2026-08-06": {
+                "status": "NO_EVIDENCE",
+                "reason": "hko_final_not_published",
+            },
+        },
+    })
+
+    report = build(tmp_path)
+    check_row = next(
+        row for row in report["checks"]
+        if row["invariant"] == "official_weather_closeout_passports"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["reason"] == (
+        "registered_closeouts_pending_publication_no_overdue_gap"
+    )
+    assert check_row["evidence"] == {
+        "total_passports": 2,
+        "requested_this_refresh": 2,
+        "retained_unrequested": 1,
+        "proven_total": 0,
+        "no_evidence_total": 2,
+        "expected_pending": 2,
+        "unexpected_missing": 0,
+    }
 
 
 def test_contract_freeze_is_visible_without_false_initial_publication_proof(

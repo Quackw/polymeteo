@@ -73,6 +73,90 @@ def test_station_profile_provenance_is_not_overwritten_by_global_cutoff() -> Non
     assert profile["official_clean"] is True
 
 
+def _epwa_closeouts(collected_at: str) -> dict:
+    passports = {}
+    for local_date, peak in (
+        ("2026-07-31", "14:00"),
+        ("2026-08-04", "15:00"),
+        ("2026-08-05", "15:00"),
+    ):
+        passports[f"EPWA|{local_date}"] = {
+            "station": "EPWA",
+            "status": "PROVEN",
+            "source_finalized": True,
+            "date_aligned": True,
+            "station_aligned": True,
+            "settlement_source_identity_status": "PROVEN",
+            "collected_at_utc": collected_at,
+            "source_detail": {
+                "wu_web_history_observation": {
+                    "status": "PROVEN",
+                    "first_daily_max_local_time": peak,
+                }
+            },
+        }
+    return {"passports": passports}
+
+
+def _epwa_weather(recorded_at: str, cutoff_at: str) -> dict:
+    return {
+        "icao": "EPWA",
+        "city": "Warsaw",
+        "local_date": "2026-08-06",
+        "recorded_at_utc": recorded_at,
+        "source_cutoff_utc": cutoff_at,
+        "weather_snapshot": {},
+    }
+
+
+def _sparse_epwa_profiles() -> dict:
+    return {
+        "source_window": {"end_local_date": "2026-07-27"},
+        "profiles_are_official_clean": True,
+        "generated_at_utc": "2026-07-28T16:15:00Z",
+        "stations": {
+            "EPWA": {
+                "sample_count": 1,
+                "median_peak_local": "08:35",
+            }
+        },
+    }
+
+
+def test_official_forward_profile_is_not_used_before_it_was_collected() -> None:
+    rows = shadow.build_rows(
+        {("EPWA", "2026-08-06"): _epwa_weather(
+            "2026-08-06T13:10:00Z", "2026-08-06T13:09:00Z"
+        )},
+        _sparse_epwa_profiles(),
+        now=datetime(2026, 8, 6, 13, 10, tzinfo=timezone.utc),
+        official_closeouts=_epwa_closeouts("2026-08-06T13:23:20Z"),
+    )
+
+    assert rows[0]["profile_sample_count"] == 1
+    assert rows[0]["profile_source"] is None
+    assert rows[0]["expected_peak_local"]["p50"] == "08:35"
+
+
+def test_official_forward_profile_replaces_sparse_profile_after_collection() -> None:
+    rows = shadow.build_rows(
+        {("EPWA", "2026-08-06"): _epwa_weather(
+            "2026-08-06T13:30:00Z", "2026-08-06T13:29:00Z"
+        )},
+        _sparse_epwa_profiles(),
+        now=datetime(2026, 8, 6, 13, 30, tzinfo=timezone.utc),
+        official_closeouts=_epwa_closeouts("2026-08-06T13:23:20Z"),
+    )
+
+    assert rows[0]["profile_sample_count"] == 3
+    assert rows[0]["profile_source"] == (
+        "official_weather_closeouts_station_specific"
+    )
+    assert rows[0]["expected_peak_local"] == {
+        "p10": "14:12", "p50": "15:00", "p90": "15:00",
+    }
+
+
 def test_shadow_builder_keeps_latest_cutoff_safe_row_and_is_non_blocking(
     tmp_path: Path,
 ) -> None:

@@ -492,6 +492,26 @@ def build(
         and row.get("official_daily_max_c") is not None
         for row in closeout_passports.values()
     )
+    closeout_no_evidence_rows = [
+        row for row in closeout_passports.values()
+        if isinstance(row, dict) and row.get("status") != "PROVEN"
+    ]
+    expected_closeout_pending_reasons = {
+        "station_day_registered_closeout_not_due",
+        "hko_final_not_published",
+    }
+    closeout_expected_pending = sum(
+        row.get("reason") in expected_closeout_pending_reasons
+        for row in closeout_no_evidence_rows
+    )
+    closeout_unexpected_missing = (
+        len(closeout_no_evidence_rows) - closeout_expected_pending
+    )
+    closeout_board_summary = (
+        official_closeouts.get("summary")
+        if isinstance(official_closeouts.get("summary"), dict)
+        else {}
+    )
     proven_closeout_rows = [
         row for row in closeout_passports.values()
         if isinstance(row, dict)
@@ -926,13 +946,21 @@ def build(
             else "NO_EVIDENCE",
             "all_requested_station_date_official_daily_maxima_finalized_and_archived"
             if closeout_passports and closeout_proven == len(closeout_passports)
+            else "registered_closeouts_pending_publication_no_overdue_gap"
+            if closeout_no_evidence_rows and closeout_unexpected_missing == 0
             else "one_or_more_station_date_official_weather_closeouts_lack_evidence"
             if closeout_proven
             else "no_finalized_station_date_official_weather_closeout",
             {
-                "requested": len(closeout_passports),
-                "proven": closeout_proven,
-                "no_evidence": len(closeout_passports) - closeout_proven,
+                "total_passports": len(closeout_passports),
+                "requested_this_refresh": closeout_board_summary.get("requested"),
+                "retained_unrequested": closeout_board_summary.get(
+                    "retained_unrequested"
+                ),
+                "proven_total": closeout_proven,
+                "no_evidence_total": len(closeout_no_evidence_rows),
+                "expected_pending": closeout_expected_pending,
+                "unexpected_missing": closeout_unexpected_missing,
             },
         ),
         check(

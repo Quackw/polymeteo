@@ -17,6 +17,6 @@ MemoryMax=192M
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/config /opt/weather-hunt/new-chat/outputs/aviation_weather_enriched_v1
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/config /opt/weather-hunt/new-chat/outputs/aviation_weather_enriched_v1 /opt/weather-hunt/new-chat/outputs/official_weather_closeouts
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2
 InaccessiblePaths=/root/.ssh /root/.config
