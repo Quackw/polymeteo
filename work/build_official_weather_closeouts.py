@@ -36,6 +36,13 @@ from core.wu_market_units import (
     wu_market_unit,
 )
 from core.peak_timing_advisory import ICAO_TIMEZONES
+from core.hko_official_history import (
+    DAILY_EXTRACT_URL as HKO_DAILY_EXTRACT_URL,
+    HKO_FINAL_SOURCE_CONTRACT_VERSION,
+    MONTHLY_METEOROLOGICAL_REPORT_URL as HKO_MONTHLY_REPORT_URL,
+    parse_daily_extract as parse_hko_daily_extract,
+    parse_monthly_meteorological_report,
+)
 from work.wu_registry import (
     WU_META,
     observation_url,
@@ -53,10 +60,6 @@ SAFETY = {
     "live_changed": False,
     "risk_changed": False,
 }
-HKO_DAILY_EXTRACT_URL = (
-    "https://www.weather.gov.hk/cis/dailyExtract/"
-    "dailyExtract_{year}{month:02d}.xml"
-)
 FIRST_SEEN_MAX_GAP_MINUTES = 30.0
 NONFINAL_PUBLICATION_REASONS = {
     "current_day_summary_open",
@@ -1824,26 +1827,67 @@ def collect_hko(
             with opener(source_request, timeout=20) as response:
                 raw_text = response.read().decode("utf-8", errors="replace")
             raw = json.loads(raw_text)
-            value = None
-            for month in raw.get("stn", {}).get("data", []):
-                if int(month.get("month", -1)) != market_day.month:
-                    continue
-                for day_row in month.get("dayData", []):
-                    if (
-                        isinstance(day_row, list)
-                        and len(day_row) >= 3
-                        and str(day_row[0]).strip().isdigit()
-                        and int(str(day_row[0]).strip()) == market_day.day
-                    ):
-                        value = number(day_row[2])
-                        break
+            value = parse_hko_daily_extract(raw_text, market_day)
             if value is None:
-                return {
-                    **passport,
-                    "reason": "hko_final_not_published",
-                    "source_url": source_url,
-                    "source_payload_sha256": canonical_hash(raw),
-                }
+                fallback_url = HKO_MONTHLY_REPORT_URL.format(
+                    year=market_day.year, month=market_day.month
+                )
+                fallback_request = urllib.request.Request(
+                    fallback_url,
+                    headers={
+                        "User-Agent": "polymeteo-official-closeout-shadow/1.0"
+                    },
+                )
+                try:
+                    with opener(fallback_request, timeout=20) as response:
+                        fallback_html = response.read().decode(
+                            "utf-8", errors="replace"
+                        )
+                    report = parse_monthly_meteorological_report(
+                        fallback_html, market_day
+                    )
+                except urllib.error.HTTPError as exc:
+                    if exc.code != 404:
+                        return {
+                            **passport,
+                            "reason": "hko_final_fetch_failed",
+                            "source_url": fallback_url,
+                            "source_error": str(exc),
+                            "daily_extract_payload_sha256": canonical_hash(raw),
+                        }
+                    report = None
+                if report is None:
+                    return {
+                        **passport,
+                        "reason": "hko_final_not_published",
+                        "source_url": source_url,
+                        "source_payload_sha256": canonical_hash(raw),
+                        "monthly_report_source_url": fallback_url,
+                    }
+                fallback_value = number(report.get("maximum_temp_c"))
+                assert fallback_value is not None
+                return finalized_passport(
+                    request,
+                    collected_at=collected_at,
+                    value_c=fallback_value,
+                    source_url=fallback_url,
+                    source_observed_at=collected_at,
+                    source_payload_hash=canonical_hash(fallback_html),
+                    detail={
+                        **report,
+                        "final_published": True,
+                        "final_source_status": (
+                            "published_from_official_monthly_report_fallback"
+                        ),
+                        "daily_extract_missing_target_date": True,
+                        "daily_extract_source_url": source_url,
+                        "daily_extract_payload_sha256": canonical_hash(raw),
+                        "final_source_contract_version": (
+                            HKO_FINAL_SOURCE_CONTRACT_VERSION
+                        ),
+                        "bucket_rule": "one_decimal_floor",
+                    },
+                )
             return finalized_passport(
                 request,
                 collected_at=collected_at,

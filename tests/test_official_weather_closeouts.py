@@ -1883,6 +1883,113 @@ def test_hko_fetches_target_date_final_when_live_archive_has_no_final() -> None:
     assert passport["source_detail"]["date"] == "2026-08-03"
 
 
+def test_hko_missing_daily_extract_day_uses_official_monthly_report() -> None:
+    daily = json.dumps({
+        "stn": {"data": [{"month": 7, "dayData": [[30, 26.9, 28.8]]}]}
+    }).encode()
+    monthly = b"""
+    <html><head><title>Extract July 2026</title></head><body>
+    <table><tr><td>Station</td><td>Hong Kong Observatory</td></tr>
+    <tr><td id="d31" headers="date">31</td>
+    <td headers="pp d32">1009.5</td><td headers="tma d32">27.6</td>
+    <td headers="tme d32">26.0</td><td headers="tmi d32">23.9</td>
+    <td headers="dp d32">24.5</td><td headers="rh d32">92</td>
+    <td headers="ca d32">93</td><td headers="rf d32">70.9</td></tr>
+    </table></body></html>
+    """
+    requested: list[str] = []
+
+    class Response:
+        def __init__(self, payload: bytes):
+            self.payload = payload
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return self.payload
+
+    def opener(request, timeout):
+        url = request.full_url
+        requested.append(url)
+        return Response(monthly if "metob202607" in url else daily)
+
+    request = {
+        "station": "HKO",
+        "market_date": "2026-07-31",
+        "source_kind": "hko_daily_extract",
+        "settlement_source": "hko_daily_extract_absolute_daily_max",
+        "bucket_rule": "one_decimal_floor",
+        "market_temperature_unit": "C",
+    }
+    passport = closeouts.collect_hko(
+        request,
+        collected_at="2026-08-06T12:00:00Z",
+        archive_rows=[],
+        opener=opener,
+    )
+
+    assert passport["status"] == "PROVEN"
+    assert passport["official_daily_max_c"] == 27.6
+    assert passport["bucket_rule"] == "one_decimal_floor"
+    assert passport["source_detail"]["final_source_status"] == (
+        "published_from_official_monthly_report_fallback"
+    )
+    assert passport["source_detail"]["daily_extract_missing_target_date"] is True
+    assert passport["source_detail"]["final_source_contract_version"] == (
+        "hko_final_sources_v2_monthly_fallback"
+    )
+    assert passport["source_detail"]["mean_cloud_amount_pct"] == 93.0
+    assert passport["source_detail"]["total_rainfall_mm"] == 70.9
+    assert any("dailyExtract_202607" in url for url in requested)
+    assert any("metob202607" in url for url in requested)
+
+
+def test_hko_monthly_report_wrong_period_stays_no_evidence() -> None:
+    daily = json.dumps({
+        "stn": {"data": [{"month": 7, "dayData": [[30, 26.9, 28.8]]}]}
+    }).encode()
+    wrong_month = b"""
+    <html><head><title>Extract June 2026</title></head><body>
+    <table><tr><td>Station</td><td>Hong Kong Observatory</td></tr>
+    <tr><td id="d31" headers="date">31</td>
+    <td headers="tma d32">35.9</td></tr></table></body></html>
+    """
+
+    class Response:
+        def __init__(self, payload: bytes):
+            self.payload = payload
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+        def read(self):
+            return self.payload
+
+    def opener(request, timeout):
+        return Response(wrong_month if "metob" in request.full_url else daily)
+
+    passport = closeouts.collect_hko(
+        {
+            "station": "HKO",
+            "market_date": "2026-07-31",
+            "source_kind": "hko_daily_extract",
+            "settlement_source": "hko_daily_extract_absolute_daily_max",
+            "bucket_rule": "one_decimal_floor",
+            "market_temperature_unit": "C",
+        },
+        collected_at="2026-08-06T12:00:00Z",
+        archive_rows=[],
+        opener=opener,
+    )
+
+    assert passport["status"] == "NO_EVIDENCE"
+    assert passport["reason"] == "hko_final_not_published"
+
+
 def test_unfinished_closeout_requests_retry_due_transient_final() -> None:
     requests = closeouts.unfinished_closeout_requests(
         {

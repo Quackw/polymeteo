@@ -79,6 +79,52 @@ def test_current_month_404_keeps_live_hko_and_vhhh_separate() -> None:
     assert snapshot["source_errors"] == {}
 
 
+def test_missing_daily_extract_day_uses_official_monthly_report() -> None:
+    daily = json.dumps({
+        "stn": {"data": [{"month": 7, "dayData": [["30", "26.9", "28.8"]]}]}
+    })
+    monthly = """
+    <html><head><title>Extract July 2026</title></head><body>
+    <table><tr><td>Station</td><td>Hong Kong Observatory</td></tr>
+    <tr><td id="d31" headers="date">31</td>
+    <td headers="pp d32">1009.5</td><td headers="tma d32">27.6</td>
+    <td headers="tme d32">26.0</td><td headers="tmi d32">23.9</td>
+    <td headers="dp d32">24.5</td><td headers="rh d32">92</td>
+    <td headers="ca d32">93</td><td headers="rf d32">70.9</td></tr>
+    </table></body></html>
+    """
+
+    def text_fetcher(url: str, **_kwargs):
+        if "dailyExtract" in url:
+            return daily
+        if "metob202607" in url:
+            return monthly
+        return REGIONAL
+
+    snapshot = MODULE.collect_snapshot(
+        date(2026, 7, 31),
+        text_fetcher=text_fetcher,
+        json_fetcher=lambda *_args, **_kwargs: {"_fetch_error": "fixture"},
+        now=datetime(2026, 8, 4, 5, 0, tzinfo=timezone.utc),
+    )
+
+    assert snapshot["settlement_source_status"] == "verified_final"
+    assert snapshot["final_source_status"] == (
+        "final_published_from_monthly_report_fallback"
+    )
+    assert snapshot["hko_final_daily_max_c"] == 27.6
+    assert snapshot["market_bucket"] == 27
+    assert snapshot["final_source_family"] == (
+        "hko_monthly_meteorological_report"
+    )
+    assert snapshot["final_source_contract_version"] == (
+        "hko_final_sources_v2_monthly_fallback"
+    )
+    assert len(snapshot["final_source_payload_sha256"]) == 64
+    assert snapshot["final_source_detail"]["mean_cloud_amount_pct"] == 93.0
+    assert snapshot["final_source_detail"]["total_rainfall_mm"] == 70.9
+
+
 def test_running_max_never_decreases_for_same_hko_date() -> None:
     previous = {
         "date": "2026-08-01",

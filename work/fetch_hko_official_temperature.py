@@ -15,6 +15,7 @@ import json
 import math
 import os
 import re
+import sys
 import tempfile
 import urllib.error
 import urllib.request
@@ -23,17 +24,27 @@ from pathlib import Path
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
-
 ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents[1]))
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.hko_official_history import (
+    DAILY_EXTRACT_URL,
+    HKO_FINAL_SOURCE_CONTRACT_VERSION,
+    MONTHLY_METEOROLOGICAL_REPORT_URL,
+    parse_daily_extract,
+    parse_monthly_meteorological_report,
+)
+
+
 OUT = ROOT / "outputs"
 REGIONAL_URL = "https://www.weather.gov.hk/textonly/v2/forecast/text_readings_v2_e.htm"
-DAILY_EXTRACT_URL = "https://www.weather.gov.hk/cis/dailyExtract/dailyExtract_{year}{month:02d}.xml"
 HOURLY_RAINFALL_URL = "https://data.weather.gov.hk/weatherAPI/opendata/hourlyRainfall.php?lang=en"
 CURRENT_WEATHER_URL = "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rhrread&lang=en"
 VHHH_METAR_URL = "https://aviationweather.gov/api/data/metar?ids=VHHH&format=json"
 HKO_TZ = ZoneInfo("Asia/Hong_Kong")
-SCHEMA_VERSION = "hko_official_temperature_v3"
-COLLECTOR_VERSION = "hko_source_roles_v3"
+SCHEMA_VERSION = "hko_official_temperature_v4"
+COLLECTOR_VERSION = "hko_source_roles_v4"
 ROLLOVER_GUARD_MINUTES = 30
 
 
@@ -198,19 +209,6 @@ def parse_vhhh_metar(payload: Any) -> dict[str, Any]:
     }
 
 
-def parse_daily_extract(raw_json: str, target_date: date) -> float | None:
-    payload = json.loads(raw_json)
-    for month in payload.get("stn", {}).get("data", []):
-        if int(month.get("month", -1)) != target_date.month:
-            continue
-        for row in month.get("dayData", []):
-            if not isinstance(row, list) or len(row) < 3:
-                continue
-            if str(row[0]).strip().isdigit() and int(str(row[0]).strip()) == target_date.day:
-                return number(row[2])
-    return None
-
-
 def same_date_previous(previous: Any, target_date: date) -> dict[str, Any]:
     if isinstance(previous, dict) and str(previous.get("date") or "") == target_date.isoformat():
         return previous
@@ -314,6 +312,7 @@ def build_snapshot(
     regional_html: str | None,
     daily_extract_json: str | None,
     final_source_status: str,
+    monthly_report_html: str | None = None,
     source_errors: dict[str, str] | None = None,
     hourly_rainfall_json: Any | None = None,
     current_weather_json: Any | None = None,
@@ -353,6 +352,16 @@ def build_snapshot(
     hko_running_max = number(hko_epoch.get("running_daily_max_c"))
 
     final_max = None
+    final_source_url = DAILY_EXTRACT_URL.format(
+        year=target_date.year, month=target_date.month
+    )
+    final_source_family = "hko_daily_extract_absolute_daily_max"
+    final_source_detail: dict[str, Any] = {}
+    final_source_payload_sha256 = (
+        hashlib.sha256(daily_extract_json.encode("utf-8")).hexdigest()
+        if daily_extract_json is not None
+        else None
+    )
     if daily_extract_json:
         try:
             final_max = parse_daily_extract(daily_extract_json, target_date)
@@ -361,6 +370,25 @@ def build_snapshot(
             final_source_status = "final_fetch_error"
     if final_max is not None:
         final_source_status = "final_published"
+    elif monthly_report_html:
+        try:
+            report = parse_monthly_meteorological_report(
+                monthly_report_html, target_date
+            )
+        except (TypeError, ValueError) as exc:
+            errors["hko_monthly_final"] = f"{type(exc).__name__}: {exc}"
+            report = None
+        if report is not None:
+            final_max = number(report.get("maximum_temp_c"))
+            final_source_status = "final_published_from_monthly_report_fallback"
+            final_source_url = MONTHLY_METEOROLOGICAL_REPORT_URL.format(
+                year=target_date.year, month=target_date.month
+            )
+            final_source_family = "hko_monthly_meteorological_report"
+            final_source_detail = report
+            final_source_payload_sha256 = hashlib.sha256(
+                monthly_report_html.encode("utf-8")
+            ).hexdigest()
 
     if live_current is not None and age_minutes is not None and -5 <= age_minutes <= 35:
         live_source_status = "live_provisional_available"
@@ -425,10 +453,17 @@ def build_snapshot(
         "settlement_source_status": settlement_status,
         "live_source_status": live_source_status,
         "final_source_status": final_source_status,
-        "settlement_source": "Hong Kong Observatory Daily Extract / Absolute Daily Max",
+        "settlement_source": (
+            "Hong Kong Observatory Daily Extract / Absolute Daily Max; "
+            "official monthly meteorological report fallback"
+        ),
         "live_source": "Hong Kong Observatory Regional Weather",
         "live_source_url": REGIONAL_URL,
-        "final_source_url": DAILY_EXTRACT_URL.format(year=target_date.year, month=target_date.month),
+        "final_source_url": final_source_url,
+        "final_source_family": final_source_family,
+        "final_source_contract_version": HKO_FINAL_SOURCE_CONTRACT_VERSION,
+        "final_source_payload_sha256": final_source_payload_sha256,
+        "final_source_detail": final_source_detail,
         "observed_at_local": regional.get("observed_at_local") if same_live_date else None,
         "observed_at_utc": regional.get("observed_at_utc") if same_live_date else None,
         "age_minutes": age_minutes,
@@ -552,6 +587,27 @@ def collect_snapshot(
         final_status = "final_fetch_error"
         errors["hko_final"] = f"{type(exc).__name__}: {exc}"
 
+    monthly_report_html = None
+    try:
+        daily_final_available = (
+            daily_extract_json is not None
+            and parse_daily_extract(daily_extract_json, target_date) is not None
+        )
+    except (json.JSONDecodeError, TypeError, ValueError):
+        daily_final_available = False
+    if not daily_final_available:
+        try:
+            monthly_report_html = text_fetcher(
+                MONTHLY_METEOROLOGICAL_REPORT_URL.format(
+                    year=target_date.year, month=target_date.month
+                )
+            )
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                errors["hko_monthly_final"] = f"HTTPError: {exc}"
+        except Exception as exc:
+            errors["hko_monthly_final"] = f"{type(exc).__name__}: {exc}"
+
     optional: dict[str, Any] = {}
     for name, url in (
         ("hourly_rainfall_json", HOURLY_RAINFALL_URL),
@@ -566,6 +622,7 @@ def collect_snapshot(
         target_date,
         regional_html=regional_html,
         daily_extract_json=daily_extract_json,
+        monthly_report_html=monthly_report_html,
         final_source_status=final_status,
         source_errors=errors,
         previous_snapshot=previous_snapshot,
