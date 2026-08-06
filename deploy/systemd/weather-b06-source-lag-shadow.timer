@@ -2,8 +2,8 @@
 Description=Refresh Polymeteo B06 source-lag shadow every 30 minutes
 
 [Timer]
-# Keep this causal replay away from the other multi-minute derived jobs.
-OnCalendar=*-*-* *:22,52:00
+# Start after the short hybrid job and leave margin before WeatherBuck2.
+OnCalendar=*-*-* *:17,47:00
 Persistent=true
 RandomizedDelaySec=20
 Unit=weather-b06-source-lag-shadow.service

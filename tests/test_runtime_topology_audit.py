@@ -188,7 +188,7 @@ def test_heavy_derived_shadow_jobs_use_separate_minutes() -> None:
     assert "*:02,32:00" in schedules["weatherbuck_v2"]
     assert "*:08,38:00" in schedules["flip"]
     assert "*:15,45" in schedules["hybrid"]
-    assert "*:22,52:00" in schedules["b06"]
+    assert "*:17,47:00" in schedules["b06"]
 
 
 def test_resource_growth_radar_has_versioned_external_hash_contract() -> None:
