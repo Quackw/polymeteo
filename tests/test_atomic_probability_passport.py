@@ -360,6 +360,39 @@ def test_missing_adjacent_degrees_never_relabels_hotter_rows_as_plus_one() -> No
     ]
 
 
+def test_fahrenheit_rounding_keeps_physically_adjacent_ranges_connected() -> None:
+    rows = []
+    intervals = [
+        ("≤79", 79, None, 26.388878),
+        ("80", 80, 26.388889, 26.944444),
+        ("81", 81, 26.944444, 27.5),
+    ]
+    for label, bucket, low, high in intervals:
+        for side in ("YES", "NO"):
+            item = row(
+                label, bucket, side, low, high,
+                station="KATL", observed=26.0,
+            )
+            item["market_unit"] = "F"
+            rows.append(item)
+    source = {
+        "schema_version": "temperature_ladder_books_latest_v2",
+        "captured_at_utc": "2026-08-03T13:55:00+00:00",
+        "capture_generation_id": "g1",
+        "rows": rows,
+    }
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW
+    )
+    event = result["events"][0]
+
+    assert event["source_status"] == "complete"
+    assert event["ladder_roles"]["current_yes"]["bucket_label"] == "≤79"
+    assert event["ladder_roles"]["higher_step_1_yes"]["bucket_label"] == "80"
+    assert event["ladder_roles"]["higher_step_2_yes"]["bucket_label"] == "81"
+
+
 def test_settlement_source_max_selects_amsterdam_31_not_legacy_32() -> None:
     rows = []
     intervals = [

@@ -1,5 +1,8 @@
 import argparse
 import json
+from datetime import datetime, timezone
+
+import scripts.aviation_weather_shadow as shadow_module
 
 from scripts.aviation_weather_shadow import (
     merge_cutoff_safe_cloud_observation,
@@ -8,6 +11,48 @@ from scripts.aviation_weather_shadow import (
     run,
 )
 from core.aviation_weather_decision import AviationWeatherSnapshot
+
+
+def test_row_recording_time_is_not_reused_from_before_source_arrived(
+    tmp_path, monkeypatch,
+):
+    times = iter((
+        datetime(2026, 8, 6, 5, 54, 10, tzinfo=timezone.utc),
+        datetime(2026, 8, 6, 5, 56, 0, tzinfo=timezone.utc),
+    ))
+
+    class SequencedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            value = next(times)
+            return value if tz is None else value.astimezone(tz)
+
+    monkeypatch.setattr(shadow_module, "datetime", SequencedDateTime)
+    book = tmp_path / "books.jsonl"
+    book.write_text(json.dumps({
+        "side": "YES", "icao": "KORD", "city": "Chicago",
+        "local_date": "2026-08-06",
+        "captured_at_utc": "2026-08-06T05:55:39+00:00",
+        "weather_facts": {
+            "date_aligned": True,
+            "observation_utc": "2026-08-06T05:51:00+00:00",
+            "current_temp_c": 22.0, "observed_max_c": 23.0,
+            "remaining_gain_c": 1.0, "cloud_cover_category": "FEW",
+            "wind_speed_knots": 5, "dewpoint_c": 12,
+            "precip_now_mm_h": 0, "observation_age_minutes": 4.65,
+        },
+    }) + "\n")
+    args = argparse.Namespace(
+        books=[book], state=tmp_path / "state.json",
+        journal=tmp_path / "journal.jsonl", report=tmp_path / "report.json",
+        initialize_at_eof=False, max_source_age_minutes=20,
+    )
+
+    run(args)
+
+    recorded = json.loads(args.journal.read_text().splitlines()[-1])
+    assert recorded["source_cutoff_utc"] == "2026-08-06T05:55:39+00:00"
+    assert recorded["recorded_at_utc"] == "2026-08-06T05:56:00+00:00"
 
 
 def test_observer_initializes_at_eof_and_only_reads_new_rows(tmp_path):

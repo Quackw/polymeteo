@@ -13,7 +13,11 @@ from forecast.bucket_probability_surface import build_normal_ensemble_surface, n
 SCHEMA_VERSION = "atomic_probability_passport_v1"
 FORMULA_VERSION = "market_interval_normal_calibrated_v1"
 PROBABILITY_MASS_TOLERANCE = 0.001
-INTERVAL_BOUNDARY_TOLERANCE_C = 1e-6
+# Fahrenheit bucket boundaries arrive converted and independently rounded to
+# Celsius.  A shared 79/80 F boundary can therefore differ by a few 1e-5 C.
+# One millidegree is far below any market bucket width while avoiding a false
+# topology gap caused only by serialization precision.
+INTERVAL_BOUNDARY_TOLERANCE_C = 1e-3
 
 
 def _num(value: Any) -> float | None:

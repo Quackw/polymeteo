@@ -334,6 +334,14 @@ def build_weather_market_source_contract(
             source_snapshot = weather.get("source_snapshot_utc")
             context = legacy_context
 
+    # The surrounding passport identifies the market and settlement station,
+    # but the retained aviation observation must carry its own identity too.
+    # Legacy rows often omitted ``observation_source_station`` even when the
+    # row itself was station-bound.  Preserve the context and make that
+    # binding explicit instead of leaving an apparently anonymous METAR.
+    if not context.get("station"):
+        context["station"] = nearby_station
+
     reference_market = _c_to_market(reference_c, unit)
     observation_age_minutes = None
     observed_time = _parse_utc(observed_at)

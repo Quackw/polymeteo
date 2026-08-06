@@ -10,6 +10,7 @@ if str(WORK) not in sys.path:
     sys.path.insert(0, str(WORK))
 
 import build_peak_timing_shadow as shadow  # noqa: E402
+from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
 
 
 def write_jsonl(path: Path, rows: list[dict]) -> None:
@@ -40,6 +41,17 @@ def test_time_layer_has_no_trading_or_messaging_imports() -> None:
         assert not any(
             blocked in module for blocked in forbidden for module in imported
         )
+
+
+def test_regional_profile_registry_uses_known_airport_identities() -> None:
+    payload = json.loads(
+        (ROOT / "config/peak_timing_profiles.json").read_text(encoding="utf-8")
+    )
+    stations = set(payload["station_regions"])
+
+    assert "ZSPD" in stations
+    assert "ZQCD" not in stations
+    assert stations <= set(ICAO_TIMEZONES)
 
 
 def test_station_profile_provenance_is_not_overwritten_by_global_cutoff() -> None:

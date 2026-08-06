@@ -804,9 +804,17 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
                 for group in set(decision.available_variable_groups):
                     variable_coverage_counts[group] += 1
                 variable_coverage_known_decisions += 1
+                # The observer can read rows appended after this run began.
+                # Timestamp each decision when it is actually recorded;
+                # reusing the run-start clock can otherwise place a source
+                # cutoff in the apparent future and make the timing layer
+                # reject an otherwise causal station observation.
+                recorded_at_utc = datetime.now(timezone.utc).isoformat(
+                    timespec="seconds"
+                )
                 journal_rows.append({
                     "schema_version": SCHEMA,
-                    "recorded_at_utc": now,
+                    "recorded_at_utc": recorded_at_utc,
                     "city": snapshot.city,
                     "icao": snapshot.icao,
                     "local_date": snapshot.local_date,

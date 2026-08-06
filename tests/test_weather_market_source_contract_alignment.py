@@ -45,6 +45,7 @@ def test_london_wu_29_controls_market_bucket_not_false_metar_31() -> None:
     assert result["market_reference_max_c"] == 29.0
     assert result["physical_bucket_state"]["state"] == "inside_bucket"
     assert result["aviation_context"]["running_daily_max_c"] == 31.0
+    assert result["aviation_context"]["station"] == "EGLC"
     assert result["aviation_context"]["decision_influence"] is False
     assert result["market_reference_source"] == "wu_fast_station_day_high_water"
 
@@ -115,6 +116,7 @@ def test_empty_wu_placeholder_does_not_suppress_fresh_metar_fallback() -> None:
     assert result["source_status"] == "metar_running_max_available"
     assert result["market_reference_max_c"] == 31.0
     assert result["market_reference_source"] == "accumulated_metar"
+    assert result["aviation_context"]["station"] == "LTFM"
     assert result["physical_bucket_state"]["state"] == "inside_bucket"
 
 
