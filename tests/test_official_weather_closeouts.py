@@ -234,6 +234,122 @@ def test_shenzhen_physical_airport_query_is_separate_diagnostic(
     assert result["settlement_source_identity_status"] is None
 
 
+def test_old_proven_wu_final_is_selected_for_bounded_peak_timing_enrichment() -> None:
+    prior = {
+        "station": "LIMC",
+        "market_date": "2026-08-03",
+        "source_kind": "wu_daily_history",
+        "settlement_source": "weather_underground_daily_history_summary",
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+        "status": "PROVEN",
+        "source_finalized": True,
+        "official_source_family": "wu_web_history_station_observations",
+        "settlement_source_identity_status": "PROVEN",
+        "source_detail": {
+            "wu_web_history_observation": {"status": "PROVEN"}
+        },
+    }
+
+    assert closeouts.needs_wu_peak_timing_enrichment(prior) is True
+    requests = closeouts.wu_peak_timing_enrichment_requests(
+        {f"LIMC|2026-08-{day:02d}": {**prior, "market_date": f"2026-08-{day:02d}"}
+         for day in range(1, 11)}
+    )
+    assert len(requests) == closeouts.WU_PEAK_TIMING_ENRICHMENT_BATCH
+    assert all(row["wu_peak_timing_enrichment"] is True for row in requests)
+
+
+def test_same_final_value_enriches_peak_time_without_creating_revision() -> None:
+    prior = closeouts.finalized_passport(
+        {
+            "station": "LIMC",
+            "market_date": "2026-08-03",
+            "source_kind": "wu_daily_history",
+            "settlement_source": "weather_underground_daily_history_summary",
+            "bucket_rule": "nearest_integer",
+            "market_temperature_unit": "C",
+        },
+        collected_at="2026-08-04T06:00:00Z",
+        value_c=35.0,
+        source_url="https://example.test/wu/LIMC",
+        source_observed_at="2026-08-04T05:00:00Z",
+        source_payload_hash="a" * 64,
+        detail={"wu_web_history_observation": {"status": "PROVEN"}},
+    )
+    current = {
+        **prior,
+        "collected_at_utc": "2026-08-06T08:00:00Z",
+        "source_detail": {
+            "wu_web_history_observation": {
+                "status": "PROVEN",
+                "first_daily_max_local_time": "16:20",
+                "first_daily_max_observation_utc": "2026-08-03T14:20:00+00:00",
+            }
+        },
+    }
+
+    enriched = closeouts.preserve_finalized_evidence(
+        current, prior, collected_at="2026-08-06T08:00:00Z"
+    )
+
+    assert enriched["wu_peak_timing_enrichment_status"] == "PROVEN"
+    assert enriched["source_detail"]["wu_web_history_observation"][
+        "first_daily_max_local_time"
+    ] == "16:20"
+    assert "official_source_revision_observations" not in enriched
+
+
+def test_build_backfills_one_cached_peak_time_without_changing_frozen_max(
+    tmp_path: Path,
+) -> None:
+    prior = closeouts.finalized_passport(
+        {
+            "station": "LIMC",
+            "market_date": "2026-08-03",
+            "source_kind": "wu_daily_history",
+            "settlement_source": "weather_underground_daily_history_summary",
+            "bucket_rule": "nearest_integer",
+            "market_temperature_unit": "C",
+        },
+        collected_at="2026-08-04T06:00:00Z",
+        value_c=35.0,
+        source_url="https://example.test/wu/LIMC",
+        source_observed_at="2026-08-04T05:00:00Z",
+        source_payload_hash="a" * 64,
+        detail={"wu_web_history_observation": {"status": "PROVEN"}},
+    )
+    prior.update({
+        "official_source_family": "wu_web_history_station_observations",
+        "settlement_source_identity_status": "PROVEN",
+        "settlement_query_contract_version": "declared_wu_history_page_v1",
+    })
+    prior["passport_sha256"] = closeouts.canonical_hash(
+        closeouts.passport_identity_material(prior)
+    )
+
+    board = closeouts.build(
+        {},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        previous={"passports": {"LIMC|2026-08-03": prior}},
+        collected_at="2026-08-06T08:00:00Z",
+        wu_context=({"LIMC": {"tz": "Europe/Rome"}}, FakeWu()),
+        wu_web_opener=lambda *_args, **_kwargs: FakeWebResponse(
+            wu_web_payload("2026-08-03", [23.0, 35.0, 31.0])
+        ),
+    )
+
+    enriched = board["passports"]["LIMC|2026-08-03"]
+    assert enriched["official_daily_max_c"] == 35.0
+    assert enriched["market_contract_frozen_official_daily_max_c"] == 35.0
+    assert enriched["wu_peak_timing_enrichment_status"] == "PROVEN"
+    assert enriched["source_detail"]["wu_web_history_observation"][
+        "first_daily_max_local_time"
+    ] == "03:00"
+    assert board["summary"]["wu_peak_timing_enrichment_requests"] == 1
+
+
 def test_legacy_shenzhen_single_source_final_requires_role_separation_repair(
 ) -> None:
     legacy = {
@@ -530,7 +646,8 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
         "proven": 2,
         "no_evidence": 1,
         "finalized_preserved_across_refresh_failure": 0,
-        "native_unit_repair_requests": 0,
+            "native_unit_repair_requests": 0,
+            "wu_peak_timing_enrichment_requests": 0,
         "cached_control_finals": 0,
         "market_settlement_reconciliation": {
             "proven": 0, "broken": 0, "no_evidence": 0,
@@ -572,7 +689,8 @@ def test_unrequested_previous_passport_remains_in_durable_board(tmp_path: Path) 
         "proven": 1,
         "no_evidence": 0,
         "finalized_preserved_across_refresh_failure": 0,
-        "native_unit_repair_requests": 0,
+            "native_unit_repair_requests": 0,
+            "wu_peak_timing_enrichment_requests": 0,
         "cached_control_finals": 0,
         "market_settlement_reconciliation": {
             "proven": 0, "broken": 0, "no_evidence": 0,

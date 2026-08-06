@@ -61,6 +61,7 @@ SAFETY = {
     "risk_changed": False,
 }
 FIRST_SEEN_MAX_GAP_MINUTES = 30.0
+WU_PEAK_TIMING_ENRICHMENT_BATCH = 8
 NONFINAL_PUBLICATION_REASONS = {
     "current_day_summary_open",
     "hko_final_not_published",
@@ -1031,6 +1032,54 @@ def wu_web_source_repair_requests(
     return requests
 
 
+def needs_wu_peak_timing_enrichment(passport: dict[str, Any] | None) -> bool:
+    """Identify valid WU finals that predate retained official peak timing."""
+
+    row = passport if isinstance(passport, dict) else {}
+    detail = row.get("source_detail") if isinstance(row.get("source_detail"), dict) else {}
+    web = (
+        detail.get("wu_web_history_observation")
+        if isinstance(detail.get("wu_web_history_observation"), dict)
+        else {}
+    )
+    return bool(
+        row.get("source_kind") == "wu_daily_history"
+        and row.get("status") == "PROVEN"
+        and row.get("source_finalized") is True
+        and row.get("official_source_family")
+        == "wu_web_history_station_observations"
+        and row.get("settlement_source_identity_status") == "PROVEN"
+        and not web.get("first_daily_max_local_time")
+    )
+
+
+def wu_peak_timing_enrichment_requests(
+    previous_passports: dict[str, Any],
+    *,
+    limit: int = WU_PEAK_TIMING_ENRICHMENT_BATCH,
+) -> list[dict[str, Any]]:
+    requests: list[dict[str, Any]] = []
+    for key in sorted(previous_passports):
+        raw = previous_passports[key]
+        if not needs_wu_peak_timing_enrichment(raw):
+            continue
+        station, separator, market_date = str(key).partition("|")
+        if not separator or not station or not market_date:
+            continue
+        requests.append({
+            "station": station.upper(),
+            "market_date": market_date,
+            "source_kind": "wu_daily_history",
+            "settlement_source": raw.get("settlement_source"),
+            "bucket_rule": raw.get("bucket_rule"),
+            "market_temperature_unit": raw.get("market_temperature_unit"),
+            "wu_peak_timing_enrichment": True,
+        })
+        if len(requests) >= max(0, limit):
+            break
+    return requests
+
+
 def native_unit_repair_requests(
     previous_passports: dict[str, Any],
 ) -> list[dict[str, Any]]:
@@ -1314,6 +1363,33 @@ def preserve_finalized_evidence(
                 "official_source_unit"
             ):
                 retained["official_source_unit"] = current["official_source_unit"]
+            retained_detail = (
+                dict(retained.get("source_detail"))
+                if isinstance(retained.get("source_detail"), dict)
+                else {}
+            )
+            current_detail = (
+                current.get("source_detail")
+                if isinstance(current.get("source_detail"), dict)
+                else {}
+            )
+            retained_web = (
+                retained_detail.get("wu_web_history_observation")
+                if isinstance(retained_detail.get("wu_web_history_observation"), dict)
+                else {}
+            )
+            current_web = (
+                current_detail.get("wu_web_history_observation")
+                if isinstance(current_detail.get("wu_web_history_observation"), dict)
+                else {}
+            )
+            if (
+                not retained_web.get("first_daily_max_local_time")
+                and current_web.get("first_daily_max_local_time")
+            ):
+                retained_detail["wu_web_history_observation"] = dict(current_web)
+                retained["source_detail"] = retained_detail
+                retained["wu_peak_timing_enrichment_status"] = "PROVEN"
         frozen_values = (
             number(retained.get("market_contract_frozen_official_daily_max_c")),
             number(retained.get(
@@ -2280,6 +2356,12 @@ def build(
             requested_by_key.setdefault(
                 f"{row['station']}|{row['market_date']}", row
             )
+        for row in wu_peak_timing_enrichment_requests(previous_passports):
+            key = f"{row['station']}|{row['market_date']}"
+            if key in requested_by_key:
+                requested_by_key[key]["wu_peak_timing_enrichment"] = True
+            else:
+                requested_by_key[key] = row
     requests = [requested_by_key[key] for key in sorted(requested_by_key)]
     need_wu = any(row["source_kind"] == "wu_daily_history" for row in requests)
     stations: dict[str, Any] = {}
@@ -2346,6 +2428,7 @@ def build(
                 wu_web_opener is not None
                 and needs_wu_web_source_repair(prior_passport)
             )
+            and request.get("wu_peak_timing_enrichment") is not True
             and (prior_passport.get("market_settlement_reconciliation") or {}).get(
                 "status"
             ) != "BROKEN"
@@ -2595,8 +2678,11 @@ def build(
             "proven": proven,
             "no_evidence": len(passports) - proven,
             "finalized_preserved_across_refresh_failure": monotonic_preserved,
-        "native_unit_repair_requests": sum(
+            "native_unit_repair_requests": sum(
                 row.get("native_unit_repair") is True for row in requests
+            ),
+            "wu_peak_timing_enrichment_requests": sum(
+                row.get("wu_peak_timing_enrichment") is True for row in requests
             ),
             "cached_control_finals": cached_control_finals,
             "market_settlement_reconciliation": reconciliation,
