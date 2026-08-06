@@ -680,7 +680,7 @@ def test_daily_health_service_reads_airport_transition_proof_artifacts() -> None
     assert "config/peak_timing_profiles.json" in service
 
 
-def test_health_snapshot_mismatch_is_never_green(tmp_path: Path) -> None:
+def test_health_snapshot_fresh_writer_transition_is_no_evidence(tmp_path: Path) -> None:
     state_path = tmp_path / "airport_degree_transition_shadow_v1/state.json"
     write_json(state_path, {
         "last_capture_generation_id": "state-generation",
@@ -702,8 +702,36 @@ def test_health_snapshot_mismatch_is_never_green(tmp_path: Path) -> None:
     row = {item["invariant"]: item for item in build(tmp_path, now=now)["checks"]}[
         "health_input_snapshot"
     ]
+    assert row["state"] == "NO_EVIDENCE"
+    assert row["reason"] == "latest_generation_or_master_hash_transition_pending"
+    assert row["evidence"]["transition_pending"] is True
+
+
+def test_health_snapshot_persistent_mismatch_is_broken(tmp_path: Path) -> None:
+    state_path = tmp_path / "airport_degree_transition_shadow_v1/state.json"
+    write_json(state_path, {
+        "last_capture_generation_id": "state-generation",
+        "active_positions": {},
+        "closed_positions": {},
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/latest.json", {
+        "capture_generation_id": "board-generation",
+        "generated_at_utc": "2026-08-05T12:00:00Z",
+    })
+    write_json(tmp_path / "project_paper_accounting/master.json", {
+        "generated_at_utc": "2026-08-05T12:00:00Z",
+        "source_manifests": [{
+            "model_version": "airport_transition_shadow_v1",
+            "sha256": "not-the-current-state-hash",
+        }],
+    })
+    now = datetime(2026, 8, 5, 12, 5, tzinfo=timezone.utc)
+    row = {item["invariant"]: item for item in build(tmp_path, now=now)["checks"]}[
+        "health_input_snapshot"
+    ]
     assert row["state"] == "BROKEN"
     assert row["reason"] == "latest_generation_or_master_hash_contradicts"
+    assert row["evidence"]["transition_pending"] is False
 
 
 def test_health_snapshot_older_than_fifteen_minutes_is_no_evidence(tmp_path: Path) -> None:

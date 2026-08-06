@@ -536,17 +536,18 @@ def source_health(
             local_minutes_after_midnight = local_capture.hour * 60 + local_capture.minute
     rollover_pending = bool(
         phase == "current_day"
-        and weather_status == "date_mismatch"
+        and weather_status in {"date_mismatch", "source_missing"}
+        and weather.get("observation_age_minutes") is None
         and local_minutes_after_midnight is not None
         and local_minutes_after_midnight <= SOURCE_DAY_ROLLOVER_GRACE_MINUTES
     )
     if phase == "current_day":
+        if rollover_pending:
+            missing.append("source_day_rollover_pending")
         if weather.get("date_aligned") is not True:
-            if rollover_pending:
-                missing.append("source_day_rollover_pending")
-            elif weather_status == "date_mismatch":
+            if not rollover_pending and weather_status == "date_mismatch":
                 contradictions.append("current_day_weather_date_mismatch")
-            else:
+            elif not rollover_pending:
                 missing.append("current_day_weather_date_alignment")
         if weather.get("observation_age_minutes") is None:
             missing.append("observation_age_minutes")

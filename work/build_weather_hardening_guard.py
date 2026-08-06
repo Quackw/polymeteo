@@ -163,6 +163,29 @@ def main() -> None:
         and current_city_no_evidence == 0
         and current_city_broken == 0
     )
+    current_city_rows = [
+        row
+        for row in city_station_day.get("events") or []
+        if isinstance(row, dict)
+        and (row.get("source_contract") or {}).get("event_phase") == "current_day"
+    ]
+    rollover_pending_rows = [
+        row
+        for row in current_city_rows
+        if row.get("status") == "NO_EVIDENCE"
+        and "source_day_rollover_pending"
+        in ((row.get("source_contract") or {}).get("missing_evidence") or [])
+    ]
+    city_station_day_safe_for_integrity = bool(
+        city_station_day_proven
+        or (
+            current_city_events >= 40
+            and current_city_broken == 0
+            and current_city_no_evidence > 0
+            and current_city_proven + current_city_no_evidence == current_city_events
+            and len(rollover_pending_rows) == current_city_no_evidence
+        )
+    )
 
     live_loop = loop_payload("weather_live_preprint_loop_{date}.json")
     hot_loop = loop_payload("weather_hot_city_watch_loop_{date}.json")
@@ -196,7 +219,7 @@ def main() -> None:
         blockers.append("day_state guard is not ok")
 
     live_integrity_latch_only = bool(
-        city_station_day_proven
+        city_station_day_safe_for_integrity
         and guard.get("status") == "ok"
         and live_loop.get("status") == "blocked_integrity"
         and set(live_loop.get("failed_steps") or [])
@@ -213,8 +236,9 @@ def main() -> None:
                 live_integrity_latch_only or live_integrity_warning_only
             ):
                 warnings.append(
-                    "live pre-print integrity state is non-fatal with proven "
-                    "primary weather and city evidence"
+                    "live pre-print integrity state is non-fatal with "
+                    "nonbroken city evidence; bounded source rollover remains "
+                    "explicit NO_EVIDENCE"
                 )
             else:
                 blockers.append(f"{label} loop status is {loop['status']}")
@@ -227,10 +251,10 @@ def main() -> None:
         ("live pult", pult_count),
     ]:
         if count < 40:
-            if city_station_day_proven:
+            if city_station_day_safe_for_integrity:
                 warnings.append(
                     f"legacy {label} is intentionally narrow ({count} rows); "
-                    "canonical city station-day health is complete"
+                    "canonical city station-day health has no contradictions"
                 )
             else:
                 blockers.append(f"{label} has too few rows")

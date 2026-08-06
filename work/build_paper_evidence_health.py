@@ -309,6 +309,21 @@ def build(
     input_snapshot_fresh = bool(
         len(current_input_ages) == 2 and max(current_input_ages) <= 15.0
     )
+    input_snapshot_mismatch = bool(
+        (airport_generation and airport_state_generation and not airport_generation_aligned)
+        or (
+            airport_state_sha256
+            and master_airport_state_sha256
+            and not airport_master_snapshot_aligned
+        )
+    )
+    input_snapshot_transition_pending = bool(
+        input_snapshot_mismatch
+        and airport_age is not None
+        and airport_age <= 2.0
+        and master_age is not None
+        and master_age <= 15.0
+    )
     airport_health_invariants = {
         str(row.get("invariant")): str(row.get("status"))
         for row in airport_transition_health.get("invariants") or []
@@ -546,16 +561,16 @@ def build(
         check(
             "health_input_snapshot",
             "BROKEN"
-            if (airport_generation and airport_state_generation and not airport_generation_aligned)
-            or (airport_state_sha256 and master_airport_state_sha256 and not airport_master_snapshot_aligned)
+            if input_snapshot_mismatch and not input_snapshot_transition_pending
             else "PROVEN"
             if airport_generation_aligned and airport_master_snapshot_aligned and input_snapshot_fresh
             else "NO_EVIDENCE",
             "latest_generation_state_and_master_hash_are_current"
             if airport_generation_aligned and airport_master_snapshot_aligned and input_snapshot_fresh
+            else "latest_generation_or_master_hash_transition_pending"
+            if input_snapshot_transition_pending
             else "latest_generation_or_master_hash_contradicts"
-            if (airport_generation and airport_state_generation and not airport_generation_aligned)
-            or (airport_state_sha256 and master_airport_state_sha256 and not airport_master_snapshot_aligned)
+            if input_snapshot_mismatch
             else "current_generation_or_master_snapshot_is_stale_or_missing",
             {
                 "airport_board_generation": airport_generation or None,
@@ -563,6 +578,8 @@ def build(
                 "airport_board_age_minutes": round(airport_age, 3) if airport_age is not None else None,
                 "master_age_minutes": round(master_age, 3) if master_age is not None else None,
                 "maximum_allowed_age_minutes": 15.0,
+                "transition_grace_minutes": 2.0,
+                "transition_pending": input_snapshot_transition_pending,
                 "airport_state_sha256": airport_state_sha256,
                 "master_manifest_state_sha256": master_airport_state_sha256 or None,
             },
