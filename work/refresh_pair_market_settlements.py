@@ -19,6 +19,7 @@ from pair_settlement import CACHE_NAME, event_slug
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs"
 DEFAULT_CONTROL_MANIFEST = ROOT / "config" / "screenshot_control_official_closeouts.json"
+SETTLEMENT_SCHEMA_VERSION = 2
 CANONICAL = re.compile(r"weather_strategy_arbiter_\d{4}-\d{2}-\d{2}\.json")
 WEATHERBUCK_STATE_FILES = (
     "weatherbuck_state.json",
@@ -443,6 +444,7 @@ def fetch(slug: str) -> dict[str, Any]:
         if market.get("closedTime"):
             closed_times.append(str(market["closedTime"]))
     return {
+        "settlement_schema_version": SETTLEMENT_SCHEMA_VERSION,
         "resolution_status": "open_or_unconfirmed" if unresolved else "resolved",
         "checked_at_utc": now_utc(),
         "closed_time": max(closed_times) if closed_times else None,
@@ -528,13 +530,24 @@ def refresh(
     cache_path = out / CACHE_NAME
     cache = read(cache_path)
     today = datetime.now(timezone.utc).date()
+    control_slugs = (
+        control_manifest_slugs(control_manifest, today)
+        if control_manifest is not None else set()
+    )
     slugs = sorted(candidate_slugs(
         out, today, control_manifest=control_manifest,
     ))
     cohort_readiness = cohort_settlement_readiness(out, today)
     unresolved = [
         slug for slug in slugs
-        if (cache.get(slug) or {}).get("resolution_status") != "resolved"
+        if (
+            (cache.get(slug) or {}).get("resolution_status") != "resolved"
+            or (
+                slug in control_slugs
+                and (cache.get(slug) or {}).get("settlement_schema_version")
+                != SETTLEMENT_SCHEMA_VERSION
+            )
+        )
     ]
     fetched = unresolved[:max(0, max_fetch)]
     for slug in fetched:

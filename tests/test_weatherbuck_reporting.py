@@ -305,6 +305,7 @@ def test_gamma_fetch_records_winning_yes_market(monkeypatch) -> None:
     )
 
     assert row["resolution_status"] == "resolved"
+    assert row["settlement_schema_version"] == 2
     assert row["token_settlements"] == {"yes-27": 1.0, "no-27": 0.0}
     assert row["winning_yes_markets"] == [{
         "market_slug": "highest-temperature-in-hong-kong-on-july-31-2026-27c",
@@ -313,6 +314,47 @@ def test_gamma_fetch_records_winning_yes_market(monkeypatch) -> None:
         "yes_token_id": "yes-27",
         "closed_time": "2026-08-03T07:22:41Z",
     }]
+
+
+def test_refresh_enriches_legacy_resolved_control_once(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    slug = "highest-temperature-in-hong-kong-on-july-31-2026"
+    manifest = tmp_path / "controls.json"
+    manifest.write_text(json.dumps({"requests": [{
+        "market_date": "2026-07-31",
+        "event_slug": slug,
+    }]}), encoding="utf-8")
+    cache = tmp_path / settlement_refresh.CACHE_NAME
+    cache.write_text(json.dumps({slug: {
+        "resolution_status": "resolved",
+        "token_settlements": {"yes-27": 1.0},
+    }}), encoding="utf-8")
+    calls: list[str] = []
+
+    def fake_fetch(event_slug: str):
+        calls.append(event_slug)
+        return {
+            "settlement_schema_version": 2,
+            "resolution_status": "resolved",
+            "winning_yes_markets": [{"label": "27°C"}],
+            "token_settlements": {"yes-27": 1.0},
+        }
+
+    monkeypatch.setattr(settlement_refresh, "fetch", fake_fetch)
+
+    first = settlement_refresh.refresh(
+        tmp_path, max_fetch=50, control_manifest=manifest,
+    )
+    second = settlement_refresh.refresh(
+        tmp_path, max_fetch=50, control_manifest=manifest,
+    )
+
+    assert calls == [slug]
+    assert first["fetched_this_run"] == 1
+    assert second["fetched_this_run"] == 0
+    enriched = json.loads(cache.read_text(encoding="utf-8"))[slug]
+    assert enriched["winning_yes_markets"] == [{"label": "27°C"}]
 
 
 def test_settlement_refresh_includes_compact_executor_events(tmp_path: Path) -> None:
