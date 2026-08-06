@@ -438,6 +438,12 @@ def build_atomic_probability_passport(
                 "city": first.get("city") or icao,
                 "local_date": local_date,
                 "event_slug": event_slug,
+                # Generation and capture time belong to the atomic event,
+                # even when a particular weather source or quote is absent.
+                # Downstream observers must never lose causal identity merely
+                # because the station is in its local-day rollover window.
+                "capture_generation_id": generation,
+                "captured_at_utc": payload.get("captured_at_utc"),
                 "market_unit": first.get("market_unit"),
                 "bucket_rule": source_contract.get("bucket_rule") or ("one_decimal_floor" if icao == "HKO" else "market_intervals"),
                 "source_status": event_status,

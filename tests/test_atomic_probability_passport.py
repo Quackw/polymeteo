@@ -99,6 +99,8 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     assert len(event["market_ladder"]) == 8
     assert abs(event["probability_surface"]["total_probability_mass"] - 1.0) < 1e-6
     assert event["decision_influence"] is False
+    assert event["capture_generation_id"] == "g1"
+    assert event["captured_at_utc"] == "2026-08-03T13:55:00+00:00"
     assert event["weather"]["source_observed_at_utc"] == (
         "2026-08-03T13:50:00+00:00"
     )
