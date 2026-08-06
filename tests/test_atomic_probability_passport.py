@@ -52,6 +52,8 @@ def row(label, bucket, side, low, high, *, generation="g1", station="HKO", obser
             "market_source_contract_v10": {
                 "source_status": "live_provisional_available",
                 "date_aligned": True,
+                "source_observed_at_utc": "2026-08-03T13:50:00+00:00",
+                "source_snapshot_utc": "2026-08-03T13:55:00+00:00",
                 "source_age_minutes": 5.0,
                 "market_current_temp_c": observed,
                 "market_running_daily_max_c": observed,
@@ -97,6 +99,12 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     assert len(event["market_ladder"]) == 8
     assert abs(event["probability_surface"]["total_probability_mass"] - 1.0) < 1e-6
     assert event["decision_influence"] is False
+    assert event["weather"]["source_observed_at_utc"] == (
+        "2026-08-03T13:50:00+00:00"
+    )
+    assert event["weather"]["source_snapshot_utc"] == (
+        "2026-08-03T13:55:00+00:00"
+    )
 
 
 def test_incompatible_gfs_error_memory_cannot_shift_ifs_aifs_herbie_surface() -> None:

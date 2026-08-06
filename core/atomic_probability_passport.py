@@ -457,6 +457,15 @@ def build_atomic_probability_passport(
                     "source": source_contract.get("market_reference_source"),
                     "source_status": source_status,
                     "date_aligned": source_aligned,
+                    # Preserve the source clock separately from the collector
+                    # clock.  Ages are convenient health summaries, but they
+                    # are not enough to reproduce a station/date decision.
+                    "source_observed_at_utc": source_contract.get(
+                        "source_observed_at_utc"
+                    ),
+                    "source_snapshot_utc": source_contract.get(
+                        "source_snapshot_utc"
+                    ),
                     "source_age_minutes": source_age,
                     "observation_age_minutes": source_age,
                     "fetch_age_minutes": fetch_age,

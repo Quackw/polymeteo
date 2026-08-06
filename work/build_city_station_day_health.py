@@ -409,6 +409,28 @@ def source_health(
             missing.append("observation_age_minutes")
         if weather.get("fetch_age_minutes") is None:
             missing.append("fetch_age_minutes")
+        source_observed_at = weather.get("source_observed_at_utc")
+        source_snapshot_at = weather.get("source_snapshot_utc")
+        if source_observed_at is None:
+            missing.append("source_observed_at_utc")
+        if source_snapshot_at is None:
+            missing.append("source_snapshot_utc")
+        observed_time = _parse_time(source_observed_at)
+        snapshot_time = _parse_time(source_snapshot_at)
+        if source_observed_at is not None and observed_time is None:
+            contradictions.append("source_observed_at_utc_invalid")
+        if source_snapshot_at is not None and snapshot_time is None:
+            contradictions.append("source_snapshot_utc_invalid")
+        if (
+            captured is not None and observed_time is not None
+            and (observed_time - captured).total_seconds() > 300
+        ):
+            contradictions.append("source_observation_from_future")
+        if (
+            captured is not None and snapshot_time is not None
+            and (snapshot_time - captured).total_seconds() > 300
+        ):
+            contradictions.append("source_snapshot_from_future")
 
     if contradictions:
         status = "BROKEN"
@@ -436,6 +458,8 @@ def source_health(
             "date_aligned": weather.get("date_aligned"),
             "observation_age_minutes": weather.get("observation_age_minutes"),
             "fetch_age_minutes": weather.get("fetch_age_minutes"),
+            "source_observed_at_utc": weather.get("source_observed_at_utc"),
+            "source_snapshot_utc": weather.get("source_snapshot_utc"),
             "local_minutes_after_midnight": local_minutes_after_midnight,
             "source_day_rollover_pending": rollover_pending,
         },

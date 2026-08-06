@@ -638,6 +638,8 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                 "settlement_station": "EHAM",
                 "source_status": "operational_fast_available_history_pending",
                 "date_aligned": True,
+                "source_observed_at_utc": "2026-08-05T11:58:00Z",
+                "source_snapshot_utc": "2026-08-05T11:59:54Z",
                 "observation_age_minutes": 2.0,
                 "fetch_age_minutes": 0.1,
             },

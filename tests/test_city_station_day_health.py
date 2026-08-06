@@ -21,6 +21,8 @@ def event(station: str = "EHAM") -> dict:
             "settlement_station": station,
             "source_status": "operational_fast_available_history_pending",
             "date_aligned": True,
+            "source_observed_at_utc": "2026-08-05T11:58:00Z",
+            "source_snapshot_utc": "2026-08-05T11:59:48Z",
             "observation_age_minutes": 2.0,
             "fetch_age_minutes": 0.2,
         },
@@ -96,6 +98,38 @@ def test_current_day_wrong_weather_date_is_broken() -> None:
     )
     assert row["status"] == "BROKEN"
     assert "current_day_weather_date_mismatch" in row["source_contract"]["contradictions"]
+
+
+def test_current_day_requires_explicit_source_and_fetch_timestamps() -> None:
+    item = event()
+    item["weather"].pop("source_observed_at_utc")
+    item["weather"].pop("source_snapshot_utc")
+
+    row = evaluate(
+        item, board_generation="g-1", profiles=profiles(), closeouts={}
+    )
+
+    assert row["source_contract"]["status"] == "NO_EVIDENCE"
+    assert "source_observed_at_utc" in row["source_contract"][
+        "missing_evidence"
+    ]
+    assert "source_snapshot_utc" in row["source_contract"][
+        "missing_evidence"
+    ]
+
+
+def test_future_source_timestamp_is_broken_not_silent_green() -> None:
+    item = event()
+    item["weather"]["source_observed_at_utc"] = "2026-08-05T12:06:00Z"
+
+    row = evaluate(
+        item, board_generation="g-1", profiles=profiles(), closeouts={}
+    )
+
+    assert row["source_contract"]["status"] == "BROKEN"
+    assert "source_observation_from_future" in row["source_contract"][
+        "contradictions"
+    ]
 
 
 def test_source_day_behind_during_local_midnight_grace_is_no_evidence() -> None:
