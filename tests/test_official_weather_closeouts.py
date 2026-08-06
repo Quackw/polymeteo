@@ -930,6 +930,13 @@ def test_journal_recovery_enriches_same_value_without_false_revision(
         source_payload_hash="b" * 64,
         detail={},
     )
+    latest["market_settlement_reconciliation"] = {
+        "status": "PROVEN",
+        "reason": "official_weather_bucket_matches_market_payout",
+        "official_source_bucket": "28",
+        "official_market_bucket": "28",
+        "decision_influence": False,
+    }
     journal = tmp_path / "journal.jsonl"
     journal.write_text(json.dumps({
         "position_key": "HKO|2026-08-03",
@@ -945,6 +952,7 @@ def test_journal_recovery_enriches_same_value_without_false_revision(
     assert recovered["official_daily_max_market_unit"] == 28.4
     assert recovered["market_contract_frozen_official_daily_max_market_unit"] == 28.4
     assert recovered["control_case_ids"] == ["HONG_KONG_CONTROL"]
+    assert recovered["market_settlement_reconciliation"]["status"] == "PROVEN"
     assert "official_source_revision_observations" not in recovered
 
     incomplete_same_value = dict(early)

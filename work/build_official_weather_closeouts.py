@@ -807,6 +807,14 @@ def preserve_finalized_evidence(
     ):
         if retained.get(field) in (None, "") and current.get(field) not in (None, ""):
             retained[field] = current[field]
+    if isinstance(current.get("market_settlement_reconciliation"), dict):
+        # Reconciliation is derived evidence, but dropping it during journal
+        # recovery makes an unchanged passport look new on every polling
+        # cycle.  Keep the latest derived value; build() will recompute it from
+        # the configured replay reports before publication.
+        retained["market_settlement_reconciliation"] = dict(
+            current["market_settlement_reconciliation"]
+        )
 
     if current_proven:
         frozen_c = number(
