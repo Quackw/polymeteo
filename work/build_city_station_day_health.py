@@ -211,6 +211,31 @@ def _closeout_peak_time(detail: Mapping[str, Any]) -> tuple[int | None, str | No
     return None, None
 
 
+def _peak_source_identity_proven(
+    raw: Mapping[str, Any],
+    detail: Mapping[str, Any],
+    peak_source: str | None,
+) -> bool:
+    station = str(raw.get("station") or "").upper()
+    source_kind = str(raw.get("source_kind") or "")
+    if peak_source == "wu_web_history_station_observations":
+        return raw.get("settlement_source_identity_status") == "PROVEN"
+    if source_kind == "noaa_wrh_timeseries":
+        return bool(
+            peak_source == "noaa_wrh_station_timeseries"
+            and str(detail.get("peak_timing_station") or "").upper() == station
+        )
+    if source_kind == "hko_daily_extract":
+        return bool(
+            station == "HKO"
+            and peak_source
+            == "hko_regional_weather_aligned_to_daily_extract_final"
+            and detail.get("peak_timing_station") == "HKO"
+            and detail.get("nearby_aviation_reference_excluded") == "VHHH"
+        )
+    return False
+
+
 def forward_peak_for_station(
     closeouts: Mapping[str, Any],
     station: str,
@@ -246,7 +271,7 @@ def forward_peak_for_station(
             and raw.get("source_finalized") is True
             and raw.get("date_aligned") is True
             and raw.get("station_aligned") is True
-            and raw.get("settlement_source_identity_status") == "PROVEN"
+            and _peak_source_identity_proven(raw, detail, peak_source)
             and peak_minutes is not None
             and peak_source is not None
         )

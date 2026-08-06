@@ -268,6 +268,7 @@ def test_station_specific_noaa_peak_times_can_prove_forward_profile() -> None:
         passports[f"EHAM|{day}"] = {
             "station": "EHAM",
             "market_date": day,
+            "source_kind": "noaa_wrh_timeseries",
             "status": "PROVEN",
             "source_finalized": True,
             "date_aligned": True,
@@ -278,6 +279,7 @@ def test_station_specific_noaa_peak_times_can_prove_forward_profile() -> None:
                 "first_daily_max_local_time": peak,
                 "peak_timing_status": "PROVEN",
                 "peak_timing_source": "noaa_wrh_station_timeseries",
+                "peak_timing_station": "EHAM",
             },
         }
 
@@ -293,6 +295,54 @@ def test_station_specific_noaa_peak_times_can_prove_forward_profile() -> None:
         "noaa_wrh_station_timeseries"
     ]
     assert row["status"] == "PROVEN"
+
+
+def test_hko_forward_peak_requires_hko_timing_and_explicit_vhhh_exclusion() -> None:
+    passports = {}
+    for index, (day, peak) in enumerate((
+        ("2026-08-01", "14:10"),
+        ("2026-08-02", "15:00"),
+        ("2026-08-03", "16:20"),
+    )):
+        passports[f"HKO|{day}"] = {
+            "station": "HKO",
+            "market_date": day,
+            "source_kind": "hko_daily_extract",
+            "status": "PROVEN",
+            "source_finalized": True,
+            "date_aligned": True,
+            "station_aligned": True,
+            "market_contract_frozen_at_utc": f"2026-08-0{index + 2}T23:00:00Z",
+            "source_detail": {
+                "first_daily_max_local_time": peak,
+                "peak_timing_status": "PROVEN",
+                "peak_timing_source": (
+                    "hko_regional_weather_aligned_to_daily_extract_final"
+                ),
+                "peak_timing_station": "HKO",
+                "nearby_aviation_reference_excluded": "VHHH",
+            },
+        }
+
+    proven = health.forward_peak_for_station(
+        {"passports": passports},
+        "HKO",
+        local_date="2026-08-05",
+        captured_at_utc="2026-08-05T12:00:00Z",
+    )
+    assert proven["status"] == "PROVEN"
+
+    passports["HKO|2026-08-03"]["source_detail"].pop(
+        "nearby_aviation_reference_excluded"
+    )
+    missing = health.forward_peak_for_station(
+        {"passports": passports},
+        "HKO",
+        local_date="2026-08-05",
+        captured_at_utc="2026-08-05T12:00:00Z",
+    )
+    assert missing["status"] == "NO_EVIDENCE"
+    assert missing["sample_count"] == 2
 
 
 def test_forward_peak_after_capture_is_not_causal_evidence() -> None:

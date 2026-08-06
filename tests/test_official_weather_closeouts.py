@@ -272,6 +272,8 @@ def test_finalized_noaa_and_hko_rows_are_selected_for_station_timing_enrichment(
             "market_temperature_unit": "C",
             "status": "PROVEN",
             "source_finalized": True,
+            "date_aligned": True,
+            "station_aligned": True,
             "settlement_source_identity_status": "PROVEN",
             "source_detail": {},
         }

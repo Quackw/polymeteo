@@ -1088,11 +1088,16 @@ def needs_station_peak_timing_enrichment(
 
     row = passport if isinstance(passport, dict) else {}
     detail = row.get("source_detail") if isinstance(row.get("source_detail"), dict) else {}
+    source_kind = row.get("source_kind")
+    source_identity_proven = bool(
+        source_kind in {"noaa_wrh_timeseries", "hko_daily_extract"}
+        and row.get("date_aligned") is True
+        and row.get("station_aligned") is True
+    )
     return bool(
-        row.get("source_kind") in {"noaa_wrh_timeseries", "hko_daily_extract"}
+        source_identity_proven
         and row.get("status") == "PROVEN"
         and row.get("source_finalized") is True
-        and row.get("settlement_source_identity_status") == "PROVEN"
         and not detail.get("first_daily_max_local_time")
     )
 
