@@ -167,6 +167,68 @@ def peak_for_station(
     }
 
 
+def operational_peak_advisory(
+    timing_state: Mapping[str, Any],
+    station: str,
+    local_date: str,
+) -> dict[str, Any]:
+    """Expose the live timing hint without promoting it to proof.
+
+    The runtime timing board may deliberately fall back to a regional prior or
+    a one/two-day city history.  That is useful monitoring context, but it must
+    not turn the strict, cutoff-safe city peak contract green.  Keeping the two
+    concepts side by side makes ``NO_EVIDENCE`` explainable without weakening
+    the monetary/change gate.
+    """
+
+    match: Mapping[str, Any] | None = None
+    for raw in timing_state.get("rows") or []:
+        if not isinstance(raw, Mapping):
+            continue
+        raw_station = str(raw.get("station") or raw.get("icao") or "").upper()
+        if raw_station == station and str(raw.get("local_date") or "") == local_date:
+            match = raw
+            break
+    if match is None:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "operational_peak_advisory_missing",
+            "decision_influence": False,
+        }
+
+    basis = str(match.get("profile_basis") or "unknown")
+    confidence = str(match.get("confidence") or "unknown")
+    try:
+        sample_count = int(match.get("sample_count") or 0)
+    except (TypeError, ValueError):
+        sample_count = 0
+    exact_city_history = basis == "city_history" and sample_count >= 3
+    if basis == "regional_prior":
+        reason = "regional_prior_monitoring_only"
+    elif sample_count < 3:
+        reason = "insufficient_city_history_monitoring_only"
+    elif confidence == "low":
+        reason = "low_confidence_city_advisory_monitoring_only"
+    else:
+        reason = "city_advisory_available_monitoring_only"
+
+    return {
+        "status": "OBSERVED",
+        "reason": reason,
+        "profile_basis": basis,
+        "sample_count": sample_count,
+        "confidence": confidence,
+        "exact_city_history": exact_city_history,
+        "expected_peak_local": match.get("expected_peak_local"),
+        "minutes_to_peak": match.get("minutes_to_peak"),
+        "phase": match.get("phase"),
+        "watch_status": match.get("watch_status"),
+        "as_of_utc": match.get("as_of_utc"),
+        "source_cutoff_utc": match.get("source_cutoff_utc"),
+        "decision_influence": False,
+    }
+
+
 def probability_health(event: Mapping[str, Any]) -> dict[str, Any]:
     """Prove that the displayed probability surface has causal calibration.
 
@@ -363,6 +425,7 @@ def event_health(
     board_generation: str,
     profiles: Mapping[str, Any],
     closeouts: Mapping[str, Any],
+    timing_state: Mapping[str, Any] | None = None,
     captured_at_utc: Any = None,
 ) -> dict[str, Any]:
     station = str(event.get("icao") or "").upper()
@@ -374,6 +437,9 @@ def event_health(
         station,
         local_date=local_date,
         captured_at_utc=captured_at_utc,
+    )
+    operational_peak = operational_peak_advisory(
+        timing_state or {}, station, local_date
     )
     probability = probability_health(event)
     official = official_health(closeouts, station, local_date)
@@ -390,6 +456,7 @@ def event_health(
         "status": status,
         "source_contract": source,
         "peak_timing": peak,
+        "operational_peak_advisory": operational_peak,
         "probability_surface": probability,
         "ladder": ladder,
         "official_closeout": official,
@@ -402,6 +469,7 @@ def build(
     atomic: Mapping[str, Any],
     profiles: Mapping[str, Any],
     closeouts: Mapping[str, Any],
+    timing_state: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     generation = str(atomic.get("capture_generation_id") or "")
     captured_at_utc = atomic.get("captured_at_utc") or atomic.get("generated_at_utc")
@@ -411,6 +479,7 @@ def build(
             board_generation=generation,
             profiles=profiles,
             closeouts=closeouts,
+            timing_state=timing_state,
             captured_at_utc=captured_at_utc,
         )
         for event in atomic.get("events") or []
@@ -419,8 +488,11 @@ def build(
     counts = Counter(row["status"] for row in rows)
     current = [row for row in rows if row["source_contract"]["event_phase"] == "current_day"]
     current_counts = Counter(row["status"] for row in current)
+    operational_counts = Counter(
+        row["operational_peak_advisory"]["status"] for row in current
+    )
     return {
-        "schema_version": "city_station_day_health_v1",
+        "schema_version": "city_station_day_health_v2",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "capture_generation_id": generation,
         "source_snapshot_status": atomic.get("snapshot_status"),
@@ -433,6 +505,8 @@ def build(
             "current_day_proven": current_counts["PROVEN"],
             "current_day_no_evidence": current_counts["NO_EVIDENCE"],
             "current_day_broken": current_counts["BROKEN"],
+            "current_day_operational_peak_observed": operational_counts["OBSERVED"],
+            "current_day_operational_peak_missing": operational_counts["NO_EVIDENCE"],
         },
         "events": rows,
         "safety": SAFETY,
@@ -445,14 +519,16 @@ def markdown(report: Mapping[str, Any]) -> str:
         "",
         "Paper/shadow only. NO_EVIDENCE means that proof is absent; it is not a silent success.",
         "",
-        "| Station/date | Status | Source | Peak | Probability | Four roles | Official final |",
-        "|---|---|---|---|---|---|---|",
+        "| Station/date | Status | Source | Proven peak | Operational peak hint | Probability | Four roles | Official final |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for row in report.get("events") or []:
         lines.append(
             f"| {row['station']} / {row['local_date']} | {row['status']} | "
             f"{row['source_contract']['status']} ({row['source_contract']['reason']}) | "
             f"{row['peak_timing']['status']} ({row['peak_timing']['sample_count']}) | "
+            f"{row['operational_peak_advisory']['status']} "
+            f"({row['operational_peak_advisory']['reason']}) | "
             f"{row['probability_surface']['status']} "
             f"({row['probability_surface']['calibration_sample_size']}) | "
             f"{row['ladder']['status']} | {row['official_closeout']['status']} |"
@@ -464,11 +540,21 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--atomic", type=Path, required=True)
     parser.add_argument("--peak-profiles", type=Path, default=ROOT / "config/peak_timing_profiles.json")
+    parser.add_argument(
+        "--peak-timing-state",
+        type=Path,
+        default=ROOT / "outputs/peak_timing_shadow_v2/state.json",
+    )
     parser.add_argument("--official-closeouts", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--markdown", type=Path)
     args = parser.parse_args()
-    report = build(read_json(args.atomic), read_json(args.peak_profiles), read_json(args.official_closeouts))
+    report = build(
+        read_json(args.atomic),
+        read_json(args.peak_profiles),
+        read_json(args.official_closeouts),
+        read_json(args.peak_timing_state),
+    )
     atomic_json(args.output, report)
     if args.markdown:
         atomic_text(args.markdown, markdown(report))

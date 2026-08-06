@@ -49,12 +49,20 @@ def profiles(station: str = "EHAM", count: int = 4) -> dict:
 CAPTURED_AT = "2026-08-05T12:00:00Z"
 
 
-def evaluate(item: dict, *, board_generation: str, profiles: dict, closeouts: dict):
+def evaluate(
+    item: dict,
+    *,
+    board_generation: str,
+    profiles: dict,
+    closeouts: dict,
+    timing_state: dict | None = None,
+):
     return health.event_health(
         item,
         board_generation=board_generation,
         profiles=profiles,
         closeouts=closeouts,
+        timing_state=timing_state,
         captured_at_utc=CAPTURED_AT,
     )
 
@@ -129,6 +137,78 @@ def test_insufficient_peak_history_is_explicit_no_evidence() -> None:
     )
     assert row["peak_timing"]["status"] == "NO_EVIDENCE"
     assert row["status"] == "NO_EVIDENCE"
+
+
+def test_operational_regional_prior_is_visible_but_never_promoted_to_proof() -> None:
+    timing_state = {
+        "rows": [{
+            "station": "EHAM",
+            "local_date": "2026-08-05",
+            "profile_basis": "regional_prior",
+            "sample_count": 1,
+            "confidence": "low",
+            "expected_peak_local": {"p10": "13:00", "p50": "15:00", "p90": "17:00"},
+            "minutes_to_peak": {"p10": 60, "p50": 180, "p90": 300},
+            "phase": "BEFORE_EXPECTED_WINDOW",
+            "watch_status": "NORMAL_MONITORING",
+            "as_of_utc": CAPTURED_AT,
+            "source_cutoff_utc": "2026-08-05T11:55:00Z",
+        }]
+    }
+    row = evaluate(
+        event(),
+        board_generation="g-1",
+        profiles=profiles(count=2),
+        closeouts={},
+        timing_state=timing_state,
+    )
+
+    assert row["peak_timing"]["status"] == "NO_EVIDENCE"
+    assert row["operational_peak_advisory"]["status"] == "OBSERVED"
+    assert row["operational_peak_advisory"]["reason"] == (
+        "regional_prior_monitoring_only"
+    )
+    assert row["operational_peak_advisory"]["decision_influence"] is False
+    assert row["status"] == "NO_EVIDENCE"
+
+
+def test_operational_peak_advisory_missing_is_explicit() -> None:
+    row = evaluate(
+        event(), board_generation="g-1", profiles=profiles(), closeouts={}
+    )
+    assert row["operational_peak_advisory"] == {
+        "status": "NO_EVIDENCE",
+        "reason": "operational_peak_advisory_missing",
+        "decision_influence": False,
+    }
+
+
+def test_build_summarizes_operational_peak_coverage_without_changing_proof() -> None:
+    item = event()
+    atomic = {
+        "capture_generation_id": "g-1",
+        "captured_at_utc": CAPTURED_AT,
+        "snapshot_status": "complete",
+        "events": [item],
+    }
+    timing_state = {
+        "rows": [{
+            "station": "EHAM",
+            "local_date": "2026-08-05",
+            "profile_basis": "regional_prior",
+            "sample_count": 1,
+            "confidence": "low",
+        }]
+    }
+
+    report = health.build(
+        atomic, profiles(count=2), {}, timing_state
+    )
+
+    assert report["schema_version"] == "city_station_day_health_v2"
+    assert report["summary"]["current_day_no_evidence"] == 1
+    assert report["summary"]["current_day_operational_peak_observed"] == 1
+    assert report["summary"]["current_day_operational_peak_missing"] == 0
 
 
 def test_peak_profile_created_after_capture_is_not_false_green() -> None:

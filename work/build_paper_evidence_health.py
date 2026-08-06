@@ -117,6 +117,7 @@ def build(
         atomic,
         read_json(ROOT / "config" / "peak_timing_profiles.json"),
         official_closeouts,
+        read_json(outputs / "peak_timing_shadow_v2" / "state.json"),
     )
     causal_comparison = read_json(
         outputs / "v11_v12_causal_comparison" / "latest.json"
