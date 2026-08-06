@@ -163,8 +163,32 @@ def test_weatherbuck_v2_is_canonical_and_not_scheduled_continuously() -> None:
     )
     assert "MemoryMax=500M" in service
     assert "MemorySwapMax=0" in service
-    assert "OnCalendar=*-*-* *:04/15:00" in timer
+    assert "OnCalendar=*-*-* *:02,32:00" in timer
     assert "*:04/5:00" not in timer
+
+
+def test_heavy_derived_shadow_jobs_use_separate_minutes() -> None:
+    root = Path(__file__).resolve().parents[1]
+    schedules = {
+        "weatherbuck_v2": (
+            root / "deploy/systemd/weather-weatherbuck-v2.timer"
+        ).read_text(encoding="utf-8"),
+        "flip": (
+            root / "deploy/systemd/weather-flip-paper-shadow.timer"
+        ).read_text(encoding="utf-8"),
+        "hybrid": (
+            root
+            / "ops/polymeteo/systemd/weather-weatherbuck-market-hybrid.timer"
+        ).read_text(encoding="utf-8"),
+        "b06": (
+            root / "deploy/systemd/weather-b06-source-lag-shadow.timer"
+        ).read_text(encoding="utf-8"),
+    }
+
+    assert "*:02,32:00" in schedules["weatherbuck_v2"]
+    assert "*:08,38:00" in schedules["flip"]
+    assert "*:15,45" in schedules["hybrid"]
+    assert "*:22,52:00" in schedules["b06"]
 
 
 def test_resource_growth_radar_has_versioned_external_hash_contract() -> None:

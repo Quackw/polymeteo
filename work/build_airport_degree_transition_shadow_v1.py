@@ -31,6 +31,9 @@ from core.airport_degree_transition_shadow_v1 import (  # noqa: E402
 )
 from core.degree_transition_shadow_contract import taker_fee  # noqa: E402
 from work.pair_settlement import token_settlements  # noqa: E402
+from work.audit_airport_transition_active_entries import (  # noqa: E402
+    audit as audit_active_entries,
+)
 
 
 DEFAULT_ATOMIC = ROOT / "outputs/atomic_probability_passport/latest.json"
@@ -38,6 +41,9 @@ DEFAULT_ATOMIC_ARCHIVE = ROOT / "outputs/atomic_probability_passport/archive"
 DEFAULT_TIMING = ROOT / "outputs/peak_timing_shadow_v2/state.json"
 DEFAULT_OUTPUT = ROOT / "outputs/airport_degree_transition_shadow_v1/latest.json"
 DEFAULT_HEALTH = ROOT / "outputs/airport_degree_transition_shadow_v1/health.json"
+DEFAULT_ACTIVE_ENTRY_AUDIT = (
+    ROOT / "outputs/airport_degree_transition_shadow_v1/active_entry_audit.json"
+)
 DEFAULT_STATE = ROOT / "outputs/airport_degree_transition_shadow_v1/state.json"
 DEFAULT_JOURNAL = ROOT / "outputs/airport_degree_transition_shadow_v1/journal"
 DEFAULT_SETTLEMENT_CACHE = ROOT / "outputs/pair_market_settlement_cache.json"
@@ -2241,6 +2247,9 @@ def main() -> int:
     parser.add_argument("--timing", type=Path, default=DEFAULT_TIMING)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
     parser.add_argument("--health", type=Path, default=DEFAULT_HEALTH)
+    parser.add_argument(
+        "--active-entry-audit", type=Path, default=DEFAULT_ACTIVE_ENTRY_AUDIT,
+    )
     parser.add_argument("--state", type=Path, default=DEFAULT_STATE)
     parser.add_argument("--journal-dir", type=Path, default=DEFAULT_JOURNAL)
     parser.add_argument("--journal-index", type=Path)
@@ -2276,6 +2285,8 @@ def main() -> int:
     atomic_json(args.state, state)
     atomic_json(args.health, health)
     atomic_json(args.output, payload)
+    active_entry_audit = audit_active_entries(state, args.journal_dir)
+    atomic_json(args.active_entry_audit, active_entry_audit)
     print(json.dumps({**payload["summary"], "health": health["overall_status"]}, sort_keys=True))
     return 0
 

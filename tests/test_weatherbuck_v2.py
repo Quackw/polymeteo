@@ -829,7 +829,7 @@ def test_market_first_prefers_complete_atomic_book_generation(tmp_path) -> None:
     assert rows == latest_rows
 
 
-def test_weatherbuck_timers_follow_each_five_minute_book_capture() -> None:
+def test_weatherbuck_timers_preserve_raw_capture_and_stagger_heavy_v2() -> None:
     root = Path(__file__).resolve().parents[1]
     market_timer = (
         root / "ops/polymeteo/systemd/weather-weatherbuck-market-first.timer"
@@ -839,7 +839,7 @@ def test_weatherbuck_timers_follow_each_five_minute_book_capture() -> None:
     ).read_text(encoding="utf-8")
 
     assert "OnCalendar=*-*-* *:02/5:00" in market_timer
-    assert "OnCalendar=*-*-* *:04/5:00" in v2_timer
+    assert "OnCalendar=*-*-* *:02,32:00" in v2_timer
 
 
 def test_market_first_service_is_canonical_paper_only_and_network_isolated() -> None:

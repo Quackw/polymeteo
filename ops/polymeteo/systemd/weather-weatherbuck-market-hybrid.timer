@@ -1,8 +1,9 @@
 [Unit]
-Description=Run WeatherBuck market-model hybrid paper research every fifteen minutes
+Description=Run WeatherBuck market-model hybrid paper research every thirty minutes
 
 [Timer]
-OnCalendar=*:05,20,35,50
+# Derived-only rebuild.  Raw source and book capture cadence is unchanged.
+OnCalendar=*:15,45
 AccuracySec=20s
 RandomizedDelaySec=20s
 Persistent=true

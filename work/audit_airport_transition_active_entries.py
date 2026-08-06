@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 from typing import Any, Mapping
@@ -52,9 +53,97 @@ def _entry_snapshot(journal_dir: Path) -> tuple[dict[str, dict[str, Any]], list[
 
 
 def audit(state: Mapping[str, Any], journal_dir: Path) -> dict[str, Any]:
-    snapshots, journal_read_errors = _entry_snapshot(journal_dir)
+    positions = state.get("active_positions") or {}
+    # Current accounting epochs carry an immutable execution receipt and
+    # station passport inside each position.  Read the large historical
+    # journal only for legacy positions that still need that fallback.
+    needs_journal_fallback = any(
+        not isinstance(position.get("entry_execution_receipt"), Mapping)
+        for position in positions.values()
+    )
+    snapshots, journal_read_errors = (
+        _entry_snapshot(journal_dir) if needs_journal_fallback else ({}, [])
+    )
     rows: list[dict[str, Any]] = []
-    for exposure, position in sorted((state.get("active_positions") or {}).items()):
+    for exposure, position in sorted(positions.items()):
+        receipt = position.get("entry_execution_receipt")
+        passport = position.get("entry_passport")
+        if isinstance(receipt, Mapping):
+            receipt_quote = receipt.get("quote") or {}
+            receipt_fill = receipt.get("fill") or {}
+            receipt_freshness = receipt.get("freshness") or {}
+            timing = position.get("entry_timing_evidence") or {}
+            minutes = timing.get("minutes_to_peak") or {}
+            reasons: list[str] = []
+            if receipt.get("status") != "PROVEN":
+                reasons.append("entry_execution_receipt_not_proven")
+            if str(receipt.get("token_id") or "") != str(position.get("token_id") or ""):
+                reasons.append("entry_receipt_token_mismatch")
+            if str(receipt.get("capture_generation_id") or "") != str(
+                position.get("capture_generation_id") or ""
+            ):
+                reasons.append("entry_receipt_generation_mismatch")
+            age_seconds = receipt_freshness.get("age_seconds")
+            if (
+                receipt_freshness.get("status") != "fresh"
+                or not isinstance(age_seconds, (int, float))
+                or age_seconds > 300
+            ):
+                reasons.append("entry_quote_not_fresh_at_decision")
+            if not isinstance(receipt_quote.get("best_ask"), (int, float)):
+                reasons.append("entry_ask_missing")
+            if float(receipt_quote.get("ask_depth_usd") or 0.0) <= 0.0:
+                reasons.append("entry_ask_depth_missing")
+            if not isinstance(receipt_quote.get("spread"), (int, float)):
+                reasons.append("entry_spread_missing")
+            if receipt_fill.get("fully_filled") is not True:
+                reasons.append("entry_fill_not_proven")
+            if not isinstance(receipt.get("entry_fee_usd"), (int, float)):
+                reasons.append("entry_fee_missing")
+            if not isinstance(passport, Mapping) or passport.get("status") != "PROVEN":
+                reasons.append("entry_station_passport_not_proven")
+            elif str(passport.get("capture_generation_id") or "") != str(
+                position.get("capture_generation_id") or ""
+            ):
+                reasons.append("entry_passport_generation_mismatch")
+            if (position.get("entry_monetary_shadow_contract") or {}).get("status") != "ELIGIBLE":
+                reasons.append("entry_contract_not_proven")
+            if timing.get("status") != "causal_available":
+                reasons.append("causal_timing_not_available_at_entry")
+            p10 = minutes.get("p10")
+            if (
+                timing.get("phase") == "BEFORE_EXPECTED_WINDOW"
+                and isinstance(p10, (int, float))
+                and p10 > 120
+            ):
+                reasons.append("entry_more_than_two_hours_before_p10")
+            status = "PROVEN" if not reasons else "BROKEN"
+            rows.append({
+                "exposure_key": exposure,
+                "status": status,
+                "reasons": sorted(set(reasons)),
+                "proof_source": "embedded_position_receipt",
+                "strategy": position.get("strategy"),
+                "bucket_label": position.get("bucket_label"),
+                "side": position.get("side"),
+                "opened_at_utc": position.get("opened_at_utc"),
+                "entry_average_ask": position.get("entry_average_ask"),
+                "stake_usd": position.get("stake_usd"),
+                "prior_realized_pnl_usd": position.get("prior_realized_pnl_usd"),
+                "entry_capture_generation_id": receipt.get("capture_generation_id"),
+                "entry_phase": timing.get("phase"),
+                "entry_minutes_to_peak": minutes,
+                "entry_heating_verdict": timing.get("fifth_layer_verdict"),
+                "entry_source_status": (position.get("entry_weather") or {}).get("source_status"),
+                "entry_exit_status": "not_part_of_entry_proof",
+                "entry_quote_age_seconds": age_seconds,
+                "entry_ask_depth_usd": receipt_quote.get("ask_depth_usd"),
+                "entry_spread": receipt_quote.get("spread"),
+                "entry_fee_usd": receipt.get("entry_fee_usd"),
+                "calibration_sample_size": None,
+            })
+            continue
+
         snapshot = snapshots.get(str(exposure)) or {}
         event = snapshot.get("event") or {}
         selection = snapshot.get("selection") or {}
@@ -108,10 +197,18 @@ def audit(state: Mapping[str, Any], journal_dir: Path) -> dict[str, Any]:
             "entry_source_status": event.get("source_status"),
             "entry_exit_status": economics.get("exit_status"),
             "calibration_sample_size": surface.get("calibration_sample_size"),
+            "proof_source": "historical_journal_fallback",
         })
     counts = {status: sum(row["status"] == status for row in rows) for status in ("PROVEN", "NO_EVIDENCE", "BROKEN")}
+    overall_status = (
+        "BROKEN" if counts["BROKEN"]
+        else "NO_EVIDENCE" if counts["NO_EVIDENCE"] or journal_read_errors
+        else "PROVEN"
+    )
     return {
-        "schema_version": "airport_transition_active_entry_audit_v1",
+        "schema_version": "airport_transition_active_entry_audit_v2",
+        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "overall_status": overall_status,
         "state_updated_at_utc": state.get("updated_at_utc"),
         "active_positions": len(rows),
         "status_counts": counts,

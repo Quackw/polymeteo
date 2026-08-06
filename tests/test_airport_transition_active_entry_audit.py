@@ -68,3 +68,57 @@ def test_active_entry_audit_marks_missing_generation_no_evidence(tmp_path: Path)
 
     assert report["status_counts"]["NO_EVIDENCE"] == 1
     assert "entry_generation_not_found" in report["rows"][0]["reasons"]
+
+
+def test_active_entry_audit_uses_embedded_current_receipt_without_journal_scan(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    journal = tmp_path / "journal"
+    journal.mkdir()
+    monkeypatch.setattr(
+        MODULE,
+        "_entry_snapshot",
+        lambda unused: (_ for _ in ()).throw(AssertionError("journal scanned")),
+    )
+    state = {
+        "updated_at_utc": "2026-08-06T18:00:00+00:00",
+        "active_positions": {
+            "EPWA|2026-08-06": {
+                "token_id": "token-1",
+                "capture_generation_id": "g1",
+                "strategy": "POST_PEAK_UPPER_NO",
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+                "entry_timing_evidence": {
+                    "status": "causal_available",
+                    "phase": "AFTER_EXPECTED_WINDOW",
+                    "minutes_to_peak": {"p10": -30, "p50": -10, "p90": 10},
+                },
+                "entry_weather": {"source_status": "operational_fast_available"},
+                "entry_passport": {
+                    "status": "PROVEN",
+                    "capture_generation_id": "g1",
+                },
+                "entry_execution_receipt": {
+                    "status": "PROVEN",
+                    "token_id": "token-1",
+                    "capture_generation_id": "g1",
+                    "entry_fee_usd": 0.01,
+                    "freshness": {"status": "fresh", "age_seconds": 299.0},
+                    "fill": {"fully_filled": True},
+                    "quote": {
+                        "best_ask": 0.2,
+                        "ask_depth_usd": 10.0,
+                        "spread": 0.03,
+                    },
+                },
+            }
+        },
+    }
+
+    report = MODULE.audit(state, journal)
+
+    assert report["overall_status"] == "PROVEN"
+    assert report["status_counts"] == {
+        "PROVEN": 1, "NO_EVIDENCE": 0, "BROKEN": 0,
+    }
+    assert report["rows"][0]["proof_source"] == "embedded_position_receipt"

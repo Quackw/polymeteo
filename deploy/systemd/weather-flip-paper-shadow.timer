@@ -1,11 +1,11 @@
 [Unit]
-Description=Run paper flip observer in a low-load fifteen-minute batch
+Description=Run paper flip observer in a staggered thirty-minute batch
 
 [Timer]
 # Ladder capture remains five-minute. The observer consumes every unread
-# snapshot from its cursor, so a fifteen-minute batch preserves the full
-# sequence while leaving the VPS idle between the roughly five-minute runs.
-OnCalendar=*-*-* *:04/15:30
+# snapshot from its cursor, so a thirty-minute batch preserves the full
+# sequence while separating this derived consumer from WeatherBuck 2.
+OnCalendar=*-*-* *:08,38:00
 RandomizedDelaySec=10
 Persistent=true
 Unit=weather-flip-paper-shadow.service

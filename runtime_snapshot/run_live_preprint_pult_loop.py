@@ -29,6 +29,10 @@ NON_FATAL_STEPS = {
     "capture_execution_proof_direct_source_lag",
     "build_execution_proof_capture",
     "build_execution_snapshot",
+    # This is a derived paper exit simulation.  A timeout must stay visible as
+    # incomplete evidence, but it must not restart the weather/source observer
+    # or interrupt preservation of the current cycle's observations.
+    "build_profit_protection_exit_sim",
     "refresh_hko_official_source",
     "build_project_integrity_audit",
 }

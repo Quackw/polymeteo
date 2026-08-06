@@ -67,6 +67,28 @@ def test_unknown_step_timeout_remains_fatal(monkeypatch, filename: str) -> None:
     assert result["returncode"] is None
 
 
+def test_profit_protection_timeout_is_visible_without_restarting_weather(
+    monkeypatch,
+) -> None:
+    module = load_runtime_module("run_live_preprint_pult_loop.py")
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs["timeout"])
+
+    monkeypatch.setattr(module.subprocess, "run", timeout)
+
+    result = module.run_step(
+        "build_profit_protection_exit_sim",
+        ["/unused/derived_exit_sim.py"],
+        timeout=30,
+    )
+
+    assert result["status"] == "warning"
+    assert result["returncode"] is None
+    assert "TimeoutExpired" in result["stderr_tail"]
+    assert module.aggregate_cycle_status([result]) == "warning_observation_incomplete"
+
+
 def test_integrity_warning_is_not_mislabelled_as_observation_gap() -> None:
     module = load_runtime_module("run_live_preprint_pult_loop.py")
     status = module.aggregate_cycle_status([
