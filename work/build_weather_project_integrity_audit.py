@@ -87,6 +87,11 @@ def check_json_files(out: Path = OUT, root: Path = ROOT) -> tuple[list[dict[str,
     for path in active_files(out, ".json"):
         try:
             candidates.append((path.stat().st_mtime, path))
+        except FileNotFoundError:
+            skipped.append({
+                "path": relative(path, root),
+                "reason": "transient_file_disappeared",
+            })
         except OSError as exc:
             bad.append({
                 "path": relative(path, root),
@@ -113,6 +118,11 @@ def check_json_files(out: Path = OUT, root: Path = ROOT) -> tuple[list[dict[str,
                 json.load(handle)
             checked_files += 1
             checked_bytes += size
+        except FileNotFoundError:
+            skipped.append({
+                "path": relative(path, root),
+                "reason": "transient_file_disappeared",
+            })
         except Exception as exc:
             bad.append({"path": relative(path, root), "error": f"{type(exc).__name__}: {exc}"})
     return bad, skipped

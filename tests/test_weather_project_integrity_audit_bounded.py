@@ -40,6 +40,25 @@ def test_old_json_is_outside_fast_scope(tmp_path):
     assert skipped == []
 
 
+def test_json_disappearing_during_scan_is_deferred_not_corrupt(tmp_path, monkeypatch):
+    path = tmp_path / "transient.json"
+    path.write_text("{}", encoding="utf-8")
+    original_open = Path.open
+
+    def disappearing_open(self, *args, **kwargs):
+        if self == path:
+            self.unlink()
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", disappearing_open)
+    bad, skipped = MODULE.check_json_files(tmp_path, tmp_path)
+
+    assert bad == []
+    assert skipped == [
+        {"path": "transient.json", "reason": "transient_file_disappeared"}
+    ]
+
+
 def test_cumulative_json_budget_is_explicitly_deferred(tmp_path):
     first = tmp_path / "first.json"
     second = tmp_path / "second.json"
