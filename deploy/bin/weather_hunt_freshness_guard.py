@@ -72,7 +72,7 @@ def upstream_day_state_degradation(
         return False
     health = guard.get("merged_health") or guard.get("current_health") or {}
     return (
-        str(guard.get("status") or "").lower() == "degraded"
+        str(guard.get("status") or "").lower() in {"degraded", "ok"}
         and isinstance(health, dict)
         and health.get("all_observations_retained") is True
         and health.get("blocking_signal_filter_added") is False
