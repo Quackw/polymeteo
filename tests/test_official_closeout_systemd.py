@@ -18,7 +18,9 @@ def test_official_closeout_and_causal_comparison_are_paper_shadow_units():
     assert "--state /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json" in closeout
     assert "--request-manifest /opt/weather-hunt/new-chat/config/screenshot_control_official_closeouts.json" in closeout
     assert "--observation-board /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json" in closeout
-    assert closeout.count("--market-replay-report") == 3
+    assert closeout.count("--market-replay-report") == 5
+    assert "polymarket_day_ladder_replay_2026-07-30_screenshot-18-official.json" in closeout
+    assert "polymarket_day_ladder_replay_2026-07-31_screenshot-18-official.json" in closeout
     assert "-/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/state.json" in closeout
     assert "MemoryMax=256M" in closeout
     assert "InaccessiblePaths=/root/.ssh /root/.config" in closeout
