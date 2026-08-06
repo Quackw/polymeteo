@@ -1,6 +1,7 @@
 [Unit]
 Description=Build canonical read-only Polymeteo project paper accounting
 After=weather-degree-transition-accounting-shadow.service weather-post-peak-upper-no-v11-forward.service
+OnSuccess=weather-paper-evidence-health.service
 
 [Service]
 Type=oneshot

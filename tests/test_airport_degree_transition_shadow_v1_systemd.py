@@ -30,6 +30,11 @@ def test_airport_transition_unit_is_isolated_shadow_only() -> None:
         ROOT / "deploy/systemd/weather-atomic-probability-passport.service"
     ).read_text()
     assert "OnSuccess=weather-airport-degree-transition-shadow-v1.service" in atomic_service
+    assert "OnSuccess=weather-project-paper-accounting-v1.service" in service
+    accounting_service = (
+        ROOT / "deploy/systemd/weather-project-paper-accounting-v1.service"
+    ).read_text()
+    assert "OnSuccess=weather-paper-evidence-health.service" in accounting_service
     assert "airport_degree_transition_shadow_v1" in tmpfiles
     assert "0755 502 50" in tmpfiles
 
