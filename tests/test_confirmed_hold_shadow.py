@@ -169,3 +169,32 @@ def test_canary_output_can_be_separated_from_source_outputs(tmp_path: Path) -> N
     assert (canary / "CONFIRMED_HOLD_SHADOW.md").exists()
     assert state_path.exists()
     assert not (source_outputs / "CONFIRMED_HOLD_SHADOW.json").exists()
+
+
+def test_partial_trailing_jsonl_record_is_retried_not_lost(tmp_path: Path) -> None:
+    outputs = tmp_path / "outputs"
+    write_json(outputs / "weather_causal_candidates_one.json", {
+        "rows": [candidate()],
+    })
+    write_json(outputs / "pair_market_settlement_cache.json", {})
+    book = outputs / "temperature_ladder_books/books_2026-08-05.jsonl"
+    book.parent.mkdir(parents=True)
+    complete = json.dumps({
+        "token_id": "token-1",
+        "captured_at_utc": "2026-08-05T12:00:00Z",
+        "weather_facts": fact(31.0),
+        "bids_top": [{"price": 0.4, "size": 100}],
+    })
+    split = len(complete) // 2
+    book.write_text(complete[:split], encoding="utf-8")
+
+    first, state = build(outputs, {})
+    assert first["rows"][0]["confirmation_at_tp"] is None
+    assert state["path_offsets"][str(book.resolve())]["offset"] == 0
+
+    with book.open("a", encoding="utf-8") as stream:
+        stream.write(complete[split:] + "\n")
+    second, _ = build(outputs, state)
+    assert second["rows"][0]["confirmation_at_tp"] == (
+        "TARGET_REACHED_NOT_GUARANTEED"
+    )

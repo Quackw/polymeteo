@@ -27,7 +27,9 @@ HOLD_FRACTION = 0.75
 HOLD_EXIT_BID = 0.90
 FEE_RATE = 0.05
 STATE_SCHEMA_VERSION = "confirmed_hold_incremental_state_v1"
-REPORT_SCHEMA_VERSION = "confirmed_hold_shadow_v2"
+# Preserve the public report contract; the new implementation is identified by
+# the nested incremental-state version instead of breaking existing readers.
+REPORT_SCHEMA_VERSION = "confirmed_hold_shadow_v1"
 SAFETY = {
     "paper_only": True,
     "decision_influence": False,
@@ -243,7 +245,17 @@ def scan_jsonl(
     processed = 0
     with path.open("rb") as stream:
         stream.seek(offset)
-        for raw in stream:
+        while True:
+            line_start = stream.tell()
+            raw = stream.readline()
+            if not raw:
+                break
+            if not raw.endswith(b"\n"):
+                # A writer may be between bytes of one atomic JSONL record.
+                # Leave the offset before that record so the next cycle reads
+                # the completed line instead of silently losing it.
+                stream.seek(line_start)
+                break
             try:
                 row = json.loads(raw.decode("utf-8", errors="replace"))
             except json.JSONDecodeError:
