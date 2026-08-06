@@ -23,6 +23,11 @@ SPEC = importlib.util.spec_from_file_location("airport_transition_builder", BUIL
 assert SPEC and SPEC.loader
 BUILDER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
+PROVEN_TRANSITION_EXIT_POLICY = {
+    "status": "PROVEN",
+    "version": "test_transition_exit_policy_v1",
+    "replay_report_sha256": "a" * 64,
+}
 
 
 def quote(label: str, side: str, ask: float, bid: float | None, *, role: str, stale: bool = False) -> dict:
@@ -100,16 +105,109 @@ def timing(*, phase: str = "EXPECTED_PEAK_WINDOW", verdict: str = "HEATING_CONTI
     }
 
 
-def test_joint_surface_six_observers_and_one_monetary_selection() -> None:
+def test_joint_surface_keeps_transition_observation_without_unproven_money() -> None:
     result = build_airport_transition_event(event(), peak_timing=timing())
 
     assert set(result["strategy_observations"]) == set(STRATEGIES)
     assert abs(result["joint_probability_surface"]["total_probability_mass"] - 1.0) < 1e-9
     assert result["joint_probability_surface"]["mutually_exclusive"] is True
     assert result["strategy_observations"]["PRE_HIT_NEXT_YES"]["status"] == "OBSERVED"
-    assert result["single_monetary_shadow_selection"]["role"] == "higher_step_1_yes"
+    assert result["single_monetary_shadow_selection"] is None
+    candidate = result["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+    assert candidate["strategy_horizon"] == "TRANSITION_MARK_TO_MARKET"
+    assert candidate["probability_semantics"] == "terminal_exact_bucket_probability"
+    assert "transition_exit_policy_not_causally_proven" in candidate[
+        "monetary_shadow_contract"
+    ]["reasons"]
     assert result["paper_only"] is True
     assert result["safety"]["orders_sent"] is False
+
+
+def test_hko_reaching_next_degree_is_not_terminal_exact_bucket_proof() -> None:
+    source = event()
+    source["icao"] = "HKO"
+    source["city"] = "Hong Kong"
+    source["bucket_rule"] = "one_decimal_floor"
+    source["weather"].update({
+        "market_station": "HKO",
+        "settlement_station": "HKO",
+        "nearby_aviation_reference": "VHHH",
+        "current_temp_c": 30.7,
+        "running_daily_max_c": 30.7,
+    })
+    source["probability_surface"]["rows"] = [
+        {"bucket_label": "30", "probability": .0851},
+        {"bucket_label": "31", "probability": .3601},
+        {"bucket_label": "32", "probability": .3285},
+        {"bucket_label": "33", "probability": .1775},
+        {"bucket_label": "34", "probability": .0488},
+    ]
+    role_labels = {
+        "current_yes": "30",
+        "current_no": "30",
+        "higher_step_1_yes": "31",
+        "higher_step_2_yes": "32",
+        "higher_step_1_no": "31",
+    }
+    for quote_row in source["market_ladder"]:
+        label = role_labels[str(quote_row["role"])]
+        quote_row["bucket_label"] = label
+        quote_row["bucket_market_unit"] = float(label)
+        quote_row["token_id"] = f"{str(quote_row['side']).lower()}-{label}"
+    hko_timing = {
+        **timing(),
+        "station": "HKO",
+        "minutes_to_peak": {"p10": -5, "p50": 107, "p90": 258},
+    }
+
+    result = build_airport_transition_event(source, peak_timing=hko_timing)
+
+    candidate = result["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+    assert candidate["bucket_label"] == "31"
+    assert candidate["strategy_horizon"] == "TRANSITION_MARK_TO_MARKET"
+    assert candidate["weather_probability"] == .3601
+    assert candidate["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_transition_exit_policy_status_without_replay_identity_is_not_proven() -> None:
+    result = build_airport_transition_event(
+        event(), peak_timing=timing(),
+        transition_exit_policy={"status": "PROVEN"},
+    )
+
+    contract = result["strategy_observations"]["PRE_HIT_NEXT_YES"][
+        "candidate"
+    ]["monetary_shadow_contract"]
+    assert contract["status"] == "OBSERVATION_ONLY"
+    assert "transition_exit_policy_not_causally_proven" in contract["reasons"]
+
+
+def test_health_breaks_on_transition_position_without_replay_identity() -> None:
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-horizon-violation",
+        "events": [],
+        "portfolio_actions": [],
+    }, {
+        "active_positions": {
+            "HKO|2026-08-06": {
+                "strategy": "PRE_HIT_NEXT_YES",
+                "entry_monetary_shadow_contract": {
+                    "status": "ELIGIBLE",
+                    "contract_version": BUILDER.MONEY_CONTRACT_VERSION,
+                    "transition_exit_policy": {"status": "PROVEN"},
+                },
+            }
+        }
+    })
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"]
+        == "transition_signal_not_used_as_terminal_settlement_edge"
+    )
+    assert invariant["status"] == "BROKEN"
+    assert health["overall_status"] == "BROKEN"
 
 
 def test_stale_over_five_minutes_is_retained_but_not_executable() -> None:
@@ -164,7 +262,10 @@ def test_same_station_daily_max_conflict_is_not_silent_green() -> None:
     })
 
     integrity = source_integrity_observation(source)
-    result = build_airport_transition_event(source, peak_timing=timing())
+    result = build_airport_transition_event(
+        source, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
 
     assert integrity["code"] == "SETTLEMENT_SOURCE_CONFLICT"
     assert integrity["status"] == "NO_EVIDENCE"
@@ -299,9 +400,9 @@ def test_reheat_and_pre_hit_can_overlap_without_duplicate_money() -> None:
 
     assert result["strategy_observations"]["PRE_HIT_NEXT_YES"]["status"] == "OBSERVED"
     assert result["strategy_observations"]["REHEAT_REVERSAL_YES"]["status"] == "OBSERVED"
-    assert result["single_monetary_shadow_selection"] is not None
+    assert result["single_monetary_shadow_selection"] is None
     assert result["selection_formula"] == (
-        "six_observers_weather_surface_first_causal_money_contract_v6"
+        "six_observers_horizon_separated_causal_money_contract_v7"
     )
 
 
@@ -360,7 +461,10 @@ def test_ask_only_candidate_is_observation_not_monetary_selection() -> None:
     source["ladder_roles"]["current_no"]["present"] = False
     source["strategy_roles"]["higher_step_1_no"]["present"] = False
 
-    result = build_airport_transition_event(source, peak_timing=timing())
+    result = build_airport_transition_event(
+        source, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
 
     candidate = result["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
     assert candidate["economics"]["exit_status"] == "missing_bid"
@@ -448,7 +552,10 @@ def test_global_arbiter_chooses_weather_supported_degree_not_cheap_current_tail(
         "bids_top": [],
     })
 
-    result = build_airport_transition_event(source, peak_timing=timing())
+    result = build_airport_transition_event(
+        source, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
 
     assert result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"]["candidate"]["bucket_label"] == "31"
     assert result["single_monetary_shadow_selection"]["bucket_label"] == "32"
@@ -525,11 +632,16 @@ def test_builder_runs_from_tmp_and_persists_health_journal_and_portfolio(tmp_pat
     payload = json.loads(output_path.read_text())
     health = json.loads(health_path.read_text())
     state = json.loads(state_path.read_text())
-    assert payload["summary"]["active_positions"] == 1
+    assert payload["summary"]["active_positions"] == 0
+    assert payload["portfolio_actions"][0]["action"] == "OBSERVE"
+    pre_hit = payload["events"][0]["strategy_observations"]["PRE_HIT_NEXT_YES"]
+    assert "transition_exit_policy_not_causally_proven" in pre_hit[
+        "candidate"
+    ]["monetary_shadow_contract"]["reasons"]
     assert len(payload["strategy_ledgers"]) == 6
     assert health["overall_status"] == "NO_EVIDENCE"
     assert all(row["status"] != "BROKEN" for row in health["invariants"])
-    assert len(state["active_positions"]) == 1
+    assert len(state["active_positions"]) == 0
     assert len(list(journal_dir.glob("*.jsonl"))) == 1
     assert payload["change_gate"]["paper_version_promotion_allowed"] is False
 
@@ -574,7 +686,10 @@ def test_replay_keeps_negative_and_missing_evidence_cases(tmp_path: Path) -> Non
 
 def test_combined_portfolio_replacement_uses_real_old_bid_before_new_ask() -> None:
     raw = event()
-    built = build_airport_transition_event(raw, peak_timing=timing())
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
     state = {
         "cash_usd": 99.0,
         "active_positions": {
@@ -637,7 +752,10 @@ def test_replacement_cannot_leave_more_likely_degree_for_cheaper_tail() -> None:
     raw["ladder_roles"]["higher_step_1_yes"]["asks_top"] = [
         {"price": .02, "size": 1000.0},
     ]
-    built = build_airport_transition_event(raw, peak_timing=timing())
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
     state = {
         "cash_usd": 99.0,
         "active_positions": {
@@ -733,7 +851,10 @@ def test_health_proves_early_observations_were_retained_without_money() -> None:
 
 def test_existing_active_position_is_migrated_to_station_passport_without_reopening() -> None:
     raw = event()
-    built = build_airport_transition_event(raw, peak_timing=timing())
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
     state = {
         "cash_usd": 99.0,
         "active_positions": {
@@ -755,7 +876,10 @@ def test_existing_active_position_is_migrated_to_station_passport_without_reopen
 
 def test_legacy_active_position_is_quarantined_from_replacement() -> None:
     raw = event()
-    built = build_airport_transition_event(raw, peak_timing=timing())
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
     state = {
         "cash_usd": 99.0,
         "active_positions": {
@@ -805,7 +929,10 @@ def test_combined_portfolio_does_not_replace_when_old_bid_is_missing() -> None:
     old["best_bid"] = None
     old["bids_top"] = []
     old["bid_depth_usd"] = 0.0
-    built = build_airport_transition_event(raw, peak_timing=timing())
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
     state = {
         "cash_usd": 99.0,
         "active_positions": {
@@ -867,6 +994,7 @@ def test_open_position_freezes_atomic_entry_execution_receipt() -> None:
         },
         {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
         decision_at=datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
     )
 
     assert payload["portfolio_actions"][0]["action"] == "OPEN"
@@ -921,6 +1049,7 @@ def test_entry_receipt_uses_same_best_ask_depth_fallback_as_execution() -> None:
         },
         {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
         decision_at=datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
     )
 
     assert payload["portfolio_actions"][0]["action"] == "OPEN"
@@ -938,6 +1067,7 @@ def test_duplicate_station_date_is_grouped_to_one_action_and_health_breaks() -> 
     payload, state = BUILDER.build_payload(
         {"capture_generation_id": "g-duplicate", "events": [first, duplicate]},
         {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
     )
     health = BUILDER.build_health(payload, state)
 
@@ -1047,6 +1177,7 @@ def test_official_token_settlement_closes_once_and_accounts_pnl() -> None:
     payload, state = BUILDER.build_payload(
         {"capture_generation_id": "g-open", "events": [event()]},
         {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
     )
     position = state["active_positions"]["WMKK|2026-08-03"]
     token = position["token_id"]
@@ -1211,6 +1342,7 @@ def test_us_position_passport_keeps_fahrenheit_and_hashes() -> None:
         {"capture_generation_id": "g-fahrenheit", "events": [raw]},
         {"rows": [{**timing(), "station": "KLGA"}]}, {},
         stake_usd=1.0, fee_rate=.05,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
     )
     position = state["active_positions"]["KLGA|2026-08-03"]
     passport = position["entry_passport"]
@@ -1244,6 +1376,7 @@ def test_legacy_us_celsius_passport_is_replaced_from_atomic_event() -> None:
         {"capture_generation_id": "g-migrate-f", "events": [raw]},
         {"rows": [{**timing(), "station": "KLAX"}]}, state,
         stake_usd=1.0, fee_rate=.05,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
     )
     position = state["active_positions"]["KLAX|2026-08-03"]
     assert position["market_temperature_unit"] == "F"
@@ -1263,6 +1396,7 @@ def test_proven_entry_passport_is_immutable_across_later_cycles() -> None:
     first, state = BUILDER.build_payload(
         {"capture_generation_id": "g-entry", "events": [raw]},
         {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
     )
     position = state["active_positions"]["WMKK|2026-08-03"]
     original_hash = position["entry_passport"]["passport_sha256"]

@@ -16,7 +16,7 @@ from core.degree_transition_shadow_contract import taker_fee
 
 
 SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
-MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v3"
+MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v4"
 STRATEGIES = (
     "PRE_HIT_NEXT_YES",
     "REHEAT_REVERSAL_YES",
@@ -25,6 +25,19 @@ STRATEGIES = (
     "POST_PEAK_UPPER_NO",
     "EARLY_FORECAST_VALUE",
 )
+TRANSITION_STRATEGIES = {
+    "PRE_HIT_NEXT_YES",
+    "REHEAT_REVERSAL_YES",
+    "OVERSHOOT_ROTATION",
+}
+STRATEGY_HORIZONS = {
+    "PRE_HIT_NEXT_YES": "TRANSITION_MARK_TO_MARKET",
+    "REHEAT_REVERSAL_YES": "TRANSITION_MARK_TO_MARKET",
+    "OVERSHOOT_ROTATION": "TRANSITION_MARK_TO_MARKET",
+    "CONFIRMED_FACT_LAG_YES": "FINAL_DAILY_MAX_SETTLEMENT",
+    "POST_PEAK_UPPER_NO": "FINAL_DAILY_MAX_SETTLEMENT",
+    "EARLY_FORECAST_VALUE": "FINAL_DAILY_MAX_SETTLEMENT",
+}
 MAX_EXECUTABLE_QUOTE_AGE_SECONDS = 300.0
 DEFAULT_MAX_SHARES_PER_POSITION = 20.0
 REHEAT_MARKERS = {
@@ -33,6 +46,17 @@ REHEAT_MARKERS = {
     "post_rain_reheating_possible",
     "fifth_layer_supports_continued_heating",
 }
+
+
+def transition_exit_policy_proven(value: Mapping[str, Any] | None) -> bool:
+    policy = value if isinstance(value, Mapping) else {}
+    replay_hash = str(policy.get("replay_report_sha256") or "").lower()
+    return bool(
+        policy.get("status") == "PROVEN"
+        and str(policy.get("version") or "").strip()
+        and len(replay_hash) == 64
+        and all(character in "0123456789abcdef" for character in replay_hash)
+    )
 
 
 def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
@@ -515,6 +539,7 @@ def monetary_shadow_contract(
     surface: Mapping[str, Any],
     event: Mapping[str, Any],
     previous_event: Mapping[str, Any] | None,
+    transition_exit_policy: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Separate retained strategy observations from monetary shadow actions.
 
@@ -525,6 +550,8 @@ def monetary_shadow_contract(
     phase = str(timing.get("phase") or "")
     verdict = str(timing.get("fifth_layer_verdict") or "")
     economics = candidate.get("economics") or {}
+    strategy_horizon = STRATEGY_HORIZONS[strategy]
+    exit_policy = dict(transition_exit_policy or {})
 
     if source_integrity.get("status") != "PROVEN":
         reasons.append("source_integrity_not_proven")
@@ -577,10 +604,32 @@ def monetary_shadow_contract(
         if not (phase == "AFTER_EXPECTED_WINDOW" and verdict == "COOLING_STARTED"):
             reasons.append("post_peak_cooling_not_confirmed")
 
+    # PRE_HIT/REHEAT/OVERSHOOT evidence describes a path event: the next
+    # degree may be reached while heating continues.  A Polymarket YES token,
+    # however, settles on the *terminal exact daily maximum*.  The two
+    # probabilities are not interchangeable.  Until a causal exit policy is
+    # independently replayed and explicitly supplied, retain the complete
+    # observation/book but quarantine it from shadow money.
+    if strategy in TRANSITION_STRATEGIES:
+        policy_proven = transition_exit_policy_proven(exit_policy)
+        if not policy_proven:
+            reasons.append("transition_exit_policy_not_causally_proven")
+
     return {
         "contract_version": MONEY_CONTRACT_VERSION,
         "status": "ELIGIBLE" if not reasons else "OBSERVATION_ONLY",
         "reasons": sorted(set(reasons)),
+        "strategy_horizon": strategy_horizon,
+        "probability_semantics": (
+            "terminal_exact_bucket_probability"
+            if strategy_horizon == "FINAL_DAILY_MAX_SETTLEMENT"
+            else "transition_probability_not_yet_calibrated"
+        ),
+        "transition_exit_policy": {
+            "status": exit_policy.get("status") or "NO_EVIDENCE",
+            "version": exit_policy.get("version"),
+            "replay_report_sha256": exit_policy.get("replay_report_sha256"),
+        } if strategy in TRANSITION_STRATEGIES else None,
         "all_observations_retained": True,
         "live_orders_allowed": False,
         "decision_influence": False,
@@ -680,6 +729,7 @@ def build_airport_transition_event(
     stake_usd: float = 1.0,
     fee_rate: float = 0.05,
     decision_at: datetime | None = None,
+    transition_exit_policy: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     surface = build_joint_probability_surface(event)
     source_integrity = source_integrity_observation(event)
@@ -731,6 +781,8 @@ def build_airport_transition_event(
                 "side": quote.get("side"),
                 "probability": probability,
                 "weather_probability": probability,
+                "strategy_horizon": STRATEGY_HORIZONS[strategy],
+                "probability_semantics": "terminal_exact_bucket_probability",
                 "market_prior_probability": market_probabilities.get(label),
                 "quote": dict(quote),
                 "economics": economics,
@@ -745,6 +797,7 @@ def build_airport_transition_event(
                 surface=surface,
                 event=event,
                 previous_event=previous_event,
+                transition_exit_policy=transition_exit_policy,
             )
         if strategy_candidates:
             if strategy == "EARLY_FORECAST_VALUE":
@@ -834,7 +887,7 @@ def build_airport_transition_event(
                 row.get("status") == "OBSERVED" for row in observers.values()
             ) else "NO_EVIDENCE"
         ),
-        "selection_formula": "six_observers_weather_surface_first_causal_money_contract_v6",
+        "selection_formula": "six_observers_horizon_separated_causal_money_contract_v7",
         "all_observations_retained": True,
         "paper_only": True,
         "shadow_only": True,

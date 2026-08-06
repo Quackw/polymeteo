@@ -23,9 +23,11 @@ if str(ROOT) not in os.sys.path:
 from core.airport_degree_transition_shadow_v1 import (  # noqa: E402
     MONEY_CONTRACT_VERSION,
     STRATEGIES,
+    TRANSITION_STRATEGIES,
     build_airport_transition_event,
     quote_freshness,
     sell_to_bids,
+    transition_exit_policy_proven,
 )
 from core.degree_transition_shadow_contract import taker_fee  # noqa: E402
 from work.pair_settlement import token_settlements  # noqa: E402
@@ -1041,6 +1043,7 @@ def apply_combined_portfolio(
                 **_position_identity(event),
                 "token_id": token,
                 "strategy": selection.get("strategy"),
+                "strategy_horizon": selection.get("strategy_horizon"),
                 "role": selection.get("role"),
                 "bucket_label": selection.get("bucket_label"),
                 "side": selection.get("side"),
@@ -1196,6 +1199,7 @@ def apply_combined_portfolio(
         new_position = {
             **_position_identity(event),
             "token_id": token, "strategy": selection.get("strategy"),
+            "strategy_horizon": selection.get("strategy_horizon"),
             "role": selection.get("role"), "bucket_label": selection.get("bucket_label"),
             "side": selection.get("side"), "shares": economics.get("shares"),
             "stake_usd": new_principal, "entry_fee_usd": economics.get("entry_fee_usd"),
@@ -1280,6 +1284,41 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         "BROKEN" if invalid_money else "PROVEN",
         f"ineligible monetary selections: {invalid_money}"
         if invalid_money else "every monetary selection passed the causal money contract",
+    )
+    unproven_transition_money = [
+        f"{event.get('icao')}|{event.get('local_date')}"
+        for event in events
+        if (
+            (event.get("single_monetary_shadow_selection") or {}).get("strategy")
+            in TRANSITION_STRATEGIES
+            and not transition_exit_policy_proven(
+                ((event.get("single_monetary_shadow_selection") or {}).get(
+                    "monetary_shadow_contract"
+                ) or {}).get("transition_exit_policy")
+            )
+        )
+    ]
+    unproven_transition_positions = [
+        str(key)
+        for key, position in (state.get("active_positions") or {}).items()
+        if (
+            position.get("strategy") in TRANSITION_STRATEGIES
+            and not transition_exit_policy_proven(
+                (position.get("entry_monetary_shadow_contract") or {}).get(
+                    "transition_exit_policy"
+                )
+            )
+        )
+    ]
+    transition_horizon_violations = sorted(set([
+        *unproven_transition_money, *unproven_transition_positions,
+    ]))
+    add(
+        "transition_signal_not_used_as_terminal_settlement_edge",
+        "BROKEN" if transition_horizon_violations else "PROVEN",
+        f"transition money lacks causal exit policy={transition_horizon_violations}"
+        if transition_horizon_violations else
+        "transition observations retained; money requires a proven causal exit policy",
     )
     input_counts = Counter(
         f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}"
@@ -1832,6 +1871,7 @@ def build_payload(
     settlements: Mapping[str, tuple[float, str | None]] | None = None,
     official_weather_closeouts: Mapping[str, Any] | None = None,
     passport_event_history: Mapping[str, Mapping[str, Any]] | None = None,
+    transition_exit_policy: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     decision_time = decision_at or _atomic_decision_time(atomic)
     timing_rows = timing.get("rows") if isinstance(timing.get("rows"), list) else []
@@ -1854,6 +1894,7 @@ def build_payload(
             peak_timing=timing_index.get((str(raw.get("icao") or "").upper(), str(raw.get("local_date") or ""))),
             previous_event=previous.get(key), stake_usd=stake_usd, fee_rate=fee_rate,
             decision_at=decision_time,
+            transition_exit_policy=transition_exit_policy,
         )
         built["market_unit"] = raw.get("market_unit")
         built["bucket_rule"] = raw.get("bucket_rule")
