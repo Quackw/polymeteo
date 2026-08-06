@@ -1050,6 +1050,12 @@ def test_replacement_and_exit_scenarios_use_decision_time_freshness() -> None:
         if row["invariant"] == "position_exit_quote_freshness"
     )
     assert exit_invariant["status"] == "PROVEN"
+    availability = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "active_position_executable_exit_evidence"
+    )
+    assert availability["status"] == "NO_EVIDENCE"
+    assert "WMKK|2026-08-03" in availability["reason"]
 
 
 def test_health_exposes_active_position_missing_from_current_board() -> None:

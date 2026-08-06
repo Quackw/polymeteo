@@ -1436,6 +1436,30 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         f"current atomic board present for active positions={active_with_current_board}"
         if active_keys else "no active positions",
     )
+    lifecycle_by_key = {
+        f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}":
+        event.get("lifecycle_scenarios")
+        for event in payload.get("events") or []
+        if isinstance(event.get("lifecycle_scenarios"), Mapping)
+    }
+    active_without_executable_exit = sorted(
+        key for key in active_keys
+        if (
+            not isinstance(lifecycle_by_key.get(str(key)), Mapping)
+            or (lifecycle_by_key[str(key)].get("quick_exit") or {}).get("status")
+            != "executable"
+        )
+    )
+    add(
+        "active_position_executable_exit_evidence",
+        "NO_EVIDENCE" if active_without_executable_exit else
+        "PROVEN" if active_keys else "NO_EVIDENCE",
+        f"active positions without a fresh fully executable exit="
+        f"{active_without_executable_exit}; no bid or freshness is inferred"
+        if active_without_executable_exit else
+        f"fresh fully executable exit present for active positions={active_keys}"
+        if active_keys else "no active positions",
+    )
     invalid_weather_replacements = [
         str(action.get("exposure_key") or "unknown")
         for action in payload.get("portfolio_actions") or []
