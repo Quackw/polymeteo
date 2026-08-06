@@ -1,5 +1,6 @@
 import importlib.util
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -28,6 +29,8 @@ def position(station: str, source: str, market_date: str = "2026-08-03") -> dict
 
 
 class FakeWu:
+    WU_HISTORY_API_KEY = "test-key"
+
     @staticmethod
     def fetch_wu_daily_history_summary(station):
         assert station == "LIMC"
@@ -39,7 +42,9 @@ class FakeWu:
         }
 
     @staticmethod
-    def build_wu_history_confirm_entry(station, config, raw, *, target_local_date, now_utc):
+    def build_wu_history_confirm_entry(
+        station, config, raw, *, target_local_date, now_utc
+    ):
         assert config["tz"] == "Europe/Rome"
         return {
             "icao": station,
@@ -56,6 +61,182 @@ class FakeWu:
             "fetched_at_utc": "2026-08-04T06:00:00Z",
         }
 
+
+class FakeWebResponse:
+    def __init__(self, payload):
+        self.payload = payload
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False
+
+    def read(self):
+        return json.dumps(self.payload).encode("utf-8")
+
+
+def wu_web_payload(station_day: str, values: list[float], *, name="Milano"):
+    base = datetime.fromisoformat(station_day + "T00:00:00+00:00")
+    return {
+        "observations": [
+            {
+                "valid_time_gmt": int(base.timestamp()) + index * 3600,
+                "temp": value,
+                "obs_name": name,
+            }
+            for index, value in enumerate(values)
+        ]
+    }
+
+
+def test_wu_web_station_observations_replace_daily_summary_proxy(
+    tmp_path: Path,
+) -> None:
+    legacy = closeouts.finalized_passport(
+        {
+            "station": "LIMC",
+            "market_date": "2026-08-03",
+            "source_kind": "wu_daily_history",
+            "bucket_rule": "nearest_integer",
+            "market_temperature_unit": "C",
+        },
+        collected_at="2026-08-04T06:00:00Z",
+        value_c=36.0,
+        source_url="https://example.test/daily-summary",
+        source_observed_at="2026-08-04T06:00:00Z",
+        source_payload_hash="a" * 64,
+        detail={},
+    )
+    legacy["passport_sha256"] = closeouts.canonical_hash(
+        closeouts.passport_identity_material(legacy)
+    )
+
+    board = closeouts.build(
+        {"closed": {"LIMC|2026-08-03": position(
+            "LIMC", "weather_underground_daily_history_summary"
+        )}},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        previous={"passports": {"LIMC|2026-08-03": legacy}},
+        collected_at="2026-08-06T08:00:00Z",
+        wu_context=({"LIMC": {"tz": "Europe/Rome"}}, FakeWu()),
+        wu_web_opener=lambda *_args, **_kwargs: FakeWebResponse(
+            wu_web_payload("2026-08-03", [23.0, 35.0, 31.0])
+        ),
+    )
+
+    passport = board["passports"]["LIMC|2026-08-03"]
+    assert passport["official_daily_max_c"] == 35.0
+    assert passport["official_source_family"] == (
+        "wu_web_history_station_observations"
+    )
+    assert passport["wu_web_source_repair_status"] == "PROVEN"
+    assert passport["legacy_daily_summary_evidence_retained"][
+        "official_daily_max_c"
+    ] == 36.0
+    assert passport["source_detail"]["source_selection"] == {
+        "selected": "wu_web_history_station_observations",
+        "daily_summary_retained_as_observation": True,
+        "daily_summary_disagrees": True,
+        "decision_influence": False,
+    }
+
+
+def test_wu_web_missing_is_no_evidence_not_daily_summary_success(
+    tmp_path: Path,
+) -> None:
+    board = closeouts.build(
+        {"closed": {"LIMC|2026-08-03": position(
+            "LIMC", "weather_underground_daily_history_summary"
+        )}},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        collected_at="2026-08-06T08:00:00Z",
+        wu_context=({"LIMC": {"tz": "Europe/Rome"}}, FakeWu()),
+        wu_web_opener=lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            OSError("web source unavailable")
+        ),
+    )
+
+    passport = board["passports"]["LIMC|2026-08-03"]
+    assert passport["status"] == "NO_EVIDENCE"
+    assert passport["reason"] == "wu_web_history_fetch_failed"
+    assert passport["source_detail"]["wu_daily_summary_observation"][
+        "source_summary_max_c"
+    ] == 36.0
+
+
+def test_wu_web_collection_survives_independent_daily_summary_failure(
+    tmp_path: Path,
+) -> None:
+    class DailySummaryMissing(FakeWu):
+        @staticmethod
+        def fetch_wu_daily_history_summary(_station):
+            raise OSError("daily summary unavailable")
+
+    board = closeouts.build(
+        {"closed": {"LIMC|2026-08-03": position(
+            "LIMC", "weather_underground_daily_history_summary"
+        )}},
+        executor_root=tmp_path,
+        hko_archive=tmp_path / "missing",
+        collected_at="2026-08-06T08:00:00Z",
+        wu_context=(
+            {"LIMC": {"tz": "Europe/Rome"}}, DailySummaryMissing()
+        ),
+        wu_web_opener=lambda *_args, **_kwargs: FakeWebResponse(
+            wu_web_payload("2026-08-03", [23.0, 35.0, 31.0])
+        ),
+    )
+
+    passport = board["passports"]["LIMC|2026-08-03"]
+    assert passport["status"] == "PROVEN"
+    assert passport["official_daily_max_c"] == 35.0
+    daily = passport["source_detail"]["wu_daily_summary_observation"]
+    assert daily["status"] == "NO_EVIDENCE"
+    assert "daily summary unavailable" in daily["source_error"]
+
+
+def test_market_reconciliation_understands_us_two_degree_bucket() -> None:
+    passport = closeouts.finalized_passport(
+        {
+            "station": "KATL",
+            "market_date": "2026-07-30",
+            "source_kind": "wu_daily_history",
+            "bucket_rule": "nearest_integer",
+            "market_temperature_unit": "F",
+            "control_case_ids": ["ATLANTA"],
+        },
+        collected_at="2026-08-01T00:00:00Z",
+        value_c=(89.0 - 32.0) * 5.0 / 9.0,
+        value_market_unit=89.0,
+        source_unit="F",
+        source_url="https://example.test/wu-web/KATL",
+        source_observed_at="2026-07-31T03:00:00Z",
+        source_payload_hash="b" * 64,
+        detail={},
+    )
+    report = {
+        "summary": {"generated_at_utc": "2026-08-01T01:00:00Z"},
+        "rows": [{
+            "station": "KATL",
+            "date": "2026-07-30",
+            "side": "BUY YES",
+            "bucket": "88",
+            "official_final_value_per_share": 1.0,
+            "outcome_truth_status": "official_token_settlement",
+            "event_url": "https://example.test/atlanta",
+        }],
+    }
+
+    counts = closeouts.attach_market_settlement_reconciliation(
+        {"KATL|2026-07-30": passport}, [report]
+    )
+
+    assert counts == {"proven": 1, "broken": 0, "no_evidence": 0}
+    reconciliation = passport["market_settlement_reconciliation"]
+    assert reconciliation["official_market_bucket_contract"] == "88-89F"
 
 def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_path: Path) -> None:
     archive = tmp_path / "hko"

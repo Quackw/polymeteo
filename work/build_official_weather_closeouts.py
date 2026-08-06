@@ -36,6 +36,7 @@ from core.wu_market_units import (
     wu_market_unit,
 )
 from core.peak_timing_advisory import ICAO_TIMEZONES
+from work.wu_registry import WU_META, observation_url
 
 SCHEMA_VERSION = "official_weather_closeout_board_v3"
 PASSPORT_SCHEMA_VERSION = "official_weather_closeout_passport_v5"
@@ -248,6 +249,13 @@ def previous_board_with_journal_recovery(
                 )
                 prior = recovered.get(key)
                 if (
+                    passport.get("wu_web_source_repair_status") == "PROVEN"
+                    and needs_wu_web_source_repair(prior)
+                ):
+                    merged = freeze_market_contract_evidence(
+                        dict(passport), frozen_at=collected_at
+                    )
+                elif (
                     passport.get("native_unit_repair_status") == "PROVEN"
                     and needs_native_unit_repair(prior)
                 ):
@@ -278,6 +286,13 @@ def previous_board_with_journal_recovery(
         collected_at = str(raw.get("collected_at_utc") or now_utc())
         prior = recovered.get(str(key))
         if (
+            raw.get("wu_web_source_repair_status") == "PROVEN"
+            and needs_wu_web_source_repair(prior)
+        ):
+            merged = freeze_market_contract_evidence(
+                dict(raw), frozen_at=collected_at
+            )
+        elif (
             raw.get("native_unit_repair_status") == "PROVEN"
             and needs_native_unit_repair(prior)
         ):
@@ -610,6 +625,30 @@ def source_market_bucket(passport: dict[str, Any]) -> str | None:
     return str(bucket)
 
 
+def market_bucket_matches_source(
+    passport: dict[str, Any], market_bucket: Any,
+) -> bool:
+    """Compare a provider value with the actual native market bucket.
+
+    Numeric US Fahrenheit replay labels retain the lower bound of a two-degree
+    range (``88`` means ``88-89°F``).  Celsius labels remain exact here; HKO's
+    decimal-floor contract is already normalized by ``source_market_bucket``.
+    """
+
+    source_value = number(
+        passport.get("market_contract_frozen_official_daily_max_market_unit")
+    )
+    if source_value is None:
+        source_value = number(passport.get("official_daily_max_market_unit"))
+    market_value = number(market_bucket)
+    if source_value is None or market_value is None:
+        return False
+    if str(passport.get("market_temperature_unit") or "").upper() == "F":
+        rounded = math.floor(source_value + 0.5)
+        return market_value <= rounded <= market_value + 1.0
+    return source_market_bucket(passport) == str(market_bucket)
+
+
 def attach_market_settlement_reconciliation(
     passports: dict[str, dict[str, Any]],
     replay_reports: list[dict[str, Any]],
@@ -642,7 +681,9 @@ def attach_market_settlement_reconciliation(
                 "reason": "official_weather_final_missing",
                 "official_source_bucket": source_bucket,
             }
-        elif source_bucket != payout.get("official_market_bucket"):
+        elif not market_bucket_matches_source(
+            passport, payout.get("official_market_bucket")
+        ):
             reconciliation = {
                 **payout,
                 "status": "BROKEN",
@@ -656,6 +697,15 @@ def attach_market_settlement_reconciliation(
                 "reason": "official_weather_bucket_matches_market_payout",
                 "official_source_bucket": source_bucket,
             }
+            if (
+                str(passport.get("market_temperature_unit") or "").upper()
+                == "F"
+                and number(payout.get("official_market_bucket")) is not None
+            ):
+                low = int(float(payout["official_market_bucket"]))
+                reconciliation["official_market_bucket_contract"] = (
+                    f"{low}-{low + 1}F"
+                )
         reconciliation["decision_influence"] = False
         passport["market_settlement_reconciliation"] = reconciliation
         counts[reconciliation["status"].lower()] += 1
@@ -703,6 +753,40 @@ def needs_native_unit_repair(passport: dict[str, Any] | None) -> bool:
             or str(row.get("official_source_unit") or "").upper() != "F"
         )
     )
+
+
+def needs_wu_web_source_repair(passport: dict[str, Any] | None) -> bool:
+    """Identify legacy WU daily-summary finals that need source-aligned replay."""
+
+    row = passport if isinstance(passport, dict) else {}
+    return bool(
+        row.get("source_kind") == "wu_daily_history"
+        and row.get("status") == "PROVEN"
+        and row.get("official_source_family")
+        != "wu_web_history_station_observations"
+    )
+
+
+def wu_web_source_repair_requests(
+    previous_passports: dict[str, Any],
+) -> list[dict[str, Any]]:
+    requests: list[dict[str, Any]] = []
+    for key, raw in previous_passports.items():
+        if not needs_wu_web_source_repair(raw):
+            continue
+        station, separator, market_date = str(key).partition("|")
+        if not separator or not station or not market_date:
+            continue
+        requests.append({
+            "station": station.upper(),
+            "market_date": market_date,
+            "source_kind": "wu_daily_history",
+            "settlement_source": raw.get("settlement_source"),
+            "bucket_rule": raw.get("bucket_rule"),
+            "market_temperature_unit": raw.get("market_temperature_unit"),
+            "wu_web_source_repair": True,
+        })
+    return requests
 
 
 def native_unit_repair_requests(
@@ -1068,12 +1152,162 @@ def preserve_finalized_evidence(
     return retained
 
 
+def collect_wu_web_history_observations(
+    station: str,
+    market_date: str,
+    *,
+    market_unit: str,
+    api_key: str,
+    opener: Callable[..., Any],
+) -> dict[str, Any]:
+    """Collect the station observations rendered by WU's history surface.
+
+    The separate daily-summary endpoint is retained as comparison evidence,
+    but is not interchangeable with this airport observation series.
+    """
+
+    meta = WU_META.get(station)
+    if not isinstance(meta, dict):
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "wu_web_station_registry_missing",
+        }
+    timezone_name = str(meta.get("timezone") or "")
+    if not timezone_name:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "wu_web_station_timezone_missing",
+        }
+    if not str(api_key or "").strip():
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "wu_web_history_api_key_missing",
+        }
+    units = api_units_for_market_unit(market_unit)
+    params = {
+        "apiKey": api_key,
+        "units": units,
+        "startDate": market_date.replace("-", ""),
+        "endDate": market_date.replace("-", ""),
+    }
+    base_url = observation_url(meta, "historical")
+    fetch_url = f"{base_url}?{urllib.parse.urlencode(params)}"
+    public_url = (
+        f"{base_url}?"
+        + urllib.parse.urlencode({
+            **params,
+            "apiKey": "<redacted>",
+        })
+    )
+    try:
+        with opener(fetch_url, timeout=20) as response:
+            raw = json.loads(response.read().decode("utf-8"))
+    except Exception as exc:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "wu_web_history_fetch_failed",
+            "source_error": f"{type(exc).__name__}:{exc}",
+            "source_url": public_url,
+        }
+    observations = raw.get("observations") if isinstance(raw, dict) else None
+    if not isinstance(observations, list):
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "wu_web_history_observations_missing",
+            "source_url": public_url,
+            "source_payload_sha256": canonical_hash(raw),
+        }
+    scoped: list[dict[str, Any]] = []
+    for observation in observations:
+        if not isinstance(observation, dict):
+            continue
+        valid_time = number(observation.get("valid_time_gmt"))
+        if valid_time is None:
+            continue
+        local_date = datetime.fromtimestamp(
+            valid_time, timezone.utc
+        ).astimezone(ZoneInfo(timezone_name)).date().isoformat()
+        if local_date == market_date:
+            scoped.append(observation)
+    temperatures = [
+        value
+        for value in (number(row.get("temp")) for row in scoped)
+        if value is not None
+    ]
+    if not temperatures:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "wu_web_history_station_day_empty",
+            "source_url": public_url,
+            "source_payload_sha256": canonical_hash(raw),
+            "observation_count": len(scoped),
+        }
+    native_max = max(temperatures)
+    value_c = (
+        (native_max - 32.0) * 5.0 / 9.0
+        if market_unit == "F"
+        else native_max
+    )
+    timestamps = sorted(
+        int(value)
+        for value in (number(row.get("valid_time_gmt")) for row in scoped)
+        if value is not None
+    )
+    names = sorted({
+        str(row.get("obs_name") or "").strip()
+        for row in scoped
+        if str(row.get("obs_name") or "").strip()
+    })
+    return {
+        "status": "PROVEN",
+        "reason": "wu_web_history_station_day_observations_collected",
+        "official_source_family": "wu_web_history_station_observations",
+        "value_c": value_c,
+        "value_market_unit": native_max,
+        "source_unit": market_unit,
+        "source_url": public_url,
+        "source_observed_at": (
+            datetime.fromtimestamp(timestamps[-1], timezone.utc).isoformat(
+                timespec="seconds"
+            )
+            if timestamps else None
+        ),
+        "source_payload_sha256": canonical_hash(raw),
+        "observation_count": len(scoped),
+        "observation_names": names,
+        "first_observation_utc": (
+            datetime.fromtimestamp(timestamps[0], timezone.utc).isoformat(
+                timespec="seconds"
+            )
+            if timestamps else None
+        ),
+        "last_observation_utc": (
+            datetime.fromtimestamp(timestamps[-1], timezone.utc).isoformat(
+                timespec="seconds"
+            )
+            if timestamps else None
+        ),
+        "target_local_date": market_date,
+        "station_timezone": timezone_name,
+        "query_units": units,
+        "station_query_identity": (
+            f"geocode:{meta.get('latitude')},{meta.get('longitude')}"
+            if meta.get("latitude") and meta.get("longitude")
+            else f"location:{meta.get('location_id')}"
+        ),
+        "wu_registry_sha256": file_hash(
+            Path(observation_url.__code__.co_filename).resolve()
+        ),
+    }
+
+
 def collect_wu(
     request: dict[str, Any],
     *,
     collected_at: str,
     stations: dict[str, Any],
     wu_source: Any,
+    web_opener: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
     passport = base_passport(request, collected_at=collected_at)
     station = request["station"]
@@ -1083,6 +1317,8 @@ def collect_wu(
     market_unit = wu_market_unit(
         station, config, request.get("market_temperature_unit")
     )
+    entry: dict[str, Any] | None = None
+    daily_error: str | None = None
     try:
         if market_unit == "F":
             dedicated = getattr(
@@ -1112,7 +1348,7 @@ def collect_wu(
         )
         entry = normalize_history_entry(entry, market_unit=market_unit)
     except Exception as exc:  # source failure must become evidence, not a crash
-        return {**passport, "reason": "wu_fetch_failed", "source_error": str(exc)}
+        daily_error = f"{type(exc).__name__}:{exc}"
     detail = {
         key: entry.get(key)
         for key in (
@@ -1132,12 +1368,93 @@ def collect_wu(
             "confirm_status",
             "fetched_at_utc",
         )
-    }
-    maximum = number(entry.get("source_summary_max_c"))
-    aligned = (
-        str(entry.get("icao") or "").upper() == station
+    } if entry is not None else {}
+    maximum = number(entry.get("source_summary_max_c")) if entry else None
+    aligned = bool(
+        entry is not None
+        and str(entry.get("icao") or "").upper() == station
         and str(entry.get("target_local_date") or "") == request["market_date"]
     )
+    if web_opener is not None:
+        web = collect_wu_web_history_observations(
+            station,
+            request["market_date"],
+            market_unit=market_unit,
+            api_key=str(getattr(wu_source, "WU_HISTORY_API_KEY", "")),
+            opener=web_opener,
+        )
+        detail["wu_daily_summary_observation"] = {
+            "status": "PROVEN" if entry is not None else "NO_EVIDENCE",
+            "reason": (
+                "wu_daily_summary_collected"
+                if entry is not None
+                else "wu_daily_summary_fetch_failed"
+            ),
+            "source_summary_max_c": maximum,
+            "source_summary_max_market_unit": (
+                entry.get("source_summary_max_market_unit") if entry else None
+            ),
+            "source_summary_unit": (
+                entry.get("source_summary_unit") if entry else None
+            ),
+            "source_payload_sha256": (
+                canonical_hash(entry) if entry is not None else None
+            ),
+            "source_error": daily_error,
+            "decision_influence": False,
+        }
+        detail["wu_web_history_observation"] = {
+            key: value
+            for key, value in web.items()
+            if key not in {"value_c", "value_market_unit"}
+        }
+        if web.get("status") != "PROVEN":
+            return {
+                **passport,
+                "reason": str(web.get("reason") or "wu_web_history_missing"),
+                "date_aligned": True,
+                "station_aligned": True,
+                "source_url": web.get("source_url"),
+                "source_observed_at": web.get("source_observed_at"),
+                "source_payload_sha256": web.get("source_payload_sha256"),
+                "source_error": web.get("source_error"),
+                "source_detail": detail,
+            }
+        web_c = number(web.get("value_c"))
+        web_market = number(web.get("value_market_unit"))
+        detail["source_selection"] = {
+            "selected": "wu_web_history_station_observations",
+            "daily_summary_retained_as_observation": True,
+            "daily_summary_disagrees": (
+                None
+                if entry is None
+                else web_market
+                != number(entry.get("source_summary_max_market_unit"))
+            ),
+            "decision_influence": False,
+        }
+        result = finalized_passport(
+            request,
+            collected_at=collected_at,
+            value_c=float(web_c),
+            value_market_unit=web_market,
+            source_unit=str(web.get("source_unit") or market_unit),
+            source_url=str(web.get("source_url") or ""),
+            source_observed_at=web.get("source_observed_at"),
+            source_payload_hash=str(web.get("source_payload_sha256") or ""),
+            detail=detail,
+        )
+        result["official_source_family"] = (
+            "wu_web_history_station_observations"
+        )
+        return result
+    if entry is None:
+        return {
+            **passport,
+            "reason": "wu_fetch_failed",
+            "source_error": daily_error,
+            "source_detail": detail,
+        }
     if maximum is None or entry.get("finalized") is not True or not aligned:
         return {
             **passport,
@@ -1426,6 +1743,7 @@ def build(
     collected_at: str | None = None,
     wu_context: tuple[dict[str, Any], Any] | None = None,
     noaa_opener: Callable[..., Any] = urllib.request.urlopen,
+    wu_web_opener: Callable[..., Any] | None = None,
     additional_states: list[dict[str, Any]] | None = None,
     additional_requests: list[dict[str, Any]] | None = None,
     market_replay_reports: list[dict[str, Any]] | None = None,
@@ -1476,6 +1794,11 @@ def build(
         requested_by_key.setdefault(
             f"{row['station']}|{row['market_date']}", row
         )
+    if wu_web_opener is not None:
+        for row in wu_web_source_repair_requests(previous_passports):
+            requested_by_key.setdefault(
+                f"{row['station']}|{row['market_date']}", row
+            )
     requests = [requested_by_key[key] for key in sorted(requested_by_key)]
     need_wu = any(row["source_kind"] == "wu_daily_history" for row in requests)
     stations: dict[str, Any] = {}
@@ -1533,6 +1856,10 @@ def build(
             and prior_passport.get("status") == "PROVEN"
             and prior_passport.get("source_finalized") is True
             and not needs_native_unit_repair(prior_passport)
+            and not (
+                wu_web_opener is not None
+                and needs_wu_web_source_repair(prior_passport)
+            )
             and (prior_passport.get("market_settlement_reconciliation") or {}).get(
                 "status"
             ) != "BROKEN"
@@ -1588,6 +1915,7 @@ def build(
                     collected_at=collected_at,
                     stations=stations,
                     wu_source=wu_source,
+                    web_opener=wu_web_opener,
                 )
         elif kind == "hko_daily_extract":
             passport = collect_hko(
@@ -1607,7 +1935,39 @@ def build(
             }
         if observation_only:
             passport["station_day_collection_due_evidence"] = due_evidence
-        if needs_native_unit_repair(prior_passport):
+        if (
+            wu_web_opener is not None
+            and needs_wu_web_source_repair(prior_passport)
+        ):
+            passport["legacy_daily_summary_evidence_retained"] = {
+                "schema_version": prior_passport.get("schema_version"),
+                "official_daily_max_c": prior_passport.get(
+                    "official_daily_max_c"
+                ),
+                "official_daily_max_market_unit": prior_passport.get(
+                    "official_daily_max_market_unit"
+                ),
+                "official_source_family": prior_passport.get(
+                    "official_source_family"
+                ),
+                "reason": (
+                    "daily_summary_not_interchangeable_with_"
+                    "wu_web_station_observations"
+                ),
+                "decision_influence": False,
+            }
+            if (
+                passport.get("status") == "PROVEN"
+                and passport.get("official_source_family")
+                == "wu_web_history_station_observations"
+            ):
+                passport = freeze_market_contract_evidence(
+                    passport, frozen_at=collected_at
+                )
+                passport["wu_web_source_repair_status"] = "PROVEN"
+            else:
+                passport["wu_web_source_repair_status"] = "NO_EVIDENCE"
+        elif needs_native_unit_repair(prior_passport):
             passport["legacy_lossy_evidence_retained"] = {
                 "schema_version": prior_passport.get("schema_version"),
                 "official_daily_max_c": prior_passport.get("official_daily_max_c"),
@@ -1647,6 +2007,11 @@ def build(
         "schema_version": SCHEMA_VERSION,
         "generated_at_utc": collected_at,
         "collector_code_sha256": file_hash(Path(__file__).resolve()),
+        "collector_dependencies_sha256": {
+            "work/wu_registry.py": file_hash(
+                Path(observation_url.__code__.co_filename).resolve()
+            ),
+        },
         "passports": passports,
         "summary": {
             "requested": len(requested_keys),
@@ -1655,7 +2020,7 @@ def build(
             "proven": proven,
             "no_evidence": len(passports) - proven,
             "finalized_preserved_across_refresh_failure": monotonic_preserved,
-            "native_unit_repair_requests": sum(
+        "native_unit_repair_requests": sum(
                 row.get("native_unit_repair") is True for row in requests
             ),
             "cached_control_finals": cached_control_finals,
@@ -1737,6 +2102,7 @@ def main() -> int:
             else []
         ),
         market_replay_reports=[read_json(path, {}) for path in args.market_replay_report],
+        wu_web_opener=urllib.request.urlopen,
     )
     publish(args.output, args.journal, board, previous)
     print(json.dumps(board["summary"], ensure_ascii=False, sort_keys=True))
