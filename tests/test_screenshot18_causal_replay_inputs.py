@@ -74,7 +74,7 @@ def test_export_builds_causal_atomic_without_settlement(tmp_path):
         out,
         calibration_loader=lambda _station, _date: SimpleNamespace(
             sample_size=12, mean_error_c=0.0, std_error_c=1.0,
-            method="all_time",
+            method="all_time", anchor_models=("aifs", "ifs"),
         ),
     )
 
@@ -86,6 +86,8 @@ def test_export_builds_causal_atomic_without_settlement(tmp_path):
     assert payload["events"][0]["weather"]["running_daily_max_c"] == 30.0
     assert payload["events"][0]["weather"]["official_final_c"] is None
     assert payload["historical_replay_provenance"]["official_settlement_joined"] is False
+    assert payload["events"][0]["model"]["calibration_compatibility"]["status"] == "PROVEN"
+    assert payload["historical_replay_provenance"]["calibration_model_compatibility"] == "PROVEN"
 
 
 def test_export_joins_only_causal_external_model_history(tmp_path):
@@ -125,7 +127,7 @@ def test_export_joins_only_causal_external_model_history(tmp_path):
         [book], [wu], tmp_path / "out", histories,
         calibration_loader=lambda _station, _date: SimpleNamespace(
             sample_size=12, mean_error_c=0.0, std_error_c=1.0,
-            method="all_time",
+            method="all_time", anchor_models=("aifs", "ifs"),
         ),
     )
 
@@ -159,7 +161,7 @@ def test_export_operational_diagnostic_is_separate_from_strict_v12(tmp_path):
     }]}
     calibration = lambda _station, _date: SimpleNamespace(
         sample_size=12, mean_error_c=0.0, std_error_c=1.0,
-        method="all_time",
+        method="all_time", anchor_models=("aifs", "ifs"),
     )
 
     strict = export(
@@ -233,7 +235,7 @@ def test_export_keeps_independent_collector_generations_separate(tmp_path):
         [book, duplicate], [wu], tmp_path / "out",
         calibration_loader=lambda _station, _date: SimpleNamespace(
             sample_size=12, mean_error_c=0.0, std_error_c=1.0,
-            method="all_time",
+            method="all_time", anchor_models=("aifs", "ifs"),
         ),
     )
 
@@ -271,6 +273,59 @@ def test_export_refuses_uncalibrated_generation(tmp_path):
     assert manifest["counts"] == {"EXPORTED": 0, "NO_EVIDENCE": 1, "BROKEN": 0}
     assert manifest["no_evidence_reasons"] == {
         "causal_probability_calibration_missing": 1,
+    }
+
+
+def test_export_refuses_calibration_without_model_provenance(tmp_path):
+    book = tmp_path / "books.jsonl"
+    rows = []
+    for label, low, high in (("30", 29.5, 30.5), ("31", 30.5, 31.5), ("32", 31.5, 32.5)):
+        rows.extend((
+            _row("YES", label, low, high, "y" + label),
+            _row("NO", label, low, high, "n" + label),
+        ))
+    book.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    wu = tmp_path / "wu.jsonl"
+    wu.write_text(json.dumps({
+        "station": "KATL", "market_date": "2026-07-30",
+        "captured_at_utc": "2026-07-30T14:59:00Z",
+        "observed_at_utc": "2026-07-30T14:58:00Z",
+        "observed_local_date": "2026-07-30", "fetch_status": "ok",
+        "effective_local_day_max_native": 86.0, "native_unit": "F",
+    }) + "\n")
+
+    manifest = export(
+        {"rows": [{
+            "station": "KATL", "local_date": "2026-07-30",
+            "causal_replay_readiness_status": "PROVEN",
+        }]},
+        [book], [wu], tmp_path / "out",
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12, mean_error_c=0.0, std_error_c=1.0,
+            method="all_time", anchor_models=(),
+        ),
+    )
+
+    assert manifest["counts"] == {"EXPORTED": 0, "NO_EVIDENCE": 1, "BROKEN": 0}
+    assert manifest["no_evidence_reasons"] == {
+        "causal_probability_calibration_anchor_models_missing": 1,
+    }
+
+    mismatch = export(
+        {"rows": [{
+            "station": "KATL", "local_date": "2026-07-30",
+            "causal_replay_readiness_status": "PROVEN",
+        }]},
+        [book], [wu], tmp_path / "mismatch",
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12, mean_error_c=0.0, std_error_c=1.0,
+            method="all_time", anchor_models=("gfs_seamless",),
+        ),
+    )
+
+    assert mismatch["counts"] == {"EXPORTED": 0, "NO_EVIDENCE": 0, "BROKEN": 1}
+    assert mismatch["no_evidence_reasons"] == {
+        "causal_probability_calibration_model_mismatch": 1,
     }
 
 

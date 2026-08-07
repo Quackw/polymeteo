@@ -317,6 +317,26 @@ def _flush_generation(
             "status": "NO_EVIDENCE",
             "reason": "causal_probability_calibration_missing",
         }
+    forecast_models = {
+        str(model).lower()
+        for model in inspection.get("forecast_models") or []
+        if str(model).strip()
+    }
+    calibration_anchor_models = {
+        str(model).lower()
+        for model in getattr(calibration, "anchor_models", ()) or ()
+        if str(model).strip()
+    }
+    if not calibration_anchor_models:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "causal_probability_calibration_anchor_models_missing",
+        }
+    if forecast_models.isdisjoint(calibration_anchor_models):
+        return {
+            "status": "BROKEN",
+            "reason": "causal_probability_calibration_model_mismatch",
+        }
 
     generation = _generation_identity(key)
     assert wu is not None or legacy_operational is not None
@@ -419,6 +439,9 @@ def _flush_generation(
         ),
         "official_settlement_joined": False,
         "official_final_joined": False,
+        "forecast_models": sorted(forecast_models),
+        "calibration_anchor_models": sorted(calibration_anchor_models),
+        "calibration_model_compatibility": "PROVEN",
         "decision_influence": False,
     }
     filename = (
