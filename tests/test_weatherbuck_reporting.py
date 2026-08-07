@@ -391,6 +391,42 @@ def test_airport_settlement_readiness_rejects_wrong_token_on_same_slug(
     ]
 
 
+def test_airport_settlement_readiness_rejects_state_key_identity_mismatch(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "airport_degree_transition_shadow_v1"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(
+        json.dumps({
+            "active_positions": {
+                "HKO|2026-08-06": {
+                    "settlement_station": "HKO",
+                    "market_date": "2026-08-07",
+                    "token_id": "hong-kong-token",
+                },
+                "ZGGG|2026-08-06": {
+                    "settlement_station": "ZGSZ",
+                    "market_date": "2026-08-06",
+                    "token_id": "shenzhen-token",
+                },
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    readiness = settlement_refresh.airport_transition_settlement_readiness(
+        tmp_path,
+    )
+
+    assert readiness["status"] == "BROKEN"
+    assert readiness["ready"] is False
+    assert readiness["exact_identity_positions"] == 0
+    assert readiness["broken_positions"] == [
+        "HKO|2026-08-06:state_key_market_date_mismatch",
+        "ZGGG|2026-08-06:state_key_settlement_station_mismatch",
+    ]
+
+
 def test_refresh_proves_active_token_identity_in_the_same_fetch_cycle(
     tmp_path: Path, monkeypatch,
 ) -> None:
@@ -444,7 +480,8 @@ def test_refresh_proves_active_token_identity_in_the_same_fetch_cycle(
 
 
 def test_gamma_fetch_records_winning_yes_market(monkeypatch) -> None:
-    payload = [{"markets": [{
+    event_slug = "highest-temperature-in-hong-kong-on-july-31-2026"
+    payload = [{"slug": event_slug, "markets": [{
         "slug": "highest-temperature-in-hong-kong-on-july-31-2026-27c",
         "question": "Will the highest temperature be 27°C?",
         "groupItemTitle": "27°C",
@@ -471,7 +508,7 @@ def test_gamma_fetch_records_winning_yes_market(monkeypatch) -> None:
     )
 
     row = settlement_refresh.fetch(
-        "highest-temperature-in-hong-kong-on-july-31-2026"
+        event_slug
     )
 
     assert row["resolution_status"] == "resolved"
@@ -490,6 +527,81 @@ def test_gamma_fetch_records_winning_yes_market(monkeypatch) -> None:
         "yes_token_id": "yes-27",
         "closed_time": "2026-08-03T07:22:41Z",
     }]
+
+
+def test_gamma_fetch_rejects_wrong_event_slug_and_empty_roster(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    requested = "highest-temperature-in-hong-kong-on-july-31-2026"
+    payload_holder = {"value": [{
+        "slug": "highest-temperature-in-hong-kong-on-july-30-2026",
+        "markets": [{
+            "slug": "wrong-event-27c",
+            "closed": True,
+            "umaResolutionStatus": "resolved",
+            "clobTokenIds": json.dumps(["yes-27", "no-27"]),
+            "outcomePrices": json.dumps(["1", "0"]),
+        }],
+    }]}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps(payload_holder["value"]).encode("utf-8")
+
+    monkeypatch.setattr(
+        settlement_refresh.urllib.request,
+        "urlopen",
+        lambda *_a, **_kw: Response(),
+    )
+
+    wrong_slug = settlement_refresh.fetch(requested)
+    assert wrong_slug["resolution_status"] == "event_slug_mismatch"
+    assert wrong_slug["requested_event_slug"] == requested
+    assert wrong_slug["event_slug"] == (
+        "highest-temperature-in-hong-kong-on-july-30-2026"
+    )
+    assert wrong_slug["event_token_ids"] == []
+
+    state_dir = tmp_path / "airport_degree_transition_shadow_v1"
+    state_dir.mkdir()
+    (state_dir / "state.json").write_text(json.dumps({
+        "active_positions": {
+            "HKO|2026-07-31": {
+                "settlement_station": "HKO",
+                "market_date": "2026-07-31",
+                "token_id": "yes-27",
+                "event_slug": requested,
+            },
+        },
+    }), encoding="utf-8")
+    (tmp_path / settlement_refresh.CACHE_NAME).write_text(
+        json.dumps({requested: wrong_slug}),
+        encoding="utf-8",
+    )
+    assert settlement_refresh.airport_transition_settlement_readiness(
+        tmp_path,
+    )["status"] == "BROKEN"
+
+    payload_holder["value"] = [{"slug": requested, "markets": []}]
+    empty_roster = settlement_refresh.fetch(requested)
+    assert empty_roster["resolution_status"] == "event_roster_unavailable"
+    assert empty_roster["event_slug"] == requested
+    assert empty_roster["token_settlements"] == {}
+    assert empty_roster["event_token_ids"] == []
+    assert empty_roster["market_token_ids"] == []
+    (tmp_path / settlement_refresh.CACHE_NAME).write_text(
+        json.dumps({requested: empty_roster}),
+        encoding="utf-8",
+    )
+    assert settlement_refresh.airport_transition_settlement_readiness(
+        tmp_path,
+    )["status"] == "NO_EVIDENCE"
 
 
 def test_refresh_enriches_legacy_resolved_control_once(

@@ -405,12 +405,34 @@ def airport_transition_settlement_readiness(
     exact_identity: list[str] = []
     discoverable = 0
     for key, position in positions.items():
+        key_text = str(key)
         if not isinstance(position, dict):
-            missing.append(str(key))
+            missing.append(key_text)
             no_evidence.append(f"{key}:position_not_mapping")
             continue
+        key_parts = key_text.split("|")
+        if len(key_parts) != 2 or not all(key_parts):
+            missing.append(key_text)
+            broken.append(f"{key}:state_key_invalid")
+            continue
+        key_station, key_market_date = key_parts
+        position_station = str(
+            position.get("settlement_station") or ""
+        ).strip().upper()
         token = str(position.get("token_id") or "").strip()
         market_date = str(position.get("market_date") or "").strip()
+        if not position_station:
+            missing.append(key_text)
+            broken.append(f"{key}:settlement_station_missing")
+            continue
+        if key_station.upper() != position_station:
+            missing.append(key_text)
+            broken.append(f"{key}:state_key_settlement_station_mismatch")
+            continue
+        if key_market_date != market_date:
+            missing.append(key_text)
+            broken.append(f"{key}:state_key_market_date_mismatch")
+            continue
         slugs = {
             slug
             for row in nested_rows(position)
@@ -616,6 +638,21 @@ def fetch(slug: str) -> dict[str, Any]:
         return {"resolution_status": "fetch_error", "error": str(exc), "checked_at_utc": now_utc()}
     if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
         return {"resolution_status": "event_unavailable", "checked_at_utc": now_utc()}
+    requested_slug = str(slug or "").strip().strip("/")
+    response_slug = str(payload[0].get("slug") or "").strip().strip("/")
+    if response_slug != requested_slug:
+        return {
+            "settlement_schema_version": SETTLEMENT_SCHEMA_VERSION,
+            "resolution_status": "event_slug_mismatch",
+            "reason": "gamma_response_slug_mismatch",
+            "checked_at_utc": now_utc(),
+            "requested_event_slug": requested_slug or None,
+            "event_slug": response_slug or None,
+            "token_settlements": {},
+            "event_token_ids": [],
+            "market_token_ids": [],
+            "winning_yes_markets": [],
+        }
     token_settlements: dict[str, float] = {}
     event_token_ids: set[str] = set()
     market_token_ids: list[dict[str, Any]] = []
@@ -625,7 +662,13 @@ def fetch(slug: str) -> dict[str, Any]:
     for market in payload[0].get("markets") or []:
         if not isinstance(market, dict):
             continue
-        tokens = [str(value) for value in json_list(market.get("clobTokenIds"))]
+        tokens = [
+            str(value).strip()
+            for value in json_list(market.get("clobTokenIds"))
+            if value is not None and str(value).strip()
+        ]
+        if not tokens:
+            continue
         event_token_ids.update(tokens)
         market_token_ids.append({
             "market_slug": market.get("slug"),
@@ -668,6 +711,18 @@ def fetch(slug: str) -> dict[str, Any]:
             })
         if market.get("closedTime"):
             closed_times.append(str(market["closedTime"]))
+    if not event_token_ids or not market_token_ids:
+        return {
+            "settlement_schema_version": SETTLEMENT_SCHEMA_VERSION,
+            "resolution_status": "event_roster_unavailable",
+            "reason": "gamma_event_has_no_usable_market_token_roster",
+            "checked_at_utc": now_utc(),
+            "event_slug": response_slug,
+            "token_settlements": {},
+            "event_token_ids": [],
+            "market_token_ids": [],
+            "winning_yes_markets": [],
+        }
     return {
         "settlement_schema_version": SETTLEMENT_SCHEMA_VERSION,
         "resolution_status": "open_or_unconfirmed" if unresolved else "resolved",
@@ -676,7 +731,7 @@ def fetch(slug: str) -> dict[str, Any]:
         "token_settlements": token_settlements,
         "event_token_ids": sorted(event_token_ids),
         "market_token_ids": market_token_ids,
-        "event_slug": slug,
+        "event_slug": response_slug,
         "winning_yes_markets": winning_yes_markets,
     }
 
