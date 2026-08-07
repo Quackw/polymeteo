@@ -96,6 +96,15 @@ recent peaks mostly around 350 MiB. It must remain
 `NO_EVIDENCE` until 07:04 UTC on 2026-08-07 and a new health audit confirms a
 complete 24-hour OOM-free window.
 
+Storage was checked separately because the raw ladder journals are large.
+The server has 19 GiB free (76% used); hot outputs occupy about 28 GiB and the
+verified cold archive about 5.4 GiB. The canonical archive timer keeps the
+current and previous UTC day hot, verifies gzip restoration before removing a
+hot copy, and had zero conflicts. A fresh dry run found zero overdue archive
+candidates. Large current-day files are therefore expected hot evidence, not
+an unbounded archive failure; capacity still remains a monitored server
+surface.
+
 The evidence health report remains `NEEDS_EVIDENCE`, with 21 `PROVEN`, 11
 `NO_EVIDENCE` and 0 `BROKEN` invariants. The remaining non-topology gaps are
 causal evidence gaps: new official closures, a real fresh executable paper
