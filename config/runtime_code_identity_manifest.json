@@ -1,7 +1,7 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
   "manifest_id": "server68-paper-shadow-canary-20260807",
-  "canonical_commit": "6d14ead1",
+  "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
@@ -14,11 +14,11 @@
     },
     {
       "path": "work/audit_runtime_code_identity.py",
-      "sha256": "a04aa1b877eef66ab53e9c5aa29d425261acdaab99f81a4ea17792d6f28461bf"
+      "sha256": "5fd5f89a00fe32704af6c36ccbcf8a2536b7edc36d74a6c2aa1ceaabf4f42f0e"
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "58e6bfdf0243ae00db088ec7dec1da9a8ec58711b17e79646a44fd8f3dfeae7b"
+      "sha256": "fca9bafeb7d619ce5b7607cfe246a7adb39b62f5373142fc84ebc721a0c81b87"
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",

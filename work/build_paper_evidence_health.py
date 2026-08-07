@@ -195,6 +195,25 @@ def build(
         and row.get("official_market_settlement_status") == "PROVEN"
         for row in screenshot18_rows
     )
+    screenshot18_missing_input_counts: dict[str, int] = {}
+    screenshot18_no_evidence_station_dates: list[dict[str, Any]] = []
+    for row in screenshot18_rows:
+        if not isinstance(row, dict):
+            continue
+        missing = [
+            str(value) for value in row.get("missing_input_evidence") or []
+            if str(value)
+        ]
+        for value in missing:
+            screenshot18_missing_input_counts[value] = (
+                screenshot18_missing_input_counts.get(value, 0) + 1
+            )
+        if row.get("causal_replay_input_status") != "PROVEN":
+            screenshot18_no_evidence_station_dates.append({
+                "station": row.get("icao") or row.get("station"),
+                "local_date": row.get("local_date"),
+                "missing_input_evidence": missing,
+            })
     screenshot18_safety = (
         screenshot18_replay.get("safety")
         if isinstance(screenshot18_replay.get("safety"), dict)
@@ -904,8 +923,8 @@ def build(
             else "runtime_code_identity_manifest_or_audit_missing",
             {
                 "manifest_id": runtime_code_identity.get("manifest_id"),
-                "canonical_commit": runtime_code_identity.get(
-                    "canonical_commit"
+                "canonical_base_commit": runtime_code_identity.get(
+                    "canonical_base_commit"
                 ),
                 "entries": int(runtime_code_identity.get("entry_count") or 0),
                 "proven_entries": int(
@@ -1051,6 +1070,10 @@ def build(
                     "PROVEN"
                     if int(screenshot18_replay.get("officially_scored_cases") or 0)
                     else "NO_EVIDENCE"
+                ),
+                "missing_input_counts": screenshot18_missing_input_counts,
+                "no_evidence_station_dates": (
+                    screenshot18_no_evidence_station_dates
                 ),
             },
         ),

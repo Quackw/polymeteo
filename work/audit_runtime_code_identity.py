@@ -124,7 +124,7 @@ def audit(
         manifest.get("schema_version") == "runtime_code_identity_manifest_v1"
         and manifest.get("mode") == "paper_shadow_canary"
         and safety == EXPECTED_SAFETY
-        and manifest.get("canonical_commit")
+        and manifest.get("canonical_base_commit")
     )
     broken = not contract_valid or any(row.get("status") != "PROVEN" for row in results)
     return {
@@ -134,7 +134,7 @@ def audit(
             "manifest_contract_or_runtime_hash_mismatch"
             if broken else "all_runtime_hashes_match_frozen_manifest"
         ),
-        "canonical_commit": manifest.get("canonical_commit"),
+        "canonical_base_commit": manifest.get("canonical_base_commit"),
         "manifest_id": manifest.get("manifest_id"),
         "manifest_path": str(manifest_path),
         "entry_count": len(results),

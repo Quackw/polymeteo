@@ -283,6 +283,11 @@ def test_screenshot18_replay_remains_no_evidence_until_all_inputs_are_causal(
         "case_results": [
             {
                 "causal_replay_input_status": "PROVEN" if index < 5 else "NO_EVIDENCE",
+                "icao": f"TEST{index:02d}",
+                "local_date": "2026-07-31",
+                "missing_input_evidence": (
+                    [] if index < 5 else ["same_generation_weather_model_books"]
+                ),
                 "official_weather_final_status": "PROVEN",
                 "official_market_settlement_status": "PROVEN",
             }
@@ -304,6 +309,15 @@ def test_screenshot18_replay_remains_no_evidence_until_all_inputs_are_causal(
     assert row["evidence"]["official_weather_proven"] == 18
     assert row["evidence"]["official_market_settlement_proven"] == 18
     assert row["evidence"]["paper_pnl_status"] == "NO_EVIDENCE"
+    assert row["evidence"]["missing_input_counts"] == {
+        "same_generation_weather_model_books": 13,
+    }
+    assert len(row["evidence"]["no_evidence_station_dates"]) == 13
+    assert row["evidence"]["no_evidence_station_dates"][0] == {
+        "station": "TEST05",
+        "local_date": "2026-07-31",
+        "missing_input_evidence": ["same_generation_weather_model_books"],
+    }
 
 
 def test_critical_storage_pressure_is_broken_before_writes_fail(
@@ -716,7 +730,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     write_json(tmp_path / "runtime_code_identity/latest.json", {
         "status": "PROVEN",
         "manifest_id": "test-runtime",
-        "canonical_commit": "abc123",
+        "canonical_base_commit": "abc123",
         "entry_count": 1,
         "proven_entry_count": 1,
     })

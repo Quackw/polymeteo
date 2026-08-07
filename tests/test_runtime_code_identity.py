@@ -15,7 +15,7 @@ def manifest(path: Path, entry: dict) -> None:
     path.write_text(json.dumps({
         "schema_version": "runtime_code_identity_manifest_v1",
         "manifest_id": "test",
-        "canonical_commit": "abc123",
+        "canonical_base_commit": "abc123",
         "mode": "paper_shadow_canary",
         "entries": [entry],
         "safety": EXPECTED_SAFETY,
