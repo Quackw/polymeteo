@@ -36,7 +36,14 @@ def payload(*, age: float = 5, generated: str = "2026-08-01T07:00:00+00:00") -> 
         "hko_source_day_epoch_confirmed": False,
         "vhhh_current_temp_c": 30.5,
         "vhhh_running_daily_max_c": 30.5,
+        "vhhh_date_aligned": True,
+        "vhhh_observed_at_utc": "2026-08-01T06:50:00+00:00",
+        "vhhh_running_max_contract_version": "vhhh_metar_only_running_max_v1",
+        "vhhh_legacy_contamination_evidence": {
+            "reason": "legacy_hka_high_water_rejected",
+        },
         "hko_vhhh_delta_c": -3.2,
+        "hko_vhhh_running_max_delta_c": -1.6,
         "market_bucket": 28,
         "settlement_source_status": "verified_live_provisional",
         "live_source_status": "live_provisional_available",
@@ -75,6 +82,19 @@ def test_hko_overlay_replaces_airport_temperature_and_phase() -> None:
     assert facts["verification_ready"] is True
     assert facts["temperature_phase"] is None
     assert facts["day_state"] is None
+    assert facts["vhhh_current_temp_c"] == 30.5
+    assert facts["vhhh_running_daily_max_c"] == 30.5
+    assert facts["vhhh_date_aligned"] is True
+    assert facts["vhhh_observed_at_utc"] == "2026-08-01T06:50:00+00:00"
+    assert facts["vhhh_running_max_contract_version"] == (
+        "vhhh_metar_only_running_max_v1"
+    )
+    assert facts["vhhh_legacy_contamination_evidence"] == {
+        "reason": "legacy_hka_high_water_rejected",
+    }
+    assert facts["hko_vhhh_delta_c"] == -3.2
+    assert facts["hko_vhhh_running_max_delta_c"] == -1.6
+    assert facts["vhhh_decision_influence"] is False
     assert facts["aviation_context"]["station"] == "VHHH"
     assert facts["aviation_context"]["decision_influence"] is False
     assert facts["aviation_context"]["legacy_day_state_context"]["temperature_phase"] == "past_peak"
@@ -116,6 +136,11 @@ def test_future_hko_snapshot_is_rejected_without_vhhh_fallback() -> None:
     assert facts["temperature_phase"] is None
     assert facts["source"] is None
     assert facts["source_role"] == "hko_source_missing"
+    assert facts["hko_current_temp_c"] is None
+    assert facts["hko_running_daily_max_c"] is None
+    assert facts["hko_final_daily_max_c"] is None
+    assert facts["vhhh_running_daily_max_c"] == 30.5
+    assert facts["vhhh_decision_influence"] is False
     assert facts["aviation_context"]["legacy_day_state_context"]["source"] == "AviationWX"
 
 

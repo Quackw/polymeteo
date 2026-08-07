@@ -71,6 +71,20 @@ def row(label, bucket, side, low, high, *, generation="g1", station="HKO", obser
                 "market_running_daily_max_c": observed,
                 "market_reference_max_c": observed,
                 "market_final_daily_max_c": None,
+                "hko_current_temp_c": observed,
+                "hko_running_daily_max_c": observed,
+                "hko_final_daily_max_c": None,
+                "vhhh_current_temp_c": 30.5,
+                "vhhh_running_daily_max_c": 31.0,
+                "vhhh_date_aligned": True,
+                "vhhh_observed_at_utc": "2026-08-03T13:45:00+00:00",
+                "vhhh_running_max_contract_version": (
+                    "vhhh_metar_only_running_max_v1"
+                ),
+                "vhhh_legacy_contamination_evidence": {"retained": True},
+                "hko_vhhh_delta_c": -1.6,
+                "hko_vhhh_running_max_delta_c": -2.1,
+                "vhhh_decision_influence": False,
                 "market_reference_source": "official_operational_source",
                 "market_station": station,
                 "settlement_station": station,
@@ -119,6 +133,26 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     assert event["weather"]["source_snapshot_utc"] == (
         "2026-08-03T13:55:00+00:00"
     )
+    assert event["weather"]["hko_current_temp_c"] == 28.9
+    assert event["weather"]["hko_running_daily_max_c"] == 28.9
+    assert event["weather"]["hko_final_daily_max_c"] is None
+    assert event["weather"]["vhhh_current_temp_c"] == 30.5
+    assert event["weather"]["vhhh_running_daily_max_c"] == 31.0
+    assert event["weather"]["vhhh_date_aligned"] is True
+    assert event["weather"]["vhhh_observed_at_utc"] == (
+        "2026-08-03T13:45:00+00:00"
+    )
+    assert event["weather"]["vhhh_running_max_contract_version"] == (
+        "vhhh_metar_only_running_max_v1"
+    )
+    assert event["weather"]["vhhh_legacy_contamination_evidence"] == {
+        "retained": True,
+    }
+    assert event["weather"]["hko_vhhh_delta_c"] == -1.6
+    assert event["weather"]["hko_vhhh_running_max_delta_c"] == -2.1
+    assert event["weather"]["vhhh_decision_influence"] is False
+    assert event["weather"]["aviation_context"]["decision_influence"] is False
+    assert event["ladder_roles"]["current_yes"]["bucket_label"] == "28"
     assert event["model"]["forecast_models"] == ["ifs", "aifs"]
 
 

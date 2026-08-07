@@ -18,7 +18,11 @@
     },
     {
       "path": "core/atomic_probability_passport.py",
-      "sha256": "47f02125a1e47a322a4324e45c5d1e7baed975b62e5113857833f1cec5daf423"
+      "sha256": "79271d87d44f91f667fb581cf6c927c7622aabc0f75fa20191b64a28a4d16d5e"
+    },
+    {
+      "path": "core/weather_market_source_contract.py",
+      "sha256": "a7e8fb86ecd17eef8a018ec1bcbf75e29a1c4ac417cbfeca6dea41756b2c71ac"
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
@@ -226,6 +230,10 @@
     {
       "path": "work/build_telegram_portfolio_reconciliation.py",
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
+    },
+    {
+      "path": "work/hko_source_roles.py",
+      "sha256": "e0172681af0c38fecf335ad29ca2b1cc3e7da9b17d7e12cc3a470e9c0b4b1856"
     }
   ],
   "safety": {

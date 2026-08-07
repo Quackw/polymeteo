@@ -33,6 +33,34 @@ def parse_time(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def vhhh_observation_fields(payload: Any) -> dict[str, Any]:
+    """Retain VHHH evidence without granting it decision influence."""
+
+    source = payload if isinstance(payload, dict) else {}
+    date_aligned = source.get("vhhh_date_aligned")
+    return {
+        "vhhh_current_temp_c": number(source.get("vhhh_current_temp_c")),
+        "vhhh_running_daily_max_c": number(
+            source.get("vhhh_running_daily_max_c")
+        ),
+        "vhhh_date_aligned": (
+            date_aligned if isinstance(date_aligned, bool) else None
+        ),
+        "vhhh_observed_at_utc": source.get("vhhh_observed_at_utc"),
+        "vhhh_running_max_contract_version": source.get(
+            "vhhh_running_max_contract_version"
+        ),
+        "vhhh_legacy_contamination_evidence": deepcopy(
+            source.get("vhhh_legacy_contamination_evidence")
+        ),
+        "hko_vhhh_delta_c": number(source.get("hko_vhhh_delta_c")),
+        "hko_vhhh_running_max_delta_c": number(
+            source.get("hko_vhhh_running_max_delta_c")
+        ),
+        "vhhh_decision_influence": False,
+    }
+
+
 def apply_hko_official_weather(
     snapshot: dict[str, Any],
     *,
@@ -144,6 +172,12 @@ def apply_hko_official_weather(
         result["source_role"] = "hko_source_missing"
         result["observation_source_station"] = None
         result["source_station"] = None
+        result.update({
+            "hko_current_temp_c": None,
+            "hko_running_daily_max_c": None,
+            "hko_final_daily_max_c": None,
+        })
+        result.update(vhhh_observation_fields(official_payload))
         aviation_context = (
             deepcopy(official_payload.get("aviation_context") or {})
             if isinstance(official_payload, dict)
@@ -222,12 +256,7 @@ def apply_hko_official_weather(
         "hko_final_daily_max_c": number(
             official_payload.get("hko_final_daily_max_c")
         ),
-        "vhhh_current_temp_c": number(
-            official_payload.get("vhhh_current_temp_c")
-        ),
-        "vhhh_running_daily_max_c": number(
-            official_payload.get("vhhh_running_daily_max_c")
-        ),
+        **vhhh_observation_fields(official_payload),
         "vhhh_reported_running_daily_max_c": number(
             official_payload.get("vhhh_reported_running_daily_max_c")
         ),
@@ -240,7 +269,6 @@ def apply_hko_official_weather(
         "vhhh_source_day_epoch_confirmed": official_payload.get(
             "vhhh_source_day_epoch_confirmed"
         ),
-        "hko_vhhh_delta_c": number(official_payload.get("hko_vhhh_delta_c")),
         "observation_utc": official_payload.get("observed_at_utc"),
         "source_snapshot_utc": official_payload.get("generated_at_utc"),
         "source_cutoff_utc": official_payload.get("generated_at_utc"),

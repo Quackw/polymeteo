@@ -123,6 +123,7 @@ def build_weather_market_source_contract(
     operational_running_c = None
     history_running_for_contract = None
     source_provenance: dict[str, Any] = {}
+    hko_source_fields: dict[str, Any] = {}
 
     if station == "HKO":
         aligned = bool(weather.get("date_aligned"))
@@ -171,6 +172,30 @@ def build_weather_market_source_contract(
                 "hko_source_day_epoch_confirmed"
             ),
             "raw_observation_retained": True,
+        }
+        hko_source_fields = {
+            "hko_current_temp_c": current_c,
+            "hko_running_daily_max_c": running_c,
+            "hko_final_daily_max_c": final_c,
+            "vhhh_current_temp_c": _number(
+                weather.get("vhhh_current_temp_c")
+            ),
+            "vhhh_running_daily_max_c": _number(
+                weather.get("vhhh_running_daily_max_c")
+            ),
+            "vhhh_date_aligned": weather.get("vhhh_date_aligned"),
+            "vhhh_observed_at_utc": weather.get("vhhh_observed_at_utc"),
+            "vhhh_running_max_contract_version": weather.get(
+                "vhhh_running_max_contract_version"
+            ),
+            "vhhh_legacy_contamination_evidence": deepcopy(
+                weather.get("vhhh_legacy_contamination_evidence")
+            ),
+            "hko_vhhh_delta_c": _number(weather.get("hko_vhhh_delta_c")),
+            "hko_vhhh_running_max_delta_c": _number(
+                weather.get("hko_vhhh_running_max_delta_c")
+            ),
+            "vhhh_decision_influence": False,
         }
         operational_running_c = running_c
     else:
@@ -402,6 +427,7 @@ def build_weather_market_source_contract(
         ),
         "source_provenance": source_provenance,
         "hko_day_epoch": hko_day_epoch,
+        **hko_source_fields,
         "aviation_context": context,
         "physical_bucket_state": physical_state,
         "legacy_v9_weather_reference": {

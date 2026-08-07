@@ -435,6 +435,46 @@ def build_atomic_probability_passport(
             for name, quote in roles.items()
             if quote.get("status") == "market_bucket_not_listed"
         ]
+        hko_weather_fields = (
+            {
+                "hko_current_temp_c": source_contract.get(
+                    "hko_current_temp_c"
+                ),
+                "hko_running_daily_max_c": source_contract.get(
+                    "hko_running_daily_max_c"
+                ),
+                "hko_final_daily_max_c": source_contract.get(
+                    "hko_final_daily_max_c"
+                ),
+                "vhhh_current_temp_c": source_contract.get(
+                    "vhhh_current_temp_c"
+                ),
+                "vhhh_running_daily_max_c": source_contract.get(
+                    "vhhh_running_daily_max_c"
+                ),
+                "vhhh_date_aligned": source_contract.get(
+                    "vhhh_date_aligned"
+                ),
+                "vhhh_observed_at_utc": source_contract.get(
+                    "vhhh_observed_at_utc"
+                ),
+                "vhhh_running_max_contract_version": source_contract.get(
+                    "vhhh_running_max_contract_version"
+                ),
+                "vhhh_legacy_contamination_evidence": source_contract.get(
+                    "vhhh_legacy_contamination_evidence"
+                ),
+                "hko_vhhh_delta_c": source_contract.get(
+                    "hko_vhhh_delta_c"
+                ),
+                "hko_vhhh_running_max_delta_c": source_contract.get(
+                    "hko_vhhh_running_max_delta_c"
+                ),
+                "vhhh_decision_influence": False,
+            }
+            if icao == "HKO"
+            else {}
+        )
         events.append(
             {
                 "icao": icao,
@@ -486,6 +526,7 @@ def build_atomic_probability_passport(
                     "official_history_finalized": source_contract.get("official_history_finalized"),
                     "official_history_confirm_status": source_contract.get("official_history_confirm_status"),
                     "official_final_c": source_contract.get("market_final_daily_max_c"),
+                    **hko_weather_fields,
                     "market_station": source_contract.get("market_station"),
                     "settlement_station": source_contract.get("settlement_station"),
                     "aviation_context": source_contract.get("aviation_context"),

@@ -58,6 +58,61 @@ def test_amsterdam_wu_31_controls_market_bucket_not_nonsettlement_32() -> None:
     assert result["legacy_v9_weather_reference"]["observed_max_c"] == 32.0
 
 
+def test_hko_contract_retains_vhhh_evidence_without_bucket_influence() -> None:
+    facts = {
+        "date_aligned": True,
+        "hko_official_status": "verified_live_provisional",
+        "hko_current_temp_c": 28.7,
+        "hko_running_daily_max_c": 28.9,
+        "hko_final_daily_max_c": None,
+        "observation_utc": "2026-08-03T06:55:00+00:00",
+        "source_snapshot_utc": "2026-08-03T07:00:00+00:00",
+        "vhhh_current_temp_c": 30.5,
+        "vhhh_running_daily_max_c": 31.0,
+        "vhhh_date_aligned": True,
+        "vhhh_observed_at_utc": "2026-08-03T06:50:00+00:00",
+        "vhhh_running_max_contract_version": "vhhh_metar_only_running_max_v1",
+        "vhhh_legacy_contamination_evidence": {"retained": True},
+        "hka_regional_current_temp_c": 34.4,
+        "hka_regional_daily_max_c": 34.4,
+        "hko_vhhh_delta_c": -1.8,
+        "hko_vhhh_running_max_delta_c": -2.1,
+        "aviation_context": {
+            "station": "VHHH",
+            "decision_influence": False,
+        },
+    }
+
+    result = build_weather_market_source_contract(
+        target("HKO", 28),
+        {},
+        facts,
+        interval_market_unit={"low": 28.0, "high": 29.0},
+        captured_at_utc="2026-08-03T07:00:00+00:00",
+    )
+
+    assert result["market_reference_max_c"] == 28.9
+    assert result["physical_bucket_state"]["state"] == "inside_bucket"
+    assert result["market_station"] == "HKO"
+    assert result["physical_pass_station"] == "HKO"
+    assert result["settlement_station"] == "HKO"
+    assert result["hko_current_temp_c"] == 28.7
+    assert result["hko_running_daily_max_c"] == 28.9
+    assert result["hko_final_daily_max_c"] is None
+    assert result["vhhh_current_temp_c"] == 30.5
+    assert result["vhhh_running_daily_max_c"] == 31.0
+    assert result["vhhh_date_aligned"] is True
+    assert result["vhhh_observed_at_utc"] == "2026-08-03T06:50:00+00:00"
+    assert result["vhhh_running_max_contract_version"] == (
+        "vhhh_metar_only_running_max_v1"
+    )
+    assert result["vhhh_legacy_contamination_evidence"] == {"retained": True}
+    assert result["hko_vhhh_delta_c"] == -1.8
+    assert result["hko_vhhh_running_max_delta_c"] == -2.1
+    assert result["vhhh_decision_influence"] is False
+    assert result["aviation_context"]["decision_influence"] is False
+
+
 def test_busan_reached_38_makes_current_38_not_a_higher_degree() -> None:
     result = contract("RKPK", 38, 38.0, 37.0)
 
