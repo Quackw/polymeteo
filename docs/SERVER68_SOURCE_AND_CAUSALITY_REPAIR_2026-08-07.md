@@ -407,3 +407,28 @@ limit change: about 0.13 GiB was anonymous memory and about 0.87 GiB was
 reclaimable file cache charged while the bounded audit read current artifacts.
 It is retained as a resource warning, not mislabeled as a process leak or an
 OOM. Live, Telegram, risk and orders were not changed.
+
+## Executor 174 shadow-worker process-count repair
+
+A later health sample briefly reported two `polymeteo_unified.py` processes.
+The second PID was resolved before any process was stopped. Journal metadata
+proved that it belonged to `weather-storm-context-shadow.service`, whose real
+command was `weather_storm_context_shadow.py`; the canonical runtime path was
+only a data argument passed through `--station-source`. The worker remained
+strictly shadow-only and recorded zero orders, zero Telegram sends and no live
+or risk changes.
+
+The health matcher previously searched the entire command line for
+`polymeteo_unified.py`. It now counts a process only when the first Python
+script in argv is the unified runtime itself. A regression fixture includes a
+simultaneous storm worker with the canonical file in `--station-source` and
+requires `Process count: 1`. The focused tests passed 2/2; the complete suite
+passed 5,085 tests, 21 skipped and 179 subtests. Commit `ffdea050` was pushed.
+
+Only the active release health script was installed on executor 174, with the
+rollback copy `/tmp/check_health.sh.bak_20260807_shadow_arg`; no collector or
+observer service was restarted. During the next natural storm-context run,
+the storm PID was active in its own cgroup while the health check still
+reported one canonical collector, fresh heartbeat and trade snapshot, healthy
+METAR and `Detailed health: OK`. This closes the false duplicate alert without
+weakening detection of two real unified runtimes.
