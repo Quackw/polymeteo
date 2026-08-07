@@ -136,11 +136,24 @@ The repair is deliberately limited to the paper/watch supervisor:
 - live, Telegram, risk and orders remain disabled by the systemd environment.
 
 Local acceptance passed 5,073 tests, 21 skipped and 179 subtests. On server 68
-the first canary hot cycle reported `hot_deferred_recent_main_cycle`, the
-service stayed active with zero restarts, failed units remained zero, and no
-new kernel OOM appeared. Runtime identity is 53/53 `PROVEN`. Runtime topology
-now audits 77 timers plus one direct service: 77/78 are `PROVEN`, with the
-only `NO_EVIDENCE` still the pre-existing WeatherBuck v2 24-hour OOM window.
+two consecutive natural canary hot cycles reported
+`hot_deferred_recent_main_cycle`. The second cycle retained five hot cities,
+updated the watchlist in 0.293 seconds and explicitly deferred the duplicate
+broad chain. The service stayed active with zero restarts, failed units
+remained zero, and no new kernel OOM appeared. After the canary it used about
+125 MiB, compared with roughly 861 MiB before the controlled restart. Runtime
+identity is 53/53 `PROVEN`. Runtime topology now audits 77 timers plus one
+direct service: 77/78 are `PROVEN`, with the only `NO_EVIDENCE` still the
+pre-existing WeatherBuck v2 24-hour OOM window.
+
+The fresh international ladder capture also passed its atomic verifier: 1,738
+rows, zero fetch errors and one `capture_generation_id` propagated into the
+79-event probability passport. The passport reported `complete`, zero row
+generation mismatches and an empty `source_missing` list. The verifier's 704
+weather/observation warnings belong to future rows retained in the wide raw
+capture; they do not masquerade as complete current events. The 47 current or
+past four-way event captures remain complete, while future events remain
+explicitly non-decision evidence.
 
 System capacity is not currently saturated: the host has two CPUs; since UTC
 midnight its average one-minute load is 1.42, average CPU idle is 48.39%,
