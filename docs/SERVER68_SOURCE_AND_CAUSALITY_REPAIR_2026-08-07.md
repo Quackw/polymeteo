@@ -214,6 +214,16 @@ for forecast-only money or a replay-proven mark-to-market exit policy for the
 three transition strategies. Removing either blocker after seeing settlement
 would introduce hindsight, so they remain explicit `NO_EVIDENCE`.
 
+The settlement side is complete for the same control set: all 18 cases now
+have a `PROVEN` official weather final and a `PROVEN` market payout bucket,
+with zero station/settlement mismatch. The five causally ready station-days
+are KATL, KLAX, KSFO, LIMC and RJTT. The other 13 remain `NO_EVIDENCE` only on
+decision-time replay inputs: most lack the settlement-aligned station source
+and same-generation weather/model/book join, and nine also lack a peak profile
+frozen before the target date. Thus official resolution and bucket identity
+are repaired for 18/18; historical strategy PnL is still intentionally
+unscored rather than backfilled with hindsight.
+
 Fresh server acceptance at 2026-08-07 03:36 UTC showed:
 
 - `weather-hunt.service` active, zero restarts and no warning log entries in
