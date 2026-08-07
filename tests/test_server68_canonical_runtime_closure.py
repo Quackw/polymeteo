@@ -109,3 +109,20 @@ def test_canonical_manifest_hash_is_frozen_by_identity_manifest() -> None:
     identity = _manifest_entries(IDENTITY_MANIFEST)
     entry = identity["config/runtime_canonical_entrypoints_manifest.json"]
     assert entry["sha256"] == _sha256(CANONICAL_MANIFEST)
+
+
+def test_overlapping_runtime_manifests_freeze_the_same_file_identity() -> None:
+    canonical = _manifest_entries(CANONICAL_MANIFEST)
+    identity = _manifest_entries(IDENTITY_MANIFEST)
+
+    mismatches = {
+        relative_path: {
+            "canonical": canonical[relative_path]["sha256"],
+            "identity": identity[relative_path]["sha256"],
+        }
+        for relative_path in sorted(canonical.keys() & identity.keys())
+        if canonical[relative_path]["sha256"]
+        != identity[relative_path]["sha256"]
+    }
+
+    assert mismatches == {}

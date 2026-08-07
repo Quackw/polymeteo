@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "8a6f691f639296f50b1be987d97f2f1a99cc6bc645dec33acbd483df53f9ea57"
+      "sha256": "27fa9fdc2eb44403c0ef0ae806670426c76cb6f7440b1b9017a08a6dba8fa12b"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
