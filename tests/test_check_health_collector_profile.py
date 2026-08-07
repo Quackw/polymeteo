@@ -96,7 +96,9 @@ def test_collector_profile_requires_fresh_runtime_but_not_legacy_preview(
         fake_ps.write_text(
             "#!/bin/bash\n"
             "printf '%s %s %s\\n' \"$FAKE_PROCESS_PID\" python "
-            "'/active/polymeteo_unified.py'\n",
+            "'/active/polymeteo_unified.py'\n"
+            "printf '%s %s %s\\n' 999999 python "
+            "'/active/weather_storm_context_shadow.py --station-source /active/polymeteo_unified.py'\n",
             encoding="utf-8",
         )
         fake_ps.chmod(0o755)
@@ -118,6 +120,7 @@ def test_collector_profile_requires_fresh_runtime_but_not_legacy_preview(
             timeout=10,
         )
         assert result.returncode == 0, result.stdout + result.stderr
+        assert "Process count: 1" in result.stdout
         assert "Preview gate: not applicable in collector-only health profile" in result.stdout
         assert "Detailed health: OK" in result.stdout
     finally:

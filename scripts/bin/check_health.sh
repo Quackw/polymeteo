@@ -12,7 +12,23 @@ PREVIEW_GATE_FILE="$REPO_ROOT/reports/analysis/preview_gate_log.csv"
 
 find_bot_pids() {
     ps -Ao pid=,comm=,args= 2>/dev/null \
-        | awk '$2 !~ /^(SCREEN|login|zsh|bash|sh|rg|awk|ps)$/ && $0 ~ /(^|[ \/])polymeteo_unified\.py([[:space:]]|$)/ {print $1}' \
+        | awk '
+            $2 !~ /^(SCREEN|login|zsh|bash|sh|rg|awk|ps)$/ {
+                # A shadow worker may legitimately pass polymeteo_unified.py
+                # as data (for example --station-source).  Count the process
+                # only when the first Python script in argv is the unified
+                # runtime itself.
+                for (i = 3; i <= NF; i++) {
+                    if ($i ~ /(^|\/)polymeteo_unified\.py$/) {
+                        print $1
+                        break
+                    }
+                    if ($i ~ /(^|\/)[^\/[:space:]]+\.py$/) {
+                        break
+                    }
+                }
+            }
+        ' \
         | sort -u
 }
 
