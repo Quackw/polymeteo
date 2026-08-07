@@ -181,3 +181,61 @@ average I/O wait is 0.56%, and the run queue shows no persistently blocked
 work. The historical hostname still says `1vcpu-1gb`, but the running host
 reports two CPUs and 3.8 GiB RAM; capacity decisions use the live facts, not
 the stale hostname.
+
+## Calibration provenance replay repair and fresh acceptance
+
+The first strict replay export still carried an integration defect: archived
+events contained a usable calibrated probability surface, but did not freeze
+the forecast-model set and calibration anchor-model set that current runtime
+contracts require. As a result, all causally ready generations were rejected
+as if model/horizon compatibility had never been checked.
+
+The exporter now fails closed and records the distinction explicitly:
+
+- missing calibration anchor provenance is `NO_EVIDENCE`;
+- a disjoint forecast and calibration model set is `BROKEN`;
+- a non-empty overlapping set freezes both lists and records compatibility as
+  `PROVEN` in the event and historical replay provenance;
+- official final and settlement remain excluded from decision-time input.
+
+Local acceptance after this change passed 5,075 tests, 21 skipped and 179
+subtests. Commit `4d21ed9f` was pushed, and the server exporter was replaced
+only after retaining the previous untracked server copy in `/tmp` and matching
+the new SHA-256 (`aa6fb150...a1eb3e0c`). No service restart was required.
+
+A KATL canary exported 177 strict generations with zero `BROKEN` and proved
+that the old `calibration_model_horizon_compatibility_not_proven` rejection
+disappeared. The full immutable v9 input set then exported 771 generations:
+zero `BROKEN`, 5 causally ready station-days and 13 retained `NO_EVIDENCE`
+station-days. Replay v35 kept all 18 cases and all 771 generations, but made
+zero monetary actions. The remaining universal blockers are not missing
+model identity: the old dates did not causally freeze a forward calibration
+for forecast-only money or a replay-proven mark-to-market exit policy for the
+three transition strategies. Removing either blocker after seeing settlement
+would introduce hindsight, so they remain explicit `NO_EVIDENCE`.
+
+Fresh server acceptance at 2026-08-07 03:36 UTC showed:
+
+- `weather-hunt.service` active, zero restarts and no warning log entries in
+  the preceding two hours;
+- zero failed units, 3.2 GiB available RAM and 19 GiB free disk;
+- current station-day contracts 47/47 `PROVEN`, zero `BROKEN`;
+- current/past four-book generations 47/47 complete; 32 future events remain
+  explicit pending observations;
+- evidence health 21 `PROVEN`, 11 `NO_EVIDENCE`, zero `BROKEN`;
+- WeatherBuck v2 completed 64 scheduled runs and zero failed runs after its
+  final 2026-08-06 07:04 UTC memory-cgroup OOM. Its existing 500 MiB limit was
+  not raised; recent peaks are mostly 350--424 MiB. The topology gate remains
+  `NO_EVIDENCE` only because server time has not yet reached the end of the
+  required 24-hour stability window;
+- server 174 refreshed to health `ok`, warning count zero, failed units zero,
+  Telegram disabled, real orders zero, and live/risk flags unchanged.
+
+The Wellington position remains open and unscored. New open-day evidence now
+shows an operational high-water value of 12C while the provisional WU history
+summary and same-station METAR context still show 11C. The divergence is
+retained as a provisional source conflict; no new monetary selection was made.
+Its current lifecycle board proves that a quick exit is executable, but only
+at an estimated realised paper loss of about USD 0.54. Hold, quick exit and a
+25% partial sale remain parallel shadow observations until the official final
+and settlement are attached; this report does not choose one with hindsight.
