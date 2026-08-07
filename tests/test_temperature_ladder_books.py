@@ -806,7 +806,13 @@ def test_hko_atomic_enrichment_overlays_city_truth_and_nests_vhhh(monkeypatch, t
         "hko_final_daily_max_c": None,
         "vhhh_current_temp_c": 30.5,
         "vhhh_running_daily_max_c": 30.5,
+        "vhhh_date_aligned": True,
+        "vhhh_observed_at_utc": "2026-08-01T06:50:00+00:00",
+        "vhhh_observation_local_date": "2026-08-01",
+        "vhhh_running_max_contract_version": "vhhh_metar_only_running_max_v1",
+        "vhhh_legacy_contamination_evidence": {"retained": True},
         "hko_vhhh_delta_c": -3.2,
+        "hko_vhhh_running_max_delta_c": -1.6,
         "daily_max_c": 28.9,
         "market_bucket": 28,
         "settlement_source_status": "verified_live_provisional",
@@ -869,6 +875,36 @@ def test_hko_atomic_enrichment_overlays_city_truth_and_nests_vhhh(monkeypatch, t
         "source_day_epoch_confirmed": True,
         "raw_observation_retained": True,
     }
+    assert contract["vhhh_date_aligned"] is True
+    assert contract["hko_vhhh_delta_c"] == -3.2
+    assert contract["hko_vhhh_running_max_delta_c"] == -1.6
+
+    future = MODULE.enrich_targets([{
+        "icao": "HKO",
+        "city": "Hong Kong",
+        "local_date": "2026-08-02",
+        "market_unit": "C",
+        "bucket_c": 28,
+        "bucket_label": "28°C",
+        "side": "YES",
+    }], hko_official_path=official_path)[0]
+    future_facts = future["weather_facts"]
+    future_contract = future_facts["market_source_contract_v10"]
+    assert future_facts["date_aligned"] is False
+    assert future_facts["hko_current_temp_c"] is None
+    assert future_facts["hko_running_daily_max_c"] is None
+    assert future_facts["vhhh_current_temp_c"] == 30.5
+    assert future_facts["vhhh_running_daily_max_c"] == 30.5
+    assert future_facts["vhhh_date_aligned"] is False
+    assert future_facts["hko_vhhh_delta_c"] is None
+    assert future_facts["hko_vhhh_running_max_delta_c"] is None
+    assert future_contract["date_aligned"] is False
+    assert future_contract["market_reference_max_c"] is None
+    assert future_contract["physical_bucket_state"]["state"] == "date_mismatch"
+    assert future_contract["vhhh_date_aligned"] is False
+    assert future_contract["hko_vhhh_delta_c"] is None
+    assert future_contract["hko_vhhh_running_max_delta_c"] is None
+    assert future_contract["vhhh_decision_influence"] is False
 
 
 def test_hko_four_book_observations_share_one_generation():

@@ -300,6 +300,12 @@ def test_future_market_is_pending_not_reported_as_broken_source() -> None:
         contract["date_aligned"] = False
         contract["market_reference_max_c"] = None
         contract["market_running_daily_max_c"] = None
+        contract["hko_current_temp_c"] = None
+        contract["hko_running_daily_max_c"] = None
+        contract["hko_final_daily_max_c"] = None
+        contract["vhhh_date_aligned"] = False
+        contract["hko_vhhh_delta_c"] = None
+        contract["hko_vhhh_running_max_delta_c"] = None
 
     result = build_atomic_probability_passport(
         source, calibration_loader=calibration, reference_utc=NOW
@@ -311,6 +317,14 @@ def test_future_market_is_pending_not_reported_as_broken_source() -> None:
     assert "settlement_source" in event["source_pending"]
     assert "current_bucket" in event["source_pending"]
     assert event["capture_local_date"] == "2026-08-03"
+    assert event["weather"]["hko_current_temp_c"] is None
+    assert event["weather"]["hko_running_daily_max_c"] is None
+    assert event["weather"]["vhhh_current_temp_c"] == 30.5
+    assert event["weather"]["vhhh_running_daily_max_c"] == 31.0
+    assert event["weather"]["vhhh_date_aligned"] is False
+    assert event["weather"]["hko_vhhh_delta_c"] is None
+    assert event["weather"]["hko_vhhh_running_max_delta_c"] is None
+    assert event["weather"]["vhhh_decision_influence"] is False
     assert event["all_observations_retained"] is True
 
 
