@@ -1245,6 +1245,24 @@ def test_health_matches_hko_position_by_settlement_station_and_floor_rule() -> N
     assert "active_position_current_event_missing" not in invariant["reason"]
 
 
+def test_health_weather_alignment_is_vacuously_proven_without_positions() -> None:
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-no-active-weather-alignment",
+        "events": [],
+        "portfolio_actions": [],
+    }, {"active_positions": {}})
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "active_position_current_weather_alignment"
+    )
+    assert invariant == {
+        "invariant": "active_position_current_weather_alignment",
+        "status": "PROVEN",
+        "reason": "no active positions",
+    }
+
+
 def test_health_breaks_if_current_money_started_before_expected_window() -> None:
     health = BUILDER.build_health({
         "capture_generation_id": "g-premature-entry",

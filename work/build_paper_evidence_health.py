@@ -491,6 +491,7 @@ def build(
         "nonfresh_quote_not_executable",
         "missing_bid_not_fabricated",
         "position_exit_quote_freshness",
+        "active_position_current_weather_alignment",
     }
     airport_broken = sorted(
         name for name, status in airport_health_invariants.items()

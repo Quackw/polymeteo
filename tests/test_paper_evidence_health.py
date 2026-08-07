@@ -907,6 +907,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                 "nonfresh_quote_not_executable",
                 "missing_bid_not_fabricated",
                 "position_exit_quote_freshness",
+                "active_position_current_weather_alignment",
             )
         ],
     })
@@ -1166,6 +1167,36 @@ def test_airport_transition_broken_invariant_propagates_to_daily_health(tmp_path
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["airport_transition_runtime_contract"]["state"] == "BROKEN"
     assert report["overall_status"] == "BROKEN"
+
+
+def test_airport_transition_adverse_current_weather_is_not_green(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/latest.json", {
+        "capture_generation_id": "weather-adverse-generation",
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/health.json", {
+        "invariants": [
+            {"invariant": name, "status": status}
+            for name, status in {
+                "one_monetary_action_per_station_date_generation": "PROVEN",
+                "stale_over_5m_not_executable": "PROVEN",
+                "nonfresh_quote_not_executable": "PROVEN",
+                "missing_bid_not_fabricated": "PROVEN",
+                "position_exit_quote_freshness": "PROVEN",
+                "active_position_current_weather_alignment": "NO_EVIDENCE",
+            }.items()
+        ],
+    })
+
+    report = build(tmp_path)
+    checks = {row["invariant"]: row for row in report["checks"]}
+    runtime = checks["airport_transition_runtime_contract"]
+    assert runtime["state"] == "NO_EVIDENCE"
+    assert runtime["evidence"]["required_invariants"][
+        "active_position_current_weather_alignment"
+    ] == "NO_EVIDENCE"
+    assert report["overall_status"] != "PROVEN"
 
 
 def test_airport_transition_pnl_divergence_is_broken_not_green(tmp_path: Path) -> None:

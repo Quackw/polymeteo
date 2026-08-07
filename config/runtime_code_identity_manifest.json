@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "4d9bcad1ba9e6bce34f8679b0f0d5d65288bfdb088d3efcc443ccc73f3418ed9"
+      "sha256": "9e343166f7dfb0c9e2a2a6010f5b5c931b89d2c34d1eb5acfaf8e4c03a38566a"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -85,7 +85,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "fca9bafeb7d619ce5b7607cfe246a7adb39b62f5373142fc84ebc721a0c81b87"
+      "sha256": "82a9c27498ca83d1aaded28e07c9030253aef5c1a3a6afb62bda0b69a37cfe2f"
     },
     {
       "path": "work/build_herbie_live_fusion.py",

@@ -1705,7 +1705,7 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         "active_position_current_weather_alignment",
         "BROKEN" if broken_weather_alignment else
         "NO_EVIDENCE" if uncertain_weather_alignment else
-        "PROVEN" if active_weather_alignment else "NO_EVIDENCE",
+        "PROVEN",
         f"finalized contradictions={broken_weather_alignment}"
         if broken_weather_alignment else
         f"provisional adverse or missing current weather={uncertain_weather_alignment}"
