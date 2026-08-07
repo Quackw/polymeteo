@@ -1,8 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+REPO_ROOT="${POLYMETEO_HEALTH_REPO_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
 RUNTIME_DIR="${POLYMETEO_RUNTIME_DIR:-$REPO_ROOT/runtime}"
+HEALTH_PROFILE="${POLYMETEO_HEALTH_PROFILE:-full}"
 PID_FILE="$RUNTIME_DIR/polymeteo.pid"
 HEALTHCHECK_FILE="$RUNTIME_DIR/polymeteo_healthcheck.txt"
 MINUTE_STATE_FILE="$RUNTIME_DIR/polymeteo_minute_state.json"
@@ -191,7 +192,7 @@ fi
 
 DETAILED_STATUS=0
 set +e
-python3 - "$MINUTE_STATE_FILE" "$TRADE_SIGNAL_FILE" "$PREVIEW_GATE_FILE" "$PROCESS_OK" "$PROCESS_COUNT" "$HEARTBEAT_OWNER_RUNNING" <<'PY'
+python3 - "$MINUTE_STATE_FILE" "$TRADE_SIGNAL_FILE" "$PREVIEW_GATE_FILE" "$PROCESS_OK" "$PROCESS_COUNT" "$HEARTBEAT_OWNER_RUNNING" "$HEALTH_PROFILE" <<'PY'
 import csv
 import json
 import sys
@@ -236,6 +237,8 @@ preview_path = Path(sys.argv[3])
 process_ok = str(sys.argv[4]).lower() == "true"
 process_count = int(sys.argv[5] or 0)
 heartbeat_owner_running = str(sys.argv[6]).lower()
+health_profile = str(sys.argv[7] or "full").lower()
+preview_required = health_profile != "collector"
 status = 0
 
 if not process_ok:
@@ -344,7 +347,9 @@ else:
     elif trade_age > 1200:
         status = max_status(status, 1)
 
-if not preview_path.exists():
+if not preview_required:
+    print("Preview gate: not applicable in collector-only health profile")
+elif not preview_path.exists():
     print("Preview gate: DEGRADED missing")
     status = max_status(status, 1)
 else:
