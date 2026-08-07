@@ -242,6 +242,9 @@ def run(
     archive_root = Path(config.get("archive_root") or root / "archive" / "cold")
     observed_now = now_timestamp or datetime.now(timezone.utc).timestamp()
     rows: list[dict[str, Any]] = []
+    max_apply_files = max(0, int(config.get("max_apply_files_per_run", 0)))
+    apply_attempts = 0
+    deferred_count = 0
 
     for target, source, day in eligible_files(config, today):
         if target.get("mode") == "gzip_in_place":
@@ -262,6 +265,10 @@ def run(
                 "status": "dry_run_candidate",
             })
             continue
+        if max_apply_files and apply_attempts >= max_apply_files:
+            deferred_count += 1
+            continue
+        apply_attempts += 1
         row = archive_one(source, destination, target["name"], day)
         rows.append(row)
         if row.get("status") in {"archived", "archived_existing_verified"}:
@@ -274,6 +281,9 @@ def run(
         "root": str(root),
         "archive_root": str(archive_root),
         "hot_days": max(1, int(config.get("hot_days", 3))),
+        "max_apply_files_per_run": max_apply_files,
+        "apply_attempt_count": apply_attempts,
+        "deferred_count": deferred_count,
         "candidate_count": sum(row.get("status") == "dry_run_candidate" for row in rows),
         "archived_count": sum(
             row.get("status") in {"archived", "archived_existing_verified"}

@@ -4,6 +4,7 @@
   "report_path": "/opt/weather-hunt/new-chat/outputs/JOURNAL_ARCHIVE_REPORT.json",
   "lock_path": "/run/lock/weather-journal-archive.lock",
   "hot_days": 2,
+  "max_apply_files_per_run": 150,
   "min_age_hours": 6,
   "targets": [
     {

@@ -27,6 +27,7 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
     # their evidence window.  Older observations remain restorable in the
     # verified gzip archive.
     assert config["hot_days"] == 2
+    assert config["max_apply_files_per_run"] == 150
 
     targets = {row["name"]: row for row in config["targets"]}
     atomic = targets["atomic_probability_passport_generations"]
@@ -160,3 +161,31 @@ def test_gzip_in_place_preserves_generation_and_manifest(tmp_path: Path) -> None
     row = json.loads((tmp_path / "archive/cold/manifest.jsonl").read_text())
     assert row["restore_verified"] is True
     assert row["archive"] == str(compressed)
+
+
+def test_apply_batch_limit_defers_without_dropping_sources(tmp_path: Path) -> None:
+    sources = [tmp_path / f"outputs/atomic/archive/generation-{i}.json" for i in range(3)]
+    for source in sources:
+        write_old(source, b'{"capture_generation_id":"generation"}\n')
+    cfg = config(tmp_path)
+    cfg["max_apply_files_per_run"] = 2
+    cfg["targets"] = [{
+        "name": "atomic_generations",
+        "directory": "outputs/atomic/archive",
+        "glob": "*.json",
+        "mode": "gzip_in_place",
+        "min_age_hours": 0.25,
+    }]
+
+    report = run(
+        cfg,
+        True,
+        today=date(2026, 8, 5),
+        now_timestamp=datetime(2026, 8, 5, tzinfo=timezone.utc).timestamp(),
+    )
+
+    assert report["apply_attempt_count"] == 2
+    assert report["archived_count"] == 2
+    assert report["deferred_count"] == 1
+    assert sum(source.exists() for source in sources) == 1
+    assert sum(source.with_name(f"{source.name}.gz").exists() for source in sources) == 2
