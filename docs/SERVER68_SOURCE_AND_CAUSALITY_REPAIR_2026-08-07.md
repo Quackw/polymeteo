@@ -314,7 +314,18 @@ path split introduced by the release layout:
 
 At the time of the check the active release heartbeat, minute state and trade
 feed were current, the service had one process, and the publisher completed
-successfully. The stale legacy command must not be reclassified as healthy or
-used as server acceptance. Its path contract remains a monitoring-only repair
-item. No executor restart, live flag, Telegram setting, order path or risk
-setting was changed during this diagnosis.
+successfully. The stale legacy command was not reclassified as healthy.
+Instead, commit `d3170e2d` made the stable wrapper select the active release
+only when systemd explicitly proves collector-only mode. In that profile the
+health check still requires one live PID, a fresh heartbeat owned by that PID,
+fresh minute state, healthy METAR and a fresh trade snapshot. It excludes only
+the legacy preview gate, which collector-only mode does not produce.
+
+The full local suite passed 5,082 tests, 21 skipped and 179 subtests before the
+final wrapper routing adjustment; its focused regression and wrapper suite
+then passed 4/4, with shell syntax and diff checks clean. The two monitoring
+files were installed with `/tmp` rollback copies and matching SHA-256 values.
+The server canary returned `Detailed health: OK`, one process, the current PID,
+fresh heartbeat, fresh 48-city trade snapshot and healthy NOAA-primary METAR.
+`polymeteo-executor.service` remained active with zero restarts. No executor
+restart, live flag, Telegram setting, order path or risk setting was changed.
