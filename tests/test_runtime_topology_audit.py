@@ -7,6 +7,7 @@ from work.audit_runtime_topology import (
     classify,
     inspect_unit,
     inferred_source_write_targets,
+    load_snapshot,
     owned_write_targets,
     write_targets,
 )
@@ -27,6 +28,16 @@ def test_write_targets_are_explicit_and_deduplicated() -> None:
         "/tmp/a",
         "/tmp/b",
     ]
+
+
+def test_load_snapshot_accepts_previous_topology_report(tmp_path: Path) -> None:
+    snapshot = tmp_path / "topology.json"
+    snapshot.write_text(
+        '{"status":"PROVEN","units":[{"service":"weather-test.service"}]}',
+        encoding="utf-8",
+    )
+
+    assert load_snapshot(snapshot) == [{"service": "weather-test.service"}]
 
 
 def test_unknown_active_unit_is_not_false_green(tmp_path: Path) -> None:
@@ -205,12 +216,18 @@ def test_multiple_exec_start_commands_keep_all_owned_outputs(tmp_path: Path) -> 
             "path": str(first),
             "present": True,
             "sha256": hashlib.sha256(first.read_bytes()).hexdigest(),
+            "canonical_path": "score.py",
+            "canonical_sha256": None,
+            "canonical_state": "EXTERNAL_OR_UNCHECKED",
         },
         {
             "command": command_two,
             "path": str(second),
             "present": True,
             "sha256": hashlib.sha256(second.read_bytes()).hexdigest(),
+            "canonical_path": "observe.py",
+            "canonical_sha256": None,
+            "canonical_state": "EXTERNAL_OR_UNCHECKED",
         },
     ]
 
@@ -232,6 +249,45 @@ def test_missing_second_entrypoint_is_visible_per_command(tmp_path: Path) -> Non
     assert unit["entrypoint_identities"][0]["present"] is True
     assert unit["entrypoint_identities"][1]["present"] is False
     assert unit["entrypoint_identities"][1]["sha256"] is None
+
+
+def test_canonical_manifest_rejects_unregistered_and_mismatched_entrypoints(
+    tmp_path: Path,
+) -> None:
+    matched = tmp_path / "matched.py"
+    mismatched = tmp_path / "mismatched.py"
+    unknown = tmp_path / "unknown.py"
+    matched.write_text("print('matched')\n", encoding="utf-8")
+    mismatched.write_text("print('server drift')\n", encoding="utf-8")
+    unknown.write_text("print('unknown')\n", encoding="utf-8")
+    manifest = {
+        "matched.py": hashlib.sha256(matched.read_bytes()).hexdigest(),
+        "mismatched.py": hashlib.sha256(b"print('canonical')\n").hexdigest(),
+    }
+
+    report = build_report(
+        [
+            row("weather-event-shadow.service", f"python {matched} --output /tmp/a"),
+            row("weather-world-cloud-shadow.service", f"python {mismatched} --output /tmp/b"),
+            row("weather-radar-shadow.service", f"python {unknown} --output /tmp/c"),
+        ],
+        tmp_path,
+        manifest,
+    )
+
+    units = {unit["service"]: unit for unit in report["units"]}
+    assert units["weather-event-shadow.service"]["evidence_state"] == "PROVEN"
+    assert units["weather-world-cloud-shadow.service"]["evidence_state"] == "BROKEN"
+    assert "entrypoint_hash_mismatch_canonical_manifest" in units[
+        "weather-world-cloud-shadow.service"
+    ]["reasons"]
+    assert units["weather-radar-shadow.service"]["evidence_state"] == "NO_EVIDENCE"
+    assert "entrypoint_not_in_canonical_manifest" in units[
+        "weather-radar-shadow.service"
+    ]["reasons"]
+    assert report["summary"]["canonical_entrypoints_matched"] == 1
+    assert report["summary"]["canonical_entrypoints_hash_mismatch"] == 1
+    assert report["summary"]["canonical_entrypoints_not_registered"] == 1
 
 
 def test_healthcheck_alarm_is_not_misclassified_as_healthcheck_crash(

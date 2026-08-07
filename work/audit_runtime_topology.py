@@ -245,9 +245,27 @@ def systemd_snapshot() -> list[dict[str, Any]]:
 
 def load_snapshot(path: Path) -> list[dict[str, Any]]:
     value = json.loads(path.read_text(encoding="utf-8"))
+    if isinstance(value, dict) and isinstance(value.get("units"), list):
+        value = value["units"]
     if not isinstance(value, list):
         raise ValueError("snapshot must be a JSON list")
     return [row for row in value if isinstance(row, dict)]
+
+
+def load_canonical_entrypoints(path: Path) -> dict[str, str]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    entries = payload.get("entries") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError("canonical entrypoint manifest must contain entries")
+    output: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        entry_path = str(entry.get("path") or "").strip().lstrip("/")
+        sha256 = str(entry.get("sha256") or "").strip().lower()
+        if entry_path and re.fullmatch(r"[0-9a-f]{64}", sha256):
+            output[entry_path] = sha256
+    return output
 
 
 def classify(service: str) -> str:
@@ -377,6 +395,7 @@ def inspect_unit(
     row: dict[str, Any],
     project_root: Path,
     read_source: Callable[[Path], str] | None = None,
+    canonical_entrypoints: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     service = str(row.get("service") or "")
     commands = [
@@ -403,20 +422,42 @@ def inspect_unit(
             sources.append("")
             source_presence.append(False)
     source_present = bool(paths) and all(source_presence)
-    entrypoint_identities = [
-        {
+    entrypoint_identities = []
+    for value, candidate, value_source, present in zip(
+        commands, paths, sources, source_presence,
+    ):
+        relative_path = None
+        if candidate is not None:
+            try:
+                relative_path = str(candidate.relative_to(project_root))
+            except ValueError:
+                pass
+        actual_sha256 = (
+            hashlib.sha256(value_source.encode("utf-8")).hexdigest()
+            if present else None
+        )
+        expected_sha256 = (
+            canonical_entrypoints.get(relative_path)
+            if canonical_entrypoints is not None and relative_path is not None
+            else None
+        )
+        entrypoint_identities.append({
             "command": value,
             "path": str(candidate) if candidate is not None else None,
             "present": present,
-            "sha256": (
-                hashlib.sha256(value_source.encode("utf-8")).hexdigest()
-                if present else None
+            "sha256": actual_sha256,
+            "canonical_path": relative_path,
+            "canonical_sha256": expected_sha256,
+            "canonical_state": (
+                "MATCH"
+                if expected_sha256 is not None and actual_sha256 == expected_sha256
+                else "HASH_MISMATCH"
+                if expected_sha256 is not None and actual_sha256 is not None
+                else "NOT_REGISTERED"
+                if canonical_entrypoints is not None and relative_path is not None
+                else "EXTERNAL_OR_UNCHECKED"
             ),
-        }
-        for value, candidate, value_source, present in zip(
-            commands, paths, sources, source_presence,
-        )
-    ]
+        })
     source = "\n".join(sources)
     external_contract = EXTERNAL_ENTRYPOINT_CONTRACTS.get(service)
     source_sha256 = hashlib.sha256(source.encode("utf-8")).hexdigest() if source else None
@@ -468,6 +509,16 @@ def inspect_unit(
     elif external_contract is not None and not external_contract_matches:
         state = "NO_EVIDENCE" if state != "BROKEN" else state
         reasons.append("external_entrypoint_hash_mismatch")
+    if canonical_entrypoints is not None:
+        for identity in entrypoint_identities:
+            if identity["canonical_path"] is None:
+                continue
+            if identity["canonical_state"] == "NOT_REGISTERED":
+                state = "NO_EVIDENCE" if state != "BROKEN" else state
+                reasons.append("entrypoint_not_in_canonical_manifest")
+            elif identity["canonical_state"] == "HASH_MISMATCH":
+                state = "BROKEN"
+                reasons.append("entrypoint_hash_mismatch_canonical_manifest")
     if money_capable and not targets:
         state = "NO_EVIDENCE" if state != "BROKEN" else state
         reasons.append("money_capable_writer_has_no_explicit_output_contract")
@@ -516,8 +567,19 @@ def inspect_unit(
     }
 
 
-def build_report(rows: list[dict[str, Any]], project_root: Path) -> dict[str, Any]:
-    inspected = [inspect_unit(row, project_root) for row in rows]
+def build_report(
+    rows: list[dict[str, Any]],
+    project_root: Path,
+    canonical_entrypoints: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    inspected = [
+        inspect_unit(
+            row,
+            project_root,
+            canonical_entrypoints=canonical_entrypoints,
+        )
+        for row in rows
+    ]
     now_timestamp = datetime.now(timezone.utc).timestamp()
     for row in inspected:
         target_runtime: list[dict[str, Any]] = []
@@ -634,6 +696,21 @@ def build_report(rows: list[dict[str, Any]], project_root: Path) -> dict[str, An
             "high_memory_units": len(high_memory_units),
             "failed_last_run_units": len(failed_last_run_units),
             "monitor_alarm_units": len(monitor_alarm_units),
+            "canonical_entrypoints_matched": sum(
+                identity.get("canonical_state") == "MATCH"
+                for row in inspected
+                for identity in row.get("entrypoint_identities", [])
+            ),
+            "canonical_entrypoints_not_registered": sum(
+                identity.get("canonical_state") == "NOT_REGISTERED"
+                for row in inspected
+                for identity in row.get("entrypoint_identities", [])
+            ),
+            "canonical_entrypoints_hash_mismatch": sum(
+                identity.get("canonical_state") == "HASH_MISMATCH"
+                for row in inspected
+                for identity in row.get("entrypoint_identities", [])
+            ),
         },
         "resource_warnings": {
             "write_targets_over_512mib": large_targets,
@@ -702,12 +779,18 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--project-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--snapshot", type=Path)
+    parser.add_argument("--canonical-entrypoint-manifest", type=Path)
     parser.add_argument("--output-json", type=Path)
     parser.add_argument("--output-md", type=Path)
     parser.add_argument("--fail-on-broken", action="store_true")
     args = parser.parse_args()
     rows = load_snapshot(args.snapshot) if args.snapshot else systemd_snapshot()
-    report = build_report(rows, args.project_root)
+    canonical_entrypoints = (
+        load_canonical_entrypoints(args.canonical_entrypoint_manifest)
+        if args.canonical_entrypoint_manifest
+        else None
+    )
+    report = build_report(rows, args.project_root, canonical_entrypoints)
     if args.output_json:
         atomic_text(args.output_json, json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     if args.output_md:

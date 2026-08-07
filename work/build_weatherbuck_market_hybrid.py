@@ -240,11 +240,12 @@ def build(
     *,
     initialize_latest: bool = False,
     closed_market_keys: set[str] | None = None,
+    allow_new_cases: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], Counter]:
     closed_market_keys = closed_market_keys or set()
     cases = prior.get("cases", {}) if prior.get("schema_version") == "weatherbuck_market_hybrid_state_v1" else {}
     started_at = str(prior.get("research_started_at_utc") or datetime.now(timezone.utc).replace(microsecond=0).isoformat())
-    prospective_cutoff = datetime.fromisoformat(started_at.replace("Z", "+00:00")) - timedelta(minutes=5)
+    prospective_cutoff = datetime.fromisoformat(started_at.replace("Z", "+00:00"))
     opened: list[dict[str, Any]] = []
     screen: Counter = Counter()
     stream: Iterable[list[dict[str, Any]]] = base.reconstructed_snapshots(rows)
@@ -270,8 +271,11 @@ def build(
                 screen.update(blockers)
                 continue
             opened_at = datetime.fromisoformat(str(case["opened_at_utc"]).replace("Z", "+00:00"))
-            if not initialize_latest and opened_at < prospective_cutoff:
+            if opened_at < prospective_cutoff:
                 screen["historical_snapshot_not_prospective"] += 1
+                continue
+            if not allow_new_cases:
+                screen["control_observation_candidate"] += 1
                 continue
             case["cohort_mode"] = "PROSPECTIVE"
             cases[key] = case
@@ -293,8 +297,11 @@ def report(state: dict[str, Any], dates: set[str], opened: list[dict[str, Any]],
     settled = [case for case in rows if case.get("settlement_status") == "SETTLED"]
     open_with_mark = [
         case for case in rows
-        if case.get("settlement_status") != "SETTLED" and base.fnum(case.get("dynamic_mark_pnl_usd")) is not None
+        if case.get("settlement_status") != "SETTLED"
+        and case.get("status") != "DYNAMICALLY_CLOSED"
+        and base.fnum(case.get("dynamic_mark_pnl_usd")) is not None
     ]
+    early_exits = [case for case in rows if base.early_exit_pnl(case) is not None]
     return {
         "summary": {
             "schema_version": "weatherbuck_market_hybrid_summary_v1",
@@ -306,6 +313,9 @@ def report(state: dict[str, Any], dates: set[str], opened: list[dict[str, Any]],
             "cash_staked_usd": round(sum(float(case.get("entry_cash_usd") or 0.0) for case in rows), 2),
             "settled_cases": len(settled),
             "settled_dynamic_pnl_usd": round(sum(base.settled_dynamic_pnl(case) or 0.0 for case in settled), 6),
+            "early_exit_cases": len(early_exits),
+            "early_exit_pnl_usd": round(sum(base.early_exit_pnl(case) or 0.0 for case in early_exits), 6),
+            "closed_paper_pnl_usd": round(sum(base.closed_paper_pnl(case) or 0.0 for case in rows if base.closed_paper_pnl(case) is not None), 6),
             "hold_settlement_pnl_usd": round(sum(float(case.get("hold_settlement_pnl_usd") or 0.0) for case in settled), 6),
             "open_liquidation_mark_pnl_usd": round(
                 sum(float(case.get("dynamic_mark_pnl_usd") or 0.0) for case in open_with_mark), 6
@@ -339,6 +349,7 @@ def write(out: Path, state: dict[str, Any], payload: dict[str, Any], opened: lis
         "cash_staked_usd": case.get("entry_cash_usd"),
         "status": case.get("status"),
         "settled_dynamic_pnl_usd": base.settled_dynamic_pnl(case),
+        "early_exit_pnl_usd": base.early_exit_pnl(case),
         "open_liquidation_mark_pnl_usd": case.get("dynamic_mark_pnl_usd"),
     } for case in payload["rows"]]
     fields = list(flat[0]) if flat else ["city"]
@@ -357,9 +368,9 @@ def write(out: Path, state: dict[str, Any], payload: dict[str, Any], opened: lis
         "## Накопительный результат",
         "",
         f"- случаев: `{cumulative['cases']}`",
-        f"- официально закрыто: `{cumulative['settled_cases']}`",
-        f"- побед / поражений: `{cumulative['wins']} / {cumulative['losses']}`",
-        f"- результат после расходов: `${cumulative['dynamic_pnl_usd']}`",
+        f"- официально рассчитано: `{cumulative['settled_cases']}`; результат: `${cumulative['dynamic_pnl_usd']}`",
+        f"- ранних бумажных выходов: `{cumulative['early_exit_cases']}`; результат: `${cumulative['early_exit_pnl_usd']}`",
+        f"- всего закрытых бумажных позиций: `{cumulative['closed_paper_cases']}`; результат после расходов: `${cumulative['closed_paper_pnl_usd']}`",
         f"- удержание до официального исхода: `${cumulative['hold_to_settlement_pnl_usd']}`",
         "",
         "## Текущее окно",
@@ -386,6 +397,7 @@ def main() -> int:
     parser.add_argument("--outputs", type=Path, default=OUT)
     parser.add_argument("--date", action="append", dest="dates")
     parser.add_argument("--full-history", action="store_true")
+    parser.add_argument("--control-observation", action="store_true")
     args = parser.parse_args()
     today = datetime.now(timezone.utc).date()
     dates = set(args.dates or [(today + timedelta(days=offset)).isoformat() for offset in (0, 1, 2)])
@@ -408,6 +420,7 @@ def main() -> int:
         prior,
         initialize_latest=not bool(prior.get("cases")),
         closed_market_keys=base.confirmed_closed_market_keys(args.outputs, dates),
+        allow_new_cases=not args.control_observation,
     )
     base.apply_settlements(state, args.outputs)
     payload = report(state, dates, opened, screen)

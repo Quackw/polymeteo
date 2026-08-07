@@ -5,20 +5,12 @@
   "mode": "paper_shadow_canary",
   "entries": [
     {
-      "path": "work/observe_v12_replacement_economics.py",
-      "sha256": "90e96a15f65e38efc158726a34830d56c8b5f11a3c1cbf317df66b12b3a077bb"
+      "path": "config/runtime_canonical_entrypoints_manifest.json",
+      "sha256": "4d767cb769023ef1c208d125cdeb6df64e6a6925f7aadb2f8fbf11d0924600b9"
     },
     {
-      "path": "work/audit_runtime_topology.py",
-      "sha256": "2efdb67c99f622c6572834528806f233a7cd7ebd38d69a171879785d03bafd8e"
-    },
-    {
-      "path": "work/audit_runtime_code_identity.py",
-      "sha256": "5fd5f89a00fe32704af6c36ccbcf8a2536b7edc36d74a6c2aa1ceaabf4f42f0e"
-    },
-    {
-      "path": "work/build_paper_evidence_health.py",
-      "sha256": "fca9bafeb7d619ce5b7607cfe246a7adb39b62f5373142fc84ebc721a0c81b87"
+      "path": "config/v12_replacement_economics_observer_epoch.json",
+      "sha256": "cbcc41cd1b69e83a2012df397426a12c6fa740f84293f479dfb377ae9a3d82c8"
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
@@ -30,18 +22,38 @@
       "sha256": "105b0dbf70d5b08503a585235a524d6ea05aa7c08e940b6ba2f28da061b3e0d6"
     },
     {
+      "path": "deploy/systemd/weather-paper-evidence-health.service",
+      "installed_path": "/etc/systemd/system/weather-paper-evidence-health.service",
+      "sha256": "0d921eefe3626cbe7ba369487708480348adc3508aa8dbc76b05172aff8e267c"
+    },
+    {
       "path": "deploy/systemd/weather-source-aligned-v12-forward-score.service",
       "installed_path": "/etc/systemd/system/weather-source-aligned-v12-forward-score.service",
       "sha256": "f050db40199aff4036950897a043092d5cadfa838de4788b3b6e8b71e9761275"
     },
     {
-      "path": "deploy/systemd/weather-paper-evidence-health.service",
-      "installed_path": "/etc/systemd/system/weather-paper-evidence-health.service",
-      "sha256": "6f52bff27bb7572f2b2578e2ab25dae124788c2193558904d14cb53407926966"
+      "path": "work/audit_runtime_code_identity.py",
+      "sha256": "5fd5f89a00fe32704af6c36ccbcf8a2536b7edc36d74a6c2aa1ceaabf4f42f0e"
     },
     {
-      "path": "config/v12_replacement_economics_observer_epoch.json",
-      "sha256": "cbcc41cd1b69e83a2012df397426a12c6fa740f84293f479dfb377ae9a3d82c8"
+      "path": "work/audit_runtime_topology.py",
+      "sha256": "d47c4b3b0053f3c9fec6a5d354dc10d74cfbeb15cbeafc3aec0f08f6690cecbe"
+    },
+    {
+      "path": "work/aviation_weather_enrichment.py",
+      "sha256": "19f47147927fedf5331f2605821229987baf4185536862dc586b0a780298551c"
+    },
+    {
+      "path": "work/build_paper_evidence_health.py",
+      "sha256": "fca9bafeb7d619ce5b7607cfe246a7adb39b62f5373142fc84ebc721a0c81b87"
+    },
+    {
+      "path": "work/build_weatherbuck_market_hybrid.py",
+      "sha256": "6228938fd13e563e22dc27dc4f53bc1a6e4d9b839982a55e34d1fc6e7f9ecf36"
+    },
+    {
+      "path": "work/observe_v12_replacement_economics.py",
+      "sha256": "90e96a15f65e38efc158726a34830d56c8b5f11a3c1cbf317df66b12b3a077bb"
     }
   ],
   "safety": {

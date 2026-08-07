@@ -33,8 +33,32 @@ CURRENT_FIELDS = (
 )
 HOURLY_FIELDS = (
     "shortwave_radiation", "shortwave_radiation_instant",
-    "temperature_850hPa", "cape", "lifted_index", "cloud_cover_low",
+    "temperature_925hPa", "temperature_850hPa", "cape", "lifted_index",
+    "cloud_cover_low", "visibility", "precipitation_probability",
+    "soil_moisture_0_to_1cm", "snow_depth", "boundary_layer_height",
 )
+
+# Panama has two different airports. They are deliberately separate records:
+# MPTO (Tocumen, east of the city) and MPMG (Albrook, city side). Never alias
+# one to the other because their daily maximum can differ.
+SHADOW_STATION_SUPPLEMENTS = {
+    "MPTO": {
+        "name": "Panama City — Tocumen",
+        "city": "Panama City",
+        "lat": 9.0714,
+        "lon": -79.3835,
+        "station_role": "tocumen_airport",
+        "not_interchangeable_with": "MPMG",
+    },
+    "MPMG": {
+        "name": "Panama City — Albrook",
+        "city": "Panama City",
+        "lat": 8.9733,
+        "lon": -79.5556,
+        "station_role": "albrook_city_airport",
+        "not_interchangeable_with": "MPTO",
+    },
+}
 
 
 def utc_now() -> str:
@@ -52,29 +76,6 @@ def age_minutes(older: str, newer: str) -> float | None:
     if after.tzinfo is None:
         after = after.replace(tzinfo=timezone.utc)
     return max(0.0, round((after - before).total_seconds() / 60.0, 3))
-
-
-def quality_grade(fields: dict[str, Any], present: int) -> str:
-    """Grade completeness only after applying an explicit freshness cap."""
-    base = "A" if present >= 13 else "B" if present >= 10 else "C" if present >= 7 else "D"
-    observation_age = fields.get("observation_age_minutes")
-    physics_age = fields.get("physics_age_minutes")
-    try:
-        observation_age = float(observation_age) if observation_age is not None else None
-        physics_age = float(physics_age) if physics_age is not None else None
-    except (TypeError, ValueError):
-        return "D"
-    if observation_age is None or physics_age is None:
-        return "C" if base in {"A", "B"} else base
-    if observation_age <= 20.0 and physics_age <= 20.0:
-        return base
-    if observation_age <= 35.0 and physics_age <= 35.0:
-        return "B" if base == "A" else base
-    if observation_age <= 60.0 and physics_age <= 60.0:
-        return "C" if base in {"A", "B"} else base
-    if observation_age > 60.0 or physics_age > 60.0:
-        return "D"
-    return "D"
 
 
 def annotate_preserved_staleness(
@@ -102,9 +103,25 @@ def annotate_preserved_staleness(
             str(row.get("forecast_observed_at_utc") or ""),
             attempted_at_utc,
         )
-        row["quality_grade"] = quality_grade(
-            fields, int(row.get("present_fields") or 0)
+        present = sum(
+            value not in (None, "", [])
+            for value in fields.values()
         )
+        observation_source = (row.get("sources") or {}).get("observation")
+        preserved_metar = {
+            "temp_c": fields.get("current_temp_c")
+        } if observation_source else {}
+        grade, observation_status, quality_reasons = assess_quality(
+            present_fields=present,
+            metar=preserved_metar,
+            metar_at=str(row.get("metar_observed_at_utc") or ""),
+            observation_age_minutes=fields["observation_age_minutes"],
+        )
+        quality_reasons.append("refresh_failed_last_good_preserved")
+        row["quality_grade"] = grade
+        row["observation_status"] = observation_status
+        row["quality_reasons"] = quality_reasons
+        row["present_fields"] = present
         row["fields"] = fields
         rows[icao] = row
     payload["rows"] = rows
@@ -136,7 +153,10 @@ def load_stations(source: Path) -> dict[str, dict[str, Any]]:
                             field = str(ast.literal_eval(field_node))
                         except (ValueError, TypeError):
                             continue
-                        if field not in {"lat", "lon", "name", "city"}:
+                        if field not in {
+                            "lat", "lon", "name", "city", "station_role",
+                            "not_interchangeable_with",
+                        }:
                             continue
                         try:
                             row[field] = ast.literal_eval(item_node)
@@ -144,6 +164,8 @@ def load_stations(source: Path) -> dict[str, dict[str, Any]]:
                             continue
                     if row.get("lat") is not None and row.get("lon") is not None:
                         output[icao] = row
+                for icao, supplement in SHADOW_STATION_SUPPLEMENTS.items():
+                    output.setdefault(icao, dict(supplement))
                 return output
     raise ValueError("STATIONS literal not found")
 
@@ -225,12 +247,74 @@ def nearest_hour(row: dict[str, Any], observed_at: str) -> dict[str, Any]:
     }
 
 
+def assess_quality(
+    *,
+    present_fields: int,
+    metar: dict[str, Any],
+    metar_at: str,
+    observation_age_minutes: float | None,
+) -> tuple[str, str, list[str]]:
+    """Grade completeness without mistaking forecast fields for an observation."""
+    grade = (
+        "A" if present_fields >= 13
+        else "B" if present_fields >= 10
+        else "C" if present_fields >= 7
+        else "D"
+    )
+    reasons: list[str] = []
+    observed_values = (
+        metar.get("temp_c"),
+        metar.get("dewpoint_c"),
+        metar.get("wind_kt"),
+        metar.get("cloud_cover_category"),
+        metar.get("qnh_hpa"),
+    )
+    has_observation = bool(
+        metar_at
+        and any(value not in (None, "", []) for value in observed_values)
+    )
+    grade_rank = {"A": 0, "B": 1, "C": 2, "D": 3}
+
+    def cap(maximum_grade: str) -> None:
+        nonlocal grade
+        if grade_rank[grade] < grade_rank[maximum_grade]:
+            grade = maximum_grade
+
+    if not has_observation:
+        cap("D")
+        status = "missing"
+        reasons.append("missing_metar_observation")
+    elif observation_age_minutes is None:
+        cap("C")
+        status = "age_unknown"
+        reasons.append("unknown_metar_observation_age")
+    elif observation_age_minutes > 60:
+        cap("D")
+        status = "stale"
+        reasons.append("stale_metar_observation_over_60m")
+    elif observation_age_minutes > 35:
+        cap("C")
+        status = "delayed"
+        reasons.append("delayed_metar_observation_over_35m")
+    elif observation_age_minutes > 20:
+        cap("B")
+        status = "aging"
+        reasons.append("aging_metar_observation_over_20m")
+    else:
+        status = "fresh"
+
+    if present_fields < 13:
+        reasons.append(f"incomplete_variable_set_{present_fields}_fields")
+    return grade, status, reasons
+
+
 def build_enrichment(
     stations: dict[str, dict[str, Any]],
     day_state: dict[str, Any],
     forecast_rows: dict[str, dict[str, Any]],
     *,
     generated_at_utc: str,
+    hko_official: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     output: dict[str, Any] = {}
     for icao, config in stations.items():
@@ -258,6 +342,7 @@ def build_enrichment(
         wind_gust_kt = metar.get("wind_gust")
         if wind_gust_kt is None and current.get("wind_gusts_10m") is not None:
             wind_gust_kt = float(current["wind_gusts_10m"]) / 1.852
+        observation_age = age_minutes(metar_at, generated_at_utc)
         fields = {
             "current_temp_c": metar.get("temp_c")
             if metar.get("temp_c") is not None else current.get("temperature_2m"),
@@ -277,29 +362,124 @@ def build_enrichment(
             if hourly.get("shortwave_radiation_instant") is not None
             else hourly.get("shortwave_radiation"),
             "low_cloud_pct": hourly.get("cloud_cover_low"),
+            "forecast_visibility_m": hourly.get("visibility"),
+            "precip_probability_pct": hourly.get(
+                "precipitation_probability"
+            ),
+            "surface_soil_moisture_m3m3": hourly.get(
+                "soil_moisture_0_to_1cm"
+            ),
+            "forecast_snow_depth_m": hourly.get("snow_depth"),
+            "boundary_layer_height_m": hourly.get(
+                "boundary_layer_height"
+            ),
+            "t925_c": hourly.get("temperature_925hPa"),
             "t850_c": hourly.get("temperature_850hPa"),
             "cape_jkg": hourly.get("cape"),
             "lifted_index": hourly.get("lifted_index"),
             "observation_observed_at_utc": metar_at,
             "physics_observed_at_utc": observed_at,
-            "observation_age_minutes": age_minutes(metar_at, generated_at_utc),
+            "observation_age_minutes": observation_age,
             "physics_age_minutes": age_minutes(observed_at, generated_at_utc),
         }
+        hko_aligned = bool(
+            icao == "HKO"
+            and isinstance(hko_official, dict)
+            and str(hko_official.get("station") or "").upper() == "HKO"
+            and str(hko_official.get("actual_observation_station") or "").upper()
+            == "HKO"
+            and str(hko_official.get("date") or "")
+            == str(state.get("date") or "")
+        )
+        if icao == "HKO":
+            # VHHH is still valuable for cloud, wind, visibility and aviation
+            # phenomena, but only the Observatory may set HKO temperature.
+            fields["current_temp_c"] = (
+                hko_official.get("current_temp_c") if hko_aligned else None
+            )
+            fields["observed_max_c"] = (
+                hko_official.get("daily_max_c") if hko_aligned else None
+            )
+            fields["observation_observed_at_utc"] = (
+                hko_official.get("observed_at_utc") if hko_aligned else None
+            )
+            observation_age = (
+                age_minutes(
+                    str(hko_official.get("observed_at_utc") or ""),
+                    generated_at_utc,
+                )
+                if hko_aligned
+                else None
+            )
+            fields["observation_age_minutes"] = observation_age
         present = sum(value not in (None, "", []) for value in fields.values())
-        grade = quality_grade(fields, present)
+        quality_observation = metar
+        quality_observed_at = metar_at
+        if icao == "HKO" and hko_aligned:
+            quality_observation = {
+                "temp_c": hko_official.get("current_temp_c"),
+            }
+            quality_observed_at = str(
+                hko_official.get("observed_at_utc") or ""
+            )
+        grade, observation_status, quality_reasons = assess_quality(
+            present_fields=present,
+            metar=quality_observation,
+            metar_at=quality_observed_at,
+            observation_age_minutes=observation_age,
+        )
+        if icao == "HKO":
+            quality_reasons.append(
+                "hko_official_temperature_vhhh_aviation_context_only"
+                if hko_aligned
+                else "hko_official_temperature_missing_or_date_mismatch"
+            )
+            if not hko_aligned:
+                grade = "D"
+                observation_status = "missing_official_temperature"
         output[icao] = {
             "schema_version": "aviation_weather_enrichment_v1",
             "icao": icao,
             "city": config.get("name") or config.get("city") or icao,
             "generated_at_utc": generated_at_utc,
             "source_cutoff_utc": generated_at_utc,
-            "metar_observed_at_utc": metar_at,
+            "metar_observed_at_utc": (
+                hko_official.get("observed_at_utc") if hko_aligned else metar_at
+            ),
             "forecast_observed_at_utc": observed_at,
             "quality_grade": grade,
+            "observation_status": observation_status,
+            "quality_reasons": quality_reasons,
             "present_fields": present,
+            "station_identity": {
+                "icao": icao,
+                "role": (
+                    "official_hko_temperature_and_settlement"
+                    if icao == "HKO"
+                    else config.get("station_role") or "configured_station"
+                ),
+                "not_interchangeable_with": (
+                    "VHHH"
+                    if icao == "HKO"
+                    else config.get("not_interchangeable_with")
+                ),
+                "aviation_context_station": "VHHH" if icao == "HKO" else None,
+                "aviation_context_can_set_temperature": (
+                    False if icao == "HKO" else None
+                ),
+            },
             "fields": fields,
             "sources": {
-                "observation": state.get("last_good_metar_source"),
+                "observation": (
+                    hko_official.get("live_source")
+                    if hko_aligned
+                    else state.get("last_good_metar_source")
+                ),
+                "aviation_context": (
+                    "VHHH NOAA Aviation Weather global METAR"
+                    if icao == "HKO"
+                    else None
+                ),
                 "physics": "open-meteo forecast current/hourly",
             },
             "safety": SAFETY,
@@ -311,6 +491,11 @@ def run(args: argparse.Namespace, *, fetcher=fetch_open_meteo) -> dict[str, Any]
     generated = utc_now()
     stations = load_stations(args.station_source)
     day_state = json.loads(args.day_state.read_text(encoding="utf-8"))
+    hko_path = args.output.parent.parent / "hko_official_temperature_latest.json"
+    try:
+        hko_official = json.loads(hko_path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError):
+        hko_official = {}
     cache_status: dict[str, Any] = {}
     try:
         shared_cache_dir = getattr(args, "shared_cache_dir", None)
@@ -350,7 +535,13 @@ def run(args: argparse.Namespace, *, fetcher=fetch_open_meteo) -> dict[str, Any]
         )
         os.replace(temporary, args.output)
         return payload
-    rows = build_enrichment(stations, day_state, forecast, generated_at_utc=generated)
+    rows = build_enrichment(
+        stations,
+        day_state,
+        forecast,
+        generated_at_utc=generated,
+        hko_official=hko_official,
+    )
     payload = {
         "schema_version": "aviation_weather_enrichment_v1",
         "generated_at_utc": generated,
