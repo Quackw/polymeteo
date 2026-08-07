@@ -776,13 +776,12 @@ def build(
         == "current_day"
     ]
     city_source_crosscheck_conflicts: list[dict[str, Any]] = []
-    city_source_crosscheck_pending: list[str] = []
+    city_source_crosscheck_pending: list[dict[str, Any]] = []
     city_source_crosscheck_unverified: list[dict[str, Any]] = []
     city_source_crosscheck_confirmed = 0
     for row in city_current_source_rows:
         actual = (row.get("source_contract") or {}).get("actual") or {}
         source_status = str(actual.get("source_status") or "")
-        key = f"{row.get('station') or ''}|{row.get('local_date') or ''}"
         if source_status.endswith("_conflict"):
             city_source_crosscheck_conflicts.append({
                 "station": row.get("station"),
@@ -797,7 +796,12 @@ def build(
                 "decision_influence": False,
             })
         elif source_status.endswith("_pending"):
-            city_source_crosscheck_pending.append(key)
+            city_source_crosscheck_pending.append({
+                "station": row.get("station"),
+                "local_date": row.get("local_date"),
+                "source_status": source_status,
+                "decision_influence": False,
+            })
         elif source_status.endswith("_confirmed") or source_status == "final_published":
             city_source_crosscheck_confirmed += 1
         else:
@@ -1055,6 +1059,7 @@ def build(
                 "official_crosscheck_pending": len(
                     city_source_crosscheck_pending
                 ),
+                "pending_station_dates": city_source_crosscheck_pending,
                 "single_source_or_unverified": len(
                     city_source_crosscheck_unverified
                 ),

@@ -160,6 +160,12 @@ def test_current_source_conflict_is_visible_without_blocking_observations(
     assert pending_row["state"] == "NO_EVIDENCE"
     assert pending_row["evidence"]["official_crosscheck_pending"] == 1
     assert pending_row["evidence"]["operational_official_conflicts"] == 0
+    assert pending_row["evidence"]["pending_station_dates"] == [{
+        "station": "NZWN",
+        "local_date": "2026-08-07",
+        "source_status": "operational_fast_available_history_pending",
+        "decision_influence": False,
+    }]
 
     payload["events"][0]["weather"]["source_status"] = (
         "metar_running_max_available"
