@@ -46,10 +46,14 @@ def regional_at(*, timestamp: str, current: float, maximum: float, minimum: floa
     """
 
 
-def vhhh(temp: float = 30.5) -> list[dict]:
+def vhhh(
+    temp: float = 30.5,
+    *,
+    report_time: str = "2026-08-01T07:00:00Z",
+) -> list[dict]:
     return [{
         "icaoId": "VHHH",
-        "reportTime": "2026-08-01T07:00:00Z",
+        "reportTime": report_time,
         "temp": temp,
         "dewp": 25,
         "wdir": 150,
@@ -101,9 +105,76 @@ def test_vhhh_running_max_does_not_inherit_hotter_hka_regional_value() -> None:
     assert snapshot["market_bucket"] == 33
     assert snapshot["vhhh_current_temp_c"] == 34.0
     assert snapshot["vhhh_running_daily_max_c"] == 34.0
+    assert snapshot["vhhh_date_aligned"] is True
+    assert snapshot["schema_version"] == "hko_official_temperature_v5"
+    assert snapshot["collector_version"] == "hko_source_roles_v5"
+    assert snapshot["vhhh_running_max_contract_version"] == (
+        "vhhh_metar_only_running_max_v1"
+    )
     assert snapshot["hka_regional_current_temp_c"] == 34.4
     assert snapshot["hka_regional_daily_max_c"] == 34.4
     assert snapshot["hko_vhhh_running_max_delta_c"] == -0.2
+
+
+def test_legacy_contaminated_vhhh_high_water_is_retained_but_not_inherited() -> None:
+    previous = {
+        "date": "2026-08-01",
+        "vhhh_running_daily_max_c": 34.4,
+        "vhhh_observation_derived_daily_max_c": 34.4,
+        "vhhh_source_day_epoch_status": "confirmed_after_reported_max_changed",
+        "vhhh_source_day_epoch_confirmed": True,
+    }
+    snapshot = MODULE.build_snapshot(
+        date(2026, 8, 1),
+        regional_html=REGIONAL_HKA_HOTTER_THAN_VHHH,
+        daily_extract_json=None,
+        final_source_status="final_not_published",
+        previous_snapshot=previous,
+        vhhh_metar_json=vhhh(34.0),
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+    )
+
+    assert snapshot["vhhh_running_daily_max_c"] == 34.0
+    evidence = snapshot["vhhh_legacy_contamination_evidence"]
+    assert evidence["status"] == "retained_not_inherited"
+    assert evidence["previous_contract_version"] is None
+    assert evidence["previous_values"]["vhhh_running_daily_max_c"] == 34.4
+    assert evidence["decision_influence"] is False
+
+    next_snapshot = MODULE.build_snapshot(
+        date(2026, 8, 1),
+        regional_html=REGIONAL_HKA_HOTTER_THAN_VHHH,
+        daily_extract_json=None,
+        final_source_status="final_not_published",
+        previous_snapshot=snapshot,
+        vhhh_metar_json=vhhh(33.9),
+        now=datetime(2026, 8, 1, 7, 10, tzinfo=timezone.utc),
+    )
+    assert next_snapshot["vhhh_running_daily_max_c"] == 34.0
+    assert next_snapshot["vhhh_legacy_contamination_evidence"] == evidence
+
+
+def test_wrong_local_day_vhhh_is_retained_but_does_not_seed_running_max() -> None:
+    snapshot = MODULE.build_snapshot(
+        date(2026, 8, 2),
+        regional_html=regional_at(
+            timestamp="00:10", current=25.9, maximum=28.9, minimum=25.8
+        ),
+        daily_extract_json=None,
+        final_source_status="final_not_published",
+        vhhh_metar_json=vhhh(
+            27.0, report_time="2026-08-01T15:00:00Z"
+        ),
+        now=datetime(2026, 8, 1, 16, 22, tzinfo=timezone.utc),
+    )
+
+    assert snapshot["vhhh_current_temp_c"] == 27.0
+    assert snapshot["aviation_context"]["temp_c"] == 27.0
+    assert snapshot["vhhh_observation_local_date"] == "2026-08-01"
+    assert snapshot["vhhh_date_aligned"] is False
+    assert snapshot["aviation_context"]["date_aligned"] is False
+    assert snapshot["vhhh_running_daily_max_c"] is None
+    assert snapshot["hko_vhhh_delta_c"] is None
 
 
 def test_missing_daily_extract_day_uses_official_monthly_report() -> None:
@@ -157,6 +228,7 @@ def test_running_max_never_decreases_for_same_hko_date() -> None:
         "date": "2026-08-01",
         "hko_running_daily_max_c": 29.2,
         "vhhh_running_daily_max_c": 31.0,
+        "vhhh_running_max_contract_version": "vhhh_metar_only_running_max_v1",
     }
     snapshot = MODULE.build_snapshot(
         date(2026, 8, 1),

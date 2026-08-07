@@ -130,6 +130,7 @@ def test_current_source_conflict_is_visible_without_blocking_observations(
 
     assert check_row["state"] == "NO_EVIDENCE"
     assert check_row["evidence"]["operational_official_conflicts"] == 1
+    assert check_row["evidence"]["operational_official_confirmed"] == 0
     assert check_row["evidence"]["observations_retained"] is True
     assert check_row["evidence"]["decision_influence"] is False
     assert check_row["evidence"]["conflict_station_dates"] == [{

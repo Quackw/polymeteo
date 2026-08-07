@@ -43,8 +43,9 @@ HOURLY_RAINFALL_URL = "https://data.weather.gov.hk/weatherAPI/opendata/hourlyRai
 CURRENT_WEATHER_URL = "https://data.weather.gov.hk/weatherAPI/opendata/weather.php?dataType=rhrread&lang=en"
 VHHH_METAR_URL = "https://aviationweather.gov/api/data/metar?ids=VHHH&format=json"
 HKO_TZ = ZoneInfo("Asia/Hong_Kong")
-SCHEMA_VERSION = "hko_official_temperature_v4"
-COLLECTOR_VERSION = "hko_source_roles_v4"
+SCHEMA_VERSION = "hko_official_temperature_v5"
+COLLECTOR_VERSION = "hko_source_roles_v5"
+VHHH_RUNNING_MAX_CONTRACT_VERSION = "vhhh_metar_only_running_max_v1"
 ROLLOVER_GUARD_MINUTES = 30
 
 
@@ -213,6 +214,61 @@ def same_date_previous(previous: Any, target_date: date) -> dict[str, Any]:
     if isinstance(previous, dict) and str(previous.get("date") or "") == target_date.isoformat():
         return previous
     return {}
+
+
+def vhhh_observation_day(aviation: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Return the VHHH observation instant in Hong Kong local time.
+
+    The HKO regional page and VHHH METAR are independent sources.  In
+    particular, the regional page timestamp cannot be used to make an old
+    METAR look like a current station-day observation.
+    """
+
+    try:
+        observed_utc = datetime.fromisoformat(
+            str(aviation.get("observed_at_utc") or "").replace("Z", "+00:00")
+        )
+    except ValueError:
+        return None, None
+    if observed_utc.tzinfo is None:
+        observed_utc = observed_utc.replace(tzinfo=timezone.utc)
+    observed_local = observed_utc.astimezone(HKO_TZ)
+    return observed_local.date().isoformat(), observed_local.isoformat()
+
+
+def vhhh_previous_contract_state(
+    previous: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Isolate legacy mixed HKA/VHHH state without deleting its evidence."""
+
+    previous_contract = str(
+        previous.get("vhhh_running_max_contract_version") or ""
+    )
+    retained = previous.get("vhhh_legacy_contamination_evidence")
+    retained_evidence = dict(retained) if isinstance(retained, dict) else None
+    if previous_contract == VHHH_RUNNING_MAX_CONTRACT_VERSION:
+        return previous, retained_evidence
+
+    legacy_fields = {
+        key: previous.get(key)
+        for key in (
+            "vhhh_running_daily_max_c",
+            "vhhh_observation_derived_daily_max_c",
+            "vhhh_reported_running_daily_max_c",
+            "vhhh_source_day_epoch_status",
+            "vhhh_source_day_epoch_confirmed",
+        )
+        if previous.get(key) is not None
+    }
+    if legacy_fields:
+        retained_evidence = {
+            "status": "retained_not_inherited",
+            "reason": "legacy_vhhh_state_may_mix_hka_regional_and_vhhh_metar",
+            "previous_contract_version": previous_contract or None,
+            "previous_values": legacy_fields,
+            "decision_influence": False,
+        }
+    return {}, retained_evidence
 
 
 def minutes_after_local_midnight(observed_at_local: Any) -> int | None:
@@ -414,11 +470,21 @@ def build_snapshot(
         "status": "unavailable",
     }
     vhhh_current = number(aviation.get("temp_c"))
+    vhhh_local_date, vhhh_observed_at_local = vhhh_observation_day(aviation)
+    vhhh_date_aligned = bool(vhhh_local_date == target_date.isoformat())
+    aviation = {
+        **aviation,
+        "observation_local_date": vhhh_local_date,
+        "date_aligned": vhhh_date_aligned,
+    }
     hka_regional_current = (
         number(regional.get("hka_current_temp_c")) if same_live_date else None
     )
     hka_regional_max = (
         number(regional.get("hka_daily_max_c")) if same_live_date else None
+    )
+    vhhh_previous, vhhh_legacy_contamination = vhhh_previous_contract_state(
+        previous
     )
     vhhh_epoch = resolve_rollover_running_max(
         prefix="vhhh",
@@ -427,14 +493,14 @@ def build_snapshot(
         # below; merging them here would make a non-METAR value look like a
         # VHHH observation and blur the source boundary in replay evidence.
         reported_max=None,
-        current_values=[vhhh_current],
-        previous=previous,
-        observed_at_local=regional.get("observed_at_local") if same_live_date else None,
+        current_values=[vhhh_current] if vhhh_date_aligned else [],
+        previous=vhhh_previous,
+        observed_at_local=vhhh_observed_at_local,
     )
     vhhh_running_max = number(vhhh_epoch.get("running_daily_max_c"))
     current_delta = (
         round(live_current - vhhh_current, 3)
-        if live_current is not None and vhhh_current is not None
+        if live_current is not None and vhhh_current is not None and vhhh_date_aligned
         else None
     )
     max_delta = (
@@ -497,6 +563,12 @@ def build_snapshot(
         "bucket_rule": "one_decimal_floor",
         "final_published": final_max is not None,
         "vhhh_current_temp_c": vhhh_current,
+        "vhhh_observed_at_utc": aviation.get("observed_at_utc"),
+        "vhhh_observed_at_local": vhhh_observed_at_local,
+        "vhhh_observation_local_date": vhhh_local_date,
+        "vhhh_date_aligned": vhhh_date_aligned,
+        "vhhh_running_max_contract_version": VHHH_RUNNING_MAX_CONTRACT_VERSION,
+        "vhhh_legacy_contamination_evidence": vhhh_legacy_contamination,
         "vhhh_running_daily_max_c": vhhh_running_max,
         "vhhh_reported_running_daily_max_c": vhhh_epoch.get(
             "reported_running_daily_max_c"

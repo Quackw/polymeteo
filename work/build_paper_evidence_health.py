@@ -1049,7 +1049,9 @@ def build(
             else "no_current_station_day_source_rows",
             {
                 "current_station_days": len(city_current_source_rows),
-                "confirmed_or_single_source": city_source_crosscheck_confirmed,
+                "operational_official_confirmed": (
+                    city_source_crosscheck_confirmed
+                ),
                 "official_crosscheck_pending": len(
                     city_source_crosscheck_pending
                 ),
