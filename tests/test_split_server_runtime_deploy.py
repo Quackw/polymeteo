@@ -39,6 +39,16 @@ def test_weather_hunt_observer_is_decoupled_from_executor_python():
     assert "WEATHER_HUNT_HOT_MAX_LOAD=2.0" in unit
 
 
+def test_weather_hunt_dropin_cannot_restore_old_fast_duplicate_loop():
+    override = read(
+        "deploy/systemd/weather-hunt.service.d/50-safe-observer-cadence.conf"
+    )
+    assert "WEATHER_HUNT_HOT_INTERVAL_SEC=600" in override
+    assert "WEATHER_HUNT_HOT_IDLE_INTERVAL_SEC=600" in override
+    assert "WEATHER_HUNT_HOT_MAX_LOAD=2.0" in override
+    assert "WEATHER_HUNT_HOT_INTERVAL_SEC=120" not in override
+
+
 def test_release_activation_verifies_all_safety_flags():
     activator = read("deploy/bin/activate_polymeteo_executor_release.sh")
     for setting in (

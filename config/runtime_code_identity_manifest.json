@@ -42,6 +42,11 @@
       "sha256": "d36d01a5ac21983518efba54c06aa6f07c5d0c0ad409564429ac31d804915a2e"
     },
     {
+      "path": "deploy/systemd/weather-hunt.service.d/50-safe-observer-cadence.conf",
+      "installed_path": "/etc/systemd/system/weather-hunt.service.d/50-safe-observer-cadence.conf",
+      "sha256": "1a406f12a81375509dad9971326264c42510aaaac975651ad48f1f0fab9a5962"
+    },
+    {
       "path": "deploy/systemd/weather-hunt-recover.service",
       "installed_path": "/etc/systemd/system/weather-hunt-recover.service",
       "sha256": "105b0dbf70d5b08503a585235a524d6ea05aa7c08e940b6ba2f28da061b3e0d6"
