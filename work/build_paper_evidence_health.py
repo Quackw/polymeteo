@@ -219,6 +219,24 @@ def build(
         if isinstance(screenshot18_replay.get("safety"), dict)
         else {}
     )
+    screenshot18_input_provenance = (
+        screenshot18_replay.get("input_provenance")
+        if isinstance(screenshot18_replay.get("input_provenance"), dict)
+        else {}
+    )
+    screenshot18_export_manifest = (
+        screenshot18_input_provenance.get("atomic_export_manifest")
+        if isinstance(
+            screenshot18_input_provenance.get("atomic_export_manifest"), dict
+        )
+        else {}
+    )
+    screenshot18_source_inputs_proven = (
+        screenshot18_export_manifest.get("status") == "PROVEN"
+        and screenshot18_export_manifest.get(
+            "source_input_provenance_status"
+        ) == "PROVEN"
+    )
     screenshot18_integrity_broken = bool(screenshot18_replay) and (
         screenshot18_case_count != 18
         or len(screenshot18_rows) != 18
@@ -238,6 +256,7 @@ def build(
         and screenshot18_causal_proven == 18
         and screenshot18_official_weather == 18
         and screenshot18_official_market == 18
+        and screenshot18_source_inputs_proven
     )
     replacement_observer_summary = (
         v12_replacement_observer.get("summary")
@@ -1063,6 +1082,11 @@ def build(
                 ),
                 "official_weather_proven": screenshot18_official_weather,
                 "official_market_settlement_proven": screenshot18_official_market,
+                "source_input_provenance_status": (
+                    "PROVEN"
+                    if screenshot18_source_inputs_proven else "NO_EVIDENCE"
+                ),
+                "atomic_export_manifest": screenshot18_export_manifest,
                 "snapshots": int(screenshot18_replay.get("snapshot_count") or 0),
                 "money_movements": int(
                     screenshot18_replay.get("money_movement_count") or 0

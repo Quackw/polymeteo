@@ -5,6 +5,7 @@ import json
 import work.replay_airport_degree_transition_shadow_v1 as replay_module
 
 from work.replay_airport_degree_transition_shadow_v1 import (
+    atomic_export_manifest_provenance,
     causal_timing_at,
     expected_cases_from_readiness,
     is_atomic_snapshot,
@@ -15,6 +16,49 @@ from work.replay_airport_degree_transition_shadow_v1 import (
     snapshot_set_provenance,
     timing_input_provenance,
 )
+
+
+def test_atomic_export_manifest_proves_exact_causal_source_files(tmp_path):
+    manifest = {
+        "schema_version": "screenshot18_causal_replay_inputs_v3",
+        "input_provenance": {
+            "readiness": {"status": "PROVEN", "sha256": "r" * 64},
+            "archives": [{"status": "PROVEN", "sha256": "a" * 64}],
+            "wu_snapshots": [{"status": "PROVEN", "sha256": "w" * 64}],
+            "model_histories": [],
+        },
+        "allowed_cases": [{
+            "case": "KATL|2026-07-30",
+            "source_mode": "strict_settlement_aligned",
+        }],
+        "negative_set_preserved": True,
+        "settlement_used_at_decision_time": False,
+        "official_final_used_at_decision_time": False,
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "decision_influence": False,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+
+    proof = atomic_export_manifest_provenance(tmp_path)
+
+    assert proof["status"] == "PROVEN"
+    assert proof["source_input_provenance_status"] == "PROVEN"
+    assert proof["archive_proven_count"] == 1
+    assert proof["wu_snapshot_proven_count"] == 1
+
+
+def test_atomic_export_manifest_missing_is_explicit_no_evidence(tmp_path):
+    proof = atomic_export_manifest_provenance(tmp_path)
+
+    assert proof["status"] == "NO_EVIDENCE"
+    assert proof["source_input_provenance_status"] == "NO_EVIDENCE"
 
 
 def test_causal_timing_never_uses_future_publication_or_source_cutoff():

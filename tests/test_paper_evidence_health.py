@@ -1028,6 +1028,12 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "winner_only_selection": False,
         "money_movement_count": 1,
         "officially_scored_cases": 1,
+        "input_provenance": {
+            "atomic_export_manifest": {
+                "status": "PROVEN",
+                "source_input_provenance_status": "PROVEN",
+            },
+        },
         "safety": {
             "live_changed": False,
             "orders_sent": False,

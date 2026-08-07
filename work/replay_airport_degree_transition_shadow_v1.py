@@ -94,6 +94,114 @@ def timing_input_provenance(path: Path, timing: Mapping[str, Any]) -> dict[str, 
     }
 
 
+def atomic_export_manifest_provenance(root: Path) -> dict[str, Any]:
+    """Verify that exported passports retain exact causal source identities.
+
+    The snapshot-set hash proves the bytes consumed by replay, but not where
+    those bytes came from.  Export manifest v3 records the exact readiness,
+    cold-book, WU and optional model-history inputs.  Missing legacy manifests
+    remain honest NO_EVIDENCE rather than being silently treated as proven.
+    """
+
+    path = root / "manifest.json"
+    proof = file_provenance(path)
+    if proof["status"] != "PROVEN":
+        return {
+            **proof,
+            "source_input_provenance_status": "NO_EVIDENCE",
+            "reason": "atomic_export_manifest_missing",
+        }
+    manifest = read_json(path)
+    schema = str(manifest.get("schema_version") or "")
+    inputs = (
+        manifest.get("input_provenance")
+        if isinstance(manifest.get("input_provenance"), Mapping)
+        else {}
+    )
+    readiness = (
+        inputs.get("readiness")
+        if isinstance(inputs.get("readiness"), Mapping)
+        else {}
+    )
+
+    def proven_rows(name: str) -> tuple[list[Mapping[str, Any]], bool]:
+        value = inputs.get(name)
+        rows = [row for row in value if isinstance(row, Mapping)] \
+            if isinstance(value, list) else []
+        return rows, bool(rows) and all(
+            row.get("status") == "PROVEN" and bool(row.get("sha256"))
+            for row in rows
+        )
+
+    archives, archives_proven = proven_rows("archives")
+    wu_rows, wu_proven = proven_rows("wu_snapshots")
+    model_rows = [
+        row for row in inputs.get("model_histories") or []
+        if isinstance(row, Mapping)
+    ] if isinstance(inputs.get("model_histories"), list) else []
+    model_proven = all(
+        row.get("status") == "PROVEN" and bool(row.get("sha256"))
+        for row in model_rows
+    )
+    allowed_cases = [
+        row for row in manifest.get("allowed_cases") or []
+        if isinstance(row, Mapping)
+    ] if isinstance(manifest.get("allowed_cases"), list) else []
+    strict_source_required = any(
+        row.get("source_mode") == "strict_settlement_aligned"
+        for row in allowed_cases
+    )
+    readiness_proven = (
+        readiness.get("status") == "PROVEN" and bool(readiness.get("sha256"))
+    )
+    safety = manifest.get("safety") if isinstance(manifest.get("safety"), Mapping) else {}
+    safety_proven = (
+        safety.get("paper_only") is True
+        and safety.get("shadow_only") is True
+        and safety.get("decision_influence") is False
+        and safety.get("orders_sent") is False
+        and safety.get("telegram_sent") is False
+        and safety.get("live_changed") is False
+        and safety.get("risk_changed") is False
+    )
+    source_inputs_proven = (
+        schema == "screenshot18_causal_replay_inputs_v3"
+        and readiness_proven
+        and archives_proven
+        and model_proven
+        and (wu_proven if strict_source_required else True)
+        and bool(allowed_cases)
+        and manifest.get("negative_set_preserved") is True
+        and manifest.get("settlement_used_at_decision_time") is False
+        and manifest.get("official_final_used_at_decision_time") is False
+        and safety_proven
+    )
+    return {
+        **proof,
+        "schema_version": schema or None,
+        "source_input_provenance_status": (
+            "PROVEN" if source_inputs_proven else "NO_EVIDENCE"
+        ),
+        "readiness_status": readiness.get("status") or "NO_EVIDENCE",
+        "archive_count": len(archives),
+        "archive_proven_count": sum(
+            row.get("status") == "PROVEN" and bool(row.get("sha256"))
+            for row in archives
+        ),
+        "wu_snapshot_count": len(wu_rows),
+        "wu_snapshot_proven_count": sum(
+            row.get("status") == "PROVEN" and bool(row.get("sha256"))
+            for row in wu_rows
+        ),
+        "model_history_count": len(model_rows),
+        "model_history_proven_count": sum(
+            row.get("status") == "PROVEN" and bool(row.get("sha256"))
+            for row in model_rows
+        ),
+        "strict_source_required": strict_source_required,
+        "allowed_case_count": len(allowed_cases),
+        "safety_status": "PROVEN" if safety_proven else "NO_EVIDENCE",
+    }
 def read_timing_history(
     path: Path,
     wanted_cases: set[tuple[str, str]] | None = None,
@@ -621,6 +729,9 @@ def main() -> int:
         ]
     report["input_provenance"] = {
         "atomic_snapshot_set": snapshot_set_provenance(snapshots, args.atomic_dir),
+        "atomic_export_manifest": atomic_export_manifest_provenance(
+            args.atomic_dir
+        ),
         "timing": timing_input_provenance(args.timing, timing_history),
         "readiness": (
             file_provenance(args.readiness) if args.readiness else None
