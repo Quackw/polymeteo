@@ -80,7 +80,12 @@ def upstream_day_state_degradation(
     )
 
 
-def check(max_age_sec: int, outputs: Path = OUTPUTS) -> tuple[list[str], list[str]]:
+def check(
+    max_age_sec: int,
+    outputs: Path = OUTPUTS,
+    *,
+    include_paper_evidence: bool = True,
+) -> tuple[list[str], list[str]]:
     problems: list[str] = []
     warnings: list[str] = []
     now = time.time()
@@ -115,6 +120,9 @@ def check(max_age_sec: int, outputs: Path = OUTPUTS) -> tuple[list[str], list[st
             warnings.append(finding)
         else:
             problems.append(finding)
+
+    if not include_paper_evidence:
+        return problems, warnings
 
     evidence_path = outputs / PAPER_EVIDENCE_HEALTH
     if not evidence_path.exists():
@@ -170,9 +178,27 @@ def main() -> int:
     parser.add_argument("--max-age-sec", type=int, default=300)
     parser.add_argument("--confirm-status-failures", type=int, default=2)
     parser.add_argument("--state", type=Path, default=STATE_PATH)
+    parser.add_argument(
+        "--recovery-if-runtime-broken",
+        action="store_true",
+        help=(
+            "Return success only when the two owned observer loops themselves "
+            "need recovery. Paper-evidence alarms stay visible but must not "
+            "restart an otherwise fresh collector."
+        ),
+    )
     args = parser.parse_args()
 
-    observed, warnings = check(args.max_age_sec)
+    observed, warnings = check(
+        args.max_age_sec,
+        include_paper_evidence=not args.recovery_if_runtime_broken,
+    )
+    if args.recovery_if_runtime_broken:
+        if observed:
+            print("RECOVERY_REQUIRED " + ", ".join(observed))
+            return 0
+        print("RECOVERY_SKIPPED observer loops are fresh")
+        return 1
     problems, count = confirmed_problems(observed, args.state, max(1, args.confirm_status_failures))
     if problems:
         print("BAD " + ", ".join(problems) + f"; confirmed={count}")

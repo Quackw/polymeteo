@@ -129,6 +129,57 @@ def test_official_outcome_pnl_requires_consistent_reported_gate(
     assert check_row["reason"] == "reported_evidence_gate_disagrees_with_counts"
 
 
+def test_replacement_observer_is_not_green_without_proven_transition(
+    tmp_path: Path,
+) -> None:
+    safety = {
+        "paper_only": True,
+        "shadow_only": True,
+        "decision_influence": False,
+        "telegram_sent": False,
+        "orders_sent": False,
+        "live_changed": False,
+        "risk_changed": False,
+    }
+    path = tmp_path / "v12_replacement_economics_observer/latest.json"
+    write_json(path, {
+        "status": "PROVEN",
+        "evidence_status": "NO_EVIDENCE",
+        "epoch_id": "test",
+        "summary": {
+            "source_records": 1,
+            "selected_events": 2,
+            "selection_transitions": 0,
+            "proven_replacements": 0,
+        },
+        "safety": safety,
+    })
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "v12_counterfactual_replacement_economics"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["evidence_status"] = "PROVEN"
+    payload["summary"]["selection_transitions"] = 1
+    payload["summary"]["proven_replacements"] = 1
+    write_json(path, payload)
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "v12_counterfactual_replacement_economics"
+    )
+    assert check_row["state"] == "PROVEN"
+
+    payload["safety"]["orders_sent"] = True
+    write_json(path, payload)
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "v12_counterfactual_replacement_economics"
+    )
+    assert check_row["state"] == "BROKEN"
+
+
 def test_current_contract_replay_with_live_side_effect_is_broken(
     tmp_path: Path,
 ) -> None:
@@ -971,6 +1022,32 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
             for _index in range(18)
         ],
     })
+    write_json(
+        tmp_path / "v12_replacement_economics_observer/latest.json",
+        {
+            "status": "PROVEN",
+            "evidence_status": "PROVEN",
+            "epoch_id": "epoch-1",
+            "summary": {
+                "source_records": 2,
+                "selected_events": 2,
+                "selection_transitions": 1,
+                "proven_full_exits": 1,
+                "proven_replacements": 1,
+                "missing_bids": 0,
+                "stale_quotes": 0,
+            },
+            "safety": {
+                "paper_only": True,
+                "shadow_only": True,
+                "decision_influence": False,
+                "telegram_sent": False,
+                "orders_sent": False,
+                "live_changed": False,
+                "risk_changed": False,
+            },
+        },
+    )
     report = build(tmp_path, now=now)
     assert report["overall_status"] == "NEEDS_EVIDENCE"
     checks = {row["invariant"]: row for row in report["checks"]}

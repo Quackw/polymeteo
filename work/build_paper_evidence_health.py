@@ -142,6 +142,9 @@ def build(
     v12_forward_score = read_json(
         outputs / "source_aligned_v12_forward_score" / "latest.json"
     )
+    v12_replacement_observer = read_json(
+        outputs / "v12_replacement_economics_observer" / "latest.json"
+    )
     runtime_topology = read_json(outputs / "runtime_topology_audit" / "latest.json")
     master = read_json(outputs / "project_paper_accounting" / "master.json")
     airport_transition = read_json(
@@ -213,6 +216,34 @@ def build(
         and screenshot18_causal_proven == 18
         and screenshot18_official_weather == 18
         and screenshot18_official_market == 18
+    )
+    replacement_observer_summary = (
+        v12_replacement_observer.get("summary")
+        if isinstance(v12_replacement_observer.get("summary"), dict)
+        else {}
+    )
+    replacement_observer_safety = (
+        v12_replacement_observer.get("safety")
+        if isinstance(v12_replacement_observer.get("safety"), dict)
+        else {}
+    )
+    replacement_observer_broken = bool(v12_replacement_observer) and (
+        v12_replacement_observer.get("status") == "BROKEN"
+        or replacement_observer_safety != {
+            "paper_only": True,
+            "shadow_only": True,
+            "decision_influence": False,
+            "telegram_sent": False,
+            "orders_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        }
+    )
+    replacement_observer_proven = (
+        bool(v12_replacement_observer)
+        and not replacement_observer_broken
+        and v12_replacement_observer.get("evidence_status") == "PROVEN"
+        and int(replacement_observer_summary.get("proven_replacements") or 0) > 0
     )
     airport_state_path = outputs / "airport_degree_transition_shadow_v1" / "state.json"
     airport_state_sha256 = file_sha256(airport_state_path)
@@ -1381,6 +1412,41 @@ def build(
                 "legacy_v10_replacement_positions_excluded": (
                     legacy_v10_replacement_positions
                 ),
+            },
+        ),
+        check(
+            "v12_counterfactual_replacement_economics",
+            "BROKEN" if replacement_observer_broken else
+            "PROVEN" if replacement_observer_proven else "NO_EVIDENCE",
+            "observer_integrity_or_safety_contract_broken"
+            if replacement_observer_broken else
+            "fresh_real_bid_ask_depth_fee_transition_observed"
+            if replacement_observer_proven else
+            "waiting_for_forward_selection_transition_with_executable_exit_and_entry",
+            {
+                "epoch_id": v12_replacement_observer.get("epoch_id"),
+                "source_records": int(
+                    replacement_observer_summary.get("source_records") or 0
+                ),
+                "selected_events": int(
+                    replacement_observer_summary.get("selected_events") or 0
+                ),
+                "selection_transitions": int(
+                    replacement_observer_summary.get("selection_transitions") or 0
+                ),
+                "proven_full_exits": int(
+                    replacement_observer_summary.get("proven_full_exits") or 0
+                ),
+                "proven_replacements": int(
+                    replacement_observer_summary.get("proven_replacements") or 0
+                ),
+                "missing_bids": int(
+                    replacement_observer_summary.get("missing_bids") or 0
+                ),
+                "stale_quotes": int(
+                    replacement_observer_summary.get("stale_quotes") or 0
+                ),
+                "decision_influence": False,
             },
         ),
         check(

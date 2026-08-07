@@ -1,0 +1,12 @@
+{
+  "schema_version": "v12_replacement_economics_observer_epoch_v1",
+  "epoch_id": "v12-replacement-economics-forward-20260807T001500Z",
+  "frozen_at_utc": "2026-08-07T00:15:00Z",
+  "stake_usd": 1.0,
+  "fee_rate": 0.0005,
+  "maximum_quote_age_seconds": 300.0,
+  "transition_receipt_limit": 2000,
+  "paper_only": true,
+  "shadow_only": true,
+  "decision_influence": false
+}

@@ -374,18 +374,28 @@ def inspect_unit(
     read_source: Callable[[Path], str] | None = None,
 ) -> dict[str, Any]:
     service = str(row.get("service") or "")
-    command = str(row.get("exec_start") or "")
+    commands = [
+        str(value)
+        for value in (row.get("all_exec_start") or [row.get("exec_start")])
+        if str(value or "").strip()
+    ]
+    command = "\n".join(commands)
     role = classify(service)
-    path = script_path(command, project_root)
+    paths = [script_path(value, project_root) for value in commands]
+    path = paths[-1] if paths else None
     reader = read_source or (lambda item: item.read_text(encoding="utf-8"))
-    source = ""
-    source_present = False
-    if path is not None:
+    sources: list[str] = []
+    source_present = bool(paths) and all(value is not None for value in paths)
+    for candidate in paths:
+        if candidate is None:
+            sources.append("")
+            continue
         try:
-            source = reader(path)
-            source_present = True
+            sources.append(reader(candidate))
         except OSError:
-            pass
+            sources.append("")
+            source_present = False
+    source = "\n".join(sources)
     external_contract = EXTERNAL_ENTRYPOINT_CONTRACTS.get(service)
     source_sha256 = hashlib.sha256(source.encode("utf-8")).hexdigest() if source else None
     external_contract_matches = None
@@ -395,8 +405,17 @@ def inspect_unit(
             and str(path) == external_contract["path"]
             and source_sha256 == external_contract["sha256"]
         )
-    explicit_targets = owned_write_targets(command, service, role)
-    inferred_targets = inferred_source_write_targets(source, command) if source else []
+    explicit_targets = sorted({
+        target
+        for value in commands
+        for target in owned_write_targets(value, service, role)
+    })
+    inferred_targets = sorted({
+        target
+        for value, value_source in zip(commands, sources)
+        if value_source
+        for target in inferred_source_write_targets(value_source, value)
+    }) if source_present else []
     targets = sorted(set(explicit_targets + inferred_targets))
     money_terms_present = bool(MONEY_MARKERS.search(source))
     money_capable = role == "EXECUTOR"
@@ -458,6 +477,7 @@ def inspect_unit(
         "evidence_state": state,
         "reasons": reasons or ["role_entrypoint_and_explicit_safety_contract_present"],
         "entrypoint": str(path) if path else None,
+        "entrypoints": [str(value) for value in paths if value is not None],
         "entrypoint_present": source_present,
         "entrypoint_sha256": source_sha256,
         "external_entrypoint_contract": external_contract,

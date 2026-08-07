@@ -167,6 +167,9 @@ def test_systemd_unit_is_shadow_only_and_resource_bounded():
     assert "MemoryMax=192M" in service
     assert "CPUQuota=10%" in service
     assert "source_aligned_v12_forward_epoch.json" in service
+    assert "observe_v12_replacement_economics.py" in service
+    assert "v12_replacement_economics_observer_epoch.json" in service
+    assert service.count("ExecStart=") == 2
     assert "orders" not in service.lower()
     assert "telegram" not in service.lower()
     assert "OnCalendar=" in timer

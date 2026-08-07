@@ -1,0 +1,10 @@
+[Unit]
+Description=Recover stale Weather Hunt paper/watch loops only
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=WEATHER_HUNT_ROOT=/opt/weather-hunt/new-chat
+ExecCondition=/opt/polymeteo_executor/.venv/bin/python -B /opt/weather-hunt/new-chat/deploy/bin/weather_hunt_freshness_guard.py --max-age-sec 900 --recovery-if-runtime-broken
+ExecStart=/bin/systemctl restart weather-hunt.service
+NoNewPrivileges=true

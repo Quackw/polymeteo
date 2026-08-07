@@ -90,6 +90,18 @@ def test_forward_score_consumes_v12_journal_without_claiming_writer_ownership() 
     ) == ["/tmp/score-state.json", "/tmp/score.json"]
 
 
+def test_embedded_replacement_observer_consumes_journal_without_writer_ownership() -> None:
+    command = (
+        "python observe.py --journal-dir /tmp/v12-journal "
+        "--state /tmp/state --output /tmp/output"
+    )
+    assert owned_write_targets(
+        command,
+        "weather-source-aligned-v12-forward-score.service",
+        "OBSERVER",
+    ) == ["/tmp/output", "/tmp/state"]
+
+
 def test_legacy_constant_backed_outputs_are_inferred() -> None:
     source = '''
 STATE_NAME = "state.json"
@@ -155,6 +167,25 @@ def test_exec_condition_skip_is_not_a_failed_service_result(tmp_path: Path) -> N
         tmp_path,
     )
     assert unit["evidence_state"] == "PROVEN"
+
+
+def test_multiple_exec_start_commands_keep_all_owned_outputs(tmp_path: Path) -> None:
+    first = tmp_path / "score.py"
+    second = tmp_path / "observe.py"
+    first.write_text("print('score')\n", encoding="utf-8")
+    second.write_text("print('observe')\n", encoding="utf-8")
+    command_one = f"python {first} --output /tmp/score.json"
+    command_two = f"python {second} --output /tmp/economics.json"
+    unit = inspect_unit(
+        {
+            **row("weather-source-aligned-v12-forward-score.service", command_two),
+            "all_exec_start": [command_one, command_two],
+        },
+        tmp_path,
+    )
+    assert unit["evidence_state"] == "PROVEN"
+    assert unit["write_targets"] == ["/tmp/economics.json", "/tmp/score.json"]
+    assert unit["entrypoints"] == [str(first), str(second)]
 
 
 def test_healthcheck_alarm_is_not_misclassified_as_healthcheck_crash(

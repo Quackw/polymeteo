@@ -98,6 +98,48 @@ def test_broken_paper_health_fails_instead_of_false_green(tmp_path):
     assert warnings == []
 
 
+def test_broken_paper_health_does_not_request_collector_recovery(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "ok")
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path, "BROKEN")
+
+    problems, warnings = MODULE.check(
+        300, tmp_path, include_paper_evidence=False
+    )
+
+    assert problems == []
+    assert warnings == []
+
+
+def test_stale_collector_still_requests_recovery_without_paper_health(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "ok")
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    old = (tmp_path / "weather_live_preprint_loop_2026-08-03.json").stat().st_mtime
+    import os
+    os.utime(
+        tmp_path / "weather_live_preprint_loop_2026-08-03.json",
+        (old - 1000, old - 1000),
+    )
+
+    problems, warnings = MODULE.check(
+        300, tmp_path, include_paper_evidence=False
+    )
+
+    assert len(problems) == 1
+    assert ":stale:" in problems[0]
+    assert warnings == []
+
+
+def test_recovery_unit_conditions_restart_on_runtime_health_only():
+    unit = (
+        Path(__file__).resolve().parents[1]
+        / "deploy/systemd/weather-hunt-recover.service"
+    ).read_text(encoding="utf-8")
+    assert "ExecCondition=" in unit
+    assert "--recovery-if-runtime-broken" in unit
+    assert "ExecStart=/bin/systemctl restart weather-hunt.service" in unit
+
+
 def test_needs_evidence_is_truthful_healthy_runtime_state(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "ok")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
