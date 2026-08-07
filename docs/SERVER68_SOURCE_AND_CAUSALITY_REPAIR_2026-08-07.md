@@ -155,6 +155,26 @@ capture; they do not masquerade as complete current events. The 47 current or
 past four-way event captures remain complete, while future events remain
 explicitly non-decision evidence.
 
+An independent cold-archive audit then replayed all four preserved July 30/31
+international and US ladder journals together with the causal WU snapshots,
+the AIFS/IFS histories, the frozen peak profiles and the settlement cache. It
+reproduced exactly 5/18 `PROVEN`, 13/18 `NO_EVIDENCE` and 0 `BROKEN` readiness
+results. The remaining cases are not missing books or model rows: their
+historical books contain four roles and model values, but no settlement-aligned
+station-day source existed at decision time; nine also lacked a peak profile
+that had been generated before the target date. These fields cannot be added
+retrospectively without hindsight. The current atomic generation contract now
+persists them prospectively, so this is a bounded historical evidence gap, not
+an active silent-green path.
+
+The first current fully evidenced monetary shadow case is Wellington
+`NZWN|2026-08-07`, `NO 12C`. Its entry retained a fresh two-sided book, depth,
+spread, fees, station/date identity and post-peak timing. A later check joined
+WU history and METAR at 11C, BKN cloud and 16 kt wind, while the market still
+priced 12C YES near 94%. This remains an open paper position: the evidence
+supports the reason for entry but does not prove profit until the official
+daily final and market settlement are attached.
+
 System capacity is not currently saturated: the host has two CPUs; since UTC
 midnight its average one-minute load is 1.42, average CPU idle is 48.39%,
 average I/O wait is 0.56%, and the run queue shows no persistently blocked
