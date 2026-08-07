@@ -366,3 +366,44 @@ capture. Thus current YES, current NO, +1 YES and +2 YES observations remain
 available while an unexecutable replacement cannot masquerade as a paper
 fill. This proves the observer's execution accounting contract; it does not
 prove that a replacement is meteorologically correct or profitable.
+
+## Observer cadence and integrity-latch repair
+
+A fresh natural cycle exposed a false critical state after the earlier server
+load reduction. The hot-city observer now runs every 600 seconds and can
+explicitly defer its duplicate derived chain when the main cycle is fresh or
+host load is high. Two older health checks still required a five-minute hot
+report or literal `mode=hot`. They therefore converted the safe
+`hot_deferred_recent_main_cycle` state into `blocked_integrity`, which then
+latched through the hardening and project-integrity reports.
+
+The repair aligns both health readers with the installed cadence while
+remaining fail closed:
+
+- a ten-minute hot interval has a five-minute publication allowance;
+- only `hot`, `hot_deferred_recent_main_cycle` and
+  `hot_deferred_server_load` prove hotlist coverage;
+- `idle`, unknown modes, process errors and reports older than the bounded
+  allowance still do not pass;
+- source and book capture timers remain unchanged.
+
+Local acceptance passed 5,085 tests, 21 skipped and 179 subtests. Commit
+`999a2fa8` was pushed. The two paper/watch audit builders were deployed with
+rollback copies in `/tmp` and matching SHA-256 values; no service restart was
+needed.
+
+The next natural server cycle completed without the false critical latch:
+
+- core data integrity: `watch_warnings`, zero blockers;
+- hardening guard: `warn`, zero blockers;
+- bounded project integrity: `warn`, zero blockers;
+- main loop: `warning_integrity_incomplete`, zero failed steps;
+- hot loop safe deferral remained explicit, not silently green;
+- `weather-hunt.service` stayed active with zero restarts;
+- about 3.2 GiB host memory remained available.
+
+The main service's roughly 0.9 GiB cgroup reading was decomposed before any
+limit change: about 0.13 GiB was anonymous memory and about 0.87 GiB was
+reclaimable file cache charged while the bounded audit read current artifacts.
+It is retained as a resource warning, not mislabeled as a process leak or an
+OOM. Live, Telegram, risk and orders were not changed.
