@@ -59,7 +59,7 @@ def record(
     }
     return {
         "board_generated_at_utc": generated,
-        "events": [{
+        "selection_events": [{
             "icao": "TEST",
             "local_date": "2026-08-07",
             "capture_generation_id": generated,
@@ -215,6 +215,27 @@ def test_transition_receipts_are_bounded_but_counts_are_cumulative(
     assert payload["summary"]["selection_transitions"] == 3
     assert len(payload["selection_transitions"]) == 2
     assert payload["transition_receipt_limit"] == 2
+
+
+def test_v1_state_is_replayed_with_authoritative_selection_events(
+    tmp_path: Path,
+) -> None:
+    journal = tmp_path / "journal"
+    write_records(journal / "decisions_2026-08-07.jsonl", [
+        record("2026-08-07T00:16:00Z", selected_role="current_yes"),
+    ])
+    legacy = {
+        "schema_version": "v12_replacement_economics_observer_state_v1",
+        "offsets": {str((journal / "decisions_2026-08-07.jsonl").resolve()): 999999},
+        "counts": {"source_records": 4, "selected_events": 0},
+    }
+
+    state = observe(config=config(), journal_dir=journal, state=legacy)
+
+    assert state["schema_version"] == "v12_replacement_economics_observer_state_v2"
+    assert state["counts"]["source_records"] == 1
+    assert state["counts"]["selected_events"] == 1
+    assert state["migrated_from"]["counts"]["source_records"] == 4
 
 
 def test_systemd_contract_is_bounded_and_has_no_external_side_effects() -> None:

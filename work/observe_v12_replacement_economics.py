@@ -316,6 +316,14 @@ def observe(
     freeze = parse_time(config.get("frozen_at_utc"))
     if freeze is None:
         raise ValueError("frozen_at_utc is required")
+    migrated_from: dict[str, Any] | None = None
+    if state and state.get("schema_version") != "v12_replacement_economics_observer_state_v2":
+        migrated_from = {
+            "schema_version": state.get("schema_version"),
+            "counts": dict(state.get("counts") or {}),
+            "reason": "replay_with_authoritative_selection_events_field",
+        }
+        state = {}
     offsets = dict(state.get("offsets") or {})
     identities = dict(state.get("file_identities") or {})
     previous = dict(state.get("previous_selection_by_station_date") or {})
@@ -344,7 +352,12 @@ def observe(
         counts["source_records"] += 1
         selected_at = str(record.get("board_generated_at_utc") or "")
         decision_at = parse_time(selected_at)
-        for event in record.get("events") or []:
+        events = record.get("selection_events")
+        if not isinstance(events, list):
+            # Retain compatibility with the small pre-production fixture only;
+            # the authoritative v12 journal uses selection_events.
+            events = record.get("events") or []
+        for event in events:
             if not isinstance(event, Mapping):
                 continue
             current = selected_snapshot(event, selected_at_utc=selected_at)
@@ -421,7 +434,7 @@ def observe(
         else "PROVEN" if counts["proven_replacements"] else "NO_EVIDENCE"
     )
     state.update({
-        "schema_version": "v12_replacement_economics_observer_state_v1",
+        "schema_version": "v12_replacement_economics_observer_state_v2",
         "epoch_id": config.get("epoch_id"),
         "frozen_at_utc": config.get("frozen_at_utc"),
         "offsets": offsets,
@@ -438,13 +451,15 @@ def observe(
         "evidence_status": evidence_status,
         "safety": SAFETY,
     })
+    if migrated_from is not None:
+        state["migrated_from"] = migrated_from
     return state
 
 
 def report(state: Mapping[str, Any]) -> dict[str, Any]:
     counts = dict(state.get("counts") or {})
     return {
-        "schema_version": "v12_replacement_economics_observer_v1",
+        "schema_version": "v12_replacement_economics_observer_v2",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "epoch_id": state.get("epoch_id"),
         "frozen_at_utc": state.get("frozen_at_utc"),
@@ -458,6 +473,7 @@ def report(state: Mapping[str, Any]) -> dict[str, Any]:
         "selection_transitions": state.get("selection_transitions") or [],
         "transition_receipt_limit": state.get("transition_receipt_limit"),
         "source_observations_retained_in_v12_journal": True,
+        "journal_event_field": "selection_events",
         "safety": SAFETY,
     }
 
