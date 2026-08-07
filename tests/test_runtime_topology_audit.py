@@ -76,6 +76,18 @@ def test_official_closeout_consumed_state_is_not_owned() -> None:
     ) == ["/tmp/closeout.json"]
 
 
+def test_reconciliation_consumed_cohort_state_and_report_are_not_owned() -> None:
+    command = (
+        "python audit.py --state /tmp/v9-state.json "
+        "--report /tmp/v9-report.json --output /tmp/cohort-audit.json"
+    )
+    assert owned_write_targets(
+        command,
+        "weather-degree-transition-reconciliation-shadow.service",
+        "OBSERVER",
+    ) == ["/tmp/cohort-audit.json"]
+
+
 def test_forward_score_is_registered_as_read_only_observer() -> None:
     assert classify("weather-source-aligned-v12-forward-score.service") == "OBSERVER"
 

@@ -309,6 +309,11 @@ def owned_write_targets(command: str, service: str, role: str) -> list[str]:
         if token == "--state" and service == "weather-official-closeout-shadow.service":
             continue
         if (
+            service == "weather-degree-transition-reconciliation-shadow.service"
+            and token in {"--state", "--report"}
+        ):
+            continue
+        if (
             token == "--journal-dir"
             and service == "weather-source-aligned-v12-forward-score.service"
         ):
