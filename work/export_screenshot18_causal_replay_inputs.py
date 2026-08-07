@@ -11,6 +11,7 @@ snapshot and are joined only by the replay scorer after all decisions.
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -486,6 +487,10 @@ def export(
     output_dir.mkdir(parents=True, exist_ok=True)
     counts = {"EXPORTED": 0, "NO_EVIDENCE": 0, "BROKEN": 0}
     reasons: dict[str, int] = {}
+    case_counts: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"EXPORTED": 0, "NO_EVIDENCE": 0, "BROKEN": 0}
+    )
+    case_reasons: dict[str, dict[str, int]] = defaultdict(dict)
     duplicate_generations_deduplicated = 0
     broken_examples: list[str] = []
 
@@ -501,6 +506,7 @@ def export(
                 continue
             event_slug = str(group[0].get("event_slug") or "")
             key = (station, local_date, original_generation, event_slug)
+            case_id = f"{station}|{local_date}"
             result = _flush_generation(
                 key,
                 group,
@@ -512,9 +518,13 @@ def export(
             )
             status = str(result["status"])
             counts[status] += 1
+            case_counts[case_id][status] += 1
             if status != "EXPORTED":
                 reason = str(result.get("reason") or "unknown")
                 reasons[reason] = reasons.get(reason, 0) + 1
+                case_reasons[case_id][reason] = (
+                    case_reasons[case_id].get(reason, 0) + 1
+                )
 
     manifest = {
         "schema_version": "screenshot18_causal_replay_inputs_v2",
@@ -527,6 +537,13 @@ def export(
             key=lambda row: row["case"],
         ),
         "counts": counts,
+        "case_counts": {
+            case_id: values for case_id, values in sorted(case_counts.items())
+        },
+        "case_no_evidence_reasons": {
+            case_id: dict(sorted(values.items()))
+            for case_id, values in sorted(case_reasons.items())
+        },
         "no_evidence_reasons": dict(sorted(reasons.items())),
         "duplicate_generations_deduplicated": duplicate_generations_deduplicated,
         "broken_examples": broken_examples,

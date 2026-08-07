@@ -79,6 +79,10 @@ def test_export_builds_causal_atomic_without_settlement(tmp_path):
     )
 
     assert manifest["counts"] == {"EXPORTED": 1, "NO_EVIDENCE": 0, "BROKEN": 0}
+    assert manifest["case_counts"]["KATL|2026-07-30"] == {
+        "EXPORTED": 1, "NO_EVIDENCE": 0, "BROKEN": 0,
+    }
+    assert manifest["case_no_evidence_reasons"] == {}
     exported = [path for path in out.glob("*.json") if path.name != "manifest.json"]
     assert len(exported) == 1
     payload = json.loads(exported[0].read_text())
@@ -178,6 +182,8 @@ def test_export_operational_diagnostic_is_separate_from_strict_v12(tmp_path):
     assert diagnostic["counts"] == {
         "EXPORTED": 1, "NO_EVIDENCE": 0, "BROKEN": 0,
     }
+    assert strict["case_counts"] == {}
+    assert diagnostic["case_counts"]["KATL|2026-07-30"]["EXPORTED"] == 1
     exported = [
         path for path in (tmp_path / "diagnostic").glob("*.json")
         if path.name != "manifest.json"
