@@ -1,10 +1,22 @@
+import gzip
+import json
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
 from core.atomic_probability_passport import build_atomic_probability_passport
+from scripts.build_atomic_probability_passport import atomic_gzip_json
 
 
 NOW = datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc)
+
+
+def test_atomic_archive_is_compact_and_round_trips(tmp_path) -> None:
+    path = tmp_path / "generation.json.gz"
+    value = {"capture_generation_id": "g1", "events": [{"icao": "HKO"}]}
+    atomic_gzip_json(path, value)
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        assert json.load(stream) == value
+    assert path.stat().st_size < len(str(value)) + 100
 
 
 def calibration(*_args):

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from copy import deepcopy
+import gzip
 import hashlib
 import json
 import math
@@ -65,6 +66,21 @@ def read_json(path: Path) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def read_atomic_archive_generation(archive_dir: Path, generation: str) -> dict[str, Any]:
+    """Read legacy JSON or the compact verified gzip generation."""
+
+    legacy = archive_dir / f"{generation}.json"
+    if legacy.exists():
+        return read_json(legacy)
+    compressed = archive_dir / f"{generation}.json.gz"
+    try:
+        with gzip.open(compressed, "rt", encoding="utf-8") as stream:
+            payload = json.load(stream)
+    except (FileNotFoundError, OSError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, dict) else {}
 
@@ -684,7 +700,7 @@ def load_archived_position_events(
             if not generation:
                 continue
             board = cache.setdefault(
-                generation, read_json(archive_dir / f"{generation}.json")
+                generation, read_atomic_archive_generation(archive_dir, generation)
             )
             candidates = [
                 raw for raw in board.get("events") or []
@@ -2222,7 +2238,7 @@ def append_journal(
         "capture_generation_id": payload.get("capture_generation_id"),
         "atomic_archive_path": (
             "outputs/atomic_probability_passport/archive/"
-            f"{payload.get('capture_generation_id')}.json"
+            f"{payload.get('capture_generation_id')}.json.gz"
             if payload.get("capture_generation_id") else None
         ),
         "events": [

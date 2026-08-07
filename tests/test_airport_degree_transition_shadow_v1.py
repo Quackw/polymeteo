@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import gzip
 import json
 import subprocess
 import sys
@@ -1714,7 +1715,7 @@ def test_journal_keeps_all_observers_but_references_full_atomic_books(tmp_path: 
     BUILDER.append_journal(payload, journal, journal / "index.json")
     record = json.loads(next(journal.glob("*.jsonl")).read_text())
 
-    assert record["atomic_archive_path"].endswith("compact-generation.json")
+    assert record["atomic_archive_path"].endswith("compact-generation.json.gz")
     assert set(record["events"][0]["strategy_observations"]) == set(STRATEGIES)
     serialized = json.dumps(record)
     assert "asks_top" not in serialized
@@ -2057,6 +2058,32 @@ def test_missing_current_market_recovers_passport_from_entry_atomic_archive(tmp_
     assert position["entry_passport"]["capture_generation_id"] == generation
     assert position["entry_passport"]["provenance"] == "state_migration_from_entry_atomic_archive"
     assert payload["summary"]["position_passports_no_evidence"] == 0
+
+
+def test_missing_current_market_recovers_from_compressed_atomic_archive(tmp_path: Path) -> None:
+    generation = "g-compressed-entry"
+    archive = tmp_path / "archive"
+    archive.mkdir()
+    raw = event()
+    raw["icao"] = "NZWN"
+    raw["market_unit"] = "C"
+    raw["weather"]["market_station"] = "NZWN"
+    raw["weather"]["settlement_station"] = "NZWN"
+    with gzip.open(archive / f"{generation}.json.gz", "wt", encoding="utf-8") as stream:
+        json.dump({
+            "captured_at_utc": "2026-08-03T14:00:00Z",
+            "capture_generation_id": generation,
+            "events": [raw],
+        }, stream)
+    state = {"active_positions": {
+        "NZWN|2026-08-03": {
+            "token_id": "old", "shares": 2.0,
+            "capture_generation_id": generation,
+        }
+    }}
+    history = BUILDER.load_archived_position_events(state, archive)
+    assert set(history) == {"NZWN|2026-08-03"}
+    assert history["NZWN|2026-08-03"]["capture_generation_id"] == generation
 
 
 def test_official_weather_board_can_enrich_closed_position_after_market_disappears() -> None:

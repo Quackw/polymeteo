@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
 import os
@@ -58,6 +59,28 @@ def atomic_write(path: Path, payload: dict) -> None:
             os.unlink(temporary)
 
 
+def atomic_gzip_json(path: Path, payload: dict) -> None:
+    """Write a deterministic, atomic gzip JSON archive generation."""
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "wb") as raw:
+            with gzip.GzipFile(
+                filename="", mode="wb", fileobj=raw, compresslevel=6, mtime=0
+            ) as compressed:
+                body = json.dumps(
+                    payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8") + b"\n"
+                compressed.write(body)
+            raw.flush()
+            os.fsync(raw.fileno())
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=DEFAULT_INPUT)
@@ -77,9 +100,9 @@ def main() -> int:
     payload["builder_identity"] = builder_identity()
     atomic_write(args.output, payload)
     generation = payload.get("capture_generation_id") or "missing_generation"
-    archive_path = args.archive_dir / f"{generation}.json"
+    archive_path = args.archive_dir / f"{generation}.json.gz"
     if not archive_path.exists():
-        atomic_write(archive_path, payload)
+        atomic_gzip_json(archive_path, payload)
     print(json.dumps({
         "snapshot_status": payload.get("snapshot_status"),
         "capture_generation_id": payload.get("capture_generation_id"),

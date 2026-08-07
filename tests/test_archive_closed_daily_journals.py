@@ -29,6 +29,11 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
     assert config["hot_days"] == 2
 
     targets = {row["name"]: row for row in config["targets"]}
+    atomic = targets["atomic_probability_passport_generations"]
+    assert atomic["directory"] == "outputs/atomic_probability_passport/archive"
+    assert atomic["glob"] == "*.json"
+    assert atomic["mode"] == "gzip_in_place"
+    assert atomic["min_age_hours"] == 0.25
     target = targets["degree_transition_fee_v9_census_archive"]
     assert target["directory"] == "outputs/degree_transition_fee_v9/census_archive"
     assert target["glob"] == "prefilter_signals.*.jsonl"
@@ -127,3 +132,31 @@ def test_existing_conflicting_archive_keeps_hot_source(tmp_path: Path) -> None:
     result = archive_one(source, destination, "books", date(2026, 8, 1))
     assert result["status"] == "archive_conflict"
     assert source.exists()
+
+
+def test_gzip_in_place_preserves_generation_and_manifest(tmp_path: Path) -> None:
+    source = tmp_path / "outputs/atomic/archive/generation.json"
+    write_old(source, b'{"capture_generation_id":"generation"}\n')
+    cfg = config(tmp_path)
+    cfg["targets"] = [{
+        "name": "atomic_generations",
+        "directory": "outputs/atomic/archive",
+        "glob": "*.json",
+        "mode": "gzip_in_place",
+        "min_age_hours": 0.25,
+    }]
+    report = run(
+        cfg,
+        True,
+        today=date(2026, 8, 5),
+        now_timestamp=datetime(2026, 8, 5, tzinfo=timezone.utc).timestamp(),
+    )
+    compressed = source.with_name("generation.json.gz")
+    assert report["archived_count"] == 1
+    assert not source.exists()
+    assert compressed.exists()
+    with gzip.open(compressed, "rb") as stream:
+        assert stream.read() == b'{"capture_generation_id":"generation"}\n'
+    row = json.loads((tmp_path / "archive/cold/manifest.jsonl").read_text())
+    assert row["restore_verified"] is True
+    assert row["archive"] == str(compressed)

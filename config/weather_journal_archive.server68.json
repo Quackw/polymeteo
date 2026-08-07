@@ -7,6 +7,13 @@
   "min_age_hours": 6,
   "targets": [
     {
+      "name": "atomic_probability_passport_generations",
+      "directory": "outputs/atomic_probability_passport/archive",
+      "glob": "*.json",
+      "mode": "gzip_in_place",
+      "min_age_hours": 0.25
+    },
+    {
       "name": "temperature_ladder_books",
       "directory": "outputs/temperature_ladder_books",
       "glob": "books_*.jsonl",

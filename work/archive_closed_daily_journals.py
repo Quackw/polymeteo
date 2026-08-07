@@ -101,6 +101,13 @@ def eligible_files(
     first_hot_day = today - timedelta(days=hot_days - 1)
     for target in config.get("targets", []):
         directory = root / target["directory"]
+        if target.get("mode") == "gzip_in_place":
+            for path in sorted(directory.glob(target.get("glob", "*.json"))):
+                modified_day = datetime.fromtimestamp(
+                    path.stat().st_mtime, tz=timezone.utc
+                ).date()
+                yield target, path, modified_day
+            continue
         pattern = re.compile(target["date_regex"])
         for path in sorted(directory.glob(target.get("glob", "*.jsonl"))):
             match = pattern.search(path.name)
@@ -233,13 +240,18 @@ def run(
     today = today or datetime.now(timezone.utc).date()
     root = Path(config["root"])
     archive_root = Path(config.get("archive_root") or root / "archive" / "cold")
-    minimum_age = float(config.get("min_age_hours", 6)) * 3600
     observed_now = now_timestamp or datetime.now(timezone.utc).timestamp()
     rows: list[dict[str, Any]] = []
 
     for target, source, day in eligible_files(config, today):
-        destination = archive_destination(archive_root, target["name"], source, day)
-        if observed_now - source.stat().st_mtime < minimum_age:
+        if target.get("mode") == "gzip_in_place":
+            destination = source.with_name(f"{source.name}.gz")
+        else:
+            destination = archive_destination(archive_root, target["name"], source, day)
+        target_minimum_age = float(
+            target.get("min_age_hours", config.get("min_age_hours", 6))
+        ) * 3600
+        if observed_now - source.stat().st_mtime < target_minimum_age:
             rows.append({"source": str(source), "status": "skipped_too_fresh"})
             continue
         if not apply:
