@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -83,6 +84,15 @@ def test_export_builds_causal_atomic_without_settlement(tmp_path):
         "EXPORTED": 1, "NO_EVIDENCE": 0, "BROKEN": 0,
     }
     assert manifest["case_no_evidence_reasons"] == {}
+    assert manifest["schema_version"] == "screenshot18_causal_replay_inputs_v3"
+    archive_provenance = manifest["input_provenance"]["archives"][0]
+    assert archive_provenance["status"] == "PROVEN"
+    assert archive_provenance["path"] == str(book.resolve())
+    assert archive_provenance["sha256"] == hashlib.sha256(book.read_bytes()).hexdigest()
+    assert manifest["input_provenance"]["readiness"] == {
+        "status": "NO_EVIDENCE",
+        "reason": "readiness_path_not_provided",
+    }
     exported = [path for path in out.glob("*.json") if path.name != "manifest.json"]
     assert len(exported) == 1
     payload = json.loads(exported[0].read_text())

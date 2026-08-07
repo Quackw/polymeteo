@@ -63,6 +63,45 @@ def atomic_json(path: Path, payload: Mapping[str, Any]) -> None:
     os.replace(incoming, path)
 
 
+def _file_provenance(path: Path) -> dict[str, Any]:
+    """Return a reproducible identity for one causal input file.
+
+    A path and mtime alone are not enough: cold archives can be replaced or
+    regenerated under the same name.  Hashing is intentionally performed by
+    the exporter so every replay manifest identifies the exact bytes used.
+    """
+
+    resolved = path.expanduser().resolve()
+    try:
+        stat = resolved.stat()
+    except OSError as exc:
+        return {
+            "path": str(resolved),
+            "status": "NO_EVIDENCE",
+            "reason": f"input_unreadable:{exc.__class__.__name__}",
+        }
+    digest = hashlib.sha256()
+    try:
+        with resolved.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError as exc:
+        return {
+            "path": str(resolved),
+            "size_bytes": stat.st_size,
+            "mtime_ns": stat.st_mtime_ns,
+            "status": "NO_EVIDENCE",
+            "reason": f"input_hash_failed:{exc.__class__.__name__}",
+        }
+    return {
+        "path": str(resolved),
+        "size_bytes": stat.st_size,
+        "mtime_ns": stat.st_mtime_ns,
+        "sha256": digest.hexdigest(),
+        "status": "PROVEN",
+    }
+
+
 def causal_calibration(station: str, local_date: str) -> Any:
     return load_normal_error_calibration(
         station,
@@ -462,9 +501,13 @@ def export(
     *,
     calibration_loader: Callable[[str, str], Any] | None = None,
     include_operational_diagnostic: bool = False,
+    readiness_path: Path | None = None,
 ) -> dict[str, Any]:
     if calibration_loader is None:
         calibration_loader = causal_calibration
+    archive_paths = list(archive_paths)
+    wu_paths = list(wu_paths)
+    model_paths = list(model_paths or [])
     allowed: dict[tuple[str, str], str] = {}
     for row in readiness.get("rows") or []:
         if not isinstance(row, Mapping):
@@ -483,7 +526,7 @@ def export(
         ):
             allowed[key] = "legacy_operational_diagnostic"
     wu_index = load_wu_snapshots(wu_paths)
-    model_index = load_model_histories(model_paths or [])
+    model_index = load_model_histories(model_paths)
     output_dir.mkdir(parents=True, exist_ok=True)
     counts = {"EXPORTED": 0, "NO_EVIDENCE": 0, "BROKEN": 0}
     reasons: dict[str, int] = {}
@@ -527,8 +570,21 @@ def export(
                 )
 
     manifest = {
-        "schema_version": "screenshot18_causal_replay_inputs_v2",
+        "schema_version": "screenshot18_causal_replay_inputs_v3",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "input_provenance": {
+            "readiness": (
+                _file_provenance(readiness_path)
+                if readiness_path is not None
+                else {
+                    "status": "NO_EVIDENCE",
+                    "reason": "readiness_path_not_provided",
+                }
+            ),
+            "archives": [_file_provenance(path) for path in archive_paths],
+            "wu_snapshots": [_file_provenance(path) for path in wu_paths],
+            "model_histories": [_file_provenance(path) for path in model_paths],
+        },
         "allowed_cases": sorted(
             [
                 {"case": "|".join(key), "source_mode": mode}
@@ -582,6 +638,7 @@ def main() -> int:
         args.output_dir,
         args.model_history,
         include_operational_diagnostic=args.include_operational_diagnostic,
+        readiness_path=args.readiness,
     )
     print(json.dumps(result["counts"], sort_keys=True))
     return 1 if result["counts"]["BROKEN"] else 0
