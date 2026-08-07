@@ -28,6 +28,7 @@ if str(ROOT) not in sys.path:
 from core.atomic_probability_passport import build_atomic_probability_passport  # noqa: E402
 from forecast.normal_bucket_probabilities import load_normal_error_calibration  # noqa: E402
 from work.audit_screenshot18_causal_replay_readiness import (  # noqa: E402
+    RAW_WU_STATION_DAY_FORMAT,
     archive_generation_groups,
     ask_executable,
     causal_model_join,
@@ -41,6 +42,7 @@ from work.audit_screenshot18_causal_replay_readiness import (  # noqa: E402
     number,
     rows,
     timestamp,
+    wu_input_format,
 )
 
 
@@ -102,6 +104,15 @@ def _file_provenance(path: Path) -> dict[str, Any]:
     }
 
 
+def _wu_file_provenance(path: Path) -> dict[str, Any]:
+    provenance = _file_provenance(path)
+    provenance["source_format"] = wu_input_format(path)
+    provenance["raw_station_day_adapter"] = (
+        provenance["source_format"] == RAW_WU_STATION_DAY_FORMAT
+    )
+    return provenance
+
+
 def causal_calibration(station: str, local_date: str) -> Any:
     return load_normal_error_calibration(
         station,
@@ -131,6 +142,7 @@ def _source_contract(
     fetched = wu["captured"]
     observation_age = max(0.0, (decision_at - observed).total_seconds() / 60.0)
     fetch_age = max(0.0, (decision_at - fetched).total_seconds() / 60.0)
+    source_input_format = wu.get("source_input_format")
     return {
         "schema_version": "market_source_contract_v10",
         "source_status": "operational_available",
@@ -138,7 +150,11 @@ def _source_contract(
         "market_station": station,
         "physical_pass_station": station,
         "settlement_station": station,
-        "market_reference_source": "weather_underground_station_day_causal_snapshot",
+        "market_reference_source": (
+            "weather_underground_station_day_causal_raw"
+            if source_input_format == RAW_WU_STATION_DAY_FORMAT
+            else "weather_underground_station_day_causal_snapshot"
+        ),
         "market_reference_max_c": wu["max_c"],
         "operational_running_daily_max_c": wu["max_c"],
         "market_current_temp_c": wu.get("current_c"),
@@ -150,6 +166,11 @@ def _source_contract(
         "source_age_minutes": round(observation_age, 6),
         "fetch_age_minutes": round(fetch_age, 6),
         "bucket_rule": "one_decimal_floor" if station == "HKO" else "market_intervals",
+        "source_input_format": source_input_format,
+        "source_input_path": wu.get("source_input_path"),
+        "source_input_sha256": wu.get("source_input_sha256"),
+        "source_transaction_at_utc": wu.get("source_transaction_at_utc"),
+        "source_file_mtime_utc": wu.get("source_file_mtime_utc"),
         "decision_influence": False,
     }
 
@@ -477,6 +498,21 @@ def _flush_generation(
             wu["captured"].isoformat() if wu is not None
             else legacy_operational["source_snapshot_utc"].isoformat()
         ),
+        "causal_weather_source_input_format": (
+            wu.get("source_input_format") if wu is not None else None
+        ),
+        "causal_weather_source_input_path": (
+            wu.get("source_input_path") if wu is not None else None
+        ),
+        "causal_weather_source_input_sha256": (
+            wu.get("source_input_sha256") if wu is not None else None
+        ),
+        "causal_weather_source_transaction_at_utc": (
+            wu.get("source_transaction_at_utc") if wu is not None else None
+        ),
+        "causal_weather_source_file_mtime_utc": (
+            wu.get("source_file_mtime_utc") if wu is not None else None
+        ),
         "official_settlement_joined": False,
         "official_final_joined": False,
         "forecast_models": sorted(forecast_models),
@@ -582,7 +618,7 @@ def export(
                 }
             ),
             "archives": [_file_provenance(path) for path in archive_paths],
-            "wu_snapshots": [_file_provenance(path) for path in wu_paths],
+            "wu_snapshots": [_wu_file_provenance(path) for path in wu_paths],
             "model_histories": [_file_provenance(path) for path in model_paths],
         },
         "allowed_cases": sorted(

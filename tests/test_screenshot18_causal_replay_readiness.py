@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+import hashlib
+import json
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 from work.audit_screenshot18_causal_replay_readiness import (
@@ -8,6 +13,36 @@ from work.audit_screenshot18_causal_replay_readiness import (
     load_model_histories, load_wu_snapshots, normalized_bucket_interval_c,
     peak_profile_provenance,
 )
+
+
+def _raw_wu_payload(
+    *, station: str = "OPKC", location_station: str | None = None,
+    transaction_at: str = "2026-07-30T19:01:47.150000+00:00",
+    observed_at: str = "2026-07-30T19:00:00+00:00",
+    temp_c: float = 30.0,
+):
+    transaction = datetime.fromisoformat(transaction_at).astimezone(timezone.utc)
+    observed = datetime.fromisoformat(observed_at).astimezone(timezone.utc)
+    location = location_station or station
+    return {
+        "metadata": {
+            "location_id": f"{location}:9:PK",
+            "status_code": 200,
+            "transaction_id": f"{int(transaction.timestamp() * 1000)}:test",
+            "units": "m",
+        },
+        "observations": [{
+            "key": station,
+            "obs_id": station,
+            "temp": temp_c,
+            "valid_time_gmt": int(observed.timestamp()),
+        }],
+    }
+
+
+def _set_mtime(path: Path, value: str) -> None:
+    epoch = datetime.fromisoformat(value).astimezone(timezone.utc).timestamp()
+    os.utime(path, (epoch, epoch))
 
 
 def quote(side: str, label: str, low, high, token: str, *, bid=0.2, ask=0.3):
@@ -290,6 +325,58 @@ def test_wu_index_uses_observed_station_day_across_market_rollover(tmp_path):
     ) is not None
 
 
+def test_raw_opkc_station_day_is_causal_and_keeps_exact_provenance(tmp_path):
+    raw = tmp_path / "OPKC_2026-07-31.json"
+    raw.write_text(json.dumps(_raw_wu_payload()))
+    _set_mtime(raw, "2026-07-30T19:02:16+00:00")
+
+    index = load_wu_snapshots([raw])
+
+    assert list(index) == [("OPKC", "2026-07-31")]
+    snapshot = index[("OPKC", "2026-07-31")][0]
+    assert snapshot["observed"] == datetime(
+        2026, 7, 30, 19, 0, tzinfo=timezone.utc,
+    )
+    assert snapshot["captured"] == datetime(
+        2026, 7, 30, 19, 2, 16, tzinfo=timezone.utc,
+    )
+    assert snapshot["max_c"] == 30.0
+    assert snapshot["source_input_format"] == (
+        "weather_underground_station_day_raw_v1"
+    )
+    assert snapshot["source_input_sha256"] == hashlib.sha256(
+        raw.read_bytes()
+    ).hexdigest()
+    assert causal_wu_join(
+        index[("OPKC", "2026-07-31")],
+        "2026-07-30T19:25:42Z",
+        "2026-07-31",
+    ) is not None
+    assert causal_wu_join(
+        index[("OPKC", "2026-07-31")],
+        "2026-07-30T19:30:01Z",
+        "2026-07-31",
+    ) is None
+
+
+def test_raw_wu_wrong_station_or_late_file_cannot_become_evidence(tmp_path):
+    wrong = tmp_path / "OPKC_2026-07-31.json"
+    wrong.write_text(json.dumps(_raw_wu_payload(location_station="OPLA")))
+    _set_mtime(wrong, "2026-07-30T19:02:16+00:00")
+    assert load_wu_snapshots([wrong]) == {}
+
+    late = tmp_path / "late" / "OPKC_2026-07-31.json"
+    late.parent.mkdir()
+    late.write_text(json.dumps(_raw_wu_payload()))
+    _set_mtime(late, "2026-07-30T19:31:00+00:00")
+    index = load_wu_snapshots([late])
+    assert causal_wu_join(
+        index[("OPKC", "2026-07-31")],
+        "2026-07-30T19:25:42Z",
+        "2026-07-31",
+    ) is None
+
+
 def test_build_accepts_only_causal_expected_wu_source(tmp_path):
     book_rows = generation()
     for row in book_rows:
@@ -335,6 +422,137 @@ def test_build_accepts_only_causal_expected_wu_source(tmp_path):
     )["rows"][0]
     assert hko["reconstructed_source_contract_generations"] == 0
     assert hko["causal_replay_readiness_status"] == "NO_EVIDENCE"
+
+
+def test_screenshot18_raw_opkc_recovery_raises_strict_count_to_six(tmp_path):
+    cases = json.loads(
+        (Path(__file__).resolve().parents[1]
+         / "config/screenshot_18_control_cases.json").read_text()
+    )
+    book_rows = []
+    settled = {}
+    for case in cases["cases"]:
+        station = case["station"]
+        local_date = case["local_date"]
+        decision_at = (
+            "2026-07-30T19:10:38Z"
+            if station == "OPKC"
+            else f"{local_date}T10:00:00Z"
+        )
+        for row in generation():
+            row["icao"] = station
+            row["city"] = case["city"]
+            row["local_date"] = local_date
+            row["event_slug"] = f"{station.lower()}-{local_date}"
+            row["capture_generation_id"] = f"g-{station}-{local_date}"
+            row["captured_at_utc"] = decision_at
+            row["token_id"] = (
+                f"{station}-{local_date}-{row['side']}-{row['bucket_label']}"
+            )
+            row["weather_facts"].pop("market_source_contract_v10")
+            settled[row["token_id"]] = 1.0
+            book_rows.append(row)
+    archive = tmp_path / "books.jsonl"
+    archive.write_text("\n".join(json.dumps(row) for row in book_rows) + "\n")
+
+    normalized_stations = {
+        ("KATL", "2026-07-30"),
+        ("KLAX", "2026-07-30"),
+        ("KSFO", "2026-07-30"),
+        ("LIMC", "2026-07-31"),
+        ("RJTT", "2026-07-31"),
+    }
+    normalized = tmp_path / "wu.jsonl"
+    normalized.write_text("\n".join(json.dumps({
+        "station": station,
+        "market_date": local_date,
+        "captured_at_utc": f"{local_date}T09:59:00Z",
+        "observed_at_utc": f"{local_date}T09:58:00Z",
+        "observed_local_date": local_date,
+        "fetch_status": "ok",
+        "effective_local_day_max_native": 30.0,
+        "native_unit": "C",
+    }) for station, local_date in sorted(normalized_stations)) + "\n")
+    raw = tmp_path / "OPKC_2026-07-31.json"
+    raw.write_text(json.dumps(_raw_wu_payload()))
+    _set_mtime(raw, "2026-07-30T19:02:16+00:00")
+    peaks = {
+        "generated_at_utc": "2026-07-28T00:00:00Z",
+        "stations": {
+            case["station"]: {"sample_count": 3}
+            for case in cases["cases"]
+        },
+    }
+    settlement = {
+        "event": {
+            "resolution_status": "resolved",
+            "token_settlements": settled,
+        },
+    }
+
+    result = build(
+        cases,
+        [archive],
+        peaks,
+        settlement,
+        [normalized, raw],
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12,
+            method="all_time",
+            source_sha256="a" * 64,
+            anchor_models=("ifs",),
+        ),
+    )
+
+    assert result["status_counts"] == {
+        "PROVEN": 6,
+        "NO_EVIDENCE": 12,
+        "BROKEN": 0,
+    }
+    opkc = next(row for row in result["rows"] if row["station"] == "OPKC")
+    assert opkc["causal_replay_readiness_status"] == "PROVEN"
+    assert opkc["reconstructed_source_contract_generations"] == 1
+    assert opkc["same_generation_replay_ready_generations"] == 1
+
+    raw.write_text(json.dumps(_raw_wu_payload(location_station="OPLA")))
+    _set_mtime(raw, "2026-07-30T19:02:16+00:00")
+    wrong_source = build(
+        cases,
+        [archive],
+        peaks,
+        settlement,
+        [normalized, raw],
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12,
+            method="all_time",
+            source_sha256="a" * 64,
+            anchor_models=("ifs",),
+        ),
+    )
+    assert wrong_source["status_counts"]["PROVEN"] == 5
+    assert next(
+        row for row in wrong_source["rows"] if row["station"] == "OPKC"
+    )["causal_replay_readiness_status"] == "NO_EVIDENCE"
+
+    raw.write_text(json.dumps(_raw_wu_payload()))
+    _set_mtime(raw, "2026-07-30T19:31:00+00:00")
+    late_source = build(
+        cases,
+        [archive],
+        peaks,
+        settlement,
+        [normalized, raw],
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12,
+            method="all_time",
+            source_sha256="a" * 64,
+            anchor_models=("ifs",),
+        ),
+    )
+    assert late_source["status_counts"]["PROVEN"] == 5
+    assert next(
+        row for row in late_source["rows"] if row["station"] == "OPKC"
+    )["causal_replay_readiness_status"] == "NO_EVIDENCE"
 
 
 def test_station_peak_generation_overrides_older_bundle_timestamp():

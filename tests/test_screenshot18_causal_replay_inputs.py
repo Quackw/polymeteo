@@ -2,11 +2,31 @@ from __future__ import annotations
 
 import json
 import hashlib
+import os
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import work.export_screenshot18_causal_replay_inputs as exporter
 from work.export_screenshot18_causal_replay_inputs import export, generation_decision_time
+
+
+def _raw_opkc_payload():
+    transaction = datetime(2026, 7, 30, 19, 1, 47, 150000, tzinfo=timezone.utc)
+    observed = datetime(2026, 7, 30, 19, 0, tzinfo=timezone.utc)
+    return {
+        "metadata": {
+            "location_id": "OPKC:9:PK",
+            "status_code": 200,
+            "transaction_id": f"{int(transaction.timestamp() * 1000)}:test",
+            "units": "m",
+        },
+        "observations": [{
+            "key": "OPKC",
+            "obs_id": "OPKC",
+            "temp": 30,
+            "valid_time_gmt": int(observed.timestamp()),
+        }],
+    }
 
 
 def _row(side, label, low, high, token):
@@ -102,6 +122,95 @@ def test_export_builds_causal_atomic_without_settlement(tmp_path):
     assert payload["historical_replay_provenance"]["official_settlement_joined"] is False
     assert payload["events"][0]["model"]["calibration_compatibility"]["status"] == "PROVEN"
     assert payload["historical_replay_provenance"]["calibration_model_compatibility"] == "PROVEN"
+
+
+def test_export_raw_opkc_uses_only_four_causal_generations(tmp_path):
+    book = tmp_path / "books.jsonl"
+    rows = []
+    decision_times = (
+        "2026-07-30T19:05:42Z",
+        "2026-07-30T19:10:38Z",
+        "2026-07-30T19:15:42Z",
+        "2026-07-30T19:25:42Z",
+        "2026-07-30T19:31:00Z",
+    )
+    for index, decision_at in enumerate(decision_times):
+        for label, low, high in (
+            ("30", 29.5, 30.5),
+            ("31", 30.5, 31.5),
+            ("32", 31.5, 32.5),
+        ):
+            for row in (
+                _row("YES", label, low, high, f"y{label}"),
+                _row("NO", label, low, high, f"n{label}"),
+            ):
+                row.update({
+                    "icao": "OPKC",
+                    "city": "Karachi",
+                    "local_date": "2026-07-31",
+                    "event_slug": "karachi-day",
+                    "capture_generation_id": f"g{index}",
+                    "captured_at_utc": decision_at,
+                })
+                rows.append(row)
+    book.write_text("\n".join(json.dumps(row) for row in rows) + "\n")
+    raw = tmp_path / "OPKC_2026-07-31.json"
+    raw.write_text(json.dumps(_raw_opkc_payload()))
+    raw_mtime = datetime(
+        2026, 7, 30, 19, 2, 16, tzinfo=timezone.utc,
+    ).timestamp()
+    os.utime(raw, (raw_mtime, raw_mtime))
+    out = tmp_path / "out"
+
+    manifest = export(
+        {"rows": [{
+            "station": "OPKC",
+            "local_date": "2026-07-31",
+            "causal_replay_readiness_status": "PROVEN",
+        }]},
+        [book],
+        [raw],
+        out,
+        calibration_loader=lambda _station, _date: SimpleNamespace(
+            sample_size=12,
+            mean_error_c=0.0,
+            std_error_c=1.0,
+            method="all_time",
+            anchor_models=("aifs", "ifs"),
+        ),
+    )
+
+    assert manifest["counts"] == {
+        "EXPORTED": 4,
+        "NO_EVIDENCE": 1,
+        "BROKEN": 0,
+    }
+    assert manifest["case_no_evidence_reasons"]["OPKC|2026-07-31"] == {
+        "causal_wu_source_missing": 1,
+    }
+    provenance = manifest["input_provenance"]["wu_snapshots"][0]
+    expected_hash = hashlib.sha256(raw.read_bytes()).hexdigest()
+    assert provenance["sha256"] == expected_hash
+    assert provenance["source_format"] == (
+        "weather_underground_station_day_raw_v1"
+    )
+    assert provenance["raw_station_day_adapter"] is True
+    exported = [
+        path for path in out.glob("*.json") if path.name != "manifest.json"
+    ]
+    assert len(exported) == 4
+    payloads = [json.loads(path.read_text()) for path in exported]
+    assert all(
+        payload["events"][0]["weather"]["source"]
+        == "weather_underground_station_day_causal_raw"
+        for payload in payloads
+    )
+    assert all(
+        payload["historical_replay_provenance"][
+            "causal_weather_source_input_sha256"
+        ] == expected_hash
+        for payload in payloads
+    )
 
 
 def test_export_joins_only_causal_external_model_history(tmp_path):

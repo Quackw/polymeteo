@@ -12,11 +12,14 @@ import argparse
 from collections import defaultdict
 from datetime import datetime, timezone
 import gzip
+import hashlib
 import json
 import math
 from pathlib import Path
+import re
 import sys
 from typing import Any, Callable, Iterable, Mapping
+from zoneinfo import ZoneInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,8 +29,16 @@ DEFAULT_CASES = ROOT / "config/screenshot_18_control_cases.json"
 DEFAULT_PEAKS = ROOT / "config/peak_timing_profiles.json"
 
 from core.market_source_passports import market_source_passport  # noqa: E402
+from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
 from forecast.normal_bucket_probabilities import (  # noqa: E402
     load_normal_error_calibration,
+)
+
+
+RAW_WU_STATION_DAY_FORMAT = "weather_underground_station_day_raw_v1"
+NORMALIZED_WU_SNAPSHOT_FORMAT = "normalized_wu_snapshot_jsonl_v1"
+_RAW_WU_FILENAME = re.compile(
+    r"^(?P<station>[A-Z0-9]{4})_(?P<local_date>\d{4}-\d{2}-\d{2})\.json$"
 )
 
 
@@ -475,9 +486,154 @@ def causal_model_join(
     return {model: float(row["tmax_c"]) for model, row in latest.items()}
 
 
+def _file_sha256(path: Path) -> str | None:
+    digest = hashlib.sha256()
+    try:
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+    except OSError:
+        return None
+    return digest.hexdigest()
+
+
+def wu_input_format(path: Path) -> str:
+    """Classify a WU replay input without treating raw history as JSONL.
+
+    The legacy normalized collector wrote one snapshot per JSONL row.  The
+    older peak-shift collector archived the exact WU response as one JSON
+    object.  Keeping the formats explicit prevents a pretty-printed raw file
+    from being partially parsed as unrelated rows.
+    """
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return NORMALIZED_WU_SNAPSHOT_FORMAT
+    if (
+        isinstance(payload, Mapping)
+        and isinstance(payload.get("metadata"), Mapping)
+        and isinstance(payload.get("observations"), list)
+    ):
+        return RAW_WU_STATION_DAY_FORMAT
+    return NORMALIZED_WU_SNAPSHOT_FORMAT
+
+
+def _raw_wu_station_day_snapshot(path: Path) -> dict[str, Any] | None:
+    """Recover one causal station-day snapshot from an archived WU payload.
+
+    The filename, response metadata and every accepted observation must name
+    the same settlement station.  The acquisition boundary is the later of
+    the WU transaction time and the file mtime.  Consequently, copying or
+    recreating an old response after a decision cannot turn it into causal
+    evidence merely because the payload contains an older observation.
+    """
+
+    match = _RAW_WU_FILENAME.fullmatch(path.name)
+    if match is None:
+        return None
+    station = match.group("station").upper()
+    local_date = match.group("local_date")
+    passport = market_source_passport(station)
+    if "weather underground" not in str(passport.settlement_source or "").lower():
+        return None
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        stat = path.stat()
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, Mapping):
+        return None
+    metadata = payload.get("metadata")
+    observations = payload.get("observations")
+    if not isinstance(metadata, Mapping) or not isinstance(observations, list):
+        return None
+    location_station = str(metadata.get("location_id") or "").split(":", 1)[0].upper()
+    if location_station != station or number(metadata.get("status_code")) != 200.0:
+        return None
+    unit_code = str(metadata.get("units") or "").lower()
+    if unit_code not in {"m", "e"}:
+        return None
+    native_unit = "C" if unit_code == "m" else "F"
+    transaction_token = str(metadata.get("transaction_id") or "").split(":", 1)[0]
+    try:
+        transaction = datetime.fromtimestamp(
+            int(transaction_token) / 1000.0,
+            tz=timezone.utc,
+        )
+    except (ValueError, OverflowError, OSError):
+        return None
+    file_mtime = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
+    captured = max(transaction, file_mtime)
+    timezone_name = ICAO_TIMEZONES.get(station)
+    if not timezone_name:
+        return None
+    station_timezone = ZoneInfo(timezone_name)
+    usable = []
+    for raw in observations:
+        if not isinstance(raw, Mapping):
+            continue
+        if (
+            str(raw.get("obs_id") or "").upper() != station
+            or str(raw.get("key") or "").upper() != station
+        ):
+            continue
+        valid_epoch = number(raw.get("valid_time_gmt"))
+        temp_native = number(raw.get("temp"))
+        if valid_epoch is None or temp_native is None:
+            continue
+        try:
+            observed = datetime.fromtimestamp(valid_epoch, tz=timezone.utc)
+        except (ValueError, OverflowError, OSError):
+            continue
+        # A WU response cannot prove observations published after its own
+        # transaction, even if such rows appear in a malformed/revised file.
+        if observed > transaction:
+            continue
+        if observed.astimezone(station_timezone).date().isoformat() != local_date:
+            continue
+        temp_c = (
+            (temp_native - 32.0) * 5.0 / 9.0
+            if native_unit == "F"
+            else temp_native
+        )
+        usable.append((observed, temp_c))
+    if not usable:
+        return None
+    usable.sort(key=lambda value: value[0])
+    observed, current_c = usable[-1]
+    digest = _file_sha256(path)
+    if digest is None:
+        return None
+    return {
+        "station": station,
+        "captured": captured,
+        "observed": observed,
+        "max_c": max(value for _, value in usable),
+        "current_c": current_c,
+        "fetch_status": "ok",
+        "observed_local_date": local_date,
+        "requested_market_date": local_date,
+        "source_input_format": RAW_WU_STATION_DAY_FORMAT,
+        "source_input_path": str(path.expanduser().resolve()),
+        "source_input_sha256": digest,
+        "source_transaction_at_utc": transaction.isoformat(),
+        "source_file_mtime_utc": file_mtime.isoformat(),
+    }
+
+
 def load_wu_snapshots(paths: list[Path]) -> dict[tuple[str, str], list[dict[str, Any]]]:
     index: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
     for path in paths:
+        if wu_input_format(path) == RAW_WU_STATION_DAY_FORMAT:
+            raw_snapshot = _raw_wu_station_day_snapshot(path)
+            if raw_snapshot is not None:
+                index[(
+                    str(raw_snapshot["station"]),
+                    str(raw_snapshot["observed_local_date"]),
+                )].append(raw_snapshot)
+            continue
+        path_digest = _file_sha256(path)
         for row in rows(path):
             station = str(row.get("station") or "").upper()
             # The snapshot job may still carry the previous market_date after
@@ -506,6 +662,9 @@ def load_wu_snapshots(paths: list[Path]) -> dict[tuple[str, str], list[dict[str,
                 "fetch_status": row.get("fetch_status"),
                 "observed_local_date": row.get("observed_local_date"),
                 "requested_market_date": row.get("market_date"),
+                "source_input_format": NORMALIZED_WU_SNAPSHOT_FORMAT,
+                "source_input_path": str(path.expanduser().resolve()),
+                "source_input_sha256": path_digest,
             })
     for values in index.values():
         values.sort(key=lambda row: row["captured"])
