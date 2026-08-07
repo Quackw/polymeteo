@@ -251,6 +251,98 @@
     {
       "path": "work/score_source_aligned_v12_forward.py",
       "sha256": "6b4bc394515d7f629176fb3470dacc0f9635d865f382886240a93ca1192980e2"
+    },
+    {
+      "path": "deploy/bin/run_b05_narrow_daily.py",
+      "sha256": "7c827d94a892e7d1515515f1e138c72503dc7fc94c9043e4b794afae286133c0"
+    },
+    {
+      "path": "work/build_asia_fast_flip_radar.py",
+      "sha256": "e8e587d97ba6f302d09b869e8cf8d39d14669d2f1d1cecf99958664291ab6877"
+    },
+    {
+      "path": "work/build_b05_b06_contradiction_replay.py",
+      "sha256": "2ae20374ef14853b63cb08d1e3daa359e3c53cd7258906769c69f7b5c38290b6"
+    },
+    {
+      "path": "work/build_b05_prospective_scorecard.py",
+      "sha256": "9f8711a448aa348cb46d7ff4bdd8b79d7c66e0dafa6063f6fce835e6473a570d"
+    },
+    {
+      "path": "work/build_causal_candidate_journal.py",
+      "sha256": "6a5e01a5bd3cdcf76504a1a93fc6f5e377a681f1b50c0d99abc5dd6eae6630ca"
+    },
+    {
+      "path": "work/build_confirmed_heating_cheap_next_degree.py",
+      "sha256": "eb290df0e344981de6f0ad35ce538e82c3dbe220a48e615ce4aa7324221a6cfb"
+    },
+    {
+      "path": "work/build_degree_choice_shadow.py",
+      "sha256": "3bb0d48dd25e1372107ce4238edf671fc5ad5f9f92972ba6fd0ebb6894336f16"
+    },
+    {
+      "path": "work/build_edge_lab.py",
+      "sha256": "9676dc1864510a07412d2e13c7c316622178c19986982d5e7fce8626adcbbd93"
+    },
+    {
+      "path": "work/build_exact_bucket_calibration.py",
+      "sha256": "dbad4c84b2747ca8d46b2338eff4b60e05f6586cf272b65e9668644bb0f7b54b"
+    },
+    {
+      "path": "work/build_fact_confirmed_pair_scorecard.py",
+      "sha256": "cd21d5cea5eaed6c70a70092c4a68808ac1af09e49d0bfc7018cf1f5d17d53eb"
+    },
+    {
+      "path": "work/build_heating_ceiling_peak_radar.py",
+      "sha256": "b61fcd47c17eae506831f7d72cbfb621e158d133047413de78bb9e640175c8b9"
+    },
+    {
+      "path": "work/build_heating_strength_remaining_gain_radar.py",
+      "sha256": "bcef6e3505e8a296bf9b3499237efec3eed6728e1ba3b046ec3c32dc45a2d01d"
+    },
+    {
+      "path": "work/build_multi_degree_choice_shadow.py",
+      "sha256": "4eca1806418316bc6ab3552dda8e2d23146798bc03cedfe64049609c8c61ed40"
+    },
+    {
+      "path": "work/build_next_degree_remaining_gain_shadow.py",
+      "sha256": "c611a23030b3ce7d47c91723c102ffa05ee7a34391716bc59185cca4aafda6bd"
+    },
+    {
+      "path": "work/build_overnight_profit_audit.py",
+      "sha256": "c3e46882b5aed591e74f68ffab0d49294d85a177ef8a222dde068fcb99540c00"
+    },
+    {
+      "path": "work/build_priority_city_comparison.py",
+      "sha256": "d72c04b06970852d911daa40314ff17129f01b7fb2b891e7b7886782bd0feffb"
+    },
+    {
+      "path": "work/build_strategy_ledger.py",
+      "sha256": "4db7d42427a087b7f691db3f5b163df42d58b07f200ac9484a11c28aa3daa4bc"
+    },
+    {
+      "path": "work/build_us_range_flip_radar.py",
+      "sha256": "6102d6dd8c63a969d29d643d1660765849acb1061b6eda658b0c1c2a7095f62b"
+    },
+    {
+      "path": "work/build_weather_dynamics_research.py",
+      "sha256": "b54e0fa05c0905c7bade33a0761de115cccf8b236d8fae96c2fdbc3e05de388a"
+    },
+    {
+      "path": "work/build_weather_strategy_arbiter.py",
+      "sha256": "1288e637f937ede85cba92267e70ce82d9a2c506853b338a84918c72528c5973"
+    },
+    {
+      "path": "work/build_weather_strategy_arbiter_candidate.py",
+      "sha256": "be5620208f3f02d7d79d0dfd1147fc203ba0136c192f1f0825f570550994a83e"
+    },
+    {
+      "path": "work/build_wmkk_city_passport.py",
+      "sha256": "c38c8e7ac632bcf89dcff21d90d5e2a9fb0d6884d56e40bcd271cf44b5474674"
+    },
+    {
+      "path": "work/build_wu_only_lag_shadow.py",
+      "sha256": "50575659d26e261ce590b43f6b3df103e0ce0a2687262d5086d7f3007f834b85"
     }
   ],
   "manifest_id": "server68-active-entrypoints-20260807",
