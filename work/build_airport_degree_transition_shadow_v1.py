@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 from copy import deepcopy
 import hashlib
 import json
+import math
 import os
 import tempfile
 from datetime import date, datetime, time, timezone
@@ -1381,6 +1382,117 @@ def apply_combined_portfolio(
     return actions
 
 
+def _active_position_weather_alignment(
+    event: Mapping[str, Any] | None,
+    position: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Expose adverse post-entry weather facts without mutating the position.
+
+    The monetary entry passport proves what was known at entry.  It must not
+    make a currently active position look green after a newer station-day
+    maximum reaches (NO) or passes (YES) the held exact bucket.  Open-day
+    operational evidence remains provisional and therefore yields
+    ``NO_EVIDENCE``; a finalized official contradiction is ``BROKEN`` because
+    the position should already have been settled or quarantined.
+    """
+
+    key = f"{position.get('settlement_station') or position.get('icao') or ''}|{position.get('market_date') or ''}"
+    if not isinstance(event, Mapping):
+        return {
+            "key": key, "status": "NO_EVIDENCE",
+            "reason": "active_position_current_event_missing",
+        }
+    weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+    raw_value = (
+        weather.get("hko_running_daily_max_c")
+        if str(position.get("settlement_station") or "").upper() == "HKO"
+        else weather.get("operational_running_daily_max_c")
+    )
+    if raw_value is None:
+        raw_value = weather.get("running_daily_max_c")
+    try:
+        value_c = float(raw_value)
+    except (TypeError, ValueError):
+        return {
+            "key": key, "status": "NO_EVIDENCE",
+            "reason": "active_position_operational_running_max_missing",
+        }
+    if not math.isfinite(value_c):
+        return {
+            "key": key, "status": "NO_EVIDENCE",
+            "reason": "active_position_operational_running_max_non_finite",
+        }
+
+    unit = str(position.get("market_temperature_unit") or event.get("market_unit") or "C").upper()
+    value_market = value_c * 9.0 / 5.0 + 32.0 if unit == "F" else value_c
+    label = (
+        str(position.get("bucket_label") or "").strip()
+        .replace("°F", "").replace("°C", "")
+    )
+    rule = str(position.get("bucket_rule") or event.get("bucket_rule") or "")
+    relation: str | None = None
+    try:
+        if unit == "F" and "-" in label:
+            low_text, high_text = label.split("-", 1)
+            low, high = float(low_text), float(high_text)
+            rounded = math.floor(value_market + 0.5)
+            relation = "below" if rounded < low else "above" if rounded > high else "contains"
+        else:
+            bucket = float(label)
+            if rule == "one_decimal_floor":
+                observed = math.floor(value_market)
+                target = math.floor(bucket)
+            else:
+                observed = math.floor(value_market + 0.5)
+                target = math.floor(bucket + 0.5)
+            relation = "below" if observed < target else "above" if observed > target else "contains"
+    except (TypeError, ValueError):
+        return {
+            "key": key, "status": "NO_EVIDENCE",
+            "reason": "active_position_bucket_not_numeric",
+            "bucket_label": position.get("bucket_label"),
+        }
+
+    side = str(position.get("side") or "").upper()
+    if side not in {"YES", "NO"}:
+        return {
+            "key": key, "status": "NO_EVIDENCE",
+            "reason": "active_position_side_unknown",
+            "side": side or None,
+        }
+    adverse = (side == "NO" and relation == "contains") or (
+        side == "YES" and relation == "above"
+    )
+    finalized = weather.get("official_history_finalized") is True
+    if adverse:
+        return {
+            "key": key,
+            "status": "BROKEN" if finalized else "NO_EVIDENCE",
+            "reason": (
+                "finalized_station_day_contradicts_active_position"
+                if finalized else
+                "operational_station_day_adverse_to_active_position"
+            ),
+            "side": side,
+            "bucket_label": position.get("bucket_label"),
+            "operational_running_daily_max_c": value_c,
+            "operational_bucket_relation": relation,
+            "official_history_finalized": finalized,
+            "source_status": weather.get("source_status"),
+        }
+    return {
+        "key": key,
+        "status": "PROVEN",
+        "reason": "current_operational_max_does_not_contradict_active_position",
+        "side": side,
+        "bucket_label": position.get("bucket_label"),
+        "operational_running_daily_max_c": value_c,
+        "operational_bucket_relation": relation,
+        "official_history_finalized": finalized,
+        "source_status": weather.get("source_status"),
+    }
+
+
 def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[str, Any]:
     events = payload.get("events") or []
     invariants: list[dict[str, Any]] = []
@@ -1559,6 +1671,47 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if active_without_executable_exit else
         f"fresh fully executable exit present for active positions={active_keys}"
         if active_keys else "no active positions",
+    )
+    current_events: dict[str, Mapping[str, Any]] = {}
+    for event in events:
+        if not isinstance(event, Mapping):
+            continue
+        weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+        local_date = str(event.get("local_date") or "")
+        stations = {
+            str(event.get("icao") or "").upper(),
+            str(weather.get("settlement_station") or "").upper(),
+            str(weather.get("market_station") or "").upper(),
+        }
+        for station in stations - {""}:
+            current_events[f"{station}|{local_date}"] = event
+    active_weather_alignment = [
+        _active_position_weather_alignment(
+            current_events.get(str(key)) or current_events.get(
+                f"{str(position.get('settlement_station') or position.get('icao') or '').upper()}|{position.get('market_date') or ''}"
+            ),
+            position,
+        )
+        for key, position in (state.get("active_positions") or {}).items()
+        if isinstance(position, Mapping)
+    ]
+    broken_weather_alignment = [
+        row for row in active_weather_alignment if row["status"] == "BROKEN"
+    ]
+    uncertain_weather_alignment = [
+        row for row in active_weather_alignment if row["status"] == "NO_EVIDENCE"
+    ]
+    add(
+        "active_position_current_weather_alignment",
+        "BROKEN" if broken_weather_alignment else
+        "NO_EVIDENCE" if uncertain_weather_alignment else
+        "PROVEN" if active_weather_alignment else "NO_EVIDENCE",
+        f"finalized contradictions={broken_weather_alignment}"
+        if broken_weather_alignment else
+        f"provisional adverse or missing current weather={uncertain_weather_alignment}"
+        if uncertain_weather_alignment else
+        f"current operational weather aligned={active_weather_alignment}"
+        if active_weather_alignment else "no active positions",
     )
     invalid_weather_replacements = [
         str(action.get("exposure_key") or "unknown")

@@ -1128,6 +1128,123 @@ def test_health_breaks_if_weather_priority_is_bypassed_on_replacement() -> None:
     assert health["overall_status"] == "BROKEN"
 
 
+def test_health_surfaces_provisional_weather_adverse_to_active_no_position() -> None:
+    raw = event()
+    raw["weather"].update({
+        "operational_running_daily_max_c": 31.0,
+        "official_history_running_daily_max_c": 30.0,
+        "official_history_finalized": False,
+        "source_status": "operational_fast_available_history_conflict",
+    })
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    built.update({"market_unit": "C", "bucket_rule": "nearest_integer"})
+    state = {
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "icao": "WMKK", "settlement_station": "WMKK",
+                "market_date": "2026-08-03", "market_temperature_unit": "C",
+                "bucket_rule": "nearest_integer", "bucket_label": "31",
+                "side": "NO",
+            }
+        }
+    }
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-weather-adverse",
+        "events": [built],
+        "portfolio_actions": [{
+            "exposure_key": "WMKK|2026-08-03", "action": "HOLD",
+        }],
+    }, state)
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "active_position_current_weather_alignment"
+    )
+    assert invariant["status"] == "NO_EVIDENCE"
+    assert "operational_station_day_adverse_to_active_position" in invariant[
+        "reason"
+    ]
+
+
+def test_health_breaks_if_finalized_weather_contradicts_active_position() -> None:
+    raw = event()
+    raw["weather"].update({
+        "operational_running_daily_max_c": 31.0,
+        "official_history_running_daily_max_c": 31.0,
+        "official_history_finalized": True,
+        "source_status": "official_final_available",
+    })
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    built.update({"market_unit": "C", "bucket_rule": "nearest_integer"})
+    state = {
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "icao": "WMKK", "settlement_station": "WMKK",
+                "market_date": "2026-08-03", "market_temperature_unit": "C",
+                "bucket_rule": "nearest_integer", "bucket_label": "31",
+                "side": "NO",
+            }
+        }
+    }
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-weather-final",
+        "events": [built],
+        "portfolio_actions": [{
+            "exposure_key": "WMKK|2026-08-03", "action": "HOLD",
+        }],
+    }, state)
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "active_position_current_weather_alignment"
+    )
+    assert invariant["status"] == "BROKEN"
+    assert "finalized_station_day_contradicts_active_position" in invariant[
+        "reason"
+    ]
+    assert health["overall_status"] == "BROKEN"
+
+
+def test_health_matches_hko_position_by_settlement_station_and_floor_rule() -> None:
+    raw = event()
+    raw["icao"] = "VHHH"
+    raw["weather"].update({
+        "market_station": "HKO",
+        "settlement_station": "HKO",
+        "hko_running_daily_max_c": 28.9,
+        "official_history_finalized": False,
+    })
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    built.update({"market_unit": "C", "bucket_rule": "one_decimal_floor"})
+    state = {
+        "active_positions": {
+            "HKO|2026-08-03": {
+                "icao": "VHHH", "settlement_station": "HKO",
+                "market_date": "2026-08-03", "market_temperature_unit": "C",
+                "bucket_rule": "one_decimal_floor", "bucket_label": "28°C",
+                "side": "NO",
+            }
+        }
+    }
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-hko-weather-adverse",
+        "events": [built],
+        "portfolio_actions": [{
+            "exposure_key": "HKO|2026-08-03", "action": "HOLD",
+        }],
+    }, state)
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "active_position_current_weather_alignment"
+    )
+    assert invariant["status"] == "NO_EVIDENCE"
+    assert "operational_station_day_adverse_to_active_position" in invariant[
+        "reason"
+    ]
+    assert "active_position_current_event_missing" not in invariant["reason"]
+
+
 def test_health_breaks_if_current_money_started_before_expected_window() -> None:
     health = BUILDER.build_health({
         "capture_generation_id": "g-premature-entry",
