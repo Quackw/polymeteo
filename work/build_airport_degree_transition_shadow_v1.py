@@ -1162,7 +1162,17 @@ def apply_combined_portfolio(
             })
             continue
         if not selection:
-            actions.append({"exposure_key": key, "action": "OBSERVE", "reason": "no_positive_executable_selection"})
+            actions.append({
+                "exposure_key": key,
+                "action": "HOLD" if current is not None else "OBSERVE",
+                "reason": (
+                    "no_positive_executable_replacement"
+                    if current is not None
+                    else "no_positive_executable_selection"
+                ),
+                "token_id": current.get("token_id") if current is not None else None,
+                "observations_retained": True,
+            })
             continue
         selection_contract = selection.get("monetary_shadow_contract") or {}
         if selection_contract.get("status") != "ELIGIBLE":

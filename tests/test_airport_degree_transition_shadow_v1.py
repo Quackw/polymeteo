@@ -1070,6 +1070,44 @@ def test_combined_portfolio_replacement_uses_real_old_bid_before_new_ask() -> No
     assert replacement["replacement_economics"] == economics
 
 
+def test_active_position_without_replacement_is_reported_as_hold() -> None:
+    raw = event()
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    built["single_monetary_shadow_selection"] = None
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-31",
+                "strategy": "CONFIRMED_FACT_LAG_YES",
+                "role": "current_yes",
+                "bucket_label": "31",
+                "side": "YES",
+                "shares": 2.0,
+                "stake_usd": .9,
+                "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+            }
+        },
+    }
+
+    actions = BUILDER.apply_combined_portfolio(
+        [built], [raw], state, fee_rate=.05,
+    )
+
+    assert actions == [{
+        "exposure_key": "WMKK|2026-08-03",
+        "action": "HOLD",
+        "reason": "no_positive_executable_replacement",
+        "token_id": "yes-31",
+        "observations_retained": True,
+    }]
+    assert state["active_positions"]["WMKK|2026-08-03"]["token_id"] == "yes-31"
+
+
 def test_replacement_cannot_leave_more_likely_degree_for_cheaper_tail() -> None:
     raw = event()
     raw["probability_surface"]["rows"] = [
