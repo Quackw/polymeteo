@@ -107,6 +107,8 @@ def main() -> int:
                 os.environ.get("WEATHER_HUNT_HOT_IDLE_INTERVAL_SEC", "60"),
                 "--initial-delay-sec",
                 os.environ.get("WEATHER_HUNT_HOT_START_DELAY_SEC", "0"),
+                "--max-load",
+                os.environ.get("WEATHER_HUNT_HOT_MAX_LOAD", "2.0"),
             ],
             restart_delay_sec=10,
         ),

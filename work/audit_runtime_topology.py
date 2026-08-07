@@ -66,6 +66,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "OBSERVER",
         (
+            "weather-hunt",
             "shadow",
             "radar",
             "research",
@@ -167,6 +168,75 @@ def run_text(*args: str) -> str:
     ).stdout
 
 
+def systemd_service_row(
+    service: str,
+    *,
+    timer: str | None,
+    listed_state: str,
+    recent_oom_counts: Counter[str],
+) -> dict[str, Any]:
+    unit_text = run_text("systemctl", "cat", service)
+    exec_lines = [
+        item.strip().split("=", 1)[1]
+        for item in unit_text.splitlines()
+        if item.strip().startswith("ExecStart=") and item.strip() != "ExecStart="
+    ]
+    environment = [
+        item.strip().split("=", 1)[1]
+        for item in unit_text.splitlines()
+        if item.strip().startswith("Environment=")
+    ]
+    runtime_properties: dict[str, str] = {}
+    for property_line in run_text(
+        "systemctl",
+        "show",
+        service,
+        "-p",
+        "MemoryPeak",
+        "-p",
+        "MemoryMax",
+        "-p",
+        "Result",
+        "-p",
+        "ExecMainStatus",
+        "-p",
+        "ActiveState",
+        "-p",
+        "SubState",
+        "-p",
+        "NRestarts",
+    ).splitlines():
+        key, separator, value = property_line.partition("=")
+        if separator:
+            runtime_properties[key] = value
+    memory_peak = runtime_properties.get("MemoryPeak", "")
+    memory_max = runtime_properties.get("MemoryMax", "")
+    return {
+        "timer": timer,
+        "service": service,
+        "listed_state": listed_state,
+        "active": True,
+        "exec_start": exec_lines[-1] if exec_lines else "",
+        "all_exec_start": exec_lines,
+        "environment": environment,
+        "fragment_path": run_text(
+            "systemctl", "show", service, "-p", "FragmentPath", "--value"
+        ).strip(),
+        "memory_peak_bytes": int(memory_peak) if memory_peak.isdigit() else None,
+        "memory_max_bytes": int(memory_max) if memory_max.isdigit() else None,
+        "last_result": runtime_properties.get("Result") or None,
+        "exec_main_status": int(runtime_properties["ExecMainStatus"])
+        if runtime_properties.get("ExecMainStatus", "").lstrip("-").isdigit()
+        else None,
+        "active_state": runtime_properties.get("ActiveState") or None,
+        "sub_state": runtime_properties.get("SubState") or None,
+        "restart_count": int(runtime_properties["NRestarts"])
+        if runtime_properties.get("NRestarts", "").isdigit()
+        else None,
+        "recent_kernel_oom_events_24h": recent_oom_counts.get(service, 0),
+    }
+
+
 def systemd_snapshot() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     recent_oom_counts = Counter(
@@ -190,70 +260,27 @@ def systemd_snapshot() -> list[dict[str, Any]]:
             continue
         if run_text("systemctl", "is-active", name).strip() != "active":
             continue
-        service = f"{name[:-6]}.service"
-        unit_text = run_text("systemctl", "cat", service)
-        exec_lines = [
-            item.strip().split("=", 1)[1]
-            for item in unit_text.splitlines()
-            if item.strip().startswith("ExecStart=") and item.strip() != "ExecStart="
-        ]
-        environment = [
-            item.strip().split("=", 1)[1]
-            for item in unit_text.splitlines()
-            if item.strip().startswith("Environment=")
-        ]
-        runtime_properties: dict[str, str] = {}
-        for property_line in run_text(
-            "systemctl",
-            "show",
-            service,
-            "-p",
-            "MemoryPeak",
-            "-p",
-            "MemoryMax",
-            "-p",
-            "Result",
-            "-p",
-            "ExecMainStatus",
-            "-p",
-            "ActiveState",
-            "-p",
-            "SubState",
-            "-p",
-            "NRestarts",
-        ).splitlines():
-            key, separator, value = property_line.partition("=")
-            if separator:
-                runtime_properties[key] = value
-        memory_peak = runtime_properties.get("MemoryPeak", "")
-        memory_max = runtime_properties.get("MemoryMax", "")
         rows.append(
-            {
-                "timer": name,
-                "service": service,
-                "listed_state": listed_state,
-                "active": True,
-                "exec_start": exec_lines[-1] if exec_lines else "",
-                "all_exec_start": exec_lines,
-                "environment": environment,
-                "fragment_path": run_text(
-                    "systemctl", "show", service, "-p", "FragmentPath", "--value"
-                ).strip(),
-                "memory_peak_bytes": int(memory_peak) if memory_peak.isdigit() else None,
-                "memory_max_bytes": int(memory_max) if memory_max.isdigit() else None,
-                "last_result": runtime_properties.get("Result") or None,
-                "exec_main_status": int(runtime_properties["ExecMainStatus"])
-                if runtime_properties.get("ExecMainStatus", "").lstrip("-").isdigit()
-                else None,
-                "active_state": runtime_properties.get("ActiveState") or None,
-                "sub_state": runtime_properties.get("SubState") or None,
-                "restart_count": int(runtime_properties["NRestarts"])
-                if runtime_properties.get("NRestarts", "").isdigit()
-                else None,
-                "recent_kernel_oom_events_24h": recent_oom_counts.get(
-                    service, 0
-                ),
-            }
+            systemd_service_row(
+                f"{name[:-6]}.service",
+                timer=name,
+                listed_state=listed_state,
+                recent_oom_counts=recent_oom_counts,
+            )
+        )
+    # The long-running supervisor is not timer-backed.  Omitting it made a
+    # healthy timer census look complete while two worker loops remained
+    # outside the runtime ownership map.
+    for service in ("weather-hunt.service",):
+        if run_text("systemctl", "is-active", service).strip() != "active":
+            continue
+        rows.append(
+            systemd_service_row(
+                service,
+                timer=None,
+                listed_state="direct-service",
+                recent_oom_counts=recent_oom_counts,
+            )
         )
     return rows
 
@@ -725,7 +752,9 @@ def build_report(
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
         "status": overall,
         "summary": {
-            "active_timers": len(inspected),
+            "active_units": len(inspected),
+            "active_timers": sum(bool(row.get("timer")) for row in inspected),
+            "active_direct_services": sum(not bool(row.get("timer")) for row in inspected),
             "roles": dict(sorted(role_counts.items())),
             "states": dict(sorted(counts.items())),
             "money_capable_units": sum(row["money_capable"] for row in inspected),
@@ -825,7 +854,9 @@ def render_markdown(report: dict[str, Any]) -> str:
         "# Polymeteo runtime topology audit",
         "",
         f"- status: **{report['status']}**",
+        f"- active audited units: **{summary['active_units']}**",
         f"- active timers: **{summary['active_timers']}**",
+        f"- active direct services: **{summary['active_direct_services']}**",
         f"- money-capable state writers: **{summary['money_capable_units']}**",
         f"- shared write targets: **{summary['shared_write_targets']}**",
         f"- real side-effect units: **{summary['external_side_effect_units']}**",

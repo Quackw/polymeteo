@@ -13,8 +13,26 @@
       "sha256": "73574eff28ceb986a17a70dcce6054236d02e7626cf99d0115d4d3909a2fb119"
     },
     {
+      "path": "deploy/bin/weather_hunt_supervisor.py",
+      "sha256": "caff3c39f916a5a5473e7cea999b4eb6944e05bf393f179a4b7c04d7cdddeb7d"
+    },
+    {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
       "sha256": "9e3f5a7cfdc9874e54599a9d0c794321181152b449846e631f52643188400d7c"
+    },
+    {
+      "path": "runtime_snapshot/run_hot_city_watch_loop.py",
+      "runtime_paths": [
+        "work/run_hot_city_watch_loop.py"
+      ],
+      "sha256": "d94b6cd43adbf90f964ba526a877947e006aa1674d32b667a36ac733a07fa811"
+    },
+    {
+      "path": "runtime_snapshot/run_live_preprint_pult_loop.py",
+      "runtime_paths": [
+        "work/run_live_preprint_pult_loop.py"
+      ],
+      "sha256": "67268cc22345c6c45004613a073fa6a2bf1665f6ee81670842de76bb326f3460"
     },
     {
       "path": "scripts/build_atomic_probability_passport.py",
@@ -110,7 +128,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "f622d2e11d3ea1020086b0770f5f325e59f39142956fc55edf82e9ce2a6f925e"
+      "sha256": "b36706332b5d48a68763c2772be79dc9b5eb6b3ca3c9818c0296034478975680"
     },
     {
       "path": "work/aviation_weather_enrichment.py",

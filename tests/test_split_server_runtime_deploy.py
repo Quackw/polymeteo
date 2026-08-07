@@ -34,6 +34,9 @@ def test_weather_hunt_observer_is_decoupled_from_executor_python():
     assert "/opt/polymeteo_executor/.venv" not in unit
     assert "POLYMETEO_LIVE_TRADING_ENABLED=false" in unit
     assert "POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false" in unit
+    assert "WEATHER_HUNT_HOT_INTERVAL_SEC=600" in unit
+    assert "WEATHER_HUNT_HOT_IDLE_INTERVAL_SEC=600" in unit
+    assert "WEATHER_HUNT_HOT_MAX_LOAD=2.0" in unit
 
 
 def test_release_activation_verifies_all_safety_flags():

@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "a53d35bef712bf933b35a6b0d57c125850075b1db97e199074ef39ccc0c3a8be"
+      "sha256": "c707c39bff31a7517c64a48d8550a06d5495e88903091fa87f6bbba8e5960401"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -33,6 +33,15 @@
       "sha256": "1d7f72f92b9b9f472f3057eb80493096bd335af3ad6bc70a14310f4bad0c1715"
     },
     {
+      "path": "deploy/bin/weather_hunt_supervisor.py",
+      "sha256": "caff3c39f916a5a5473e7cea999b4eb6944e05bf393f179a4b7c04d7cdddeb7d"
+    },
+    {
+      "path": "deploy/systemd/weather-hunt.service",
+      "installed_path": "/etc/systemd/system/weather-hunt.service",
+      "sha256": "d36d01a5ac21983518efba54c06aa6f07c5d0c0ad409564429ac31d804915a2e"
+    },
+    {
       "path": "deploy/systemd/weather-hunt-recover.service",
       "installed_path": "/etc/systemd/system/weather-hunt-recover.service",
       "sha256": "105b0dbf70d5b08503a585235a524d6ea05aa7c08e940b6ba2f28da061b3e0d6"
@@ -48,12 +57,22 @@
       "sha256": "f050db40199aff4036950897a043092d5cadfa838de4788b3b6e8b71e9761275"
     },
     {
+      "path": "runtime_snapshot/run_hot_city_watch_loop.py",
+      "installed_path": "/opt/weather-hunt/new-chat/work/run_hot_city_watch_loop.py",
+      "sha256": "d94b6cd43adbf90f964ba526a877947e006aa1674d32b667a36ac733a07fa811"
+    },
+    {
+      "path": "runtime_snapshot/run_live_preprint_pult_loop.py",
+      "installed_path": "/opt/weather-hunt/new-chat/work/run_live_preprint_pult_loop.py",
+      "sha256": "67268cc22345c6c45004613a073fa6a2bf1665f6ee81670842de76bb326f3460"
+    },
+    {
       "path": "work/audit_runtime_code_identity.py",
       "sha256": "5fd5f89a00fe32704af6c36ccbcf8a2536b7edc36d74a6c2aa1ceaabf4f42f0e"
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "f622d2e11d3ea1020086b0770f5f325e59f39142956fc55edf82e9ce2a6f925e"
+      "sha256": "b36706332b5d48a68763c2772be79dc9b5eb6b3ca3c9818c0296034478975680"
     },
     {
       "path": "work/aviation_weather_enrichment.py",

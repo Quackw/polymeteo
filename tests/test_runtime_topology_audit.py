@@ -11,6 +11,7 @@ from work.audit_runtime_topology import (
     inferred_source_write_targets,
     load_snapshot,
     owned_write_targets,
+    systemd_service_row,
     write_targets,
 )
 
@@ -157,6 +158,47 @@ def test_reconciliation_consumed_cohort_state_and_report_are_not_owned() -> None
 
 def test_forward_score_is_registered_as_read_only_observer() -> None:
     assert classify("weather-source-aligned-v12-forward-score.service") == "OBSERVER"
+
+
+def test_weather_hunt_direct_service_is_registered_as_observer() -> None:
+    assert classify("weather-hunt.service") == "OBSERVER"
+
+
+def test_direct_service_row_has_no_fake_timer(monkeypatch) -> None:
+    responses = {
+        ("systemctl", "cat", "weather-hunt.service"): (
+            "[Service]\n"
+            "Environment=POLYMETEO_LIVE_TRADING_ENABLED=false\n"
+            "ExecStart=/usr/bin/python3 /tmp/observer.py\n"
+        ),
+        (
+            "systemctl", "show", "weather-hunt.service", "-p", "MemoryPeak",
+            "-p", "MemoryMax", "-p", "Result", "-p", "ExecMainStatus",
+            "-p", "ActiveState", "-p", "SubState", "-p", "NRestarts",
+        ): (
+            "MemoryPeak=100\nMemoryMax=200\nResult=success\nExecMainStatus=0\n"
+            "ActiveState=active\nSubState=running\nNRestarts=0\n"
+        ),
+        (
+            "systemctl", "show", "weather-hunt.service", "-p", "FragmentPath",
+            "--value",
+        ): "/etc/systemd/system/weather-hunt.service\n",
+    }
+    monkeypatch.setattr(
+        "work.audit_runtime_topology.run_text",
+        lambda *args: responses.get(args, ""),
+    )
+
+    result = systemd_service_row(
+        "weather-hunt.service",
+        timer=None,
+        listed_state="direct-service",
+        recent_oom_counts={},
+    )
+
+    assert result["timer"] is None
+    assert result["active_state"] == "active"
+    assert result["restart_count"] == 0
 
 
 def test_forward_score_consumes_v12_journal_without_claiming_writer_ownership() -> None:

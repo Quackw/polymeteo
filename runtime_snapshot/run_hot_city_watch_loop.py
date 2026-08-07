@@ -57,8 +57,16 @@ def read_csv(path: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def main_cycle_is_busy(date_str: str) -> bool:
-    """Avoid rebuilding broad reports while the main observer owns them."""
+def main_cycle_has_recent_broad_coverage(
+    date_str: str, *, max_age_seconds: int = 900,
+) -> bool:
+    """Treat a fresh main-cycle report as ownership of the broad report chain.
+
+    The hot loop is a fallback observer, not a second owner of the same forty
+    derived boards.  Source-specific HKO/WU/METAR and order-book timers run
+    independently, so deferring this duplicate chain does not discard source
+    observations.
+    """
     path = OUT / f"weather_live_preprint_loop_{date_str}.json"
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -66,7 +74,20 @@ def main_cycle_is_busy(date_str: str) -> bool:
     except (OSError, TypeError, ValueError, json.JSONDecodeError):
         return False
     age_seconds = (datetime.now(timezone.utc) - generated.astimezone(timezone.utc)).total_seconds()
-    return payload.get("status") == "running" and 0 <= age_seconds <= 900
+    return 0 <= age_seconds <= max_age_seconds
+
+
+def server_load_is_high(max_load: float) -> bool:
+    """Fail safe when the host is already busy with source/book capture."""
+
+    if max_load <= 0:
+        return False
+    try:
+        return os.getloadavg()[0] >= max_load
+    except (AttributeError, OSError):
+        # Platforms without load average retain the previous behaviour.  The
+        # recent-main-cycle ownership check still prevents duplicate work.
+        return False
 
 
 def write_json(path: Path, payload: Any) -> None:
@@ -158,6 +179,12 @@ def main() -> None:
     parser.add_argument("--interval-sec", type=int, default=20)
     parser.add_argument("--idle-interval-sec", type=int, default=60)
     parser.add_argument("--initial-delay-sec", type=int, default=0)
+    parser.add_argument(
+        "--max-load",
+        type=float,
+        default=2.0,
+        help="defer duplicate derived boards at or above this 1-minute load",
+    )
     parser.add_argument("--cycles", type=int, default=0, help="0 means forever")
     args = parser.parse_args()
 
@@ -202,15 +229,25 @@ def main() -> None:
                 status = "error"
             else:
                 hot_rows = read_csv(paths["hot_csv"])
-                defer_broad_steps = bool(hot_rows) and main_cycle_is_busy(date_str)
+                recent_main_coverage = bool(hot_rows) and main_cycle_has_recent_broad_coverage(date_str)
+                high_server_load = bool(hot_rows) and server_load_is_high(args.max_load)
+                defer_broad_steps = recent_main_coverage or high_server_load
                 if defer_broad_steps:
-                    mode = "hot_deferred_main_cycle"
+                    mode = (
+                        "hot_deferred_recent_main_cycle"
+                        if recent_main_coverage
+                        else "hot_deferred_server_load"
+                    )
                     steps.append(
                         {
                             "name": "defer_broad_steps_while_main_cycle_runs",
                             "status": "deferred",
                             "duration_sec": 0,
-                            "stdout_tail": "main observer is rebuilding shared reports",
+                            "stdout_tail": (
+                                "fresh main observer cycle owns shared derived reports"
+                                if recent_main_coverage
+                                else f"server 1-minute load is at or above {args.max_load}"
+                            ),
                             "stderr_tail": "",
                         }
                     )

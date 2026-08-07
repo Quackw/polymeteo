@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import subprocess
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -112,3 +114,51 @@ def test_hot_loop_never_calls_blocking_integrity_result_ok(monkeypatch) -> None:
 
     assert result["status"] == "degraded"
     assert result["returncode"] == 2
+
+
+def test_hot_loop_recognizes_fresh_main_cycle_as_broad_owner(
+    monkeypatch, tmp_path: Path,
+) -> None:
+    module = load_runtime_module("run_hot_city_watch_loop.py")
+    monkeypatch.setattr(module, "OUT", tmp_path)
+    date_str = "2026-08-07"
+    (tmp_path / f"weather_live_preprint_loop_{date_str}.json").write_text(
+        json.dumps(
+            {
+                "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+                "status": "warning_integrity_incomplete",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert module.main_cycle_has_recent_broad_coverage(date_str)
+
+
+def test_hot_loop_does_not_accept_stale_main_cycle(
+    monkeypatch, tmp_path: Path,
+) -> None:
+    module = load_runtime_module("run_hot_city_watch_loop.py")
+    monkeypatch.setattr(module, "OUT", tmp_path)
+    date_str = "2026-08-07"
+    (tmp_path / f"weather_live_preprint_loop_{date_str}.json").write_text(
+        json.dumps(
+            {
+                "generated_at_utc": (
+                    datetime.now(timezone.utc) - timedelta(hours=1)
+                ).isoformat(),
+                "status": "ok",
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    assert not module.main_cycle_has_recent_broad_coverage(date_str)
+
+
+def test_hot_loop_defers_at_configured_server_load(monkeypatch) -> None:
+    module = load_runtime_module("run_hot_city_watch_loop.py")
+    monkeypatch.setattr(module.os, "getloadavg", lambda: (2.5, 1.0, 0.5))
+
+    assert module.server_load_is_high(2.0)
+    assert not module.server_load_is_high(3.0)
