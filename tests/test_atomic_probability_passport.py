@@ -107,6 +107,25 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     assert event["weather"]["source_snapshot_utc"] == (
         "2026-08-03T13:55:00+00:00"
     )
+    assert event["model"]["forecast_models"] == ["ifs", "aifs"]
+
+
+def test_herbie_requires_explicit_decision_influence_permission() -> None:
+    source = payload()
+    for item in source["rows"]:
+        item["model_features"]["herbie"]["decision_influence"] = True
+
+    result = build_atomic_probability_passport(
+        source,
+        calibration_loader=calibration,
+        reference_utc=NOW,
+    )
+
+    assert result["events"][0]["model"]["forecast_models"] == [
+        "ifs",
+        "aifs",
+        "herbie",
+    ]
 
 
 def test_incompatible_gfs_error_memory_cannot_shift_ifs_aifs_herbie_surface() -> None:

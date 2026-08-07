@@ -1,0 +1,31 @@
+{
+  "schema_version": "runtime_retired_units_manifest_v1",
+  "scope": "paper_shadow_runtime_only",
+  "entries": [
+    {
+      "timer": "weather-wu-exact-reentry-shadow.timer",
+      "service": "weather-wu-exact-reentry-shadow.service",
+      "retired_at_utc": "2026-08-07T01:00:00+00:00",
+      "reason": "failed paper hypothesis: 10 wins, 551 losses, realized PnL -509.554216 USD",
+      "history_preserved": true,
+      "state_sha256": "f3439d53e66ffa89348d01e05a807b32caf2c34c8880670476933dbe66cc3d0a"
+    },
+    {
+      "timer": "weather-noaa-wrh-moscow.timer",
+      "service": "weather-noaa-wrh-moscow.service",
+      "retired_at_utc": "2026-08-07T02:00:00+00:00",
+      "reason": "source unavailable: 5628/5628 captures lacked observations; latest upstream response HTTP 403",
+      "history_preserved": true,
+      "latest_sha256": "93e40b4bbdf87d0afe075a284e02f54fab7f69f3069bb6167bdfd36160eb83bc",
+      "history_sha256": "d74a572072eebc8e5e7733bc5a0ba91584800a1fcb89967da741b669e4c82b94"
+    }
+  ],
+  "safety": {
+    "paper_only": true,
+    "observations_deleted": false,
+    "telegram_sent": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "live_changed": false
+  }
+}

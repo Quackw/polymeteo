@@ -6,15 +6,31 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "0aa3fa744ece31cd628b86e205ddd446d978bef7324c71f1be9568f4ef04ea77"
+      "sha256": "333f02e1746b693a96a483dd3bdb394d7303497893f0f7e06598f8613a835b15"
+    },
+    {
+      "path": "config/runtime_retired_units_manifest.json",
+      "sha256": "128a771c214edda3d9178ac22d0e0780dc869903e2141aab52efd914419c7c2d"
     },
     {
       "path": "config/v12_replacement_economics_observer_epoch.json",
       "sha256": "cbcc41cd1b69e83a2012df397426a12c6fa740f84293f479dfb377ae9a3d82c8"
     },
     {
+      "path": "core/atomic_probability_passport.py",
+      "sha256": "47f02125a1e47a322a4324e45c5d1e7baed975b62e5113857833f1cec5daf423"
+    },
+    {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
       "sha256": "9e3f5a7cfdc9874e54599a9d0c794321181152b449846e631f52643188400d7c"
+    },
+    {
+      "path": "deploy/bin/pull_compute_worker_outputs.py",
+      "sha256": "58ccbbff0a003790430a2358cbe5a31a6905df3ed050b072e6e87d66ed60ee43"
+    },
+    {
+      "path": "deploy/bin/publish_compute_worker_manifest.py",
+      "sha256": "1d7f72f92b9b9f472f3057eb80493096bd335af3ad6bc70a14310f4bad0c1715"
     },
     {
       "path": "deploy/systemd/weather-hunt-recover.service",
@@ -24,7 +40,7 @@
     {
       "path": "deploy/systemd/weather-paper-evidence-health.service",
       "installed_path": "/etc/systemd/system/weather-paper-evidence-health.service",
-      "sha256": "0d921eefe3626cbe7ba369487708480348adc3508aa8dbc76b05172aff8e267c"
+      "sha256": "4c1018120d346d0022bfae0e2e95dea1b857927cee6ebf7a4e4f8f9f4c9b928e"
     },
     {
       "path": "deploy/systemd/weather-source-aligned-v12-forward-score.service",
@@ -37,7 +53,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "59dcafb5cb4dc7f0390a62a3c73131aaa6d0ab7c116dc7a8b7d4decdc5c00ed0"
+      "sha256": "f622d2e11d3ea1020086b0770f5f325e59f39142956fc55edf82e9ce2a6f925e"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -46,6 +62,22 @@
     {
       "path": "work/build_paper_evidence_health.py",
       "sha256": "fca9bafeb7d619ce5b7607cfe246a7adb39b62f5373142fc84ebc721a0c81b87"
+    },
+    {
+      "path": "work/build_herbie_live_fusion.py",
+      "sha256": "a98ac1f52fc39c231fa0700ff4e36897de8449002ce16f5379c924db0d2f1db0"
+    },
+    {
+      "path": "work/capture_us_official_sources.py",
+      "sha256": "fc57e3de36284e7cc678bfb13ab63c42ca22bdceecea9b20e7fce4f907b54e88"
+    },
+    {
+      "path": "work/capture_weather_source_provenance_shadow.py",
+      "sha256": "51ec7c8fae6099b0ca44e95081b902b4397ecd233476f42c92b4887767237c27"
+    },
+    {
+      "path": "work/capture_temperature_ladder_books.py",
+      "sha256": "b39b2b4dfc68094cd6c724583b62a8641ba61ba879ce3f18b9a3bb4bdff98635"
     },
     {
       "path": "work/build_weatherbuck_market_hybrid.py",

@@ -871,11 +871,15 @@ def enrich_targets(
     for target in targets:
         key=(str(target.get("icao") or "").upper(),str(target.get("local_date") or ""));strike=normalized_bucket_c(target);interval=bucket_interval_c(target);side=str(target.get("side") or "").upper();i,a,h=ifs.get(key,{}),aifs.get(key,{}),herbie.get(key,{})
         iv,av,hv=fnum(i.get("tmax_c")),fnum(a.get("tmax_c")),fnum(h.get("adjusted_tmax_c"))
-        probability = exact_bucket_probability([x for x in (iv, av, hv) if x is not None], strike, str(target.get("market_unit") or "C"), interval)
+        herbie_decision_influence = h.get("decision_influence") is True
+        probability_values = [x for x in (iv, av) if x is not None]
+        if herbie_decision_influence and hv is not None:
+            probability_values.append(hv)
+        probability = exact_bucket_probability(probability_values, strike, str(target.get("market_unit") or "C"), interval)
         ir,ia=fresh_relation(iv,strike,side,interval,i.get("cycle_utc"),weather_time); ar,aa=fresh_relation(av,strike,side,interval,a.get("cycle_utc"),weather_time); hr,ha=fresh_relation(hv,strike,side,interval,h.get("cycle_utc"),weather_time)
         interval_payload=None if not interval else {"low":interval[0],"high":interval[1]}
         native_interval = bucket_interval_market_unit(target, interval)
-        features={"captured_with_book":True,"bucket_interval_c":interval_payload,"exact_bucket_probability":probability,"ifs":{"tmax_c":iv,"relation":ir,"cycle_age_hours":ia,"cycle_utc":i.get("cycle_utc"),"generated_at_utc":i.get("generated_at_utc")},"aifs":{"tmax_c":av,"relation":ar,"cycle_age_hours":aa,"cycle_utc":a.get("cycle_utc"),"generated_at_utc":a.get("generated_at_utc")},"herbie":{"adjusted_tmax_c":hv,"relation":hr,"cycle_age_hours":ha,"cycle_utc":h.get("cycle_utc"),"source_snapshot_utc":hm,"fusion_status":h.get("fusion_status")}}
+        features={"captured_with_book":True,"bucket_interval_c":interval_payload,"exact_bucket_probability":probability,"ifs":{"tmax_c":iv,"relation":ir,"cycle_age_hours":ia,"cycle_utc":i.get("cycle_utc"),"generated_at_utc":i.get("generated_at_utc")},"aifs":{"tmax_c":av,"relation":ar,"cycle_age_hours":aa,"cycle_utc":a.get("cycle_utc"),"generated_at_utc":a.get("generated_at_utc")},"herbie":{"adjusted_tmax_c":hv,"relation":hr,"cycle_age_hours":ha,"cycle_utc":h.get("cycle_utc"),"source_snapshot_utc":hm,"fusion_status":h.get("fusion_status"),"decision_influence":herbie_decision_influence,"bias_truth_policy":h.get("bias_truth_policy")}}
         facts = weather_snapshot(target,states,weather_time,dm,official,guidance)
         facts["wu_fast_current"] = wu_fast_current_snapshot(
             key[0], key[1], wu_fast_current, weather_time

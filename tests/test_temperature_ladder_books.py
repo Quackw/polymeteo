@@ -574,6 +574,62 @@ def test_exact_bucket_probability_respects_fahrenheit_width():
     assert c["probability"] > f["probability"] > 0
 
 
+def test_herbie_observation_without_permission_is_excluded_from_probability(
+    monkeypatch,
+):
+    def latest_model(path):
+        name = str(path)
+        value = 30.0 if "ifs_tmax" in name and "aifs" not in name else 30.2
+        return {
+            ("KATL", "2026-08-07"): {
+                "tmax_c": value,
+                "cycle_utc": "2026-08-07T00:00:00+00:00",
+            }
+        }
+
+    monkeypatch.setattr(MODULE, "latest_model", latest_model)
+    monkeypatch.setattr(
+        MODULE,
+        "latest_herbie",
+        lambda _path: {
+            ("KATL", "2026-08-07"): {
+                "adjusted_tmax_c": 40.0,
+                "cycle_utc": "2026-08-07T00:00:00+00:00",
+                "decision_influence": False,
+                "bias_truth_policy": "official_final_only",
+            }
+        },
+    )
+    monkeypatch.setattr(MODULE, "load_day_state", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_official", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_us_guidance", lambda _paths: {})
+    monkeypatch.setattr(MODULE, "load_wu_history_confirm", lambda _path: {})
+    monkeypatch.setattr(MODULE, "load_wu_fast_current", lambda _path: {})
+    monkeypatch.setattr(
+        MODULE, "now_utc", lambda: "2026-08-07T01:00:00+00:00"
+    )
+
+    row = MODULE.enrich_targets(
+        [
+            {
+                "icao": "KATL",
+                "city": "Atlanta",
+                "local_date": "2026-08-07",
+                "market_unit": "C",
+                "bucket_c": 30,
+                "bucket_label": "30°C",
+                "side": "YES",
+            }
+        ]
+    )[0]
+
+    probability = row["model_features"]["exact_bucket_probability"]
+    herbie = row["model_features"]["herbie"]
+    assert probability["model_count"] == 2
+    assert herbie["adjusted_tmax_c"] == 40.0
+    assert herbie["decision_influence"] is False
+
+
 def test_hko_decimal_bucket_uses_floor_ranges_not_half_degree_rounding():
     exact = MODULE.bucket_interval_c({
         "icao": "HKO", "bucket_c": 28, "bucket_label": "28°C", "market_unit": "C"

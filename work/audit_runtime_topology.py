@@ -278,9 +278,33 @@ def load_canonical_entrypoints(path: Path) -> dict[str, str]:
             continue
         entry_path = str(entry.get("path") or "").strip().lstrip("/")
         sha256 = str(entry.get("sha256") or "").strip().lower()
-        if entry_path and re.fullmatch(r"[0-9a-f]{64}", sha256):
-            output[entry_path] = sha256
+        if not entry_path or not re.fullmatch(r"[0-9a-f]{64}", sha256):
+            continue
+        output[entry_path] = sha256
+        runtime_paths = entry.get("runtime_paths") or []
+        if not isinstance(runtime_paths, list):
+            raise ValueError("canonical entrypoint runtime_paths must be a list")
+        for runtime_path in runtime_paths:
+            alias = str(runtime_path or "").strip().lstrip("/")
+            if alias:
+                output[alias] = sha256
     return output
+
+
+def load_retired_units(path: Path) -> set[str]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    entries = payload.get("entries") if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        raise ValueError("retired unit manifest must contain entries")
+    retired: set[str] = set()
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        for key in ("timer", "service"):
+            unit = str(entry.get(key) or "").strip()
+            if unit:
+                retired.add(unit)
+    return retired
 
 
 def classify(service: str) -> str:
@@ -590,6 +614,7 @@ def build_report(
     rows: list[dict[str, Any]],
     project_root: Path,
     canonical_entrypoints: dict[str, str] | None = None,
+    retired_units: set[str] | None = None,
 ) -> dict[str, Any]:
     inspected = [
         inspect_unit(
@@ -601,6 +626,13 @@ def build_report(
     ]
     now_timestamp = datetime.now(timezone.utc).timestamp()
     for row in inspected:
+        if retired_units and (
+            row.get("timer") in retired_units or row.get("service") in retired_units
+        ):
+            row["evidence_state"] = "BROKEN"
+            row["reasons"] = sorted(
+                set(row["reasons"] + ["retired_unit_reactivated"])
+            )
         target_runtime: list[dict[str, Any]] = []
         for target in row["write_targets"]:
             path = Path(target)
@@ -738,6 +770,10 @@ def build_report(
                 for row in inspected
                 for identity in row.get("entrypoint_identities", [])
             ),
+            "retired_units_reactivated": sum(
+                "retired_unit_reactivated" in row.get("reasons", [])
+                for row in inspected
+            ),
         },
         "resource_warnings": {
             "write_targets_over_512mib": large_targets,
@@ -818,6 +854,7 @@ def main() -> int:
     parser.add_argument("--project-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--canonical-entrypoint-manifest", type=Path)
+    parser.add_argument("--retired-unit-manifest", type=Path)
     parser.add_argument("--output-json", type=Path)
     parser.add_argument("--output-md", type=Path)
     parser.add_argument("--fail-on-broken", action="store_true")
@@ -828,7 +865,17 @@ def main() -> int:
         if args.canonical_entrypoint_manifest
         else None
     )
-    report = build_report(rows, args.project_root, canonical_entrypoints)
+    retired_units = (
+        load_retired_units(args.retired_unit_manifest)
+        if args.retired_unit_manifest
+        else None
+    )
+    report = build_report(
+        rows,
+        args.project_root,
+        canonical_entrypoints,
+        retired_units,
+    )
     if args.output_json:
         atomic_text(args.output_json, json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
     if args.output_md:

@@ -6,6 +6,8 @@ from work.audit_runtime_topology import (
     build_report,
     classify,
     inspect_unit,
+    load_canonical_entrypoints,
+    load_retired_units,
     inferred_source_write_targets,
     load_snapshot,
     owned_write_targets,
@@ -38,6 +40,59 @@ def test_load_snapshot_accepts_previous_topology_report(tmp_path: Path) -> None:
     )
 
     assert load_snapshot(snapshot) == [{"service": "weather-test.service"}]
+
+
+def test_canonical_manifest_accepts_identical_runtime_path_aliases(
+    tmp_path: Path,
+) -> None:
+    manifest = tmp_path / "manifest.json"
+    digest = hashlib.sha256(b"canonical code\n").hexdigest()
+    manifest.write_text(
+        (
+            '{"entries":[{"path":"scripts/source.py","sha256":"'
+            + digest
+            + '","runtime_paths":["work/source.py"]}]}'
+        ),
+        encoding="utf-8",
+    )
+
+    loaded = load_canonical_entrypoints(manifest)
+
+    assert loaded == {
+        "scripts/source.py": digest,
+        "work/source.py": digest,
+    }
+
+
+def test_retired_unit_reactivation_is_broken(tmp_path: Path) -> None:
+    script = tmp_path / "observer.py"
+    script.write_text("print('observation')\n", encoding="utf-8")
+    digest = hashlib.sha256(script.read_bytes()).hexdigest()
+    report = build_report(
+        [row("weather-retired-shadow.service", f"python {script}")],
+        tmp_path,
+        {"observer.py": digest},
+        {"weather-retired-shadow.timer"},
+    )
+
+    unit = report["units"][0]
+    assert unit["evidence_state"] == "BROKEN"
+    assert "retired_unit_reactivated" in unit["reasons"]
+    assert report["summary"]["retired_units_reactivated"] == 1
+
+
+def test_load_retired_units_registers_timer_and_service(tmp_path: Path) -> None:
+    manifest = tmp_path / "retired.json"
+    manifest.write_text(
+        '{"entries":[{"timer":"weather-old.timer",'
+        '"service":"weather-old.service"}]}',
+        encoding="utf-8",
+    )
+
+    assert load_retired_units(manifest) == {
+        "weather-old.timer",
+        "weather-old.service",
+    }
 
 
 def test_unknown_active_unit_is_not_false_green(tmp_path: Path) -> None:

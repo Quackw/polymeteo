@@ -119,7 +119,10 @@ def _model_values(row: Mapping[str, Any]) -> tuple[list[float], list[str]]:
     values = []
     identities = []
     for name, key in (("ifs", "tmax_c"), ("aifs", "tmax_c"), ("herbie", "adjusted_tmax_c")):
-        value = _num((features.get(name) or {}).get(key))
+        model = features.get(name) or {}
+        if name == "herbie" and model.get("decision_influence") is not True:
+            continue
+        value = _num(model.get(key))
         if value is not None:
             values.append(value)
             identities.append(name)

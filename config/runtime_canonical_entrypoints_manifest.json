@@ -5,6 +5,10 @@
       "sha256": "f8e2a53c0ae02cdbf28bd11a3d992ec064ff8e83c9beb12adecac26487ffcc5f"
     },
     {
+      "path": "deploy/bin/pull_compute_worker_outputs.py",
+      "sha256": "58ccbbff0a003790430a2358cbe5a31a6905df3ed050b072e6e87d66ed60ee43"
+    },
+    {
       "path": "deploy/bin/run_serialized_weather_analysis.py",
       "sha256": "73574eff28ceb986a17a70dcce6054236d02e7626cf99d0115d4d3909a2fb119"
     },
@@ -17,6 +21,20 @@
       "sha256": "d925e3b64fe9ccb2929128c99a544cc8d13e09f278bbd979b90fdc0f9c40b65d"
     },
     {
+      "path": "scripts/aerosol_context_shadow.py",
+      "runtime_paths": [
+        "work/aerosol_context_shadow.py"
+      ],
+      "sha256": "c2858167bc74a009d29f20be8b41575030b9f52066428d602e37274c018ec45a"
+    },
+    {
+      "path": "scripts/aviation_weather_shadow.py",
+      "runtime_paths": [
+        "work/aviation_weather_shadow.py"
+      ],
+      "sha256": "8114156d73354a15e31b919d8921562fd893d3ac399ce9150ea2a586705500dd"
+    },
+    {
       "path": "scripts/build_polymarket_day_ladder_replay.py",
       "sha256": "d80997bee7d8079f59d8344dc8b4fc80c49b04d3267e22bb740fa08095c811dd"
     },
@@ -25,8 +43,50 @@
       "sha256": "e392f5d11abdfa3cda47f557b3a7170910de1791e52e67d939e9ef0b8b9c000d"
     },
     {
+      "path": "scripts/himawari_cloud_shadow.py",
+      "runtime_paths": [
+        "work/himawari_cloud_shadow.py"
+      ],
+      "sha256": "ab6a91beb37bee3c0ba9890358cba749692f417ffeee9eb6fae2f6cbfaa71fb8"
+    },
+    {
+      "path": "scripts/marine_context_shadow.py",
+      "runtime_paths": [
+        "work/marine_context_shadow.py"
+      ],
+      "sha256": "c667f3102cb8dc459cd66be1098b6573db316e7c35c503259758396cc923642a"
+    },
+    {
+      "path": "scripts/paper_signal_accountant.py",
+      "runtime_paths": [
+        "work/paper_signal_accountant.py"
+      ],
+      "sha256": "5edd6727645b000538a0aba2fc99809b961ca63a63080bc5616ba81d1de6210f"
+    },
+    {
       "path": "scripts/verify_temperature_ladder_capture.py",
       "sha256": "e1b1ddac4cca8dabeb5229eda4005ee2c33e80e5c6d6ae66ca70c0d442c0f5a3"
+    },
+    {
+      "path": "scripts/weather_event_shadow.py",
+      "runtime_paths": [
+        "work/weather_event_shadow.py"
+      ],
+      "sha256": "b3994031865d218a03b66ba61729cf0b812a22f17e6a0dbbaf552c07da4923b8"
+    },
+    {
+      "path": "scripts/weather_storm_context_pull.py",
+      "runtime_paths": [
+        "work/weather_storm_context_pull.py"
+      ],
+      "sha256": "25b0b9096980163e9c8edb14aba7351d15c3aee76aa8787f0d7341766219596c"
+    },
+    {
+      "path": "scripts/world_cloud_shadow.py",
+      "runtime_paths": [
+        "work/world_cloud_shadow.py"
+      ],
+      "sha256": "736f32fe25cd1e068c87da1c57a1597265e10a734f8152bc5be50daa6e3959ea"
     },
     {
       "path": "work/account_degree_transition_v10_forward.py",
@@ -50,7 +110,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "59dcafb5cb4dc7f0390a62a3c73131aaa6d0ab7c116dc7a8b7d4decdc5c00ed0"
+      "sha256": "f622d2e11d3ea1020086b0770f5f325e59f39142956fc55edf82e9ce2a6f925e"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -134,7 +194,15 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "6a45dd0f532c630e223fec1e7b022eaf68442f1c748289081fc8611288675a1a"
+      "sha256": "b39b2b4dfc68094cd6c724583b62a8641ba61ba879ce3f18b9a3bb4bdff98635"
+    },
+    {
+      "path": "work/capture_us_official_sources.py",
+      "sha256": "fc57e3de36284e7cc678bfb13ab63c42ca22bdceecea9b20e7fce4f907b54e88"
+    },
+    {
+      "path": "work/capture_weather_source_provenance_shadow.py",
+      "sha256": "51ec7c8fae6099b0ca44e95081b902b4397ecd233476f42c92b4887767237c27"
     },
     {
       "path": "work/capture_wu_fast_current.py",
