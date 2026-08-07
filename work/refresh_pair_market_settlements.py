@@ -37,6 +37,7 @@ DEGREE_TRANSITION_COHORT_DIRS = (
     Path("degree_transition_fee_v4"),
 )
 AIRPORT_TRANSITION_STATE = Path("airport_degree_transition_shadow_v1/state.json")
+EVENT_SLUG_DATE = re.compile(r"-on-([a-z]+)-(\d{1,2})-(\d{4})$")
 LEGACY_EVENT_CITIES = {
     "EDDM": "munich",
     "EFHK": "helsinki",
@@ -122,6 +123,54 @@ def nested_rows(value: Any):
     elif isinstance(value, list):
         for child in value:
             yield from nested_rows(child)
+
+
+def event_slug_market_date(slug: str) -> str | None:
+    """Return the civil market date encoded by a canonical event slug."""
+
+    match = EVENT_SLUG_DATE.search(str(slug or "").strip("/").lower())
+    if not match:
+        return None
+    try:
+        return datetime.strptime("-".join(match.groups()), "%B-%d-%Y").date().isoformat()
+    except ValueError:
+        return None
+
+
+def cached_event_token_ids(record: Any) -> set[str] | None:
+    """Return the exact fetched event token roster when it is available.
+
+    ``None`` means the cache predates the roster contract or the fetch did not
+    produce any usable identity evidence.  Resolved legacy records remain
+    provable through their exact payout map.
+    """
+
+    if not isinstance(record, dict):
+        return None
+    roster_present = False
+    tokens = {
+        str(token)
+        for token in (record.get("event_token_ids") or [])
+        if str(token)
+    }
+    roster_present = bool(tokens)
+    market_rows = record.get("market_token_ids") or []
+    if isinstance(market_rows, list):
+        for row in market_rows:
+            if not isinstance(row, dict):
+                continue
+            market_tokens = {
+                str(token)
+                for token in (row.get("token_ids") or [])
+                if str(token)
+            }
+            roster_present = roster_present or bool(market_tokens)
+            tokens.update(market_tokens)
+    settlements = record.get("token_settlements")
+    if isinstance(settlements, dict) and settlements:
+        roster_present = True
+        tokens.update(str(token) for token in settlements if str(token))
+    return tokens if roster_present else None
 
 
 def cohort_transition_state_slugs(
@@ -331,17 +380,37 @@ def airport_transition_state_slugs(out: Path) -> set[str]:
     return slugs
 
 
-def airport_transition_settlement_readiness(out: Path) -> dict[str, Any]:
+def airport_transition_settlement_readiness(
+    out: Path,
+    *,
+    settlement_cache: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Prove active position token identity without gating observation.
+
+    A city/date slug is only a discovery address.  Readiness additionally
+    requires that the fetched event roster contains the exact active token and
+    that the slug encodes the same market date.  Missing pre-resolution proof
+    is explicit ``NO_EVIDENCE``; a fetched contradictory roster is ``BROKEN``.
+    Neither status blocks continued paper/shadow collection.
+    """
+
     state = read(out / AIRPORT_TRANSITION_STATE)
+    cache = settlement_cache if settlement_cache is not None else read(out / CACHE_NAME)
     positions = state.get("active_positions") or {}
     if not isinstance(positions, dict):
         positions = {}
     missing: list[str] = []
+    no_evidence: list[str] = []
+    broken: list[str] = []
+    exact_identity: list[str] = []
     discoverable = 0
     for key, position in positions.items():
         if not isinstance(position, dict):
             missing.append(str(key))
+            no_evidence.append(f"{key}:position_not_mapping")
             continue
+        token = str(position.get("token_id") or "").strip()
+        market_date = str(position.get("market_date") or "").strip()
         slugs = {
             slug
             for row in nested_rows(position)
@@ -353,12 +422,85 @@ def airport_transition_settlement_readiness(out: Path) -> dict[str, Any]:
             discoverable += 1
         else:
             missing.append(str(key))
+            no_evidence.append(f"{key}:event_slug_missing")
+            continue
+        try:
+            date.fromisoformat(market_date)
+        except ValueError:
+            missing.append(str(key))
+            broken.append(f"{key}:market_date_invalid")
+            continue
+        if not token:
+            missing.append(str(key))
+            broken.append(f"{key}:active_token_missing")
+            continue
+
+        exact_match = False
+        explicit_token_mismatch = False
+        date_mismatch = False
+        identity_missing = False
+        cache_slug_mismatch = False
+        for slug in sorted(slugs):
+            slug_date = event_slug_market_date(slug)
+            if slug_date is None:
+                identity_missing = True
+                continue
+            if slug_date != market_date:
+                date_mismatch = True
+                continue
+            record = cache.get(slug)
+            if not isinstance(record, dict):
+                identity_missing = True
+                continue
+            cached_slug = str(record.get("event_slug") or slug).strip("/")
+            if cached_slug != slug:
+                cache_slug_mismatch = True
+                continue
+            roster = cached_event_token_ids(record)
+            if roster is None:
+                identity_missing = True
+                continue
+            if token in roster:
+                exact_match = True
+                break
+            explicit_token_mismatch = True
+        if exact_match:
+            exact_identity.append(str(key))
+            continue
+        missing.append(str(key))
+        if date_mismatch:
+            broken.append(f"{key}:event_slug_market_date_mismatch")
+        elif cache_slug_mismatch:
+            broken.append(f"{key}:cached_event_slug_mismatch")
+        elif explicit_token_mismatch:
+            broken.append(f"{key}:active_token_not_in_fetched_event")
+        elif identity_missing:
+            no_evidence.append(f"{key}:exact_token_membership_not_yet_proven")
+        else:
+            no_evidence.append(f"{key}:settlement_identity_unproven")
+
+    if broken:
+        status = "BROKEN"
+        reason = "active_settlement_identity_contradicted"
+    elif no_evidence:
+        status = "NO_EVIDENCE"
+        reason = "active_settlement_identity_not_yet_proven"
+    else:
+        status = "PROVEN"
+        reason = "all_active_tokens_match_fetched_event_slug_and_date"
     return {
         "state_path": str(AIRPORT_TRANSITION_STATE),
         "active_positions": len(positions),
         "discoverable_positions": discoverable,
+        "exact_identity_positions": len(exact_identity),
+        "exact_identity_position_keys": sorted(exact_identity),
         "missing_positions": sorted(missing),
-        "ready": not missing,
+        "no_evidence_positions": sorted(no_evidence),
+        "broken_positions": sorted(broken),
+        "status": status,
+        "reason": reason,
+        "ready": status == "PROVEN",
+        "observation_collection_blocked": False,
     }
 
 
@@ -475,6 +617,8 @@ def fetch(slug: str) -> dict[str, Any]:
     if not isinstance(payload, list) or not payload or not isinstance(payload[0], dict):
         return {"resolution_status": "event_unavailable", "checked_at_utc": now_utc()}
     token_settlements: dict[str, float] = {}
+    event_token_ids: set[str] = set()
+    market_token_ids: list[dict[str, Any]] = []
     winning_yes_markets: list[dict[str, Any]] = []
     closed_times = []
     unresolved = False
@@ -482,6 +626,12 @@ def fetch(slug: str) -> dict[str, Any]:
         if not isinstance(market, dict):
             continue
         tokens = [str(value) for value in json_list(market.get("clobTokenIds"))]
+        event_token_ids.update(tokens)
+        market_token_ids.append({
+            "market_slug": market.get("slug"),
+            "label": market.get("groupItemTitle") or market.get("question"),
+            "token_ids": tokens,
+        })
         prices = json_list(market.get("outcomePrices"))
         market_resolved = (
             market.get("closed") is True
@@ -524,6 +674,8 @@ def fetch(slug: str) -> dict[str, Any]:
         "checked_at_utc": now_utc(),
         "closed_time": max(closed_times) if closed_times else None,
         "token_settlements": token_settlements,
+        "event_token_ids": sorted(event_token_ids),
+        "market_token_ids": market_token_ids,
         "event_slug": slug,
         "winning_yes_markets": winning_yes_markets,
     }
@@ -614,7 +766,6 @@ def refresh(
         out, today, control_manifest=control_manifest,
     ))
     cohort_readiness = cohort_settlement_readiness(out, today)
-    airport_readiness = airport_transition_settlement_readiness(out)
     unresolved = [
         slug for slug in slugs
         if (
@@ -629,6 +780,9 @@ def refresh(
     fetched = unresolved[:max(0, max_fetch)]
     for slug in fetched:
         cache[slug] = fetch(slug)
+    airport_readiness = airport_transition_settlement_readiness(
+        out, settlement_cache=cache,
+    )
     incoming = cache_path.with_name(cache_path.name + ".incoming")
     incoming.write_text(json.dumps(cache, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(incoming, cache_path)

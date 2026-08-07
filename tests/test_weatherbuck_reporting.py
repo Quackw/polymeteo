@@ -299,7 +299,148 @@ def test_settlement_refresh_includes_same_utc_day_airport_position(tmp_path: Pat
     readiness = settlement_refresh.airport_transition_settlement_readiness(tmp_path)
     assert readiness["active_positions"] == 1
     assert readiness["discoverable_positions"] == 1
+    assert readiness["exact_identity_positions"] == 0
+    assert readiness["status"] == "NO_EVIDENCE"
+    assert readiness["ready"] is False
+    assert readiness["observation_collection_blocked"] is False
+    assert readiness["no_evidence_positions"] == [
+        "ZGGG|2026-08-06:exact_token_membership_not_yet_proven"
+    ]
+
+
+def test_airport_settlement_readiness_proves_exact_token_slug_and_date(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "airport_degree_transition_shadow_v1"
+    state_dir.mkdir()
+    slug = "highest-temperature-in-guangzhou-on-august-6-2026"
+    (state_dir / "state.json").write_text(
+        json.dumps({
+            "active_positions": {
+                "ZGGG|2026-08-06": {
+                    "settlement_station": "ZGGG",
+                    "market_date": "2026-08-06",
+                    "token_id": "guangzhou-no-37",
+                    "event_slug": slug,
+                }
+            },
+        }),
+        encoding="utf-8",
+    )
+    (tmp_path / settlement_refresh.CACHE_NAME).write_text(
+        json.dumps({slug: {
+            "event_slug": slug,
+            "resolution_status": "open_or_unconfirmed",
+            "event_token_ids": ["guangzhou-yes-37", "guangzhou-no-37"],
+            "market_token_ids": [{
+                "market_slug": f"{slug}-37c",
+                "token_ids": ["guangzhou-yes-37", "guangzhou-no-37"],
+            }],
+        }}),
+        encoding="utf-8",
+    )
+
+    readiness = settlement_refresh.airport_transition_settlement_readiness(
+        tmp_path,
+    )
+
+    assert readiness["status"] == "PROVEN"
     assert readiness["ready"] is True
+    assert readiness["exact_identity_positions"] == 1
+    assert readiness["exact_identity_position_keys"] == ["ZGGG|2026-08-06"]
+    assert readiness["missing_positions"] == []
+
+
+def test_airport_settlement_readiness_rejects_wrong_token_on_same_slug(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "airport_degree_transition_shadow_v1"
+    state_dir.mkdir()
+    slug = "highest-temperature-in-guangzhou-on-august-6-2026"
+    (state_dir / "state.json").write_text(
+        json.dumps({
+            "active_positions": {
+                "ZGGG|2026-08-06": {
+                    "settlement_station": "ZGGG",
+                    "market_date": "2026-08-06",
+                    "token_id": "wrong-active-token",
+                    "event_slug": slug,
+                }
+            },
+        }),
+        encoding="utf-8",
+    )
+    (tmp_path / settlement_refresh.CACHE_NAME).write_text(
+        json.dumps({slug: {
+            "event_slug": slug,
+            "resolution_status": "open_or_unconfirmed",
+            "event_token_ids": ["guangzhou-yes-37", "guangzhou-no-37"],
+        }}),
+        encoding="utf-8",
+    )
+
+    readiness = settlement_refresh.airport_transition_settlement_readiness(
+        tmp_path,
+    )
+
+    assert readiness["status"] == "BROKEN"
+    assert readiness["ready"] is False
+    assert readiness["observation_collection_blocked"] is False
+    assert readiness["broken_positions"] == [
+        "ZGGG|2026-08-06:active_token_not_in_fetched_event"
+    ]
+
+
+def test_refresh_proves_active_token_identity_in_the_same_fetch_cycle(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    state_dir = tmp_path / "airport_degree_transition_shadow_v1"
+    state_dir.mkdir()
+    slug = "highest-temperature-in-guangzhou-on-august-6-2026"
+    (state_dir / "state.json").write_text(
+        json.dumps({
+            "active_positions": {
+                "ZGGG|2026-08-06": {
+                    "settlement_station": "ZGGG",
+                    "market_date": "2026-08-06",
+                    "token_id": "guangzhou-no-37",
+                    "event_slug": slug,
+                }
+            },
+        }),
+        encoding="utf-8",
+    )
+
+    def fake_fetch(event_slug: str) -> dict:
+        assert event_slug == slug
+        return {
+            "settlement_schema_version": 2,
+            "resolution_status": "open_or_unconfirmed",
+            "checked_at_utc": "2026-08-06T19:00:00+00:00",
+            "event_slug": slug,
+            "event_token_ids": ["guangzhou-yes-37", "guangzhou-no-37"],
+            "market_token_ids": [{
+                "market_slug": f"{slug}-37c",
+                "token_ids": ["guangzhou-yes-37", "guangzhou-no-37"],
+            }],
+            "token_settlements": {},
+            "winning_yes_markets": [],
+        }
+
+    monkeypatch.setattr(settlement_refresh, "fetch", fake_fetch)
+
+    summary = settlement_refresh.refresh(tmp_path, max_fetch=1)
+
+    identity = summary["airport_transition_shadow_v1"]
+    assert identity["status"] == "PROVEN"
+    assert identity["exact_identity_positions"] == 1
+    assert identity["ready"] is True
+    cached = json.loads(
+        (tmp_path / settlement_refresh.CACHE_NAME).read_text(encoding="utf-8")
+    )[slug]
+    assert cached["event_token_ids"] == [
+        "guangzhou-yes-37", "guangzhou-no-37",
+    ]
 
 
 def test_gamma_fetch_records_winning_yes_market(monkeypatch) -> None:
@@ -336,6 +477,12 @@ def test_gamma_fetch_records_winning_yes_market(monkeypatch) -> None:
     assert row["resolution_status"] == "resolved"
     assert row["settlement_schema_version"] == 2
     assert row["token_settlements"] == {"yes-27": 1.0, "no-27": 0.0}
+    assert row["event_token_ids"] == ["no-27", "yes-27"]
+    assert row["market_token_ids"] == [{
+        "market_slug": "highest-temperature-in-hong-kong-on-july-31-2026-27c",
+        "label": "27°C",
+        "token_ids": ["yes-27", "no-27"],
+    }]
     assert row["winning_yes_markets"] == [{
         "market_slug": "highest-temperature-in-hong-kong-on-july-31-2026-27c",
         "label": "27°C",
@@ -602,8 +749,15 @@ def test_settlement_refresh_health_names_current_v9_cohort(
         "state_path": "airport_degree_transition_shadow_v1/state.json",
         "active_positions": 0,
         "discoverable_positions": 0,
+        "exact_identity_positions": 0,
+        "exact_identity_position_keys": [],
         "missing_positions": [],
+        "no_evidence_positions": [],
+        "broken_positions": [],
+        "status": "PROVEN",
+        "reason": "all_active_tokens_match_fetched_event_slug_and_date",
         "ready": True,
+        "observation_collection_blocked": False,
     }
 
 
