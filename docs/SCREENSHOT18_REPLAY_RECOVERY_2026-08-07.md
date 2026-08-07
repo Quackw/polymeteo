@@ -69,6 +69,41 @@ Server acceptance for v37 proves:
 - readiness and paper/shadow safety contracts;
 - 234 replayed snapshots and the unchanged 5/18 versus 13/18 split.
 
+## Why the remaining 13 cases stay incomplete
+
+The cold ladder archives contain market generations for all 13 cases, but
+they do not create weather/model evidence that was never captured in the same
+decision generation.  The unresolved evidence counts remain:
+
+- 12 cases without a causal settlement-station source snapshot at decision;
+- 12 cases without same-generation weather, model, and four-role books;
+- 9 cases without a sufficiently sampled peak profile already available at
+  the decision cutoff.
+
+`ZGSZ|2026-07-31` is the narrowest gap.  Server 68 retains exact ZGSZ WU raw
+station-day files dated 2026-07-20 through 2026-07-30, and their file mtimes
+prove that the raw source history existed before the target day.  However, the
+station-specific ZGSZ peak-profile artifact was first generated on 2026-08-05.
+The strict auditor therefore continues to reject that profile for the July 31
+decision.  The data is valid forward evidence, but it is not evidence of what
+the historical system knew.  No retrospective timestamp or synthetic input
+was introduced to improve the replay count.
+
+## Runtime identity incident and repair
+
+After the v37 health update, the new health-builder hash was frozen in
+`runtime_code_identity_manifest.json` but remained stale in
+`runtime_canonical_entrypoints_manifest.json`.  Runtime topology detected the
+single mismatch, `PAPER_EVIDENCE_HEALTH` became `BROKEN`, and the outer
+freshness guard raised a real alarm instead of reporting a false green state.
+
+Commit `cb15e9c5` synchronizes both manifests and adds a regression test that
+requires every overlapping entry to have the same hash.  Server 68 acceptance
+after deployment reports 101/101 canonical entrypoint identities matched,
+53/53 frozen runtime identities proven, topology 78/78 `PROVEN`, and zero
+failed units.  The health result is now `NEEDS_EVIDENCE`, not `BROKEN`: the
+remaining deficits are evidence/sample deficits rather than a runtime fault.
+
 ## Fahrenheit labels
 
 US market labels such as `88` represent the native `88-89F` range. They are
