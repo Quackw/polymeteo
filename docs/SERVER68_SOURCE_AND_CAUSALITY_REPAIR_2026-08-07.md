@@ -111,3 +111,40 @@ causal evidence gaps: new official closures, a real fresh executable paper
 entry, a completed replacement with real bid/ask/depth/fees, and same-event
 v11/v12 comparison. They cannot be honestly converted to `PROVEN` by a code
 change or by replaying with knowledge of the result.
+
+## Supervisor scheduling and direct-service ownership
+
+A later load investigation found one remaining audit blind spot: the topology
+census covered active timer-backed services but not the long-running
+`weather-hunt.service`. Its hot-city worker was rebuilding essentially the
+same broad derived report chain as the main worker roughly every three
+minutes whenever the watchlist was non-empty. The source-specific HKO, WU,
+METAR and order-book captures already run independently, so these duplicate
+derived runs added CPU and I/O pressure without preserving unique raw facts.
+
+The repair is deliberately limited to the paper/watch supervisor:
+
+- `weather-hunt.service`, its supervisor, both worker entrypoints and its
+  systemd cadence override are now frozen by the runtime identity contract;
+- the runtime topology audit includes direct `weather-hunt.service` ownership
+  instead of silently reporting a timer-only census as complete;
+- the hot-city worker defers its duplicate derived chain when the main cycle
+  is not older than 15 minutes or one-minute host load is at least `2.0`;
+- the worker retains the hot-city watchlist and an explicit deferred reason;
+- both supervisor cadences are 600 seconds; fast source/book timers are
+  unchanged;
+- live, Telegram, risk and orders remain disabled by the systemd environment.
+
+Local acceptance passed 5,073 tests, 21 skipped and 179 subtests. On server 68
+the first canary hot cycle reported `hot_deferred_recent_main_cycle`, the
+service stayed active with zero restarts, failed units remained zero, and no
+new kernel OOM appeared. Runtime identity is 53/53 `PROVEN`. Runtime topology
+now audits 77 timers plus one direct service: 77/78 are `PROVEN`, with the
+only `NO_EVIDENCE` still the pre-existing WeatherBuck v2 24-hour OOM window.
+
+System capacity is not currently saturated: the host has two CPUs; since UTC
+midnight its average one-minute load is 1.42, average CPU idle is 48.39%,
+average I/O wait is 0.56%, and the run queue shows no persistently blocked
+work. The historical hostname still says `1vcpu-1gb`, but the running host
+reports two CPUs and 3.8 GiB RAM; capacity decisions use the live facts, not
+the stale hostname.
