@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "0bf1080c84d13a1c9c9f61b7a3bb729b0dee56e432aa4841abe011d74e5b3cf6"
+      "sha256": "a53d35bef712bf933b35a6b0d57c125850075b1db97e199074ef39ccc0c3a8be"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -178,6 +178,26 @@
     {
       "path": "work/build_wu_only_lag_shadow.py",
       "sha256": "50575659d26e261ce590b43f6b3df103e0ce0a2687262d5086d7f3007f834b85"
+    },
+    {
+      "path": "work/build_adjacent_exclusion_pair_scorecard.py",
+      "sha256": "c47ab07187c8c185cc6d1f6c0473c5aebfd106af036a504e8aed47b184ed1bf2"
+    },
+    {
+      "path": "work/build_exit_strategy_simulator.py",
+      "sha256": "96480d0c3368e0d34b045b3b0a4ae4aeff2e09bea6f5be78ad6032b3d616bff5"
+    },
+    {
+      "path": "work/build_source_lag_causal_journal.py",
+      "sha256": "ed9ac54c3f1716775fdf964b60c134510e1765b1d15bf9f5930c06a5face7c3f"
+    },
+    {
+      "path": "work/build_strategy_evidence_scorecard.py",
+      "sha256": "b4cc0842fbfd52b3aaeff60291dd5442eaf73350fe8a7f882d05a3c78dbdda96"
+    },
+    {
+      "path": "work/build_telegram_portfolio_reconciliation.py",
+      "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
   "safety": {
