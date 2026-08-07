@@ -33,19 +33,39 @@ def parse_time(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
-def vhhh_observation_fields(payload: Any) -> dict[str, Any]:
+def vhhh_observation_fields(
+    payload: Any,
+    *,
+    market_date: str | None = None,
+    hko_aligned: bool = True,
+) -> dict[str, Any]:
     """Retain VHHH evidence without granting it decision influence."""
 
     source = payload if isinstance(payload, dict) else {}
     date_aligned = source.get("vhhh_date_aligned")
+    aviation = (
+        source.get("aviation_context")
+        if isinstance(source.get("aviation_context"), dict)
+        else {}
+    )
+    vhhh_local_date = (
+        source.get("vhhh_observation_local_date")
+        or aviation.get("observation_local_date")
+    )
+    if market_date and vhhh_local_date:
+        date_aligned = str(vhhh_local_date) == str(market_date)
+    elif market_date and str(source.get("date") or "") != str(market_date):
+        # The collector-level flag is relative to the collector's requested
+        # date.  It cannot be copied unchanged into another market date.
+        date_aligned = False
+    vhhh_aligned = date_aligned if isinstance(date_aligned, bool) else None
+    deltas_aligned = bool(hko_aligned and vhhh_aligned is True)
     return {
         "vhhh_current_temp_c": number(source.get("vhhh_current_temp_c")),
         "vhhh_running_daily_max_c": number(
             source.get("vhhh_running_daily_max_c")
         ),
-        "vhhh_date_aligned": (
-            date_aligned if isinstance(date_aligned, bool) else None
-        ),
+        "vhhh_date_aligned": vhhh_aligned,
         "vhhh_observed_at_utc": source.get("vhhh_observed_at_utc"),
         "vhhh_running_max_contract_version": source.get(
             "vhhh_running_max_contract_version"
@@ -53,9 +73,13 @@ def vhhh_observation_fields(payload: Any) -> dict[str, Any]:
         "vhhh_legacy_contamination_evidence": deepcopy(
             source.get("vhhh_legacy_contamination_evidence")
         ),
-        "hko_vhhh_delta_c": number(source.get("hko_vhhh_delta_c")),
-        "hko_vhhh_running_max_delta_c": number(
-            source.get("hko_vhhh_running_max_delta_c")
+        "hko_vhhh_delta_c": (
+            number(source.get("hko_vhhh_delta_c"))
+            if deltas_aligned else None
+        ),
+        "hko_vhhh_running_max_delta_c": (
+            number(source.get("hko_vhhh_running_max_delta_c"))
+            if deltas_aligned else None
         ),
         "vhhh_decision_influence": False,
     }
@@ -177,7 +201,11 @@ def apply_hko_official_weather(
             "hko_running_daily_max_c": None,
             "hko_final_daily_max_c": None,
         })
-        result.update(vhhh_observation_fields(official_payload))
+        result.update(vhhh_observation_fields(
+            official_payload,
+            market_date=market_date,
+            hko_aligned=False,
+        ))
         aviation_context = (
             deepcopy(official_payload.get("aviation_context") or {})
             if isinstance(official_payload, dict)
@@ -256,7 +284,10 @@ def apply_hko_official_weather(
         "hko_final_daily_max_c": number(
             official_payload.get("hko_final_daily_max_c")
         ),
-        **vhhh_observation_fields(official_payload),
+        **vhhh_observation_fields(
+            official_payload,
+            market_date=market_date,
+        ),
         "vhhh_reported_running_daily_max_c": number(
             official_payload.get("vhhh_reported_running_daily_max_c")
         ),

@@ -38,6 +38,7 @@ def payload(*, age: float = 5, generated: str = "2026-08-01T07:00:00+00:00") -> 
         "vhhh_running_daily_max_c": 30.5,
         "vhhh_date_aligned": True,
         "vhhh_observed_at_utc": "2026-08-01T06:50:00+00:00",
+        "vhhh_observation_local_date": "2026-08-01",
         "vhhh_running_max_contract_version": "vhhh_metar_only_running_max_v1",
         "vhhh_legacy_contamination_evidence": {
             "reason": "legacy_hka_high_water_rejected",
@@ -141,12 +142,15 @@ def test_future_hko_snapshot_is_rejected_without_vhhh_fallback() -> None:
     assert facts["hko_final_daily_max_c"] is None
     assert facts["vhhh_running_daily_max_c"] == 30.5
     assert facts["vhhh_decision_influence"] is False
+    assert facts["hko_vhhh_delta_c"] is None
+    assert facts["hko_vhhh_running_max_delta_c"] is None
     assert facts["aviation_context"]["legacy_day_state_context"]["source"] == "AviationWX"
 
 
 def test_mismatched_hko_date_is_explicit_source_missing() -> None:
     wrong = payload()
     wrong["date"] = "2026-07-31"
+    wrong["vhhh_observation_local_date"] = "2026-07-31"
     facts = apply_hko_official_weather(
         base_vhhh_facts(),
         station="HKO",
@@ -160,4 +164,8 @@ def test_mismatched_hko_date_is_explicit_source_missing() -> None:
     assert facts["observed_max_c"] is None
     assert facts["hko_official_status"] == "missing_or_date_mismatch"
     assert facts["source"] is None
+    assert facts["vhhh_date_aligned"] is False
+    assert facts["vhhh_running_daily_max_c"] == 30.5
+    assert facts["hko_vhhh_delta_c"] is None
+    assert facts["hko_vhhh_running_max_delta_c"] is None
     assert facts["aviation_context"]["decision_influence"] is False
