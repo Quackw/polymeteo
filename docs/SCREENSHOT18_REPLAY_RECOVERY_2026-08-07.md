@@ -50,13 +50,24 @@ contains 340 snapshots. Both retained all cases and produced zero monetary
 movements under the current frozen contract. Therefore wins, losses, and PnL
 remain `NO_EVIDENCE`; this replay does not prove or disprove profitability.
 
-The root health artifact is:
+The current root health artifact is:
 
-- `outputs/screenshot18_causal_replay_v36_recovered_input_provenance.json`
+- `outputs/screenshot18_causal_replay_v37_source_archive_provenance.json`
 
 `PAPER_EVIDENCE_HEALTH` now reports the same honest result: 5/18 causal input
 cases, 18/18 official weather finals, 18/18 official market settlements, and
-13/18 causal input gaps.
+13/18 causal input gaps. It additionally requires the atomic export manifest
+to prove the exact readiness, cold-archive, WU, and optional model-history
+inputs. A legacy replay without this link remains `NO_EVIDENCE` rather than
+silently becoming reproducible.
+
+Server acceptance for v37 proves:
+
+- export manifest schema `screenshot18_causal_replay_inputs_v3`;
+- 2/2 cold archives with SHA-256 identities;
+- 2/2 WU snapshots with SHA-256 identities;
+- readiness and paper/shadow safety contracts;
+- 234 replayed snapshots and the unchanged 5/18 versus 13/18 split.
 
 ## Fahrenheit labels
 
@@ -67,11 +78,14 @@ mistaken for a source/market mismatch.
 
 ## Acceptance
 
-- Local focused tests: 114 passed after the final replay-label change.
+- Local focused tests: 162 passed for replay, export, timing, health, and
+  systemd boundaries after the source-provenance change.
 - Exporter hash matches local/server:
   `f886eca1f331caab860aa791a93195d92f11d864b5ab04a814fcdd6b10028bb3`.
 - Replay hash matches local/server:
-  `387582950664f783640d3e01ac4b8b14a3714fa49c5f4675bb120de0d1978f81`.
+  `3ee28381b7cbf2e35fd52f3e77648eb9c037d9d6a9d414b1cb1932ba2453ce5d`.
+- Paper health hash matches its frozen runtime identity:
+  `eca8e0a06f770abf090667a8b92c2fa12d63bc3c5c47c24f458deaeca51e4ded`.
 - Server 68 retained both recovery generations and rebuilt health.
 - Server 174 remained healthy; Telegram stayed disabled.
 
