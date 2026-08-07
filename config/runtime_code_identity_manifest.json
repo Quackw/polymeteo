@@ -10,7 +10,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "e703eccf62b3cb33ee4e5a37bda0cc5a4219b8d963fdbc7d96bce29298f07994"
+      "sha256": "2efdb67c99f622c6572834528806f233a7cd7ebd38d69a171879785d03bafd8e"
     },
     {
       "path": "work/audit_runtime_code_identity.py",

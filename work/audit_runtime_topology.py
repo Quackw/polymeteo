@@ -390,16 +390,33 @@ def inspect_unit(
     path = paths[-1] if paths else None
     reader = read_source or (lambda item: item.read_text(encoding="utf-8"))
     sources: list[str] = []
-    source_present = bool(paths) and all(value is not None for value in paths)
+    source_presence: list[bool] = []
     for candidate in paths:
         if candidate is None:
             sources.append("")
+            source_presence.append(False)
             continue
         try:
             sources.append(reader(candidate))
+            source_presence.append(True)
         except OSError:
             sources.append("")
-            source_present = False
+            source_presence.append(False)
+    source_present = bool(paths) and all(source_presence)
+    entrypoint_identities = [
+        {
+            "command": value,
+            "path": str(candidate) if candidate is not None else None,
+            "present": present,
+            "sha256": (
+                hashlib.sha256(value_source.encode("utf-8")).hexdigest()
+                if present else None
+            ),
+        }
+        for value, candidate, value_source, present in zip(
+            commands, paths, sources, source_presence,
+        )
+    ]
     source = "\n".join(sources)
     external_contract = EXTERNAL_ENTRYPOINT_CONTRACTS.get(service)
     source_sha256 = hashlib.sha256(source.encode("utf-8")).hexdigest() if source else None
@@ -483,6 +500,7 @@ def inspect_unit(
         "reasons": reasons or ["role_entrypoint_and_explicit_safety_contract_present"],
         "entrypoint": str(path) if path else None,
         "entrypoints": [str(value) for value in paths if value is not None],
+        "entrypoint_identities": entrypoint_identities,
         "entrypoint_present": source_present,
         "entrypoint_sha256": source_sha256,
         "external_entrypoint_contract": external_contract,

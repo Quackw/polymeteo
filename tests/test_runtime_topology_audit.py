@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 from work.audit_runtime_topology import (
@@ -198,6 +199,39 @@ def test_multiple_exec_start_commands_keep_all_owned_outputs(tmp_path: Path) -> 
     assert unit["evidence_state"] == "PROVEN"
     assert unit["write_targets"] == ["/tmp/economics.json", "/tmp/score.json"]
     assert unit["entrypoints"] == [str(first), str(second)]
+    assert unit["entrypoint_identities"] == [
+        {
+            "command": command_one,
+            "path": str(first),
+            "present": True,
+            "sha256": hashlib.sha256(first.read_bytes()).hexdigest(),
+        },
+        {
+            "command": command_two,
+            "path": str(second),
+            "present": True,
+            "sha256": hashlib.sha256(second.read_bytes()).hexdigest(),
+        },
+    ]
+
+
+def test_missing_second_entrypoint_is_visible_per_command(tmp_path: Path) -> None:
+    first = tmp_path / "score.py"
+    missing = tmp_path / "missing.py"
+    first.write_text("print('score')\n", encoding="utf-8")
+    command_one = f"python {first} --output /tmp/score.json"
+    command_two = f"python {missing} --output /tmp/economics.json"
+    unit = inspect_unit(
+        {
+            **row("weather-source-aligned-v12-forward-score.service", command_two),
+            "all_exec_start": [command_one, command_two],
+        },
+        tmp_path,
+    )
+    assert unit["evidence_state"] == "NO_EVIDENCE"
+    assert unit["entrypoint_identities"][0]["present"] is True
+    assert unit["entrypoint_identities"][1]["present"] is False
+    assert unit["entrypoint_identities"][1]["sha256"] is None
 
 
 def test_healthcheck_alarm_is_not_misclassified_as_healthcheck_crash(
