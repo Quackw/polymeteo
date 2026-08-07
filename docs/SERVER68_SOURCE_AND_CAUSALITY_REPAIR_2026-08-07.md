@@ -292,3 +292,29 @@ to complete under the unchanged 500 MiB limit, with no new OOM after the
 2026-08-06 07:04 UTC repair point. The final topology claim must wait until
 that exact server-time boundary passes and a fresh audit reports zero recent
 OOM events.
+
+## Executor 174 health-path discrepancy
+
+A follow-up read-only check found that the legacy root
+`/opt/polymeteo_executor/check_health.sh` reports `CRITICAL`, while the
+collector process and the state generation consumed by server 68 are fresh.
+This is not evidence that the executor stopped. The exact cause is a runtime
+path split introduced by the release layout:
+
+- `polymeteo-executor.service` runs
+  `/opt/polymeteo_releases/current/polymeteo_unified.py` in collector-only
+  mode;
+- that process writes its current PID, heartbeat, minute state and trade feed
+  under `/opt/polymeteo_releases/current/runtime`;
+- the legacy shell check derives its runtime directory from
+  `/opt/polymeteo_executor` and therefore reads the last files written on
+  2026-07-31, including the PID of an exited release;
+- `polymeteo-executor-state-publish.service` already reads the active release
+  correctly and publishes a new content-addressed generation every minute.
+
+At the time of the check the active release heartbeat, minute state and trade
+feed were current, the service had one process, and the publisher completed
+successfully. The stale legacy command must not be reclassified as healthy or
+used as server acceptance. Its path contract remains a monitoring-only repair
+item. No executor restart, live flag, Telegram setting, order path or risk
+setting was changed during this diagnosis.
