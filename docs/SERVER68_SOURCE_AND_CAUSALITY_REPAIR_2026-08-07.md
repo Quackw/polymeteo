@@ -432,3 +432,56 @@ the storm PID was active in its own cgroup while the health check still
 reported one canonical collector, fresh heartbeat and trade snapshot, healthy
 METAR and `Detailed health: OK`. This closes the false duplicate alert without
 weakening detection of two real unified runtimes.
+
+## Atomic passport archive growth and bounded migration
+
+The remaining server-68 storage growth was traced to the atomic probability
+passport archive. It contained 1,070 uncompressed generation files using about
+5.04 GB and added another multi-megabyte JSON file every two minutes. The
+current and previous daily ladder books were left hot because runtime readers
+still depend on that window; the atomic generation archive was the safe target.
+
+Commit `0997958a` changed new generation archives to deterministic compact
+gzip while keeping `latest.json` uncompressed, and made the airport transition
+reader accept both the legacy `.json` and new `.json.gz` formats. The existing
+journal archiver gained an in-place mode which verifies the uncompressed SHA,
+line count and a full restore before removing a raw source. A real canary
+reduced 549,015 bytes to 34,629 bytes with identical restored SHA.
+
+The first migration attempt exposed two additional controls before data loss:
+
+- memory rose with a single 1,067-file process, so the archive service was
+  deliberately stopped before its 512 MiB limit; already completed files were
+  valid and the in-flight raw source remained present;
+- one generation ID existed in both the old and new builder versions. Their
+  events and order books were equal, but builder identity, build time and
+  snapshot age differed, so byte identity correctly reported a conflict.
+
+Commits `0ce9dde9` and `7de64565` therefore bound each apply run to 150 files
+and preserve a conflicting source as a separately named, SHA-addressed gzip.
+The primary and historical versions remain recoverable and the manifest records
+the conflict instead of overwriting either copy. The complete local suite after
+the final repair passed 5,090 tests, 21 skipped and 179 subtests.
+
+Server migration acceptance:
+
+- four bounded batches completed; the interrupted attempt was replaced by
+  successful service results;
+- the largest observed bounded batch used about 84 MiB, below the unchanged
+  512 MiB limit;
+- 1,070 atomic manifest rows have `restore_verified=true`, including one
+  `archived_conflict_preserved` row;
+- all 1,076 resulting gzip files passed `gzip -t`;
+- raw generation count is zero after a later natural writer cycle, proving new
+  cycles write gzip directly;
+- filesystem use fell from 79% to 74%, increasing available space from roughly
+  17 GB to 21 GB;
+- the latest passport generation exists in its compressed archive and the next
+  natural airport-transition cycle consumed the same generation successfully.
+
+After the migration and hash-manifest refresh, runtime topology reported 78/78
+active units `PROVEN`, 101/101 canonical entrypoints matched, zero failed last
+runs, zero shared write targets and zero kernel OOM events in the rolling
+24-hour window. `PAPER_EVIDENCE_HEALTH` is `NEEDS_EVIDENCE`, not `BROKEN`: the
+remaining gaps are forward official settlements, causal comparison and proven
+paper PnL. Live, Telegram, risk and orders were not changed.
