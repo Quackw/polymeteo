@@ -30,6 +30,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["weather_to_book_generation"]["state"] == "NO_EVIDENCE"
     assert checks["storage_capacity"]["state"] == "PROVEN"
     assert checks["health_input_snapshot"]["state"] == "NO_EVIDENCE"
+    assert checks["runtime_code_identity"]["state"] == "NO_EVIDENCE"
     assert checks["city_station_day_contracts"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["evidence"]["missing_entry_execution_proof"] == 0
@@ -712,6 +713,13 @@ def test_legacy_replacement_does_not_prove_current_airport_contract(
 
 
 def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) -> None:
+    write_json(tmp_path / "runtime_code_identity/latest.json", {
+        "status": "PROVEN",
+        "manifest_id": "test-runtime",
+        "canonical_commit": "abc123",
+        "entry_count": 1,
+        "proven_entry_count": 1,
+    })
     write_json(tmp_path / "runtime_topology_audit/latest.json", {
         "status": "PROVEN",
         "summary": {

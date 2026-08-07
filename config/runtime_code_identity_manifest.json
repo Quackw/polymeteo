@@ -1,0 +1,56 @@
+{
+  "schema_version": "runtime_code_identity_manifest_v1",
+  "manifest_id": "server68-paper-shadow-canary-20260807",
+  "canonical_commit": "6d14ead1",
+  "mode": "paper_shadow_canary",
+  "entries": [
+    {
+      "path": "work/observe_v12_replacement_economics.py",
+      "sha256": "90e96a15f65e38efc158726a34830d56c8b5f11a3c1cbf317df66b12b3a077bb"
+    },
+    {
+      "path": "work/audit_runtime_topology.py",
+      "sha256": "e703eccf62b3cb33ee4e5a37bda0cc5a4219b8d963fdbc7d96bce29298f07994"
+    },
+    {
+      "path": "work/audit_runtime_code_identity.py",
+      "sha256": "a04aa1b877eef66ab53e9c5aa29d425261acdaab99f81a4ea17792d6f28461bf"
+    },
+    {
+      "path": "work/build_paper_evidence_health.py",
+      "sha256": "58e6bfdf0243ae00db088ec7dec1da9a8ec58711b17e79646a44fd8f3dfeae7b"
+    },
+    {
+      "path": "deploy/bin/weather_hunt_freshness_guard.py",
+      "sha256": "9e3f5a7cfdc9874e54599a9d0c794321181152b449846e631f52643188400d7c"
+    },
+    {
+      "path": "deploy/systemd/weather-hunt-recover.service",
+      "installed_path": "/etc/systemd/system/weather-hunt-recover.service",
+      "sha256": "105b0dbf70d5b08503a585235a524d6ea05aa7c08e940b6ba2f28da061b3e0d6"
+    },
+    {
+      "path": "deploy/systemd/weather-source-aligned-v12-forward-score.service",
+      "installed_path": "/etc/systemd/system/weather-source-aligned-v12-forward-score.service",
+      "sha256": "f050db40199aff4036950897a043092d5cadfa838de4788b3b6e8b71e9761275"
+    },
+    {
+      "path": "deploy/systemd/weather-paper-evidence-health.service",
+      "installed_path": "/etc/systemd/system/weather-paper-evidence-health.service",
+      "sha256": "6f52bff27bb7572f2b2578e2ab25dae124788c2193558904d14cb53407926966"
+    },
+    {
+      "path": "config/v12_replacement_economics_observer_epoch.json",
+      "sha256": "cbcc41cd1b69e83a2012df397426a12c6fa740f84293f479dfb377ae9a3d82c8"
+    }
+  ],
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "telegram_sent": false,
+    "orders_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

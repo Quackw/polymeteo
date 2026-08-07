@@ -146,6 +146,9 @@ def build(
         outputs / "v12_replacement_economics_observer" / "latest.json"
     )
     runtime_topology = read_json(outputs / "runtime_topology_audit" / "latest.json")
+    runtime_code_identity = read_json(
+        outputs / "runtime_code_identity" / "latest.json"
+    )
     master = read_json(outputs / "project_paper_accounting" / "master.json")
     airport_transition = read_json(
         outputs / "airport_degree_transition_shadow_v1" / "latest.json"
@@ -705,6 +708,9 @@ def build(
         if isinstance(runtime_topology.get("summary"), dict)
         else {}
     )
+    runtime_code_identity_status = str(
+        runtime_code_identity.get("status") or "NO_EVIDENCE"
+    )
     city_summary = city_station_day.get("summary") or {}
     city_current_problem_rows = [
         row for row in city_station_day.get("events") or []
@@ -882,6 +888,30 @@ def build(
                 "failed_last_run_units": int(topology_summary.get("failed_last_run_units") or 0),
                 "monitor_alarm_units": int(topology_summary.get("monitor_alarm_units") or 0),
                 "states": topology_summary.get("states") or {},
+            },
+        ),
+        check(
+            "runtime_code_identity",
+            runtime_code_identity_status
+            if runtime_code_identity_status in {
+                "PROVEN", "NO_EVIDENCE", "BROKEN",
+            }
+            else "NO_EVIDENCE",
+            "critical_runtime_files_and_installed_units_match_frozen_manifest"
+            if runtime_code_identity_status == "PROVEN"
+            else "runtime_source_or_installed_unit_hash_mismatch"
+            if runtime_code_identity_status == "BROKEN"
+            else "runtime_code_identity_manifest_or_audit_missing",
+            {
+                "manifest_id": runtime_code_identity.get("manifest_id"),
+                "canonical_commit": runtime_code_identity.get(
+                    "canonical_commit"
+                ),
+                "entries": int(runtime_code_identity.get("entry_count") or 0),
+                "proven_entries": int(
+                    runtime_code_identity.get("proven_entry_count") or 0
+                ),
+                "decision_influence": False,
             },
         ),
         check(
