@@ -207,6 +207,7 @@ def test_replay_reports_official_result_without_fabricating_a_position():
                 "market_settlement_reconciliation": {
                     "status": "PROVEN",
                     "official_market_bucket": "31",
+                    "official_market_bucket_contract": "31",
                     "official_source_bucket": "31",
                 },
             }
@@ -218,6 +219,7 @@ def test_replay_reports_official_result_without_fabricating_a_position():
     assert case["official_weather_final_c"] == 31.0
     assert case["official_market_settlement_status"] == "PROVEN"
     assert case["official_market_bucket"] == "31"
+    assert case["official_market_bucket_contract"] == "31"
     assert case["selected_position_status"] == "NO_EVIDENCE"
     assert case["paper_pnl_status"] == "NO_EVIDENCE"
 

@@ -236,6 +236,9 @@ def _official_weather_index(closeouts: Mapping[str, Any] | None) -> dict[str, di
             "official_market_bucket": reconciliation.get(
                 "official_market_bucket"
             ),
+            "official_market_bucket_contract": reconciliation.get(
+                "official_market_bucket_contract"
+            ),
             "official_source_bucket": reconciliation.get(
                 "official_source_bucket"
             ),
@@ -465,6 +468,9 @@ def replay(
             ),
             "official_market_bucket": official_case_weather.get(
                 "official_market_bucket"
+            ),
+            "official_market_bucket_contract": official_case_weather.get(
+                "official_market_bucket_contract"
             ),
             "official_source_bucket": official_case_weather.get(
                 "official_source_bucket"
