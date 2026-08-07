@@ -169,6 +169,18 @@ def run_text(*args: str) -> str:
 
 def systemd_snapshot() -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
+    recent_oom_counts = Counter(
+        re.findall(
+            r"oom_memcg=/system\.slice/([^,\s]+\.service)",
+            run_text(
+                "journalctl",
+                "-k",
+                "--since",
+                "24 hours ago",
+                "--no-pager",
+            ),
+        )
+    )
     for line in run_text("systemctl", "list-unit-files", "--no-legend", "--no-pager").splitlines():
         fields = line.split()
         if len(fields) < 2:
@@ -238,6 +250,9 @@ def systemd_snapshot() -> list[dict[str, Any]]:
                 "restart_count": int(runtime_properties["NRestarts"])
                 if runtime_properties.get("NRestarts", "").isdigit()
                 else None,
+                "recent_kernel_oom_events_24h": recent_oom_counts.get(
+                    service, 0
+                ),
             }
         )
     return rows
@@ -522,6 +537,10 @@ def inspect_unit(
     if money_capable and not targets:
         state = "NO_EVIDENCE" if state != "BROKEN" else state
         reasons.append("money_capable_writer_has_no_explicit_output_contract")
+    recent_oom_events = int(row.get("recent_kernel_oom_events_24h") or 0)
+    if recent_oom_events:
+        state = "NO_EVIDENCE" if state != "BROKEN" else state
+        reasons.append("recent_kernel_oom_requires_24h_stability_window")
     if unsafe_enabled:
         state = "BROKEN"
         reasons.append("live_telegram_or_auto_bot_environment_enabled")
@@ -696,6 +715,14 @@ def build_report(
             "high_memory_units": len(high_memory_units),
             "failed_last_run_units": len(failed_last_run_units),
             "monitor_alarm_units": len(monitor_alarm_units),
+            "recent_kernel_oom_units_24h": sum(
+                int(row.get("recent_kernel_oom_events_24h") or 0) > 0
+                for row in inspected
+            ),
+            "recent_kernel_oom_events_24h": sum(
+                int(row.get("recent_kernel_oom_events_24h") or 0)
+                for row in inspected
+            ),
             "canonical_entrypoints_matched": sum(
                 identity.get("canonical_state") == "MATCH"
                 for row in inspected
@@ -717,6 +744,17 @@ def build_report(
             "unit_memory_peaks_over_450mib": high_memory_units,
             "units_with_failed_last_run": failed_last_run_units,
             "units_with_monitor_alarm": monitor_alarm_units,
+            "units_with_recent_kernel_oom_24h": [
+                {
+                    "service": row["service"],
+                    "events": int(row.get("recent_kernel_oom_events_24h") or 0),
+                    "last_result": row.get("last_result"),
+                    "memory_peak_bytes": row.get("memory_peak_bytes"),
+                    "memory_max_bytes": row.get("memory_max_bytes"),
+                }
+                for row in inspected
+                if int(row.get("recent_kernel_oom_events_24h") or 0) > 0
+            ],
         },
         "shared_write_targets": collisions,
         "units": sorted(inspected, key=lambda row: row["service"]),

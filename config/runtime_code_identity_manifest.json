@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "4d767cb769023ef1c208d125cdeb6df64e6a6925f7aadb2f8fbf11d0924600b9"
+      "sha256": "0aa3fa744ece31cd628b86e205ddd446d978bef7324c71f1be9568f4ef04ea77"
     },
     {
       "path": "config/v12_replacement_economics_observer_epoch.json",
@@ -37,7 +37,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "d47c4b3b0053f3c9fec6a5d354dc10d74cfbeb15cbeafc3aec0f08f6690cecbe"
+      "sha256": "59dcafb5cb4dc7f0390a62a3c73131aaa6d0ab7c116dc7a8b7d4decdc5c00ed0"
     },
     {
       "path": "work/aviation_weather_enrichment.py",

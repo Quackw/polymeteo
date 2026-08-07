@@ -176,6 +176,38 @@ def test_failed_last_service_result_is_not_false_green(tmp_path: Path) -> None:
     assert "last_service_exit_status_nonzero" not in unit["reasons"]
 
 
+def test_recent_kernel_oom_is_not_hidden_by_latest_success(tmp_path: Path) -> None:
+    script = tmp_path / "observer.py"
+    script.write_text("print('safe')\n", encoding="utf-8")
+    report = build_report(
+        [{
+            **row(
+                "weather-event-shadow.service",
+                f"python {script} --output /tmp/out.json",
+            ),
+            "last_result": "success",
+            "exec_main_status": 0,
+            "recent_kernel_oom_events_24h": 3,
+            "memory_peak_bytes": 370_000_000,
+            "memory_max_bytes": 524_288_000,
+        }],
+        tmp_path,
+    )
+
+    assert report["status"] == "NO_EVIDENCE"
+    assert report["summary"]["recent_kernel_oom_units_24h"] == 1
+    assert report["summary"]["recent_kernel_oom_events_24h"] == 3
+    assert report["resource_warnings"]["units_with_recent_kernel_oom_24h"] == [
+        {
+            "service": "weather-event-shadow.service",
+            "events": 3,
+            "last_result": "success",
+            "memory_peak_bytes": 370_000_000,
+            "memory_max_bytes": 524_288_000,
+        }
+    ]
+
+
 def test_exec_condition_skip_is_not_a_failed_service_result(tmp_path: Path) -> None:
     script = tmp_path / "observer.py"
     script.write_text("print('safe')\n", encoding="utf-8")
