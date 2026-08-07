@@ -239,3 +239,56 @@ Its current lifecycle board proves that a quick exit is executable, but only
 at an estimated realised paper loss of about USD 0.54. Hold, quick exit and a
 25% partial sale remain parallel shadow observations until the official final
 and settlement are attached; this report does not choose one with hindsight.
+
+## Active-position weather contradiction and daily-health propagation
+
+The entry passport is intentionally immutable, but that made a later adverse
+weather observation easy to miss: an entry could remain individually
+`PROVEN` even after the current station-day maximum had reached a held `NO`
+bucket or passed a held `YES` bucket. The paper position and all observations
+remain unchanged, but the transition health now evaluates the active position
+against the newest operational station-day maximum on every generation.
+
+The added invariant is `active_position_current_weather_alignment`:
+
+- an open-day operational contradiction is `NO_EVIDENCE`, because the source
+  is still provisional;
+- a finalized official contradiction while the position remains active is
+  `BROKEN`;
+- no active positions, or current weather that does not contradict the held
+  exact bucket, is `PROVEN`;
+- HKO is joined by settlement station and uses its one-decimal-floor contract;
+  VHHH remains context only;
+- unknown sides, non-finite maxima, missing events and non-numeric bucket
+  labels fail to `NO_EVIDENCE`, never to silent green.
+
+The first server canary exposed a second integration gap: the lower transition
+health showed the new `NO_EVIDENCE`, but `PAPER_EVIDENCE_HEALTH` did not yet
+require that invariant. The aggregate health contract now requires it, so an
+adverse active-position weather state cannot be hidden by otherwise healthy
+entry, book and exit checks.
+
+Local acceptance passed 5,080 tests, 21 skipped and 179 subtests. Commits
+`32f3948a` and `61a6d158` were pushed. Deployment replaced only the two
+paper/shadow builders and their frozen hash manifests, with the previous
+server copies retained in `/tmp`; no main-service restart occurred.
+
+The 2026-08-07 04:00 UTC server canary confirmed:
+
+- runtime code identity 53/53 `PROVEN`, with zero canonical hash mismatch;
+- board/state/master generation and state hash aligned and fresh;
+- zero failed units and safety `paper_shadow_only`;
+- NZWN `NO 12C` is explicitly
+  `NO_EVIDENCE: operational_station_day_adverse_to_active_position`, because
+  the operational station-day maximum is now 12C while the official daily
+  history remains provisional;
+- the same `NO_EVIDENCE` is propagated into the required invariants of the
+  daily airport-transition runtime contract;
+- no position, live order, Telegram notification or risk setting was changed.
+
+Runtime topology remains 77/78 `PROVEN` only because three historical OOM
+records still lie inside the rolling 24-hour window. WeatherBuck v2 continues
+to complete under the unchanged 500 MiB limit, with no new OOM after the
+2026-08-06 07:04 UTC repair point. The final topology claim must wait until
+that exact server-time boundary passes and a fresh audit reports zero recent
+OOM events.
