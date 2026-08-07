@@ -71,18 +71,32 @@ Server 174 was read-only checked: zero failed units, no fresh kernel OOM and
 the collector plus read-only observers remain active. Its long-standing dirty
 working tree was not changed.
 
-## Remaining explicit boundary
+## Canonical runtime closure follow-up
 
-The 21 topology `NO_EVIDENCE` states are not hidden green states:
+The remaining historical research/accounting runtime was imported without
+changing its behavior:
 
-- 20 historical research/accounting timers still run server-only entrypoints
-  that are not owned by the canonical Git tree. They remain isolated from
-  live, Telegram, risk and orders, but must be either imported with their full
-  dependency closure and tests or retired with their history preserved.
-- WeatherBuck v2 needs a complete 24-hour OOM-free window before its runtime
-  stability can become `PROVEN`.
+- 28 server-only files, including the complete transitive import closure, are
+  now owned by canonical Git;
+- each imported file was byte-compared with the running server copy before
+  import;
+- all imported modules compile and import locally;
+- an AST safety regression forbids process spawning and external HTTP write
+  methods in this closure;
+- the full local suite passed: 5,068 tests, 21 skipped, 179 subtests;
+- after canary deployment of the two manifests, runtime code identity is
+  48/48 `PROVEN` and active entrypoint identity is 100/100 matched;
+- runtime topology is now 76/77 `PROVEN`, 1 `NO_EVIDENCE`, 0 `BROKEN`.
 
-The evidence health report is `NEEDS_EVIDENCE`, with 21 `PROVEN`, 11
+The only remaining topology `NO_EVIDENCE` is WeatherBuck v2. Its last three
+memory-cgroup OOM events occurred at 06:34, 06:49 and 07:04 UTC on
+2026-08-06. Subsequent scheduled runs succeeded under the unchanged 500 MiB
+limit: 61 successful runs and zero failed runs after the final OOM, with
+recent peaks mostly around 350 MiB. It must remain
+`NO_EVIDENCE` until 07:04 UTC on 2026-08-07 and a new health audit confirms a
+complete 24-hour OOM-free window.
+
+The evidence health report remains `NEEDS_EVIDENCE`, with 21 `PROVEN`, 11
 `NO_EVIDENCE` and 0 `BROKEN` invariants. The remaining non-topology gaps are
 causal evidence gaps: new official closures, a real fresh executable paper
 entry, a completed replacement with real bid/ask/depth/fees, and same-event
