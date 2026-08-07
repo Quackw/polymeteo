@@ -422,8 +422,12 @@ def build_snapshot(
     )
     vhhh_epoch = resolve_rollover_running_max(
         prefix="vhhh",
-        reported_max=hka_regional_max,
-        current_values=[vhhh_current, hka_regional_current],
+        # VHHH is the aviation observation stream.  Keep the HKO Regional
+        # Weather values for Chek Lap Kok (HKA) in their dedicated fields
+        # below; merging them here would make a non-METAR value look like a
+        # VHHH observation and blur the source boundary in replay evidence.
+        reported_max=None,
+        current_values=[vhhh_current],
         previous=previous,
         observed_at_local=regional.get("observed_at_local") if same_live_date else None,
     )

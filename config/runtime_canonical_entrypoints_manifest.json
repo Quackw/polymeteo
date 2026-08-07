@@ -168,7 +168,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "eca8e0a06f770abf090667a8b92c2fa12d63bc3c5c47c24f458deaeca51e4ded"
+      "sha256": "d6787f5cfa3b878649cd636aafdb2a7575fb72618007e1baa4d237ca1ee4ad03"
     },
     {
       "path": "work/build_peak_timing_shadow.py",
@@ -213,6 +213,10 @@
     {
       "path": "work/capture_temperature_ladder_books.py",
       "sha256": "b39b2b4dfc68094cd6c724583b62a8641ba61ba879ce3f18b9a3bb4bdff98635"
+    },
+    {
+      "path": "work/fetch_hko_official_temperature.py",
+      "sha256": "65220aeed6275fbeb04dcd79653bbdf7b8de0dd34cf8db3f9188a7cbbf42d88d"
     },
     {
       "path": "work/capture_us_official_sources.py",

@@ -32,6 +32,9 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["health_input_snapshot"]["state"] == "NO_EVIDENCE"
     assert checks["runtime_code_identity"]["state"] == "NO_EVIDENCE"
     assert checks["city_station_day_contracts"]["state"] == "NO_EVIDENCE"
+    assert checks[
+        "current_day_operational_official_source_crosscheck"
+    ]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["evidence"]["missing_entry_execution_proof"] == 0
     assert checks["v12_four_way_shadow"]["state"] == "NO_EVIDENCE"
@@ -74,6 +77,100 @@ def test_observation_only_selection_is_not_reported_as_missing_entry_proof(
     assert check_row["evidence"]["observation_only_selections"] == 1
     assert check_row["evidence"]["entry_decision_selections"] == 0
     assert check_row["evidence"]["missing_entry_execution_proof"] == 0
+
+
+def test_current_source_conflict_is_visible_without_blocking_observations(
+    tmp_path: Path,
+) -> None:
+    generation = "source-conflict-generation"
+    quote = {"present": True, "capture_generation_id": generation}
+    write_json(tmp_path / "atomic_probability_passport/latest.json", {
+        "capture_generation_id": generation,
+        "captured_at_utc": "2026-08-07T08:30:00Z",
+        "events": [{
+            "icao": "NZWN",
+            "city": "Wellington",
+            "local_date": "2026-08-07",
+            "capture_local_date": "2026-08-07",
+            "event_slug": "wellington-aug-7",
+            "bucket_rule": "nearest_integer",
+            "all_observations_retained": True,
+            "weather": {
+                "market_station": "NZWN",
+                "settlement_station": "NZWN",
+                "source_status": "operational_fast_available_history_conflict",
+                "date_aligned": True,
+                "source_observed_at_utc": "2026-08-07T08:20:00Z",
+                "source_snapshot_utc": "2026-08-07T08:29:00Z",
+                "observation_age_minutes": 10.0,
+                "fetch_age_minutes": 1.0,
+                "operational_running_daily_max_c": 12.0,
+                "official_history_running_daily_max_c": 11.0,
+            },
+            "model": {"calibration_sample_size": 12},
+            "probability_surface": {
+                "status": "available",
+                "total_probability_mass": 1.0,
+                "rows": [{"bucket_label": "12", "probability": 1.0}],
+            },
+            "ladder_roles": {
+                "current_yes": quote,
+                "current_no": quote,
+                "higher_step_1_yes": quote,
+                "higher_step_2_yes": quote,
+            },
+        }],
+    })
+
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"]
+        == "current_day_operational_official_source_crosscheck"
+    )
+
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["evidence"]["operational_official_conflicts"] == 1
+    assert check_row["evidence"]["observations_retained"] is True
+    assert check_row["evidence"]["decision_influence"] is False
+    assert check_row["evidence"]["conflict_station_dates"] == [{
+        "station": "NZWN",
+        "local_date": "2026-08-07",
+        "source_status": "operational_fast_available_history_conflict",
+        "operational_running_daily_max_c": 12.0,
+        "official_history_running_daily_max_c": 11.0,
+        "decision_influence": False,
+    }]
+
+    passport_path = tmp_path / "atomic_probability_passport/latest.json"
+    payload = json.loads(passport_path.read_text(encoding="utf-8"))
+    payload["events"][0]["weather"]["source_status"] = (
+        "operational_fast_available_history_pending"
+    )
+    payload["events"][0]["weather"][
+        "official_history_running_daily_max_c"
+    ] = None
+    write_json(passport_path, payload)
+
+    pending_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"]
+        == "current_day_operational_official_source_crosscheck"
+    )
+    assert pending_row["state"] == "NO_EVIDENCE"
+    assert pending_row["evidence"]["official_crosscheck_pending"] == 1
+    assert pending_row["evidence"]["operational_official_conflicts"] == 0
+
+    payload["events"][0]["weather"]["source_status"] = (
+        "metar_running_max_available"
+    )
+    write_json(passport_path, payload)
+    single_source_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"]
+        == "current_day_operational_official_source_crosscheck"
+    )
+    assert single_source_row["state"] == "NO_EVIDENCE"
+    assert single_source_row["evidence"]["single_source_or_unverified"] == 1
 
 
 def test_official_outcome_pnl_is_not_green_before_three_days(
@@ -763,12 +860,14 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
             "weather": {
                 "market_station": "EHAM",
                 "settlement_station": "EHAM",
-                "source_status": "operational_fast_available_history_pending",
+                "source_status": "operational_fast_available_history_confirmed",
                 "date_aligned": True,
                 "source_observed_at_utc": "2026-08-05T11:58:00Z",
                 "source_snapshot_utc": "2026-08-05T11:59:54Z",
                 "observation_age_minutes": 2.0,
                 "fetch_age_minutes": 0.1,
+                "operational_running_daily_max_c": 31.0,
+                "official_history_running_daily_max_c": 31.0,
             },
             "model": {
                 "calibration_method": "station_error_calibration_v1",

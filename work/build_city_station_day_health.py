@@ -455,6 +455,12 @@ def source_health(
             "settlement_station": actual_settlement or None,
             "market_bucket_rule": actual_bucket or None,
             "source_status": weather_status,
+            "operational_running_daily_max_c": weather.get(
+                "operational_running_daily_max_c"
+            ),
+            "official_history_running_daily_max_c": weather.get(
+                "official_history_running_daily_max_c"
+            ),
             "date_aligned": weather.get("date_aligned"),
             "observation_age_minutes": weather.get("observation_age_minutes"),
             "fetch_age_minutes": weather.get("fetch_age_minutes"),

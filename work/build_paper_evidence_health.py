@@ -769,6 +769,44 @@ def build(
     city_current_only_rollover_pending = bool(city_current_problem_rows) and (
         city_current_rollover_pending == len(city_current_problem_rows)
     )
+    city_current_source_rows = [
+        row for row in city_station_day.get("events") or []
+        if isinstance(row, dict)
+        and (row.get("source_contract") or {}).get("event_phase")
+        == "current_day"
+    ]
+    city_source_crosscheck_conflicts: list[dict[str, Any]] = []
+    city_source_crosscheck_pending: list[str] = []
+    city_source_crosscheck_unverified: list[dict[str, Any]] = []
+    city_source_crosscheck_confirmed = 0
+    for row in city_current_source_rows:
+        actual = (row.get("source_contract") or {}).get("actual") or {}
+        source_status = str(actual.get("source_status") or "")
+        key = f"{row.get('station') or ''}|{row.get('local_date') or ''}"
+        if source_status.endswith("_conflict"):
+            city_source_crosscheck_conflicts.append({
+                "station": row.get("station"),
+                "local_date": row.get("local_date"),
+                "source_status": source_status,
+                "operational_running_daily_max_c": actual.get(
+                    "operational_running_daily_max_c"
+                ),
+                "official_history_running_daily_max_c": actual.get(
+                    "official_history_running_daily_max_c"
+                ),
+                "decision_influence": False,
+            })
+        elif source_status.endswith("_pending"):
+            city_source_crosscheck_pending.append(key)
+        elif source_status.endswith("_confirmed") or source_status == "final_published":
+            city_source_crosscheck_confirmed += 1
+        else:
+            city_source_crosscheck_unverified.append({
+                "station": row.get("station"),
+                "local_date": row.get("local_date"),
+                "source_status": source_status or "source_status_missing",
+                "decision_influence": False,
+            })
     current_replay_safety = (
         airport_current_contract_replay.get("safety")
         if isinstance(airport_current_contract_replay.get("safety"), dict)
@@ -987,6 +1025,44 @@ def build(
                     }
                     for row in city_current_problem_rows
                 ],
+            },
+        ),
+        check(
+            "current_day_operational_official_source_crosscheck",
+            "NO_EVIDENCE"
+            if (
+                city_source_crosscheck_conflicts
+                or city_source_crosscheck_pending
+                or city_source_crosscheck_unverified
+            )
+            else "PROVEN"
+            if city_current_source_rows
+            else "NO_EVIDENCE",
+            "operational_and_open_official_running_max_disagree_observation_retained"
+            if city_source_crosscheck_conflicts
+            else "official_current_day_crosscheck_not_yet_available"
+            if city_source_crosscheck_pending
+            else "current_day_source_has_no_operational_official_crosscheck"
+            if city_source_crosscheck_unverified
+            else "operational_and_available_official_running_max_agree"
+            if city_current_source_rows
+            else "no_current_station_day_source_rows",
+            {
+                "current_station_days": len(city_current_source_rows),
+                "confirmed_or_single_source": city_source_crosscheck_confirmed,
+                "official_crosscheck_pending": len(
+                    city_source_crosscheck_pending
+                ),
+                "single_source_or_unverified": len(
+                    city_source_crosscheck_unverified
+                ),
+                "operational_official_conflicts": len(
+                    city_source_crosscheck_conflicts
+                ),
+                "conflict_station_dates": city_source_crosscheck_conflicts,
+                "unverified_station_dates": city_source_crosscheck_unverified,
+                "decision_influence": False,
+                "observations_retained": True,
             },
         ),
         check(

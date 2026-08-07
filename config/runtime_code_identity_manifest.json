@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "ccc5281c689525c062934107c294ca399bd2c448cbeaa9c82eb3e7154d7b7c97"
+      "sha256": "e8f8bb5024579a5639a851825a0168e84ad1a7c5d9c769be275f7e1829338efd"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -85,7 +85,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "eca8e0a06f770abf090667a8b92c2fa12d63bc3c5c47c24f458deaeca51e4ded"
+      "sha256": "d6787f5cfa3b878649cd636aafdb2a7575fb72618007e1baa4d237ca1ee4ad03"
     },
     {
       "path": "work/build_herbie_live_fusion.py",
@@ -102,6 +102,10 @@
     {
       "path": "work/capture_temperature_ladder_books.py",
       "sha256": "b39b2b4dfc68094cd6c724583b62a8641ba61ba879ce3f18b9a3bb4bdff98635"
+    },
+    {
+      "path": "work/fetch_hko_official_temperature.py",
+      "sha256": "65220aeed6275fbeb04dcd79653bbdf7b8de0dd34cf8db3f9188a7cbbf42d88d"
     },
     {
       "path": "work/build_weatherbuck_market_hybrid.py",

@@ -80,6 +80,23 @@ def test_wu_source_reporting_rule_is_not_confused_with_market_interval_rule() ->
     assert row["status"] == "PROVEN"
 
 
+def test_source_health_preserves_operational_and_official_running_maxima() -> None:
+    item = event()
+    item["weather"].update({
+        "source_status": "operational_fast_available_history_conflict",
+        "operational_running_daily_max_c": 32.0,
+        "official_history_running_daily_max_c": 31.0,
+    })
+
+    row = evaluate(
+        item, board_generation="g-1", profiles=profiles(), closeouts={}
+    )
+    actual = row["source_contract"]["actual"]
+
+    assert actual["operational_running_daily_max_c"] == 32.0
+    assert actual["official_history_running_daily_max_c"] == 31.0
+
+
 def test_wrong_market_bucket_rule_is_broken() -> None:
     item = event()
     item["bucket_rule"] = "one_decimal_floor"

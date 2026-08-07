@@ -27,6 +27,14 @@ HK Observatory                 27.3       89        28.9 / 25.5
 </pre>
 """
 
+REGIONAL_HKA_HOTTER_THAN_VHHH = """
+<pre>
+Latest readings recorded at 15:00 Hong Kong Time 1 August 2026
+Chek Lap Kok                   34.4       61        34.4 / 27.8
+HK Observatory                 33.3       68        33.8 / 27.5
+</pre>
+"""
+
 
 def regional_at(*, timestamp: str, current: float, maximum: float, minimum: float) -> str:
     return f"""
@@ -77,6 +85,25 @@ def test_current_month_404_keeps_live_hko_and_vhhh_separate() -> None:
     assert snapshot["vhhh_current_temp_c"] == 30.5
     assert snapshot["aviation_context"]["decision_influence"] is False
     assert snapshot["source_errors"] == {}
+
+
+def test_vhhh_running_max_does_not_inherit_hotter_hka_regional_value() -> None:
+    snapshot = MODULE.build_snapshot(
+        date(2026, 8, 1),
+        regional_html=REGIONAL_HKA_HOTTER_THAN_VHHH,
+        daily_extract_json=None,
+        final_source_status="final_not_published",
+        vhhh_metar_json=vhhh(34.0),
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+    )
+
+    assert snapshot["hko_running_daily_max_c"] == 33.8
+    assert snapshot["market_bucket"] == 33
+    assert snapshot["vhhh_current_temp_c"] == 34.0
+    assert snapshot["vhhh_running_daily_max_c"] == 34.0
+    assert snapshot["hka_regional_current_temp_c"] == 34.4
+    assert snapshot["hka_regional_daily_max_c"] == 34.4
+    assert snapshot["hko_vhhh_running_max_delta_c"] == -0.2
 
 
 def test_missing_daily_extract_day_uses_official_monthly_report() -> None:
