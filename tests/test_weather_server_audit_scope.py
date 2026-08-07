@@ -5,7 +5,9 @@ from pathlib import Path
 
 from work.build_active_market_coverage_reconciliation import build, runtime_source_stations
 from work.build_weather_core_data_integrity_audit import (
+    HOT_LOOP_STALE_LIMIT_MINUTES,
     LIVE_LOOP_STALE_LIMIT_MINUTES,
+    hot_loop_covers_hotlist,
     loop_integrity_warning_only,
     priority_board_identity_blockers,
     read_csv,
@@ -93,3 +95,23 @@ def test_bounded_integrity_warning_is_not_a_live_loop_failure() -> None:
 
 def test_live_loop_staleness_allows_configured_ten_minute_cadence() -> None:
     assert LIVE_LOOP_STALE_LIMIT_MINUTES >= 15.0
+
+
+def test_hot_loop_staleness_allows_configured_ten_minute_cadence() -> None:
+    assert HOT_LOOP_STALE_LIMIT_MINUTES >= 15.0
+
+
+def test_hot_loop_safe_deferral_counts_as_coverage() -> None:
+    assert hot_loop_covers_hotlist({
+        "status": "ok",
+        "mode": "hot_deferred_recent_main_cycle",
+    })
+    assert hot_loop_covers_hotlist({
+        "status": "ok",
+        "mode": "hot_deferred_server_load",
+    })
+    assert not hot_loop_covers_hotlist({"status": "ok", "mode": "idle"})
+    assert not hot_loop_covers_hotlist({
+        "status": "error",
+        "mode": "hot_deferred_recent_main_cycle",
+    })

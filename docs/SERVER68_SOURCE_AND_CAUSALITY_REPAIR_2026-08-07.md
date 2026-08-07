@@ -339,3 +339,30 @@ The server canary returned `Detailed health: OK`, one process, the current PID,
 fresh heartbeat, fresh 48-city trade snapshot and healthy NOAA-primary METAR.
 `polymeteo-executor.service` remained active with zero restarts. No executor
 restart, live flag, Telegram setting, order path or risk setting was changed.
+
+## Four-book replacement economics acceptance
+
+The retained server observer was checked row by row rather than accepted from
+its aggregate counters. At 2026-08-07 04:24 UTC it contained 158 selection
+transitions from 50 incremental source records:
+
+- 84 replacements were `PROVEN`;
+- 74 replacements remained `NO_EVIDENCE`;
+- zero integrity errors and zero false-`PROVEN` violations were found;
+- every `PROVEN` receipt kept `decision_influence=false`.
+
+Every one of the 84 `PROVEN` transitions had all of the following evidence at
+the decision timestamp: a real old-position bid, sufficient bid depth for a
+full exit, quote age no greater than 300 seconds, an exit fee, a real new ask,
+sufficient ask depth for a full entry, a second quote age no greater than 300
+seconds, an entry fee and an explicit switching-friction value. The maximum
+observed old and new quote ages were 299.036 and 298.944 seconds respectively.
+No `PROVEN` transition had a missing bid.
+
+The 74 non-proven transitions were retained, not discarded: 21 had no old
+bid, 13 used a stale old quote, 13 lacked enough old-side depth for a full
+exit, and 27 referred to a previous token outside the current four-role
+capture. Thus current YES, current NO, +1 YES and +2 YES observations remain
+available while an unexecutable replacement cannot masquerade as a paper
+fill. This proves the observer's execution accounting contract; it does not
+prove that a replacement is meteorologically correct or profitable.

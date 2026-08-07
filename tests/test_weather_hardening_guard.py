@@ -155,3 +155,16 @@ def test_bounded_integrity_warning_is_non_fatal_only_without_failed_steps() -> N
 
 def test_live_loop_staleness_allows_configured_ten_minute_cadence() -> None:
     assert guard.LIVE_LOOP_STALE_LIMIT_MINUTES >= 15.0
+
+
+def test_hot_loop_safe_deferral_matches_configured_cadence() -> None:
+    assert guard.HOT_LOOP_STALE_LIMIT_MINUTES >= 15.0
+    assert guard.hot_loop_covers_hotlist({
+        "status": "ok",
+        "mode": "hot_deferred_recent_main_cycle",
+    })
+    assert guard.hot_loop_covers_hotlist({
+        "status": "ok",
+        "mode": "hot_deferred_server_load",
+    })
+    assert not guard.hot_loop_covers_hotlist({"status": "ok", "mode": "idle"})

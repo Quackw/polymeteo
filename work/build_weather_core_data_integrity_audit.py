@@ -23,6 +23,13 @@ OUT = ROOT / "outputs"
 RUN_DATE = datetime.now().astimezone().date().isoformat()
 LIVE_LOOP_INTERVAL_SEC = int(os.environ.get("WEATHER_HUNT_LIVE_INTERVAL_SEC", "600"))
 LIVE_LOOP_STALE_LIMIT_MINUTES = max(5.0, LIVE_LOOP_INTERVAL_SEC / 60.0 + 5.0)
+HOT_LOOP_INTERVAL_SEC = int(os.environ.get("WEATHER_HUNT_HOT_INTERVAL_SEC", "600"))
+HOT_LOOP_STALE_LIMIT_MINUTES = max(5.0, HOT_LOOP_INTERVAL_SEC / 60.0 + 5.0)
+HOT_LOOP_COVERAGE_MODES = {
+    "hot",
+    "hot_deferred_recent_main_cycle",
+    "hot_deferred_server_load",
+}
 
 PULT = OUT / f"weather_live_preprint_pult_{RUN_DATE}.csv"
 JOURNAL = OUT / "weather_live_preprint_paper_journal.csv"
@@ -95,6 +102,20 @@ def loop_integrity_warning_only(loop: dict[str, Any]) -> bool:
         and not (loop.get("failed_steps") or [])
         and set(loop.get("warning_steps") or [])
         <= {"build_project_integrity_audit"}
+    )
+
+
+def hot_loop_covers_hotlist(loop: dict[str, Any]) -> bool:
+    """Accept only active work or an explicit load/ownership deferral.
+
+    Source and book collectors run independently.  The two deferred modes
+    therefore preserve observations while avoiding a duplicate broad derived
+    chain.  Unknown or idle modes must not silently pass when a hotlist exists.
+    """
+
+    return bool(
+        loop.get("status") in {"ok", "running"}
+        and loop.get("mode") in HOT_LOOP_COVERAGE_MODES
     )
 
 
@@ -324,7 +345,7 @@ def main() -> None:
         blockers.append(f"hot loop status={hot_loop.get('status')}")
     if loop_age is None or loop_age > LIVE_LOOP_STALE_LIMIT_MINUTES:
         blockers.append("live loop report stale")
-    if hot_loop_age is None or hot_loop_age > 5:
+    if hot_loop_age is None or hot_loop_age > HOT_LOOP_STALE_LIMIT_MINUTES:
         blockers.append("hot loop report stale")
 
     journal_fields = set(journal[0].keys()) if journal else set()
@@ -340,8 +361,8 @@ def main() -> None:
 
     hot_meta = hot.get("meta", {}) if isinstance(hot.get("meta", {}), dict) else {}
     control_decision = control.get("decision", "")
-    if int(hot_meta.get("hot_count") or 0) and hot_loop.get("mode") != "hot":
-        warnings.append("hotlist exists but hot loop is not hot yet")
+    if int(hot_meta.get("hot_count") or 0) and not hot_loop_covers_hotlist(hot_loop):
+        warnings.append("hotlist exists but hot loop has no active or safe deferred coverage")
 
     payload = {
         "generated_at_utc": now.isoformat(),

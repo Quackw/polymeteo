@@ -16,6 +16,13 @@ OUT = ROOT / "outputs"
 RUN_DATE = datetime.now().astimezone().date().isoformat()
 LIVE_LOOP_INTERVAL_SEC = int(os.environ.get("WEATHER_HUNT_LIVE_INTERVAL_SEC", "600"))
 LIVE_LOOP_STALE_LIMIT_MINUTES = max(5.0, LIVE_LOOP_INTERVAL_SEC / 60.0 + 5.0)
+HOT_LOOP_INTERVAL_SEC = int(os.environ.get("WEATHER_HUNT_HOT_INTERVAL_SEC", "600"))
+HOT_LOOP_STALE_LIMIT_MINUTES = max(5.0, HOT_LOOP_INTERVAL_SEC / 60.0 + 5.0)
+HOT_LOOP_COVERAGE_MODES = {
+    "hot",
+    "hot_deferred_recent_main_cycle",
+    "hot_deferred_server_load",
+}
 
 DAY_STATE = PM / "data/day_state.json"
 DAY_STATE_SHADOW = OUT / "weather_day_state_full_shadow.json"
@@ -125,6 +132,15 @@ def loop_integrity_warning_only(loop: dict[str, Any]) -> bool:
     )
 
 
+def hot_loop_covers_hotlist(loop: dict[str, Any]) -> bool:
+    """Require active work or an explicit safe deferral for a nonempty hotlist."""
+
+    return bool(
+        loop.get("status") in {"ok", "running"}
+        and loop.get("mode") in HOT_LOOP_COVERAGE_MODES
+    )
+
+
 def main() -> None:
     canonical = read_json(DAY_STATE)
     shadow = read_json(DAY_STATE_SHADOW)
@@ -229,7 +245,7 @@ def main() -> None:
 
     for label, loop, stale_limit in [
         ("live pre-print", live_loop, LIVE_LOOP_STALE_LIMIT_MINUTES),
-        ("hot/scout", hot_loop, 8),
+        ("hot/scout", hot_loop, HOT_LOOP_STALE_LIMIT_MINUTES),
     ]:
         if loop["status"] not in {"ok", "running"}:
             if label == "live pre-print" and (
@@ -343,12 +359,14 @@ def main() -> None:
 
     hot_file_age = age_minutes(hotlist_path)
     hot_loop_age = hot_loop.get("age_minutes")
-    if hot_rows and hot_loop.get("mode") != "hot":
+    if hot_rows and not hot_loop_covers_hotlist(hot_loop):
         age_number = fnum(hot_loop_age)
         if age_number is None or age_number > 3:
-            blockers.append("hotlist has cities but hot loop report is not hot")
+            blockers.append(
+                "hotlist has cities but hot loop has no active or safe deferred coverage"
+            )
         else:
-            warnings.append("hotlist has cities; hot loop may still be between cycles")
+            warnings.append("hotlist has cities; hot loop has not published coverage yet")
 
     launch_path = dated("weather_live_launch_pack_{date}.csv")
     launch_age = age_minutes(launch_path)
