@@ -126,7 +126,12 @@ def verified_identity(path: Path, *, compressed: bool) -> tuple[str, int, int]:
 
 
 def archive_one(
-    source: Path, destination: Path, target_name: str, day: date
+    source: Path,
+    destination: Path,
+    target_name: str,
+    day: date,
+    *,
+    preserve_conflict: bool = False,
 ) -> dict[str, Any]:
     before = source.stat()
     if is_open_by_process(source):
@@ -136,6 +141,21 @@ def archive_one(
     destination.parent.mkdir(parents=True, exist_ok=True)
     if destination.exists():
         if verified_identity(destination, compressed=True) != source_identity:
+            if preserve_conflict:
+                conflict_destination = destination.with_name(
+                    f"{destination.stem}.conflict-{source_identity[0][:12]}.gz"
+                )
+                row = archive_one(
+                    source,
+                    conflict_destination,
+                    target_name,
+                    day,
+                    preserve_conflict=False,
+                )
+                if row.get("status") in {"archived", "archived_existing_verified"}:
+                    row["status"] = "archived_conflict_preserved"
+                    row["conflict_with"] = str(destination)
+                return row
             return {
                 "source": str(source),
                 "archive": str(destination),
@@ -269,9 +289,19 @@ def run(
             deferred_count += 1
             continue
         apply_attempts += 1
-        row = archive_one(source, destination, target["name"], day)
+        row = archive_one(
+            source,
+            destination,
+            target["name"],
+            day,
+            preserve_conflict=bool(target.get("preserve_conflicting_source", False)),
+        )
         rows.append(row)
-        if row.get("status") in {"archived", "archived_existing_verified"}:
+        if row.get("status") in {
+            "archived",
+            "archived_existing_verified",
+            "archived_conflict_preserved",
+        }:
             append_manifest(archive_root / "manifest.jsonl", row)
 
     error_count = sum(row.get("status") == "archive_conflict" for row in rows)
@@ -286,7 +316,12 @@ def run(
         "deferred_count": deferred_count,
         "candidate_count": sum(row.get("status") == "dry_run_candidate" for row in rows),
         "archived_count": sum(
-            row.get("status") in {"archived", "archived_existing_verified"}
+            row.get("status")
+            in {
+                "archived",
+                "archived_existing_verified",
+                "archived_conflict_preserved",
+            }
             for row in rows
         ),
         "skipped_count": sum(str(row.get("status") or "").startswith("skipped") for row in rows),

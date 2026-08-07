@@ -12,6 +12,7 @@
       "directory": "outputs/atomic_probability_passport/archive",
       "glob": "*.json",
       "mode": "gzip_in_place",
+      "preserve_conflicting_source": true,
       "min_age_hours": 0.25
     },
     {

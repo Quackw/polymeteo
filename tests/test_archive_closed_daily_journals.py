@@ -34,6 +34,7 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
     assert atomic["directory"] == "outputs/atomic_probability_passport/archive"
     assert atomic["glob"] == "*.json"
     assert atomic["mode"] == "gzip_in_place"
+    assert atomic["preserve_conflicting_source"] is True
     assert atomic["min_age_hours"] == 0.25
     target = targets["degree_transition_fee_v9_census_archive"]
     assert target["directory"] == "outputs/degree_transition_fee_v9/census_archive"
@@ -133,6 +134,31 @@ def test_existing_conflicting_archive_keeps_hot_source(tmp_path: Path) -> None:
     result = archive_one(source, destination, "books", date(2026, 8, 1))
     assert result["status"] == "archive_conflict"
     assert source.exists()
+
+
+def test_conflicting_generation_can_preserve_both_verified_versions(tmp_path: Path) -> None:
+    source = tmp_path / "generation.json"
+    write_old(source, b'{"builder":"old","generation":"same"}\n')
+    destination = tmp_path / "generation.json.gz"
+    with gzip.open(destination, "wb") as stream:
+        stream.write(b'{"builder":"new","generation":"same"}\n')
+
+    result = archive_one(
+        source,
+        destination,
+        "atomic_generations",
+        date(2026, 8, 1),
+        preserve_conflict=True,
+    )
+
+    conflict = Path(result["archive"])
+    assert result["status"] == "archived_conflict_preserved"
+    assert result["conflict_with"] == str(destination)
+    assert result["restore_verified"] is True
+    assert not source.exists()
+    assert destination.exists() and conflict.exists()
+    with gzip.open(conflict, "rb") as stream:
+        assert stream.read() == b'{"builder":"old","generation":"same"}\n'
 
 
 def test_gzip_in_place_preserves_generation_and_manifest(tmp_path: Path) -> None:
