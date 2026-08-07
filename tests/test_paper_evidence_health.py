@@ -75,6 +75,60 @@ def test_observation_only_selection_is_not_reported_as_missing_entry_proof(
     assert check_row["evidence"]["missing_entry_execution_proof"] == 0
 
 
+def test_official_outcome_pnl_is_not_green_before_three_days(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "degree_transition_v10_forward/report.json", {
+        "evidence_gate": {
+            "eligible_officially_closed": 46,
+            "independent_days": 2,
+            "required_closed": 20,
+            "required_days": 3,
+            "met": False,
+        },
+    })
+
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "official_outcome_to_pnl"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["reason"] == (
+        "official_outcome_pnl_sample_below_closed_or_day_requirement"
+    )
+    assert check_row["evidence"]["recomputed_gate_met"] is False
+
+
+def test_official_outcome_pnl_requires_consistent_reported_gate(
+    tmp_path: Path,
+) -> None:
+    report_path = tmp_path / "degree_transition_v10_forward/report.json"
+    write_json(report_path, {
+        "evidence_gate": {
+            "eligible_officially_closed": 20,
+            "independent_days": 3,
+            "required_closed": 20,
+            "required_days": 3,
+            "met": True,
+        },
+    })
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "official_outcome_to_pnl"
+    )
+    assert check_row["state"] == "PROVEN"
+
+    payload = json.loads(report_path.read_text(encoding="utf-8"))
+    payload["evidence_gate"]["met"] = False
+    write_json(report_path, payload)
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "official_outcome_to_pnl"
+    )
+    assert check_row["state"] == "BROKEN"
+    assert check_row["reason"] == "reported_evidence_gate_disagrees_with_counts"
+
+
 def test_current_contract_replay_with_live_side_effect_is_broken(
     tmp_path: Path,
 ) -> None:
@@ -669,7 +723,13 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     write_json(tmp_path / "degree_transition_v10_forward/report.json", {
         "formula_changed": False, "decision_influence": False,
         "operational_control": {"new_position_mode": "observation_only"},
-        "evidence_gate": {"eligible_officially_closed": 1, "required_closed": 20, "independent_days": 1},
+        "evidence_gate": {
+            "eligible_officially_closed": 20,
+            "required_closed": 20,
+            "independent_days": 3,
+            "required_days": 3,
+            "met": True,
+        },
     })
     journal_path = tmp_path / "source_aligned_v12_shadow/journal/decisions.jsonl"
     journal_path.parent.mkdir(parents=True)

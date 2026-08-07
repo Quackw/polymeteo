@@ -305,6 +305,20 @@ def build(
         airport_entry_receipt_proven += valid and receipt.get("status") == "PROVEN"
     gate = forward.get("evidence_gate") if isinstance(forward.get("evidence_gate"), dict) else {}
     closed = int(gate.get("eligible_officially_closed") or 0)
+    independent_days = int(gate.get("independent_days") or 0)
+    required_closed = int(gate.get("required_closed") or 20)
+    required_days = int(gate.get("required_days") or 3)
+    outcome_gate_counts_met = (
+        closed >= required_closed and independent_days >= required_days
+    )
+    reported_outcome_gate_met = gate.get("met")
+    outcome_gate_contract_broken = (
+        isinstance(reported_outcome_gate_met, bool)
+        and reported_outcome_gate_met != outcome_gate_counts_met
+    )
+    outcome_gate_proven = (
+        outcome_gate_counts_met and not outcome_gate_contract_broken
+    )
     safety = board.get("safety") if isinstance(board.get("safety"), dict) else {}
     v12_events = v12.get("events") if isinstance(v12.get("events"), list) else []
     v12_required_events = [
@@ -1371,9 +1385,21 @@ def build(
         ),
         check(
             "official_outcome_to_pnl",
-            "PROVEN" if closed else "NO_EVIDENCE",
-            "officially_closed_position_has_accounting" if closed else "no_new_officially_closed_v10_position",
-            {"eligible_officially_closed": closed, "required_closed": gate.get("required_closed"), "independent_days": gate.get("independent_days")},
+            "BROKEN" if outcome_gate_contract_broken else
+            "PROVEN" if outcome_gate_proven else "NO_EVIDENCE",
+            "reported_evidence_gate_disagrees_with_counts"
+            if outcome_gate_contract_broken else
+            "official_outcome_pnl_sample_meets_closed_and_day_requirements"
+            if outcome_gate_proven else
+            "official_outcome_pnl_sample_below_closed_or_day_requirement",
+            {
+                "eligible_officially_closed": closed,
+                "required_closed": required_closed,
+                "independent_days": independent_days,
+                "required_days": required_days,
+                "reported_gate_met": reported_outcome_gate_met,
+                "recomputed_gate_met": outcome_gate_counts_met,
+            },
         ),
         check(
             "safety_boundary",
