@@ -325,6 +325,28 @@ def test_wu_index_uses_observed_station_day_across_market_rollover(tmp_path):
     ) is not None
 
 
+def test_wu_index_rejects_cross_day_inherited_history_max(tmp_path):
+    wu = tmp_path / "wu.jsonl"
+    wu.write_text(json.dumps({
+        "station": "LEMD",
+        "market_date": "2026-07-29",
+        "captured_at_utc": "2026-07-29T22:08:34Z",
+        "observed_at_utc": "2026-07-29T22:04:38Z",
+        "observed_local_date": "2026-07-30",
+        "fetch_status": "ok",
+        "effective_local_day_max_native": 39.0,
+        "effective_local_day_max_source": "wu_history",
+        "effective_local_day_max_source_observed_at_utc": (
+            "2026-07-29T15:00:00Z"
+        ),
+        "native_unit": "C",
+    }) + "\n")
+
+    # 15:00Z is 17:00 on July 29 in Madrid, so this 39 C maximum cannot
+    # describe the station day that began after local midnight on July 30.
+    assert load_wu_snapshots([wu]) == {}
+
+
 def test_raw_opkc_station_day_is_causal_and_keeps_exact_provenance(tmp_path):
     raw = tmp_path / "OPKC_2026-07-31.json"
     raw.write_text(json.dumps(_raw_wu_payload()))

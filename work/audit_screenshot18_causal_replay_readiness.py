@@ -643,10 +643,29 @@ def load_wu_snapshots(paths: list[Path]) -> dict[tuple[str, str], list[dict[str,
             local_date = str(row.get("observed_local_date") or "")
             captured = timestamp(row.get("captured_at_utc"))
             observed = timestamp(row.get("observed_at_utc"))
+            max_observed = timestamp(
+                row.get("effective_local_day_max_source_observed_at_utc")
+            )
             native_max = number(row.get("effective_local_day_max_native"))
             unit = str(row.get("native_unit") or row.get("market_unit") or "C").upper()
             if not station or not local_date or captured is None or observed is None or native_max is None:
                 continue
+            # A collector can cross local midnight while its historical daily
+            # maximum still belongs to the previous station day.  Keep that
+            # raw journal row untouched, but never promote the inherited
+            # maximum into causal evidence for the new day.  Older snapshots
+            # without an explicit maximum-observation timestamp retain their
+            # prior treatment; this guard only acts where the mismatch is
+            # directly provable from the archived row itself.
+            if max_observed is not None:
+                timezone_name = ICAO_TIMEZONES.get(station)
+                if (
+                    timezone_name is None
+                    or max_observed > captured
+                    or max_observed.astimezone(ZoneInfo(timezone_name))
+                    .date().isoformat() != local_date
+                ):
+                    continue
             max_c = (native_max - 32.0) * 5.0 / 9.0 if unit == "F" else native_max
             current_c = number(row.get("temp_c"))
             if current_c is None:
