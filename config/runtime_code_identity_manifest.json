@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-city-source-conflict-health-v1-canary-20260808",
+  "manifest_id": "server68-airport-settlement-bucket-guard-v8-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "32f1e5fa2d72764ccaad4d148bc47b2e1f61597e1f9f1ac6f811f6ba6c0e37dd"
+      "sha256": "8bddbc577c84c7a910923cd3db5b67345659f02374ac3fdc36c7492cda346b47"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -22,7 +22,7 @@
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "3a588e56833177f004a7d93c1f5b3a4f004fb09741275a488810eeb5ddb78ad5"
+      "sha256": "e2f2a8bb5be8c7526d8b71cdd5d59a2c40a0490101b13a837fb238f970df62a5"
     },
     {
       "path": "core/weather_market_source_contract.py",

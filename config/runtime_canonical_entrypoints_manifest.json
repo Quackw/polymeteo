@@ -2,7 +2,7 @@
   "entries": [
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "3a588e56833177f004a7d93c1f5b3a4f004fb09741275a488810eeb5ddb78ad5"
+      "sha256": "e2f2a8bb5be8c7526d8b71cdd5d59a2c40a0490101b13a837fb238f970df62a5"
     },
     {
       "path": "deploy/bin/pull_executor_state.py",
@@ -395,7 +395,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-city-source-conflict-health-v1-20260808",
+  "manifest_id": "server68-airport-settlement-bucket-guard-v8-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

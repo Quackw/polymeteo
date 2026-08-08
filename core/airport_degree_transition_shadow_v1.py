@@ -16,7 +16,7 @@ from core.degree_transition_shadow_contract import taker_fee
 
 
 SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
-MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v7"
+MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v8"
 STRATEGIES = (
     "PRE_HIT_NEXT_YES",
     "REHEAT_REVERSAL_YES",
@@ -387,6 +387,7 @@ def _settlement_source_candidate_confirmation(
     """Require the settlement-source running maximum for exact-bucket money."""
 
     weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+    date_aligned = weather.get("date_aligned") is True
     station = str(
         weather.get("settlement_station")
         or weather.get("market_station")
@@ -394,12 +395,22 @@ def _settlement_source_candidate_confirmation(
         or ""
     ).upper()
     if station == "HKO":
-        value_c = _num(weather.get("hko_running_daily_max_c"))
-        if value_c is None and str(weather.get("source") or "").lower().startswith("hko"):
+        value_c = (
+            _num(weather.get("hko_running_daily_max_c"))
+            if date_aligned else None
+        )
+        if (
+            value_c is None
+            and date_aligned
+            and str(weather.get("source") or "").lower().startswith("hko")
+        ):
             value_c = _num(weather.get("operational_running_daily_max_c"))
         source_role = "hko_regional_weather_running_max"
     else:
-        value_c = _num(weather.get("official_history_running_daily_max_c"))
+        value_c = (
+            _num(weather.get("official_history_running_daily_max_c"))
+            if date_aligned else None
+        )
         source_role = "settlement_station_official_history_running_max"
     bucket_value = _num((candidate.get("quote") or {}).get("bucket_market_unit"))
     unit = str(event.get("market_unit") or "C").upper()
@@ -427,6 +438,14 @@ def _settlement_source_candidate_confirmation(
     )
     return {
         "status": "PROVEN" if confirmed else "NO_EVIDENCE",
+        "date_aligned": date_aligned,
+        "reason": (
+            "candidate_matches_date_aligned_settlement_source_running_max"
+            if confirmed else
+            "settlement_source_date_mismatch"
+            if not date_aligned else
+            "candidate_not_confirmed_by_settlement_source_running_max"
+        ),
         "station": station or None,
         "source_role": source_role,
         "running_daily_max_c": value_c,
@@ -1013,6 +1032,16 @@ def monetary_shadow_contract(
             reasons.append("post_peak_cooling_not_confirmed")
         if physical_bucket["candidate_bucket_physically_reached"]:
             reasons.append("same_station_physical_max_reached_candidate_bucket")
+        # The settlement-station daily summary is an independent same-day
+        # observation.  When it already reports the exact candidate bucket,
+        # an upper-bucket NO cannot be treated as eligible merely because the
+        # faster current/METAR high-water started later or missed that print.
+        # Open-day rows can still be revised, so the observation is retained
+        # and quarantined from money rather than promoted to terminal truth.
+        if settlement_confirmation["candidate_bucket_confirmed"]:
+            reasons.append(
+                "settlement_source_candidate_bucket_reached"
+            )
 
     # PRE_HIT/REHEAT/OVERSHOOT evidence describes a path event: the next
     # degree may be reached while heating continues.  A Polymarket YES token,

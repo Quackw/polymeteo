@@ -13,6 +13,7 @@ import pytest
 
 from core.airport_degree_transition_shadow_v1 import (
     STRATEGIES,
+    _settlement_source_candidate_confirmation,
     build_airport_transition_event,
     source_integrity_observation,
 )
@@ -523,6 +524,141 @@ def test_same_station_physical_max_keeps_upper_no_as_observation_only() -> None:
         "same_station_physical_bucket"
     ]["candidate_bucket_physically_reached"] is True
     assert result["single_monetary_shadow_selection"] is None
+
+
+def test_settlement_source_exact_bucket_keeps_upper_no_observation_only() -> None:
+    """A missed fast high-water cannot reopen NO on an already printed bucket."""
+
+    source = event()
+    source.update({"icao": "WSSS", "city": "Singapore"})
+    source["weather"].update({
+        "market_station": "WSSS",
+        "settlement_station": "WSSS",
+        "running_daily_max_c": 31.0,
+        "operational_running_daily_max_c": 31.0,
+        "official_history_running_daily_max_c": 32.0,
+        "official_history_finalized": False,
+        "official_history_confirm_status": "current_day_summary_open",
+        "aviation_context": {
+            "station": "WSSS",
+            "running_daily_max_c": 31.0,
+            "observation_utc": "2026-08-03T13:59:00+00:00",
+            "decision_influence": False,
+        },
+    })
+
+    timing_row = timing(
+        phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+    )
+    timing_row["station"] = "WSSS"
+    result = build_airport_transition_event(source, peak_timing=timing_row)
+    candidate = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]
+    contract = candidate["monetary_shadow_contract"]
+
+    assert candidate["bucket_label"] == "32"
+    assert contract["settlement_source_candidate_confirmation"][
+        "candidate_bucket_confirmed"
+    ] is True
+    assert contract["same_station_physical_bucket"][
+        "candidate_bucket_physically_reached"
+    ] is False
+    assert contract["status"] == "OBSERVATION_ONLY"
+    assert "settlement_source_candidate_bucket_reached" in contract[
+        "reasons"
+    ]
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_settlement_source_higher_bucket_does_not_block_lower_bucket_no() -> None:
+    """A maximum above the candidate supports, rather than contradicts, NO."""
+
+    source = event()
+    source["weather"].update({
+        "running_daily_max_c": 31.0,
+        "operational_running_daily_max_c": 31.0,
+        "official_history_running_daily_max_c": 33.0,
+        "official_history_finalized": False,
+        "official_history_confirm_status": "current_day_summary_open",
+    })
+    timing_row = timing(
+        phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+    )
+
+    result = build_airport_transition_event(source, peak_timing=timing_row)
+    candidate = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]
+    contract = candidate["monetary_shadow_contract"]
+
+    assert candidate["bucket_label"] == "32"
+    assert contract["settlement_source_candidate_confirmation"][
+        "candidate_bucket_confirmed"
+    ] is False
+    assert "settlement_source_candidate_bucket_reached" not in contract[
+        "reasons"
+    ]
+    assert contract["status"] == "ELIGIBLE"
+
+
+def test_wrong_day_settlement_source_cannot_block_upper_no() -> None:
+    source = event()
+    source["weather"].update({
+        "date_aligned": False,
+        "running_daily_max_c": 31.0,
+        "operational_running_daily_max_c": None,
+        "official_history_running_daily_max_c": 32.0,
+        "official_history_confirm_status": "current_day_summary_open",
+    })
+    timing_row = timing(
+        phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+    )
+
+    result = build_airport_transition_event(source, peak_timing=timing_row)
+    candidate = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]
+    confirmation = candidate["monetary_shadow_contract"][
+        "settlement_source_candidate_confirmation"
+    ]
+
+    assert confirmation["status"] == "NO_EVIDENCE"
+    assert confirmation["date_aligned"] is False
+    assert confirmation["reason"] == "settlement_source_date_mismatch"
+    assert "settlement_source_candidate_bucket_reached" not in candidate[
+        "monetary_shadow_contract"
+    ]["reasons"]
+
+
+def test_wrong_day_hko_max_cannot_confirm_candidate_bucket() -> None:
+    source = event()
+    source.update({"icao": "HKO", "bucket_rule": "one_decimal_floor"})
+    source["weather"].update({
+        "market_station": "HKO",
+        "settlement_station": "HKO",
+        "date_aligned": False,
+        "hko_running_daily_max_c": 32.2,
+        "operational_running_daily_max_c": None,
+        "official_history_running_daily_max_c": None,
+        "aviation_context": {
+            "station": "VHHH",
+            "running_daily_max_c": 32.2,
+            "decision_influence": False,
+        },
+    })
+    candidate = {
+        "quote": {"bucket_market_unit": 32.0},
+    }
+
+    confirmation = _settlement_source_candidate_confirmation(
+        source, candidate
+    )
+
+    assert confirmation["status"] == "NO_EVIDENCE"
+    assert confirmation["date_aligned"] is False
+    assert confirmation["running_daily_max_c"] is None
+    assert confirmation["source_role"] == "hko_regional_weather_running_max"
 
 
 def test_same_station_aviation_high_water_survives_later_source_regression() -> None:
