@@ -2768,25 +2768,44 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         )
         observation = active_official_weather.get(str(key))
         if (
-            current_event is None
-            and isinstance(observation, Mapping)
+            isinstance(observation, Mapping)
             and observation.get("official_final_c") is not None
         ):
-            current_event = {
+            # An active-token exit-only row can remain on the current board
+            # after its station day rolls over.  Preserve every operational
+            # observation from that row, but let the exact station/date
+            # official closeout passport supply the authoritative final.  The
+            # atomic input is copied so health reporting cannot mutate the
+            # decision or observation passport.
+            current_event = deepcopy(current_event) if isinstance(
+                current_event, Mapping
+            ) else {
                 "icao": station,
                 "local_date": market_date,
                 "market_unit": position.get("market_temperature_unit"),
                 "bucket_rule": position.get("bucket_rule"),
-                "weather": {
-                    "settlement_station": station,
-                    "official_final_c": observation.get("official_final_c"),
-                    "official_history_finalized": True,
-                    "official_market_settlement_pending": observation.get(
-                        "official_market_settlement_pending"
-                    ) is True,
-                    "source_status": observation.get("source_status"),
-                },
             }
+            merged_weather = (
+                deepcopy(current_event.get("weather"))
+                if isinstance(current_event.get("weather"), Mapping)
+                else {}
+            )
+            merged_weather.update({
+                "settlement_station": station,
+                "official_final_c": observation.get("official_final_c"),
+                "official_history_finalized": True,
+                "official_market_settlement_pending": observation.get(
+                    "official_market_settlement_pending"
+                ) is True,
+                "official_weather_source_status": observation.get(
+                    "source_status"
+                ),
+            })
+            if station == "HKO":
+                merged_weather["hko_final_daily_max_c"] = observation.get(
+                    "official_final_c"
+                )
+            current_event["weather"] = merged_weather
         active_weather_alignment.append(
             _active_position_weather_alignment(current_event, position)
         )

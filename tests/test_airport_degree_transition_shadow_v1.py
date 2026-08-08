@@ -5,6 +5,7 @@ import gzip
 import json
 import subprocess
 import sys
+from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -2170,6 +2171,112 @@ def test_health_uses_final_official_value_after_event_rollover() -> None:
         "settlement_station_official_final"
     )
     assert row["official_final_c"] == 26.0
+    assert row["operational_bucket_relation"] == "below"
+
+
+def test_health_overlays_final_official_value_on_active_exit_only_event() -> None:
+    """A retained active-token board must not hide a proven closeout."""
+
+    raw = event()
+    raw["icao"] = "CYYZ"
+    raw["local_date"] = "2026-08-07"
+    raw["weather"].update({
+        "settlement_station": "CYYZ",
+        "market_station": "CYYZ",
+        "operational_running_daily_max_c": 27.0,
+        "official_final_c": 26.0,
+        "official_history_finalized": False,
+        "source_status": "operational_fast_available_history_pending",
+    })
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    built.update({"market_unit": "C", "bucket_rule": "nearest_integer"})
+    original_weather = deepcopy(built["weather"])
+    state = {
+        "active_positions": {
+            "CYYZ|2026-08-07": {
+                "icao": "CYYZ", "settlement_station": "CYYZ",
+                "market_date": "2026-08-07",
+                "market_temperature_unit": "C",
+                "bucket_rule": "nearest_integer", "bucket_label": "27",
+                "side": "YES",
+            }
+        }
+    }
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-exit-only-final",
+        "events": [built],
+        "portfolio_actions": [{
+            "exposure_key": "CYYZ|2026-08-07", "action": "HOLD",
+        }],
+        "active_position_official_weather": {
+            "CYYZ|2026-08-07": {
+                "official_final_c": 26.0,
+                "source_status": "PROVEN",
+                "passport_sha256": "a" * 64,
+                "official_market_settlement_pending": True,
+            },
+        },
+    }, state)
+
+    row = health["active_position_weather_alignment"][0]
+    assert row["status"] == "NO_EVIDENCE"
+    assert row["reason"] == (
+        "finalized_station_day_adverse_exchange_settlement_pending"
+    )
+    assert row["official_final_c"] == 26.0
+    assert row["official_history_finalized"] is True
+    assert row["official_market_settlement_pending"] is True
+    assert row["raw_operational_running_daily_max_c"] == 27.0
+    assert built["weather"] == original_weather
+
+
+def test_health_overlays_hko_final_on_active_exit_only_event() -> None:
+    raw = event()
+    raw["icao"] = "VHHH"
+    raw["local_date"] = "2026-08-03"
+    raw["weather"].update({
+        "market_station": "HKO",
+        "settlement_station": "HKO",
+        "hko_running_daily_max_c": 29.1,
+        "hko_final_daily_max_c": None,
+        "official_history_finalized": False,
+    })
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    built.update({"market_unit": "C", "bucket_rule": "one_decimal_floor"})
+    state = {
+        "active_positions": {
+            "HKO|2026-08-03": {
+                "icao": "VHHH", "settlement_station": "HKO",
+                "market_date": "2026-08-03",
+                "market_temperature_unit": "C",
+                "bucket_rule": "one_decimal_floor", "bucket_label": "29",
+                "side": "YES",
+            }
+        }
+    }
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-hko-exit-only-final",
+        "events": [built],
+        "portfolio_actions": [{
+            "exposure_key": "HKO|2026-08-03", "action": "HOLD",
+        }],
+        "active_position_official_weather": {
+            "HKO|2026-08-03": {
+                "official_final_c": 28.4,
+                "source_status": "PROVEN",
+                "passport_sha256": "b" * 64,
+                "official_market_settlement_pending": True,
+            },
+        },
+    }, state)
+
+    row = health["active_position_weather_alignment"][0]
+    assert row["status"] == "NO_EVIDENCE"
+    assert row["reason"] == (
+        "finalized_station_day_adverse_exchange_settlement_pending"
+    )
+    assert row["official_final_c"] == 28.4
+    assert row["official_history_finalized"] is True
     assert row["operational_bucket_relation"] == "below"
 
 
