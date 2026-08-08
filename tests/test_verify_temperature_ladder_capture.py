@@ -150,6 +150,29 @@ def test_fetch_error_fails_health_check_without_becoming_a_market_filter(tmp_pat
     assert result["safety"]["orders_sent"] is False
 
 
+def test_active_exit_fetch_error_is_explicit_warning_not_capture_failure(
+    tmp_path,
+):
+    path = snapshot(tmp_path)
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["rows"][0]["fetch_status"] = "error"
+    payload["rows"][0]["active_paper_position"] = True
+    payload["rows"][0]["active_position_key"] = "CYYZ|2026-08-01"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    result = MODULE.inspect_snapshot(
+        path,
+        now=datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        max_age_minutes=10,
+    )
+
+    assert result["status"] == "PASS"
+    assert result["fetch_errors"] == 0
+    assert result["active_position_exit_fetch_errors"] == 1
+    assert "active_position_exit_book_unavailable:1" in result["warnings"]
+    assert result["safety"]["orders_sent"] is False
+
+
 def test_elapsed_station_day_is_warning_and_observation_is_retained(tmp_path):
     path = snapshot(tmp_path)
     payload = json.loads(path.read_text(encoding="utf-8"))

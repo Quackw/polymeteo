@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-active-exit-partial-surface-v1-canary-20260808",
+  "manifest_id": "server68-active-exit-health-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "5f7b855e570a2c1df5a05634e94f5c506b42cdfcfba456abecaef624c8b83504"
+      "sha256": "d4a3f22e065640d1beab9a99aaef8e1ef3d9a09eb66cd9bcb91d4774feb7a957"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",

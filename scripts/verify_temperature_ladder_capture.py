@@ -57,6 +57,8 @@ def compact_verification_row(row: dict[str, Any]) -> dict[str, Any]:
             "spread",
             "fill_1usd",
             "execution_cost_observation",
+            "active_paper_position",
+            "active_position_key",
         )
     } | {
         "weather_facts": {
@@ -294,8 +296,15 @@ def inspect_snapshot(
         errors.append("mixed_or_missing_row_generation")
     if set(row_builder_counts) != {builder_sha}:
         errors.append("mixed_or_missing_builder_identity")
+    active_exit_fetch_errors = sum(
+        row.get("fetch_status") == "error"
+        and row.get("active_paper_position") is True
+        for row in rows
+        if isinstance(row, dict)
+    )
     fetch_errors = sum(
         row.get("fetch_status") == "error"
+        and row.get("active_paper_position") is not True
         for row in rows
         if isinstance(row, dict)
     )
@@ -306,6 +315,10 @@ def inspect_snapshot(
     )
     if fetch_errors:
         errors.append(f"book_fetch_errors:{fetch_errors}")
+    if active_exit_fetch_errors:
+        warnings.append(
+            f"active_position_exit_book_unavailable:{active_exit_fetch_errors}"
+        )
     if elapsed_markets:
         warnings.append(f"market_day_elapsed:{elapsed_markets}")
     malformed = 0
@@ -382,6 +395,7 @@ def inspect_snapshot(
         "rows": len(rows),
         "fetch_ok": sum(row.get("fetch_status") == "ok" for row in rows if isinstance(row, dict)),
         "fetch_errors": fetch_errors,
+        "active_position_exit_fetch_errors": active_exit_fetch_errors,
         "market_day_elapsed": elapsed_markets,
         "weather_source_not_available": weather_missing,
         "observation_time_not_available": observation_time_missing,

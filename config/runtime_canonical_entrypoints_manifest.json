@@ -87,7 +87,7 @@
     },
     {
       "path": "scripts/verify_temperature_ladder_capture.py",
-      "sha256": "e1b1ddac4cca8dabeb5229eda4005ee2c33e80e5c6d6ae66ca70c0d442c0f5a3"
+      "sha256": "5068832c919c7b748d6aa07e911db6be32aed25caf5c43c9ec74b89957f036cf"
     },
     {
       "path": "scripts/weather_event_shadow.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-active-exit-continuity-v1-20260808",
+  "manifest_id": "server68-active-exit-health-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,
