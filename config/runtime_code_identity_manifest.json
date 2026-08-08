@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-active-final-pending-health-v1-canary-20260808",
+  "manifest_id": "server68-active-exit-continuity-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "3a9ce7638c1b6c810986b2658319f8a9da7754dd23392513961debb06beeb756"
+      "sha256": "5f7b855e570a2c1df5a05634e94f5c506b42cdfcfba456abecaef624c8b83504"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -93,7 +93,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "a79030c1841bfa706007c70339115480028db4b8cdf8f981f407ba1dd47b7305"
+      "sha256": "05043bcb5254ba07cc26fb60c5889b18340cf2288368ed9345b1a2ece89fc894"
     },
     {
       "path": "work/build_paper_evidence_health.py",
@@ -117,7 +117,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "e2e189b9ef5d56ea7ed8fb65581ef868256daea6958b3a751cd62c4d537d2163"
+      "sha256": "d0972d1f696dd12b97fb4db3f64d984f536e99dd68ba1295c388b969633dcf73"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",

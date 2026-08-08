@@ -140,7 +140,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "a79030c1841bfa706007c70339115480028db4b8cdf8f981f407ba1dd47b7305"
+      "sha256": "05043bcb5254ba07cc26fb60c5889b18340cf2288368ed9345b1a2ece89fc894"
     },
     {
       "path": "work/build_compact_strategy_portfolio_shadow.py",
@@ -216,7 +216,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "e2e189b9ef5d56ea7ed8fb65581ef868256daea6958b3a751cd62c4d537d2163"
+      "sha256": "d0972d1f696dd12b97fb4db3f64d984f536e99dd68ba1295c388b969633dcf73"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-active-final-pending-health-v1-20260808",
+  "manifest_id": "server68-active-exit-continuity-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

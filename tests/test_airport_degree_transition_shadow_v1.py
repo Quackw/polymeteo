@@ -1856,7 +1856,56 @@ def test_active_position_without_replacement_is_reported_as_hold() -> None:
         and "best_bid" in candidate["quote"]
         for candidate in observation["candidates"]
     )
-    assert state["active_positions"]["WMKK|2026-08-03"]["token_id"] == "yes-31"
+    active = state["active_positions"]["WMKK|2026-08-03"]
+    assert active["token_id"] == "yes-31"
+    assert active["latest_replacement_evidence"] == observation
+    assert active["latest_exit_evidence"]["best_bid"] == .42
+    assert active["latest_exit_evidence"]["bid_depth_usd"] == 100.0
+    assert active["latest_exit_evidence"]["quick_exit"]["status"] == "executable"
+    assert active["latest_market_observation_generation_id"] == (
+        built["capture_generation_id"]
+    )
+
+
+def test_active_position_same_token_hold_persists_latest_exit_evidence() -> None:
+    raw = event()
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    selected = next(
+        candidate for candidate in built["strategy_candidates"]
+        if candidate.get("token_id") == "yes-31"
+    )
+    built["single_monetary_shadow_selection"] = selected
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-31",
+                "strategy": "CONFIRMED_FACT_LAG_YES",
+                "role": "current_yes",
+                "bucket_label": "31",
+                "side": "YES",
+                "shares": 2.0,
+                "stake_usd": .9,
+                "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+            }
+        },
+    }
+
+    actions = BUILDER.apply_combined_portfolio(
+        [built], [raw], state, fee_rate=.05,
+    )
+
+    assert actions[0]["action"] == "HOLD"
+    observation = actions[0]["replacement_observation"]
+    assert BUILDER._replacement_observation_valid(observation) is True
+    assert observation["incumbent_exit"]["best_bid"] == .42
+    assert state["active_positions"]["WMKK|2026-08-03"][
+        "latest_exit_evidence"
+    ]["quick_exit"]["status"] == "executable"
 
 
 def test_health_rejects_tampered_active_replacement_observation() -> None:

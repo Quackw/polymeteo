@@ -21,6 +21,72 @@ def test_target_map_deduplicates_token_and_keeps_both_real_sides(tmp_path):
     assert {row["token_id"] for row in targets} == {"yes", "no"}
 
 
+def test_active_position_target_survives_market_roster_rollover(tmp_path):
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({
+        "active_positions": {
+            "CYYZ|2026-08-07": {
+                "icao": "CYYZ",
+                "settlement_station": "CYYZ",
+                "market_date": "2026-08-07",
+                "market_temperature_unit": "C",
+                "event_slug": "toronto-august-7",
+                "token_id": "held-token",
+                "bucket_label": "27",
+                "side": "YES",
+            }
+        }
+    }))
+
+    targets = MODULE.load_active_position_targets(state)
+
+    assert targets == [{
+        "icao": "CYYZ",
+        "city": None,
+        "city_slug": None,
+        "local_date": "2026-08-07",
+        "market_unit": "C",
+        "bucket_c": 27.0,
+        "bucket_label": "27",
+        "side": "YES",
+        "token_id": "held-token",
+        "condition_id": None,
+        "market_slug": None,
+        "event_slug": "toronto-august-7",
+        "event_url": None,
+        "min_tick": None,
+        "order_min_size": None,
+        "liquidity": None,
+        "volume": None,
+        "active_paper_position": True,
+        "active_position_key": "CYYZ|2026-08-07",
+        "active_position_source": "airport_degree_transition_shadow_v1_state",
+        "decision_influence": False,
+    }]
+
+
+def test_active_position_flag_is_merged_into_complete_market_target() -> None:
+    merged = MODULE.merge_targets(
+        [{
+            "icao": "CYYZ", "local_date": "2026-08-07",
+            "token_id": "held-token", "condition_id": "condition",
+            "market_slug": "market-27", "bucket_label": "27",
+        }],
+        [{
+            "icao": "CYYZ", "local_date": "2026-08-07",
+            "token_id": "held-token", "active_paper_position": True,
+            "active_position_key": "CYYZ|2026-08-07",
+            "decision_influence": False,
+        }],
+    )
+
+    assert len(merged) == 1
+    assert merged[0]["condition_id"] == "condition"
+    assert merged[0]["market_slug"] == "market-27"
+    assert merged[0]["active_paper_position"] is True
+    assert merged[0]["active_position_key"] == "CYYZ|2026-08-07"
+
+
 def test_one_dollar_fill_walks_real_asks():
     fill = MODULE.simulate_one_dollar([{"price": .1, "size": 5}, {"price": .2, "size": 10}])
     assert fill["fully_filled"] is True
@@ -57,6 +123,40 @@ def test_elapsed_station_day_is_preserved_without_fetching_removed_book(monkeypa
     assert row["market_availability_reason"] == "station_local_date_has_advanced"
     assert row["best_bid"] is None
     assert row["best_ask"] is None
+
+
+def test_elapsed_active_position_attempts_real_book_and_keeps_missing_bid(
+    monkeypatch,
+):
+    fixed = datetime(2026, 8, 5, 22, 30, tzinfo=timezone.utc)
+    target = {
+        "icao": "EPWA",
+        "local_date": "2026-08-05",
+        "token_id": "held-token",
+        "active_paper_position": True,
+    }
+    assert MODULE.market_day_elapsed(target, fixed) is False
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return fixed
+
+    monkeypatch.setattr(MODULE, "datetime", FixedDateTime)
+    monkeypatch.setattr(
+        MODULE.urllib.request,
+        "urlopen",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            RuntimeError("token removed")
+        ),
+    )
+
+    row = MODULE.fetch(target, timeout=1)
+
+    assert row["fetch_status"] == "error"
+    assert row["best_bid"] is None
+    assert row["best_ask"] is None
+    assert "token removed" in row["error"]
 
 
 def test_complete_latest_snapshot_keeps_unchanged_books_for_downstream(tmp_path):

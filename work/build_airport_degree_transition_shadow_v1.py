@@ -2001,6 +2001,23 @@ def apply_combined_portfolio(
                         "status": "NO_EVIDENCE", "reason": "active_token_book_missing",
                         "hold": {"status": "observed", "official_result": "NO_EVIDENCE"},
                     }
+        if current is not None:
+            latest_observation = _replacement_observation(
+                chosen_event,
+                current,
+                quotes.get(str(current.get("token_id") or "")),
+            )
+            current["latest_replacement_evidence"] = latest_observation
+            current["latest_exit_evidence"] = deepcopy(
+                latest_observation.get("incumbent_exit") or {}
+            )
+            current["latest_market_observation_at_utc"] = (
+                chosen_event.get("decision_at_utc")
+                or chosen_event.get("captured_at_utc")
+            )
+            current["latest_market_observation_generation_id"] = (
+                chosen_event.get("capture_generation_id")
+            )
         if key in settled_now:
             actions.append(dict(settled_now[key]))
             continue
@@ -2097,7 +2114,14 @@ def apply_combined_portfolio(
             actions.append({"exposure_key": key, "action": "OPEN", "token_id": token, "strategy": selection.get("strategy")})
             continue
         if str(current.get("token_id")) == token:
-            actions.append({"exposure_key": key, "action": "HOLD", "token_id": token})
+            actions.append({
+                "exposure_key": key,
+                "action": "HOLD",
+                "token_id": token,
+                "replacement_observation": deepcopy(
+                    current.get("latest_replacement_evidence") or {}
+                ),
+            })
             continue
         old_probability = None
         for row in event.get("joint_probability_surface", {}).get("rows", []):
@@ -2270,6 +2294,17 @@ def apply_combined_portfolio(
             "replacement_id": replacement_payload["replacement_id"],
             "replacement_economics": replacement_payload["replacement_economics"],
         })
+    for action in actions:
+        if action.get("action") not in {
+            "HOLD", "HOLD_QUARANTINED", "REPLACEMENT_NO_EVIDENCE",
+        }:
+            continue
+        position = active.get(str(action.get("exposure_key") or ""))
+        if not isinstance(position, Mapping):
+            continue
+        observation = position.get("latest_replacement_evidence")
+        if isinstance(observation, Mapping):
+            action.setdefault("replacement_observation", deepcopy(observation))
     action_keys = {str(action.get("exposure_key") or "") for action in actions}
     for key, action in settled_now.items():
         if key not in action_keys:
