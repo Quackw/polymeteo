@@ -78,6 +78,26 @@ def age_minutes(value: Any, now: datetime) -> float | None:
     return max(0.0, (now - observed.astimezone(timezone.utc)).total_seconds() / 60.0)
 
 
+def timestamp_not_future(value: Any, now: datetime) -> bool:
+    try:
+        observed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    if observed.tzinfo is None:
+        observed = observed.replace(tzinfo=timezone.utc)
+    return observed.astimezone(timezone.utc) <= now.astimezone(timezone.utc)
+
+
+def timestamp_in_future(value: Any, now: datetime) -> bool:
+    try:
+        observed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return False
+    if observed.tzinfo is None:
+        observed = observed.replace(tzinfo=timezone.utc)
+    return observed.astimezone(timezone.utc) > now.astimezone(timezone.utc)
+
+
 def finite_float(value: Any) -> float | None:
     try:
         result = float(value)
@@ -464,6 +484,31 @@ def build(
     )
     atomic_generation = str(atomic.get("capture_generation_id") or "")
     v12_generation = str(v12.get("capture_generation_id") or "")
+    tracked_capture_time = (
+        temperature_books_status.get("captured_at_utc")
+        or temperature_books_status.get("generated_at_utc")
+    )
+    atomic_tracked_time = (
+        atomic.get("generated_at_utc") or atomic.get("captured_at_utc")
+    )
+    v12_tracked_time = (
+        v12.get("generated_at_utc") or v12.get("captured_at_utc")
+    )
+    tracked_capture_age = age_minutes(tracked_capture_time, now)
+    atomic_tracked_age = age_minutes(atomic_tracked_time, now)
+    v12_tracked_age = age_minutes(v12_tracked_time, now)
+    tracked_book_timestamps_not_future = all(
+        timestamp_not_future(value, now)
+        for value in (
+            tracked_capture_time, atomic_tracked_time, v12_tracked_time
+        )
+    )
+    tracked_book_timestamp_future = any(
+        timestamp_in_future(value, now)
+        for value in (
+            tracked_capture_time, atomic_tracked_time, v12_tracked_time
+        )
+    )
 
     def alternative_tokens(event: dict[str, Any]) -> set[str]:
         return {
@@ -538,7 +583,7 @@ def build(
             )
         )
     ]
-    tracked_book_continuity_broken = bool(
+    tracked_book_continuity_raw_broken = bool(
         tracked_quote_contract_violations
         or tracked_v12_contract_violations
         or tracked_books_ok + tracked_books_missing != tracked_targets
@@ -552,6 +597,7 @@ def build(
         or len(atomic_tracked_identities) != len(atomic_tracked_quotes)
         or len(v12_tracked_identities) != len(v12_tracked_quotes)
         or atomic_tracked_identities != v12_tracked_identities
+        or tracked_book_timestamp_future
         or (
             tracked_targets > 0
             and tracked_books_missing == 0
@@ -561,11 +607,35 @@ def build(
             )
         )
     )
+    tracked_generation_ids = {
+        tracked_generation, atomic_generation, v12_generation
+    }
+    tracked_book_transition_ages = (
+        tracked_capture_age, atomic_tracked_age, v12_tracked_age
+    )
+    tracked_book_transition_pending = bool(
+        tracked_book_continuity_raw_broken
+        and "" not in tracked_generation_ids
+        and len(tracked_generation_ids) > 1
+        and not tracked_quote_contract_violations
+        and not tracked_v12_contract_violations
+        and len(atomic_tracked_identities) == len(atomic_tracked_quotes)
+        and len(v12_tracked_identities) == len(v12_tracked_quotes)
+        and all(age is not None for age in tracked_book_transition_ages)
+        and tracked_book_timestamps_not_future
+        and max(float(age) for age in tracked_book_transition_ages) <= 2.0
+    )
+    tracked_book_continuity_broken = bool(
+        tracked_book_continuity_raw_broken
+        and not tracked_book_transition_pending
+    )
     tracked_book_continuity_proven = bool(
         tracked_targets > 0
         and not tracked_book_continuity_broken
+        and not tracked_book_transition_pending
         and tracked_books_ok == tracked_targets
         and tracked_books_missing == 0
+        and tracked_book_timestamps_not_future
     )
     v12_journal = v12.get("journal") if isinstance(v12.get("journal"), dict) else {}
     journal_record_id = str(v12_journal.get("record_id") or "")
@@ -1341,11 +1411,20 @@ def build(
             if tracked_book_continuity_proven else
             "tracked_frozen_position_book_contract_broken"
             if tracked_book_continuity_broken else
+            "tracked_frozen_position_book_generation_transition_pending"
+            if tracked_book_transition_pending else
             "no_current_tracked_frozen_position_book_evidence",
             {
                 "capture_generation_id": tracked_generation or None,
                 "atomic_generation_id": atomic_generation or None,
                 "v12_generation_id": v12_generation or None,
+                "capture_age_minutes": tracked_capture_age,
+                "atomic_age_minutes": atomic_tracked_age,
+                "v12_age_minutes": v12_tracked_age,
+                "transition_grace_minutes": 2.0,
+                "transition_pending": tracked_book_transition_pending,
+                "timestamps_not_future": tracked_book_timestamps_not_future,
+                "timestamp_future": tracked_book_timestamp_future,
                 "tracked_targets": tracked_targets,
                 "tracked_books_ok": tracked_books_ok,
                 "tracked_books_missing": tracked_books_missing,

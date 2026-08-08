@@ -379,12 +379,14 @@ def test_frozen_position_book_continuity_is_generation_linked_and_role_isolated(
     }
     write_json(tmp_path / "temperature_ladder_books/status.json", {
         "capture_generation_id": generation,
+        "captured_at_utc": "2026-08-08T12:00:00Z",
         "tracked_shadow_position_targets": 1,
         "tracked_shadow_position_books_ok": 1,
         "tracked_shadow_position_books_missing": 0,
     })
     write_json(tmp_path / "atomic_probability_passport/latest.json", {
         "capture_generation_id": generation,
+        "generated_at_utc": "2026-08-08T12:00:00Z",
         "events": [{
             "capture_generation_id": generation,
             "station": "CYYZ",
@@ -394,6 +396,7 @@ def test_frozen_position_book_continuity_is_generation_linked_and_role_isolated(
     })
     write_json(tmp_path / "source_aligned_v12_shadow/latest.json", {
         "capture_generation_id": generation,
+        "generated_at_utc": "2026-08-08T12:00:00Z",
         "events": [{
             "capture_generation_id": generation,
             "station": "CYYZ",
@@ -403,7 +406,11 @@ def test_frozen_position_book_continuity_is_generation_linked_and_role_isolated(
         }],
     })
 
-    checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
+    now = datetime(2026, 8, 8, 12, 1, tzinfo=timezone.utc)
+    checks = {
+        row["invariant"]: row
+        for row in build(tmp_path, now=now)["checks"]
+    }
     continuity = checks["v12_frozen_position_book_continuity"]
     assert continuity["state"] == "PROVEN"
     assert continuity["evidence"]["tracked_books_ok"] == 1
@@ -418,7 +425,10 @@ def test_frozen_position_book_continuity_is_generation_linked_and_role_isolated(
     write_json(tmp_path / "source_aligned_v12_shadow/latest.json", payload)
     # The v12 presentation layer must independently keep the retained token
     # outside its four monetary alternatives.
-    checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
+    checks = {
+        row["invariant"]: row
+        for row in build(tmp_path, now=now)["checks"]
+    }
     assert checks["v12_frozen_position_book_continuity"]["state"] == "BROKEN"
 
     # Atomic uses ladder_roles rather than v12 alternatives.  Its independent
@@ -430,8 +440,53 @@ def test_frozen_position_book_continuity_is_generation_linked_and_role_isolated(
         "current_yes": {"token_id": "frozen-token"},
     }
     write_json(tmp_path / "atomic_probability_passport/latest.json", atomic_payload)
-    checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
+    checks = {
+        row["invariant"]: row
+        for row in build(tmp_path, now=now)["checks"]
+    }
     assert checks["v12_frozen_position_book_continuity"]["state"] == "BROKEN"
+
+
+def test_frozen_book_aligned_future_timestamps_are_broken(
+    tmp_path: Path,
+) -> None:
+    generation = "generation-1"
+    retained = {
+        "token_id": "frozen-token",
+        "tracked_shadow_position": True,
+        "market_roster_target": False,
+        "decision_influence": False,
+        "capture_generation_id": generation,
+    }
+    write_json(tmp_path / "temperature_ladder_books/status.json", {
+        "capture_generation_id": generation,
+        "captured_at_utc": "2026-08-09T12:00:00Z",
+        "tracked_shadow_position_targets": 1,
+        "tracked_shadow_position_books_ok": 1,
+        "tracked_shadow_position_books_missing": 0,
+    })
+    for path in (
+        "atomic_probability_passport/latest.json",
+        "source_aligned_v12_shadow/latest.json",
+    ):
+        write_json(tmp_path / path, {
+            "capture_generation_id": generation,
+            "generated_at_utc": "2026-08-09T12:00:00Z",
+            "events": [{
+                "capture_generation_id": generation,
+                "station": "CYYZ",
+                "local_date": "2026-08-08",
+                "retained_position_quotes": [retained],
+            }],
+        })
+    now = datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc)
+    check = next(
+        row for row in build(tmp_path, now=now)["checks"]
+        if row["invariant"] == "v12_frozen_position_book_continuity"
+    )
+    assert check["state"] == "BROKEN"
+    assert check["evidence"]["timestamps_not_future"] is False
+    assert check["evidence"]["timestamp_future"] is True
 
 
 def test_frozen_position_book_continuity_requires_exact_cross_layer_identity(
@@ -440,6 +495,7 @@ def test_frozen_position_book_continuity_requires_exact_cross_layer_identity(
     generation = "generation-1"
     write_json(tmp_path / "temperature_ladder_books/status.json", {
         "capture_generation_id": generation,
+        "captured_at_utc": "2026-08-05T12:00:00Z",
         "tracked_shadow_position_targets": 1,
         "tracked_shadow_position_books_ok": 1,
         "tracked_shadow_position_books_missing": 0,
@@ -508,6 +564,130 @@ def test_frozen_position_books_without_capture_targets_are_broken(
         if row["invariant"] == "v12_frozen_position_book_continuity"
     )
     assert check["state"] == "BROKEN"
+
+
+def test_frozen_book_writer_transition_is_no_evidence_not_broken(
+    tmp_path: Path,
+) -> None:
+    retained = {
+        "token_id": "frozen-token",
+        "tracked_shadow_position": True,
+        "market_roster_target": False,
+        "decision_influence": False,
+        "capture_generation_id": "old-generation",
+    }
+    write_json(tmp_path / "temperature_ladder_books/status.json", {
+        "capture_generation_id": "new-generation",
+        "captured_at_utc": "2026-08-08T12:00:30Z",
+        "tracked_shadow_position_targets": 1,
+        "tracked_shadow_position_books_ok": 1,
+        "tracked_shadow_position_books_missing": 0,
+    })
+    for path in (
+        "atomic_probability_passport/latest.json",
+        "source_aligned_v12_shadow/latest.json",
+    ):
+        write_json(tmp_path / path, {
+            "capture_generation_id": "old-generation",
+            "generated_at_utc": "2026-08-08T12:00:00Z",
+            "events": [{
+                "capture_generation_id": "old-generation",
+                "station": "CYYZ",
+                "local_date": "2026-08-08",
+                "retained_position_quotes": [retained],
+            }],
+        })
+    now = datetime(2026, 8, 8, 12, 1, tzinfo=timezone.utc)
+    check = next(
+        row for row in build(tmp_path, now=now)["checks"]
+        if row["invariant"] == "v12_frozen_position_book_continuity"
+    )
+    assert check["state"] == "NO_EVIDENCE"
+    assert check["reason"] == (
+        "tracked_frozen_position_book_generation_transition_pending"
+    )
+    assert check["evidence"]["transition_pending"] is True
+
+
+def test_frozen_book_persistent_generation_mismatch_is_broken(
+    tmp_path: Path,
+) -> None:
+    retained = {
+        "token_id": "frozen-token",
+        "tracked_shadow_position": True,
+        "market_roster_target": False,
+        "decision_influence": False,
+        "capture_generation_id": "old-generation",
+    }
+    write_json(tmp_path / "temperature_ladder_books/status.json", {
+        "capture_generation_id": "new-generation",
+        "captured_at_utc": "2026-08-08T11:55:00Z",
+        "tracked_shadow_position_targets": 1,
+        "tracked_shadow_position_books_ok": 1,
+        "tracked_shadow_position_books_missing": 0,
+    })
+    for path in (
+        "atomic_probability_passport/latest.json",
+        "source_aligned_v12_shadow/latest.json",
+    ):
+        write_json(tmp_path / path, {
+            "capture_generation_id": "old-generation",
+            "generated_at_utc": "2026-08-08T11:55:30Z",
+            "events": [{
+                "capture_generation_id": "old-generation",
+                "station": "CYYZ",
+                "local_date": "2026-08-08",
+                "retained_position_quotes": [retained],
+            }],
+        })
+    now = datetime(2026, 8, 8, 12, 1, tzinfo=timezone.utc)
+    check = next(
+        row for row in build(tmp_path, now=now)["checks"]
+        if row["invariant"] == "v12_frozen_position_book_continuity"
+    )
+    assert check["state"] == "BROKEN"
+    assert check["evidence"]["transition_pending"] is False
+
+
+def test_frozen_book_future_generation_timestamps_are_broken(
+    tmp_path: Path,
+) -> None:
+    retained = {
+        "token_id": "frozen-token",
+        "tracked_shadow_position": True,
+        "market_roster_target": False,
+        "decision_influence": False,
+        "capture_generation_id": "old-generation",
+    }
+    write_json(tmp_path / "temperature_ladder_books/status.json", {
+        "capture_generation_id": "new-generation",
+        "captured_at_utc": "2026-08-09T12:00:00Z",
+        "tracked_shadow_position_targets": 1,
+        "tracked_shadow_position_books_ok": 1,
+        "tracked_shadow_position_books_missing": 0,
+    })
+    for path in (
+        "atomic_probability_passport/latest.json",
+        "source_aligned_v12_shadow/latest.json",
+    ):
+        write_json(tmp_path / path, {
+            "capture_generation_id": "old-generation",
+            "generated_at_utc": "2026-08-09T12:00:00Z",
+            "events": [{
+                "capture_generation_id": "old-generation",
+                "station": "CYYZ",
+                "local_date": "2026-08-08",
+                "retained_position_quotes": [retained],
+            }],
+        })
+    now = datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc)
+    check = next(
+        row for row in build(tmp_path, now=now)["checks"]
+        if row["invariant"] == "v12_frozen_position_book_continuity"
+    )
+    assert check["state"] == "BROKEN"
+    assert check["evidence"]["transition_pending"] is False
+    assert check["evidence"]["timestamps_not_future"] is False
 
 
 def test_frozen_position_missing_bid_book_is_no_evidence_not_green(
@@ -1161,6 +1341,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     }
     write_json(tmp_path / "temperature_ladder_books/status.json", {
         "capture_generation_id": generation,
+        "captured_at_utc": "2026-08-05T12:00:00Z",
         "tracked_shadow_position_targets": 1,
         "tracked_shadow_position_books_ok": 1,
         "tracked_shadow_position_books_missing": 0,
@@ -1235,6 +1416,7 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     })
     write_json(tmp_path / "source_aligned_v12_shadow/latest.json", {
         "capture_generation_id": generation,
+        "generated_at_utc": "2026-08-05T12:00:00Z",
         "summary": {"replay_ready": 1, "shadow_selections": 1},
         "journal": {"status": "appended", "record_id": "record-1"},
                 "events": [{

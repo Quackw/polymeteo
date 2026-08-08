@@ -176,7 +176,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "2f45a16232f25d22a7c383ac83b2e81e19b978bb58d4fc4d5f163dc250d20c8e"
+      "sha256": "7b6bd43f6cbe824fa50c56499c3c9dc4c6a667a2e442568aa3c5a61f9be4aeb0"
     },
     {
       "path": "work/build_peak_timing_shadow.py",
@@ -395,7 +395,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-observation-only-closeout-v1-20260808",
+  "manifest_id": "server68-frozen-book-transition-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,
