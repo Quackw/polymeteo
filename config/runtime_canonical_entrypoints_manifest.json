@@ -1,6 +1,10 @@
 {
   "entries": [
     {
+      "path": "core/airport_degree_transition_shadow_v1.py",
+      "sha256": "9286520bcba53f3fe9cdd0d453f4108117a3d3a2bf5dfd3fd232f50f9d4b4813"
+    },
+    {
       "path": "deploy/bin/pull_executor_state.py",
       "sha256": "f8e2a53c0ae02cdbf28bd11a3d992ec064ff8e83c9beb12adecac26487ffcc5f"
     },
@@ -136,7 +140,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "f7bbd9c211328743f46437fff497b8c4b50faf98598b11c7e0041b845c347ce1"
+      "sha256": "364b7cbde0abb2032031f9f5f82df3d775c5f512d3ee554181b31f31bbb18d8f"
     },
     {
       "path": "work/build_compact_strategy_portfolio_shadow.py",
@@ -212,7 +216,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "b39b2b4dfc68094cd6c724583b62a8641ba61ba879ce3f18b9a3bb4bdff98635"
+      "sha256": "e2e189b9ef5d56ea7ed8fb65581ef868256daea6958b3a751cd62c4d537d2163"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",
@@ -387,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-active-entrypoints-20260807",
+  "manifest_id": "server68-station-day-aviation-high-water-20260807",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

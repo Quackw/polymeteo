@@ -522,6 +522,308 @@ def test_date_mismatch_cannot_seed_future_day_high_water():
     ] == 13.0
 
 
+def test_aviation_high_water_retains_real_rksi_rpll_source_regressions():
+    def row(station, reported, observed_at):
+        return {
+            "icao": station,
+            "local_date": "2026-08-07",
+            "weather_facts": {
+                "weather_snapshot_utc": "2026-08-07T07:01:00+00:00",
+                "market_source_contract_v10": {
+                    "market_station": station,
+                    "settlement_station": station,
+                    "date_aligned": True,
+                    "aviation_context": {
+                        "station": station,
+                        "source": "NOAA txt",
+                        "current_temp_c": reported,
+                        "running_daily_max_c": reported,
+                        "observation_utc": observed_at,
+                        "decision_influence": False,
+                    },
+                },
+            },
+        }
+
+    rows = [
+        row("RKSI", 34.0, "2026-08-07T07:00:00+00:00"),
+        row("RPLL", 28.0, "2026-08-07T07:00:00+00:00"),
+    ]
+    previous = {
+        "RKSI|2026-08-07": {
+            "station": "RKSI",
+            "local_date": "2026-08-07",
+            "retained_station_day_high_water_c": 35.0,
+            "high_water_observation_utc": "2026-08-07T06:00:00+00:00",
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        },
+        "RPLL|2026-08-07": {
+            "station": "RPLL",
+            "local_date": "2026-08-07",
+            "retained_station_day_high_water_c": 29.0,
+            "high_water_observation_utc": "2026-08-07T06:00:00+00:00",
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        },
+    }
+
+    updated = MODULE.enforce_monotonic_aviation_max(rows, previous)
+
+    for row_value, expected_raw, expected_high in (
+        (rows[0], 34.0, 35.0),
+        (rows[1], 28.0, 29.0),
+    ):
+        facts = row_value["weather_facts"]
+        context = facts["market_source_contract_v10"]["aviation_context"]
+        evidence = facts["same_station_aviation_high_water_evidence"]
+        assert context["raw_current_temp_c"] == expected_raw
+        assert context["source_reported_running_daily_max_c"] == expected_raw
+        # Preserve the source-reported value verbatim.  The retained
+        # station-day maximum is a separate physical-pass guard and must not
+        # masquerade as the source's current running maximum.
+        assert context["running_daily_max_c"] == expected_raw
+        assert context["retained_station_day_high_water_c"] == expected_high
+        assert evidence["status"] == "NO_EVIDENCE"
+        assert evidence["source_regression_detected"] is True
+        assert evidence["source_regression_delta_c"] == 1.0
+        assert evidence["raw_observation_retained"] is True
+        assert evidence["decision_influence"] is False
+        assert evidence["physical_pass_guard_influence"] is True
+        assert evidence["positive_selection_influence"] is False
+        assert facts["aviation_source_reported_running_daily_max_c"] == (
+            expected_raw
+        )
+        assert facts["aviation_retained_station_day_high_water_c"] == (
+            expected_high
+        )
+
+    assert updated["RKSI|2026-08-07"][
+        "retained_station_day_high_water_c"
+    ] == 35.0
+    assert updated["RPLL|2026-08-07"][
+        "retained_station_day_high_water_c"
+    ] == 29.0
+
+
+def test_aviation_high_water_resets_by_local_date_and_excludes_hko_vhhh():
+    rows = [
+        {
+            "icao": "RKSI",
+            "local_date": "2026-08-08",
+            "weather_facts": {
+                "weather_snapshot_utc": "2026-08-07T16:05:00+00:00",
+                "market_source_contract_v10": {
+                    "market_station": "RKSI",
+                    "settlement_station": "RKSI",
+                    "date_aligned": True,
+                    "aviation_context": {
+                        "station": "RKSI",
+                        "current_temp_c": 20.0,
+                        "running_daily_max_c": 20.0,
+                        "observation_utc": "2026-08-07T16:00:00+00:00",
+                    },
+                },
+            },
+        },
+        {
+            "icao": "HKO",
+            "local_date": "2026-08-08",
+            "weather_facts": {
+                "weather_snapshot_utc": "2026-08-08T06:05:00+00:00",
+                "market_source_contract_v10": {
+                    "market_station": "HKO",
+                    "settlement_station": "HKO",
+                    "date_aligned": True,
+                    "aviation_context": {
+                        "station": "VHHH",
+                        "current_temp_c": 33.0,
+                        "running_daily_max_c": 33.0,
+                        "observation_utc": "2026-08-08T06:00:00+00:00",
+                    },
+                },
+            },
+        },
+    ]
+
+    updated = MODULE.enforce_monotonic_aviation_max(
+        rows,
+        {"RKSI|2026-08-07": 35.0, "HKO|2026-08-08": 34.0},
+    )
+
+    rksi_context = rows[0]["weather_facts"]["market_source_contract_v10"][
+        "aviation_context"
+    ]
+    assert rksi_context["running_daily_max_c"] == 20.0
+    assert updated["RKSI|2026-08-08"][
+        "retained_station_day_high_water_c"
+    ] == 20.0
+    assert updated["RKSI|2026-08-07"][
+        "retained_station_day_high_water_c"
+    ] == 35.0
+
+    hko_context = rows[1]["weather_facts"]["market_source_contract_v10"][
+        "aviation_context"
+    ]
+    assert hko_context["running_daily_max_c"] == 33.0
+    hko_evidence = hko_context["station_day_high_water_evidence"]
+    assert hko_evidence["status"] == "NO_EVIDENCE"
+    assert hko_evidence["reason"] == (
+        "hko_uses_dedicated_official_source_contract"
+    )
+    assert "HKO|2026-08-08" not in updated
+
+
+def test_future_aviation_observation_cannot_seed_capture_high_water():
+    row = {
+        "icao": "RPLL",
+        "local_date": "2026-08-07",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-07T07:01:00+00:00",
+            "market_source_contract_v10": {
+                "market_station": "RPLL",
+                "settlement_station": "RPLL",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "RPLL",
+                    "current_temp_c": 29.0,
+                    "running_daily_max_c": 29.0,
+                    "observation_utc": "2026-08-07T07:10:00+00:00",
+                },
+            },
+        },
+    }
+
+    updated = MODULE.enforce_monotonic_aviation_max([row], {})
+
+    assert updated == {}
+    evidence = row["weather_facts"][
+        "same_station_aviation_high_water_evidence"
+    ]
+    assert evidence["status"] == "NO_EVIDENCE"
+    assert evidence["reason"] == "aviation_observation_after_capture"
+    assert row["weather_facts"]["market_source_contract_v10"][
+        "aviation_context"
+    ]["running_daily_max_c"] == 29.0
+
+
+def test_legacy_numeric_state_is_quarantined_and_cannot_raise_high_water():
+    row = {
+        "icao": "RKSI",
+        "local_date": "2026-08-07",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-07T07:01:00+00:00",
+            "market_source_contract_v10": {
+                "market_station": "RKSI",
+                "settlement_station": "RKSI",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "RKSI",
+                    "current_temp_c": 34.0,
+                    "running_daily_max_c": 34.0,
+                    "observation_utc": "2026-08-07T07:00:00+00:00",
+                },
+            },
+        },
+    }
+
+    updated = MODULE.enforce_monotonic_aviation_max(
+        [row], {"RKSI|2026-08-07": 99.0}
+    )
+
+    evidence = row["weather_facts"][
+        "same_station_aviation_high_water_evidence"
+    ]
+    assert evidence["retained_station_day_high_water_c"] == 34.0
+    assert evidence["quarantined_prior_high_water_c"] == 99.0
+    assert evidence["prior_state_rejection_reason"] == (
+        "prior_state_not_authorized_for_physical_guard"
+    )
+    assert updated["RKSI|2026-08-07"][
+        "retained_station_day_high_water_c"
+    ] == 34.0
+
+
+def test_future_timestamp_in_prior_state_is_quarantined():
+    row = {
+        "icao": "RKSI",
+        "local_date": "2026-08-07",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-07T07:01:00+00:00",
+            "market_source_contract_v10": {
+                "market_station": "RKSI",
+                "settlement_station": "RKSI",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "RKSI",
+                    "current_temp_c": 34.0,
+                    "running_daily_max_c": 34.0,
+                    "observation_utc": "2026-08-07T07:00:00+00:00",
+                },
+            },
+        },
+    }
+    previous = {
+        "RKSI|2026-08-07": {
+            "station": "RKSI",
+            "local_date": "2026-08-07",
+            "retained_station_day_high_water_c": 40.0,
+            "high_water_observation_utc": "2026-08-07T09:00:00+00:00",
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        }
+    }
+
+    updated = MODULE.enforce_monotonic_aviation_max([row], previous)
+
+    evidence = row["weather_facts"][
+        "same_station_aviation_high_water_evidence"
+    ]
+    assert evidence["retained_station_day_high_water_c"] == 34.0
+    assert evidence["quarantined_prior_high_water_c"] == 40.0
+    assert evidence["prior_state_rejection_reason"] == (
+        "prior_high_water_after_capture"
+    )
+    assert updated["RKSI|2026-08-07"][
+        "retained_station_day_high_water_c"
+    ] == 34.0
+
+
+def test_wrong_local_date_aviation_cannot_seed_capture_high_water():
+    row = {
+        "icao": "RPLL",
+        "local_date": "2026-08-07",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-07T00:01:00+00:00",
+            "market_source_contract_v10": {
+                "market_station": "RPLL",
+                "settlement_station": "RPLL",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "RPLL",
+                    "current_temp_c": 29.0,
+                    "running_daily_max_c": 29.0,
+                    # 23:00 on the previous station-local day in Manila.
+                    "observation_utc": "2026-08-06T15:00:00+00:00",
+                },
+            },
+        },
+    }
+
+    updated = MODULE.enforce_monotonic_aviation_max([row], {})
+
+    assert updated == {}
+    evidence = row["weather_facts"][
+        "same_station_aviation_high_water_evidence"
+    ]
+    assert evidence["status"] == "NO_EVIDENCE"
+    assert evidence["reason"] == "aviation_observation_local_date_mismatch"
+    assert evidence["physical_pass_guard_influence"] is False
+    assert row["weather_facts"]["market_source_contract_v10"][
+        "aviation_context"
+    ]["running_daily_max_c"] == 29.0
+
+
 def test_source_contract_change_is_part_of_journal_signature():
     base = {
         "fetch_status": "ok",

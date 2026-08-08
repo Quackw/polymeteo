@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-paper-shadow-canary-20260807",
+  "manifest_id": "server68-station-day-aviation-high-water-canary-20260807",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "09f7a1ffc2b611e99c0e9136cd792509db9c79c16203fc506a944e510e5ce70f"
+      "sha256": "d07d6eabc0bba74b794df1d6fde221161913283eb298d6106a6927b135ef8165"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -19,6 +19,10 @@
     {
       "path": "core/atomic_probability_passport.py",
       "sha256": "79271d87d44f91f667fb581cf6c927c7622aabc0f75fa20191b64a28a4d16d5e"
+    },
+    {
+      "path": "core/airport_degree_transition_shadow_v1.py",
+      "sha256": "9286520bcba53f3fe9cdd0d453f4108117a3d3a2bf5dfd3fd232f50f9d4b4813"
     },
     {
       "path": "core/weather_market_source_contract.py",
@@ -88,6 +92,10 @@
       "sha256": "19f47147927fedf5331f2605821229987baf4185536862dc586b0a780298551c"
     },
     {
+      "path": "work/build_airport_degree_transition_shadow_v1.py",
+      "sha256": "364b7cbde0abb2032031f9f5f82df3d775c5f512d3ee554181b31f31bbb18d8f"
+    },
+    {
       "path": "work/build_paper_evidence_health.py",
       "sha256": "bf6a5f47fcc8d1ae480e0c08ed7c4172a73c2369014737fbbba9656698a29956"
     },
@@ -105,7 +113,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "b39b2b4dfc68094cd6c724583b62a8641ba61ba879ce3f18b9a3bb4bdff98635"
+      "sha256": "e2e189b9ef5d56ea7ed8fb65581ef868256daea6958b3a751cd62c4d537d2163"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",

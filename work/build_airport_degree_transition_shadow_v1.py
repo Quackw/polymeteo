@@ -12,7 +12,7 @@ import json
 import math
 import os
 import tempfile
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -217,6 +217,425 @@ def _complete_four_book_capture(
     return True, "four roles present in one capture generation"
 
 
+def _finite_number(value: Any) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _retain_same_station_aviation_high_water(
+    coverage_row: dict[str, Any],
+    raw_event: dict[str, Any],
+    timing_row: Mapping[str, Any] | None,
+    *,
+    capture_at: datetime | None,
+    capture_generation_id: str,
+) -> None:
+    """Retain a causal same-station aviation maximum across source regressions.
+
+    Some runtime station-day snapshots have been observed to fall after a
+    higher same-airport METAR value was already captured.  A daily maximum is
+    monotonic, so the lower later snapshot must remain visible as a source
+    regression while the prior causal high-water continues to protect shadow
+    NO decisions.  Nearby aviation references (notably VHHH for HKO) never
+    enter this evidence path.
+    """
+
+    weather = (
+        raw_event.get("weather")
+        if isinstance(raw_event.get("weather"), dict) else {}
+    )
+    aviation = (
+        weather.get("aviation_context")
+        if isinstance(weather.get("aviation_context"), Mapping) else {}
+    )
+    capture_high_water_evidence = (
+        aviation.get("station_day_high_water_evidence")
+        if isinstance(
+            aviation.get("station_day_high_water_evidence"), Mapping
+        ) else {}
+    )
+    raw_icao = str(raw_event.get("icao") or "").upper()
+    station = raw_icao
+    settlement_station = str(
+        weather.get("settlement_station") or ""
+    ).upper()
+    market_station = str(weather.get("market_station") or "").upper()
+    aviation_station = str(aviation.get("station") or "").upper()
+    local_date = str(raw_event.get("local_date") or "")
+    context_only = bool(
+        raw_icao == "HKO"
+        or station == "HKO"
+        or aviation.get("cannot_set_hko_maximum") is True
+        or str(aviation.get("role") or "").lower()
+        == "nearby_aviation_reference"
+    )
+    observation = _time(aviation.get("observation_utc"))
+    zone_name = str(
+        timing_row.get("timezone") if isinstance(timing_row, Mapping) else ""
+    )
+    observation_local_date = None
+    if observation is not None and zone_name:
+        try:
+            observation_local_date = observation.astimezone(
+                ZoneInfo(zone_name)
+            ).date().isoformat()
+        except ZoneInfoNotFoundError:
+            observation_local_date = None
+    source_reported_max = _finite_number(
+        aviation.get("source_reported_running_daily_max_c")
+    )
+    if source_reported_max is None:
+        source_reported_max = _finite_number(
+            aviation.get("running_daily_max_c")
+        )
+    capture_retained_max = _finite_number(
+        aviation.get("retained_station_day_high_water_c")
+    )
+    capture_retained_observation = _time(
+        capture_high_water_evidence.get("high_water_observation_utc")
+    )
+    capture_retained_observation_local_date = None
+    if capture_retained_observation is not None and zone_name:
+        try:
+            capture_retained_observation_local_date = (
+                capture_retained_observation.astimezone(
+                    ZoneInfo(zone_name)
+                ).date().isoformat()
+            )
+        except ZoneInfoNotFoundError:
+            capture_retained_observation_local_date = None
+    capture_retained_candidate = bool(
+        capture_high_water_evidence.get("physical_pass_guard_influence")
+        is True
+        and capture_high_water_evidence.get("positive_selection_influence")
+        is False
+        and str(capture_high_water_evidence.get("station") or "").upper()
+        == station
+        and str(capture_high_water_evidence.get("local_date") or "")
+        == local_date
+        and capture_retained_max is not None
+    )
+    capture_retained_rejection_reason = None
+    if capture_retained_candidate:
+        if capture_retained_observation is None:
+            capture_retained_rejection_reason = (
+                "capture_high_water_observation_time_missing"
+            )
+        elif not zone_name or capture_retained_observation_local_date is None:
+            capture_retained_rejection_reason = (
+                "capture_high_water_local_date_unverifiable"
+            )
+        elif capture_retained_observation_local_date != local_date:
+            capture_retained_rejection_reason = (
+                "capture_high_water_local_date_mismatch"
+            )
+        elif capture_at is None:
+            capture_retained_rejection_reason = "capture_time_missing"
+        elif capture_retained_observation > capture_at:
+            capture_retained_rejection_reason = (
+                "capture_high_water_observation_after_capture"
+            )
+    capture_retained_is_same_station = bool(
+        capture_retained_candidate
+        and capture_retained_rejection_reason is None
+    )
+    current_max = (
+        capture_retained_max
+        if capture_retained_is_same_station else source_reported_max
+    )
+    same_station_candidate = bool(
+        station
+        and local_date
+        and settlement_station == station
+        and market_station == station
+        and aviation_station == station
+        and not context_only
+        and current_max is not None
+    )
+    future_observation = bool(
+        observation is not None
+        and capture_at is not None
+        and observation > capture_at
+    )
+    rejection_reason = None
+    identity_candidate = bool(
+        station
+        and local_date
+        and aviation_station
+        and current_max is not None
+        and not context_only
+    )
+    if identity_candidate and (
+        settlement_station != station
+        or market_station != station
+        or aviation_station != station
+    ):
+        rejection_reason = "aviation_station_identity_mismatch"
+    elif same_station_candidate:
+        if observation is None:
+            rejection_reason = "aviation_observation_time_missing"
+        elif not zone_name or observation_local_date is None:
+            rejection_reason = (
+                "aviation_observation_local_date_unverifiable"
+            )
+        elif observation_local_date != local_date:
+            rejection_reason = "aviation_observation_local_date_mismatch"
+        elif weather.get("date_aligned") is False:
+            rejection_reason = "aviation_context_date_alignment_rejected"
+        elif capture_at is None:
+            rejection_reason = "capture_time_missing"
+        elif future_observation:
+            rejection_reason = "aviation_observation_after_capture"
+    current_is_causal = bool(
+        same_station_candidate and rejection_reason is None
+    )
+    if identity_candidate and rejection_reason is not None:
+        rejection = {
+            "schema_version": "same_station_aviation_high_water_rejection_v1",
+            "status": "NO_EVIDENCE",
+            "reason": rejection_reason,
+            "station": station,
+            "local_date": local_date,
+            "running_daily_max_c": current_max,
+            "observation_utc": aviation.get("observation_utc"),
+            "capture_at_utc": (
+                capture_at.isoformat() if capture_at is not None else None
+            ),
+            "capture_generation_id": capture_generation_id or None,
+            "decision_influence": False,
+        }
+        coverage_row["latest_same_station_aviation_high_water_rejection"] = (
+            rejection
+        )
+        weather["same_station_aviation_high_water_rejection"] = deepcopy(
+            rejection
+        )
+
+    if (
+        capture_retained_candidate
+        and capture_retained_rejection_reason is not None
+    ):
+        capture_rejection = {
+            "schema_version": "same_station_aviation_high_water_rejection_v1",
+            "status": "NO_EVIDENCE",
+            "reason": capture_retained_rejection_reason,
+            "station": station,
+            "local_date": local_date,
+            "running_daily_max_c": capture_retained_max,
+            "observation_utc": capture_high_water_evidence.get(
+                "high_water_observation_utc"
+            ),
+            "capture_at_utc": (
+                capture_at.isoformat() if capture_at is not None else None
+            ),
+            "capture_generation_id": capture_generation_id or None,
+            "decision_influence": False,
+            "physical_pass_guard_influence": False,
+            "positive_selection_influence": False,
+        }
+        coverage_row["quarantined_capture_station_day_high_water"] = {
+            "retained_station_day_high_water_c": capture_retained_max,
+            "evidence": deepcopy(capture_high_water_evidence),
+        }
+        coverage_row["latest_capture_high_water_rejection"] = (
+            capture_rejection
+        )
+        weather["same_station_aviation_high_water_rejection"] = deepcopy(
+            capture_rejection
+        )
+
+    retained = coverage_row.get("same_station_aviation_high_water")
+    if not isinstance(retained, dict):
+        retained = {}
+    retained_observation = _time(retained.get("high_water_observation_utc"))
+    retained_observation_local_date = None
+    if retained_observation is not None and zone_name:
+        try:
+            retained_observation_local_date = retained_observation.astimezone(
+                ZoneInfo(zone_name)
+            ).date().isoformat()
+        except ZoneInfoNotFoundError:
+            retained_observation_local_date = None
+    retained_is_causal = bool(
+        not retained
+        or (
+            retained.get("status") == "PROVEN"
+            and str(retained.get("station") or "").upper() == station
+            and str(retained.get("local_date") or "") == local_date
+            and retained.get("decision_influence") is False
+            and retained.get("physical_pass_guard_influence") is True
+            and retained.get("positive_selection_influence") is False
+            and retained_observation is not None
+            and capture_at is not None
+            and retained_observation <= capture_at
+            and retained_observation_local_date == local_date
+        )
+    )
+    if retained and not retained_is_causal:
+        if retained.get("status") != "PROVEN":
+            prior_rejection_reason = "retained_high_water_status_not_proven"
+        elif retained.get("physical_pass_guard_influence") is not True:
+            prior_rejection_reason = "retained_high_water_not_authorized_for_guard"
+        elif retained.get("positive_selection_influence") is not False:
+            prior_rejection_reason = "retained_high_water_positive_selection_not_forbidden"
+        elif retained_observation is None:
+            prior_rejection_reason = "retained_high_water_time_missing"
+        elif capture_at is None:
+            prior_rejection_reason = "capture_time_missing"
+        elif retained_observation > capture_at:
+            prior_rejection_reason = "retained_high_water_after_capture"
+        elif retained_observation_local_date != local_date:
+            prior_rejection_reason = "retained_high_water_local_date_mismatch"
+        else:
+            prior_rejection_reason = "retained_high_water_station_day_identity_mismatch"
+        prior_rejection = {
+            "schema_version": "same_station_aviation_high_water_rejection_v1",
+            "status": "NO_EVIDENCE",
+            "reason": prior_rejection_reason,
+            "station": station,
+            "local_date": local_date,
+            "running_daily_max_c": _finite_number(
+                retained.get("running_daily_max_c")
+            ),
+            "observation_utc": retained.get("high_water_observation_utc"),
+            "capture_at_utc": (
+                capture_at.isoformat() if capture_at is not None else None
+            ),
+            "capture_generation_id": capture_generation_id or None,
+            "decision_influence": False,
+            "physical_pass_guard_influence": False,
+            "positive_selection_influence": False,
+        }
+        coverage_row["quarantined_same_station_aviation_high_water"] = (
+            deepcopy(retained)
+        )
+        coverage_row["latest_retained_high_water_rejection"] = (
+            prior_rejection
+        )
+        if rejection_reason is None:
+            weather["same_station_aviation_high_water_rejection"] = deepcopy(
+                prior_rejection
+            )
+        retained = {}
+    previous_max = _finite_number(retained.get("running_daily_max_c"))
+    if current_is_causal:
+        high_water = (
+            current_max
+            if previous_max is None else max(previous_max, current_max)
+        )
+        capture_source_regression = bool(
+            capture_retained_is_same_station
+            and capture_high_water_evidence.get("source_regression_detected")
+            is True
+        )
+        regression = bool(
+            capture_source_regression
+            or (
+                previous_max is not None
+                and source_reported_max is not None
+                and source_reported_max < previous_max - 1e-9
+            )
+        )
+        regression_ever = bool(
+            retained.get("source_regression_detected") is True or regression
+        )
+        new_regression_evidence = bool(
+            regression
+            and str(retained.get("latest_capture_generation_id") or "")
+            != capture_generation_id
+        )
+        prior_regression_count = int(retained.get("source_regression_count") or 0)
+        prior_delta = (
+            float(previous_max - source_reported_max)
+            if previous_max is not None
+            and source_reported_max is not None
+            and source_reported_max < previous_max
+            else 0.0
+        )
+        capture_delta = float(
+            capture_high_water_evidence.get("source_regression_delta_c")
+            or 0.0
+        )
+        current_regression_delta = max(prior_delta, capture_delta)
+        prior_max_regression_delta = float(
+            retained.get("maximum_source_regression_delta_c") or 0.0
+        )
+        if previous_max is None or current_max > previous_max + 1e-9:
+            high_water_observation_utc = (
+                capture_high_water_evidence.get(
+                    "high_water_observation_utc"
+                )
+                if capture_retained_is_same_station else None
+            ) or aviation.get("observation_utc")
+            high_water_generation_id = capture_generation_id or None
+        else:
+            high_water_observation_utc = retained.get(
+                "high_water_observation_utc"
+            )
+            high_water_generation_id = retained.get(
+                "high_water_capture_generation_id"
+            )
+        retained = {
+            "schema_version": "same_station_aviation_high_water_v1",
+            "status": "PROVEN",
+            "station": station,
+            "local_date": local_date,
+            "running_daily_max_c": round(float(high_water), 4),
+            "high_water_observation_utc": high_water_observation_utc,
+            "high_water_capture_generation_id": high_water_generation_id,
+            "latest_reported_running_daily_max_c": (
+                round(float(source_reported_max), 4)
+                if source_reported_max is not None else None
+            ),
+            "latest_observation_utc": aviation.get("observation_utc"),
+            "latest_capture_generation_id": capture_generation_id or None,
+            "latest_snapshot_consistency_status": (
+                "NO_EVIDENCE" if regression else "PROVEN"
+            ),
+            "latest_source_regression_detected": regression,
+            "latest_source_regression_delta_c": round(
+                current_regression_delta, 4
+            ),
+            "source_regression_detected": regression_ever,
+            "source_regression_count": (
+                prior_regression_count + (1 if new_regression_evidence else 0)
+            ),
+            "first_source_regression_observation_utc": (
+                retained.get("first_source_regression_observation_utc")
+                or (aviation.get("observation_utc") if regression else None)
+            ),
+            "latest_source_regression_observation_utc": (
+                aviation.get("observation_utc")
+                if regression else retained.get(
+                    "latest_source_regression_observation_utc"
+                )
+            ),
+            "maximum_source_regression_delta_c": round(
+                max(prior_max_regression_delta, current_regression_delta), 4
+            ),
+            "date_alignment_basis": "aviation_observation_local_date",
+            "decision_influence": False,
+            "usage": "paper_shadow_physical_pass_guard_only",
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+            "capture_high_water_evidence": deepcopy(
+                capture_high_water_evidence
+            ),
+            "all_observations_retained": True,
+        }
+        coverage_row["same_station_aviation_high_water"] = retained
+
+    if (
+        retained.get("status") == "PROVEN"
+        and str(retained.get("station") or "").upper() == station
+        and str(retained.get("local_date") or "") == local_date
+    ):
+        weather["same_station_aviation_high_water"] = deepcopy(retained)
+
+
 def update_capture_coverage(
     state: dict[str, Any], raw_events: list[dict[str, Any]],
     timing_index: Mapping[tuple[str, str], Mapping[str, Any]],
@@ -231,7 +650,7 @@ def update_capture_coverage(
         station, _, local_date = key.partition("|")
         timing_row = timing_index.get((station, local_date))
         row = coverage.setdefault(key, {
-            "schema_version": "airport_transition_capture_coverage_v2",
+            "schema_version": "airport_transition_capture_coverage_v3",
             "station": station,
             "local_date": local_date,
             "capture_count": 0,
@@ -241,9 +660,16 @@ def update_capture_coverage(
             "max_gap_seconds": None,
             "max_complete_gap_p10_p90_seconds": None,
         })
-        row["schema_version"] = "airport_transition_capture_coverage_v2"
+        row["schema_version"] = "airport_transition_capture_coverage_v3"
         row["timezone"] = (
             timing_row.get("timezone") if isinstance(timing_row, Mapping) else None
+        )
+        _retain_same_station_aviation_high_water(
+            row,
+            raw,
+            timing_row,
+            capture_at=capture_at,
+            capture_generation_id=generation,
         )
         p10 = _timing_deadline_utc(timing_row, local_date, "p10")
         p90 = _timing_deadline_utc(timing_row, local_date, "p90")
@@ -344,6 +770,151 @@ def update_capture_coverage(
             "status": continuity[0], "reason": continuity[1],
             "gap_tolerance_seconds": CAPTURE_GAP_TOLERANCE_SECONDS,
         }
+
+
+def backfill_same_station_aviation_high_water_from_journal(
+    state: dict[str, Any],
+    journal_dir: Path,
+    raw_events: list[dict[str, Any]],
+    timing_index: Mapping[tuple[str, str], Mapping[str, Any]],
+) -> dict[str, Any]:
+    """One-time bounded migration of current station-day aviation evidence.
+
+    Persisting a high-water only protects generations observed after deploy.
+    Existing active positions also need the causal facts already present in
+    the append-only journal.  For each new station/date this migration scans
+    at most the three UTC journal days intersecting its local day, records the
+    attempt in state, and never rewrites the journal.
+    """
+
+    migration = state.get("same_station_aviation_high_water_migration")
+    if not isinstance(migration, dict) or migration.get("schema_version") != (
+        "same_station_aviation_high_water_migration_v1"
+    ):
+        migration = {
+            "schema_version": "same_station_aviation_high_water_migration_v1",
+            "attempted_station_dates": [],
+        }
+    attempted = {
+        str(key) for key in migration.get("attempted_station_dates") or []
+    }
+    coverage = state.setdefault("capture_coverage", {})
+    candidate_keys = {
+        _station_date_key(event) for event in raw_events
+        if isinstance(event, Mapping)
+    }
+    candidate_keys.update(
+        str(key) for key in (state.get("active_positions") or {})
+    )
+    target_keys = sorted(
+        key for key in candidate_keys
+        if key not in attempted
+        and not isinstance(
+            (coverage.get(key) or {}).get(
+                "same_station_aviation_high_water"
+            ),
+            Mapping,
+        )
+    )
+    paths_to_keys: dict[Path, set[str]] = defaultdict(set)
+    for key in target_keys:
+        _, _, local_date = key.partition("|")
+        try:
+            local_day = date.fromisoformat(local_date)
+        except ValueError:
+            continue
+        for offset in (-1, 0, 1):
+            utc_day = (local_day + timedelta(days=offset)).isoformat()
+            paths_to_keys[
+                journal_dir / f"airport_degree_transition_{utc_day}.jsonl"
+            ].add(key)
+
+    scanned_paths: list[str] = []
+    attempted_now: set[str] = set()
+    rows_scanned = 0
+    for path, path_keys in sorted(paths_to_keys.items(), key=lambda item: str(item[0])):
+        if not path.exists():
+            continue
+        scanned_paths.append(str(path))
+        attempted_now.update(path_keys)
+        try:
+            stream = path.open("r", encoding="utf-8")
+        except OSError:
+            continue
+        with stream:
+            for line in stream:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                rows_scanned += 1
+                generation = str(record.get("capture_generation_id") or "")
+                for event in record.get("events") or []:
+                    if not isinstance(event, dict):
+                        continue
+                    key = _station_date_key(event)
+                    if key not in path_keys:
+                        continue
+                    station, _, local_date = key.partition("|")
+                    row = coverage.setdefault(key, {
+                        "schema_version": "airport_transition_capture_coverage_v3",
+                        "station": station,
+                        "local_date": local_date,
+                        "capture_count": 0,
+                        "complete_four_book_capture_count": 0,
+                        "source_complete_capture_count": 0,
+                        "source_incomplete_capture_count": 0,
+                        "max_gap_seconds": None,
+                        "max_complete_gap_p10_p90_seconds": None,
+                    })
+                    event_capture_at = _time(
+                        event.get("decision_at_utc")
+                        or event.get("captured_at_utc")
+                        or record.get("decision_at_utc")
+                        or record.get("captured_at_utc")
+                        or record.get("generated_at_utc")
+                    )
+                    _retain_same_station_aviation_high_water(
+                        row,
+                        event,
+                        timing_index.get((station, local_date)),
+                        capture_at=event_capture_at,
+                        capture_generation_id=generation,
+                    )
+
+    attempted.update(attempted_now)
+    recovered = sorted(
+        key for key in target_keys
+        if isinstance(
+            (coverage.get(key) or {}).get(
+                "same_station_aviation_high_water"
+            ),
+            Mapping,
+        )
+    )
+    migration.update({
+        "attempted_station_dates": sorted(attempted),
+        "last_attempted_at_utc": datetime.now(timezone.utc).isoformat(
+            timespec="seconds"
+        ),
+        "last_target_station_dates": target_keys,
+        "last_recovered_station_dates": recovered,
+        "last_scanned_paths": scanned_paths,
+        "last_rows_scanned": rows_scanned,
+        "read_only_journal": True,
+    })
+    state["same_station_aviation_high_water_migration"] = migration
+    return {
+        "status": (
+            "PROVEN" if recovered else
+            "NO_EVIDENCE" if target_keys else "not_needed"
+        ),
+        "target_station_dates": target_keys,
+        "recovered_station_dates": recovered,
+        "scanned_paths": scanned_paths,
+        "rows_scanned": rows_scanned,
+        "journal_mutated": False,
+    }
 
 
 def _official_settlement_source(event: Mapping[str, Any]) -> str | None:
@@ -1429,25 +2000,62 @@ def _active_position_weather_alignment(
             "reason": "active_position_current_event_missing",
         }
     weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
-    raw_value = (
+    station = str(
+        position.get("settlement_station")
+        or position.get("icao")
+        or event.get("icao")
+        or ""
+    ).upper()
+    raw_operational_value = (
         weather.get("hko_running_daily_max_c")
-        if str(position.get("settlement_station") or "").upper() == "HKO"
+        if station == "HKO"
         else weather.get("operational_running_daily_max_c")
     )
-    if raw_value is None:
-        raw_value = weather.get("running_daily_max_c")
-    try:
-        value_c = float(raw_value)
-    except (TypeError, ValueError):
+    if raw_operational_value is None:
+        raw_operational_value = weather.get("running_daily_max_c")
+    operational_value_c = _finite_number(raw_operational_value)
+    retained = (
+        weather.get("same_station_aviation_high_water")
+        if isinstance(
+            weather.get("same_station_aviation_high_water"), Mapping
+        ) else {}
+    )
+    retained_value_c = _finite_number(retained.get("running_daily_max_c"))
+    retained_same_station = bool(
+        station != "HKO"
+        and retained.get("status") == "PROVEN"
+        and str(retained.get("station") or "").upper() == station
+        and str(retained.get("local_date") or "")
+        == str(position.get("market_date") or event.get("local_date") or "")
+        and retained_value_c is not None
+    )
+    usable_values = [
+        value for value in (
+            operational_value_c,
+            retained_value_c if retained_same_station else None,
+        )
+        if value is not None
+    ]
+    if not usable_values:
         return {
             "key": key, "status": "NO_EVIDENCE",
             "reason": "active_position_operational_running_max_missing",
         }
-    if not math.isfinite(value_c):
-        return {
-            "key": key, "status": "NO_EVIDENCE",
-            "reason": "active_position_operational_running_max_non_finite",
-        }
+    value_c = max(usable_values)
+    value_source = (
+        "same_station_aviation_high_water"
+        if retained_same_station
+        and (
+            operational_value_c is None
+            or float(retained_value_c) > operational_value_c + 1e-9
+        )
+        else "operational_station_day_running_max"
+    )
+    source_conflict = bool(
+        retained_same_station
+        and operational_value_c is not None
+        and abs(float(retained_value_c) - operational_value_c) >= 0.5
+    )
 
     unit = str(position.get("market_temperature_unit") or event.get("market_unit") or "C").upper()
     value_market = value_c * 9.0 / 5.0 + 32.0 if unit == "F" else value_c
@@ -1491,17 +2099,59 @@ def _active_position_weather_alignment(
     )
     finalized = weather.get("official_history_finalized") is True
     if adverse:
+        finalized_contradiction = bool(
+            finalized
+            and value_source == "operational_station_day_running_max"
+        )
         return {
             "key": key,
-            "status": "BROKEN" if finalized else "NO_EVIDENCE",
+            "status": "BROKEN" if finalized_contradiction else "NO_EVIDENCE",
             "reason": (
                 "finalized_station_day_contradicts_active_position"
-                if finalized else
+                if finalized_contradiction else
+                "same_station_aviation_high_water_adverse_to_active_position"
+                if value_source == "same_station_aviation_high_water" else
                 "operational_station_day_adverse_to_active_position"
             ),
             "side": side,
             "bucket_label": position.get("bucket_label"),
             "operational_running_daily_max_c": value_c,
+            "raw_operational_running_daily_max_c": operational_value_c,
+            "same_station_aviation_high_water_c": (
+                retained_value_c if retained_same_station else None
+            ),
+            "effective_running_daily_max_source": value_source,
+            "same_station_source_conflict": source_conflict,
+            "aviation_source_regression_detected": bool(
+                retained_same_station
+                and retained.get("source_regression_detected") is True
+            ),
+            "operational_bucket_relation": relation,
+            "official_history_finalized": finalized,
+            "source_status": weather.get("source_status"),
+        }
+    if source_conflict or (
+        retained_same_station
+        and retained.get("source_regression_detected") is True
+    ):
+        return {
+            "key": key,
+            "status": "NO_EVIDENCE",
+            "reason": (
+                "same_station_aviation_running_max_regression_retained"
+                if retained.get("source_regression_detected") is True else
+                "same_station_running_max_sources_disagree"
+            ),
+            "side": side,
+            "bucket_label": position.get("bucket_label"),
+            "operational_running_daily_max_c": value_c,
+            "raw_operational_running_daily_max_c": operational_value_c,
+            "same_station_aviation_high_water_c": retained_value_c,
+            "effective_running_daily_max_source": value_source,
+            "same_station_source_conflict": source_conflict,
+            "aviation_source_regression_detected": bool(
+                retained.get("source_regression_detected") is True
+            ),
             "operational_bucket_relation": relation,
             "official_history_finalized": finalized,
             "source_status": weather.get("source_status"),
@@ -1513,6 +2163,12 @@ def _active_position_weather_alignment(
         "side": side,
         "bucket_label": position.get("bucket_label"),
         "operational_running_daily_max_c": value_c,
+        "raw_operational_running_daily_max_c": operational_value_c,
+        "same_station_aviation_high_water_c": (
+            retained_value_c if retained_same_station else None
+        ),
+        "effective_running_daily_max_source": value_source,
+        "same_station_source_conflict": source_conflict,
         "operational_bucket_relation": relation,
         "official_history_finalized": finalized,
         "source_status": weather.get("source_status"),
@@ -2045,6 +2701,53 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         f"past_event_pending_closeout={past_pending_closeout}; "
         f"statuses={dict(sorted(source_statuses.items()))}",
     )
+    retained_aviation_rows = [
+        (
+            f"{event.get('icao')}|{event.get('local_date')}",
+            (event.get("weather") or {}).get(
+                "same_station_aviation_high_water"
+            ) or {},
+        )
+        for event in events
+        if isinstance(event.get("weather"), Mapping)
+        and isinstance(
+            (event.get("weather") or {}).get(
+                "same_station_aviation_high_water"
+            ),
+            Mapping,
+        )
+    ]
+    aviation_retention_broken = [
+        key for key, evidence in retained_aviation_rows
+        if (
+            _finite_number(evidence.get("running_daily_max_c")) is None
+            or (
+                _finite_number(
+                    evidence.get("latest_reported_running_daily_max_c")
+                ) is not None
+                and float(evidence["running_daily_max_c"])
+                < float(evidence["latest_reported_running_daily_max_c"])
+                - 1e-9
+            )
+        )
+    ]
+    aviation_source_regressions = [
+        key for key, evidence in retained_aviation_rows
+        if evidence.get("source_regression_detected") is True
+    ]
+    add(
+        "same_station_aviation_running_max_retention",
+        "BROKEN" if aviation_retention_broken else
+        "NO_EVIDENCE" if aviation_source_regressions else
+        "PROVEN" if retained_aviation_rows else "NO_EVIDENCE",
+        f"retained high-water below source value={aviation_retention_broken}"
+        if aviation_retention_broken else
+        f"source regressions retained and exposed={aviation_source_regressions}"
+        if aviation_source_regressions else
+        f"monotonic same-station high-water retained={len(retained_aviation_rows)}"
+        if retained_aviation_rows else
+        "no causal same-station aviation observation available",
+    )
     source_integrity_codes = Counter(
         str((event.get("source_integrity") or {}).get("code") or "missing")
         for event in events
@@ -2320,7 +3023,12 @@ def build_payload(
         for row in timing_rows if isinstance(row, dict)
     }
     previous = state.get("previous_events") if isinstance(state.get("previous_events"), dict) else {}
-    raw_events = [row for row in atomic.get("events") or [] if isinstance(row, dict)]
+    # Attach retained shadow evidence to a private copy.  The canonical atomic
+    # passport remains immutable and can still be hashed/replayed verbatim.
+    raw_events = [
+        deepcopy(row)
+        for row in atomic.get("events") or [] if isinstance(row, dict)
+    ]
     update_capture_coverage(
         state, raw_events, timing_index,
         capture_at=_atomic_decision_time(atomic),
@@ -2562,6 +3270,27 @@ def main() -> int:
     parser.add_argument("--fee-rate", type=float, default=0.05)
     args = parser.parse_args()
     atomic, timing, state = read_json(args.atomic), read_json(args.timing), read_json(args.state)
+    timing_rows = (
+        timing.get("rows") if isinstance(timing.get("rows"), list) else []
+    )
+    timing_index = {
+        (
+            str(row.get("station") or "").upper(),
+            str(row.get("local_date") or ""),
+        ): row
+        for row in timing_rows if isinstance(row, dict)
+    }
+    aviation_high_water_migration = (
+        backfill_same_station_aviation_high_water_from_journal(
+            state,
+            args.journal_dir,
+            [
+                row for row in atomic.get("events") or []
+                if isinstance(row, dict)
+            ],
+            timing_index,
+        )
+    )
     payouts = (
         token_settlements(args.settlement_cache.parent)
         if args.settlement_cache.exists() else {}
@@ -2575,6 +3304,9 @@ def main() -> int:
         settlements=payouts,
         official_weather_closeouts=read_json(args.official_weather_closeouts),
         passport_event_history=archived_position_events,
+    )
+    payload["same_station_aviation_high_water_migration"] = (
+        aviation_high_water_migration
     )
     payload["journal"] = append_journal(
         payload, args.journal_dir, args.journal_index,

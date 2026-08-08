@@ -11,8 +11,10 @@ CANONICAL_MANIFEST = ROOT / "config/runtime_canonical_entrypoints_manifest.json"
 IDENTITY_MANIFEST = ROOT / "config/runtime_code_identity_manifest.json"
 
 SERVER68_CLOSURE = {
+    "core/airport_degree_transition_shadow_v1.py",
     "deploy/bin/run_b05_narrow_daily.py",
     "work/build_asia_fast_flip_radar.py",
+    "work/build_airport_degree_transition_shadow_v1.py",
     "work/build_b05_b06_contradiction_replay.py",
     "work/build_b05_prospective_scorecard.py",
     "work/build_causal_candidate_journal.py",
@@ -34,6 +36,7 @@ SERVER68_CLOSURE = {
     "work/build_weather_strategy_arbiter_candidate.py",
     "work/build_wmkk_city_passport.py",
     "work/build_wu_only_lag_shadow.py",
+    "work/capture_temperature_ladder_books.py",
     "work/fetch_hko_official_temperature.py",
     "work/build_adjacent_exclusion_pair_scorecard.py",
     "work/build_exit_strategy_simulator.py",

@@ -73,6 +73,19 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         weather.get("aviation_context")
         if isinstance(weather.get("aviation_context"), Mapping) else {}
     )
+    retained_aviation = (
+        weather.get("same_station_aviation_high_water")
+        if isinstance(
+            weather.get("same_station_aviation_high_water"), Mapping
+        ) else {}
+    )
+    aviation_high_water_rejection = (
+        weather.get("same_station_aviation_high_water_rejection")
+        if isinstance(
+            weather.get("same_station_aviation_high_water_rejection"),
+            Mapping,
+        ) else {}
+    )
     icao = str(event.get("icao") or weather.get("market_station") or "").upper()
     source_status = str(event.get("source_status") or "source_missing")
     source_age_minutes = _num(weather.get("observation_age_minutes"))
@@ -87,13 +100,32 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
     official_finalized = official_finalized_value is True
     official_provisional = official_finalized_value is False
     decision_running = _num(weather.get("running_daily_max_c"))
-    aviation_running = _num(aviation.get("running_daily_max_c"))
+    aviation_current_running = _num(aviation.get("running_daily_max_c"))
+    retained_aviation_running = _num(
+        retained_aviation.get("running_daily_max_c")
+    )
     nearby_station = str(
         weather.get("nearby_aviation_reference")
         or event.get("nearby_aviation_reference")
         or ""
     ).upper()
     same_station_aviation = icao != "HKO" and nearby_station in {"", icao}
+    retained_same_station_aviation = bool(
+        icao != "HKO"
+        and retained_aviation.get("status") == "PROVEN"
+        and str(retained_aviation.get("station") or "").upper() == icao
+        and str(retained_aviation.get("local_date") or "")
+        == str(event.get("local_date") or "")
+    )
+    same_station_aviation = bool(
+        same_station_aviation or retained_same_station_aviation
+    )
+    aviation_running = (
+        retained_aviation_running
+        if retained_same_station_aviation
+        and retained_aviation_running is not None
+        else aviation_current_running
+    )
 
     conflicts: list[str] = []
     provisional_conflicts: list[str] = []
@@ -113,10 +145,27 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         target = provisional_conflicts if official_provisional else conflicts
         target.append("official_history_vs_same_station_aviation_max")
 
-    if conflicts:
+    if aviation_high_water_rejection.get("status") == "NO_EVIDENCE":
+        code = "AVIATION_HIGH_WATER_OBSERVATION_NOT_CAUSAL"
+        status = "NO_EVIDENCE"
+        reason = str(
+            aviation_high_water_rejection.get("reason")
+            or "aviation high-water observation was not causal at capture"
+        )
+    elif conflicts:
         code = "SETTLEMENT_SOURCE_CONFLICT"
         status = "NO_EVIDENCE"
         reason = "same-station daily maxima disagree"
+    elif (
+        retained_same_station_aviation
+        and retained_aviation.get("source_regression_detected") is True
+    ):
+        code = "AVIATION_RUNNING_MAX_REGRESSION_RETAINED"
+        status = "NO_EVIDENCE"
+        reason = (
+            "latest aviation snapshot fell below a prior causal station-day "
+            "maximum; retained high-water protects shadow decisions"
+        )
     elif source_status != "complete" and aviation_running is not None:
         code = "SOURCE_MISSING_WITH_AVIATION_CONTEXT"
         status = "NO_EVIDENCE"
@@ -161,6 +210,20 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         "operational_running_daily_max_c": operational_running,
         "decision_running_daily_max_c": decision_running,
         "aviation_running_daily_max_c": aviation_running,
+        "aviation_current_snapshot_running_daily_max_c": (
+            aviation_current_running
+        ),
+        "aviation_retained_station_day_high_water_c": (
+            retained_aviation_running
+            if retained_same_station_aviation else None
+        ),
+        "aviation_source_regression_detected": bool(
+            retained_same_station_aviation
+            and retained_aviation.get("source_regression_detected") is True
+        ),
+        "aviation_high_water_rejection": dict(
+            aviation_high_water_rejection
+        ),
         "same_station_aviation": same_station_aviation,
         "conflicts": sorted(set(conflicts)),
         "provisional_conflicts": sorted(set(provisional_conflicts)),
@@ -194,6 +257,20 @@ def _same_station_aviation_physical_bucket(
         weather.get("aviation_context")
         if isinstance(weather.get("aviation_context"), Mapping) else {}
     )
+    retained_aviation = (
+        weather.get("same_station_aviation_high_water")
+        if isinstance(
+            weather.get("same_station_aviation_high_water"), Mapping
+        ) else {}
+    )
+    aviation_high_water_rejection = (
+        weather.get("same_station_aviation_high_water_rejection")
+        if isinstance(
+            weather.get("same_station_aviation_high_water_rejection"),
+            Mapping,
+        ) else {}
+    )
+    event_icao = str(event.get("icao") or "").upper()
     settlement_station = str(
         weather.get("settlement_station")
         or weather.get("market_station")
@@ -202,18 +279,47 @@ def _same_station_aviation_physical_bucket(
     ).upper()
     aviation_station = str(aviation.get("station") or "").upper()
     context_only = bool(
-        settlement_station == "HKO"
+        event_icao == "HKO"
+        or settlement_station == "HKO"
         or aviation.get("cannot_set_hko_maximum") is True
         or str(aviation.get("role") or "").lower() == "nearby_aviation_reference"
     )
     date_aligned = weather.get("date_aligned") is not False
+    current_maximum_c = _num(aviation.get("running_daily_max_c"))
+    current_observation_time = _time(aviation.get("observation_utc"))
+    current_capture_time = _capture_time(event)
+    current_observation_causal = bool(
+        current_observation_time is not None
+        and current_capture_time is not None
+        and current_observation_time <= current_capture_time
+        and aviation_high_water_rejection.get("status") != "NO_EVIDENCE"
+    )
+    retained_maximum_c = _num(retained_aviation.get("running_daily_max_c"))
+    retained_same_station = bool(
+        retained_aviation.get("status") == "PROVEN"
+        and str(retained_aviation.get("station") or "").upper()
+        == settlement_station
+        and str(retained_aviation.get("local_date") or "")
+        == str(event.get("local_date") or "")
+        and not context_only
+    )
     same_station = bool(
         settlement_station
-        and aviation_station == settlement_station
         and not context_only
-        and date_aligned
+        and (
+            retained_same_station
+            or (
+                aviation_station == settlement_station
+                and date_aligned
+                and current_observation_causal
+            )
+        )
     )
-    maximum_c = _num(aviation.get("running_daily_max_c"))
+    maximum_c = (
+        retained_maximum_c
+        if retained_same_station and retained_maximum_c is not None
+        else current_maximum_c
+    )
     bucket_value = _num((candidate.get("quote") or {}).get("bucket_market_unit"))
     unit = str(event.get("market_unit") or "C").upper()
     maximum_market_unit = (
@@ -236,11 +342,35 @@ def _same_station_aviation_physical_bucket(
     return {
         "status": "PROVEN" if same_station and maximum_c is not None else "NO_EVIDENCE",
         "settlement_station": settlement_station or None,
-        "aviation_station": aviation_station or None,
+        "aviation_station": (
+            str(retained_aviation.get("station") or "").upper() or None
+            if retained_same_station else aviation_station or None
+        ),
         "same_station": same_station,
         "context_only": context_only,
-        "date_aligned": date_aligned,
+        "date_aligned": bool(retained_same_station or date_aligned),
         "running_daily_max_c": maximum_c,
+        "current_snapshot_running_daily_max_c": current_maximum_c,
+        "retained_station_day_high_water_c": (
+            retained_maximum_c if retained_same_station else None
+        ),
+        "evidence_source": (
+            "retained_causal_same_station_aviation_high_water"
+            if retained_same_station else "current_aviation_context"
+        ),
+        "source_regression_detected": bool(
+            retained_same_station
+            and retained_aviation.get("source_regression_detected") is True
+        ),
+        "current_observation_utc": aviation.get("observation_utc"),
+        "current_capture_utc": (
+            current_capture_time.isoformat()
+            if current_capture_time is not None else None
+        ),
+        "current_observation_causal": current_observation_causal,
+        "current_observation_rejection": dict(
+            aviation_high_water_rejection
+        ),
         "running_daily_max_market_unit": (
             round(maximum_market_unit, 4)
             if maximum_market_unit is not None else None

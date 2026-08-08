@@ -481,6 +481,7 @@ def test_same_station_physical_max_keeps_upper_no_as_observation_only() -> None:
         "aviation_context": {
             "station": "ZGGG",
             "running_daily_max_c": 32.0,
+            "observation_utc": "2026-08-03T13:59:00+00:00",
             "decision_influence": False,
         },
     })
@@ -506,6 +507,525 @@ def test_same_station_physical_max_keeps_upper_no_as_observation_only() -> None:
         "same_station_physical_bucket"
     ]["candidate_bucket_physically_reached"] is True
     assert result["single_monetary_shadow_selection"] is None
+
+
+def test_same_station_aviation_high_water_survives_later_source_regression() -> None:
+    state: dict = {}
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    first = event()
+    first["weather"]["operational_running_daily_max_c"] = 31.0
+    first["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:00:00+00:00",
+        "decision_influence": False,
+    }
+    BUILDER.update_capture_coverage(
+        state,
+        [first],
+        {("WMKK", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 1, tzinfo=timezone.utc),
+        capture_generation_id="generation-1",
+    )
+    assert first["weather"]["same_station_aviation_high_water"][
+        "running_daily_max_c"
+    ] == 32.0
+
+    regressed = event()
+    regressed["weather"]["operational_running_daily_max_c"] = 31.0
+    regressed["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 31.0,
+        "observation_utc": "2026-08-03T06:05:00+00:00",
+        "decision_influence": False,
+    }
+    BUILDER.update_capture_coverage(
+        state,
+        [regressed],
+        {("WMKK", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 6, tzinfo=timezone.utc),
+        capture_generation_id="generation-2",
+    )
+    retained = regressed["weather"]["same_station_aviation_high_water"]
+    assert retained["running_daily_max_c"] == 32.0
+    assert retained["latest_reported_running_daily_max_c"] == 31.0
+    assert retained["source_regression_detected"] is True
+    assert retained["latest_snapshot_consistency_status"] == "NO_EVIDENCE"
+
+    result = build_airport_transition_event(
+        regressed,
+        peak_timing=timing_row,
+    )
+    candidate = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]
+    physical = candidate["monetary_shadow_contract"][
+        "same_station_physical_bucket"
+    ]
+    assert physical["current_snapshot_running_daily_max_c"] == 31.0
+    assert physical["retained_station_day_high_water_c"] == 32.0
+    assert physical["candidate_bucket_physically_reached"] is True
+    assert physical["source_regression_detected"] is True
+    assert candidate["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
+    assert result["single_monetary_shadow_selection"] is None
+
+    alignment = BUILDER._active_position_weather_alignment(
+        result,
+        {
+            "icao": "WMKK",
+            "settlement_station": "WMKK",
+            "market_date": "2026-08-03",
+            "market_temperature_unit": "C",
+            "bucket_rule": "nearest_integer",
+            "bucket_label": "32",
+            "side": "NO",
+        },
+    )
+    assert alignment["status"] == "NO_EVIDENCE"
+    assert alignment["reason"] == (
+        "same_station_aviation_high_water_adverse_to_active_position"
+    )
+    assert alignment["same_station_aviation_high_water_c"] == 32.0
+
+    recovered = event()
+    recovered["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:10:00+00:00",
+        "decision_influence": False,
+    }
+    BUILDER.update_capture_coverage(
+        state,
+        [recovered],
+        {("WMKK", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 11, tzinfo=timezone.utc),
+        capture_generation_id="generation-3",
+    )
+    recovered_evidence = recovered["weather"][
+        "same_station_aviation_high_water"
+    ]
+    assert recovered_evidence["source_regression_detected"] is True
+    assert recovered_evidence["latest_source_regression_detected"] is False
+    assert recovered_evidence["source_regression_count"] == 1
+    assert recovered_evidence["maximum_source_regression_delta_c"] == 1.0
+
+
+def test_nearby_hko_aviation_context_never_enters_retained_high_water() -> None:
+    state: dict = {}
+    source = event()
+    source["icao"] = "HKO"
+    source["local_date"] = "2026-08-03"
+    source["weather"].update({
+        "market_station": "HKO",
+        "settlement_station": "HKO",
+        "aviation_context": {
+            "station": "VHHH",
+            "role": "nearby_aviation_reference",
+            "cannot_set_hko_maximum": True,
+            "running_daily_max_c": 33.0,
+            "observation_utc": "2026-08-03T06:00:00+00:00",
+            "decision_influence": False,
+        },
+    })
+    BUILDER.update_capture_coverage(
+        state,
+        [source],
+        {("HKO", "2026-08-03"): {"timezone": "Asia/Hong_Kong"}},
+        capture_at=datetime(2026, 8, 3, 6, 1, tzinfo=timezone.utc),
+        capture_generation_id="generation-hko",
+    )
+
+    assert "same_station_aviation_high_water" not in source["weather"]
+    assert "same_station_aviation_high_water" not in state[
+        "capture_coverage"
+    ]["HKO|2026-08-03"]
+
+
+def test_journal_migration_recovers_predeploy_station_day_high_water(
+    tmp_path: Path,
+) -> None:
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir()
+    historical = event()
+    historical["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:00:00+00:00",
+        "decision_influence": False,
+    }
+    (journal_dir / "airport_degree_transition_2026-08-03.jsonl").write_text(
+        json.dumps({
+            "capture_generation_id": "historical-generation",
+            "captured_at_utc": "2026-08-03T06:01:00+00:00",
+            "events": [historical],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    current = event()
+    current["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 31.0,
+        "observation_utc": "2026-08-03T06:05:00+00:00",
+        "decision_influence": False,
+    }
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    state: dict = {}
+    migration = BUILDER.backfill_same_station_aviation_high_water_from_journal(
+        state,
+        journal_dir,
+        [current],
+        {("WMKK", "2026-08-03"): timing_row},
+    )
+
+    assert migration["status"] == "PROVEN"
+    assert migration["recovered_station_dates"] == ["WMKK|2026-08-03"]
+    assert migration["journal_mutated"] is False
+    assert state["capture_coverage"]["WMKK|2026-08-03"][
+        "same_station_aviation_high_water"
+    ]["running_daily_max_c"] == 32.0
+
+    payload, state = BUILDER.build_payload(
+        {
+            "capture_generation_id": "current-generation",
+            "captured_at_utc": "2026-08-03T06:06:00+00:00",
+            "events": [current],
+        },
+        {"rows": [timing_row]},
+        state,
+        stake_usd=1.0,
+        fee_rate=.05,
+        decision_at=datetime(2026, 8, 3, 6, 6, tzinfo=timezone.utc),
+    )
+    recovered = payload["events"][0]["weather"][
+        "same_station_aviation_high_water"
+    ]
+    assert recovered["running_daily_max_c"] == 32.0
+    assert recovered["latest_reported_running_daily_max_c"] == 31.0
+    assert recovered["source_regression_detected"] is True
+
+    repeated = BUILDER.backfill_same_station_aviation_high_water_from_journal(
+        state,
+        journal_dir,
+        [current],
+        {("WMKK", "2026-08-03"): timing_row},
+    )
+    assert repeated["status"] == "not_needed"
+    assert repeated["rows_scanned"] == 0
+
+
+def test_future_aviation_observation_cannot_enter_causal_high_water() -> None:
+    state: dict = {}
+    source = event()
+    for quote_row in source["market_ladder"]:
+        quote_row["captured_at_utc"] = "2026-08-03T06:01:00+00:00"
+        quote_row["book_timestamp"] = "2026-08-03T06:00:30+00:00"
+    source["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:10:00+00:00",
+        "decision_influence": False,
+    }
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    BUILDER.update_capture_coverage(
+        state,
+        [source],
+        {("WMKK", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 1, tzinfo=timezone.utc),
+        capture_generation_id="future-observation-generation",
+    )
+
+    assert "same_station_aviation_high_water" not in source["weather"]
+    rejection = source["weather"][
+        "same_station_aviation_high_water_rejection"
+    ]
+    assert rejection["status"] == "NO_EVIDENCE"
+    assert rejection["reason"] == "aviation_observation_after_capture"
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing_row,
+        decision_at=datetime(2026, 8, 3, 6, 1, tzinfo=timezone.utc),
+    )
+    candidate = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]
+    physical = candidate["monetary_shadow_contract"][
+        "same_station_physical_bucket"
+    ]
+    assert result["source_integrity"]["code"] == (
+        "AVIATION_HIGH_WATER_OBSERVATION_NOT_CAUSAL"
+    )
+    assert physical["current_observation_causal"] is False
+    assert physical["candidate_bucket_physically_reached"] is False
+    assert result["single_monetary_shadow_selection"] is None
+
+
+def test_malformed_nested_station_identity_cannot_enter_high_water() -> None:
+    state: dict = {}
+    source = event()
+    source["icao"] = "RKSI"
+    source["weather"]["settlement_station"] = "RPLL"
+    source["weather"]["market_station"] = "RPLL"
+    source["weather"]["aviation_context"] = {
+        "station": "RPLL",
+        "running_daily_max_c": 29.0,
+        "observation_utc": "2026-08-03T06:00:00+00:00",
+        "decision_influence": False,
+    }
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "icao": "RKSI",
+        "timezone": "Asia/Seoul",
+    }
+
+    BUILDER.update_capture_coverage(
+        state,
+        [source],
+        {("RKSI", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 1, tzinfo=timezone.utc),
+        capture_generation_id="station-mismatch-generation",
+    )
+
+    coverage = state["capture_coverage"]["RKSI|2026-08-03"]
+    assert "same_station_aviation_high_water" not in coverage
+    rejection = coverage[
+        "latest_same_station_aviation_high_water_rejection"
+    ]
+    assert rejection["status"] == "NO_EVIDENCE"
+    assert rejection["reason"] == "aviation_station_identity_mismatch"
+    assert rejection["station"] == "RKSI"
+
+
+def test_future_retained_coverage_state_is_quarantined_on_restart() -> None:
+    source = event()
+    source["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:00:00+00:00",
+        "decision_influence": False,
+    }
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    state = {
+        "capture_coverage": {
+            "WMKK|2026-08-03": {
+                "schema_version": "airport_transition_capture_coverage_v3",
+                "station": "WMKK",
+                "local_date": "2026-08-03",
+                "same_station_aviation_high_water": {
+                    "schema_version": "same_station_aviation_high_water_v1",
+                    "status": "PROVEN",
+                    "station": "WMKK",
+                    "local_date": "2026-08-03",
+                    "running_daily_max_c": 40.0,
+                    "high_water_observation_utc": "2026-08-03T09:00:00+00:00",
+                    "decision_influence": False,
+                    "physical_pass_guard_influence": True,
+                    "positive_selection_influence": False,
+                },
+            }
+        }
+    }
+
+    BUILDER.update_capture_coverage(
+        state,
+        [source],
+        {("WMKK", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 1, tzinfo=timezone.utc),
+        capture_generation_id="restart-generation",
+    )
+
+    coverage = state["capture_coverage"]["WMKK|2026-08-03"]
+    retained = coverage["same_station_aviation_high_water"]
+    assert retained["running_daily_max_c"] == 32.0
+    assert retained["high_water_observation_utc"] == (
+        "2026-08-03T06:00:00+00:00"
+    )
+    assert coverage["quarantined_same_station_aviation_high_water"][
+        "running_daily_max_c"
+    ] == 40.0
+    rejection = coverage["latest_retained_high_water_rejection"]
+    assert rejection["status"] == "NO_EVIDENCE"
+    assert rejection["reason"] == "retained_high_water_after_capture"
+
+
+def test_future_capture_high_water_evidence_is_revalidated_by_builder() -> None:
+    source = event()
+    source["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "current_temp_c": 32.0,
+        "running_daily_max_c": 32.0,
+        "source_reported_running_daily_max_c": 32.0,
+        "retained_station_day_high_water_c": 40.0,
+        "observation_utc": "2026-08-03T06:00:00+00:00",
+        "station_day_high_water_evidence": {
+            "status": "PROVEN",
+            "station": "WMKK",
+            "local_date": "2026-08-03",
+            "retained_station_day_high_water_c": 40.0,
+            "high_water_observation_utc": "2026-08-03T09:00:00+00:00",
+            "decision_influence": False,
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        },
+        "decision_influence": False,
+    }
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    state: dict = {}
+
+    BUILDER.update_capture_coverage(
+        state,
+        [source],
+        {("WMKK", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 1, tzinfo=timezone.utc),
+        capture_generation_id="future-capture-high-water",
+    )
+
+    coverage = state["capture_coverage"]["WMKK|2026-08-03"]
+    retained = coverage["same_station_aviation_high_water"]
+    assert retained["running_daily_max_c"] == 32.0
+    assert retained["high_water_observation_utc"] == (
+        "2026-08-03T06:00:00+00:00"
+    )
+    assert coverage["quarantined_capture_station_day_high_water"][
+        "retained_station_day_high_water_c"
+    ] == 40.0
+    rejection = coverage["latest_capture_high_water_rejection"]
+    assert rejection["status"] == "NO_EVIDENCE"
+    assert rejection["reason"] == (
+        "capture_high_water_observation_after_capture"
+    )
+    assert source["weather"]["same_station_aviation_high_water_rejection"][
+        "status"
+    ] == "NO_EVIDENCE"
+
+
+def test_wrong_local_date_aviation_is_rejected_through_full_payload() -> None:
+    source = event()
+    source["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        # Causal in UTC ordering, but belongs to the prior Kuala Lumpur day.
+        "observation_utc": "2026-08-02T13:59:00+00:00",
+        "decision_influence": False,
+    }
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    payload, state = BUILDER.build_payload(
+        {
+            "capture_generation_id": "wrong-date-generation",
+            "captured_at_utc": "2026-08-03T14:00:00+00:00",
+            "events": [source],
+        },
+        {"rows": [timing_row]},
+        {},
+        stake_usd=1.0,
+        fee_rate=.05,
+        decision_at=datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc),
+    )
+
+    built = payload["events"][0]
+    rejection = built["weather"][
+        "same_station_aviation_high_water_rejection"
+    ]
+    assert rejection["status"] == "NO_EVIDENCE"
+    assert rejection["reason"] == "aviation_observation_local_date_mismatch"
+    assert "same_station_aviation_high_water" not in built["weather"]
+    assert built["source_integrity"]["code"] == (
+        "AVIATION_HIGH_WATER_OBSERVATION_NOT_CAUSAL"
+    )
+    candidate = built["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]
+    physical = candidate["monetary_shadow_contract"][
+        "same_station_physical_bucket"
+    ]
+    assert physical["status"] == "NO_EVIDENCE"
+    assert physical["current_observation_causal"] is False
+    assert physical["candidate_bucket_physically_reached"] is False
+    assert candidate["monetary_shadow_contract"]["status"] == (
+        "OBSERVATION_ONLY"
+    )
+    assert state.get("active_positions") == {}
+    coverage = state["capture_coverage"]["WMKK|2026-08-03"]
+    assert "same_station_aviation_high_water" not in coverage
+    assert coverage["latest_same_station_aviation_high_water_rejection"][
+        "reason"
+    ] == "aviation_observation_local_date_mismatch"
+
+
+def test_raw_hko_identity_cannot_be_disguised_as_same_station_vhhh() -> None:
+    state: dict = {}
+    source = event()
+    source["icao"] = "HKO"
+    source["weather"].update({
+        # Deliberately malformed legacy identity: raw market says HKO while
+        # the nested contract incorrectly claims VHHH owns settlement.
+        "market_station": "VHHH",
+        "settlement_station": "VHHH",
+        "date_aligned": True,
+        "aviation_context": {
+            "station": "VHHH",
+            "running_daily_max_c": 32.0,
+            "observation_utc": "2026-08-03T06:00:00+00:00",
+            "decision_influence": False,
+        },
+    })
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "station": "HKO",
+        "timezone": "Asia/Hong_Kong",
+    }
+    BUILDER.update_capture_coverage(
+        state,
+        [source],
+        {("HKO", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 1, tzinfo=timezone.utc),
+        capture_generation_id="malformed-hko-generation",
+    )
+    assert "same_station_aviation_high_water" not in source["weather"]
+
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing_row,
+    )
+    physical = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]["monetary_shadow_contract"]["same_station_physical_bucket"]
+    assert physical["context_only"] is True
+    assert physical["same_station"] is False
+    assert physical["candidate_bucket_physically_reached"] is False
 
 
 def test_hko_nearby_vhhh_max_cannot_block_or_choose_hko_money() -> None:
@@ -578,11 +1098,12 @@ def test_fahrenheit_two_degree_bucket_uses_native_market_interval() -> None:
     source["weather"].update({
         "market_station": "WMKK",
         "settlement_station": "WMKK",
-        "aviation_context": {
-            "station": "WMKK",
-            "running_daily_max_c": 31.2,
-            "decision_influence": False,
-        },
+            "aviation_context": {
+                "station": "WMKK",
+                "running_daily_max_c": 31.2,
+                "observation_utc": "2026-08-03T13:59:00+00:00",
+                "decision_influence": False,
+            },
     })
     next_no = source["strategy_roles"]["higher_step_1_no"]
     next_no.update({"bucket_label": "88-89", "bucket_market_unit": 88.0})
