@@ -3,7 +3,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from work.build_missed_opportunity_shadow_v1 import build_rows, daily_report, incremental_records
+from work.build_missed_opportunity_shadow_v1 import (
+    build_rows,
+    daily_report,
+    incremental_records,
+    retain_material_transitions,
+)
 
 
 def record(*, token: str = "token-a", executable: bool = True, selected: bool = False):
@@ -89,7 +94,7 @@ def test_daily_report_allows_only_aggregate_insight() -> None:
         },
     )
     report = daily_report(rows, report_date="2026-08-08")
-    assert report["schema_version"] == "missed_opportunity_daily_report_v2"
+    assert report["schema_version"] == "missed_opportunity_daily_report_v3"
     assert report["candidate_evaluation_rows"] == 5
     assert report["missed_candidate_evaluations"] == 5
     assert report["unique_candidate_paths"] == 5
@@ -120,6 +125,62 @@ def test_daily_report_separates_repeated_evaluations_from_unique_candidates() ->
     assert report["provably_executable_evaluations"] == 2
     assert report["provably_executable_unique_candidate_paths"] == 1
     assert report["telegram_daily_insight"]["eligible"] is False
+
+
+def test_derived_ledger_suppresses_unchanged_generation_only_repeats() -> None:
+    first = build_rows([record()], settlement_cache={})[0]
+    second_record = record()
+    second_record["events"][0]["decision_at_utc"] = "2026-08-08T06:05:00+00:00"
+    second_record["events"][0]["capture_generation_id"] = "gen-2"
+    unchanged = build_rows([second_record], settlement_cache={})[0]
+
+    retained, suppressed = retain_material_transitions(
+        [unchanged], existing_rows=[first]
+    )
+
+    assert retained == []
+    assert suppressed == 1
+
+    second_record["events"][0]["strategy_observations"]["EARLY_FORECAST_VALUE"][
+        "candidate"
+    ]["probability"] = 0.30
+    changed = build_rows([second_record], settlement_cache={})[0]
+    retained, suppressed = retain_material_transitions(
+        [changed], existing_rows=[first]
+    )
+    assert len(retained) == 1
+    assert suppressed == 0
+    assert retained[0]["evaluation_fingerprint"] != first["evaluation_fingerprint"]
+
+
+def test_daily_pnl_scores_first_executable_candidate_path_once_after_close() -> None:
+    first = build_rows([record()], settlement_cache={})[0]
+    later_record = record()
+    later_record["events"][0]["decision_at_utc"] = "2026-08-08T06:05:00+00:00"
+    later_record["events"][0]["capture_generation_id"] = "gen-2"
+    later_record["events"][0]["strategy_observations"]["EARLY_FORECAST_VALUE"][
+        "candidate"
+    ]["economics"]["entry_fee_usd"] = 0.03
+    later = build_rows([later_record], settlement_cache={})[0]
+
+    report = daily_report(
+        [first, later],
+        report_date="2026-08-08",
+        settlement_cache={
+            "wsss-aug-8": {
+                "resolution_status": "resolved",
+                "token_settlements": {"token-a": 1.0},
+            }
+        },
+    )
+
+    assert report["candidate_evaluation_rows"] == 2
+    assert report["unique_candidate_paths"] == 1
+    assert report["officially_scored_unique_candidate_paths"] == 1
+    assert report["hypothetical_hold_to_settlement_pnl_after_entry_costs_usd"] == 3.98
+    assert report["unique_candidate_current_classification_counts"] == {
+        "POTENTIALLY_MISSED_RESEARCH": 1,
+    }
 
 
 def test_incremental_reader_suppresses_backlog_then_reads_one_append(tmp_path: Path) -> None:

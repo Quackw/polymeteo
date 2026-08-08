@@ -144,7 +144,7 @@
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",
-      "sha256": "e84f4c51141fa989b57dc42e619b5117975871792f03ea54f19cbb9f30e62658"
+      "sha256": "f81b9ff649eff940b7d53687d336a6e128803a5442d2653c8cdd371b3be0c174"
     },
     {
       "path": "work/build_compact_strategy_portfolio_shadow.py",
@@ -411,7 +411,7 @@
       "sha256": "633d8a17cf6bec8bcd21bcd967f5f4bab28bb2f8ef611fe27580229d592e121d"
     }
   ],
-  "manifest_id": "server68-missed-opportunity-counting-and-storage-guard-20260808",
+  "manifest_id": "server68-missed-opportunity-material-transition-ledger-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

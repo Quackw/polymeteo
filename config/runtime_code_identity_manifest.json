@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-missed-opportunity-counting-and-storage-guard-20260808",
+  "manifest_id": "server68-missed-opportunity-material-transition-ledger-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "8bd01946d4788d4787d94675a4ee578c890693b68c2047611df8c5a4b4ab1216"
+      "sha256": "9b7f2bc5ab39d2af821093daf943f5c3279a7397102922d2ce88e4c1a01c54fe"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -149,7 +149,7 @@
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",
-      "sha256": "e84f4c51141fa989b57dc42e619b5117975871792f03ea54f19cbb9f30e62658"
+      "sha256": "f81b9ff649eff940b7d53687d336a6e128803a5442d2653c8cdd371b3be0c174"
     },
     {
       "path": "work/build_city_station_day_health.py",

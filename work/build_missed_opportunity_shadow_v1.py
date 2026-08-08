@@ -47,6 +47,84 @@ def _append_jsonl(path: Path, row: Mapping[str, Any]) -> None:
         stream.write(json.dumps(dict(row), ensure_ascii=False, sort_keys=True) + "\n")
 
 
+def _candidate_path_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
+    """One candidate path, independent of repeated decision snapshots."""
+    return tuple(str(row.get(field) or "") for field in (
+        "station",
+        "market_date",
+        "event_slug",
+        "strategy",
+        "token_id",
+        "side",
+        "bucket_label",
+    ))
+
+
+def _candidate_path_id(row: Mapping[str, Any]) -> str:
+    return hashlib.sha256("|".join(_candidate_path_identity(row)).encode()).hexdigest()
+
+
+def _material_evaluation_fingerprint(row: Mapping[str, Any]) -> str:
+    """Hash decision-known facts, excluding clock/generation-only churn."""
+    material = {
+        "candidate_path": _candidate_path_identity(row),
+        "was_selected": row.get("was_selected"),
+        "reason_classes": row.get("reason_classes"),
+        "raw_reasons": row.get("raw_reasons"),
+        "known_at_decision": row.get("known_at_decision"),
+        "exact_entry_executability": row.get("exact_entry_executability"),
+        "official_token_outcome": row.get("official_token_outcome"),
+        "token_payout": row.get("token_payout"),
+        "research_pnl": row.get(
+            "research_hold_to_settlement_pnl_after_entry_costs_usd"
+        ),
+        "classification": row.get("classification"),
+    }
+    encoded = json.dumps(
+        material, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def retain_material_transitions(
+    new_rows: Iterable[Mapping[str, Any]],
+    *,
+    existing_rows: Iterable[Mapping[str, Any]],
+) -> tuple[list[dict[str, Any]], int]:
+    """Keep only material state transitions in the derived ledger.
+
+    The authoritative Airport journal remains append-only and complete.  This
+    derived research ledger does not need another identical copy merely because
+    a new capture generation was published.
+    """
+    latest_by_path: dict[str, str] = {}
+    for existing in existing_rows:
+        path_id = str(existing.get("candidate_path_id") or _candidate_path_id(existing))
+        fingerprint = str(
+            existing.get("evaluation_fingerprint")
+            or _material_evaluation_fingerprint(existing)
+        )
+        latest_by_path[path_id] = fingerprint
+
+    retained: list[dict[str, Any]] = []
+    suppressed = 0
+    for value in new_rows:
+        row = dict(value)
+        path_id = str(row.get("candidate_path_id") or _candidate_path_id(row))
+        fingerprint = str(
+            row.get("evaluation_fingerprint")
+            or _material_evaluation_fingerprint(row)
+        )
+        row["candidate_path_id"] = path_id
+        row["evaluation_fingerprint"] = fingerprint
+        if latest_by_path.get(path_id) == fingerprint:
+            suppressed += 1
+            continue
+        latest_by_path[path_id] = fingerprint
+        retained.append(row)
+    return retained, suppressed
+
+
 def incremental_records(
     journal_paths: Iterable[Path],
     *,
@@ -212,7 +290,7 @@ def build_rows(
                 else:
                     classification = "CORRECTLY_SKIPPED_AFTER_OUTCOME"
 
-                rows.append({
+                row = {
                     "miss_id": miss_id,
                     "station": event.get("icao"),
                     "market_date": event.get("local_date"),
@@ -253,11 +331,19 @@ def build_rows(
                     "orders_sent": False,
                     "risk_changed": False,
                     "telegram_trade_action": False,
-                })
+                }
+                row["candidate_path_id"] = _candidate_path_id(row)
+                row["evaluation_fingerprint"] = _material_evaluation_fingerprint(row)
+                rows.append(row)
     return rows
 
 
-def daily_report(rows: list[Mapping[str, Any]], *, report_date: str | None = None) -> dict[str, Any]:
+def daily_report(
+    rows: list[Mapping[str, Any]],
+    *,
+    report_date: str | None = None,
+    settlement_cache: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     selected = [
         row for row in rows
         if not report_date or str(row.get("decision_at_utc") or "")[:10] == report_date
@@ -268,18 +354,6 @@ def daily_report(rows: list[Mapping[str, Any]], *, report_date: str | None = Non
     class_counts = Counter(str(row.get("classification") or "UNKNOWN") for row in selected)
     executable = [row for row in selected if row.get("exact_entry_executability") == "PROVEN"]
 
-    def candidate_path_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
-        """Identify one candidate path independently of repeated decision snapshots."""
-        return tuple(str(row.get(field) or "") for field in (
-            "station",
-            "market_date",
-            "event_slug",
-            "strategy",
-            "token_id",
-            "side",
-            "bucket_label",
-        ))
-
     def decision_snapshot_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
         return tuple(str(row.get(field) or "") for field in (
             "station",
@@ -288,28 +362,65 @@ def daily_report(rows: list[Mapping[str, Any]], *, report_date: str | None = Non
             "capture_generation_id",
         ))
 
-    unique_candidate_paths = {candidate_path_identity(row) for row in selected}
+    rows_by_candidate_path: dict[tuple[str, ...], list[Mapping[str, Any]]] = {}
+    for row in selected:
+        rows_by_candidate_path.setdefault(_candidate_path_identity(row), []).append(row)
+    unique_candidate_paths = set(rows_by_candidate_path)
     unique_station_dates = {
         (str(row.get("station") or ""), str(row.get("market_date") or ""))
         for row in selected
     }
     unique_decision_snapshots = {decision_snapshot_identity(row) for row in selected}
-    executable_candidate_paths = {candidate_path_identity(row) for row in executable}
+    executable_candidate_paths = {_candidate_path_identity(row) for row in executable}
 
     candidate_reason_sets: dict[tuple[str, ...], set[str]] = {}
     for row in selected:
-        candidate_reason_sets.setdefault(candidate_path_identity(row), set()).update(
+        candidate_reason_sets.setdefault(_candidate_path_identity(row), set()).update(
             str(reason) for reason in (row.get("reason_classes") or []) if reason
         )
     unique_candidate_reason_counts = Counter(
         reason for reasons in candidate_reason_sets.values() for reason in reasons
     )
-    scored = [
-        row for row in executable
-        if row.get("official_token_outcome") == "PROVEN"
-        and _number(row.get("research_hold_to_settlement_pnl_after_entry_costs_usd")) is not None
-    ]
-    pnl = sum(float(row["research_hold_to_settlement_pnl_after_entry_costs_usd"]) for row in scored)
+    first_executable_by_path: dict[tuple[str, ...], Mapping[str, Any]] = {}
+    for row in sorted(executable, key=lambda item: str(item.get("decision_at_utc") or "")):
+        first_executable_by_path.setdefault(_candidate_path_identity(row), row)
+
+    scored: list[tuple[Mapping[str, Any], float]] = []
+    current_class_counts: Counter[str] = Counter()
+    for path, rows_for_path in rows_by_candidate_path.items():
+        first_executable = first_executable_by_path.get(path)
+        representative = first_executable or min(
+            rows_for_path, key=lambda item: str(item.get("decision_at_utc") or "")
+        )
+        settlement_status = str(representative.get("official_token_outcome") or "NO_EVIDENCE")
+        payout = _number(representative.get("token_payout"))
+        if settlement_cache is not None:
+            settlement_status, payout = _settlement(
+                settlement_cache,
+                str(representative.get("event_slug") or ""),
+                str(representative.get("token_id") or ""),
+            )
+        if first_executable is None:
+            current_class_counts["CORRECTLY_SKIPPED_NO_EXECUTABLE_PROOF"] += 1
+            continue
+        known = first_executable.get("known_at_decision")
+        known = known if isinstance(known, Mapping) else {}
+        shares = _number(known.get("shares"))
+        principal = _number(known.get("principal_usd"))
+        entry_fee = _number(known.get("entry_fee_usd"))
+        if settlement_status != "PROVEN" or payout is None:
+            current_class_counts["UNRESOLVED_NO_OFFICIAL_TOKEN_OUTCOME"] += 1
+            continue
+        if shares is None or principal is None or entry_fee is None:
+            current_class_counts["CORRECTLY_SKIPPED_NO_EXECUTABLE_PROOF"] += 1
+            continue
+        research_pnl = payout * shares - principal - entry_fee
+        scored.append((first_executable, research_pnl))
+        current_class_counts[
+            "POTENTIALLY_MISSED_RESEARCH"
+            if research_pnl > 0 else "CORRECTLY_SKIPPED_AFTER_OUTCOME"
+        ] += 1
+    pnl = sum(value for _row, value in scored)
     top_reason, top_count = (
         unique_candidate_reason_counts.most_common(1)[0]
         if unique_candidate_reason_counts else (None, 0)
@@ -321,7 +432,7 @@ def daily_report(rows: list[Mapping[str, Any]], *, report_date: str | None = Non
         and top_count / unique_candidate_count >= 0.30
     )
     return {
-        "schema_version": "missed_opportunity_daily_report_v2",
+        "schema_version": "missed_opportunity_daily_report_v3",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "report_date_utc": report_date,
         "candidate_evaluation_rows": len(selected),
@@ -332,6 +443,9 @@ def daily_report(rows: list[Mapping[str, Any]], *, report_date: str | None = Non
         "classification_counts": dict(sorted(class_counts.items())),
         "reason_counts": dict(reason_counts.most_common()),
         "unique_candidate_reason_counts": dict(unique_candidate_reason_counts.most_common()),
+        "unique_candidate_current_classification_counts": dict(
+            sorted(current_class_counts.items())
+        ),
         "provably_executable_evaluations": len(executable),
         "provably_executable_at_decision": len(executable),
         "provably_executable_share": round(len(executable) / len(selected), 6) if selected else 0.0,
@@ -341,6 +455,7 @@ def daily_report(rows: list[Mapping[str, Any]], *, report_date: str | None = Non
             if unique_candidate_count else 0.0
         ),
         "officially_scored_executable": len(scored),
+        "officially_scored_unique_candidate_paths": len(scored),
         "hypothetical_hold_to_settlement_pnl_after_entry_costs_usd": round(pnl, 8),
         "pnl_is_research_only": True,
         "top_repeating_reason": {"reason": top_reason, "count": top_count},
@@ -348,6 +463,7 @@ def daily_report(rows: list[Mapping[str, Any]], *, report_date: str | None = Non
             "candidate_evaluation_rows": "every causal decision-time evaluation retained in the ledger",
             "unique_candidate_paths": "station/date/event/strategy/token/side/bucket, independent of repeated evaluation time",
             "unique_decision_snapshots": "station/date/decision timestamp/capture generation",
+            "research_pnl": "first provably executable observation per unique candidate path, scored once after exact token settlement",
             "not_a_trade_count": True,
         },
         "telegram_daily_insight": {
@@ -380,19 +496,31 @@ def main() -> int:
         state=state,
         backfill=args.backfill,
     )
-    rows = build_rows(
+    candidate_evaluation_rows = build_rows(
         records,
         settlement_cache=cache,
     )
+    existing_ledger_rows = list(_jsonl([args.ledger])) if args.ledger.exists() else []
+    rows, suppressed_unchanged = retain_material_transitions(
+        candidate_evaluation_rows,
+        existing_rows=existing_ledger_rows,
+    )
     for row in rows:
         _append_jsonl(args.ledger, row)
-    ledger_rows = list(_jsonl([args.ledger])) if args.ledger.exists() else []
+    ledger_rows = [*existing_ledger_rows, *rows]
     report_date = args.report_date or datetime.now(timezone.utc).date().isoformat()
     payload = {
         "schema_version": "missed_opportunity_shadow_v1",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "new_rows": len(rows),
-        "daily_report": daily_report(ledger_rows, report_date=report_date),
+        "new_candidate_evaluation_rows": len(candidate_evaluation_rows),
+        "new_material_transition_rows": len(rows),
+        "suppressed_unchanged_evaluations": suppressed_unchanged,
+        "daily_report": daily_report(
+            ledger_rows,
+            report_date=report_date,
+            settlement_cache=cache,
+        ),
         "incremental_state": {
             "last_scan_records": next_state["last_scan_records"],
             "backlog_suppressed": bool(next_state["backlog_suppressed_paths"]),
