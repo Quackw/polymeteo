@@ -54,7 +54,79 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["airport_transition_indexed_journal"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_master_accounting"]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_official_settlement_pnl"]["state"] == "NO_EVIDENCE"
+    assert checks[
+        "airport_transition_strategy_loss_attribution"
+    ]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
+
+
+def test_airport_transition_losses_are_classified_without_changing_formula(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/state.json", {
+        "active_positions": {},
+        "closed_positions": {
+            "CYYZ|2026-08-07": {
+                "strategy": "CONFIRMED_FACT_LAG_YES",
+                "side": "YES",
+                "bucket_label": "27",
+                "official_result_confirmed": True,
+                "final_value_per_share": 0.0,
+                "position_pnl_after_costs_usd": -1.045,
+                "official_weather_final_c": 26.0,
+                "entry_timing_evidence": {
+                    "phase": "AFTER_EXPECTED_WINDOW",
+                    "minutes_to_peak": {"p90": -40},
+                },
+                "entry_monetary_shadow_contract": {
+                    "settlement_source_candidate_confirmation": {
+                        "official_history_confirm_status": (
+                            "current_day_summary_open"
+                        ),
+                        "running_daily_max_c": 27.0,
+                    },
+                },
+            },
+            "NZWN|2026-08-07": {
+                "strategy": "POST_PEAK_UPPER_NO",
+                "side": "NO",
+                "bucket_label": "12",
+                "official_result_confirmed": True,
+                "final_value_per_share": 0.0,
+                "position_pnl_after_costs_usd": -1.04143,
+                "official_weather_final_c": 12.0,
+                "entry_timing_evidence": {
+                    "phase": "AFTER_EXPECTED_WINDOW",
+                    "minutes_to_peak": {"p90": -181},
+                },
+                "entry_monetary_shadow_contract": {
+                    "settlement_source_candidate_confirmation": {
+                        "official_history_confirm_status": "row_missing",
+                        "running_daily_max_c": None,
+                    },
+                },
+            },
+        },
+    })
+
+    check_row = {
+        row["invariant"]: row for row in build(tmp_path)["checks"]
+    }["airport_transition_strategy_loss_attribution"]
+    assert check_row["state"] == "PROVEN"
+    assert check_row["reason"] == (
+        "all_official_losses_classified_without_changing_strategy"
+    )
+    evidence = check_row["evidence"]
+    assert evidence["official_losses"] == 2
+    assert evidence["classified_losses"] == 2
+    assert evidence["unclassified_losses"] == 0
+    assert evidence["loss_class_counts"] == {
+        "OPEN_DAY_RUNNING_MAX_REVISED_DOWN": 1,
+        "POST_PEAK_CANDIDATE_LATER_REACHED": 1,
+    }
+    assert evidence["decision_influence"] is False
+    assert evidence["formula_changed"] is False
+    assert evidence["all_observations_retained"] is True
 
 
 def test_observation_only_selection_is_not_reported_as_missing_entry_proof(

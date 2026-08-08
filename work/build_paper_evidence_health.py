@@ -600,6 +600,74 @@ def build(
             if isinstance(row, dict)
         )
     )
+    airport_official_losses: list[dict[str, Any]] = []
+    airport_loss_class_counts: dict[str, int] = {}
+    for exposure_key, position in airport_closed.items():
+        if not isinstance(position, dict):
+            continue
+        pnl = finite_float(position.get("position_pnl_after_costs_usd"))
+        if (
+            position.get("official_result_confirmed") is not True
+            or pnl is None
+            or pnl >= 0.0
+        ):
+            continue
+        strategy = str(position.get("strategy") or "")
+        contract = (
+            position.get("entry_monetary_shadow_contract")
+            if isinstance(position.get("entry_monetary_shadow_contract"), dict)
+            else {}
+        )
+        confirmation = (
+            contract.get("settlement_source_candidate_confirmation")
+            if isinstance(
+                contract.get("settlement_source_candidate_confirmation"), dict
+            )
+            else {}
+        )
+        source_max = finite_float(confirmation.get("running_daily_max_c"))
+        official_final = finite_float(position.get("official_weather_final_c"))
+        if (
+            strategy == "CONFIRMED_FACT_LAG_YES"
+            and confirmation.get("official_history_confirm_status")
+            == "current_day_summary_open"
+            and source_max is not None
+            and official_final is not None
+            and source_max > official_final
+        ):
+            loss_class = "OPEN_DAY_RUNNING_MAX_REVISED_DOWN"
+        elif (
+            strategy == "POST_PEAK_UPPER_NO"
+            and str(position.get("side") or "").upper() == "NO"
+            and position.get("final_value_per_share") == 0.0
+        ):
+            loss_class = "POST_PEAK_CANDIDATE_LATER_REACHED"
+        else:
+            loss_class = "UNCLASSIFIED"
+        airport_loss_class_counts[loss_class] = (
+            airport_loss_class_counts.get(loss_class, 0) + 1
+        )
+        timing = (
+            position.get("entry_timing_evidence")
+            if isinstance(position.get("entry_timing_evidence"), dict)
+            else {}
+        )
+        airport_official_losses.append({
+            "exposure_key": str(exposure_key),
+            "strategy": strategy or None,
+            "side": position.get("side"),
+            "bucket_label": position.get("bucket_label"),
+            "entry_phase": timing.get("phase"),
+            "entry_minutes_to_peak": timing.get("minutes_to_peak") or {},
+            "entry_source_running_max_c": source_max,
+            "official_final_c": official_final,
+            "pnl_after_costs_usd": pnl,
+            "loss_class": loss_class,
+            "decision_influence": False,
+        })
+    airport_unclassified_losses = airport_loss_class_counts.get(
+        "UNCLASSIFIED", 0
+    )
     closeout_passports = (
         official_closeouts.get("passports")
         if isinstance(official_closeouts.get("passports"), dict)
@@ -1409,6 +1477,37 @@ def build(
             if airport_closed_valid else
             "no_officially_settled_airport_transition_position_yet",
             {"closed_positions": len(airport_closed)},
+        ),
+        check(
+            "airport_transition_strategy_loss_attribution",
+            "PROVEN" if airport_official_losses
+            and not airport_unclassified_losses else
+            "PROVEN" if airport_closed and not airport_official_losses else
+            "NO_EVIDENCE",
+            "all_official_losses_classified_without_changing_strategy"
+            if airport_official_losses and not airport_unclassified_losses else
+            "officially_closed_positions_contain_no_loss_to_classify"
+            if airport_closed and not airport_official_losses else
+            "one_or_more_official_losses_lack_causal_attribution"
+            if airport_official_losses else
+            "no_official_airport_transition_loss_to_classify",
+            {
+                "official_losses": len(airport_official_losses),
+                "classified_losses": (
+                    len(airport_official_losses) - airport_unclassified_losses
+                ),
+                "unclassified_losses": airport_unclassified_losses,
+                "loss_class_counts": dict(sorted(
+                    airport_loss_class_counts.items()
+                )),
+                "rows": sorted(
+                    airport_official_losses,
+                    key=lambda row: row["exposure_key"],
+                ),
+                "decision_influence": False,
+                "formula_changed": False,
+                "all_observations_retained": True,
+            },
         ),
         check(
             "airport_transition_entry_execution_receipts",

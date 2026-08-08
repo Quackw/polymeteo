@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-open-day-confirmation-scope-v1-canary-20260808",
+  "manifest_id": "server68-airport-loss-attribution-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "edfe9b51c510bab6e9a136e461e04f81c4c3c48459ca0673bb639e4d89b823b2"
+      "sha256": "be3afab6a4374f273d8f219da15a115a457ecbe827960afeaa841d2365838b1f"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -97,7 +97,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "fdceb56c9ade77cd6c0822b3e450eaf460304ba5828f1c8bccb849dc84842c17"
+      "sha256": "9679e4437b3fa5b3be282931b46b87add7c13bb138611f9dbd61a55b57302caf"
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",
