@@ -1835,14 +1835,67 @@ def test_active_position_without_replacement_is_reported_as_hold() -> None:
         [built], [raw], state, fee_rate=.05,
     )
 
-    assert actions == [{
-        "exposure_key": "WMKK|2026-08-03",
-        "action": "HOLD",
-        "reason": "no_positive_executable_replacement",
-        "token_id": "yes-31",
-        "observations_retained": True,
-    }]
+    assert len(actions) == 1
+    action = actions[0]
+    assert action["exposure_key"] == "WMKK|2026-08-03"
+    assert action["action"] == "HOLD"
+    assert action["reason"] == "no_positive_executable_replacement"
+    assert action["token_id"] == "yes-31"
+    assert action["observations_retained"] is True
+    observation = action["replacement_observation"]
+    assert BUILDER._replacement_observation_valid(observation) is True
+    assert observation["incumbent_exit"]["best_bid"] == .42
+    assert observation["incumbent_exit"]["bid_depth_usd"] == 100.0
+    assert observation["incumbent_exit"]["scenario_status"] == "PROVEN"
+    assert observation["candidate_count"] == len(
+        built["strategy_candidates"]
+    )
+    assert all(
+        "contract_reasons" in candidate
+        and "best_ask" in candidate["quote"]
+        and "best_bid" in candidate["quote"]
+        for candidate in observation["candidates"]
+    )
     assert state["active_positions"]["WMKK|2026-08-03"]["token_id"] == "yes-31"
+
+
+def test_health_rejects_tampered_active_replacement_observation() -> None:
+    raw = event()
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    built["single_monetary_shadow_selection"] = None
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-31",
+                "strategy": "CONFIRMED_FACT_LAG_YES",
+                "role": "current_yes",
+                "bucket_label": "31",
+                "side": "YES",
+                "shares": 2.0,
+                "stake_usd": .9,
+                "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+            }
+        },
+    }
+    actions = BUILDER.apply_combined_portfolio(
+        [built], [raw], state, fee_rate=.05,
+    )
+    actions[0]["replacement_observation"]["candidate_count"] += 1
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-tampered-replacement",
+        "events": [built],
+        "portfolio_actions": actions,
+    }, state)
+    row = next(
+        item for item in health["invariants"]
+        if item["invariant"] == "active_replacement_observation_passport"
+    )
+    assert row["status"] == "BROKEN"
 
 
 def test_replacement_cannot_leave_more_likely_degree_for_cheaper_tail() -> None:

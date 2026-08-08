@@ -1504,6 +1504,125 @@ def _position_scenarios(
     }
 
 
+def _replacement_observation(
+    event: Mapping[str, Any],
+    position: Mapping[str, Any],
+    old_quote: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """Compact proof of why an active paper position was not replaced.
+
+    The full event and ladder remain in the append-only journal.  This
+    passport puts the incumbent exit book, the evaluated alternatives, and
+    the exact rejection reasons directly on the portfolio action without
+    changing the decision or granting monetary permission.
+    """
+
+    scenarios = (
+        event.get("lifecycle_scenarios")
+        if isinstance(event.get("lifecycle_scenarios"), Mapping)
+        else {
+            "status": "NO_EVIDENCE",
+            "reason": "active_token_book_missing",
+        }
+    )
+    quote = old_quote if isinstance(old_quote, Mapping) else {}
+    candidates: list[dict[str, Any]] = []
+    for candidate in event.get("strategy_candidates") or []:
+        if not isinstance(candidate, Mapping):
+            continue
+        economics = (
+            candidate.get("economics")
+            if isinstance(candidate.get("economics"), Mapping)
+            else {}
+        )
+        candidate_quote = (
+            candidate.get("quote")
+            if isinstance(candidate.get("quote"), Mapping)
+            else {}
+        )
+        contract = (
+            candidate.get("monetary_shadow_contract")
+            if isinstance(candidate.get("monetary_shadow_contract"), Mapping)
+            else {}
+        )
+        candidates.append({
+            "strategy": candidate.get("strategy"),
+            "role": candidate.get("role"),
+            "bucket_label": candidate.get("bucket_label"),
+            "side": candidate.get("side"),
+            "weather_probability": candidate.get("weather_probability"),
+            "observer_status": candidate.get("observer_status"),
+            "contract_status": contract.get("status"),
+            "contract_reasons": contract.get("reasons") or [],
+            "entry_status": economics.get("entry_status"),
+            "entry_rejection": economics.get("entry_rejection"),
+            "expected_settlement_pnl_usd": economics.get(
+                "expected_settlement_pnl_usd"
+            ),
+            "quote": {
+                "token_id": candidate_quote.get("token_id"),
+                "capture_generation_id": candidate_quote.get(
+                    "capture_generation_id"
+                ),
+                "captured_at_utc": candidate_quote.get("captured_at_utc"),
+                "best_ask": candidate_quote.get("best_ask"),
+                "best_bid": candidate_quote.get("best_bid"),
+                "ask_depth_usd": candidate_quote.get("ask_depth_usd"),
+                "bid_depth_usd": candidate_quote.get("bid_depth_usd"),
+                "spread": candidate_quote.get("spread"),
+                "status": candidate_quote.get("status"),
+            },
+            "decision_influence": False,
+        })
+    passport = {
+        "schema_version": "airport_replacement_observation_v1",
+        "capture_generation_id": event.get("capture_generation_id"),
+        "decision_at_utc": event.get("decision_at_utc"),
+        "position": {
+            "token_id": position.get("token_id"),
+            "role": position.get("role"),
+            "bucket_label": position.get("bucket_label"),
+            "side": position.get("side"),
+            "shares": position.get("shares"),
+        },
+        "incumbent_exit": {
+            "book_present": bool(old_quote),
+            "token_id": quote.get("token_id"),
+            "capture_generation_id": quote.get("capture_generation_id"),
+            "captured_at_utc": quote.get("captured_at_utc"),
+            "best_bid": quote.get("best_bid"),
+            "bid_depth_usd": quote.get("bid_depth_usd"),
+            "best_ask": quote.get("best_ask"),
+            "spread": quote.get("spread"),
+            "scenario_status": scenarios.get("status"),
+            "scenario_reason": scenarios.get("reason"),
+            "quote_freshness": scenarios.get("quote_freshness"),
+            "quick_exit": scenarios.get("quick_exit"),
+            "partial_25_percent": scenarios.get("partial_25_percent"),
+            "stake_recovery": scenarios.get("stake_recovery"),
+        },
+        "candidate_count": len(candidates),
+        "candidates": candidates,
+        "all_observations_retained": True,
+        "decision_influence": False,
+    }
+    passport["passport_sha256"] = hashlib.sha256(
+        _canonical(passport).encode("utf-8")
+    ).hexdigest()
+    return passport
+
+
+def _replacement_observation_valid(value: Any) -> bool:
+    if not isinstance(value, Mapping):
+        return False
+    expected = str(value.get("passport_sha256") or "")
+    material = dict(value)
+    material.pop("passport_sha256", None)
+    return bool(expected) and expected == hashlib.sha256(
+        _canonical(material).encode("utf-8")
+    ).hexdigest()
+
+
 def apply_official_settlements(
     state: dict[str, Any],
     settlements: Mapping[str, tuple[float, str | None]],
@@ -1876,7 +1995,7 @@ def apply_combined_portfolio(
             })
             continue
         if not selection:
-            actions.append({
+            action = {
                 "exposure_key": key,
                 "action": "HOLD" if current is not None else "OBSERVE",
                 "reason": (
@@ -1886,7 +2005,14 @@ def apply_combined_portfolio(
                 ),
                 "token_id": current.get("token_id") if current is not None else None,
                 "observations_retained": True,
-            })
+            }
+            if current is not None:
+                action["replacement_observation"] = _replacement_observation(
+                    event,
+                    current,
+                    quotes.get(str(current.get("token_id") or "")),
+                )
+            actions.append(action)
             continue
         selection_contract = selection.get("monetary_shadow_contract") or {}
         if selection_contract.get("status") != "ELIGIBLE":
@@ -2577,6 +2703,37 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if replacement_freshness_violations else
         f"fresh incumbent exit bid proven for replacements={len(replacement_actions)}"
         if replacement_actions else "no replacement occurred in this generation",
+    )
+    held_without_replacement = [
+        action for action in payload.get("portfolio_actions") or []
+        if action.get("action") == "HOLD"
+        and action.get("reason") == "no_positive_executable_replacement"
+    ]
+    missing_replacement_observation = [
+        str(action.get("exposure_key") or "unknown")
+        for action in held_without_replacement
+        if not isinstance(action.get("replacement_observation"), Mapping)
+    ]
+    invalid_replacement_observation = [
+        str(action.get("exposure_key") or "unknown")
+        for action in held_without_replacement
+        if isinstance(action.get("replacement_observation"), Mapping)
+        and not _replacement_observation_valid(
+            action.get("replacement_observation")
+        )
+    ]
+    add(
+        "active_replacement_observation_passport",
+        "BROKEN" if invalid_replacement_observation else
+        "NO_EVIDENCE" if missing_replacement_observation else
+        "PROVEN" if held_without_replacement else "NO_EVIDENCE",
+        f"invalid replacement passport={invalid_replacement_observation}"
+        if invalid_replacement_observation else
+        f"missing replacement passport={missing_replacement_observation}"
+        if missing_replacement_observation else
+        f"incumbent bid and candidate reasons retained for holds={len(held_without_replacement)}"
+        if held_without_replacement else
+        "no active hold required a replacement assessment",
     )
     lifecycle_with_freshness = [
         event for event in payload.get("events") or []
