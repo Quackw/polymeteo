@@ -2085,6 +2085,42 @@ def test_health_uses_final_official_value_over_higher_provisional_max() -> None:
     assert row["official_final_c"] == 31.0
 
 
+def test_health_uses_final_official_value_after_event_rollover() -> None:
+    """A finalized prior-day result remains visible while its token is open."""
+
+    state = {
+        "active_positions": {
+            "CYYZ|2026-08-07": {
+                "icao": "CYYZ", "settlement_station": "CYYZ",
+                "market_date": "2026-08-07", "market_temperature_unit": "C",
+                "bucket_rule": "nearest_integer", "bucket_label": "27",
+                "side": "YES",
+            }
+        }
+    }
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-after-rollover",
+        "events": [],
+        "portfolio_actions": [],
+        "active_position_official_weather": {
+            "CYYZ|2026-08-07": {
+                "official_final_c": 26.0,
+                "source_status": "PROVEN",
+                "passport_sha256": "a" * 64,
+            },
+        },
+    }, state)
+
+    row = health["active_position_weather_alignment"][0]
+    assert row["status"] == "BROKEN"
+    assert row["reason"] == "finalized_station_day_contradicts_active_position"
+    assert row["effective_running_daily_max_source"] == (
+        "settlement_station_official_final"
+    )
+    assert row["official_final_c"] == 26.0
+    assert row["operational_bucket_relation"] == "below"
+
+
 def test_health_breaks_if_finalized_weather_contradicts_active_position() -> None:
     raw = event()
     raw["weather"].update({
@@ -2696,6 +2732,43 @@ def test_exchange_settlement_does_not_promote_intraday_weather_final() -> None:
     closed = state["closed_positions"]["WMKK|2026-08-03"]
     assert closed["official_weather_final_c"] is None
     assert closed["official_weather_result_confirmed"] is False
+
+
+def test_build_payload_retains_final_weather_for_open_prior_day_position() -> None:
+    _, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-open", "events": [event()]},
+        {"rows": [timing()]}, {}, stake_usd=1.0, fee_rate=.05,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    key = "WMKK|2026-08-03"
+    assert key in state["active_positions"]
+
+    payload, state = BUILDER.build_payload(
+        {"capture_generation_id": "g-after-rollover", "events": []},
+        {"rows": []}, state, stake_usd=1.0, fee_rate=.05,
+        official_weather_closeouts={"passports": {
+            key: {
+                "status": "PROVEN", "source_finalized": True,
+                "official_daily_max_c": 31.0,
+                "station_day_collection_due_evidence": {
+                    "status": "PROVEN", "collection_due": True,
+                },
+                "passport_sha256": "b" * 64,
+            },
+        }},
+    )
+
+    assert key in state["active_positions"]
+    assert payload["active_position_official_weather"][key] == {
+        "official_final_c": 31.0,
+        "source_status": "PROVEN",
+        "passport_sha256": "b" * 64,
+    }
+    row = BUILDER.build_health(payload, state)[
+        "active_position_weather_alignment"
+    ][0]
+    assert row["status"] == "BROKEN"
+    assert row["official_final_c"] == 31.0
 
 
 def test_closeout_board_requires_finalized_source_after_local_rollover() -> None:

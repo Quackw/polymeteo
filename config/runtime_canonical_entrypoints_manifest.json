@@ -140,7 +140,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "30a028b592d54ddbbb8d289ab7152fe3bb8702e97e6199e0d5739ba144cc383c"
+      "sha256": "26e97f4644a6814d1272ea72dc2130116cbfca495a2532a74359956f7063f490"
     },
     {
       "path": "work/build_compact_strategy_portfolio_shadow.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-active-settlement-max-health-v1-20260808",
+  "manifest_id": "server68-active-final-rollover-health-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

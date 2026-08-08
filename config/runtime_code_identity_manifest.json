@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-active-settlement-max-health-v1-canary-20260808",
+  "manifest_id": "server68-active-final-rollover-health-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c143b760cac8b7992fce993d1bdb50d651ce48d7a00f95f711c1155b0a42d1ee"
+      "sha256": "07801e33671084edfeca3a7684a2033305f3541ab18f151ccb864807747e7bb8"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -93,7 +93,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "30a028b592d54ddbbb8d289ab7152fe3bb8702e97e6199e0d5739ba144cc383c"
+      "sha256": "26e97f4644a6814d1272ea72dc2130116cbfca495a2532a74359956f7063f490"
     },
     {
       "path": "work/build_paper_evidence_health.py",

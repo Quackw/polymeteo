@@ -2390,7 +2390,10 @@ def _active_position_weather_alignment(
             "side": side or None,
         }
     adverse = (side == "NO" and relation == "contains") or (
-        side == "YES" and relation == "above"
+        side == "YES" and (
+            relation == "above"
+            or (finalized_value_c is not None and relation == "below")
+        )
     )
     if adverse:
         finalized_contradiction = bool(finalized and finalized_value_c is not None)
@@ -2671,16 +2674,43 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         }
         for station in stations - {""}:
             current_events[f"{station}|{local_date}"] = event
-    active_weather_alignment = [
-        _active_position_weather_alignment(
-            current_events.get(str(key)) or current_events.get(
-                f"{str(position.get('settlement_station') or position.get('icao') or '').upper()}|{position.get('market_date') or ''}"
-            ),
-            position,
+    active_weather_alignment: list[dict[str, Any]] = []
+    active_official_weather = (
+        payload.get("active_position_official_weather")
+        if isinstance(payload.get("active_position_official_weather"), Mapping)
+        else {}
+    )
+    for key, position in (state.get("active_positions") or {}).items():
+        if not isinstance(position, Mapping):
+            continue
+        station = str(
+            position.get("settlement_station") or position.get("icao") or ""
+        ).upper()
+        market_date = str(position.get("market_date") or "")
+        current_event = current_events.get(str(key)) or current_events.get(
+            f"{station}|{market_date}"
         )
-        for key, position in (state.get("active_positions") or {}).items()
-        if isinstance(position, Mapping)
-    ]
+        observation = active_official_weather.get(str(key))
+        if (
+            current_event is None
+            and isinstance(observation, Mapping)
+            and observation.get("official_final_c") is not None
+        ):
+            current_event = {
+                "icao": station,
+                "local_date": market_date,
+                "market_unit": position.get("market_temperature_unit"),
+                "bucket_rule": position.get("bucket_rule"),
+                "weather": {
+                    "settlement_station": station,
+                    "official_final_c": observation.get("official_final_c"),
+                    "official_history_finalized": True,
+                    "source_status": observation.get("source_status"),
+                },
+            }
+        active_weather_alignment.append(
+            _active_position_weather_alignment(current_event, position)
+        )
     broken_weather_alignment = [
         row for row in active_weather_alignment if row["status"] == "BROKEN"
     ]
@@ -3466,6 +3496,12 @@ def build_payload(
             ] for strategy in STRATEGIES
         },
         "portfolio_actions": actions,
+        "active_position_official_weather": {
+            str(key): dict(official_weather[str(key)])
+            for key in (state.get("active_positions") or {})
+            if str(key) in official_weather
+            and official_weather[str(key)].get("official_final_c") is not None
+        },
         "accounting_quarantine": accounting_quarantine,
         "quarantined_settlement_actions": quarantined_settlement_actions,
         "official_weather_updates": weather_attached,
