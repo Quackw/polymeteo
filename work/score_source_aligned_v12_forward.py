@@ -32,8 +32,14 @@ from work.compare_v11_v12_causal import (  # noqa: E402
     score_v12,
 )
 
-SCHEMA = "source_aligned_v12_forward_score_v4"
+SCHEMA = "source_aligned_v12_forward_score_v5"
 STATE_SCHEMA = "source_aligned_v12_forward_state_v1"
+ROLE_ORDER = (
+    "current_yes",
+    "current_no",
+    "higher_step_1_yes",
+    "higher_step_2_yes",
+)
 
 
 def _num(value: Any) -> float | None:
@@ -105,6 +111,110 @@ def pnl_concentration_evidence(
         "best_case_share_of_positive_gross_pnl": best_share,
         "decision_influence": False,
         "all_cases_retained": True,
+    }
+
+
+def score_four_way_counterfactuals(
+    event: dict[str, Any] | None,
+    weather_passport: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """Score every frozen role against one later official outcome.
+
+    Each alternative comes from the same decision-time capture generation.
+    The official outcome is used only for after-the-fact scoring and can never
+    feed back into the frozen monetary selection.
+    """
+
+    decision_evidence = (
+        event.get("decision_evidence")
+        if isinstance(event, dict)
+        and isinstance(event.get("decision_evidence"), dict)
+        else {}
+    )
+    expected_evidence_hash = str(
+        decision_evidence.get("evidence_sha256") or ""
+    )
+    evidence_material = dict(decision_evidence)
+    evidence_material.pop("evidence_sha256", None)
+    actual_evidence_hash = hashlib.sha256(
+        canonical_json(evidence_material).encode("utf-8")
+    ).hexdigest()
+    if (
+        not expected_evidence_hash
+        or expected_evidence_hash != actual_evidence_hash
+    ):
+        return {
+            "schema_version": "source_aligned_v12_four_way_score_v1",
+            "scores": {
+                role: {
+                    "status": "NO_EVIDENCE",
+                    "reason": "decision_evidence_integrity_invalid",
+                }
+                for role in ROLE_ORDER
+            },
+            "same_generation_required": True,
+            "decision_influence": False,
+            "all_alternatives_retained": False,
+        }
+    alternatives = (
+        decision_evidence.get("alternatives")
+        if isinstance(decision_evidence.get("alternatives"), dict)
+        else (
+            event.get("alternatives")
+            if isinstance(event, dict)
+            and isinstance(event.get("alternatives"), dict)
+            else {}
+        )
+    )
+    expected_generation = str(
+        decision_evidence.get("capture_generation_id") or ""
+    )
+    scores: dict[str, dict[str, Any]] = {}
+    for role in ROLE_ORDER:
+        alternative = alternatives.get(role)
+        if not isinstance(alternative, dict):
+            scores[role] = {
+                "status": "NO_EVIDENCE",
+                "reason": "decision_time_alternative_missing",
+            }
+            continue
+        quote = (
+            alternative.get("quote")
+            if isinstance(alternative.get("quote"), dict) else {}
+        )
+        quote_generation = str(quote.get("capture_generation_id") or "")
+        if not expected_generation:
+            scores[role] = {
+                "status": "NO_EVIDENCE",
+                "reason": "decision_time_generation_missing",
+            }
+            continue
+        if quote_generation != expected_generation:
+            scores[role] = {
+                "status": "NO_EVIDENCE",
+                "reason": "alternative_generation_mismatch",
+                "expected_capture_generation_id": expected_generation,
+                "quote_capture_generation_id": quote_generation or None,
+            }
+            continue
+        counterfactual_event = {
+            "single_monetary_shadow_selection": {
+                "role": role,
+                "side": alternative.get("side"),
+                "bucket_label": alternative.get("bucket_label"),
+                "decision_influence": False,
+            },
+            "alternatives": {role: alternative},
+        }
+        scores[role] = score_v12(
+            counterfactual_event, weather_passport,
+        )
+    return {
+        "schema_version": "source_aligned_v12_four_way_score_v1",
+        "scores": scores,
+        "same_generation_required": True,
+        "decision_influence": False,
+        "all_alternatives_retained": True,
     }
 
 
@@ -649,6 +759,9 @@ def cohort_summary(
         results.append({
             **row,
             "score": score,
+            "four_way_counterfactual_score": score_four_way_counterfactuals(
+                row.get("event"), weather.get(key),
+            ),
             "selected_decision_diagnostics": selected_decision_diagnostics(
                 row, score,
             ),
@@ -686,6 +799,30 @@ def cohort_summary(
         outcome["hold_pnl_after_entry_costs_usd"] = round(
             float(outcome["hold_pnl_after_entry_costs_usd"]), 6
         )
+    four_way_outcomes: dict[str, dict[str, Any]] = {}
+    for role in ROLE_ORDER:
+        role_scores = [
+            (((row.get("four_way_counterfactual_score") or {}).get("scores") or {}).get(role) or {})
+            for row in scored
+        ]
+        role_scored = [
+            result for result in role_scores
+            if result.get("status") == "scored"
+        ]
+        four_way_outcomes[role] = {
+            "official_outcome_cases": len(scored),
+            "scored": len(role_scored),
+            "no_evidence": len(role_scores) - len(role_scored),
+            "wins": sum(result.get("won") is True for result in role_scored),
+            "losses": sum(
+                result.get("won") is False for result in role_scored
+            ),
+            "hold_pnl_after_entry_costs_usd": round(sum(
+                float(result.get("hold_pnl_after_entry_costs_usd") or 0.0)
+                for result in role_scored
+            ), 6),
+            "decision_influence": False,
+        }
     return {
         "first_selection_cases": len(results),
         "officially_scored": len(scored),
@@ -706,6 +843,7 @@ def cohort_summary(
             diagnostic_outcomes.items()
         )),
         "pnl_concentration": pnl_concentration,
+        "four_way_counterfactual_outcomes": four_way_outcomes,
         "profit_proven": (
             sample_complete and decision_evidence_complete and pnl > 0.0
         ),

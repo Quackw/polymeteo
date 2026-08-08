@@ -275,6 +275,68 @@ def test_pnl_concentration_exposes_single_lucky_case_without_changing_gate():
     assert evidence["decision_influence"] is False
 
 
+def test_four_way_counterfactual_scores_same_generation_alternatives():
+    source = record(
+        "LIMC", "2026-08-07", "2026-08-06T13:01:00Z",
+        label="31",
+    )
+    compact = score.compact_selection(
+        source, source["selection_events"][0]
+    )
+    official = {
+        "status": "PROVEN",
+        "official_daily_max_c": 31.0,
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+    }
+
+    evidence = score.score_four_way_counterfactuals(
+        compact["event"], official,
+    )
+
+    assert set(evidence["scores"]) == set(score.ROLE_ORDER)
+    assert evidence["scores"]["current_yes"]["won"] is True
+    assert evidence["scores"]["current_no"]["won"] is False
+    assert evidence["scores"]["higher_step_1_yes"]["won"] is True
+    assert evidence["scores"]["higher_step_2_yes"]["won"] is True
+    assert evidence["same_generation_required"] is True
+    assert evidence["decision_influence"] is False
+
+
+def test_four_way_counterfactual_rejects_mixed_capture_generation():
+    source = record(
+        "LIMC", "2026-08-07", "2026-08-06T13:01:00Z",
+        label="31",
+    )
+    compact = score.compact_selection(
+        source, source["selection_events"][0]
+    )
+    compact["event"]["decision_evidence"]["alternatives"][
+        "higher_step_1_yes"
+    ]["quote"]["capture_generation_id"] = "different-generation"
+    decision_evidence = compact["event"]["decision_evidence"]
+    evidence_material = dict(decision_evidence)
+    evidence_material.pop("evidence_sha256", None)
+    decision_evidence["evidence_sha256"] = score.hashlib.sha256(
+        score.canonical_json(evidence_material).encode("utf-8")
+    ).hexdigest()
+    official = {
+        "status": "PROVEN",
+        "official_daily_max_c": 31.0,
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+    }
+
+    evidence = score.score_four_way_counterfactuals(
+        compact["event"], official,
+    )
+
+    rejected = evidence["scores"]["higher_step_1_yes"]
+    assert rejected["status"] == "NO_EVIDENCE"
+    assert rejected["reason"] == "alternative_generation_mismatch"
+    assert evidence["scores"]["current_yes"]["status"] == "scored"
+
+
 def test_forward_score_attributes_expensive_no_and_missing_exit(
     tmp_path: Path,
 ):

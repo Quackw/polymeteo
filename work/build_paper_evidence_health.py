@@ -1159,6 +1159,11 @@ def build(
                 "pnl_concentration": (
                     v12_forward_summary.get("pnl_concentration") or {}
                 ),
+                "four_way_counterfactual_outcomes": (
+                    v12_forward_summary.get(
+                        "four_way_counterfactual_outcomes"
+                    ) or {}
+                ),
                 "profit_proven": v12_forward_summary.get("profit_proven") is True,
             },
         ),

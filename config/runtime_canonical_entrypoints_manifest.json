@@ -172,7 +172,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "8e3046a0185eb68c222cb3d59de485e2d06fd64393d2e2d0a727be2abc20ff0a"
+      "sha256": "fdceb56c9ade77cd6c0822b3e450eaf460304ba5828f1c8bccb849dc84842c17"
     },
     {
       "path": "work/build_peak_timing_shadow.py",
@@ -276,7 +276,7 @@
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",
-      "sha256": "04bf47cc5fa53617ebdc5cb8c765f19cdf2b65c4443ce16375a2b5bedc0fe19c"
+      "sha256": "9d1be16d98f3fccc217f862e6bc61f60bd8773e5000e21097b3c4a7ffdeb29a5"
     },
     {
       "path": "deploy/bin/run_b05_narrow_daily.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-forward-pnl-concentration-v1-20260808",
+  "manifest_id": "server68-forward-four-way-score-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,
