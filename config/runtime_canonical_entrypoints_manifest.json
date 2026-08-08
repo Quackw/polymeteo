@@ -144,7 +144,7 @@
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",
-      "sha256": "e0228900d3ddbd847f14f712dbeb809ea89204eb3eb1ca0cafac6d2326d5f692"
+      "sha256": "e84f4c51141fa989b57dc42e619b5117975871792f03ea54f19cbb9f30e62658"
     },
     {
       "path": "work/build_compact_strategy_portfolio_shadow.py",
@@ -180,7 +180,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "e4f6d93a15da189b15cdf8f1dc663ebf3d97daa38eed084cef9dbc3a3774c890"
+      "sha256": "b09153c071c13f38370fb038b83e28b6d18413f672d11bf59831b04ec64c60e7"
     },
     {
       "path": "work/build_peak_timing_shadow.py",
@@ -411,7 +411,7 @@
       "sha256": "633d8a17cf6bec8bcd21bcd967f5f4bab28bb2f8ef611fe27580229d592e121d"
     }
   ],
-  "manifest_id": "server68-missed-opportunity-readonly-contract-20260808",
+  "manifest_id": "server68-missed-opportunity-counting-and-storage-guard-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

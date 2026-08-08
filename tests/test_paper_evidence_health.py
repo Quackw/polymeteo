@@ -30,6 +30,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["weather_to_book_generation"]["state"] == "NO_EVIDENCE"
     assert checks["storage_capacity"]["state"] == "PROVEN"
+    assert checks["journal_archive_freshness"]["state"] == "NO_EVIDENCE"
     assert checks["health_input_snapshot"]["state"] == "NO_EVIDENCE"
     assert checks["runtime_code_identity"]["state"] == "NO_EVIDENCE"
     assert checks["city_station_day_contracts"]["state"] == "NO_EVIDENCE"
@@ -888,6 +889,55 @@ def test_critical_storage_pressure_is_broken_before_writes_fail(
     assert row["evidence"]["decision_influence"] is False
 
 
+def test_storage_warning_starts_before_server_reaches_old_85_percent_boundary(
+    tmp_path: Path,
+) -> None:
+    report = build(
+        tmp_path,
+        disk_usage=SimpleNamespace(total=1000, used=830, free=170),
+    )
+    row = next(
+        item for item in report["checks"]
+        if item["invariant"] == "storage_capacity"
+    )
+    assert row["state"] == "NO_EVIDENCE"
+    assert row["reason"] == "output_filesystem_capacity_warning"
+    assert row["evidence"]["warning_percent"] == 80.0
+    assert row["evidence"]["critical_percent"] == 92.0
+
+
+def test_fresh_verified_archive_cycle_is_proven_and_errors_are_broken(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "JOURNAL_ARCHIVE_REPORT.json", {
+        "generated_at_utc": "2026-08-08T02:45:00+00:00",
+        "mode": "apply",
+        "error_count": 0,
+        "archived_count": 4,
+        "deferred_count": 0,
+        "saved_bytes": 9_000_000_000,
+    })
+    now = datetime(2026, 8, 8, 18, 0, tzinfo=timezone.utc)
+    row = next(
+        item for item in build(tmp_path, now=now)["checks"]
+        if item["invariant"] == "journal_archive_freshness"
+    )
+    assert row["state"] == "PROVEN"
+    assert row["evidence"]["archived_count"] == 4
+
+    write_json(tmp_path / "JOURNAL_ARCHIVE_REPORT.json", {
+        "generated_at_utc": "2026-08-08T02:45:00+00:00",
+        "mode": "apply",
+        "error_count": 1,
+    })
+    row = next(
+        item for item in build(tmp_path, now=now)["checks"]
+        if item["invariant"] == "journal_archive_freshness"
+    )
+    assert row["state"] == "BROKEN"
+    assert row["reason"] == "journal_archive_report_contains_errors"
+
+
 def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None:
     write_json(tmp_path / "official_weather_closeouts/latest.json", {
         "passports": {
@@ -1688,6 +1738,14 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
             },
         },
     )
+    write_json(tmp_path / "JOURNAL_ARCHIVE_REPORT.json", {
+        "generated_at_utc": "2026-08-05T02:45:00+00:00",
+        "mode": "apply",
+        "error_count": 0,
+        "archived_count": 4,
+        "deferred_count": 0,
+        "saved_bytes": 9_000_000_000,
+    })
     report = build(tmp_path, now=now)
     assert report["overall_status"] == "NEEDS_EVIDENCE"
     checks = {row["invariant"]: row for row in report["checks"]}

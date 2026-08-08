@@ -267,27 +267,89 @@ def daily_report(rows: list[Mapping[str, Any]], *, report_date: str | None = Non
     )
     class_counts = Counter(str(row.get("classification") or "UNKNOWN") for row in selected)
     executable = [row for row in selected if row.get("exact_entry_executability") == "PROVEN"]
+
+    def candidate_path_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
+        """Identify one candidate path independently of repeated decision snapshots."""
+        return tuple(str(row.get(field) or "") for field in (
+            "station",
+            "market_date",
+            "event_slug",
+            "strategy",
+            "token_id",
+            "side",
+            "bucket_label",
+        ))
+
+    def decision_snapshot_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
+        return tuple(str(row.get(field) or "") for field in (
+            "station",
+            "market_date",
+            "decision_at_utc",
+            "capture_generation_id",
+        ))
+
+    unique_candidate_paths = {candidate_path_identity(row) for row in selected}
+    unique_station_dates = {
+        (str(row.get("station") or ""), str(row.get("market_date") or ""))
+        for row in selected
+    }
+    unique_decision_snapshots = {decision_snapshot_identity(row) for row in selected}
+    executable_candidate_paths = {candidate_path_identity(row) for row in executable}
+
+    candidate_reason_sets: dict[tuple[str, ...], set[str]] = {}
+    for row in selected:
+        candidate_reason_sets.setdefault(candidate_path_identity(row), set()).update(
+            str(reason) for reason in (row.get("reason_classes") or []) if reason
+        )
+    unique_candidate_reason_counts = Counter(
+        reason for reasons in candidate_reason_sets.values() for reason in reasons
+    )
     scored = [
         row for row in executable
         if row.get("official_token_outcome") == "PROVEN"
         and _number(row.get("research_hold_to_settlement_pnl_after_entry_costs_usd")) is not None
     ]
     pnl = sum(float(row["research_hold_to_settlement_pnl_after_entry_costs_usd"]) for row in scored)
-    top_reason, top_count = reason_counts.most_common(1)[0] if reason_counts else (None, 0)
-    insight_eligible = bool(len(selected) >= 5 and top_count >= 3 and top_count / len(selected) >= 0.30)
+    top_reason, top_count = (
+        unique_candidate_reason_counts.most_common(1)[0]
+        if unique_candidate_reason_counts else (None, 0)
+    )
+    unique_candidate_count = len(unique_candidate_paths)
+    insight_eligible = bool(
+        unique_candidate_count >= 5
+        and top_count >= 3
+        and top_count / unique_candidate_count >= 0.30
+    )
     return {
-        "schema_version": "missed_opportunity_daily_report_v1",
+        "schema_version": "missed_opportunity_daily_report_v2",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "report_date_utc": report_date,
+        "candidate_evaluation_rows": len(selected),
         "missed_candidate_evaluations": len(selected),
+        "unique_candidate_paths": unique_candidate_count,
+        "unique_station_dates": len(unique_station_dates),
+        "unique_decision_snapshots": len(unique_decision_snapshots),
         "classification_counts": dict(sorted(class_counts.items())),
         "reason_counts": dict(reason_counts.most_common()),
+        "unique_candidate_reason_counts": dict(unique_candidate_reason_counts.most_common()),
+        "provably_executable_evaluations": len(executable),
         "provably_executable_at_decision": len(executable),
         "provably_executable_share": round(len(executable) / len(selected), 6) if selected else 0.0,
+        "provably_executable_unique_candidate_paths": len(executable_candidate_paths),
+        "provably_executable_unique_candidate_share": (
+            round(len(executable_candidate_paths) / unique_candidate_count, 6)
+            if unique_candidate_count else 0.0
+        ),
         "officially_scored_executable": len(scored),
         "hypothetical_hold_to_settlement_pnl_after_entry_costs_usd": round(pnl, 8),
         "pnl_is_research_only": True,
         "top_repeating_reason": {"reason": top_reason, "count": top_count},
+        "counting_contract": {
+            "candidate_evaluation_rows": "every causal decision-time evaluation retained in the ledger",
+            "unique_candidate_paths": "station/date/event/strategy/token/side/bucket, independent of repeated evaluation time",
+            "unique_decision_snapshots": "station/date/decision timestamp/capture generation",
+            "not_a_trade_count": True,
+        },
         "telegram_daily_insight": {
             "eligible": insight_eligible,
             "aggregate_only": True,

@@ -89,12 +89,37 @@ def test_daily_report_allows_only_aggregate_insight() -> None:
         },
     )
     report = daily_report(rows, report_date="2026-08-08")
+    assert report["schema_version"] == "missed_opportunity_daily_report_v2"
+    assert report["candidate_evaluation_rows"] == 5
     assert report["missed_candidate_evaluations"] == 5
+    assert report["unique_candidate_paths"] == 5
+    assert report["unique_station_dates"] == 1
+    assert report["unique_decision_snapshots"] == 1
     assert report["provably_executable_at_decision"] == 5
+    assert report["provably_executable_unique_candidate_paths"] == 5
+    assert report["counting_contract"]["not_a_trade_count"] is True
     assert report["telegram_daily_insight"]["eligible"] is True
     assert report["telegram_daily_insight"]["aggregate_only"] is True
     assert report["telegram_daily_insight"]["individual_missed_cards_allowed"] is False
     assert report["telegram_daily_insight"]["delivery_authority"] is False
+
+
+def test_daily_report_separates_repeated_evaluations_from_unique_candidates() -> None:
+    first = build_rows([record()], settlement_cache={})[0]
+    second_record = record()
+    second_record["events"][0]["decision_at_utc"] = "2026-08-08T06:05:00+00:00"
+    second_record["events"][0]["capture_generation_id"] = "gen-2"
+    second = build_rows([second_record], settlement_cache={})[0]
+
+    report = daily_report([first, second], report_date="2026-08-08")
+
+    assert report["candidate_evaluation_rows"] == 2
+    assert report["unique_candidate_paths"] == 1
+    assert report["unique_station_dates"] == 1
+    assert report["unique_decision_snapshots"] == 2
+    assert report["provably_executable_evaluations"] == 2
+    assert report["provably_executable_unique_candidate_paths"] == 1
+    assert report["telegram_daily_insight"]["eligible"] is False
 
 
 def test_incremental_reader_suppresses_backlog_then_reads_one_append(tmp_path: Path) -> None:

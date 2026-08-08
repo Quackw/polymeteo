@@ -32,6 +32,9 @@ from work.build_city_station_day_health import (  # noqa: E402
 )
 
 TRACKED_BOOK_TRANSITION_GRACE_MINUTES = 6.0
+STORAGE_WARNING_PERCENT = 80.0
+STORAGE_CRITICAL_PERCENT = 92.0
+JOURNAL_ARCHIVE_MAX_AGE_MINUTES = 36.0 * 60.0
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -170,6 +173,18 @@ def build(
     )
     v11_state = read_json(outputs / "post_peak_upper_no_v11_forward" / "state.json")
     official_closeouts = read_json(outputs / "official_weather_closeouts" / "latest.json")
+    journal_archive = read_json(outputs / "JOURNAL_ARCHIVE_REPORT.json")
+    journal_archive_age = age_minutes(journal_archive.get("generated_at_utc"), now)
+    journal_archive_timestamp_causal = timestamp_not_future(
+        journal_archive.get("generated_at_utc"), now
+    )
+    journal_archive_errors = int(journal_archive.get("error_count") or 0)
+    journal_archive_apply = journal_archive.get("mode") == "apply"
+    journal_archive_fresh = bool(
+        journal_archive_age is not None
+        and journal_archive_age <= JOURNAL_ARCHIVE_MAX_AGE_MINUTES
+        and journal_archive_timestamp_causal
+    )
     city_station_day = build_city_station_day_health(
         atomic,
         read_json(ROOT / "config" / "peak_timing_profiles.json"),
@@ -1234,13 +1249,13 @@ def build(
         check(
             "storage_capacity",
             "BROKEN" if disk_used_percent is not None
-            and disk_used_percent >= 95.0 else
+            and disk_used_percent >= STORAGE_CRITICAL_PERCENT else
             "NO_EVIDENCE" if disk_used_percent is None
-            or disk_used_percent >= 85.0 else "PROVEN",
+            or disk_used_percent >= STORAGE_WARNING_PERCENT else "PROVEN",
             "output_filesystem_at_or_above_critical_capacity"
-            if disk_used_percent is not None and disk_used_percent >= 95.0 else
+            if disk_used_percent is not None and disk_used_percent >= STORAGE_CRITICAL_PERCENT else
             "output_filesystem_capacity_warning"
-            if disk_used_percent is not None and disk_used_percent >= 85.0 else
+            if disk_used_percent is not None and disk_used_percent >= STORAGE_WARNING_PERCENT else
             "output_filesystem_usage_below_warning_threshold"
             if disk_used_percent is not None else
             "output_filesystem_capacity_unavailable",
@@ -1249,8 +1264,39 @@ def build(
                 "used_bytes": disk_used or None,
                 "free_bytes": disk_free or None,
                 "used_percent": disk_used_percent,
-                "warning_percent": 85.0,
-                "critical_percent": 95.0,
+                "warning_percent": STORAGE_WARNING_PERCENT,
+                "critical_percent": STORAGE_CRITICAL_PERCENT,
+                "decision_influence": False,
+            },
+        ),
+        check(
+            "journal_archive_freshness",
+            "BROKEN"
+            if journal_archive and (
+                journal_archive_errors > 0 or not journal_archive_timestamp_causal
+            )
+            else "PROVEN"
+            if journal_archive and journal_archive_apply and journal_archive_fresh
+            else "NO_EVIDENCE",
+            "journal_archive_apply_cycle_fresh_and_verified"
+            if journal_archive and journal_archive_apply and journal_archive_fresh
+            and journal_archive_errors == 0
+            else "journal_archive_report_contains_errors"
+            if journal_archive_errors > 0
+            else "journal_archive_report_timestamp_is_in_future"
+            if journal_archive and not journal_archive_timestamp_causal
+            else "journal_archive_apply_cycle_stale_or_missing",
+            {
+                "report_present": bool(journal_archive),
+                "mode": journal_archive.get("mode"),
+                "generated_at_utc": journal_archive.get("generated_at_utc"),
+                "age_minutes": round(journal_archive_age, 3)
+                if journal_archive_age is not None else None,
+                "max_age_minutes": JOURNAL_ARCHIVE_MAX_AGE_MINUTES,
+                "error_count": journal_archive_errors,
+                "archived_count": journal_archive.get("archived_count"),
+                "deferred_count": journal_archive.get("deferred_count"),
+                "saved_bytes": journal_archive.get("saved_bytes"),
                 "decision_influence": False,
             },
         ),
