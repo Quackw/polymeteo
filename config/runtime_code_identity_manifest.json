@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-independent-deadman-20260808",
+  "manifest_id": "server68-generation-chained-books-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "dc73c07a124c4350efe08a7cb0f6985f396dfe30dfb233f1f0185109a54e3da7"
+      "sha256": "dbffe0e598b4fc5d911a1ede1fdc0c08e5da6d318c239ff276bb6780fa367b25"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -332,6 +332,21 @@
     {
       "path": "work/hko_source_roles.py",
       "sha256": "0bd6dd2dc855d50e2963d79d858f4e09c0532f4c514bf3c8f50eb9aa817146fc"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-atomic-probability-passport.timer",
+      "path": "deploy/systemd/weather-atomic-probability-passport.timer",
+      "sha256": "4d1f7395b1cdd0605ccbf330a2528c41ebf32990c9577d6c499968314cf8ccaa"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-temperature-ladder-books.service.d/70-atomic-passport-chain.conf",
+      "path": "deploy/systemd/weather-temperature-ladder-books.service.d/70-atomic-passport-chain.conf",
+      "sha256": "79242920cccfb1da3e519ae84dc3f4dff96399420242bc868306acc955db5c09"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-airport-degree-transition-shadow-v1.service",
+      "path": "deploy/systemd/weather-airport-degree-transition-shadow-v1.service",
+      "sha256": "9901b32e169788f78f5561007baf31f27e6ebd5af642a0c2d801df0ce83c686e"
     }
   ],
   "safety": {

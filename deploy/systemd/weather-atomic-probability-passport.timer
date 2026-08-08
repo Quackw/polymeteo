@@ -3,7 +3,9 @@ Description=Refresh Polymeteo atomic probability passport shadow
 
 [Timer]
 OnBootSec=75s
-OnUnitActiveSec=2min
+# Normal refreshes are chained from the ladder capture via OnSuccess.  Keep a
+# bounded fallback for recovery when that chain has not completed recently.
+OnUnitInactiveSec=10min
 AccuracySec=10s
 Persistent=true
 Unit=weather-atomic-probability-passport.service

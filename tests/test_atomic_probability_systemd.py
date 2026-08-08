@@ -19,8 +19,18 @@ def test_atomic_probability_service_is_shadow_only_and_hardened() -> None:
 
 def test_atomic_probability_timer_is_bounded() -> None:
     text = (ROOT / "deploy/systemd/weather-atomic-probability-passport.timer").read_text()
-    assert "OnUnitActiveSec=2min" in text
+    assert "OnUnitInactiveSec=10min" in text
+    assert "OnUnitActiveSec=" not in text
     assert "Unit=weather-atomic-probability-passport.service" in text
+
+
+def test_ladder_capture_chains_atomic_passport_from_same_generation() -> None:
+    drop_in = (
+        ROOT
+        / "deploy/systemd/weather-temperature-ladder-books.service.d"
+        / "70-atomic-passport-chain.conf"
+    ).read_text()
+    assert "OnSuccess=weather-atomic-probability-passport.service" in drop_in
 
 
 def test_tmpfiles_bootstraps_hardened_output_directory() -> None:

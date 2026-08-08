@@ -1,6 +1,10 @@
 [Unit]
 Description=Build Airport Degree Transition Shadow v1
-After=weather-atomic-probability-passport.service weather-peak-timing-shadow.service
+# The atomic passport is the generation boundary.  Timing state is published
+# atomically and may be read from its latest completed generation; waiting for
+# the long-running timing collector lets otherwise fresh books expire in the
+# systemd job queue.
+After=weather-atomic-probability-passport.service
 OnSuccess=weather-project-paper-accounting-v1.service
 ConditionPathExists=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
 

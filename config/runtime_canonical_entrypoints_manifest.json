@@ -429,9 +429,21 @@
     {
       "path": "deploy/systemd/polymeteo-deadman-174.timer",
       "sha256": "85c61242c2bce895c10d02ab4f4adfca362e73ac23d3de428aac0b2454fbc7fa"
+    },
+    {
+      "path": "deploy/systemd/weather-atomic-probability-passport.timer",
+      "sha256": "4d1f7395b1cdd0605ccbf330a2528c41ebf32990c9577d6c499968314cf8ccaa"
+    },
+    {
+      "path": "deploy/systemd/weather-temperature-ladder-books.service.d/70-atomic-passport-chain.conf",
+      "sha256": "79242920cccfb1da3e519ae84dc3f4dff96399420242bc868306acc955db5c09"
+    },
+    {
+      "path": "deploy/systemd/weather-airport-degree-transition-shadow-v1.service",
+      "sha256": "9901b32e169788f78f5561007baf31f27e6ebd5af642a0c2d801df0ce83c686e"
     }
   ],
-  "manifest_id": "polymeteo-independent-deadman-20260808",
+  "manifest_id": "polymeteo-generation-chained-books-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

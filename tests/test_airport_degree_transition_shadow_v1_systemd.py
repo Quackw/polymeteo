@@ -33,6 +33,8 @@ def test_airport_transition_unit_is_isolated_shadow_only() -> None:
     ).read_text()
     assert "OnSuccess=weather-airport-degree-transition-shadow-v1.service" in atomic_service
     assert "OnSuccess=weather-project-paper-accounting-v1.service" in service
+    assert "After=weather-atomic-probability-passport.service" in service
+    assert "After=weather-atomic-probability-passport.service weather-peak-timing-shadow.service" not in service
     accounting_service = (
         ROOT / "deploy/systemd/weather-project-paper-accounting-v1.service"
     ).read_text()
