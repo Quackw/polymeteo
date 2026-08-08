@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-station-day-aviation-high-water-migration-v4-canary-20260808",
+  "manifest_id": "server68-v12-decision-evidence-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "9d89c9c1080b04be58a0748d4d584b710a79e683525bea25e7c28611dfdd3686"
+      "sha256": "966d2efd0306ef4f0b389ad67df7af282923d15514bffeb9ea3c5d349c8a98f7"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -97,7 +97,11 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "bf6a5f47fcc8d1ae480e0c08ed7c4172a73c2369014737fbbba9656698a29956"
+      "sha256": "97de3db8a9c601c696723fc8aa6cd0fa4c121dac01f6ce196e204e434e684930"
+    },
+    {
+      "path": "work/score_source_aligned_v12_forward.py",
+      "sha256": "0eb6eb45fec913230544f05eccf0d660136c49cf29c4a89d41c4a2b95bce5200"
     },
     {
       "path": "work/build_herbie_live_fusion.py",

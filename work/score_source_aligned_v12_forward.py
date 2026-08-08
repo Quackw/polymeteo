@@ -10,6 +10,7 @@ byte offsets, so regular refreshes read only newly appended journal data.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -29,8 +30,108 @@ from work.compare_v11_v12_causal import (  # noqa: E402
     score_v12,
 )
 
-SCHEMA = "source_aligned_v12_forward_score_v1"
+SCHEMA = "source_aligned_v12_forward_score_v2"
 STATE_SCHEMA = "source_aligned_v12_forward_state_v1"
+
+
+def canonical_json(value: Any) -> str:
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+
+
+def compact_alternative(value: Any) -> dict[str, Any] | None:
+    if not isinstance(value, dict):
+        return None
+    quote = value.get("quote") if isinstance(value.get("quote"), dict) else {}
+    execution = (
+        value.get("execution")
+        if isinstance(value.get("execution"), dict) else {}
+    )
+    return {
+        "role": value.get("role"),
+        "side": value.get("side"),
+        "bucket_label": value.get("bucket_label"),
+        "bucket_market_unit": value.get("bucket_market_unit"),
+        "weather_probability": value.get("weather_probability"),
+        "expected_settlement_pnl_usd": value.get(
+            "expected_settlement_pnl_usd"
+        ),
+        "evidence_warnings": value.get("evidence_warnings") or [],
+        "quote": {
+            key: quote.get(key)
+            for key in (
+                "token_id",
+                "event_slug",
+                "market_slug",
+                "capture_generation_id",
+                "captured_at_utc",
+                "book_timestamp",
+                "book_hash",
+                "status",
+                "fetch_status",
+                "best_ask",
+                "best_bid",
+                "ask_depth_usd",
+                "bid_depth_usd",
+                "spread",
+                "fill_1usd",
+                "bucket_interval_c",
+            )
+        },
+        "execution": {
+            key: execution.get(key)
+            for key in (
+                "entry_execution_status",
+                "entry_rejection",
+                "average_executable_ask",
+                "best_ask",
+                "best_bid",
+                "ask_depth_usd",
+                "bid_depth_usd",
+                "spread",
+                "entry_fee_usd",
+                "shares",
+                "stake_usd",
+                "two_sided_book_status",
+                "immediate_bid_exit",
+                "immediate_exit_pnl_usd",
+            )
+        },
+        "decision_influence": False,
+    }
+
+
+def compact_decision_evidence(event: dict[str, Any]) -> dict[str, Any]:
+    alternatives = event.get("alternatives") or {}
+    evidence = {
+        "schema_version": "source_aligned_v12_decision_evidence_v1",
+        "station": str(event.get("icao") or "").upper(),
+        "local_date": str(event.get("local_date") or ""),
+        "event_slug": event.get("event_slug"),
+        "capture_generation_id": event.get("capture_generation_id"),
+        "source_status": event.get("source_status"),
+        "source_integrity": event.get("source_integrity"),
+        "weather": event.get("weather"),
+        "probability_surface": event.get("probability_surface"),
+        "timing_passport": event.get("timing_passport"),
+        "promotion_gate": event.get("promotion_gate"),
+        "alternatives": {
+            role: compact_alternative(value)
+            for role, value in alternatives.items()
+        },
+        "all_observations_retained": (
+            event.get("all_observations_retained") is True
+        ),
+        "decision_influence": False,
+    }
+    evidence["evidence_sha256"] = hashlib.sha256(
+        canonical_json(evidence).encode("utf-8")
+    ).hexdigest()
+    return evidence
 
 
 def advise_sequential(fd: int) -> None:
@@ -73,6 +174,7 @@ def compact_selection(record: dict[str, Any], event: dict[str, Any]) -> dict[str
         "event": {
             "single_monetary_shadow_selection": selection,
             "alternatives": {role: alternatives.get(role)} if role else {},
+            "decision_evidence": compact_decision_evidence(event),
         },
     }
 
@@ -163,6 +265,191 @@ def ingest(
     return sorted(set(errors) | persistent_errors)
 
 
+def decision_evidence_valid(row: dict[str, Any]) -> bool:
+    event = row.get("event") if isinstance(row.get("event"), dict) else {}
+    evidence = (
+        event.get("decision_evidence")
+        if isinstance(event.get("decision_evidence"), dict) else None
+    )
+    if evidence is None:
+        return False
+    required_roles = {
+        "current_yes",
+        "current_no",
+        "higher_step_1_yes",
+        "higher_step_2_yes",
+    }
+    alternatives = evidence.get("alternatives")
+    if (
+        evidence.get("all_observations_retained") is not True
+        or not isinstance(evidence.get("weather"), dict)
+        or not isinstance(evidence.get("timing_passport"), dict)
+        or not isinstance(alternatives, dict)
+        or not required_roles.issubset(alternatives)
+        or any(not isinstance(alternatives.get(role), dict) for role in required_roles)
+    ):
+        return False
+    expected = str(evidence.get("evidence_sha256") or "")
+    material = dict(evidence)
+    material.pop("evidence_sha256", None)
+    actual = hashlib.sha256(
+        canonical_json(material).encode("utf-8")
+    ).hexdigest()
+    return bool(expected) and expected == actual
+
+
+def selection_identity(selection: Any) -> tuple[str, str, str, str]:
+    row = selection if isinstance(selection, dict) else {}
+    return (
+        str(row.get("role") or ""),
+        str(row.get("side") or ""),
+        str(row.get("bucket_label") or ""),
+        str(row.get("selection_formula") or ""),
+    )
+
+
+def backfill_decision_evidence(
+    journal_dir: Path,
+    state: dict[str, Any],
+    *,
+    eligible_after_utc: Any,
+) -> list[str]:
+    """Attach the frozen weather/time/four-book passport to legacy rows.
+
+    The forward state historically kept only the selected alternative.  This
+    one-time streaming join reads only the UTC journal files that contain a
+    missing first selection, requires the exact capture generation and board
+    time, and never changes the selection itself or the append-only journal.
+    """
+
+    frozen = parse_time(eligible_after_utc)
+    targets_by_file: dict[Path, dict[str, dict[str, Any]]] = {}
+    for key, row in (state.get("first_selections") or {}).items():
+        if not isinstance(row, dict) or decision_evidence_valid(row):
+            continue
+        selected_at = parse_time(row.get("selected_at_utc"))
+        if selected_at is None or (frozen is not None and selected_at < frozen):
+            continue
+        path = journal_dir / f"decisions_{selected_at.date().isoformat()}.jsonl"
+        targets_by_file.setdefault(path, {})[str(key)] = row
+
+    target_material = [
+        (
+            key,
+            str(row.get("capture_generation_id") or ""),
+            str(row.get("selected_at_utc") or ""),
+        )
+        for rows in targets_by_file.values()
+        for key, row in rows.items()
+    ]
+    if not target_material:
+        return []
+    signature = hashlib.sha256(
+        canonical_json(sorted(target_material)).encode("utf-8")
+    ).hexdigest()
+    prior = state.get("decision_evidence_backfill")
+    if (
+        target_material
+        and isinstance(prior, dict)
+        and prior.get("target_signature") == signature
+        and prior.get("completed") is True
+    ):
+        return []
+
+    errors: list[str] = []
+    proven: set[str] = set()
+    scanned_files: list[str] = []
+    rows_scanned = 0
+    for path, targets in sorted(
+        targets_by_file.items(), key=lambda item: str(item[0])
+    ):
+        if not path.exists():
+            continue
+        scanned_files.append(str(path))
+        with path.open("rb") as stream:
+            advise_sequential(stream.fileno())
+            while targets:
+                offset = stream.tell()
+                line = stream.readline()
+                if not line:
+                    break
+                if not line.endswith(b"\n"):
+                    break
+                discard_read_cache(stream.fileno(), offset, len(line))
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    errors.append(
+                        f"decision_evidence_journal_json_invalid:{path.name}:"
+                        f"{stream.tell()}"
+                    )
+                    continue
+                rows_scanned += 1
+                record_generation = str(
+                    record.get("capture_generation_id") or ""
+                )
+                record_time = parse_time(record.get("board_generated_at_utc"))
+                for event in record.get("selection_events") or []:
+                    if not isinstance(event, dict):
+                        continue
+                    key = (
+                        f"{str(event.get('icao') or '').upper()}|"
+                        f"{str(event.get('local_date') or '')}"
+                    )
+                    target = targets.get(key)
+                    if target is None:
+                        continue
+                    if record_generation != str(
+                        target.get("capture_generation_id") or ""
+                    ):
+                        continue
+                    target_time = parse_time(target.get("selected_at_utc"))
+                    if record_time is None or target_time != record_time:
+                        continue
+                    stored_selection = (
+                        (target.get("event") or {}).get(
+                            "single_monetary_shadow_selection"
+                        )
+                    )
+                    journal_selection = event.get(
+                        "single_monetary_shadow_selection"
+                    )
+                    if selection_identity(stored_selection) != selection_identity(
+                        journal_selection
+                    ):
+                        errors.append(
+                            f"decision_evidence_selection_mismatch:{key}"
+                        )
+                        continue
+                    target.setdefault("event", {})[
+                        "decision_evidence"
+                    ] = compact_decision_evidence(event)
+                    proven.add(key)
+                    targets.pop(key, None)
+
+    no_evidence = sorted(
+        key
+        for rows in targets_by_file.values()
+        for key in rows
+        if key not in proven
+    )
+    state["decision_evidence_backfill"] = {
+        "schema_version": "source_aligned_v12_decision_evidence_backfill_v1",
+        "attempted_at_utc": datetime.now(timezone.utc).isoformat(
+            timespec="seconds"
+        ),
+        "target_signature": signature,
+        "target_station_dates": sorted(key for key, *_ in target_material),
+        "proven_station_dates": sorted(proven),
+        "no_evidence_station_dates": no_evidence,
+        "scanned_files": scanned_files,
+        "rows_scanned": rows_scanned,
+        "journal_mutated": False,
+        "completed": True,
+    }
+    return sorted(set(errors))
+
+
 def cohort_summary(
     rows: list[dict[str, Any]],
     weather: dict[str, Any],
@@ -180,6 +467,8 @@ def cohort_summary(
     days = sorted({str(row.get("market_date")) for row in scored})
     pnl = round(sum(float(row["score"]["hold_pnl_after_entry_costs_usd"]) for row in scored), 6)
     sample_complete = len(scored) >= required_closed and len(days) >= required_days
+    evidence_proven = sum(decision_evidence_valid(row) for row in results)
+    decision_evidence_complete = evidence_proven == len(results)
     return {
         "first_selection_cases": len(results),
         "officially_scored": len(scored),
@@ -192,7 +481,12 @@ def cohort_summary(
         "required_official_closures": required_closed,
         "required_independent_local_dates": required_days,
         "sample_complete": sample_complete,
-        "profit_proven": sample_complete and pnl > 0.0,
+        "decision_evidence_proven": evidence_proven,
+        "decision_evidence_no_evidence": len(results) - evidence_proven,
+        "decision_evidence_complete": decision_evidence_complete,
+        "profit_proven": (
+            sample_complete and decision_evidence_complete and pnl > 0.0
+        ),
     }, results
 
 
@@ -222,7 +516,14 @@ def build(
             errors.append(f"first_selection_invalid:{key}")
             continue
         selected_at = parse_time(row.get("selected_at_utc"))
-        selection = (row.get("event") or {}).get("single_monetary_shadow_selection") or {}
+        row_event = (
+            row.get("event")
+            if isinstance(row.get("event"), dict)
+            else {}
+        )
+        if not row_event:
+            errors.append(f"first_selection_event_invalid:{key}")
+        selection = row_event.get("single_monetary_shadow_selection") or {}
         if selected_at is None:
             errors.append(f"first_selection_time_invalid:{key}")
             continue
@@ -231,6 +532,11 @@ def build(
                 errors.append(f"selection_formula_mismatch:{key}")
             if str(row.get("atomic_probability_formula_version") or "") != expected_probability_formula:
                 errors.append(f"probability_formula_mismatch:{key}")
+            if (
+                row_event.get("decision_evidence") is not None
+                and not decision_evidence_valid(row)
+            ):
+                errors.append(f"decision_evidence_hash_mismatch:{key}")
             forward.append(row)
         else:
             backfill.append(row)
@@ -249,6 +555,12 @@ def build(
     elif forward_summary["profit_proven"]:
         promotion_status = "PROVEN"
         promotion_reason = "forward_sample_complete_and_positive_after_entry_costs"
+    elif (
+        forward_summary["sample_complete"]
+        and not forward_summary["decision_evidence_complete"]
+    ):
+        promotion_status = "NO_EVIDENCE"
+        promotion_reason = "forward_decision_evidence_incomplete"
     elif forward_summary["sample_complete"]:
         promotion_status = "NO_EVIDENCE"
         promotion_reason = "forward_sample_complete_but_profit_not_proven"
@@ -265,6 +577,9 @@ def build(
         "promotion_reason": promotion_reason,
         "backfill_diagnostic": {"summary": backfill_summary, "cases": backfill_rows},
         "forward": {"summary": forward_summary, "cases": forward_rows},
+        "decision_evidence_backfill": state.get(
+            "decision_evidence_backfill"
+        ),
         "negative_set_preserved": True,
         "winner_only_selection": False,
         "policy": (
@@ -286,6 +601,13 @@ def main() -> int:
     config = read_json(args.config)
     state = read_json(args.state) if args.state.exists() else initial_state(config)
     errors = ingest(args.journal_dir, state)
+    errors.extend(
+        backfill_decision_evidence(
+            args.journal_dir,
+            state,
+            eligible_after_utc=config.get("frozen_at_utc"),
+        )
+    )
     report = build(config, state, read_json(args.official_weather_closeouts), errors=errors)
     atomic_json(args.state, state)
     atomic_json(args.output, report)

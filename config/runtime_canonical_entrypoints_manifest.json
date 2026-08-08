@@ -172,7 +172,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "bf6a5f47fcc8d1ae480e0c08ed7c4172a73c2369014737fbbba9656698a29956"
+      "sha256": "97de3db8a9c601c696723fc8aa6cd0fa4c121dac01f6ce196e204e434e684930"
     },
     {
       "path": "work/build_peak_timing_shadow.py",
@@ -276,7 +276,7 @@
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",
-      "sha256": "6b4bc394515d7f629176fb3470dacc0f9635d865f382886240a93ca1192980e2"
+      "sha256": "0eb6eb45fec913230544f05eccf0d660136c49cf29c4a89d41c4a2b95bce5200"
     },
     {
       "path": "deploy/bin/run_b05_narrow_daily.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-station-day-aviation-high-water-migration-v4-20260808",
+  "manifest_id": "server68-v12-decision-evidence-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

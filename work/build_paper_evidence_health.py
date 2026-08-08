@@ -729,6 +729,9 @@ def build(
     v12_forward_promotion = str(
         v12_forward_score.get("promotion_status") or "NO_EVIDENCE"
     )
+    v12_forward_decision_evidence_complete = (
+        v12_forward_summary.get("decision_evidence_complete") is True
+    )
     v12_forward_integrity_proven = bool(
         v12_forward_score
         and v12_forward_status == "PROVEN"
@@ -740,6 +743,10 @@ def build(
         and (v12_forward_score.get("safety") or {}).get("telegram_sent") is False
         and (v12_forward_score.get("safety") or {}).get("live_changed") is False
         and (v12_forward_score.get("safety") or {}).get("risk_changed") is False
+        and (
+            v12_forward_promotion != "PROVEN"
+            or v12_forward_decision_evidence_complete
+        )
     )
     topology_status = str(runtime_topology.get("status") or "NO_EVIDENCE")
     topology_summary = (
@@ -1118,6 +1125,15 @@ def build(
                 "required_official_closures": int(v12_forward_summary.get("required_official_closures") or 20),
                 "required_independent_local_dates": int(v12_forward_summary.get("required_independent_local_dates") or 3),
                 "sample_complete": v12_forward_summary.get("sample_complete") is True,
+                "decision_evidence_proven": int(
+                    v12_forward_summary.get("decision_evidence_proven") or 0
+                ),
+                "decision_evidence_no_evidence": int(
+                    v12_forward_summary.get("decision_evidence_no_evidence") or 0
+                ),
+                "decision_evidence_complete": (
+                    v12_forward_decision_evidence_complete
+                ),
                 "profit_proven": v12_forward_summary.get("profit_proven") is True,
             },
         ),

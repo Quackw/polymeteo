@@ -24,6 +24,40 @@ def config():
 
 def record(station, market_date, generated, *, label="31", side="YES"):
     role = "current_yes"
+    roles = (
+        "current_yes",
+        "current_no",
+        "higher_step_1_yes",
+        "higher_step_2_yes",
+    )
+    alternatives = {
+        candidate_role: {
+            "role": candidate_role,
+            "side": "NO" if candidate_role == "current_no" else "YES",
+            "bucket_label": label,
+            "bucket_market_unit": 31,
+            "weather_probability": 0.6,
+            "expected_settlement_pnl_usd": 0.1,
+            "quote": {
+                "token_id": f"token-{candidate_role}",
+                "capture_generation_id": f"gen-{station}-{market_date}",
+                "captured_at_utc": generated,
+                "best_ask": 0.5,
+                "best_bid": 0.4,
+                "ask_depth_usd": 10.0,
+                "bid_depth_usd": 8.0,
+                "spread": 0.1,
+                "bucket_interval_c": {"low": 30.5, "high": 31.5},
+            },
+            "execution": {
+                "entry_execution_status": "executable",
+                "shares": 2.0,
+                "stake_usd": 1.0,
+                "entry_fee_usd": 0.02,
+            },
+        }
+        for candidate_role in roles
+    }
     return {
         "board_generated_at_utc": generated,
         "capture_generation_id": f"gen-{station}-{market_date}",
@@ -32,23 +66,29 @@ def record(station, market_date, generated, *, label="31", side="YES"):
             "icao": station,
             "local_date": market_date,
             "event_slug": f"event-{station}-{market_date}",
+            "capture_generation_id": f"gen-{station}-{market_date}",
+            "source_status": "complete",
+            "source_integrity": {"status": "PROVEN"},
+            "weather": {
+                "settlement_station": station,
+                "running_daily_max_c": 30.0,
+                "source_observed_at_utc": generated,
+            },
+            "probability_surface": {"rows": []},
+            "timing_passport": {
+                "status": "causal_available",
+                "phase": "AFTER_EXPECTED_WINDOW",
+                "minutes_to_peak": {"p90": -10},
+            },
+            "promotion_gate": {"status": "replay_ready", "reasons": []},
+            "all_observations_retained": True,
             "single_monetary_shadow_selection": {
                 "role": role,
                 "bucket_label": label,
                 "side": side,
                 "selection_formula": "normalized_source_weather_then_executable_economics",
             },
-            "alternatives": {
-                role: {
-                    "quote": {"bucket_interval_c": {"low": 30.5, "high": 31.5}},
-                    "execution": {
-                        "entry_execution_status": "executable",
-                        "shares": 2.0,
-                        "stake_usd": 1.0,
-                        "entry_fee_usd": 0.02,
-                    },
-                }
-            },
+            "alternatives": alternatives,
         }],
     }
 
@@ -88,6 +128,74 @@ def test_pre_freeze_key_never_migrates_into_forward_cohort(tmp_path: Path):
     assert report["forward"]["cases"][0]["station"] == "LIMC"
 
 
+def test_forward_case_retains_weather_timing_and_all_four_books(tmp_path: Path):
+    journal = tmp_path / "journal/decisions_2026-08-06.jsonl"
+    write_journal(
+        journal,
+        record("LIMC", "2026-08-06", "2026-08-06T13:01:00Z"),
+    )
+    state = score.initial_state(config())
+    assert score.ingest(journal.parent, state) == []
+    row = state["first_selections"]["LIMC|2026-08-06"]
+    evidence = row["event"]["decision_evidence"]
+    assert score.decision_evidence_valid(row) is True
+    assert evidence["weather"]["settlement_station"] == "LIMC"
+    assert evidence["timing_passport"]["phase"] == "AFTER_EXPECTED_WINDOW"
+    assert set(evidence["alternatives"]) == {
+        "current_yes",
+        "current_no",
+        "higher_step_1_yes",
+        "higher_step_2_yes",
+    }
+    assert evidence["alternatives"]["current_yes"]["quote"][
+        "best_ask"
+    ] == 0.5
+    assert evidence["alternatives"]["current_yes"]["quote"][
+        "best_bid"
+    ] == 0.4
+
+
+def test_legacy_forward_state_backfills_exact_decision_evidence_once(
+    tmp_path: Path,
+):
+    journal = tmp_path / "journal/decisions_2026-08-06.jsonl"
+    source_record = record(
+        "LIMC", "2026-08-06", "2026-08-06T13:01:00Z"
+    )
+    write_journal(journal, source_record)
+    state = score.initial_state(config())
+    compact = score.compact_selection(
+        source_record, source_record["selection_events"][0]
+    )
+    compact["event"].pop("decision_evidence")
+    state["first_selections"]["LIMC|2026-08-06"] = compact
+    original = journal.read_bytes()
+
+    assert score.backfill_decision_evidence(
+        journal.parent,
+        state,
+        eligible_after_utc=config()["frozen_at_utc"],
+    ) == []
+    row = state["first_selections"]["LIMC|2026-08-06"]
+    assert score.decision_evidence_valid(row) is True
+    migration = state["decision_evidence_backfill"]
+    assert migration["proven_station_dates"] == ["LIMC|2026-08-06"]
+    assert migration["no_evidence_station_dates"] == []
+    assert migration["rows_scanned"] == 1
+    assert migration["journal_mutated"] is False
+    assert journal.read_bytes() == original
+
+    first_attempted = migration["attempted_at_utc"]
+    assert score.backfill_decision_evidence(
+        journal.parent,
+        state,
+        eligible_after_utc=config()["frozen_at_utc"],
+    ) == []
+    assert state["decision_evidence_backfill"][
+        "attempted_at_utc"
+    ] == first_attempted
+
+
 def test_forward_score_requires_closed_cases_and_independent_dates(tmp_path: Path):
     journal = tmp_path / "journal/decisions_2026-08-06.jsonl"
     write_journal(
@@ -106,6 +214,50 @@ def test_forward_score_requires_closed_cases_and_independent_dates(tmp_path: Pat
     assert summary["sample_complete"] is True
     assert summary["profit_proven"] is True
     assert report["promotion_status"] == "PROVEN"
+
+
+def test_profit_cannot_be_proven_without_four_book_decision_evidence(
+    tmp_path: Path,
+):
+    journal = tmp_path / "journal/decisions_2026-08-06.jsonl"
+    first = record("LIMC", "2026-08-06", "2026-08-06T13:01:00Z")
+    second = record("EDDM", "2026-08-07", "2026-08-06T13:02:00Z")
+    write_journal(journal, first, second)
+    state = score.initial_state(config())
+    score.ingest(journal.parent, state)
+    state["first_selections"]["LIMC|2026-08-06"]["event"].pop(
+        "decision_evidence"
+    )
+    report = score.build(
+        config(),
+        state,
+        closeouts("LIMC|2026-08-06", "EDDM|2026-08-07"),
+    )
+    summary = report["forward"]["summary"]
+    assert summary["sample_complete"] is True
+    assert summary["decision_evidence_complete"] is False
+    assert summary["profit_proven"] is False
+    assert report["promotion_status"] == "NO_EVIDENCE"
+    assert report["promotion_reason"] == (
+        "forward_decision_evidence_incomplete"
+    )
+
+
+def test_malformed_event_does_not_crash_forward_integrity_check(tmp_path: Path):
+    state = score.initial_state(config())
+    source_record = record(
+        "LIMC", "2026-08-06", "2026-08-06T13:01:00Z"
+    )
+    compact = score.compact_selection(
+        source_record, source_record["selection_events"][0]
+    )
+    compact["event"] = "corrupted"
+    state["first_selections"]["LIMC|2026-08-06"] = compact
+    report = score.build(config(), state, {})
+    assert report["status"] == "BROKEN"
+    assert report["forward"]["summary"][
+        "decision_evidence_no_evidence"
+    ] == 1
 
 
 def test_missing_official_closeout_is_retained_as_no_evidence(tmp_path: Path):

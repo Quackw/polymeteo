@@ -1124,6 +1124,9 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
             "required_official_closures": 20,
             "required_independent_local_dates": 3,
             "sample_complete": True,
+            "decision_evidence_proven": 20,
+            "decision_evidence_no_evidence": 0,
+            "decision_evidence_complete": True,
             "profit_proven": True,
         }},
     })
