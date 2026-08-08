@@ -132,7 +132,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "b36706332b5d48a68763c2772be79dc9b5eb6b3ca3c9818c0296034478975680"
+      "sha256": "0301db922ba1f42033f6f0c60e6ddc682cb47928201c6edf53458b4c8f7f6dd9"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -401,9 +401,13 @@
     {
       "path": "work/build_early_tail_value_shadow_v1.py",
       "sha256": "ca2742f4d54cd228e4fb958c30e0ae5a2761df0ba003681d6c95a699746d733a"
+    },
+    {
+      "path": "work/publish_paper_operator_digest.py",
+      "sha256": "52e1729799ee4bc6ce7d7777f46bae119b5b74537f580d0876c08765c5440faf"
     }
   ],
-  "manifest_id": "server68-early-tail-value-shadow-v1-20260808",
+  "manifest_id": "server68-paper-operator-digest-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

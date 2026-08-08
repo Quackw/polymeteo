@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh Polymeteo paper operator digest
+
+[Timer]
+OnBootSec=8min
+OnCalendar=*:03,08,13,18,23,28,33,38,43,48,53,58
+RandomizedDelaySec=10
+AccuracySec=20s
+Persistent=true
+Unit=weather-paper-operator-digest.service
+
+[Install]
+WantedBy=timers.target

@@ -84,6 +84,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "calibration",
             "confirmed-heating",
             "transition-evidence",
+            "operator-digest",
         ),
     ),
 )
@@ -120,6 +121,10 @@ LIVE_TRUE = re.compile(
     r"[^\n=]*=(?:1|true|yes|on)\b",
     re.IGNORECASE,
 )
+
+APPROVED_OPERATOR_NOTIFICATION_SERVICES = {
+    "weather-paper-operator-digest.service",
+}
 
 EXECUTOR_CONTRACTS: dict[str, dict[str, Any]] = {
     "weather-degree-transition-prospective-shadow.service": {
@@ -557,6 +562,11 @@ def inspect_unit(
         }
     environment_text = "\n".join(str(item) for item in row.get("environment") or [])
     unsafe_enabled = bool(LIVE_TRUE.search(environment_text))
+    approved_notification = bool(
+        service in APPROVED_OPERATOR_NOTIFICATION_SERVICES
+        and "POLYMETEO_OPERATOR_NOTIFICATIONS_ENABLED=true" in environment_text
+        and "--send" in command
+    )
     telegram_named = "telegram" in service.lower() or bool(
         path and "telegram" in path.name.lower()
     )
@@ -632,7 +642,7 @@ def inspect_unit(
         "money_capable": money_capable,
         "money_contract_terms_present": money_terms_present,
         "executor_contract": executor_contract,
-        "external_side_effects_allowed": unsafe_enabled,
+        "external_side_effects_allowed": unsafe_enabled or approved_notification,
         "telegram_dry_run": dry_run if telegram_named else None,
     }
 

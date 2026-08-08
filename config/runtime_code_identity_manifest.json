@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-early-tail-value-shadow-v1-canary-20260808",
+  "manifest_id": "server68-paper-operator-digest-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "1cc879f9b3e1b7ffd776f4c1f9e70161c991e925f596ca414294eac734f6efd9"
+      "sha256": "a5e4f2f95aa74ddc402a4b6031fc208b494bd9293c06a7118b10138fa68ed720"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -97,6 +97,21 @@
       "sha256": "df671c51ec2022e787d95f921cdfacf500bdcc360aef777ac198b7bd57228799"
     },
     {
+      "path": "deploy/systemd/weather-paper-operator-digest.service",
+      "installed_path": "/etc/systemd/system/weather-paper-operator-digest.service",
+      "sha256": "0bcc27c7f795268265c68d0fc01491be3f990a2635ed15c0c42fff821cce38a8"
+    },
+    {
+      "path": "deploy/systemd/weather-paper-operator-digest.timer",
+      "installed_path": "/etc/systemd/system/weather-paper-operator-digest.timer",
+      "sha256": "3df27675203777b1b283d36fe92877ad0d7c608f5ec336cb3cd212dfa93eac0e"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-paper-operator-digest.conf",
+      "installed_path": "/etc/tmpfiles.d/weather-paper-operator-digest.conf",
+      "sha256": "bd0d6249828df25e99a1151ad32f252994fbaf5d5d22a9f5da0d946eafdac516"
+    },
+    {
       "path": "runtime_snapshot/run_hot_city_watch_loop.py",
       "installed_path": "/opt/weather-hunt/new-chat/work/run_hot_city_watch_loop.py",
       "sha256": "d94b6cd43adbf90f964ba526a877947e006aa1674d32b667a36ac733a07fa811"
@@ -112,7 +127,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "b36706332b5d48a68763c2772be79dc9b5eb6b3ca3c9818c0296034478975680"
+      "sha256": "0301db922ba1f42033f6f0c60e6ddc682cb47928201c6edf53458b4c8f7f6dd9"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -269,6 +284,10 @@
     {
       "path": "work/build_early_tail_value_shadow_v1.py",
       "sha256": "ca2742f4d54cd228e4fb958c30e0ae5a2761df0ba003681d6c95a699746d733a"
+    },
+    {
+      "path": "work/publish_paper_operator_digest.py",
+      "sha256": "52e1729799ee4bc6ce7d7777f46bae119b5b74537f580d0876c08765c5440faf"
     },
     {
       "path": "work/build_source_lag_causal_journal.py",

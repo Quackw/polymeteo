@@ -254,6 +254,23 @@ def test_live_or_telegram_true_is_broken(tmp_path: Path) -> None:
     assert unit["external_side_effects_allowed"] is True
 
 
+def test_approved_paper_operator_digest_is_explicit_external_observer(tmp_path: Path) -> None:
+    script = tmp_path / "publish_paper_operator_digest.py"
+    script.write_text("print('notification only')\n", encoding="utf-8")
+    unit = inspect_unit(
+        row(
+            "weather-paper-operator-digest.service",
+            f"python {script} --send",
+            ["POLYMETEO_OPERATOR_NOTIFICATIONS_ENABLED=true"],
+        ),
+        tmp_path,
+    )
+    assert unit["role"] == "OBSERVER"
+    assert unit["evidence_state"] == "PROVEN"
+    assert unit["external_side_effects_allowed"] is True
+    assert unit["money_capable"] is False
+
+
 def test_failed_last_service_result_is_not_false_green(tmp_path: Path) -> None:
     script = tmp_path / "observer.py"
     script.write_text("print('safe')\n", encoding="utf-8")
