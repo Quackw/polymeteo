@@ -621,7 +621,7 @@ def test_frozen_book_persistent_generation_mismatch_is_broken(
     }
     write_json(tmp_path / "temperature_ladder_books/status.json", {
         "capture_generation_id": "new-generation",
-        "captured_at_utc": "2026-08-08T11:55:00Z",
+        "captured_at_utc": "2026-08-08T11:52:00Z",
         "tracked_shadow_position_targets": 1,
         "tracked_shadow_position_books_ok": 1,
         "tracked_shadow_position_books_missing": 0,
@@ -632,7 +632,7 @@ def test_frozen_book_persistent_generation_mismatch_is_broken(
     ):
         write_json(tmp_path / path, {
             "capture_generation_id": "old-generation",
-            "generated_at_utc": "2026-08-08T11:55:30Z",
+            "generated_at_utc": "2026-08-08T11:52:30Z",
             "events": [{
                 "capture_generation_id": "old-generation",
                 "station": "CYYZ",

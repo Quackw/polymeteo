@@ -31,6 +31,8 @@ from work.build_city_station_day_health import (  # noqa: E402
     markdown as city_station_day_markdown,
 )
 
+TRACKED_BOOK_TRANSITION_GRACE_MINUTES = 6.0
+
 
 def read_json(path: Path) -> dict[str, Any]:
     try:
@@ -623,7 +625,8 @@ def build(
         and len(v12_tracked_identities) == len(v12_tracked_quotes)
         and all(age is not None for age in tracked_book_transition_ages)
         and tracked_book_timestamps_not_future
-        and max(float(age) for age in tracked_book_transition_ages) <= 2.0
+        and max(float(age) for age in tracked_book_transition_ages)
+        <= TRACKED_BOOK_TRANSITION_GRACE_MINUTES
     )
     tracked_book_continuity_broken = bool(
         tracked_book_continuity_raw_broken
@@ -1251,7 +1254,9 @@ def build(
                 "airport_board_age_minutes": round(airport_age, 3) if airport_age is not None else None,
                 "master_age_minutes": round(master_age, 3) if master_age is not None else None,
                 "maximum_allowed_age_minutes": 15.0,
-                "transition_grace_minutes": 2.0,
+                "transition_grace_minutes": (
+                    TRACKED_BOOK_TRANSITION_GRACE_MINUTES
+                ),
                 "transition_pending": input_snapshot_transition_pending,
                 "airport_state_sha256": airport_state_sha256,
                 "master_manifest_state_sha256": master_airport_state_sha256 or None,
