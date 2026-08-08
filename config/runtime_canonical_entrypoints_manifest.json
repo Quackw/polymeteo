@@ -132,7 +132,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "0301db922ba1f42033f6f0c60e6ddc682cb47928201c6edf53458b4c8f7f6dd9"
+      "sha256": "86d5f60d8cfa115c4822944c4155aa474a8a9083f8ede59e668fcaaba6ce83af"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -411,7 +411,7 @@
       "sha256": "633d8a17cf6bec8bcd21bcd967f5f4bab28bb2f8ef611fe27580229d592e121d"
     }
   ],
-  "manifest_id": "server68-missed-opportunity-shadow-v1-20260808",
+  "manifest_id": "server68-missed-opportunity-readonly-contract-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

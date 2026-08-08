@@ -404,7 +404,11 @@ def owned_write_targets(command: str, service: str, role: str) -> list[str]:
             continue
         if (
             token == "--journal-dir"
-            and service == "weather-source-aligned-v12-forward-score.service"
+            and service
+            in {
+                "weather-source-aligned-v12-forward-score.service",
+                "weather-missed-opportunity-shadow.service",
+            }
         ):
             continue
         targets.append(tokens[index + 1])

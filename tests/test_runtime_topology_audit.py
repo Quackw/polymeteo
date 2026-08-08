@@ -223,6 +223,17 @@ def test_embedded_replacement_observer_consumes_journal_without_writer_ownership
     ) == ["/tmp/output", "/tmp/state"]
 
 
+def test_missed_opportunity_observer_consumes_airport_journal_without_writer_ownership() -> None:
+    command = (
+        "python observe.py --journal-dir /tmp/airport-journal "
+        "--state /tmp/missed-state --ledger /tmp/missed-ledger "
+        "--output /tmp/missed-output"
+    )
+    assert owned_write_targets(
+        command, "weather-missed-opportunity-shadow.service", "OBSERVER"
+    ) == ["/tmp/missed-ledger", "/tmp/missed-output", "/tmp/missed-state"]
+
+
 def test_legacy_constant_backed_outputs_are_inferred() -> None:
     source = '''
 STATE_NAME = "state.json"

@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-missed-opportunity-shadow-v1-canary-20260808",
+  "manifest_id": "server68-missed-opportunity-readonly-contract-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "86134c185f6b4a79ba31f77e4edad05ff8eafe45775b267885ca980a6136e70b"
+      "sha256": "bed46b876b3e7ad6ce2d2de6b90482bd065065f16aa590a1e84327eda8d2aa6e"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -109,7 +109,7 @@
     {
       "path": "deploy/systemd/weather-missed-opportunity-shadow.service",
       "installed_path": "/etc/systemd/system/weather-missed-opportunity-shadow.service",
-      "sha256": "916baeb640cfb2143b0aa2098cf15cf04c9088c690ee378cb62ede81a316f964"
+      "sha256": "276faf3bdb14b4c04796d4a84c6f1b210f5e919de6ca77de1c591ad8938b2d5e"
     },
     {
       "path": "deploy/systemd/weather-missed-opportunity-shadow.timer",
@@ -137,7 +137,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "0301db922ba1f42033f6f0c60e6ddc682cb47928201c6edf53458b4c8f7f6dd9"
+      "sha256": "86d5f60d8cfa115c4822944c4155aa474a8a9083f8ede59e668fcaaba6ce83af"
     },
     {
       "path": "work/aviation_weather_enrichment.py",

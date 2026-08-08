@@ -14,6 +14,14 @@ def test_missed_opportunity_service_is_bounded_paper_shadow_only() -> None:
     assert "MemoryMax=192M" in text
     assert "build_missed_opportunity_shadow_v1.py" in text
     assert "--ledger" in text and "--state" in text
+    assert (
+        "ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_missed_opportunity_shadow_v1.py "
+        "/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/journal "
+        "/opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json"
+    ) in text
+    assert (
+        "ReadWritePaths=/opt/weather-hunt/new-chat/outputs/missed_opportunity_shadow_v1"
+    ) in text
     assert "project_auto_trading_bot" not in text
 
 
