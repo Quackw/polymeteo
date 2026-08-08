@@ -400,7 +400,7 @@
     },
     {
       "path": "work/build_early_tail_value_shadow_v1.py",
-      "sha256": "d0f8281468c33d118932ea1513d751850a18028930e716acf300d83d607c6c07"
+      "sha256": "ca2742f4d54cd228e4fb958c30e0ae5a2761df0ba003681d6c95a699746d733a"
     }
   ],
   "manifest_id": "server68-early-tail-value-shadow-v1-20260808",

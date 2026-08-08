@@ -408,7 +408,8 @@ def main() -> int:
         "--config", type=Path, default=ROOT / "config/early_tail_value_shadow_v1.json"
     )
     parser.add_argument(
-        "--journal-dir",
+        "--source-journal-dir",
+        dest="source_journal_dir",
         type=Path,
         default=ROOT / "outputs/source_aligned_v12_shadow/journal",
     )
@@ -437,7 +438,7 @@ def main() -> int:
     offsets = dict(state.get("source_offsets") or {})
     identities = dict(state.get("source_file_identities") or {})
     records = list(
-        iter_new_records(args.journal_dir, offsets, identities, freeze=freeze)
+        iter_new_records(args.source_journal_dir, offsets, identities, freeze=freeze)
     )
     settlement_cache = (
         json.loads(args.settlement_cache.read_text(encoding="utf-8"))
