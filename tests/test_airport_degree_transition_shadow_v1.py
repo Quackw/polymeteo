@@ -2107,13 +2107,16 @@ def test_health_uses_final_official_value_after_event_rollover() -> None:
                 "official_final_c": 26.0,
                 "source_status": "PROVEN",
                 "passport_sha256": "a" * 64,
+                "official_market_settlement_pending": True,
             },
         },
     }, state)
 
     row = health["active_position_weather_alignment"][0]
-    assert row["status"] == "BROKEN"
-    assert row["reason"] == "finalized_station_day_contradicts_active_position"
+    assert row["status"] == "NO_EVIDENCE"
+    assert row["reason"] == (
+        "finalized_station_day_adverse_exchange_settlement_pending"
+    )
     assert row["effective_running_daily_max_source"] == (
         "settlement_station_official_final"
     )
@@ -2764,6 +2767,7 @@ def test_build_payload_retains_final_weather_for_open_prior_day_position() -> No
         "official_final_c": 31.0,
         "source_status": "PROVEN",
         "passport_sha256": "b" * 64,
+        "official_market_settlement_pending": True,
     }
     active = state["active_positions"][key]
     assert active["official_weather_final_c"] == 31.0
@@ -2773,7 +2777,7 @@ def test_build_payload_retains_final_weather_for_open_prior_day_position() -> No
     row = BUILDER.build_health(payload, state)[
         "active_position_weather_alignment"
     ][0]
-    assert row["status"] == "BROKEN"
+    assert row["status"] == "NO_EVIDENCE"
     assert row["official_final_c"] == 31.0
 
 

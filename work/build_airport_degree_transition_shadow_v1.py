@@ -2428,10 +2428,19 @@ def _active_position_weather_alignment(
     )
     if adverse:
         finalized_contradiction = bool(finalized and finalized_value_c is not None)
+        exchange_settlement_pending = bool(
+            weather.get("official_market_settlement_pending") is True
+        )
         return {
             "key": key,
-            "status": "BROKEN" if finalized_contradiction else "NO_EVIDENCE",
+            "status": (
+                "NO_EVIDENCE"
+                if finalized_contradiction and exchange_settlement_pending
+                else "BROKEN" if finalized_contradiction else "NO_EVIDENCE"
+            ),
             "reason": (
+                "finalized_station_day_adverse_exchange_settlement_pending"
+                if finalized_contradiction and exchange_settlement_pending else
                 "finalized_station_day_contradicts_active_position"
                 if finalized_contradiction else
                 "same_station_aviation_high_water_adverse_to_active_position"
@@ -2460,6 +2469,7 @@ def _active_position_weather_alignment(
             ),
             "operational_bucket_relation": relation,
             "official_history_finalized": finalized,
+            "official_market_settlement_pending": exchange_settlement_pending,
             "source_status": weather.get("source_status"),
         }
     if source_conflict or (
@@ -2736,6 +2746,9 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
                     "settlement_station": station,
                     "official_final_c": observation.get("official_final_c"),
                     "official_history_finalized": True,
+                    "official_market_settlement_pending": observation.get(
+                        "official_market_settlement_pending"
+                    ) is True,
                     "source_status": observation.get("source_status"),
                 },
             }
@@ -3534,7 +3547,10 @@ def build_payload(
         },
         "portfolio_actions": actions,
         "active_position_official_weather": {
-            str(key): dict(official_weather[str(key)])
+            str(key): {
+                **dict(official_weather[str(key)]),
+                "official_market_settlement_pending": True,
+            }
             for key in (state.get("active_positions") or {})
             if str(key) in official_weather
             and official_weather[str(key)].get("official_final_c") is not None
