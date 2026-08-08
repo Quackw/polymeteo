@@ -607,6 +607,7 @@ def test_frozen_book_writer_transition_is_no_evidence_not_broken(
         "tracked_frozen_position_book_generation_transition_pending"
     )
     assert check["evidence"]["transition_pending"] is True
+    assert check["evidence"]["transition_grace_minutes"] == 6.0
 
 
 def test_frozen_book_persistent_generation_mismatch_is_broken(

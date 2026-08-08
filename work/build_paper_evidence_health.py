@@ -1426,7 +1426,9 @@ def build(
                 "capture_age_minutes": tracked_capture_age,
                 "atomic_age_minutes": atomic_tracked_age,
                 "v12_age_minutes": v12_tracked_age,
-                "transition_grace_minutes": 2.0,
+                "transition_grace_minutes": (
+                    TRACKED_BOOK_TRANSITION_GRACE_MINUTES
+                ),
                 "transition_pending": tracked_book_transition_pending,
                 "timestamps_not_future": tracked_book_timestamps_not_future,
                 "timestamp_future": tracked_book_timestamp_future,
