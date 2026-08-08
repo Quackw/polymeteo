@@ -404,10 +404,10 @@
     },
     {
       "path": "work/publish_paper_operator_digest.py",
-      "sha256": "52e1729799ee4bc6ce7d7777f46bae119b5b74537f580d0876c08765c5440faf"
+      "sha256": "633d8a17cf6bec8bcd21bcd967f5f4bab28bb2f8ef611fe27580229d592e121d"
     }
   ],
-  "manifest_id": "server68-paper-operator-digest-v1-20260808",
+  "manifest_id": "server68-paper-operator-digest-v2-quality-gate-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,
