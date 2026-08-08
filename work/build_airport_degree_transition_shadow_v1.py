@@ -780,13 +780,15 @@ def backfill_same_station_aviation_high_water_from_journal(
     *,
     reference_utc: datetime | None = None,
 ) -> dict[str, Any]:
-    """One-time bounded migration of current station-day aviation evidence.
+    """Bounded migration of current station-day aviation evidence.
 
     Persisting a high-water only protects generations observed after deploy.
     Existing active positions also need the causal facts already present in
-    the append-only journal.  For each new station/date this migration scans
-    at most the three UTC journal days intersecting its local day, records the
-    attempt in state, and never rewrites the journal.
+    the append-only journal.  The first attempt reads at most the three UTC
+    journal days intersecting a local day.  Persisted byte offsets then limit
+    later attempts to newly appended complete lines, so fresh evidence remains
+    recoverable without repeatedly loading historical records.  The journal
+    itself is never rewritten.
     """
 
     migration = state.get("same_station_aviation_high_water_migration")
@@ -800,6 +802,9 @@ def backfill_same_station_aviation_high_water_from_journal(
     attempted = {
         str(key) for key in migration.get("attempted_station_dates") or []
     }
+    stored_offsets = migration.get("journal_offsets_by_station_date")
+    if not isinstance(stored_offsets, dict):
+        stored_offsets = {}
     coverage = state.setdefault("capture_coverage", {})
     candidate_keys: set[str] = set()
     skipped_future_keys: set[str] = set()
@@ -874,46 +879,92 @@ def backfill_same_station_aviation_high_water_from_journal(
     candidate_keys.update(
         str(key) for key in (state.get("active_positions") or {})
     )
-    target_keys = sorted(
-        key for key in candidate_keys
-        if key not in attempted
-        and not isinstance(
+    target_keys: list[str] = []
+    baseline_initialized_keys: set[str] = set()
+    key_paths: dict[str, list[Path]] = {}
+    for key in sorted(candidate_keys):
+        if isinstance(
             (coverage.get(key) or {}).get(
                 "same_station_aviation_high_water"
             ),
             Mapping,
-        )
-    )
-    paths_to_keys: dict[Path, set[str]] = defaultdict(set)
-    for key in target_keys:
+        ):
+            continue
         _, _, local_date = key.partition("|")
         try:
             local_day = date.fromisoformat(local_date)
         except ValueError:
             continue
-        for offset in (-1, 0, 1):
-            utc_day = (local_day + timedelta(days=offset)).isoformat()
-            paths_to_keys[
-                journal_dir / f"airport_degree_transition_{utc_day}.jsonl"
-            ].add(key)
+        paths = [
+            journal_dir / (
+                "airport_degree_transition_"
+                f"{(local_day + timedelta(days=offset)).isoformat()}.jsonl"
+            )
+            for offset in (-1, 0, 1)
+        ]
+        key_paths[key] = paths
+        key_offsets = stored_offsets.get(key)
+        if key in attempted and not isinstance(key_offsets, dict):
+            # Upgrade an already completed v1 attempt without replaying the
+            # large historical journal again.  New bytes appended after this
+            # baseline remain discoverable on the next cycle.
+            stored_offsets[key] = {
+                str(path): path.stat().st_size if path.exists() else 0
+                for path in paths
+            }
+            baseline_initialized_keys.add(key)
+            continue
+        if key not in attempted:
+            stored_offsets[key] = {
+                str(path): 0 for path in paths
+            }
+            target_keys.append(key)
+            continue
+        if any(
+            path.exists()
+            and path.stat().st_size
+            > int((key_offsets or {}).get(str(path)) or 0)
+            for path in paths
+        ):
+            target_keys.append(key)
+    paths_to_keys: dict[Path, set[str]] = defaultdict(set)
+    for key in target_keys:
+        for path in key_paths.get(key, []):
+            paths_to_keys[path].add(key)
 
     scanned_paths: list[str] = []
-    attempted_now: set[str] = set()
     rows_scanned = 0
     for path, path_keys in sorted(paths_to_keys.items(), key=lambda item: str(item[0])):
         if not path.exists():
             continue
         scanned_paths.append(str(path))
-        attempted_now.update(path_keys)
+        start_offsets = {
+            key: int(
+                (stored_offsets.get(key) or {}).get(str(path)) or 0
+            )
+            for key in path_keys
+        }
+        minimum_offset = min(start_offsets.values(), default=0)
         try:
             stream = path.open("r", encoding="utf-8")
         except OSError:
             continue
         with stream:
-            for line in stream:
+            stream.seek(minimum_offset)
+            committed_offset = minimum_offset
+            while True:
+                line_offset = stream.tell()
+                line = stream.readline()
+                if not line:
+                    break
+                # A concurrently appended partial JSON line must be retried,
+                # not permanently skipped by advancing the cursor past it.
+                if not line.endswith("\n"):
+                    break
                 try:
                     record = json.loads(line)
                 except json.JSONDecodeError:
+                    committed_offset = stream.tell()
                     continue
                 rows_scanned += 1
                 generation = str(record.get("capture_generation_id") or "")
@@ -921,7 +972,10 @@ def backfill_same_station_aviation_high_water_from_journal(
                     if not isinstance(event, dict):
                         continue
                     key = _station_date_key(event)
-                    if key not in path_keys:
+                    if (
+                        key not in path_keys
+                        or line_offset < start_offsets.get(key, 0)
+                    ):
                         continue
                     station, _, local_date = key.partition("|")
                     row = coverage.setdefault(key, {
@@ -949,8 +1003,14 @@ def backfill_same_station_aviation_high_water_from_journal(
                         capture_at=event_capture_at,
                         capture_generation_id=generation,
                     )
+                committed_offset = stream.tell()
+        for key in path_keys:
+            key_offsets = stored_offsets.setdefault(key, {})
+            key_offsets[str(path)] = max(
+                int(key_offsets.get(str(path)) or 0), committed_offset,
+            )
 
-    attempted.update(attempted_now)
+    attempted.update(target_keys)
     recovered = sorted(
         key for key in target_keys
         if isinstance(
@@ -973,6 +1033,10 @@ def backfill_same_station_aviation_high_water_from_journal(
         "last_skipped_capture_proven_station_dates": sorted(
             skipped_capture_proven_keys
         ),
+        "last_baseline_initialized_station_dates": sorted(
+            baseline_initialized_keys
+        ),
+        "journal_offsets_by_station_date": stored_offsets,
         "read_only_journal": True,
     })
     state["same_station_aviation_high_water_migration"] = migration
@@ -988,6 +1052,9 @@ def backfill_same_station_aviation_high_water_from_journal(
         "skipped_future_station_dates": sorted(skipped_future_keys),
         "skipped_capture_proven_station_dates": sorted(
             skipped_capture_proven_keys
+        ),
+        "baseline_initialized_station_dates": sorted(
+            baseline_initialized_keys
         ),
         "journal_mutated": False,
     }
