@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "fe20c0b6abeea17e8d6050cc6181431ffe69d7e3c6eadfc3740553a3bab9b439"
+      "sha256": "86134c185f6b4a79ba31f77e4edad05ff8eafe45775b267885ca980a6136e70b"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -107,6 +107,16 @@
       "sha256": "3df27675203777b1b283d36fe92877ad0d7c608f5ec336cb3cd212dfa93eac0e"
     },
     {
+      "path": "deploy/systemd/weather-missed-opportunity-shadow.service",
+      "installed_path": "/etc/systemd/system/weather-missed-opportunity-shadow.service",
+      "sha256": "916baeb640cfb2143b0aa2098cf15cf04c9088c690ee378cb62ede81a316f964"
+    },
+    {
+      "path": "deploy/systemd/weather-missed-opportunity-shadow.timer",
+      "installed_path": "/etc/systemd/system/weather-missed-opportunity-shadow.timer",
+      "sha256": "a185e1600ecf9262c956960016b63dac1229f37c16532244ef94a553df8bfc65"
+    },
+    {
       "path": "deploy/tmpfiles/weather-paper-operator-digest.conf",
       "installed_path": "/etc/tmpfiles.d/weather-paper-operator-digest.conf",
       "sha256": "bd0d6249828df25e99a1151ad32f252994fbaf5d5d22a9f5da0d946eafdac516"
@@ -136,6 +146,10 @@
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
       "sha256": "7ffbf853492b39c3f1322dd969fbdee2dc76499aa4e53a75fcf928ab50db7bdd"
+    },
+    {
+      "path": "work/build_missed_opportunity_shadow_v1.py",
+      "sha256": "e0228900d3ddbd847f14f712dbeb809ea89204eb3eb1ca0cafac6d2326d5f692"
     },
     {
       "path": "work/build_city_station_day_health.py",

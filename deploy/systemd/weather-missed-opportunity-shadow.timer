@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh Polymeteo missed-opportunity shadow research
+
+[Timer]
+OnBootSec=10min
+OnUnitActiveSec=15min
+AccuracySec=30s
+Persistent=true
+Unit=weather-missed-opportunity-shadow.service
+
+[Install]
+WantedBy=timers.target
+

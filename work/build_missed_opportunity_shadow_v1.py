@@ -325,11 +325,12 @@ def main() -> int:
     for row in rows:
         _append_jsonl(args.ledger, row)
     ledger_rows = list(_jsonl([args.ledger])) if args.ledger.exists() else []
+    report_date = args.report_date or datetime.now(timezone.utc).date().isoformat()
     payload = {
         "schema_version": "missed_opportunity_shadow_v1",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "new_rows": len(rows),
-        "daily_report": daily_report(ledger_rows, report_date=args.report_date),
+        "daily_report": daily_report(ledger_rows, report_date=report_date),
         "incremental_state": {
             "last_scan_records": next_state["last_scan_records"],
             "backlog_suppressed": bool(next_state["backlog_suppressed_paths"]),

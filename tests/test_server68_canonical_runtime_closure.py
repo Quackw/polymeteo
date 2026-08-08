@@ -28,6 +28,7 @@ SERVER68_CLOSURE = {
     "work/build_heating_ceiling_peak_radar.py",
     "work/build_heating_strength_remaining_gain_radar.py",
     "work/build_multi_degree_choice_shadow.py",
+    "work/build_missed_opportunity_shadow_v1.py",
     "work/build_next_degree_remaining_gain_shadow.py",
     "work/build_overnight_profit_audit.py",
     "work/build_priority_city_comparison.py",

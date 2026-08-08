@@ -143,6 +143,10 @@
       "sha256": "7ffbf853492b39c3f1322dd969fbdee2dc76499aa4e53a75fcf928ab50db7bdd"
     },
     {
+      "path": "work/build_missed_opportunity_shadow_v1.py",
+      "sha256": "e0228900d3ddbd847f14f712dbeb809ea89204eb3eb1ca0cafac6d2326d5f692"
+    },
+    {
       "path": "work/build_compact_strategy_portfolio_shadow.py",
       "sha256": "75cbdc69776d3739ab9700c09e7f16c91051c39c7b263505e54831e56dce0225"
     },
