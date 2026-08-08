@@ -3449,6 +3449,10 @@ def _compact_journal_candidate(value: Any) -> dict[str, Any] | None:
             )
         },
         "economics": value.get("economics"),
+        # Retained for downstream research only.  The missed-opportunity layer
+        # must know the contemporaneous contract reasons; reconstructing them
+        # after the outcome would introduce look-ahead bias.
+        "monetary_shadow_contract": value.get("monetary_shadow_contract"),
     }
 
 

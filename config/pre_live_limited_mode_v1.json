@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "mode": "pre_live_default_off",
+  "safety": {
+    "live_enabled": false,
+    "order_submission_enabled": false,
+    "telegram_trading_actions_enabled": false,
+    "risk_changes_authorized": false,
+    "explicit_user_confirmation_recorded": false,
+    "safe_after_restart_required": true
+  },
+  "risk_envelope": {
+    "allowed_sides": [],
+    "allowlisted_station_dates": [],
+    "max_order_usd": 0.0,
+    "max_open_position_usd": 0.0,
+    "daily_stake_cap_usd": 0.0,
+    "daily_loss_cap_usd": 0.0,
+    "total_live_cap_usd": 0.0,
+    "max_orders_per_day": 0
+  },
+  "required_gates": {
+    "kill_switch_path": "data/auto_bot_kill_switch",
+    "kill_switch_must_be_armed_before_staging": true,
+    "runtime_health_must_be_proven": true,
+    "fresh_executable_books_must_be_proven": true,
+    "after_cost_edge_must_be_positive": true,
+    "official_settlement_identity_must_be_proven": true,
+    "audit_journal_required": true,
+    "rollback_verified_required": true,
+    "operator_alerting_verified_required": true
+  },
+  "evidence_admission": {
+    "minimum_new_causal_official_closes": 20,
+    "positive_after_costs_required": true,
+    "single_best_case_dominance_forbidden": true,
+    "current_profit_proven": false
+  },
+  "paths": {
+    "audit_journal": "data/pre_live_operator_audit.jsonl",
+    "runbook": "docs/PRE_LIVE_LIMITED_MODE_RUNBOOK_2026-08-08.md"
+  }
+}

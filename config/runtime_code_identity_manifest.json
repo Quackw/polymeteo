@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-paper-operator-digest-v2-quality-gate-canary-20260808",
+  "manifest_id": "server68-missed-opportunity-shadow-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "a430b2efddbcea18c25c0231d6a88df4792c1efdac12e22085be77fc3ccb36ea"
+      "sha256": "fe20c0b6abeea17e8d6050cc6181431ffe69d7e3c6eadfc3740553a3bab9b439"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -135,7 +135,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "73d35a2ff387421213c403deb76a402c4d9504377cfcbf67a1e68c8f49910604"
+      "sha256": "7ffbf853492b39c3f1322dd969fbdee2dc76499aa4e53a75fcf928ab50db7bdd"
     },
     {
       "path": "work/build_city_station_day_health.py",
