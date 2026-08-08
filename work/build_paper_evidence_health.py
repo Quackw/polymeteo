@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -86,19 +87,33 @@ def finite_float(value: Any) -> float | None:
 
 
 def latest_screenshot18_replay(outputs: Path) -> tuple[Path | None, dict[str, Any]]:
-    """Return the newest immutable 18-case replay without inventing a latest file."""
+    """Return the highest immutable replay version, never the newest mtime.
 
-    candidates = [
-        path
-        for path in outputs.glob("screenshot18_causal_replay_v*.json")
-        if path.is_file()
-    ]
+    Historical replay artifacts are intentionally retained.  Copying or
+    restoring an older file can refresh its filesystem mtime, so mtime is not
+    a safe authority for the causal evidence frontier.
+    """
+
+    version_pattern = re.compile(
+        r"^screenshot18_causal_replay_v(?P<version>[0-9]+)(?:_[^.]+)?\.json$"
+    )
+    candidates: list[tuple[int, str, str, Path]] = []
+    for path in outputs.glob("screenshot18_causal_replay_v*.json"):
+        if not path.is_file():
+            continue
+        match = version_pattern.match(path.name)
+        if match is None:
+            continue
+        payload = read_json(path)
+        candidates.append((
+            int(match.group("version")),
+            str(payload.get("generated_at_utc") or ""),
+            path.name,
+            path,
+        ))
     if not candidates:
         return None, {}
-    try:
-        path = max(candidates, key=lambda candidate: candidate.stat().st_mtime_ns)
-    except OSError:
-        return None, {}
+    _version, _generated_at, _name, path = max(candidates)
     return path, read_json(path)
 
 

@@ -172,7 +172,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "81d0fd7a6450aa40733f87a2ebcf9459471bd067deae1ad79f1faf98ef363e3e"
+      "sha256": "03bf65e64ced9e1a0c9dbd01fc492a0d53e818335accf8b599049924f82314d8"
     },
     {
       "path": "work/build_peak_timing_shadow.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-fresh-exit-evidence-v1-20260808",
+  "manifest_id": "server68-replay-version-authority-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

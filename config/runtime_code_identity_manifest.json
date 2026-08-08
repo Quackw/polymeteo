@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-fresh-exit-evidence-v1-canary-20260808",
+  "manifest_id": "server68-replay-version-authority-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "f710302229fa8c8c4878422e1a913cb943b3c24e91e9639cb729d2db8a3f468b"
+      "sha256": "7b2f53af5c0a5e74488ee1e3ebecb21b1d7410339afdf8c26f74b8ebed111779"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -97,7 +97,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "81d0fd7a6450aa40733f87a2ebcf9459471bd067deae1ad79f1faf98ef363e3e"
+      "sha256": "03bf65e64ced9e1a0c9dbd01fc492a0d53e818335accf8b599049924f82314d8"
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",

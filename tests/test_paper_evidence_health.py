@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import json
 import hashlib
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 import subprocess
 import sys
 from types import SimpleNamespace
 
-from work.build_paper_evidence_health import build
+from work.build_paper_evidence_health import build, latest_screenshot18_replay
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -422,6 +423,30 @@ def test_screenshot18_replay_remains_no_evidence_until_all_inputs_are_causal(
         "local_date": "2026-07-31",
         "missing_input_evidence": ["same_generation_weather_model_books"],
     }
+
+
+def test_screenshot18_replay_uses_highest_version_not_refreshed_old_mtime(
+    tmp_path: Path,
+) -> None:
+    guarded = tmp_path / "screenshot18_causal_replay_v39_station_day_guard.json"
+    stale_false_positive = (
+        tmp_path / "screenshot18_causal_replay_v10_opkc_raw.json"
+    )
+    write_json(guarded, {
+        "generated_at_utc": "2026-08-07T10:42:41+00:00",
+        "marker": "five_of_eighteen_station_day_guard",
+    })
+    write_json(stale_false_positive, {
+        "generated_at_utc": "2026-08-07T09:36:37+00:00",
+        "marker": "obsolete_six_of_eighteen",
+    })
+    newer_mtime = guarded.stat().st_mtime + 3600
+    os.utime(stale_false_positive, (newer_mtime, newer_mtime))
+
+    selected_path, selected = latest_screenshot18_replay(tmp_path)
+
+    assert selected_path == guarded
+    assert selected["marker"] == "five_of_eighteen_station_day_guard"
 
 
 def test_critical_storage_pressure_is_broken_before_writes_fail(
