@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-replay-version-authority-v1-canary-20260808",
+  "manifest_id": "server68-forward-pnl-concentration-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "7b2f53af5c0a5e74488ee1e3ebecb21b1d7410339afdf8c26f74b8ebed111779"
+      "sha256": "8b7b8d9b20d75f0e35018f7794fce5e9458741665322224074a62c89a0fa36a2"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -97,11 +97,11 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "03bf65e64ced9e1a0c9dbd01fc492a0d53e818335accf8b599049924f82314d8"
+      "sha256": "8e3046a0185eb68c222cb3d59de485e2d06fd64393d2e2d0a727be2abc20ff0a"
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",
-      "sha256": "5299738b47afffbdd283a0117ac3cdeb07296cff85f25e3030e09001b3c6cf76"
+      "sha256": "04bf47cc5fa53617ebdc5cb8c765f19cdf2b65c4443ce16375a2b5bedc0fe19c"
     },
     {
       "path": "work/build_herbie_live_fusion.py",

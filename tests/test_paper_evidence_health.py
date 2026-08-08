@@ -1420,6 +1420,11 @@ def test_v12_forward_score_is_explicit_health_evidence(tmp_path: Path) -> None:
                     "hold_pnl_after_entry_costs_usd": -0.12,
                 },
             },
+            "pnl_concentration": {
+                "status": "SINGLE_CASE_DOMINATED",
+                "pnl_excluding_best_case_usd": -1.12,
+                "decision_influence": False,
+            },
             "profit_proven": False,
         }},
     })
@@ -1434,6 +1439,9 @@ def test_v12_forward_score_is_explicit_health_evidence(tmp_path: Path) -> None:
     assert forward["evidence"]["scored_diagnostic_outcomes"][
         "selection_more_than_120m_before_p10"
     ]["losses"] == 1
+    assert forward["evidence"]["pnl_concentration"]["status"] == (
+        "SINGLE_CASE_DOMINATED"
+    )
     assert checks["v12_promotion_gate"]["evidence"]["forward_officially_scored"] == 2
 
 

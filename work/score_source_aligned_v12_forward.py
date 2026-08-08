@@ -32,7 +32,7 @@ from work.compare_v11_v12_causal import (  # noqa: E402
     score_v12,
 )
 
-SCHEMA = "source_aligned_v12_forward_score_v3"
+SCHEMA = "source_aligned_v12_forward_score_v4"
 STATE_SCHEMA = "source_aligned_v12_forward_state_v1"
 
 
@@ -42,6 +42,70 @@ def _num(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if math.isfinite(number) else None
+
+
+def pnl_concentration_evidence(
+    scored: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Describe whether positive paper PnL depends on one lucky case.
+
+    This is observation-only evidence.  It does not alter the frozen
+    selection, settlement score, or promotion gate.
+    """
+
+    rows: list[tuple[float, str, str]] = []
+    for row in scored:
+        result = row.get("score") if isinstance(row.get("score"), dict) else {}
+        value = _num(result.get("hold_pnl_after_entry_costs_usd"))
+        if value is None:
+            continue
+        rows.append((
+            value,
+            str(row.get("station") or ""),
+            str(row.get("market_date") or ""),
+        ))
+    if not rows:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "no_officially_scored_cases",
+            "scored_cases": 0,
+            "decision_influence": False,
+        }
+
+    total = round(sum(value for value, _station, _date in rows), 6)
+    best_value, best_station, best_date = max(rows)
+    without_best = round(total - best_value, 6)
+    positive_gross = sum(
+        value for value, _station, _date in rows if value > 0.0
+    )
+    best_share = (
+        round(best_value / positive_gross, 6)
+        if best_value > 0.0 and positive_gross > 0.0 else None
+    )
+    if total <= 0.0:
+        status = "NONPOSITIVE_TOTAL"
+        reason = "total_pnl_not_positive"
+    elif without_best <= 0.0:
+        status = "SINGLE_CASE_DOMINATED"
+        reason = "positive_total_disappears_when_best_case_removed"
+    else:
+        status = "POSITIVE_WITHOUT_BEST_CASE"
+        reason = "positive_total_survives_best_case_removal"
+    return {
+        "status": status,
+        "reason": reason,
+        "scored_cases": len(rows),
+        "total_pnl_after_entry_costs_usd": total,
+        "best_case": {
+            "station": best_station,
+            "market_date": best_date,
+            "pnl_after_entry_costs_usd": round(best_value, 6),
+        },
+        "pnl_excluding_best_case_usd": without_best,
+        "best_case_share_of_positive_gross_pnl": best_share,
+        "decision_influence": False,
+        "all_cases_retained": True,
+    }
 
 
 def canonical_json(value: Any) -> str:
@@ -593,6 +657,7 @@ def cohort_summary(
     pending = [row for row in results if (row.get("score") or {}).get("status") != "scored"]
     days = sorted({str(row.get("market_date")) for row in scored})
     pnl = round(sum(float(row["score"]["hold_pnl_after_entry_costs_usd"]) for row in scored), 6)
+    pnl_concentration = pnl_concentration_evidence(scored)
     sample_complete = len(scored) >= required_closed and len(days) >= required_days
     evidence_proven = sum(decision_evidence_valid(row) for row in results)
     decision_evidence_complete = evidence_proven == len(results)
@@ -640,6 +705,7 @@ def cohort_summary(
         "scored_diagnostic_outcomes": dict(sorted(
             diagnostic_outcomes.items()
         )),
+        "pnl_concentration": pnl_concentration,
         "profit_proven": (
             sample_complete and decision_evidence_complete and pnl > 0.0
         ),

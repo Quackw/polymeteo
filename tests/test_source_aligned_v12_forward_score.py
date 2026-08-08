@@ -237,6 +237,44 @@ def test_selection_diagnostics_are_observation_only_and_do_not_change_score():
     assert diagnostics["all_observations_retained"] is True
 
 
+def test_pnl_concentration_exposes_single_lucky_case_without_changing_gate():
+    rows = [
+        {
+            "station": "KSFO",
+            "market_date": "2026-08-07",
+            "score": {"hold_pnl_after_entry_costs_usd": 32.284833},
+        },
+        {
+            "station": "KLAX",
+            "market_date": "2026-08-07",
+            "score": {"hold_pnl_after_entry_costs_usd": -1.04963},
+        },
+        {
+            "station": "KSEA",
+            "market_date": "2026-08-07",
+            "score": {"hold_pnl_after_entry_costs_usd": -1.04654},
+        },
+        {
+            "station": "CYYZ",
+            "market_date": "2026-08-07",
+            "score": {"hold_pnl_after_entry_costs_usd": -10.471164},
+        },
+    ]
+
+    evidence = score.pnl_concentration_evidence(rows)
+
+    assert evidence["status"] == "SINGLE_CASE_DOMINATED"
+    assert evidence["total_pnl_after_entry_costs_usd"] == 19.717499
+    assert evidence["best_case"] == {
+        "station": "KSFO",
+        "market_date": "2026-08-07",
+        "pnl_after_entry_costs_usd": 32.284833,
+    }
+    assert evidence["pnl_excluding_best_case_usd"] == -12.567334
+    assert evidence["best_case_share_of_positive_gross_pnl"] == 1.0
+    assert evidence["decision_influence"] is False
+
+
 def test_forward_score_attributes_expensive_no_and_missing_exit(
     tmp_path: Path,
 ):

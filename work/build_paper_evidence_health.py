@@ -1156,6 +1156,9 @@ def build(
                     v12_forward_summary.get("scored_diagnostic_outcomes")
                     or {}
                 ),
+                "pnl_concentration": (
+                    v12_forward_summary.get("pnl_concentration") or {}
+                ),
                 "profit_proven": v12_forward_summary.get("profit_proven") is True,
             },
         ),
