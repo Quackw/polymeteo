@@ -1338,6 +1338,43 @@ def test_observation_board_preserves_fahrenheit_market_unit() -> None:
     assert requests[0]["source_kind"] == "wu_daily_history"
 
 
+def test_observation_only_station_day_without_market_is_retained_explicitly(
+    tmp_path: Path,
+) -> None:
+    requests = closeouts.observation_board_requests({"events": [{
+        "icao": "ZGGG",
+        "local_date": "2026-08-08",
+        "market_unit": None,
+        "event_slug": "",
+        "weather": {"settlement_station": "ZGGG"},
+    }]})
+    assert requests[0]["request_error"] == (
+        "observation_only_station_day_without_market_contract"
+    )
+    board = closeouts.build(
+        {}, executor_root=tmp_path, hko_archive=tmp_path / "missing-hko",
+        collected_at="2026-08-08T13:00:00Z",
+        additional_requests=requests,
+    )
+    passport = board["passports"]["ZGGG|2026-08-08"]
+    assert passport["status"] == "NO_EVIDENCE"
+    assert passport["reason"] == (
+        "observation_only_station_day_without_market_contract"
+    )
+    assert passport["observed_event_slugs"] == []
+
+
+def test_market_event_without_temperature_unit_remains_contract_gap() -> None:
+    requests = closeouts.observation_board_requests({"events": [{
+        "icao": "ZGGG",
+        "local_date": "2026-08-08",
+        "market_unit": None,
+        "event_slug": "highest-temperature-in-guangzhou-on-august-8-2026",
+        "weather": {"settlement_station": "ZGGG"},
+    }]})
+    assert requests[0]["request_error"] == "market_temperature_unit_missing"
+
+
 def test_unknown_airport_position_does_not_silently_default_to_wu() -> None:
     airport = {"active_positions": {
         "XXXX|2026-08-03": {

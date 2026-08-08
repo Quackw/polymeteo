@@ -834,8 +834,17 @@ def build(
         row.get("reason") in expected_closeout_pending_reasons
         for row in closeout_no_evidence_rows
     )
+    closeout_observation_only_without_market = sum(
+        row.get("reason")
+        == "observation_only_station_day_without_market_contract"
+        and not row.get("observed_event_slugs")
+        and set(row.get("request_origins") or []) == {"observation_board"}
+        for row in closeout_no_evidence_rows
+    )
     closeout_unexpected_missing = (
-        len(closeout_no_evidence_rows) - closeout_expected_pending
+        len(closeout_no_evidence_rows)
+        - closeout_expected_pending
+        - closeout_observation_only_without_market
     )
     closeout_board_summary = (
         official_closeouts.get("summary")
@@ -1704,7 +1713,7 @@ def build(
             else "NO_EVIDENCE",
             "all_requested_station_date_official_daily_maxima_finalized_and_archived"
             if closeout_passports and closeout_proven == len(closeout_passports)
-            else "registered_closeouts_pending_publication_no_overdue_gap"
+            else "registered_closeouts_pending_or_observation_only_no_overdue_gap"
             if closeout_no_evidence_rows and closeout_unexpected_missing == 0
             else "one_or_more_station_date_official_weather_closeouts_lack_evidence"
             if closeout_proven
@@ -1718,6 +1727,9 @@ def build(
                 "proven_total": closeout_proven,
                 "no_evidence_total": len(closeout_no_evidence_rows),
                 "expected_pending": closeout_expected_pending,
+                "observation_only_without_market_contract": (
+                    closeout_observation_only_without_market
+                ),
                 "unexpected_missing": closeout_unexpected_missing,
             },
         ),

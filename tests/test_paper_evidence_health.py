@@ -743,6 +743,7 @@ def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None
         "proven_total": 1,
         "no_evidence_total": 1,
         "expected_pending": 0,
+        "observation_only_without_market_contract": 0,
         "unexpected_missing": 1,
     }
     checks = {row["invariant"]: row for row in report["checks"]}
@@ -773,7 +774,7 @@ def test_not_due_official_closeouts_are_explicit_pending_not_missing(
     )
     assert check_row["state"] == "NO_EVIDENCE"
     assert check_row["reason"] == (
-        "registered_closeouts_pending_publication_no_overdue_gap"
+        "registered_closeouts_pending_or_observation_only_no_overdue_gap"
     )
     assert check_row["evidence"] == {
         "total_passports": 2,
@@ -782,6 +783,7 @@ def test_not_due_official_closeouts_are_explicit_pending_not_missing(
         "proven_total": 0,
         "no_evidence_total": 2,
         "expected_pending": 2,
+        "observation_only_without_market_contract": 0,
         "unexpected_missing": 0,
     }
 
@@ -809,9 +811,41 @@ def test_preliminary_noaa_closeout_is_expected_pending_not_missing(
     )
     assert check_row["state"] == "NO_EVIDENCE"
     assert check_row["reason"] == (
-        "registered_closeouts_pending_publication_no_overdue_gap"
+        "registered_closeouts_pending_or_observation_only_no_overdue_gap"
     )
     assert check_row["evidence"]["expected_pending"] == 1
+    assert check_row["evidence"]["unexpected_missing"] == 0
+
+
+def test_observation_only_station_day_is_not_an_unexpected_closeout_gap(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "official_weather_closeouts/latest.json", {
+        "summary": {"requested": 1, "retained_unrequested": 0},
+        "passports": {
+            "ZGGG|2026-08-08": {
+                "status": "NO_EVIDENCE",
+                "reason": (
+                    "observation_only_station_day_without_market_contract"
+                ),
+                "request_origins": ["observation_board"],
+                "observed_event_slugs": [],
+                "source_finalized": False,
+            },
+        },
+    })
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "official_weather_closeout_passports"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["reason"] == (
+        "registered_closeouts_pending_or_observation_only_no_overdue_gap"
+    )
+    assert check_row["evidence"][
+        "observation_only_without_market_contract"
+    ] == 1
+    assert check_row["evidence"]["expected_pending"] == 0
     assert check_row["evidence"]["unexpected_missing"] == 0
 
 

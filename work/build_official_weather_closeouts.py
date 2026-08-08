@@ -636,6 +636,19 @@ def observation_board_requests(payload: Any) -> list[dict[str, Any]]:
             row["observed_event_slugs"].append(slug)
         if market_unit not in {"C", "F"}:
             row["request_error"] = "market_temperature_unit_missing"
+    for row in rows.values():
+        # A source-only station/day can legitimately be present on the
+        # observation board before (or without) a Polymarket event.  Retain it
+        # explicitly, but do not mislabel the absence of a market unit as a
+        # failed official closeout.  If an event slug exists, a missing unit is
+        # still a real market-contract gap.
+        if (
+            row.get("market_temperature_unit") not in {"C", "F"}
+            and not row.get("observed_event_slugs")
+        ):
+            row["request_error"] = (
+                "observation_only_station_day_without_market_contract"
+            )
     return [rows[key] for key in sorted(rows)]
 
 
