@@ -381,6 +381,11 @@ def source_health(
     local_date = str(event.get("local_date") or "")
     phase = "current_day" if capture_date == local_date else "future_day" if local_date > capture_date else "past_day"
     weather_status = str(weather.get("source_status") or event.get("source_status") or "source_missing")
+    source_conflicts: list[str] = []
+    operational_running = weather.get("operational_running_daily_max_c")
+    official_running = weather.get("official_history_running_daily_max_c")
+    if "conflict" in weather_status.lower():
+        source_conflicts.append("operational_vs_official_running_max_conflict")
     captured = _parse_time(captured_at_utc)
     local_minutes_after_midnight: int | None = None
     if captured is not None and timezone_name:
@@ -435,6 +440,12 @@ def source_health(
     if contradictions:
         status = "BROKEN"
         reason = "station_day_contract_contradiction"
+    elif source_conflicts:
+        # A provisional divergence is not a corrupt station/date contract,
+        # but it is also not proof that the observed degree is settled.  Keep
+        # both observations and expose NO_EVIDENCE instead of a false green.
+        status = "NO_EVIDENCE"
+        reason = "station_day_source_conflict_observed"
     elif missing:
         status = "NO_EVIDENCE"
         reason = "station_day_contract_incomplete"
@@ -455,11 +466,13 @@ def source_health(
             "settlement_station": actual_settlement or None,
             "market_bucket_rule": actual_bucket or None,
             "source_status": weather_status,
-            "operational_running_daily_max_c": weather.get(
-                "operational_running_daily_max_c"
-            ),
-            "official_history_running_daily_max_c": weather.get(
-                "official_history_running_daily_max_c"
+            "operational_running_daily_max_c": operational_running,
+            "official_history_running_daily_max_c": official_running,
+            "running_max_delta_c": (
+                round(float(operational_running) - float(official_running), 4)
+                if isinstance(operational_running, (int, float))
+                and isinstance(official_running, (int, float))
+                else None
             ),
             "date_aligned": weather.get("date_aligned"),
             "observation_age_minutes": weather.get("observation_age_minutes"),
@@ -470,6 +483,7 @@ def source_health(
             "source_day_rollover_pending": rollover_pending,
         },
         "contradictions": contradictions,
+        "source_conflicts": source_conflicts,
         "missing_evidence": missing,
     }
 

@@ -171,6 +171,10 @@
       "sha256": "9c3b2c61fb0c47bc9bac16eafaac68558deafdce09aa8d4f8e10f3393466e3d0"
     },
     {
+      "path": "work/build_city_station_day_health.py",
+      "sha256": "8947523beaa68b974f1390b46cde685ddfa3e9c4b020820d52fd23e59afa6e04"
+    },
+    {
       "path": "work/build_paper_evidence_health.py",
       "sha256": "9679e4437b3fa5b3be282931b46b87add7c13bb138611f9dbd61a55b57302caf"
     },
@@ -391,7 +395,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-airport-strategy-risk-diagnostics-v1-20260808",
+  "manifest_id": "server68-city-source-conflict-health-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

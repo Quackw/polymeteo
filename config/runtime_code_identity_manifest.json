@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-airport-strategy-risk-diagnostics-v1-canary-20260808",
+  "manifest_id": "server68-city-source-conflict-health-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "3c06194bc21549e08dcb91aad15c85679e37984d586493b82d253e83f21ef336"
+      "sha256": "32f1e5fa2d72764ccaad4d148bc47b2e1f61597e1f9f1ac6f811f6ba6c0e37dd"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -94,6 +94,10 @@
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
       "sha256": "491d296d5496484b707b96d34e3ade714cc8f6f0dbb9a80f7c0eafc632fd08b0"
+    },
+    {
+      "path": "work/build_city_station_day_health.py",
+      "sha256": "8947523beaa68b974f1390b46cde685ddfa3e9c4b020820d52fd23e59afa6e04"
     },
     {
       "path": "work/build_paper_evidence_health.py",

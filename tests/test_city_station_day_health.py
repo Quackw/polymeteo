@@ -95,6 +95,15 @@ def test_source_health_preserves_operational_and_official_running_maxima() -> No
 
     assert actual["operational_running_daily_max_c"] == 32.0
     assert actual["official_history_running_daily_max_c"] == 31.0
+    assert actual["running_max_delta_c"] == 1.0
+    assert row["source_contract"]["source_conflicts"] == [
+        "operational_vs_official_running_max_conflict"
+    ]
+    assert row["source_contract"]["status"] == "NO_EVIDENCE"
+    assert row["source_contract"]["reason"] == (
+        "station_day_source_conflict_observed"
+    )
+    assert row["status"] == "NO_EVIDENCE"
 
 
 def test_wrong_market_bucket_rule_is_broken() -> None:

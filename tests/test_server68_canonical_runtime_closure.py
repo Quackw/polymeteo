@@ -17,6 +17,7 @@ SERVER68_CLOSURE = {
     "work/build_airport_degree_transition_shadow_v1.py",
     "work/build_b05_b06_contradiction_replay.py",
     "work/build_b05_prospective_scorecard.py",
+    "work/build_city_station_day_health.py",
     "work/build_causal_candidate_journal.py",
     "work/build_confirmed_heating_cheap_next_degree.py",
     "work/build_degree_choice_shadow.py",
