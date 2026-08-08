@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-v12-post-selection-source-conflict-v3-canary-20260808",
+  "manifest_id": "server68-v12-retained-position-books-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "2e5c860ca2c64c3288cf5f2f4bcb8ab720fe496307c1ac0e71f5c62e1ea0a994"
+      "sha256": "7328a4fe71ee62fedf451bae1e95185b9dd8457125e0afc173194e73ff56d0c9"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -18,7 +18,11 @@
     },
     {
       "path": "core/atomic_probability_passport.py",
-      "sha256": "db6d90585599e906843c1561533123b4480a2c500f5e717e41c060a5fa86f7d9"
+      "sha256": "d40ac62f42cb9244875f09abf47409c3aa7b1c94f20bffaf0e22adf7bc82a736"
+    },
+    {
+      "path": "core/source_aligned_v12_shadow.py",
+      "sha256": "a57e59c67bb544277a56acdc0406fc7662978243bd933404d5826cf36e15143f"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
@@ -121,7 +125,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "d0972d1f696dd12b97fb4db3f64d984f536e99dd68ba1295c388b969633dcf73"
+      "sha256": "2653003f953b3a90d9e2ae2c008dfe99eb7d2e3d20ba03bc7d9264c42ae7ee8d"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",
@@ -132,8 +136,12 @@
       "sha256": "6228938fd13e563e22dc27dc4f53bc1a6e4d9b839982a55e34d1fc6e7f9ecf36"
     },
     {
+      "path": "work/build_source_aligned_v12_shadow.py",
+      "sha256": "28d310f9ca407bae16054708785ee320c45bf3cb89f0ae90fb42bd96850ef03e"
+    },
+    {
       "path": "work/observe_v12_replacement_economics.py",
-      "sha256": "c82465055995f025fd382a01d6a9efde6b2d887763ffd6325c8543ddbad08d94"
+      "sha256": "3af7b8db390a06fca00550a60190b98c7dbc46c5656b66e4cc8506e113e9b6f3"
     },
     {
       "path": "deploy/bin/run_b05_narrow_daily.py",

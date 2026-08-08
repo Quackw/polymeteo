@@ -61,6 +61,7 @@ def test_active_position_target_survives_market_roster_rollover(tmp_path):
         "active_paper_position": True,
         "active_position_key": "CYYZ|2026-08-07",
         "active_position_source": "airport_degree_transition_shadow_v1_state",
+        "market_roster_target": False,
         "decision_influence": False,
     }]
 
@@ -85,6 +86,58 @@ def test_active_position_flag_is_merged_into_complete_market_target() -> None:
     assert merged[0]["market_slug"] == "market-27"
     assert merged[0]["active_paper_position"] is True
     assert merged[0]["active_position_key"] == "CYYZ|2026-08-07"
+
+
+def test_v12_frozen_token_is_tracked_only_during_its_station_day(tmp_path):
+    state = tmp_path / "observer.json"
+    state.write_text(json.dumps({
+        "frozen_first_selection_by_station_date": {
+            "CYYZ|2026-08-08": {
+                "token_id": "frozen-token",
+                "bucket_label": "26",
+                "side": "YES",
+            },
+            "CYYZ|2026-08-07": {
+                "token_id": "elapsed-token",
+                "bucket_label": "25",
+                "side": "YES",
+            },
+        }
+    }))
+
+    targets = MODULE.load_tracked_shadow_position_targets(
+        state,
+        reference_utc=datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc),
+    )
+
+    assert [row["token_id"] for row in targets] == ["frozen-token"]
+    assert targets[0]["tracked_shadow_position"] is True
+    assert targets[0]["market_roster_target"] is False
+    assert targets[0]["decision_influence"] is False
+
+
+def test_tracked_token_gets_current_event_identity_without_entering_roster() -> None:
+    market = [{
+        "icao": "CYYZ", "local_date": "2026-08-08",
+        "token_id": "current-token", "event_slug": "toronto-aug-8",
+        "market_slug": "toronto-26", "market_unit": "C",
+        "market_roster_target": True,
+    }]
+    tracked = [{
+        "icao": "CYYZ", "local_date": "2026-08-08",
+        "token_id": "frozen-token", "event_slug": None,
+        "tracked_shadow_position": True,
+        "market_roster_target": False,
+        "decision_influence": False,
+    }]
+
+    aligned = MODULE.align_observation_targets_to_market_events(market, tracked)
+    merged = MODULE.merge_targets(market, aligned)
+
+    frozen = next(row for row in merged if row["token_id"] == "frozen-token")
+    assert frozen["event_slug"] == "toronto-aug-8"
+    assert frozen["market_unit"] == "C"
+    assert frozen["market_roster_target"] is False
 
 
 def test_one_dollar_fill_walks_real_asks():

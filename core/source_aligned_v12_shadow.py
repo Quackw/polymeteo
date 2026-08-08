@@ -220,6 +220,9 @@ def build_v12_event(
         "probability_surface": event.get("probability_surface"),
         "timing_passport": timing,
         "alternatives": alternatives,
+        # Evidence-only books for already frozen paper tokens that moved out
+        # of current/NO/+1/+2.  They cannot participate in degree selection.
+        "retained_position_quotes": event.get("retained_position_quotes") or [],
         "single_monetary_shadow_selection": selection,
         "promotion_gate": {
             "status": "not_ready" if promotion_reasons else "replay_ready",

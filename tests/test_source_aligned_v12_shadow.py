@@ -98,6 +98,58 @@ def test_v12_compares_all_four_roles_and_keeps_one_shadow_hypothesis() -> None:
     assert result["safety"]["orders_sent"] is False
 
 
+def test_v12_retains_exit_quote_without_adding_a_fifth_alternative() -> None:
+    source = event()
+    retained = quote("30", "YES", 0.12, 0.1)
+    retained.update({
+        "token_id": "frozen-old-token",
+        "tracked_shadow_position": True,
+        "position_key": "EHAM|2026-08-03",
+        "decision_influence": False,
+    })
+    source["retained_position_quotes"] = [retained]
+
+    result = build_v12_event(source, peak_timing=timing())
+
+    assert len(result["alternatives"]) == 4
+    assert result["retained_position_quotes"] == [retained]
+    assert result["single_monetary_shadow_selection"]["role"] == "current_yes"
+
+
+def test_unselected_retained_quote_uses_separate_journal_field(tmp_path) -> None:
+    source = event(source_status="source_missing")
+    source["retained_position_quotes"] = [{
+        "token_id": "frozen-old-token",
+        "capture_generation_id": "g-v12",
+        "best_bid": 0.1,
+        "bids_top": [{"price": 0.1, "size": 10.0}],
+        "decision_influence": False,
+    }]
+    built = build_v12_event(source, peak_timing=timing())
+    assert built["single_monetary_shadow_selection"] is None
+    board = {
+        "capture_generation_id": "g-v12",
+        "atomic_probability_formula_version": "frozen",
+        "generated_at_utc": "2026-08-03T14:00:00+00:00",
+        "events": [built],
+        "safety": {"shadow_only": True},
+    }
+
+    result = BUILDER.append_decision_journal(
+        board,
+        journal_dir=tmp_path / "journal",
+        state_path=tmp_path / "state.json",
+    )
+    record = json.loads(Path(result["path"]).read_text().splitlines()[0])
+
+    assert record["schema_version"] == "source_aligned_v12_decision_journal_v2"
+    assert record["selection_events"] == []
+    assert len(record["position_observation_events"]) == 1
+    assert record["position_observation_events"][0][
+        "retained_position_quotes"
+    ][0]["token_id"] == "frozen-old-token"
+
+
 def test_missing_bid_is_honest_entry_only_not_fabricated() -> None:
     result = build_v12_event(event(), peak_timing=timing())
     plus_two = result["alternatives"]["higher_step_2_yes"]

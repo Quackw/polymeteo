@@ -59,6 +59,12 @@ ACTIVE_POSITION_STATE = Path(
         ROOT / "outputs" / "airport_degree_transition_shadow_v1" / "state.json",
     )
 )
+V12_OBSERVER_STATE = Path(
+    os.environ.get(
+        "WEATHER_V12_REPLACEMENT_OBSERVER_STATE_PATH",
+        ROOT / "outputs" / "v12_replacement_economics_observer" / "state.json",
+    )
+)
 US_GUIDANCE_SNAPSHOTS = {
     "hrrr": ROOT / "outputs" / "us_hrrr_shadow_snapshot.json",
     "nbm": ROOT / "outputs" / "us_nbm_shadow_snapshot.json",
@@ -350,7 +356,9 @@ def load_targets(path: Path, dates: set[str] | None = None, stations: set[str] |
         if not token or token in seen:
             continue
         seen.add(token)
-        targets.append({key: row.get(key) for key in ("icao", "city", "city_slug", "local_date", "market_unit", "bucket_c", "bucket_label", "side", "token_id", "condition_id", "market_slug", "event_slug", "event_url", "min_tick", "order_min_size", "liquidity", "volume")})
+        target = {key: row.get(key) for key in ("icao", "city", "city_slug", "local_date", "market_unit", "bucket_c", "bucket_label", "side", "token_id", "condition_id", "market_slug", "event_slug", "event_url", "min_tick", "order_min_size", "liquidity", "volume")}
+        target["market_roster_target"] = True
+        targets.append(target)
     return targets
 
 
@@ -407,9 +415,118 @@ def load_active_position_targets(
             "active_paper_position": True,
             "active_position_key": str(exposure_key),
             "active_position_source": "airport_degree_transition_shadow_v1_state",
+            "market_roster_target": False,
             "decision_influence": False,
         })
     return targets
+
+
+def load_tracked_shadow_position_targets(
+    path: Path,
+    dates: set[str] | None = None,
+    stations: set[str] | None = None,
+    *,
+    reference_utc: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Keep frozen v12 paper tokens observable while their station day is open.
+
+    These are evidence-only observations.  They never enter the four-role
+    decision corridor and are not polled after the airport local day ends.
+    """
+
+    try:
+        payload = read_json_snapshot(path)
+    except (OSError, json.JSONDecodeError):
+        return []
+    frozen = (
+        payload.get("frozen_first_selection_by_station_date")
+        if isinstance(payload, dict) else {}
+    )
+    if not isinstance(frozen, dict):
+        return []
+    reference = (reference_utc or datetime.now(timezone.utc)).astimezone(
+        timezone.utc
+    )
+    targets: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for station_date, selection in frozen.items():
+        if not isinstance(selection, dict):
+            continue
+        try:
+            station, local_date = str(station_date).split("|", 1)
+        except ValueError:
+            continue
+        station = station.upper()
+        timezone_name = ICAO_TIMEZONES.get(station)
+        token = str(selection.get("token_id") or "")
+        if not station or not local_date or not timezone_name or not token:
+            continue
+        if token in seen or (dates and local_date not in dates):
+            continue
+        if stations and station not in stations:
+            continue
+        if reference.astimezone(ZoneInfo(timezone_name)).date().isoformat() != local_date:
+            continue
+        seen.add(token)
+        bucket_label = selection.get("bucket_label")
+        targets.append({
+            "icao": station,
+            "city": selection.get("city"),
+            "city_slug": None,
+            "local_date": local_date,
+            "market_unit": selection.get("market_temperature_unit"),
+            "bucket_c": fnum(bucket_label),
+            "bucket_label": bucket_label,
+            "side": selection.get("side"),
+            "token_id": token,
+            "condition_id": None,
+            "market_slug": None,
+            "event_slug": selection.get("event_slug"),
+            "event_url": None,
+            "min_tick": None,
+            "order_min_size": None,
+            "liquidity": None,
+            "volume": None,
+            "tracked_shadow_position": True,
+            "tracked_position_key": str(station_date),
+            "tracked_position_source": "v12_replacement_economics_observer_state",
+            "market_roster_target": False,
+            "decision_influence": False,
+        })
+    return targets
+
+
+def align_observation_targets_to_market_events(
+    market_targets: list[dict[str, Any]],
+    observation_targets: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Attach immutable event metadata without changing the observed token."""
+
+    by_case: dict[tuple[str, str], dict[str, Any]] = {}
+    for target in market_targets:
+        key = (
+            str(target.get("icao") or "").upper(),
+            str(target.get("local_date") or ""),
+        )
+        if key[0] and key[1] and target.get("event_slug"):
+            by_case.setdefault(key, target)
+    aligned: list[dict[str, Any]] = []
+    metadata = (
+        "city", "city_slug", "market_unit", "condition_id", "market_slug",
+        "event_slug", "event_url", "min_tick", "order_min_size",
+    )
+    for target in observation_targets:
+        row = dict(target)
+        key = (
+            str(row.get("icao") or "").upper(),
+            str(row.get("local_date") or ""),
+        )
+        source = by_case.get(key) or {}
+        for name in metadata:
+            if row.get(name) in {None, ""} and source.get(name) not in {None, ""}:
+                row[name] = source.get(name)
+        aligned.append(row)
+    return aligned
 
 
 def merge_targets(
@@ -430,8 +547,14 @@ def merge_targets(
             continue
         existing = merged[token]
         for key, value in target.items():
-            if key.startswith("active_") or key == "decision_influence":
+            if (
+                key.startswith("active_")
+                or key.startswith("tracked_")
+                or key == "decision_influence"
+            ):
                 existing[key] = value
+            elif key == "market_roster_target":
+                existing[key] = bool(existing.get(key) or value)
             elif existing.get(key) in {None, ""} and value not in {None, ""}:
                 existing[key] = value
     return [merged[token] for token in order]
@@ -1775,6 +1898,7 @@ def capture(
     dates: set[str] | None = None,
     stations: set[str] | None = None,
     active_position_state: Path | None = ACTIVE_POSITION_STATE,
+    tracked_position_state: Path | None = V12_OBSERVER_STATE,
 ) -> dict[str, Any]:
     state_path = out_dir / "state.json"
     state = read_state(state_path)
@@ -1783,7 +1907,16 @@ def capture(
         load_active_position_targets(active_position_state, dates, stations)
         if active_position_state is not None else []
     )
-    targets = enrich_targets(merge_targets(market_targets, active_targets))
+    tracked_targets = (
+        load_tracked_shadow_position_targets(
+            tracked_position_state, dates, stations,
+        )
+        if tracked_position_state is not None else []
+    )
+    observation_targets = align_observation_targets_to_market_events(
+        market_targets, [*active_targets, *tracked_targets],
+    )
+    targets = enrich_targets(merge_targets(market_targets, observation_targets))
     market_max_by_case = enforce_monotonic_market_max(
         targets,
         state.get("market_max_by_case", {})
@@ -1842,7 +1975,8 @@ def capture(
     signatures = {str(row.get("token_id")): compact_signature(row) for row in rows}
     atomic_json(state_path, {"cycle": cycle, "updated_at_utc": now_utc(), "capture_generation_id": generation_id, "signatures": signatures, "market_max_by_case": market_max_by_case, "aviation_max_by_case": aviation_max_by_case}, compact=True)
     active_rows = [row for row in rows if row.get("active_paper_position") is True]
-    summary = {"schema_version": CAPTURE_SCHEMA_VERSION, "captured_at_utc": captured_at, "capture_generation_id": generation_id, "evidence_builder_sha256": builder_sha256, "cache": str(cache), "targets": len(targets), "active_position_targets": len(active_targets), "active_position_books_ok": sum(row["fetch_status"] == "ok" for row in active_rows), "active_position_books_missing": sum(row["fetch_status"] != "ok" for row in active_rows), "ok": sum(row["fetch_status"] == "ok" for row in rows), "market_day_elapsed": sum(row["fetch_status"] == "market_day_elapsed" for row in rows), "errors": sum(row["fetch_status"] == "error" for row in rows), "written": len(changed), "heartbeat": heartbeat, "cities": len({row.get("icao") for row in rows}), "events": len({row.get("event_slug") for row in rows}), "dates": sorted({str(row.get("local_date")) for row in rows}), "journal": str(out_dir / f"books_{date}.jsonl"), "latest_snapshot": str(out_dir / "latest.json"), "latest_snapshot_rows": len(rows), "safety": {"paper_only": True, "live_enabled": False, "orders_sent": False, "telegram_sent": False, "risk_changed": False}}
+    tracked_rows = [row for row in rows if row.get("tracked_shadow_position") is True]
+    summary = {"schema_version": CAPTURE_SCHEMA_VERSION, "captured_at_utc": captured_at, "capture_generation_id": generation_id, "evidence_builder_sha256": builder_sha256, "cache": str(cache), "targets": len(targets), "active_position_targets": len(active_targets), "active_position_books_ok": sum(row["fetch_status"] == "ok" for row in active_rows), "active_position_books_missing": sum(row["fetch_status"] != "ok" for row in active_rows), "tracked_shadow_position_targets": len(tracked_targets), "tracked_shadow_position_books_ok": sum(row["fetch_status"] == "ok" for row in tracked_rows), "tracked_shadow_position_books_missing": sum(row["fetch_status"] != "ok" for row in tracked_rows), "ok": sum(row["fetch_status"] == "ok" for row in rows), "market_day_elapsed": sum(row["fetch_status"] == "market_day_elapsed" for row in rows), "errors": sum(row["fetch_status"] == "error" for row in rows), "written": len(changed), "heartbeat": heartbeat, "cities": len({row.get("icao") for row in rows}), "events": len({row.get("event_slug") for row in rows}), "dates": sorted({str(row.get("local_date")) for row in rows}), "journal": str(out_dir / f"books_{date}.jsonl"), "latest_snapshot": str(out_dir / "latest.json"), "latest_snapshot_rows": len(rows), "safety": {"paper_only": True, "live_enabled": False, "orders_sent": False, "telegram_sent": False, "risk_changed": False}}
     atomic_json(out_dir / "status.json", summary)
     return summary
 
@@ -1860,8 +1994,13 @@ def main() -> int:
         type=Path,
         default=ACTIVE_POSITION_STATE,
     )
+    parser.add_argument(
+        "--tracked-position-state",
+        type=Path,
+        default=V12_OBSERVER_STATE,
+    )
     args = parser.parse_args()
-    print(json.dumps(capture(args.cache, args.out_dir, args.workers, args.timeout, set(args.dates) if args.dates else None, {x.upper() for x in args.stations} if args.stations else None, args.active_position_state), ensure_ascii=False, sort_keys=True))
+    print(json.dumps(capture(args.cache, args.out_dir, args.workers, args.timeout, set(args.dates) if args.dates else None, {x.upper() for x in args.stations} if args.stations else None, args.active_position_state, args.tracked_position_state), ensure_ascii=False, sort_keys=True))
     return 0
 
 

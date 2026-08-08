@@ -8,7 +8,9 @@ from pathlib import Path
 from work.observe_v12_replacement_economics import (
     frozen_first_selections,
     observe,
+    quote_for_token,
     report,
+    selected_snapshot,
 )
 
 
@@ -130,6 +132,100 @@ def test_transition_records_real_bid_ask_depth_spread_and_fees(
     assert economics["new_entry"]["ask_depth_usd"] == 20.0
     assert economics["new_entry"]["entry_fee_usd"] > 0
     assert payload["safety"]["decision_influence"] is False
+
+
+def test_replacement_uses_atomic_retained_quote_after_token_leaves_corridor(
+    tmp_path: Path,
+) -> None:
+    first = record(
+        "2026-08-07T00:16:00Z", selected_role="current_yes",
+    )
+    second = record(
+        "2026-08-07T00:17:00Z", selected_role="higher_step_1_yes",
+    )
+    event = second["selection_events"][0]
+    event["alternatives"].pop("current_yes")
+    retained = quote(
+        "old-token", captured="2026-08-07T00:17:00Z", bid=0.3, ask=0.32,
+    )
+    retained.update({
+        "capture_generation_id": "2026-08-07T00:17:00Z",
+        "tracked_shadow_position": True,
+        "decision_influence": False,
+    })
+    event["retained_position_quotes"] = [retained]
+    journal = tmp_path / "journal"
+    write_records(journal / "decisions_2026-08-07.jsonl", [first, second])
+
+    payload = report(observe(config=config(), journal_dir=journal, state={}))
+
+    assert payload["summary"]["proven_replacements"] == 1
+    economics = payload["selection_transitions"][0]["replacement_economics"]
+    assert economics["status"] == "PROVEN"
+    assert economics["old_exit"]["best_bid"] == 0.3
+
+
+def test_retained_quote_requires_same_atomic_generation() -> None:
+    event = {
+        "capture_generation_id": "g-current",
+        "alternatives": {},
+        "retained_position_quotes": [{
+            "token_id": "old-token",
+            "capture_generation_id": "g-old",
+            "decision_influence": False,
+        }],
+    }
+
+    assert quote_for_token(event, "old-token") is None
+
+
+def test_no_selection_position_observation_still_marks_frozen_exit(
+    tmp_path: Path,
+) -> None:
+    first = record(
+        "2026-08-07T00:16:00Z", selected_role="current_yes",
+    )
+    retained = quote(
+        "old-token", captured="2026-08-07T00:17:00Z", bid=0.3, ask=0.32,
+    )
+    retained.update({
+        "capture_generation_id": "g-observation",
+        "tracked_shadow_position": True,
+        "decision_influence": False,
+    })
+    observation = {
+        "board_generated_at_utc": "2026-08-07T00:17:00Z",
+        "selection_events": [],
+        "position_observation_events": [{
+            "icao": "TEST",
+            "local_date": "2026-08-07",
+            "capture_generation_id": "g-observation",
+            "alternatives": {},
+            "retained_position_quotes": [retained],
+            "single_monetary_shadow_selection": None,
+        }],
+    }
+    journal = tmp_path / "journal"
+    write_records(journal / "decisions_2026-08-07.jsonl", [first, observation])
+
+    frozen = selected_snapshot(
+        first["selection_events"][0],
+        selected_at_utc="2026-08-07T00:16:00Z",
+    )
+    assert frozen is not None
+    payload = report(observe(
+        config=config(),
+        journal_dir=journal,
+        state={},
+        first_selections={"TEST|2026-08-07": frozen},
+    ))
+
+    mark = payload["latest_frozen_first_selection_exit_by_station_date"][
+        "TEST|2026-08-07"
+    ]
+    assert mark["status"] == "PROVEN"
+    assert mark["best_bid"] == 0.3
+    assert payload["summary"]["proven_frozen_first_selection_replacements"] == 0
 
 
 def test_missing_bid_is_retained_as_no_evidence(tmp_path: Path) -> None:

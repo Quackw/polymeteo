@@ -240,6 +240,21 @@ def build_atomic_probability_passport(
     events = []
     for (icao, local_date, event_slug), event_rows in sorted(groups.items()):
         first = event_rows[0]
+        # A paper token can remain observable after it falls outside the
+        # current four-role corridor.  This applies to both the current airport
+        # paper position and the frozen v12 position.  Such a row is evidence
+        # for exit/replacement only and must never change the probability
+        # surface or chosen degree.
+        decision_rows = [
+            row for row in event_rows
+            if not (
+                row.get("market_roster_target") is False
+                and (
+                    row.get("active_paper_position") is True
+                    or row.get("tracked_shadow_position") is True
+                )
+            )
+        ]
         weather = first.get("weather_facts") or {}
         source_contract = (
             weather.get("market_source_contract_v10")
@@ -283,7 +298,7 @@ def build_atomic_probability_passport(
                 bucket_rule="one_decimal_floor" if icao == "HKO" else "nearest_integer",
             )
 
-        yes_rows = [row for row in event_rows if str(row.get("side") or "").upper() == "YES"]
+        yes_rows = [row for row in decision_rows if str(row.get("side") or "").upper() == "YES"]
         yes_rows.sort(key=lambda row: (-math.inf if _interval(row)[0] is None else _interval(row)[0]))
         surface_rows = []
         if base is not None:
@@ -321,7 +336,7 @@ def build_atomic_probability_passport(
                     break
         by_side_label = {
             (str(row.get("side") or "").upper(), str(row.get("bucket_label") or "")): row
-            for row in event_rows
+            for row in decision_rows
         }
         current_yes = yes_rows[current_index] if current_index is not None else None
         next_yes = _next_contiguous_row(current_yes, yes_rows)
@@ -422,6 +437,27 @@ def build_atomic_probability_passport(
         active_position_exit_observation = any(
             row.get("active_paper_position") is True for row in event_rows
         )
+        retained_position_quotes = []
+        for row in event_rows:
+            if not (
+                row.get("active_paper_position") is True
+                or row.get("tracked_shadow_position") is True
+            ):
+                continue
+            retained_position_quotes.append({
+                **_quote(row),
+                "active_paper_position": row.get("active_paper_position") is True,
+                "tracked_shadow_position": row.get("tracked_shadow_position") is True,
+                "position_key": (
+                    row.get("active_position_key")
+                    or row.get("tracked_position_key")
+                ),
+                "position_source": (
+                    row.get("active_position_source")
+                    or row.get("tracked_position_source")
+                ),
+                "decision_influence": False,
+            })
         probability_surface_status = "available" if surface_rows else "source_missing"
         if (
             surface_rows
@@ -512,6 +548,7 @@ def build_atomic_probability_passport(
                 "active_position_exit_observation": (
                     active_position_exit_observation
                 ),
+                "retained_position_quotes": retained_position_quotes,
                 "capture_local_date": capture_local_date,
                 "weather": {
                     "source": source_contract.get("market_reference_source"),

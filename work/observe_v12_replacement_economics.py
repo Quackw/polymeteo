@@ -78,6 +78,22 @@ def quote_for_token(event: Mapping[str, Any], token_id: str) -> dict[str, Any] |
         quote = alternative.get("quote")
         if isinstance(quote, Mapping) and str(quote.get("token_id") or "") == token_id:
             return dict(quote)
+    event_generation = str(event.get("capture_generation_id") or "")
+    for quote in event.get("retained_position_quotes") or []:
+        if not isinstance(quote, Mapping):
+            continue
+        if str(quote.get("token_id") or "") != token_id:
+            continue
+        # A retained quote is useful only when it was captured atomically with
+        # this decision event.  Older or cross-generation books remain visible
+        # in the source archive but cannot prove executable economics here.
+        if (
+            not event_generation
+            or str(quote.get("capture_generation_id") or "") != event_generation
+            or quote.get("decision_influence") is not False
+        ):
+            continue
+        return dict(quote)
     return None
 
 
@@ -501,6 +517,9 @@ def observe(
             # Retain compatibility with the small pre-production fixture only;
             # the authoritative v12 journal uses selection_events.
             events = record.get("events") or []
+        position_events = record.get("position_observation_events")
+        if isinstance(position_events, list):
+            events = [*events, *position_events]
         for event in events:
             if not isinstance(event, Mapping):
                 continue

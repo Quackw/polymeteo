@@ -26,7 +26,7 @@ DEFAULT_TIMING = ROOT / "outputs/peak_timing_shadow_v2/state.json"
 DEFAULT_OUTPUT = ROOT / "outputs/source_aligned_v12_shadow/latest.json"
 DEFAULT_JOURNAL_DIR = ROOT / "outputs/source_aligned_v12_shadow/journal"
 DEFAULT_JOURNAL_STATE = ROOT / "outputs/source_aligned_v12_shadow/journal_state.json"
-JOURNAL_SCHEMA_VERSION = "source_aligned_v12_decision_journal_v1"
+JOURNAL_SCHEMA_VERSION = "source_aligned_v12_decision_journal_v2"
 
 
 def atomic_json(path: Path, payload: dict[str, Any]) -> None:
@@ -139,6 +139,16 @@ def append_decision_journal(
             for event in events
             if isinstance(event, dict)
             and event.get("single_monetary_shadow_selection") is not None
+        ],
+        # Full books for a frozen token remain observable even when a source
+        # conflict suppresses the current monetary selection.  Forward score
+        # readers intentionally ignore this separate evidence-only field.
+        "position_observation_events": [
+            event
+            for event in events
+            if isinstance(event, dict)
+            and event.get("single_monetary_shadow_selection") is None
+            and bool(event.get("retained_position_quotes"))
         ],
         "decision_influence": False,
         "safety": payload.get("safety"),

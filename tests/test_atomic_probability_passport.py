@@ -156,6 +156,87 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     assert event["model"]["forecast_models"] == ["ifs", "aifs"]
 
 
+def test_tracked_shadow_token_is_exit_evidence_not_degree_input() -> None:
+    source = payload()
+    tracked = row("40", 40, "YES", 40.0, 41.0)
+    tracked.update({
+        "token_id": "frozen-old-token",
+        "tracked_shadow_position": True,
+        "tracked_position_key": "HKO|2026-08-03",
+        "tracked_position_source": "v12_replacement_economics_observer_state",
+        "market_roster_target": False,
+        "decision_influence": False,
+    })
+    source["rows"].append(tracked)
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert event["ladder_roles"]["current_yes"]["bucket_label"] == "28"
+    assert event["ladder_roles"]["higher_step_2_yes"]["bucket_label"] == "≥30"
+    assert len(event["probability_surface"]["rows"]) == 4
+    assert len(event["market_ladder"]) == 9
+    assert event["retained_position_quotes"] == [{
+        **event["market_ladder"][-1],
+        "active_paper_position": False,
+        "tracked_shadow_position": True,
+        "position_key": "HKO|2026-08-03",
+        "position_source": "v12_replacement_economics_observer_state",
+        "decision_influence": False,
+    }]
+
+
+def test_active_paper_token_outside_roster_is_exit_evidence_not_degree_input() -> None:
+    source = payload()
+    active = row("40", 40, "YES", 40.0, 41.0)
+    active.update({
+        "token_id": "legacy-active-token",
+        "active_paper_position": True,
+        "active_position_key": "HKO|2026-08-03",
+        "active_position_source": "airport_degree_transition_shadow_v1_state",
+        "market_roster_target": False,
+        "decision_influence": False,
+    })
+    source["rows"].append(active)
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert [
+        item["bucket_label"] for item in event["probability_surface"]["rows"]
+    ] == ["≤27", "28", "29", "≥30"]
+    assert event["ladder_roles"]["current_yes"]["bucket_label"] == "28"
+    assert event["ladder_roles"]["higher_step_2_yes"]["bucket_label"] == "≥30"
+    assert len(event["market_ladder"]) == 9
+    assert event["retained_position_quotes"][0]["token_id"] == "legacy-active-token"
+    assert event["retained_position_quotes"][0]["decision_influence"] is False
+
+
+def test_malformed_evidence_only_position_cannot_claim_decision_influence() -> None:
+    source = payload()
+    malformed = row("40", 40, "YES", 40.0, 41.0)
+    malformed.update({
+        "token_id": "malformed-active-token",
+        "active_paper_position": True,
+        "market_roster_target": False,
+        "decision_influence": True,
+    })
+    source["rows"].append(malformed)
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert len(event["probability_surface"]["rows"]) == 4
+    assert event["retained_position_quotes"][0]["token_id"] == "malformed-active-token"
+    assert event["retained_position_quotes"][0]["decision_influence"] is False
+
+
 def test_herbie_requires_explicit_decision_influence_permission() -> None:
     source = payload()
     for item in source["rows"]:
