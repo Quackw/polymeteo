@@ -1,10 +1,15 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 from pathlib import Path
 
-from work.observe_v12_replacement_economics import observe, report
+from work.observe_v12_replacement_economics import (
+    frozen_first_selections,
+    observe,
+    report,
+)
 
 
 def quote(token: str, *, captured: str, bid: float | None, ask: float) -> dict:
@@ -90,6 +95,17 @@ def config() -> dict:
         "maximum_quote_age_seconds": 300.0,
         "transition_receipt_limit": 2000,
     }
+
+
+def hash_evidence(evidence: dict) -> dict:
+    material = dict(evidence)
+    material.pop("evidence_sha256", None)
+    evidence["evidence_sha256"] = hashlib.sha256(
+        json.dumps(
+            material, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
+    return evidence
 
 
 def test_transition_records_real_bid_ask_depth_spread_and_fees(
@@ -232,10 +248,229 @@ def test_v1_state_is_replayed_with_authoritative_selection_events(
 
     state = observe(config=config(), journal_dir=journal, state=legacy)
 
-    assert state["schema_version"] == "v12_replacement_economics_observer_state_v2"
+    assert state["schema_version"] == "v12_replacement_economics_observer_state_v3"
     assert state["counts"]["source_records"] == 1
     assert state["counts"]["selected_events"] == 1
     assert state["migrated_from"]["counts"]["source_records"] == 4
+
+
+def test_frozen_first_entry_is_joined_to_later_conflict_and_real_exit(
+    tmp_path: Path,
+) -> None:
+    journal = tmp_path / "journal"
+    write_records(journal / "decisions_2026-08-07.jsonl", [
+        record("2026-08-07T00:17:00Z", selected_role="higher_step_1_yes"),
+    ])
+    forward = {
+        "forward": {"cases": [{
+            "station": "TEST",
+            "market_date": "2026-08-07",
+            "selected_at_utc": "2026-08-07T00:16:00Z",
+            "capture_generation_id": "entry-generation",
+            "event": {
+                "single_monetary_shadow_selection": {
+                    "role": "current_yes",
+                    "side": "YES",
+                    "bucket_label": "current_yes",
+                    "weather_probability": 0.6,
+                },
+                "decision_evidence": hash_evidence({
+                    "all_observations_retained": True,
+                    "alternatives": {
+                        "current_yes": alternative(
+                            "current_yes", "old-token",
+                            captured="2026-08-07T00:16:00Z",
+                            bid=0.2, ask=0.25,
+                        ),
+                        "current_no": alternative(
+                            "current_no", "no-token",
+                            captured="2026-08-07T00:16:00Z",
+                            bid=0.7, ask=0.75,
+                        ),
+                        "higher_step_1_yes": alternative(
+                            "higher_step_1_yes", "new-token",
+                            captured="2026-08-07T00:16:00Z",
+                            bid=0.2, ask=0.25,
+                        ),
+                        "higher_step_2_yes": alternative(
+                            "higher_step_2_yes", "plus2-token",
+                            captured="2026-08-07T00:16:00Z",
+                            bid=0.1, ask=0.15,
+                        ),
+                    },
+                    "timing_passport": {
+                        "minutes_to_peak": {"p10": 300},
+                    },
+                    "source_integrity": {
+                        "status": "PROVEN",
+                        "code": "SOURCE_ALIGNED",
+                        "operational_running_daily_max_c": 30.0,
+                    },
+                }),
+            },
+        }]},
+    }
+    city_health = {
+        "generated_at_utc": "2026-08-07T00:18:00Z",
+        "events": [{
+            "station": "TEST",
+            "local_date": "2026-08-07",
+            "source_contract": {
+                "status": "NO_EVIDENCE",
+                "reason": "station_day_source_conflict_observed",
+                "source_conflicts": [
+                    "operational_vs_official_running_max_conflict"
+                ],
+                "actual": {
+                    "operational_running_daily_max_c": 31.0,
+                    "official_history_running_daily_max_c": 30.0,
+                    "running_max_delta_c": 1.0,
+                },
+            },
+        }],
+    }
+
+    state = observe(
+        config=config(),
+        journal_dir=journal,
+        state={
+            "schema_version": "v12_replacement_economics_observer_state_v2",
+        },
+        first_selections=frozen_first_selections(forward),
+        city_health=city_health,
+    )
+    payload = report(state, city_health)
+
+    assert state["schema_version"] == "v12_replacement_economics_observer_state_v3"
+    row = payload["post_selection_source_conflicts"][0]
+    assert row["first_selection_preceded_current_conflict"] is True
+    assert row["first_selection"]["minutes_to_p10"] == 300
+    assert row["latest_frozen_entry_exit"]["status"] == "PROVEN"
+    assert row["latest_frozen_entry_exit"]["best_bid"] == 0.3
+    assert row["last_proven_frozen_entry_exit"]["best_bid"] == 0.3
+    economics = row["latest_frozen_entry_replacement"][
+        "replacement_economics"
+    ]
+    assert economics["status"] == "PROVEN"
+    assert economics["new_entry"]["best_ask"] == 0.25
+    assert row["last_proven_frozen_entry_replacement"][
+        "replacement_economics"
+    ]["status"] == "PROVEN"
+    assert payload["post_selection_source_conflict_summary"] == {
+        "cases": 1,
+        "proven_frozen_exits": 1,
+        "no_evidence_frozen_exits": 0,
+        "proven_frozen_replacements": 1,
+    }
+    assert row["decision_influence"] is False
+    assert len(payload["post_selection_source_conflict_receipts"]) == 1
+
+    state = observe(
+        config=config(), journal_dir=journal, state=state,
+        first_selections=frozen_first_selections(forward),
+        city_health={"generated_at_utc": "2026-08-07T00:19:00Z", "events": []},
+    )
+    resolved_report = report(state, {"events": []})
+    assert resolved_report["post_selection_source_conflicts"] == []
+    assert len(resolved_report["post_selection_source_conflict_receipts"]) == 1
+
+
+def test_post_selection_conflict_keeps_missing_bid_as_no_evidence(
+    tmp_path: Path,
+) -> None:
+    journal = tmp_path / "journal"
+    write_records(journal / "decisions_2026-08-07.jsonl", [
+        record(
+            "2026-08-07T00:17:00Z",
+            selected_role="higher_step_1_yes",
+            old_bid=None,
+        ),
+    ])
+    first = {
+        "TEST|2026-08-07": {
+            "token_id": "old-token",
+            "role": "current_yes",
+            "side": "YES",
+            "bucket_label": "current_yes",
+            "shares": 5.0,
+            "stake_usd": 1.0,
+            "entry_fee_usd": 0.01,
+            "entry_average_ask": 0.2,
+            "selected_at_utc": "2026-08-07T00:16:00Z",
+        },
+    }
+    state = observe(
+        config=config(), journal_dir=journal, state={},
+        first_selections=first,
+    )
+    city_health = {
+        "generated_at_utc": "2026-08-07T00:18:00Z",
+        "events": [{
+            "station": "TEST",
+            "local_date": "2026-08-07",
+            "source_contract": {
+                "source_conflicts": ["conflict"],
+                "actual": {},
+            },
+        }],
+    }
+    row = report(state, city_health)["post_selection_source_conflicts"][0]
+    assert row["latest_frozen_entry_exit"]["status"] == "NO_EVIDENCE"
+    assert row["latest_frozen_entry_exit"]["reason"] == "missing_bid"
+    assert row["latest_frozen_entry_replacement"][
+        "replacement_economics"
+    ]["status"] == "NO_EVIDENCE"
+
+
+def test_pre_entry_quote_cannot_mark_frozen_exit(tmp_path: Path) -> None:
+    journal = tmp_path / "journal"
+    write_records(journal / "decisions_2026-08-07.jsonl", [
+        record("2026-08-07T00:17:00Z", selected_role="higher_step_1_yes"),
+    ])
+    first = {
+        "TEST|2026-08-07": {
+            "token_id": "old-token",
+            "role": "current_yes",
+            "shares": 5.0,
+            "stake_usd": 1.0,
+            "entry_fee_usd": 0.01,
+            "entry_average_ask": 0.2,
+            "selected_at_utc": "2026-08-07T00:20:00Z",
+        },
+    }
+    state = observe(
+        config=config(), journal_dir=journal, state={},
+        first_selections=first,
+    )
+    assert state["latest_frozen_first_selection_exit_by_station_date"] == {}
+    assert state["counts"]["frozen_first_selection_exit_marks"] == 0
+
+
+def test_changed_frozen_receipt_is_broken_and_original_is_retained(
+    tmp_path: Path,
+) -> None:
+    original = {
+        "token_id": "old-token",
+        "role": "current_yes",
+        "shares": 5.0,
+        "stake_usd": 1.0,
+        "entry_fee_usd": 0.01,
+        "entry_average_ask": 0.2,
+        "selected_at_utc": "2026-08-07T00:16:00Z",
+    }
+    state = observe(
+        config=config(), journal_dir=tmp_path / "journal", state={},
+        first_selections={"TEST|2026-08-07": original},
+    )
+    changed = {**original, "shares": 50.0, "stake_usd": 10.0}
+    state = observe(
+        config=config(), journal_dir=tmp_path / "journal", state=state,
+        first_selections={"TEST|2026-08-07": changed},
+    )
+    assert state["integrity_status"] == "BROKEN"
+    assert state["frozen_first_selection_by_station_date"][
+        "TEST|2026-08-07"
+    ]["shares"] == 5.0
 
 
 def test_systemd_contract_is_bounded_and_has_no_external_side_effects() -> None:
@@ -248,4 +483,6 @@ def test_systemd_contract_is_bounded_and_has_no_external_side_effects() -> None:
     assert "PrivateNetwork=true" in unit
     assert "observe_v12_replacement_economics.py" in unit
     assert "--journal-dir" in unit
+    assert "--forward-score" in unit
+    assert "--city-health" in unit
     assert "telegram" not in unit.lower()

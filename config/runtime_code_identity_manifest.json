@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-airport-regression-diagnostics-v8-canary-20260808",
+  "manifest_id": "server68-v12-post-selection-source-conflict-v3-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "9c494b6be5ec196474f919cab9ed4b8dffcbf0a1006426202f8006f779ade811"
+      "sha256": "2e5c860ca2c64c3288cf5f2f4bcb8ab720fe496307c1ac0e71f5c62e1ea0a994"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -67,7 +67,7 @@
     {
       "path": "deploy/systemd/weather-source-aligned-v12-forward-score.service",
       "installed_path": "/etc/systemd/system/weather-source-aligned-v12-forward-score.service",
-      "sha256": "f050db40199aff4036950897a043092d5cadfa838de4788b3b6e8b71e9761275"
+      "sha256": "3d27f8de34e82d5a54100ab5371c6436445596ddc9090bc4e55efa4cfe04ac4b"
     },
     {
       "path": "runtime_snapshot/run_hot_city_watch_loop.py",
@@ -133,7 +133,7 @@
     },
     {
       "path": "work/observe_v12_replacement_economics.py",
-      "sha256": "90e96a15f65e38efc158726a34830d56c8b5f11a3c1cbf317df66b12b3a077bb"
+      "sha256": "c82465055995f025fd382a01d6a9efde6b2d887763ffd6325c8543ddbad08d94"
     },
     {
       "path": "deploy/bin/run_b05_narrow_daily.py",
