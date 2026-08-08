@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "4fb82b5542e257cae4ea1bb916a91a653d34ece5f2df42cadd4af70b86a2ad0c"
+      "sha256": "5a4be2c6df7119b4746cbf285da3fbebaa6366825ac63ee988564df2dd6e2779"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -105,7 +105,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "3d869888f129eb642a037bfbf52ff96c8a5f0f9d8dd5f68713055bec050cf682"
+      "sha256": "4e4436283ee7eeaa19ecd3a9051f9af5faa004ad6547274417d995500f00b108"
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",

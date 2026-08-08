@@ -1979,13 +1979,42 @@ def test_health_snapshot_persistent_mismatch_is_broken(tmp_path: Path) -> None:
             "sha256": "not-the-current-state-hash",
         }],
     })
-    now = datetime(2026, 8, 5, 12, 5, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 5, 12, 8, tzinfo=timezone.utc)
     row = {item["invariant"]: item for item in build(tmp_path, now=now)["checks"]}[
         "health_input_snapshot"
     ]
     assert row["state"] == "BROKEN"
     assert row["reason"] == "latest_generation_or_master_hash_contradicts"
     assert row["evidence"]["transition_pending"] is False
+
+
+def test_health_snapshot_future_aligned_timestamps_are_broken(
+    tmp_path: Path,
+) -> None:
+    state_path = tmp_path / "airport_degree_transition_shadow_v1/state.json"
+    write_json(state_path, {
+        "last_capture_generation_id": "generation-1",
+        "active_positions": {},
+        "closed_positions": {},
+    })
+    write_json(tmp_path / "airport_degree_transition_shadow_v1/latest.json", {
+        "capture_generation_id": "generation-1",
+        "generated_at_utc": "2026-08-06T12:00:00Z",
+    })
+    write_json(tmp_path / "project_paper_accounting/master.json", {
+        "generated_at_utc": "2026-08-06T12:00:00Z",
+        "source_manifests": [{
+            "model_version": "airport_transition_shadow_v1",
+            "sha256": sha256(state_path),
+        }],
+    })
+    now = datetime(2026, 8, 5, 12, 0, tzinfo=timezone.utc)
+    row = {item["invariant"]: item for item in build(tmp_path, now=now)["checks"]}[
+        "health_input_snapshot"
+    ]
+    assert row["state"] == "BROKEN"
+    assert row["evidence"]["timestamps_not_future"] is False
+    assert row["evidence"]["timestamp_future"] is True
 
 
 def test_health_snapshot_older_than_fifteen_minutes_is_no_evidence(tmp_path: Path) -> None:

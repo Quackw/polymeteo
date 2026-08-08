@@ -689,8 +689,18 @@ def build(
     airport_state_generation = str(
         airport_transition_state.get("last_capture_generation_id") or ""
     )
-    airport_age = age_minutes(airport_transition.get("generated_at_utc"), now)
-    master_age = age_minutes(master.get("generated_at_utc"), now)
+    airport_generated_time = airport_transition.get("generated_at_utc")
+    master_generated_time = master.get("generated_at_utc")
+    airport_age = age_minutes(airport_generated_time, now)
+    master_age = age_minutes(master_generated_time, now)
+    input_snapshot_timestamps_not_future = all(
+        timestamp_not_future(value, now)
+        for value in (airport_generated_time, master_generated_time)
+    )
+    input_snapshot_timestamp_future = any(
+        timestamp_in_future(value, now)
+        for value in (airport_generated_time, master_generated_time)
+    )
     master_airport_manifest = next(
         (
             row for row in master.get("source_manifests") or []
@@ -722,9 +732,14 @@ def build(
     input_snapshot_transition_pending = bool(
         input_snapshot_mismatch
         and airport_age is not None
-        and airport_age <= 2.0
         and master_age is not None
-        and master_age <= 15.0
+        and input_snapshot_timestamps_not_future
+        and max(airport_age, master_age)
+        <= TRACKED_BOOK_TRANSITION_GRACE_MINUTES
+    )
+    input_snapshot_broken = bool(
+        (input_snapshot_mismatch or input_snapshot_timestamp_future)
+        and not input_snapshot_transition_pending
     )
     airport_health_invariants = {
         str(row.get("invariant")): str(row.get("status"))
@@ -1237,9 +1252,12 @@ def build(
         check(
             "health_input_snapshot",
             "BROKEN"
-            if input_snapshot_mismatch and not input_snapshot_transition_pending
+            if input_snapshot_broken
             else "PROVEN"
-            if airport_generation_aligned and airport_master_snapshot_aligned and input_snapshot_fresh
+            if airport_generation_aligned
+            and airport_master_snapshot_aligned
+            and input_snapshot_fresh
+            and input_snapshot_timestamps_not_future
             else "NO_EVIDENCE",
             "latest_generation_state_and_master_hash_are_current"
             if airport_generation_aligned and airport_master_snapshot_aligned and input_snapshot_fresh
@@ -1258,6 +1276,8 @@ def build(
                     TRACKED_BOOK_TRANSITION_GRACE_MINUTES
                 ),
                 "transition_pending": input_snapshot_transition_pending,
+                "timestamps_not_future": input_snapshot_timestamps_not_future,
+                "timestamp_future": input_snapshot_timestamp_future,
                 "airport_state_sha256": airport_state_sha256,
                 "master_manifest_state_sha256": master_airport_state_sha256 or None,
             },
