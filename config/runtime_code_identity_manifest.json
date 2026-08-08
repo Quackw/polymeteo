@@ -1,12 +1,16 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-frozen-book-transition-v1-canary-20260808",
+  "manifest_id": "server68-early-tail-value-shadow-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "2c383e1e9d248b968b4fbbb70f881cb352735bca602d522a50d37d3f0b344914"
+      "sha256": "2d3058b6ccde82b949ac2e202520244c6bf66e3e46d38b6a9da6261371eea695"
+    },
+    {
+      "path": "config/early_tail_value_shadow_v1.json",
+      "sha256": "c58157e10fdfb9634d9260a1270ba12dfeb3d6c5b53e33b9a248096aeb8cd7fe"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -27,6 +31,10 @@
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
       "sha256": "39b8ad8ca4db38a38d70db20b2817730ea3a54880b89c1ac2d035160245ceece"
+    },
+    {
+      "path": "core/early_tail_value_shadow_v1.py",
+      "sha256": "fdd61a12ffb67b26b0aa99c6c13b2b4c2b18cbaae56ddfc2d7448da226d91ebe"
     },
     {
       "path": "core/weather_market_source_contract.py",
@@ -72,6 +80,21 @@
       "path": "deploy/systemd/weather-source-aligned-v12-forward-score.service",
       "installed_path": "/etc/systemd/system/weather-source-aligned-v12-forward-score.service",
       "sha256": "397c9e3bd6a22314e8b6a43f4068ad6dcd4c6579eb8e90da8b4995968590058e"
+    },
+    {
+      "path": "deploy/systemd/weather-early-tail-value-shadow-v1.service",
+      "installed_path": "/etc/systemd/system/weather-early-tail-value-shadow-v1.service",
+      "sha256": "45049aa4a91ad3b0f1eb3c5180150cacd501631f5872301337ff7e0114e98782"
+    },
+    {
+      "path": "deploy/systemd/weather-early-tail-value-shadow-v1.timer",
+      "installed_path": "/etc/systemd/system/weather-early-tail-value-shadow-v1.timer",
+      "sha256": "2cf90e95fbd83a60d99c32be3734582e0bd368cf550eb0942ad07650aab77809"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-early-tail-value-shadow-v1.conf",
+      "installed_path": "/etc/tmpfiles.d/weather-early-tail-value-shadow-v1.conf",
+      "sha256": "df671c51ec2022e787d95f921cdfacf500bdcc360aef777ac198b7bd57228799"
     },
     {
       "path": "runtime_snapshot/run_hot_city_watch_loop.py",
@@ -242,6 +265,10 @@
     {
       "path": "work/build_exit_strategy_simulator.py",
       "sha256": "96480d0c3368e0d34b045b3b0a4ae4aeff2e09bea6f5be78ad6032b3d616bff5"
+    },
+    {
+      "path": "work/build_early_tail_value_shadow_v1.py",
+      "sha256": "d0f8281468c33d118932ea1513d751850a18028930e716acf300d83d607c6c07"
     },
     {
       "path": "work/build_source_lag_causal_journal.py",

@@ -393,9 +393,17 @@
     {
       "path": "work/build_telegram_portfolio_reconciliation.py",
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
+    },
+    {
+      "path": "core/early_tail_value_shadow_v1.py",
+      "sha256": "fdd61a12ffb67b26b0aa99c6c13b2b4c2b18cbaae56ddfc2d7448da226d91ebe"
+    },
+    {
+      "path": "work/build_early_tail_value_shadow_v1.py",
+      "sha256": "d0f8281468c33d118932ea1513d751850a18028930e716acf300d83d607c6c07"
     }
   ],
-  "manifest_id": "server68-frozen-book-transition-v1-20260808",
+  "manifest_id": "server68-early-tail-value-shadow-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

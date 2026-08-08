@@ -1,0 +1,52 @@
+{
+  "schema_version": "early_tail_value_shadow_contract_v1",
+  "strategy_id": "early_tail_value_shadow_v1",
+  "description": "Research cohort for cheap exact-bucket weather tails. Thresholds classify observations; they never block collection or authorize money.",
+  "frozen_at_utc": "2026-08-08T16:39:28Z",
+  "forward_selection_policy": "first_research_candidate_per_station_date_after_freeze",
+  "historical_control_cases_are_excluded_from_forward_acceptance": true,
+  "cohort_definition": {
+    "eligible_sides": ["YES"],
+    "maximum_average_executable_ask": 0.05,
+    "maximum_weather_probability": 0.10,
+    "require_positive_point_estimate_edge_for_research_candidate": true,
+    "require_two_sided_entry_book_for_research_candidate": true
+  },
+  "strong_candidate_evidence": {
+    "require_probability_lower_bound_above_break_even": true,
+    "require_station_lead_time_calibration": true,
+    "require_source_integrity_proven": true,
+    "require_causal_timing_passport": true,
+    "require_same_generation_four_books": true
+  },
+  "paper_accounting": {
+    "fixed_stake_usd": 1.0,
+    "continuous_sizing": false,
+    "exit_counterfactuals": [
+      "hold_to_official_settlement",
+      "recover_initial_stake",
+      "sell_half",
+      "full_fast_exit"
+    ]
+  },
+  "acceptance": {
+    "technical_closures": 20,
+    "technical_independent_local_dates": 3,
+    "provisional_cohort_size": 100,
+    "evidence_cohort_size": 300,
+    "require_positive_pnl_after_costs": true,
+    "require_positive_pnl_excluding_best_case": true,
+    "require_observed_hit_rate_above_aggregate_break_even": true,
+    "require_probability_calibration_report": true
+  },
+  "safety": {
+    "all_observations_retained": true,
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}
