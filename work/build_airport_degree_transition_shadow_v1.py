@@ -2283,6 +2283,14 @@ def _active_position_weather_alignment(
     if raw_operational_value is None:
         raw_operational_value = weather.get("running_daily_max_c")
     operational_value_c = _finite_number(raw_operational_value)
+    official_history_value_c = _finite_number(
+        weather.get("official_history_running_daily_max_c")
+    )
+    official_final_value_c = _finite_number(
+        weather.get("hko_final_daily_max_c")
+        if station == "HKO"
+        else weather.get("official_final_c")
+    )
     retained = (
         weather.get("same_station_aviation_high_water")
         if isinstance(
@@ -2298,32 +2306,50 @@ def _active_position_weather_alignment(
         == str(position.get("market_date") or event.get("local_date") or "")
         and retained_value_c is not None
     )
-    usable_values = [
-        value for value in (
-            operational_value_c,
+    finalized = weather.get("official_history_finalized") is True
+    provisional_sources = [
+        ("operational_station_day_running_max", operational_value_c),
+        (
+            "settlement_station_official_history_running_max",
+            official_history_value_c,
+        ),
+        (
+            "same_station_aviation_high_water",
             retained_value_c if retained_same_station else None,
-        )
+        ),
+    ]
+    available_provisional_sources = [
+        (name, value) for name, value in provisional_sources
         if value is not None
     ]
-    if not usable_values:
+    finalized_value_c = (
+        official_final_value_c
+        if official_final_value_c is not None
+        else official_history_value_c
+        if finalized else None
+    )
+    if finalized_value_c is not None:
+        value_c = finalized_value_c
+        value_source = "settlement_station_official_final"
+    elif available_provisional_sources:
+        # A station-day maximum cannot decrease.  Until the official final is
+        # published, the strongest causally available same-station maximum is
+        # the honest adverse fact for an open position.
+        value_source, value_c = max(
+            available_provisional_sources,
+            key=lambda item: float(item[1]),
+        )
+    else:
         return {
             "key": key, "status": "NO_EVIDENCE",
             "reason": "active_position_operational_running_max_missing",
         }
-    value_c = max(usable_values)
-    value_source = (
-        "same_station_aviation_high_water"
-        if retained_same_station
-        and (
-            operational_value_c is None
-            or float(retained_value_c) > operational_value_c + 1e-9
-        )
-        else "operational_station_day_running_max"
-    )
+    source_values = [
+        float(value) for _, value in available_provisional_sources
+    ]
     source_conflict = bool(
-        retained_same_station
-        and operational_value_c is not None
-        and abs(float(retained_value_c) - operational_value_c) >= 0.5
+        len(source_values) >= 2
+        and max(source_values) - min(source_values) >= 0.5
     )
 
     unit = str(position.get("market_temperature_unit") or event.get("market_unit") or "C").upper()
@@ -2366,12 +2392,8 @@ def _active_position_weather_alignment(
     adverse = (side == "NO" and relation == "contains") or (
         side == "YES" and relation == "above"
     )
-    finalized = weather.get("official_history_finalized") is True
     if adverse:
-        finalized_contradiction = bool(
-            finalized
-            and value_source == "operational_station_day_running_max"
-        )
+        finalized_contradiction = bool(finalized and finalized_value_c is not None)
         return {
             "key": key,
             "status": "BROKEN" if finalized_contradiction else "NO_EVIDENCE",
@@ -2380,12 +2402,19 @@ def _active_position_weather_alignment(
                 if finalized_contradiction else
                 "same_station_aviation_high_water_adverse_to_active_position"
                 if value_source == "same_station_aviation_high_water" else
+                "settlement_station_official_history_adverse_to_active_position"
+                if value_source
+                == "settlement_station_official_history_running_max" else
                 "operational_station_day_adverse_to_active_position"
             ),
             "side": side,
             "bucket_label": position.get("bucket_label"),
             "operational_running_daily_max_c": value_c,
             "raw_operational_running_daily_max_c": operational_value_c,
+            "official_history_running_daily_max_c": (
+                official_history_value_c
+            ),
+            "official_final_c": official_final_value_c,
             "same_station_aviation_high_water_c": (
                 retained_value_c if retained_same_station else None
             ),
@@ -2415,6 +2444,10 @@ def _active_position_weather_alignment(
             "bucket_label": position.get("bucket_label"),
             "operational_running_daily_max_c": value_c,
             "raw_operational_running_daily_max_c": operational_value_c,
+            "official_history_running_daily_max_c": (
+                official_history_value_c
+            ),
+            "official_final_c": official_final_value_c,
             "same_station_aviation_high_water_c": retained_value_c,
             "effective_running_daily_max_source": value_source,
             "same_station_source_conflict": source_conflict,
@@ -2433,6 +2466,8 @@ def _active_position_weather_alignment(
         "bucket_label": position.get("bucket_label"),
         "operational_running_daily_max_c": value_c,
         "raw_operational_running_daily_max_c": operational_value_c,
+        "official_history_running_daily_max_c": official_history_value_c,
+        "official_final_c": official_final_value_c,
         "same_station_aviation_high_water_c": (
             retained_value_c if retained_same_station else None
         ),
@@ -3099,6 +3134,7 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "overall_status": overall,
         "invariants": invariants,
+        "active_position_weather_alignment": active_weather_alignment,
         "no_silent_green": True,
         "safety": payload.get("safety"),
     }

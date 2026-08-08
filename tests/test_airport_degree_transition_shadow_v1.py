@@ -1995,6 +1995,96 @@ def test_health_surfaces_provisional_weather_adverse_to_active_no_position() -> 
     ]
 
 
+def test_health_surfaces_settlement_history_max_adverse_to_active_yes() -> None:
+    """The settlement-source running max must not be hidden by lower feeds."""
+
+    raw = event()
+    raw["weather"].update({
+        "operational_running_daily_max_c": 27.0,
+        "official_history_running_daily_max_c": 28.0,
+        "official_history_finalized": False,
+        "source_status": "operational_fast_available_history_conflict",
+    })
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    built.update({"market_unit": "C", "bucket_rule": "nearest_integer"})
+    state = {
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "icao": "WMKK", "settlement_station": "WMKK",
+                "market_date": "2026-08-03", "market_temperature_unit": "C",
+                "bucket_rule": "nearest_integer", "bucket_label": "27",
+                "side": "YES",
+            }
+        }
+    }
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-settlement-max-adverse",
+        "events": [built],
+        "portfolio_actions": [{
+            "exposure_key": "WMKK|2026-08-03", "action": "HOLD",
+        }],
+    }, state)
+
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "active_position_current_weather_alignment"
+    )
+    assert invariant["status"] == "NO_EVIDENCE"
+    assert (
+        "settlement_station_official_history_adverse_to_active_position"
+        in invariant["reason"]
+    )
+    row = health["active_position_weather_alignment"][0]
+    assert row["effective_running_daily_max_source"] == (
+        "settlement_station_official_history_running_max"
+    )
+    assert row["operational_running_daily_max_c"] == 28.0
+    assert row["raw_operational_running_daily_max_c"] == 27.0
+    assert row["official_history_running_daily_max_c"] == 28.0
+    assert row["same_station_source_conflict"] is True
+
+
+def test_health_uses_final_official_value_over_higher_provisional_max() -> None:
+    """Once final, preliminary source highs cannot contradict the result."""
+
+    raw = event()
+    raw["weather"].update({
+        "operational_running_daily_max_c": 32.0,
+        "official_history_running_daily_max_c": 32.0,
+        "official_final_c": 31.0,
+        "official_history_finalized": True,
+        "source_status": "official_final_available",
+    })
+    built = build_airport_transition_event(raw, peak_timing=timing())
+    built.update({"market_unit": "C", "bucket_rule": "nearest_integer"})
+    state = {
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "icao": "WMKK", "settlement_station": "WMKK",
+                "market_date": "2026-08-03", "market_temperature_unit": "C",
+                "bucket_rule": "nearest_integer", "bucket_label": "31",
+                "side": "YES",
+            }
+        }
+    }
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-final-authoritative",
+        "events": [built],
+        "portfolio_actions": [{
+            "exposure_key": "WMKK|2026-08-03", "action": "HOLD",
+        }],
+    }, state)
+
+    row = health["active_position_weather_alignment"][0]
+    assert row["status"] == "PROVEN"
+    assert row["effective_running_daily_max_source"] == (
+        "settlement_station_official_final"
+    )
+    assert row["operational_running_daily_max_c"] == 31.0
+    assert row["raw_operational_running_daily_max_c"] == 32.0
+    assert row["official_final_c"] == 31.0
+
+
 def test_health_breaks_if_finalized_weather_contradicts_active_position() -> None:
     raw = event()
     raw["weather"].update({
