@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-airport-settlement-bucket-guard-v8-canary-20260808",
+  "manifest_id": "server68-airport-regression-diagnostics-v8-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "8bddbc577c84c7a910923cd3db5b67345659f02374ac3fdc36c7492cda346b47"
+      "sha256": "9c494b6be5ec196474f919cab9ed4b8dffcbf0a1006426202f8006f779ade811"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -22,7 +22,7 @@
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "e2f2a8bb5be8c7526d8b71cdd5d59a2c40a0490101b13a837fb238f970df62a5"
+      "sha256": "39b8ad8ca4db38a38d70db20b2817730ea3a54880b89c1ac2d035160245ceece"
     },
     {
       "path": "core/weather_market_source_contract.py",
@@ -93,7 +93,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "491d296d5496484b707b96d34e3ade714cc8f6f0dbb9a80f7c0eafc632fd08b0"
+      "sha256": "73d35a2ff387421213c403deb76a402c4d9504377cfcbf67a1e68c8f49910604"
     },
     {
       "path": "work/build_city_station_day_health.py",

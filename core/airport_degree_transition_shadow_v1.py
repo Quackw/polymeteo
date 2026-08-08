@@ -158,7 +158,7 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         reason = "same-station daily maxima disagree"
     elif (
         retained_same_station_aviation
-        and retained_aviation.get("source_regression_detected") is True
+        and retained_aviation.get("latest_source_regression_detected") is True
     ):
         code = "AVIATION_RUNNING_MAX_REGRESSION_RETAINED"
         status = "NO_EVIDENCE"
@@ -197,10 +197,34 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         status = "NO_EVIDENCE"
         reason = "neither complete settlement evidence nor same-station conflict proof is available"
 
+    # Keep the current diagnostic state separate from the frozen monetary
+    # integrity gate.  A source that recovered after a retained regression is
+    # useful current evidence, but changing that display status must not
+    # silently grant a monetary shadow permission that the previous contract
+    # withheld.  A future paper version may relax this only through an
+    # explicit versioned replay.
+    monetary_status = status
+    monetary_code = code
+    monetary_reason = reason
+    if (
+        status == "PROVEN"
+        and retained_same_station_aviation
+        and retained_aviation.get("source_regression_detected") is True
+    ):
+        monetary_status = "NO_EVIDENCE"
+        monetary_code = "AVIATION_HISTORICAL_RUNNING_MAX_REGRESSION_RETAINED"
+        monetary_reason = (
+            "historical aviation source regression remains outside the "
+            "frozen monetary integrity contract"
+        )
+
     return {
         "status": status,
         "code": code,
         "reason": reason,
+        "monetary_status": monetary_status,
+        "monetary_code": monetary_code,
+        "monetary_reason": monetary_reason,
         "source_status": source_status,
         "source_age_minutes": source_age_minutes,
         "max_source_age_minutes": max_source_age_minutes,
@@ -218,6 +242,10 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
             if retained_same_station_aviation else None
         ),
         "aviation_source_regression_detected": bool(
+            retained_same_station_aviation
+            and retained_aviation.get("latest_source_regression_detected") is True
+        ),
+        "aviation_historical_source_regression_detected": bool(
             retained_same_station_aviation
             and retained_aviation.get("source_regression_detected") is True
         ),
@@ -359,6 +387,10 @@ def _same_station_aviation_physical_bucket(
             if retained_same_station else "current_aviation_context"
         ),
         "source_regression_detected": bool(
+            retained_same_station
+            and retained_aviation.get("latest_source_regression_detected") is True
+        ),
+        "historical_source_regression_detected": bool(
             retained_same_station
             and retained_aviation.get("source_regression_detected") is True
         ),
@@ -732,7 +764,7 @@ def build_strategy_observations(
     causal = (
         t["status"] == "causal_available"
         and event.get("source_status") == "complete"
-        and source_integrity["status"] == "PROVEN"
+        and source_integrity["monetary_status"] == "PROVEN"
     )
     # Remaining time before the climatological peak is context, not proof that
     # the station is warming.  In particular, COOLING_STARTED must never be
@@ -973,7 +1005,7 @@ def monetary_shadow_contract(
             "decision_influence": False,
         }
 
-    if source_integrity.get("status") != "PROVEN":
+    if source_integrity.get("monetary_status") != "PROVEN":
         reasons.append("source_integrity_not_proven")
     if timing.get("status") != "causal_available":
         reasons.append("causal_timing_not_available")

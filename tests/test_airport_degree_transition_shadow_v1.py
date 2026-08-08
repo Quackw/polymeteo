@@ -214,7 +214,6 @@ def test_hko_reaching_next_degree_is_not_terminal_exact_bucket_proof() -> None:
     assert candidate["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
     assert result["single_monetary_shadow_selection"] is None
 
-
 def test_transition_exit_policy_status_without_replay_identity_is_not_proven() -> None:
     result = build_airport_transition_event(
         event(), peak_timing=timing(),
@@ -726,6 +725,27 @@ def test_same_station_aviation_high_water_survives_later_source_regression() -> 
     assert candidate["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
     assert result["single_monetary_shadow_selection"] is None
 
+    repeated = event()
+    repeated["weather"]["operational_running_daily_max_c"] = 31.0
+    repeated["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 31.0,
+        "observation_utc": "2026-08-03T06:05:00+00:00",
+        "decision_influence": False,
+    }
+    BUILDER.update_capture_coverage(
+        state,
+        [repeated],
+        {("WMKK", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 7, tzinfo=timezone.utc),
+        capture_generation_id="generation-2-repeat",
+    )
+    repeated_evidence = repeated["weather"][
+        "same_station_aviation_high_water"
+    ]
+    assert repeated_evidence["latest_source_regression_detected"] is True
+    assert repeated_evidence["source_regression_count"] == 1
+
     alignment = BUILDER._active_position_weather_alignment(
         result,
         {
@@ -765,6 +785,23 @@ def test_same_station_aviation_high_water_survives_later_source_regression() -> 
     assert recovered_evidence["latest_source_regression_detected"] is False
     assert recovered_evidence["source_regression_count"] == 1
     assert recovered_evidence["maximum_source_regression_delta_c"] == 1.0
+    recovered_result = build_airport_transition_event(
+        recovered,
+        peak_timing=timing_row,
+    )
+    assert recovered_result["source_integrity"]["status"] == "PROVEN"
+    assert recovered_result["source_integrity"][
+        "aviation_source_regression_detected"
+    ] is False
+    assert recovered_result["source_integrity"][
+        "aviation_historical_source_regression_detected"
+    ] is True
+    assert recovered_result["source_integrity"]["monetary_status"] == (
+        "NO_EVIDENCE"
+    )
+    assert recovered_result["source_integrity"]["monetary_code"] == (
+        "AVIATION_HISTORICAL_RUNNING_MAX_REGRESSION_RETAINED"
+    )
 
 
 def test_nearby_hko_aviation_context_never_enters_retained_high_water() -> None:

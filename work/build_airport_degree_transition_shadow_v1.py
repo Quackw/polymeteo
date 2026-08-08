@@ -542,10 +542,33 @@ def _retain_same_station_aviation_high_water(
         regression_ever = bool(
             retained.get("source_regression_detected") is True or regression
         )
+        observation_utc = str(aviation.get("observation_utc") or "")
+        current_regression_signature = (
+            f"{observation_utc}|{float(source_reported_max):.4f}|"
+            f"{float(high_water):.4f}"
+            if regression and observation_utc and source_reported_max is not None
+            else None
+        )
+        prior_regression_signature = retained.get(
+            "latest_source_regression_signature"
+        )
+        if not prior_regression_signature and retained.get(
+            "latest_source_regression_observation_utc"
+        ):
+            prior_reported = _finite_number(
+                retained.get("latest_reported_running_daily_max_c")
+            )
+            prior_high_water = _finite_number(
+                retained.get("running_daily_max_c")
+            )
+            if prior_reported is not None and prior_high_water is not None:
+                prior_regression_signature = (
+                    f"{retained['latest_source_regression_observation_utc']}|"
+                    f"{prior_reported:.4f}|{prior_high_water:.4f}"
+                )
         new_regression_evidence = bool(
-            regression
-            and str(retained.get("latest_capture_generation_id") or "")
-            != capture_generation_id
+            current_regression_signature
+            and current_regression_signature != prior_regression_signature
         )
         prior_regression_count = int(retained.get("source_regression_count") or 0)
         prior_delta = (
@@ -612,6 +635,12 @@ def _retain_same_station_aviation_high_water(
                 if regression else retained.get(
                     "latest_source_regression_observation_utc"
                 )
+            ),
+            "latest_source_regression_signature": (
+                current_regression_signature
+                if regression else retained.get(
+                    "latest_source_regression_signature"
+                ) or prior_regression_signature
             ),
             "maximum_source_regression_delta_c": round(
                 max(prior_max_regression_delta, current_regression_delta), 4
@@ -2576,6 +2605,10 @@ def _active_position_weather_alignment(
             "same_station_source_conflict": source_conflict,
             "aviation_source_regression_detected": bool(
                 retained_same_station
+                and retained.get("latest_source_regression_detected") is True
+            ),
+            "aviation_historical_source_regression_detected": bool(
+                retained_same_station
                 and retained.get("source_regression_detected") is True
             ),
             "operational_bucket_relation": relation,
@@ -2585,14 +2618,14 @@ def _active_position_weather_alignment(
         }
     if source_conflict or (
         retained_same_station
-        and retained.get("source_regression_detected") is True
+        and retained.get("latest_source_regression_detected") is True
     ):
         return {
             "key": key,
             "status": "NO_EVIDENCE",
             "reason": (
                 "same_station_aviation_running_max_regression_retained"
-                if retained.get("source_regression_detected") is True else
+                if retained.get("latest_source_regression_detected") is True else
                 "same_station_running_max_sources_disagree"
             ),
             "side": side,
@@ -2607,6 +2640,9 @@ def _active_position_weather_alignment(
             "effective_running_daily_max_source": value_source,
             "same_station_source_conflict": source_conflict,
             "aviation_source_regression_detected": bool(
+                retained.get("latest_source_regression_detected") is True
+            ),
+            "aviation_historical_source_regression_detected": bool(
                 retained.get("source_regression_detected") is True
             ),
             "operational_bucket_relation": relation,
@@ -3297,6 +3333,10 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
     ]
     aviation_source_regressions = [
         key for key, evidence in retained_aviation_rows
+        if evidence.get("latest_source_regression_detected") is True
+    ]
+    aviation_historical_source_regressions = [
+        key for key, evidence in retained_aviation_rows
         if evidence.get("source_regression_detected") is True
     ]
     add(
@@ -3308,7 +3348,8 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if aviation_retention_broken else
         f"source regressions retained and exposed={aviation_source_regressions}"
         if aviation_source_regressions else
-        f"monotonic same-station high-water retained={len(retained_aviation_rows)}"
+        f"monotonic same-station high-water retained={len(retained_aviation_rows)}; "
+        f"historical regressions retained={aviation_historical_source_regressions}"
         if retained_aviation_rows else
         "no causal same-station aviation observation available",
     )
