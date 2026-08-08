@@ -67,7 +67,7 @@
     {
       "path": "deploy/systemd/weather-source-aligned-v12-forward-score.service",
       "installed_path": "/etc/systemd/system/weather-source-aligned-v12-forward-score.service",
-      "sha256": "3d27f8de34e82d5a54100ab5371c6436445596ddc9090bc4e55efa4cfe04ac4b"
+      "sha256": "397c9e3bd6a22314e8b6a43f4068ad6dcd4c6579eb8e90da8b4995968590058e"
     },
     {
       "path": "runtime_snapshot/run_hot_city_watch_loop.py",

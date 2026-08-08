@@ -485,4 +485,8 @@ def test_systemd_contract_is_bounded_and_has_no_external_side_effects() -> None:
     assert "--journal-dir" in unit
     assert "--forward-score" in unit
     assert "--city-health" in unit
+    read_only = next(
+        line for line in unit.splitlines() if line.startswith("ReadOnlyPaths=")
+    )
+    assert "source_aligned_v12_forward_score/latest.json" not in read_only
     assert "telegram" not in unit.lower()
