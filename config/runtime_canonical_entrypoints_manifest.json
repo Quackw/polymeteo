@@ -140,7 +140,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "90cecef9ca9b08373fa35c439c42bc0f759dfa065a2c15ba500ec21d7f28eece"
+      "sha256": "491d296d5496484b707b96d34e3ade714cc8f6f0dbb9a80f7c0eafc632fd08b0"
     },
     {
       "path": "work/build_compact_strategy_portfolio_shadow.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-v12-outcome-attribution-v1-20260808",
+  "manifest_id": "server68-fresh-exit-evidence-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

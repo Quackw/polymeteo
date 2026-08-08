@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-v12-outcome-attribution-v1-canary-20260808",
+  "manifest_id": "server68-fresh-exit-evidence-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "037f87f005d79a9d6435f268a3ec7915b53b62747a46107f50326e686bd10d16"
+      "sha256": "f710302229fa8c8c4878422e1a913cb943b3c24e91e9639cb729d2db8a3f468b"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -93,7 +93,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "90cecef9ca9b08373fa35c439c42bc0f759dfa065a2c15ba500ec21d7f28eece"
+      "sha256": "491d296d5496484b707b96d34e3ade714cc8f6f0dbb9a80f7c0eafc632fd08b0"
     },
     {
       "path": "work/build_paper_evidence_health.py",

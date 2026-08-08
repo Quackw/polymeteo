@@ -1909,6 +1909,161 @@ def test_active_position_same_token_hold_persists_latest_exit_evidence() -> None
     ]["quick_exit"]["status"] == "executable"
 
 
+def test_stale_repeat_preserves_fresh_exit_as_observation_only() -> None:
+    raw = event()
+    fresh = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        decision_at=datetime(2026, 8, 3, 14, 4, tzinfo=timezone.utc),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    fresh["single_monetary_shadow_selection"] = None
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-31", "strategy": "CONFIRMED_FACT_LAG_YES",
+                "role": "current_yes", "bucket_label": "31", "side": "YES",
+                "shares": 2.0, "stake_usd": .9, "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+            }
+        },
+    }
+
+    first_actions = BUILDER.apply_combined_portfolio(
+        [fresh], [raw], state, fee_rate=.05,
+    )
+    active = state["active_positions"]["WMKK|2026-08-03"]
+    retained = active["latest_fresh_executable_exit_evidence"]
+    assert first_actions[0]["action"] == "HOLD"
+    assert retained["status"] == "PROVEN"
+    assert retained["incumbent_exit"]["best_bid"] == .42
+    assert retained["historical_observation_only"] is True
+    assert retained["decision_influence"] is False
+    retained_hash = retained["evidence_sha256"]
+
+    stale_raw = deepcopy(raw)
+    for quote in stale_raw["strategy_roles"].values():
+        quote["book_timestamp"] = "2026-08-03T14:05:00+00:00"
+        quote["captured_at_utc"] = "2026-08-03T14:05:00+00:00"
+    stale = build_airport_transition_event(
+        stale_raw, peak_timing=timing(),
+        decision_at=datetime(2026, 8, 3, 14, 12, tzinfo=timezone.utc),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    stale["single_monetary_shadow_selection"] = None
+
+    second_actions = BUILDER.apply_combined_portfolio(
+        [stale], [stale_raw], state, fee_rate=.05,
+    )
+
+    assert second_actions[0]["action"] != "REPLACE"
+    assert active["latest_exit_evidence"]["scenario_status"] == "NO_EVIDENCE"
+    assert active["latest_exit_evidence"]["scenario_reason"] == "stale_quote"
+    assert active["latest_fresh_executable_exit_evidence"][
+        "evidence_sha256"
+    ] == retained_hash
+    assert active["latest_fresh_executable_exit_evidence"][
+        "decision_influence"
+    ] is False
+    assert BUILDER._fresh_executable_exit_evidence_valid(
+        active["latest_fresh_executable_exit_evidence"]
+    ) is True
+
+    health = BUILDER.build_health({
+        "capture_generation_id": stale["capture_generation_id"],
+        "events": [stale],
+        "portfolio_actions": second_actions,
+    }, state)
+    current_exit = next(
+        row for row in health["invariants"]
+        if row["invariant"] == "active_position_executable_exit_evidence"
+    )
+    historical_exit = next(
+        row for row in health["invariants"]
+        if row["invariant"]
+        == "active_position_historical_fresh_exit_evidence"
+    )
+    assert current_exit["status"] == "NO_EVIDENCE"
+    assert historical_exit["status"] == "PROVEN"
+
+
+def test_missing_bid_does_not_create_historical_executable_exit() -> None:
+    raw = event()
+    current = raw["ladder_roles"]["current_yes"]
+    current["best_bid"] = None
+    current["bid_depth_usd"] = 0.0
+    current["bids_top"] = []
+    current["status"] = "ask_only"
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        decision_at=datetime(2026, 8, 3, 14, 4, tzinfo=timezone.utc),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    built["single_monetary_shadow_selection"] = None
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-31", "strategy": "CONFIRMED_FACT_LAG_YES",
+                "role": "current_yes", "bucket_label": "31", "side": "YES",
+                "shares": 2.0, "stake_usd": .9, "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+            }
+        },
+    }
+
+    actions = BUILDER.apply_combined_portfolio(
+        [built], [raw], state, fee_rate=.05,
+    )
+
+    active = state["active_positions"]["WMKK|2026-08-03"]
+    assert actions[0]["action"] != "REPLACE"
+    assert active["latest_exit_evidence"]["scenario_reason"] == (
+        "missing_or_insufficient_bid"
+    )
+    assert "latest_fresh_executable_exit_evidence" not in active
+
+
+def test_health_marks_tampered_historical_fresh_exit_broken() -> None:
+    raw = event()
+    built = build_airport_transition_event(
+        raw, peak_timing=timing(),
+        decision_at=datetime(2026, 8, 3, 14, 4, tzinfo=timezone.utc),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    built["single_monetary_shadow_selection"] = None
+    state = {
+        "cash_usd": 99.0,
+        "active_positions": {
+            "WMKK|2026-08-03": {
+                "token_id": "yes-31", "strategy": "CONFIRMED_FACT_LAG_YES",
+                "role": "current_yes", "bucket_label": "31", "side": "YES",
+                "shares": 2.0, "stake_usd": .9, "entry_fee_usd": 0.0,
+                "entry_monetary_shadow_contract": {"status": "ELIGIBLE"},
+            }
+        },
+    }
+    actions = BUILDER.apply_combined_portfolio(
+        [built], [raw], state, fee_rate=.05,
+    )
+    state["active_positions"]["WMKK|2026-08-03"][
+        "latest_fresh_executable_exit_evidence"
+    ]["incumbent_exit"]["best_bid"] = .99
+
+    health = BUILDER.build_health({
+        "capture_generation_id": built["capture_generation_id"],
+        "events": [built],
+        "portfolio_actions": actions,
+    }, state)
+    invariant = next(
+        row for row in health["invariants"]
+        if row["invariant"]
+        == "active_position_historical_fresh_exit_evidence"
+    )
+    assert invariant["status"] == "BROKEN"
+    assert "WMKK|2026-08-03" in invariant["reason"]
+
+
 def test_health_rejects_tampered_active_replacement_observation() -> None:
     raw = event()
     built = build_airport_transition_event(

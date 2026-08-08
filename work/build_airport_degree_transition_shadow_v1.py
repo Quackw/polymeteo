@@ -1623,6 +1623,79 @@ def _replacement_observation_valid(value: Any) -> bool:
     ).hexdigest()
 
 
+def _fresh_executable_exit_evidence(
+    observation: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Retain a causal executable exit as history, never as current permission."""
+
+    if not _replacement_observation_valid(observation):
+        return None
+    incumbent = observation.get("incumbent_exit")
+    if not isinstance(incumbent, Mapping):
+        return None
+    freshness = incumbent.get("quote_freshness")
+    quick_exit = incumbent.get("quick_exit")
+    if (
+        incumbent.get("scenario_status") != "PROVEN"
+        or not isinstance(freshness, Mapping)
+        or freshness.get("status") != "fresh"
+        or not isinstance(quick_exit, Mapping)
+        or quick_exit.get("status") != "executable"
+    ):
+        return None
+    evidence = {
+        "schema_version": "airport_fresh_executable_exit_evidence_v1",
+        "status": "PROVEN",
+        "capture_generation_id": observation.get("capture_generation_id"),
+        "decision_at_utc": observation.get("decision_at_utc"),
+        "replacement_observation_sha256": observation.get("passport_sha256"),
+        "incumbent_exit": deepcopy(dict(incumbent)),
+        "historical_observation_only": True,
+        "all_observations_retained": True,
+        "decision_influence": False,
+    }
+    evidence["evidence_sha256"] = hashlib.sha256(
+        _canonical(evidence).encode("utf-8")
+    ).hexdigest()
+    return evidence
+
+
+def _fresh_executable_exit_evidence_valid(value: Any) -> bool:
+    if not isinstance(value, Mapping):
+        return False
+    expected = str(value.get("evidence_sha256") or "")
+    material = dict(value)
+    material.pop("evidence_sha256", None)
+    incumbent = value.get("incumbent_exit")
+    freshness = (
+        incumbent.get("quote_freshness")
+        if isinstance(incumbent, Mapping)
+        and isinstance(incumbent.get("quote_freshness"), Mapping)
+        else {}
+    )
+    quick_exit = (
+        incumbent.get("quick_exit")
+        if isinstance(incumbent, Mapping)
+        and isinstance(incumbent.get("quick_exit"), Mapping)
+        else {}
+    )
+    return bool(
+        expected
+        and value.get("schema_version")
+        == "airport_fresh_executable_exit_evidence_v1"
+        and value.get("status") == "PROVEN"
+        and value.get("historical_observation_only") is True
+        and value.get("decision_influence") is False
+        and isinstance(incumbent, Mapping)
+        and incumbent.get("scenario_status") == "PROVEN"
+        and freshness.get("status") == "fresh"
+        and quick_exit.get("status") == "executable"
+        and expected == hashlib.sha256(
+            _canonical(material).encode("utf-8")
+        ).hexdigest()
+    )
+
+
 def apply_official_settlements(
     state: dict[str, Any],
     settlements: Mapping[str, tuple[float, str | None]],
@@ -2011,6 +2084,9 @@ def apply_combined_portfolio(
             current["latest_exit_evidence"] = deepcopy(
                 latest_observation.get("incumbent_exit") or {}
             )
+            fresh_exit = _fresh_executable_exit_evidence(latest_observation)
+            if fresh_exit is not None:
+                current["latest_fresh_executable_exit_evidence"] = fresh_exit
             current["latest_market_observation_at_utc"] = (
                 chosen_event.get("decision_at_utc")
                 or chosen_event.get("captured_at_utc")
@@ -2735,6 +2811,31 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         f"{active_without_executable_exit}; no bid or freshness is inferred"
         if active_without_executable_exit else
         f"fresh fully executable exit present for active positions={active_keys}"
+        if active_keys else "no active positions",
+    )
+    invalid_historical_fresh_exit = sorted(
+        str(key) for key, position in (state.get("active_positions") or {}).items()
+        if position.get("latest_fresh_executable_exit_evidence") is not None
+        and not _fresh_executable_exit_evidence_valid(
+            position.get("latest_fresh_executable_exit_evidence")
+        )
+    )
+    active_without_historical_fresh_exit = sorted(
+        str(key) for key, position in (state.get("active_positions") or {}).items()
+        if position.get("latest_fresh_executable_exit_evidence") is None
+    )
+    add(
+        "active_position_historical_fresh_exit_evidence",
+        "BROKEN" if invalid_historical_fresh_exit else
+        "NO_EVIDENCE" if active_without_historical_fresh_exit else
+        "PROVEN" if active_keys else "NO_EVIDENCE",
+        f"invalid retained fresh exit evidence={invalid_historical_fresh_exit}"
+        if invalid_historical_fresh_exit else
+        f"active positions without a historical fresh executable exit="
+        f"{active_without_historical_fresh_exit}; current execution is not inferred"
+        if active_without_historical_fresh_exit else
+        "historical fresh executable exits retained observation-only for all active "
+        f"positions={active_keys}; decision_influence=false"
         if active_keys else "no active positions",
     )
     current_events: dict[str, Mapping[str, Any]] = {}
