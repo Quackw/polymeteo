@@ -245,6 +245,9 @@ def test_airport_transition_official_close_is_separate_and_clean_with_weather() 
             "WMKK|2026-08-04": {
                 "token_id": "open-token", "side": "YES", "bucket_label": "32",
                 "stake_usd": .2, "entry_fee_usd": .01, "entry_average_ask": .1,
+                "official_weather_result_confirmed": True,
+                "official_weather_final_c": 31.0,
+                "official_market_settlement_pending": True,
             },
         },
         "closed_positions": {
@@ -264,6 +267,10 @@ def test_airport_transition_official_close_is_separate_and_clean_with_weather() 
     assert payload["summary"]["by_version"]["airport_transition_shadow_v1"]["closed"] == 1
     assert payload["summary"]["clean_evidence_positions"]["wins"] == 1
     assert next(row for row in rows if row["closed"])["evidence"]["official_weather_final_c"] == 35.0
+    active = next(row for row in rows if not row["closed"])
+    assert active["status"] == "active"
+    assert active["evidence"]["official_weather_result_confirmed"] is True
+    assert active["evidence"]["official_weather_final_c"] == 31.0
 
 
 def test_airport_transition_replacement_history_is_separate_accounting_leg() -> None:

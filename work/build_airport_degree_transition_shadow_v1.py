@@ -1673,6 +1673,7 @@ def apply_official_settlements(
             "official_weather_final_c": official_final,
             "official_weather_result_confirmed": official_final is not None,
             "official_weather_source_status": weather.get("source_status"),
+            "official_market_settlement_pending": False,
         }
         closed[key] = result
         del active[key]
@@ -1706,6 +1707,36 @@ def attach_official_weather_to_closed_positions(
         position["official_weather_source_status"] = weather.get("source_status")
         position["official_weather_passport_sha256"] = weather.get("passport_sha256")
         position["official_weather_attached_at_utc"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        attached.append(key)
+    return attached
+
+
+def attach_official_weather_to_active_positions(
+    state: dict[str, Any], official_weather: Mapping[str, Mapping[str, Any]],
+) -> list[str]:
+    """Retain a finalized station result while exchange settlement is pending."""
+
+    attached: list[str] = []
+    for key, position in (state.get("active_positions") or {}).items():
+        weather = official_weather.get(key) or {}
+        official_final = weather.get("official_final_c")
+        if official_final is None:
+            continue
+        if (
+            position.get("official_weather_result_confirmed") is True
+            and position.get("official_weather_final_c") == official_final
+        ):
+            continue
+        position["official_weather_final_c"] = official_final
+        position["official_weather_result_confirmed"] = True
+        position["official_weather_source_status"] = weather.get("source_status")
+        position["official_weather_passport_sha256"] = weather.get(
+            "passport_sha256"
+        )
+        position["official_weather_attached_at_utc"] = datetime.now(
+            timezone.utc
+        ).isoformat(timespec="seconds")
+        position["official_market_settlement_pending"] = True
         attached.append(key)
     return attached
 
@@ -3464,7 +3495,13 @@ def build_payload(
                 "passport_sha256": joined.get("passport_sha256"),
                 "decision_influence": False,
             }
-    weather_attached = attach_official_weather_to_closed_positions(state, official_weather)
+    active_weather_attached = attach_official_weather_to_active_positions(
+        state, official_weather,
+    )
+    closed_weather_attached = attach_official_weather_to_closed_positions(
+        state, official_weather,
+    )
+    weather_attached = [*active_weather_attached, *closed_weather_attached]
     settlement_actions = apply_official_settlements(
         state, settlements or {}, official_weather,
     )

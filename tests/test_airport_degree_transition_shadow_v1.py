@@ -2706,6 +2706,7 @@ def test_official_token_settlement_closes_once_and_accounts_pnl() -> None:
     assert closed["position_pnl_after_costs_usd"] == round(expected, 8)
     assert closed["official_weather_final_c"] == 32.0
     assert closed["official_weather_result_confirmed"] is True
+    assert closed["official_market_settlement_pending"] is False
     assert state["realized_pnl_usd"] == round(expected, 10)
     assert settled_payload["summary"]["officially_settled_positions"] == 1
     assert settled_payload["summary"]["wins"] == 1
@@ -2764,6 +2765,11 @@ def test_build_payload_retains_final_weather_for_open_prior_day_position() -> No
         "source_status": "PROVEN",
         "passport_sha256": "b" * 64,
     }
+    active = state["active_positions"][key]
+    assert active["official_weather_final_c"] == 31.0
+    assert active["official_weather_result_confirmed"] is True
+    assert active["official_weather_passport_sha256"] == "b" * 64
+    assert active["official_market_settlement_pending"] is True
     row = BUILDER.build_health(payload, state)[
         "active_position_weather_alignment"
     ][0]

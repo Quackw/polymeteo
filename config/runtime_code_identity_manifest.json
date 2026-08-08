@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-active-final-rollover-health-v1-canary-20260808",
+  "manifest_id": "server68-active-final-ledger-evidence-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "07801e33671084edfeca3a7684a2033305f3541ab18f151ccb864807747e7bb8"
+      "sha256": "c423dd24b5ce78016e9e900c2b659e817d2e0a063f339ba0ad1a06faee211268"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -93,7 +93,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "26e97f4644a6814d1272ea72dc2130116cbfca495a2532a74359956f7063f490"
+      "sha256": "656bf911dc1851e03786c08806cf9097015211fdfcd7c35bdc308cee78f9b223"
     },
     {
       "path": "work/build_paper_evidence_health.py",
