@@ -1947,9 +1947,17 @@ def test_health_snapshot_fresh_writer_transition_is_no_evidence(tmp_path: Path) 
     })
     write_json(tmp_path / "project_paper_accounting/master.json", {
         "generated_at_utc": "2026-08-05T12:00:00Z",
+        "summary": {"by_version": {
+            "airport_transition_shadow_v1": {"positions": 1, "closed": 0},
+        }},
         "source_manifests": [{
             "model_version": "airport_transition_shadow_v1",
             "sha256": "not-the-current-state-hash",
+        }],
+        "rows": [{
+            "model_version": "airport_transition_shadow_v1",
+            "accounting_component": "position_current_leg",
+            "closed": False,
         }],
     })
     now = datetime(2026, 8, 5, 12, 1, tzinfo=timezone.utc)
@@ -1959,6 +1967,11 @@ def test_health_snapshot_fresh_writer_transition_is_no_evidence(tmp_path: Path) 
     assert row["state"] == "NO_EVIDENCE"
     assert row["reason"] == "latest_generation_or_master_hash_transition_pending"
     assert row["evidence"]["transition_pending"] is True
+    accounting = {
+        item["invariant"]: item for item in build(tmp_path, now=now)["checks"]
+    }["airport_transition_master_accounting"]
+    assert accounting["state"] == "NO_EVIDENCE"
+    assert accounting["evidence"]["transition_pending"] is True
 
 
 def test_health_snapshot_persistent_mismatch_is_broken(tmp_path: Path) -> None:
@@ -1974,9 +1987,17 @@ def test_health_snapshot_persistent_mismatch_is_broken(tmp_path: Path) -> None:
     })
     write_json(tmp_path / "project_paper_accounting/master.json", {
         "generated_at_utc": "2026-08-05T12:00:00Z",
+        "summary": {"by_version": {
+            "airport_transition_shadow_v1": {"positions": 1, "closed": 0},
+        }},
         "source_manifests": [{
             "model_version": "airport_transition_shadow_v1",
             "sha256": "not-the-current-state-hash",
+        }],
+        "rows": [{
+            "model_version": "airport_transition_shadow_v1",
+            "accounting_component": "position_current_leg",
+            "closed": False,
         }],
     })
     now = datetime(2026, 8, 5, 12, 8, tzinfo=timezone.utc)
@@ -1986,6 +2007,11 @@ def test_health_snapshot_persistent_mismatch_is_broken(tmp_path: Path) -> None:
     assert row["state"] == "BROKEN"
     assert row["reason"] == "latest_generation_or_master_hash_contradicts"
     assert row["evidence"]["transition_pending"] is False
+    accounting = {
+        item["invariant"]: item for item in build(tmp_path, now=now)["checks"]
+    }["airport_transition_master_accounting"]
+    assert accounting["state"] == "BROKEN"
+    assert accounting["evidence"]["transition_pending"] is False
 
 
 def test_health_snapshot_future_aligned_timestamps_are_broken(

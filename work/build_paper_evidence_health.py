@@ -817,6 +817,11 @@ def build(
         and abs(master_airport_pnl - state_airport_pnl) <= 1e-8
     )
     airport_master_observed = bool(airport_transition_state and master_airport)
+    airport_master_transition_pending = bool(
+        airport_master_observed
+        and not airport_master_linked
+        and input_snapshot_transition_pending
+    )
     airport_closed_valid = bool(
         airport_closed
         and all(
@@ -1733,9 +1738,12 @@ def build(
         check(
             "airport_transition_master_accounting",
             "PROVEN" if airport_master_linked else
+            "NO_EVIDENCE" if airport_master_transition_pending else
             "BROKEN" if airport_master_observed else "NO_EVIDENCE",
             "active_and_closed_airport_transition_positions_match_master_ledger"
             if airport_master_linked else
+            "airport_transition_master_accounting_generation_transition_pending"
+            if airport_master_transition_pending else
             "airport_transition_state_and_master_ledger_diverge"
             if airport_master_observed else
             "airport_transition_state_not_proven_in_master_ledger",
@@ -1748,6 +1756,10 @@ def build(
                 "state_realized_pnl_usd": state_airport_pnl,
                 "master_realized_pnl_usd": master_airport_pnl,
                 "pnl_delta_usd": round(master_airport_pnl - state_airport_pnl, 8),
+                "transition_grace_minutes": (
+                    TRACKED_BOOK_TRANSITION_GRACE_MINUTES
+                ),
+                "transition_pending": airport_master_transition_pending,
             },
         ),
         check(
