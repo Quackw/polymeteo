@@ -746,16 +746,12 @@ def test_journal_migration_skips_future_and_capture_proven_events(
     }
     future = json.loads(json.dumps(event()))
     future["local_date"] = "2026-08-04"
+    future["capture_local_date"] = "2026-08-03"
+    future["source_status"] = "future_event_pending"
     timing_current = {
         **timing(),
         "station": "WMKK",
         "local_date": "2026-08-03",
-        "timezone": "Asia/Kuala_Lumpur",
-    }
-    timing_future = {
-        **timing(),
-        "station": "WMKK",
-        "local_date": "2026-08-04",
         "timezone": "Asia/Kuala_Lumpur",
     }
     journal_dir = tmp_path / "journal"
@@ -773,7 +769,6 @@ def test_journal_migration_skips_future_and_capture_proven_events(
         [current, future],
         {
             ("WMKK", "2026-08-03"): timing_current,
-            ("WMKK", "2026-08-04"): timing_future,
         },
         reference_utc=datetime(
             2026, 8, 3, 6, 0, tzinfo=timezone.utc

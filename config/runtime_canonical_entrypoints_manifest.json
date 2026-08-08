@@ -140,7 +140,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "28dd7d8e5ef012e59446dc6f58de680408d5ca8a8c5108d1069bfd95f2930355"
+      "sha256": "dcf0804890bc020718451bef8bf6cc51097606a9ffe539ff851b8882000abcc7"
     },
     {
       "path": "work/build_compact_strategy_portfolio_shadow.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-station-day-aviation-high-water-migration-v2-20260808",
+  "manifest_id": "server68-station-day-aviation-high-water-migration-v3-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

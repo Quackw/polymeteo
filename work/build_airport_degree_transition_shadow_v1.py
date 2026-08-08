@@ -837,6 +837,19 @@ def backfill_same_station_aviation_high_water_from_journal(
         if capture_already_proven:
             skipped_capture_proven_keys.add(key)
             continue
+        capture_local_date = str(event.get("capture_local_date") or "")
+        explicitly_future = bool(
+            str(event.get("source_status") or "")
+            == "future_event_pending"
+            or (
+                capture_local_date
+                and local_date
+                and local_date > capture_local_date
+            )
+        )
+        if explicitly_future:
+            skipped_future_keys.add(key)
+            continue
         timing_row = timing_index.get((station, local_date))
         zone_name = str(
             timing_row.get("timezone")
