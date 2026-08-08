@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-missed-opportunity-material-transition-ledger-20260808",
+  "manifest_id": "server68-independent-deadman-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "9b7f2bc5ab39d2af821093daf943f5c3279a7397102922d2ce88e4c1a01c54fe"
+      "sha256": "dc73c07a124c4350efe08a7cb0f6985f396dfe30dfb233f1f0185109a54e3da7"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -137,7 +137,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "86d5f60d8cfa115c4822944c4155aa474a8a9083f8ede59e668fcaaba6ce83af"
+      "sha256": "7d8b99716e4762dcdde2155a99464285e9df95a8a86f457e9c4f675f2b771e2e"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -302,6 +302,20 @@
     {
       "path": "work/publish_paper_operator_digest.py",
       "sha256": "633d8a17cf6bec8bcd21bcd967f5f4bab28bb2f8ef611fe27580229d592e121d"
+    },
+    {
+      "path": "work/polymeteo_deadman_monitor.py",
+      "sha256": "df0c615d799455c0634133072a9dad1c2ec83fdfee407cfeb152b5965f853d4e"
+    },
+    {
+      "installed_path": "/etc/systemd/system/polymeteo-deadman-68.service",
+      "path": "deploy/systemd/polymeteo-deadman-68.service",
+      "sha256": "6aba742c6f3d3b751554cf5b9a79962e114ff7a2b09ddc3a9281088ffacb6c54"
+    },
+    {
+      "installed_path": "/etc/systemd/system/polymeteo-deadman-68.timer",
+      "path": "deploy/systemd/polymeteo-deadman-68.timer",
+      "sha256": "d66042ce74e1e1a77cdf5846e57d11db34ed23840ab7f8472be39459df6366c0"
     },
     {
       "path": "work/build_source_lag_causal_journal.py",

@@ -47,6 +47,7 @@ SERVER68_CLOSURE = {
     "work/build_source_lag_causal_journal.py",
     "work/build_strategy_evidence_scorecard.py",
     "work/build_telegram_portfolio_reconciliation.py",
+    "work/polymeteo_deadman_monitor.py",
 }
 
 FORBIDDEN_CALLS = {

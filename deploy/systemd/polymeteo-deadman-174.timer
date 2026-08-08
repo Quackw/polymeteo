@@ -1,0 +1,14 @@
+[Unit]
+Description=Run Polymeteo server 174 dead-man every two minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=2min
+RandomizedDelaySec=10
+AccuracySec=20s
+Persistent=true
+Unit=polymeteo-deadman-174.service
+
+[Install]
+WantedBy=timers.target
+

@@ -105,6 +105,10 @@ def test_unknown_active_unit_is_not_false_green(tmp_path: Path) -> None:
     assert "role_not_registered" in report["units"][0]["reasons"]
 
 
+def test_deadman_is_registered_as_notification_only_observer() -> None:
+    assert classify("polymeteo-deadman-68.service") == "OBSERVER"
+
+
 def test_money_writer_without_output_contract_is_no_evidence(tmp_path: Path) -> None:
     script = tmp_path / "run_weatherbuck_early_paper.py"
     script.write_text("active_positions = {}\n", encoding="utf-8")

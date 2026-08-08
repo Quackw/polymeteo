@@ -132,7 +132,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "86d5f60d8cfa115c4822944c4155aa474a8a9083f8ede59e668fcaaba6ce83af"
+      "sha256": "7d8b99716e4762dcdde2155a99464285e9df95a8a86f457e9c4f675f2b771e2e"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -409,9 +409,29 @@
     {
       "path": "work/publish_paper_operator_digest.py",
       "sha256": "633d8a17cf6bec8bcd21bcd967f5f4bab28bb2f8ef611fe27580229d592e121d"
+    },
+    {
+      "path": "work/polymeteo_deadman_monitor.py",
+      "sha256": "df0c615d799455c0634133072a9dad1c2ec83fdfee407cfeb152b5965f853d4e"
+    },
+    {
+      "path": "deploy/systemd/polymeteo-deadman-68.service",
+      "sha256": "6aba742c6f3d3b751554cf5b9a79962e114ff7a2b09ddc3a9281088ffacb6c54"
+    },
+    {
+      "path": "deploy/systemd/polymeteo-deadman-68.timer",
+      "sha256": "d66042ce74e1e1a77cdf5846e57d11db34ed23840ab7f8472be39459df6366c0"
+    },
+    {
+      "path": "deploy/systemd/polymeteo-deadman-174.service",
+      "sha256": "eac9df20ce86f3fe4c02f66af634b1e13ef3ebc55b814039f871227f2a868835"
+    },
+    {
+      "path": "deploy/systemd/polymeteo-deadman-174.timer",
+      "sha256": "85c61242c2bce895c10d02ab4f4adfca362e73ac23d3de428aac0b2454fbc7fa"
     }
   ],
-  "manifest_id": "server68-missed-opportunity-material-transition-ledger-20260808",
+  "manifest_id": "polymeteo-independent-deadman-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,
