@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-airport-loss-attribution-v1-canary-20260808",
+  "manifest_id": "server68-airport-strategy-risk-diagnostics-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "be3afab6a4374f273d8f219da15a115a457ecbe827960afeaa841d2365838b1f"
+      "sha256": "3c06194bc21549e08dcb91aad15c85679e37984d586493b82d253e83f21ef336"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -22,7 +22,7 @@
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "06ce2ddb219c6e3cb65d9ff3a1bd09c5b097f71454a190c2e887cf87e25f0b99"
+      "sha256": "3a588e56833177f004a7d93c1f5b3a4f004fb09741275a488810eeb5ddb78ad5"
     },
     {
       "path": "core/weather_market_source_contract.py",

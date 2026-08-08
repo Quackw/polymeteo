@@ -828,6 +828,131 @@ def monetary_shadow_contract(
     settlement_confirmation = _settlement_source_candidate_confirmation(
         event, candidate,
     )
+    minutes_to_peak = (
+        timing.get("minutes_to_peak")
+        if isinstance(timing.get("minutes_to_peak"), Mapping) else {}
+    )
+    p90_minutes = _num(minutes_to_peak.get("p90"))
+    candidate_bucket = _num(
+        (candidate.get("quote") or {}).get("bucket_market_unit")
+    )
+    physical_reference_proven = bool(
+        physical_bucket.get("status") == "PROVEN"
+        and physical_bucket.get("same_station") is True
+        and physical_bucket.get("date_aligned") is True
+        and physical_bucket.get("context_only") is not True
+    )
+    physical_max = (
+        _num(physical_bucket.get("running_daily_max_market_unit"))
+        if physical_reference_proven else None
+    )
+    risk_reference_source = (
+        "same_station_physical_high_water"
+        if physical_reference_proven else "no_date_aligned_running_max_reference"
+    )
+    if physical_max is None:
+        weather = (
+            event.get("weather")
+            if isinstance(event.get("weather"), Mapping) else {}
+        )
+        date_aligned_reference = weather.get("date_aligned") is True
+        is_hko = str(event.get("icao") or "").upper() == "HKO"
+        fallback_c = (
+            _num(weather.get("hko_running_daily_max_c"))
+            if date_aligned_reference and is_hko else
+            _num(weather.get("operational_running_daily_max_c"))
+            if date_aligned_reference else None
+        )
+        if fallback_c is None and date_aligned_reference and not is_hko:
+            fallback_c = _num(weather.get("running_daily_max_c"))
+        physical_max = (
+            fallback_c * 9.0 / 5.0 + 32.0
+            if fallback_c is not None
+            and str(event.get("market_unit") or "C").upper() == "F"
+            else fallback_c
+        )
+        if fallback_c is not None:
+            risk_reference_source = (
+                "hko_running_max_context"
+                if is_hko else "operational_running_max_context"
+            )
+    candidate_gap = (
+        candidate_bucket - physical_max
+        if candidate_bucket is not None and physical_max is not None else None
+    )
+    if strategy == "CONFIRMED_FACT_LAG_YES":
+        confirmation_proven = bool(
+            settlement_confirmation.get("status") == "PROVEN"
+            and settlement_confirmation.get("candidate_bucket_confirmed")
+            is True
+        )
+        open_day_revision_risk = bool(
+            confirmation_proven
+            and settlement_confirmation.get("open_day_revision_risk")
+        )
+        strategy_risk = {
+            "status": "PROVEN" if confirmation_proven else "NO_EVIDENCE",
+            "risk_class": (
+                "OPEN_DAY_RUNNING_MAX_REVISION"
+                if open_day_revision_risk else
+                "FINALIZED_DAILY_MAX" if settlement_confirmation.get(
+                    "source_finalized"
+                ) is True else "SOURCE_BUCKET_NOT_CONFIRMED"
+            ),
+            "risk_present": (
+                open_day_revision_risk if confirmation_proven else None
+            ),
+            "confirmation_scope": settlement_confirmation.get(
+                "confirmation_scope"
+            ),
+            "source_finalized": settlement_confirmation.get(
+                "source_finalized"
+            ),
+            "terminal_bucket_guaranteed": settlement_confirmation.get(
+                "terminal_bucket_guaranteed"
+            ),
+            "forward_revision_probability_status": (
+                "NO_EVIDENCE"
+                if open_day_revision_risk or not confirmation_proven
+                else "NOT_APPLICABLE"
+            ),
+            "reason": "open_day_max_can_be_revised_before_official_final"
+            if open_day_revision_risk else
+            "official_daily_max_is_finalized" if settlement_confirmation.get(
+                "source_finalized"
+            ) is True else "candidate_not_confirmed_by_settlement_source",
+            "decision_influence": False,
+        }
+    elif strategy == "POST_PEAK_UPPER_NO":
+        strategy_risk = {
+            "status": "NO_EVIDENCE",
+            "risk_class": "POST_PEAK_LATE_CROSS",
+            "risk_present": True,
+            "candidate_gap_market_units": (
+                round(candidate_gap, 4) if candidate_gap is not None else None
+            ),
+            "running_max_reference_market_unit": physical_max,
+            "running_max_reference_source": risk_reference_source,
+            "minutes_to_p90": p90_minutes,
+            "minutes_after_p90": (
+                round(-p90_minutes, 4)
+                if p90_minutes is not None and p90_minutes <= 0.0 else None
+            ),
+            "candidate_already_reached": physical_bucket.get(
+                "candidate_bucket_physically_reached"
+            ),
+            "late_cross_probability_status": "NO_EVIDENCE",
+            "reason": "post_peak_next_degree_cross_probability_not_calibrated",
+            "decision_influence": False,
+        }
+    else:
+        strategy_risk = {
+            "status": "NOT_APPLICABLE",
+            "risk_class": None,
+            "risk_present": False,
+            "reason": "no_current_strategy_specific_risk_contract",
+            "decision_influence": False,
+        }
 
     if source_integrity.get("status") != "PROVEN":
         reasons.append("source_integrity_not_proven")
@@ -917,6 +1042,7 @@ def monetary_shadow_contract(
         } if strategy in TRANSITION_STRATEGIES else None,
         "same_station_physical_bucket": physical_bucket,
         "settlement_source_candidate_confirmation": settlement_confirmation,
+        "strategy_risk_diagnostics": strategy_risk,
         "all_observations_retained": True,
         "live_orders_allowed": False,
         "decision_influence": False,

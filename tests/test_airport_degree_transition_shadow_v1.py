@@ -75,6 +75,7 @@ def event(*, stale_next: bool = False, missing_next_bid: bool = False) -> dict:
         "weather": {
             "source": "wu_fast_station_day_high_water",
             "market_station": "WMKK", "settlement_station": "WMKK",
+            "date_aligned": True,
             "current_temp_c": 31.0, "running_daily_max_c": 31.0,
             "official_final_c": None,
         },
@@ -461,14 +462,28 @@ def test_cheap_tail_cannot_choose_degree_over_stronger_weather_probability() -> 
 
 
 def test_post_peak_upper_no_uses_real_plus_one_no_book() -> None:
+    timing_row = timing(
+        phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+    )
+    timing_row["minutes_to_peak"]["p90"] = -20
     result = build_airport_transition_event(
-        event(), peak_timing=timing(phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED")
+        event(), peak_timing=timing_row
     )
     observer = result["strategy_observations"]["POST_PEAK_UPPER_NO"]
 
     assert observer["status"] == "OBSERVED"
     assert observer["candidate"]["role"] == "higher_step_1_no"
     assert observer["candidate"]["token_id"] == "no-32"
+    risk = observer["candidate"]["monetary_shadow_contract"][
+        "strategy_risk_diagnostics"
+    ]
+    assert risk["status"] == "NO_EVIDENCE"
+    assert risk["risk_class"] == "POST_PEAK_LATE_CROSS"
+    assert risk["risk_present"] is True
+    assert risk["candidate_gap_market_units"] == 1.0
+    assert risk["minutes_after_p90"] == 20.0
+    assert risk["late_cross_probability_status"] == "NO_EVIDENCE"
+    assert risk["decision_influence"] is False
 
 
 def test_same_station_physical_max_keeps_upper_no_as_observation_only() -> None:
@@ -1255,7 +1270,9 @@ def test_hko_nearby_vhhh_max_cannot_block_or_choose_hko_money() -> None:
     source["weather"].update({
         "market_station": "HKO",
         "settlement_station": "HKO",
+        "date_aligned": True,
         "nearby_aviation_reference": "VHHH",
+        "hko_running_daily_max_c": 31.0,
         "running_daily_max_c": 31.0,
         "operational_running_daily_max_c": 31.0,
         "aviation_context": {
@@ -1282,6 +1299,10 @@ def test_hko_nearby_vhhh_max_cannot_block_or_choose_hko_money() -> None:
     ]
     assert contract["same_station_physical_bucket"]["context_only"] is True
     assert contract["same_station_physical_bucket"]["same_station"] is False
+    risk = contract["strategy_risk_diagnostics"]
+    assert risk["running_max_reference_market_unit"] == 31.0
+    assert risk["running_max_reference_source"] == "hko_running_max_context"
+    assert risk["candidate_gap_market_units"] == 1.0
 
 
 def test_date_mismatched_aviation_max_cannot_claim_physical_bucket() -> None:
@@ -1307,6 +1328,14 @@ def test_date_mismatched_aviation_max_cannot_claim_physical_bucket() -> None:
     assert physical["date_aligned"] is False
     assert physical["same_station"] is False
     assert physical["candidate_bucket_physically_reached"] is False
+    risk = result["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]["monetary_shadow_contract"]["strategy_risk_diagnostics"]
+    assert risk["running_max_reference_market_unit"] is None
+    assert risk["candidate_gap_market_units"] is None
+    assert risk["running_max_reference_source"] == (
+        "no_date_aligned_running_max_reference"
+    )
 
 
 def test_fahrenheit_two_degree_bucket_uses_native_market_interval() -> None:
@@ -1494,6 +1523,11 @@ def test_confirmed_fact_requires_settlement_source_candidate_bucket() -> None:
     assert contract["settlement_source_candidate_confirmation"]["status"] == (
         "NO_EVIDENCE"
     )
+    risk = contract["strategy_risk_diagnostics"]
+    assert risk["status"] == "NO_EVIDENCE"
+    assert risk["risk_class"] == "SOURCE_BUCKET_NOT_CONFIRMED"
+    assert risk["risk_present"] is None
+    assert risk["forward_revision_probability_status"] == "NO_EVIDENCE"
     assert result["single_monetary_shadow_selection"] is None
 
 
@@ -1524,6 +1558,12 @@ def test_confirmed_fact_accepts_matching_settlement_source_running_max() -> None
     assert confirmation["source_finalized"] is False
     assert confirmation["terminal_bucket_guaranteed"] is False
     assert confirmation["open_day_revision_risk"] is True
+    risk = contract["strategy_risk_diagnostics"]
+    assert risk["status"] == "PROVEN"
+    assert risk["risk_class"] == "OPEN_DAY_RUNNING_MAX_REVISION"
+    assert risk["risk_present"] is True
+    assert risk["forward_revision_probability_status"] == "NO_EVIDENCE"
+    assert risk["decision_influence"] is False
 
 
 def test_finalized_settlement_source_confirmation_is_terminal() -> None:
@@ -1552,6 +1592,13 @@ def test_finalized_settlement_source_confirmation_is_terminal() -> None:
     assert confirmation["source_finalized"] is True
     assert confirmation["terminal_bucket_guaranteed"] is True
     assert confirmation["open_day_revision_risk"] is False
+    risk = result["strategy_observations"][
+        "CONFIRMED_FACT_LAG_YES"
+    ]["candidate"]["monetary_shadow_contract"]["strategy_risk_diagnostics"]
+    assert risk["status"] == "PROVEN"
+    assert risk["risk_class"] == "FINALIZED_DAILY_MAX"
+    assert risk["risk_present"] is False
+    assert risk["forward_revision_probability_status"] == "NOT_APPLICABLE"
 
 
 def test_hko_confirmation_uses_hko_running_max_not_vhhh() -> None:
