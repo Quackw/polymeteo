@@ -1,6 +1,6 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-active-exit-continuity-v1-canary-20260808",
+  "manifest_id": "server68-active-exit-partial-surface-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
@@ -18,7 +18,7 @@
     },
     {
       "path": "core/atomic_probability_passport.py",
-      "sha256": "79271d87d44f91f667fb581cf6c927c7622aabc0f75fa20191b64a28a4d16d5e"
+      "sha256": "db6d90585599e906843c1561533123b4480a2c500f5e717e41c060a5fa86f7d9"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",

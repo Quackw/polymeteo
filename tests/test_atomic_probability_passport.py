@@ -394,6 +394,28 @@ def test_past_partial_market_is_not_advertised_as_complete_probability_surface()
     assert event["all_observations_retained"] is True
 
 
+def test_active_exit_only_book_is_not_a_complete_probability_surface() -> None:
+    source = payload()
+    source["rows"] = [
+        item for item in source["rows"] if item["bucket_label"] == "28"
+    ][:1]
+    source["rows"][0]["active_paper_position"] = True
+    source["rows"][0]["active_position_key"] = "HKO|2026-08-01"
+
+    result = build_atomic_probability_passport(
+        source,
+        calibration_loader=calibration,
+        reference_utc=datetime(2026, 8, 1, 5, 1, tzinfo=timezone.utc),
+    )
+    event = result["events"][0]
+
+    assert event["active_position_exit_observation"] is True
+    assert event["probability_surface"]["status"] == "partial_market_topology"
+    assert event["probability_surface"]["total_probability_mass"] < 1.0
+    assert event["all_observations_retained"] is True
+    assert event["decision_influence"] is False
+
+
 def test_old_official_final_is_complete_without_live_weather_freshness() -> None:
     source = payload(captured="2026-08-05T18:55:00+00:00")
     for item in source["rows"]:

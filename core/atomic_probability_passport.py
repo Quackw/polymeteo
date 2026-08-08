@@ -419,11 +419,19 @@ def build_atomic_probability_passport(
             if past_event_pending_closeout
             else "complete" if not missing else "source_missing"
         )
+        active_position_exit_observation = any(
+            row.get("active_paper_position") is True for row in event_rows
+        )
         probability_surface_status = "available" if surface_rows else "source_missing"
         if (
             surface_rows
-            and event_status in {"future_event_pending", "past_event_pending_closeout"}
             and abs(mass - 1.0) > PROBABILITY_MASS_TOLERANCE
+            and (
+                event_status in {
+                    "future_event_pending", "past_event_pending_closeout",
+                }
+                or active_position_exit_observation
+            )
         ):
             # An unopened or already elapsed market can expose only part of
             # its original bucket ladder.  Preserve the probabilities, but
@@ -501,6 +509,9 @@ def build_atomic_probability_passport(
                     else []
                 ),
                 "past_event_pending_closeout": past_event_pending_closeout,
+                "active_position_exit_observation": (
+                    active_position_exit_observation
+                ),
                 "capture_local_date": capture_local_date,
                 "weather": {
                     "source": source_contract.get("market_reference_source"),
