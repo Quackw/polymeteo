@@ -184,6 +184,7 @@ def test_tracked_shadow_token_is_exit_evidence_not_degree_input() -> None:
         "tracked_shadow_position": True,
         "position_key": "HKO|2026-08-03",
         "position_source": "v12_replacement_economics_observer_state",
+        "market_roster_target": False,
         "decision_influence": False,
     }]
 
@@ -213,6 +214,7 @@ def test_active_paper_token_outside_roster_is_exit_evidence_not_degree_input() -
     assert event["ladder_roles"]["higher_step_2_yes"]["bucket_label"] == "≥30"
     assert len(event["market_ladder"]) == 9
     assert event["retained_position_quotes"][0]["token_id"] == "legacy-active-token"
+    assert event["retained_position_quotes"][0]["market_roster_target"] is False
     assert event["retained_position_quotes"][0]["decision_influence"] is False
 
 

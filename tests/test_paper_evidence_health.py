@@ -39,6 +39,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["book_to_entry"]["state"] == "NO_EVIDENCE"
     assert checks["book_to_entry"]["evidence"]["missing_entry_execution_proof"] == 0
     assert checks["v12_four_way_shadow"]["state"] == "NO_EVIDENCE"
+    assert checks["v12_frozen_position_book_continuity"]["state"] == "NO_EVIDENCE"
     assert checks["v12_promotion_gate"]["state"] == "NO_EVIDENCE"
     assert checks["screenshot18_causal_replay"]["state"] == "NO_EVIDENCE"
     assert checks["v12_decision_journal"]["state"] == "NO_EVIDENCE"
@@ -356,6 +357,174 @@ def test_replacement_observer_is_not_green_without_proven_transition(
         if row["invariant"] == "v12_counterfactual_replacement_economics"
     )
     assert check_row["state"] == "BROKEN"
+
+
+def test_frozen_position_book_continuity_is_generation_linked_and_role_isolated(
+    tmp_path: Path,
+) -> None:
+    generation = "generation-1"
+    retained = {
+        "token_id": "frozen-token",
+        "tracked_shadow_position": True,
+        "market_roster_target": False,
+        "decision_influence": False,
+        "capture_generation_id": generation,
+    }
+    alternatives = {
+        role: {"quote": {"token_id": f"{role}-token"}}
+        for role in (
+            "current_yes", "current_no",
+            "higher_step_1_yes", "higher_step_2_yes",
+        )
+    }
+    write_json(tmp_path / "temperature_ladder_books/status.json", {
+        "capture_generation_id": generation,
+        "tracked_shadow_position_targets": 1,
+        "tracked_shadow_position_books_ok": 1,
+        "tracked_shadow_position_books_missing": 0,
+    })
+    write_json(tmp_path / "atomic_probability_passport/latest.json", {
+        "capture_generation_id": generation,
+        "events": [{
+            "capture_generation_id": generation,
+            "station": "CYYZ",
+            "local_date": "2026-08-08",
+            "retained_position_quotes": [retained],
+        }],
+    })
+    write_json(tmp_path / "source_aligned_v12_shadow/latest.json", {
+        "capture_generation_id": generation,
+        "events": [{
+            "capture_generation_id": generation,
+            "station": "CYYZ",
+            "local_date": "2026-08-08",
+            "alternatives": alternatives,
+            "retained_position_quotes": [retained],
+        }],
+    })
+
+    checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
+    continuity = checks["v12_frozen_position_book_continuity"]
+    assert continuity["state"] == "PROVEN"
+    assert continuity["evidence"]["tracked_books_ok"] == 1
+    assert continuity["evidence"]["atomic_contract_violations"] == []
+
+    payload = json.loads(
+        (tmp_path / "source_aligned_v12_shadow/latest.json").read_text()
+    )
+    payload["events"][0]["alternatives"]["current_yes"]["quote"][
+        "token_id"
+    ] = "frozen-token"
+    write_json(tmp_path / "source_aligned_v12_shadow/latest.json", payload)
+    # The v12 presentation layer must independently keep the retained token
+    # outside its four monetary alternatives.
+    checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
+    assert checks["v12_frozen_position_book_continuity"]["state"] == "BROKEN"
+
+    # Atomic uses ladder_roles rather than v12 alternatives.  Its independent
+    # role boundary must reject the same evidence-only token too.
+    atomic_payload = json.loads(
+        (tmp_path / "atomic_probability_passport/latest.json").read_text()
+    )
+    atomic_payload["events"][0]["ladder_roles"] = {
+        "current_yes": {"token_id": "frozen-token"},
+    }
+    write_json(tmp_path / "atomic_probability_passport/latest.json", atomic_payload)
+    checks = {row["invariant"]: row for row in build(tmp_path)["checks"]}
+    assert checks["v12_frozen_position_book_continuity"]["state"] == "BROKEN"
+
+
+def test_frozen_position_book_continuity_requires_exact_cross_layer_identity(
+    tmp_path: Path,
+) -> None:
+    generation = "generation-1"
+    write_json(tmp_path / "temperature_ladder_books/status.json", {
+        "capture_generation_id": generation,
+        "tracked_shadow_position_targets": 1,
+        "tracked_shadow_position_books_ok": 1,
+        "tracked_shadow_position_books_missing": 0,
+    })
+    for path, token in (
+        ("atomic_probability_passport/latest.json", "token-a"),
+        ("source_aligned_v12_shadow/latest.json", "token-b"),
+    ):
+        write_json(tmp_path / path, {
+            "capture_generation_id": generation,
+            "events": [{
+                "capture_generation_id": generation,
+                "station": "CYYZ",
+                "local_date": "2026-08-08",
+                "retained_position_quotes": [{
+                    "token_id": token,
+                    "tracked_shadow_position": True,
+                    "market_roster_target": False,
+                    "decision_influence": False,
+                    "capture_generation_id": generation,
+                }],
+            }],
+        })
+    check = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "v12_frozen_position_book_continuity"
+    )
+    assert check["state"] == "BROKEN"
+    assert check["evidence"]["atomic_tracked_identities"] != check["evidence"][
+        "v12_tracked_identities"
+    ]
+
+
+def test_frozen_position_books_without_capture_targets_are_broken(
+    tmp_path: Path,
+) -> None:
+    generation = "generation-1"
+    retained = {
+        "token_id": "orphan-token",
+        "tracked_shadow_position": True,
+        "market_roster_target": False,
+        "decision_influence": False,
+        "capture_generation_id": generation,
+    }
+    write_json(tmp_path / "temperature_ladder_books/status.json", {
+        "capture_generation_id": generation,
+        "tracked_shadow_position_targets": 0,
+        "tracked_shadow_position_books_ok": 0,
+        "tracked_shadow_position_books_missing": 0,
+    })
+    for path in (
+        "atomic_probability_passport/latest.json",
+        "source_aligned_v12_shadow/latest.json",
+    ):
+        write_json(tmp_path / path, {
+            "capture_generation_id": generation,
+            "events": [{
+                "capture_generation_id": generation,
+                "station": "CYYZ",
+                "local_date": "2026-08-08",
+                "retained_position_quotes": [retained],
+            }],
+        })
+    check = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "v12_frozen_position_book_continuity"
+    )
+    assert check["state"] == "BROKEN"
+
+
+def test_frozen_position_missing_bid_book_is_no_evidence_not_green(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "temperature_ladder_books/status.json", {
+        "capture_generation_id": "generation-1",
+        "tracked_shadow_position_targets": 1,
+        "tracked_shadow_position_books_ok": 0,
+        "tracked_shadow_position_books_missing": 1,
+    })
+    check_row = next(
+        row for row in build(tmp_path)["checks"]
+        if row["invariant"] == "v12_frozen_position_book_continuity"
+    )
+    assert check_row["state"] == "NO_EVIDENCE"
+    assert check_row["evidence"]["tracked_books_missing"] == 1
 
 
 def test_current_contract_replay_with_live_side_effect_is_broken(
@@ -949,11 +1118,25 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     })
     generation = "generation-1"
     quote = {"present": True, "capture_generation_id": generation}
+    retained_quote = {
+        "token_id": "frozen-token",
+        "tracked_shadow_position": True,
+        "market_roster_target": False,
+        "decision_influence": False,
+        "capture_generation_id": generation,
+    }
+    write_json(tmp_path / "temperature_ladder_books/status.json", {
+        "capture_generation_id": generation,
+        "tracked_shadow_position_targets": 1,
+        "tracked_shadow_position_books_ok": 1,
+        "tracked_shadow_position_books_missing": 0,
+    })
     write_json(tmp_path / "atomic_probability_passport/latest.json", {
         "summary": {"complete_events": 1},
         "capture_generation_id": generation,
         "captured_at_utc": "2026-08-05T12:00:00Z",
         "events": [{
+            "capture_generation_id": generation,
             "icao": "EHAM",
             "city": "Amsterdam",
             "local_date": "2026-08-05",
@@ -977,12 +1160,13 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
                 "calibration_method": "station_error_calibration_v1",
                 "calibration_sample_size": 12,
             },
-            "probability_surface": {
+                "probability_surface": {
                 "status": "available",
                 "total_probability_mass": 1.0,
-                "rows": [{"bucket_label": "31", "probability": 1.0}],
-            },
-            "ladder_roles": {
+                    "rows": [{"bucket_label": "31", "probability": 1.0}],
+                },
+                "retained_position_quotes": [retained_quote],
+                "ladder_roles": {
                 "current_yes": quote,
                 "current_no": quote,
                 "higher_step_1_yes": quote,
@@ -1016,12 +1200,16 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "records": 1,
     })
     write_json(tmp_path / "source_aligned_v12_shadow/latest.json", {
+        "capture_generation_id": generation,
         "summary": {"replay_ready": 1, "shadow_selections": 1},
         "journal": {"status": "appended", "record_id": "record-1"},
-        "events": [{
-            "capture_generation_id": "generation-1",
-            "all_observations_retained": True,
-            "alternatives": {
+                "events": [{
+                    "capture_generation_id": "generation-1",
+                    "station": "EHAM",
+                    "local_date": "2026-08-05",
+                    "all_observations_retained": True,
+                "retained_position_quotes": [retained_quote],
+                "alternatives": {
                 "current_yes": {}, "current_no": {},
                 "higher_step_1_yes": {}, "higher_step_2_yes": {},
             },

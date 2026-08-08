@@ -456,6 +456,10 @@ def build_atomic_probability_passport(
                     row.get("active_position_source")
                     or row.get("tracked_position_source")
                 ),
+                # Preserve whether this token belonged to the canonical market
+                # roster.  Health can then prove that an evidence-only token
+                # did not leak back into the four monetary roles.
+                "market_roster_target": row.get("market_roster_target") is True,
                 "decision_influence": False,
             })
         probability_surface_status = "available" if surface_rows else "source_missing"

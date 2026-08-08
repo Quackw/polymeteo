@@ -139,6 +139,9 @@ def build(
     forward = read_json(outputs / "degree_transition_v10_forward" / "report.json")
     state = read_json(outputs / "degree_transition_v10_forward" / "state.json")
     atomic = read_json(outputs / "atomic_probability_passport" / "latest.json")
+    temperature_books_status = read_json(
+        outputs / "temperature_ladder_books" / "status.json"
+    )
     v12 = read_json(outputs / "source_aligned_v12_shadow" / "latest.json")
     v12_journal_state = read_json(
         outputs / "source_aligned_v12_shadow" / "journal_state.json"
@@ -428,6 +431,142 @@ def build(
     )
     v12_replay_ready = int((v12.get("summary") or {}).get("replay_ready") or 0)
     v12_shadow_selections = int((v12.get("summary") or {}).get("shadow_selections") or 0)
+    atomic_events = (
+        atomic.get("events") if isinstance(atomic.get("events"), list) else []
+    )
+    atomic_tracked_quotes = [
+        (event, quote)
+        for event in atomic_events
+        if isinstance(event, dict)
+        for quote in event.get("retained_position_quotes") or []
+        if isinstance(quote, dict)
+        and quote.get("tracked_shadow_position") is True
+    ]
+    v12_tracked_quotes = [
+        (event, quote)
+        for event in v12_events
+        if isinstance(event, dict)
+        for quote in event.get("retained_position_quotes") or []
+        if isinstance(quote, dict)
+        and quote.get("tracked_shadow_position") is True
+    ]
+    tracked_targets = int(
+        temperature_books_status.get("tracked_shadow_position_targets") or 0
+    )
+    tracked_books_ok = int(
+        temperature_books_status.get("tracked_shadow_position_books_ok") or 0
+    )
+    tracked_books_missing = int(
+        temperature_books_status.get("tracked_shadow_position_books_missing") or 0
+    )
+    tracked_generation = str(
+        temperature_books_status.get("capture_generation_id") or ""
+    )
+    atomic_generation = str(atomic.get("capture_generation_id") or "")
+    v12_generation = str(v12.get("capture_generation_id") or "")
+
+    def alternative_tokens(event: dict[str, Any]) -> set[str]:
+        return {
+            str((alternative.get("quote") or {}).get("token_id") or "")
+            for alternative in (event.get("alternatives") or {}).values()
+            if isinstance(alternative, dict)
+        }
+
+    def ladder_role_tokens(event: dict[str, Any]) -> set[str]:
+        return {
+            str(role.get("token_id") or "")
+            for role in (event.get("ladder_roles") or {}).values()
+            if isinstance(role, dict)
+        }
+
+    def tracked_quote_identity(
+        event: dict[str, Any], quote: dict[str, Any]
+    ) -> tuple[str, str, str, str]:
+        return (
+            str(event.get("station") or event.get("icao") or ""),
+            str(event.get("local_date") or event.get("market_date") or ""),
+            str(quote.get("token_id") or ""),
+            str(quote.get("capture_generation_id") or ""),
+        )
+
+    atomic_tracked_identities = {
+        tracked_quote_identity(event, quote)
+        for event, quote in atomic_tracked_quotes
+    }
+    v12_tracked_identities = {
+        tracked_quote_identity(event, quote)
+        for event, quote in v12_tracked_quotes
+    }
+
+    tracked_quote_contract_violations = [
+        {
+            "station": event.get("station") or event.get("icao"),
+            "local_date": event.get("local_date"),
+            "token_id": quote.get("token_id"),
+            "reason": "retained_quote_contract_mismatch",
+        }
+        for event, quote in atomic_tracked_quotes
+        if (
+            quote.get("decision_influence") is not False
+            or not quote.get("capture_generation_id")
+            or quote.get("capture_generation_id")
+            != event.get("capture_generation_id")
+            or (
+                quote.get("market_roster_target") is False
+                and str(quote.get("token_id") or "")
+                in ladder_role_tokens(event)
+            )
+        )
+    ]
+    tracked_v12_contract_violations = [
+        {
+            "station": event.get("station"),
+            "local_date": event.get("local_date"),
+            "token_id": quote.get("token_id"),
+            "reason": "v12_retained_quote_contract_mismatch",
+        }
+        for event, quote in v12_tracked_quotes
+        if (
+            quote.get("decision_influence") is not False
+            or not quote.get("capture_generation_id")
+            or quote.get("capture_generation_id")
+            != event.get("capture_generation_id")
+            or (
+                quote.get("market_roster_target") is False
+                and str(quote.get("token_id") or "")
+                in alternative_tokens(event)
+            )
+        )
+    ]
+    tracked_book_continuity_broken = bool(
+        tracked_quote_contract_violations
+        or tracked_v12_contract_violations
+        or tracked_books_ok + tracked_books_missing != tracked_targets
+        or (
+            tracked_books_missing == 0
+            and (
+                len(atomic_tracked_quotes) != tracked_targets
+                or len(v12_tracked_quotes) != tracked_targets
+            )
+        )
+        or len(atomic_tracked_identities) != len(atomic_tracked_quotes)
+        or len(v12_tracked_identities) != len(v12_tracked_quotes)
+        or atomic_tracked_identities != v12_tracked_identities
+        or (
+            tracked_targets > 0
+            and tracked_books_missing == 0
+            and not (
+                tracked_generation
+                and tracked_generation == atomic_generation == v12_generation
+            )
+        )
+    )
+    tracked_book_continuity_proven = bool(
+        tracked_targets > 0
+        and not tracked_book_continuity_broken
+        and tracked_books_ok == tracked_targets
+        and tracked_books_missing == 0
+    )
     v12_journal = v12.get("journal") if isinstance(v12.get("journal"), dict) else {}
     journal_record_id = str(v12_journal.get("record_id") or "")
     journal_state_record_id = str(v12_journal_state.get("last_record_id") or "")
@@ -1183,6 +1322,32 @@ def build(
                 "generation_linked_events": v12_generation_linked,
                 "all_observations_retained_events": v12_retained,
                 "shadow_selections": v12_shadow_selections,
+            },
+        ),
+        check(
+            "v12_frozen_position_book_continuity",
+            "BROKEN" if tracked_book_continuity_broken else
+            "PROVEN" if tracked_book_continuity_proven else "NO_EVIDENCE",
+            "tracked_frozen_tokens_have_exact_generation_books_without_role_contamination"
+            if tracked_book_continuity_proven else
+            "tracked_frozen_position_book_contract_broken"
+            if tracked_book_continuity_broken else
+            "no_current_tracked_frozen_position_book_evidence",
+            {
+                "capture_generation_id": tracked_generation or None,
+                "atomic_generation_id": atomic_generation or None,
+                "v12_generation_id": v12_generation or None,
+                "tracked_targets": tracked_targets,
+                "tracked_books_ok": tracked_books_ok,
+                "tracked_books_missing": tracked_books_missing,
+                "atomic_tracked_quotes": len(atomic_tracked_quotes),
+                "v12_tracked_quotes": len(v12_tracked_quotes),
+                "atomic_tracked_identities": sorted(atomic_tracked_identities),
+                "v12_tracked_identities": sorted(v12_tracked_identities),
+                "atomic_contract_violations": tracked_quote_contract_violations,
+                "v12_contract_violations": tracked_v12_contract_violations,
+                "decision_influence": False,
+                "all_observations_retained": True,
             },
         ),
         check(

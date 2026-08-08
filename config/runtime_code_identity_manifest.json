@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-v12-retained-position-books-v1-canary-20260808",
+  "manifest_id": "server68-v12-frozen-book-health-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "7328a4fe71ee62fedf451bae1e95185b9dd8457125e0afc173194e73ff56d0c9"
+      "sha256": "e36ec0d55f37b856f61e486dba0c301694b4fd3ac6508a55bedd7adfa596ae11"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -18,7 +18,7 @@
     },
     {
       "path": "core/atomic_probability_passport.py",
-      "sha256": "d40ac62f42cb9244875f09abf47409c3aa7b1c94f20bffaf0e22adf7bc82a736"
+      "sha256": "6fbba51d640cfabcfc3e9f6263075d07c671afa152d9b8f2cd5f71cc81261d0d"
     },
     {
       "path": "core/source_aligned_v12_shadow.py",
@@ -105,7 +105,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "9679e4437b3fa5b3be282931b46b87add7c13bb138611f9dbd61a55b57302caf"
+      "sha256": "63f5e738a473ca8b24dfc9a90ba65df6907cc21ed1dd8195e32c74f796281ac5"
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",
