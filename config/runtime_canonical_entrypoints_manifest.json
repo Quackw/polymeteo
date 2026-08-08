@@ -172,7 +172,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "97de3db8a9c601c696723fc8aa6cd0fa4c121dac01f6ce196e204e434e684930"
+      "sha256": "81d0fd7a6450aa40733f87a2ebcf9459471bd067deae1ad79f1faf98ef363e3e"
     },
     {
       "path": "work/build_peak_timing_shadow.py",
@@ -276,7 +276,7 @@
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",
-      "sha256": "0eb6eb45fec913230544f05eccf0d660136c49cf29c4a89d41c4a2b95bce5200"
+      "sha256": "5299738b47afffbdd283a0117ac3cdeb07296cff85f25e3030e09001b3c6cf76"
     },
     {
       "path": "deploy/bin/run_b05_narrow_daily.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-active-official-weather-overlay-v1-20260808",
+  "manifest_id": "server68-v12-outcome-attribution-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

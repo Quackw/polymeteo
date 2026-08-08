@@ -1134,6 +1134,13 @@ def build(
                 "decision_evidence_complete": (
                     v12_forward_decision_evidence_complete
                 ),
+                "scored_diagnostic_counts": (
+                    v12_forward_summary.get("scored_diagnostic_counts") or {}
+                ),
+                "scored_diagnostic_outcomes": (
+                    v12_forward_summary.get("scored_diagnostic_outcomes")
+                    or {}
+                ),
                 "profit_proven": v12_forward_summary.get("profit_proven") is True,
             },
         ),

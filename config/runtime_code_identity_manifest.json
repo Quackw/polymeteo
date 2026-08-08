@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-active-official-weather-overlay-v1-canary-20260808",
+  "manifest_id": "server68-v12-outcome-attribution-v1-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "ab7172c45c27c2c6b36c482e88a783e669e9b378bf06b876e45f22b6e43a22e9"
+      "sha256": "037f87f005d79a9d6435f268a3ec7915b53b62747a46107f50326e686bd10d16"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -97,11 +97,11 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "97de3db8a9c601c696723fc8aa6cd0fa4c121dac01f6ce196e204e434e684930"
+      "sha256": "81d0fd7a6450aa40733f87a2ebcf9459471bd067deae1ad79f1faf98ef363e3e"
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",
-      "sha256": "0eb6eb45fec913230544f05eccf0d660136c49cf29c4a89d41c4a2b95bce5200"
+      "sha256": "5299738b47afffbdd283a0117ac3cdeb07296cff85f25e3030e09001b3c6cf76"
     },
     {
       "path": "work/build_herbie_live_fusion.py",

@@ -10,8 +10,10 @@ byte offsets, so regular refreshes read only newly appended journal data.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import hashlib
 import json
+import math
 import os
 import sys
 from datetime import datetime, timezone
@@ -30,8 +32,16 @@ from work.compare_v11_v12_causal import (  # noqa: E402
     score_v12,
 )
 
-SCHEMA = "source_aligned_v12_forward_score_v2"
+SCHEMA = "source_aligned_v12_forward_score_v3"
 STATE_SCHEMA = "source_aligned_v12_forward_state_v1"
+
+
+def _num(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def canonical_json(value: Any) -> str:
@@ -298,6 +308,117 @@ def decision_evidence_valid(row: dict[str, Any]) -> bool:
     return bool(expected) and expected == actual
 
 
+def selected_decision_diagnostics(
+    row: dict[str, Any],
+    scored: dict[str, Any],
+) -> dict[str, Any]:
+    """Explain a frozen selection without changing or filtering it."""
+
+    event = row.get("event") if isinstance(row.get("event"), dict) else {}
+    selection = (
+        event.get("single_monetary_shadow_selection")
+        if isinstance(event.get("single_monetary_shadow_selection"), dict)
+        else {}
+    )
+    evidence = (
+        event.get("decision_evidence")
+        if isinstance(event.get("decision_evidence"), dict) else {}
+    )
+    timing = (
+        evidence.get("timing_passport")
+        if isinstance(evidence.get("timing_passport"), dict) else {}
+    )
+    minutes = (
+        timing.get("minutes_to_peak")
+        if isinstance(timing.get("minutes_to_peak"), dict) else {}
+    )
+    role = str(selection.get("role") or "")
+    alternatives = (
+        evidence.get("alternatives")
+        if isinstance(evidence.get("alternatives"), dict) else {}
+    )
+    alternative = (
+        alternatives.get(role)
+        if isinstance(alternatives.get(role), dict) else {}
+    )
+    execution = (
+        alternative.get("execution")
+        if isinstance(alternative.get("execution"), dict) else {}
+    )
+    quote = (
+        alternative.get("quote")
+        if isinstance(alternative.get("quote"), dict) else {}
+    )
+    gate = (
+        evidence.get("promotion_gate")
+        if isinstance(evidence.get("promotion_gate"), dict) else {}
+    )
+    weather = (
+        evidence.get("weather")
+        if isinstance(evidence.get("weather"), dict) else {}
+    )
+    probability = _num(alternative.get("weather_probability"))
+    average_ask = _num(execution.get("average_executable_ask"))
+    if average_ask is None:
+        average_ask = _num(quote.get("best_ask"))
+    best_bid = _num(execution.get("best_bid"))
+    if best_bid is None:
+        best_bid = _num(quote.get("best_bid"))
+    bid_depth = _num(execution.get("bid_depth_usd"))
+    if bid_depth is None:
+        bid_depth = _num(quote.get("bid_depth_usd"))
+    p10 = _num(minutes.get("p10"))
+    operational_max = _num(
+        weather.get("hko_running_daily_max_c")
+        if str(row.get("station") or "").upper() == "HKO"
+        else weather.get("operational_running_daily_max_c")
+    )
+    if operational_max is None:
+        operational_max = _num(weather.get("running_daily_max_c"))
+    official_final = _num(scored.get("official_daily_max_c"))
+    tags: list[str] = []
+    if timing.get("phase") == "BEFORE_EXPECTED_WINDOW":
+        tags.append("selection_before_expected_peak_window")
+    if p10 is not None and p10 > 120.0:
+        tags.append("selection_more_than_120m_before_p10")
+    if probability is not None and probability < 0.10:
+        tags.append("selected_weather_probability_below_10pct")
+    if average_ask is not None and average_ask >= 0.95:
+        tags.append("entry_ask_at_or_above_95c")
+    if best_bid is None or not bid_depth or bid_depth <= 0.0:
+        tags.append("entry_exit_bid_not_executable")
+    if (
+        average_ask is not None and average_ask <= 0.05
+        and probability is not None and probability < 0.10
+    ):
+        tags.append("cheap_low_probability_selection")
+    if gate.get("status") != "replay_ready":
+        tags.append("promotion_gate_not_ready_at_selection")
+    if (
+        operational_max is not None and official_final is not None
+        and operational_max - official_final >= 0.5
+    ):
+        tags.append("operational_max_above_official_final_0_5c")
+    return {
+        "schema_version": "source_aligned_v12_selection_diagnostics_v1",
+        "tags": sorted(set(tags)),
+        "timing_phase": timing.get("phase"),
+        "minutes_to_p10": p10,
+        "weather_probability": probability,
+        "average_executable_ask": average_ask,
+        "best_bid": best_bid,
+        "bid_depth_usd": bid_depth,
+        "spread": _num(execution.get("spread")),
+        "two_sided_book_status": execution.get("two_sided_book_status"),
+        "promotion_status": gate.get("status"),
+        "promotion_reasons": gate.get("reasons") or [],
+        "operational_running_daily_max_c": operational_max,
+        "official_daily_max_c": official_final,
+        "decision_influence": False,
+        "all_observations_retained": True,
+    }
+
+
 def selection_identity(selection: Any) -> tuple[str, str, str, str]:
     row = selection if isinstance(selection, dict) else {}
     return (
@@ -461,7 +582,13 @@ def cohort_summary(
     for row in sorted(rows, key=lambda item: (item["selected_at_utc"], item["station"], item["market_date"])):
         key = f"{row['station']}|{row['market_date']}"
         score = score_v12(row.get("event"), weather.get(key))
-        results.append({**row, "score": score})
+        results.append({
+            **row,
+            "score": score,
+            "selected_decision_diagnostics": selected_decision_diagnostics(
+                row, score,
+            ),
+        })
     scored = [row for row in results if (row.get("score") or {}).get("status") == "scored"]
     pending = [row for row in results if (row.get("score") or {}).get("status") != "scored"]
     days = sorted({str(row.get("market_date")) for row in scored})
@@ -469,6 +596,31 @@ def cohort_summary(
     sample_complete = len(scored) >= required_closed and len(days) >= required_days
     evidence_proven = sum(decision_evidence_valid(row) for row in results)
     decision_evidence_complete = evidence_proven == len(results)
+    diagnostic_counts: Counter[str] = Counter()
+    diagnostic_outcomes: dict[str, dict[str, Any]] = {}
+    for row in scored:
+        result = row.get("score") or {}
+        for tag in (
+            (row.get("selected_decision_diagnostics") or {}).get("tags")
+            or []
+        ):
+            diagnostic_counts[str(tag)] += 1
+            outcome = diagnostic_outcomes.setdefault(str(tag), {
+                "cases": 0,
+                "wins": 0,
+                "losses": 0,
+                "hold_pnl_after_entry_costs_usd": 0.0,
+            })
+            outcome["cases"] += 1
+            outcome["wins"] += int(result.get("won") is True)
+            outcome["losses"] += int(result.get("won") is False)
+            outcome["hold_pnl_after_entry_costs_usd"] += float(
+                result.get("hold_pnl_after_entry_costs_usd") or 0.0
+            )
+    for outcome in diagnostic_outcomes.values():
+        outcome["hold_pnl_after_entry_costs_usd"] = round(
+            float(outcome["hold_pnl_after_entry_costs_usd"]), 6
+        )
     return {
         "first_selection_cases": len(results),
         "officially_scored": len(scored),
@@ -484,6 +636,10 @@ def cohort_summary(
         "decision_evidence_proven": evidence_proven,
         "decision_evidence_no_evidence": len(results) - evidence_proven,
         "decision_evidence_complete": decision_evidence_complete,
+        "scored_diagnostic_counts": dict(sorted(diagnostic_counts.items())),
+        "scored_diagnostic_outcomes": dict(sorted(
+            diagnostic_outcomes.items()
+        )),
         "profit_proven": (
             sample_complete and decision_evidence_complete and pnl > 0.0
         ),

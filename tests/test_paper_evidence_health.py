@@ -1384,6 +1384,17 @@ def test_v12_forward_score_is_explicit_health_evidence(tmp_path: Path) -> None:
             "required_official_closures": 20,
             "required_independent_local_dates": 3,
             "sample_complete": False,
+            "scored_diagnostic_counts": {
+                "selection_more_than_120m_before_p10": 2,
+            },
+            "scored_diagnostic_outcomes": {
+                "selection_more_than_120m_before_p10": {
+                    "cases": 2,
+                    "wins": 1,
+                    "losses": 1,
+                    "hold_pnl_after_entry_costs_usd": -0.12,
+                },
+            },
             "profit_proven": False,
         }},
     })
@@ -1392,6 +1403,12 @@ def test_v12_forward_score_is_explicit_health_evidence(tmp_path: Path) -> None:
     assert forward["state"] == "NO_EVIDENCE"
     assert forward["evidence"]["officially_scored"] == 2
     assert forward["evidence"]["pnl_after_entry_costs_usd"] == -0.12
+    assert forward["evidence"]["scored_diagnostic_counts"] == {
+        "selection_more_than_120m_before_p10": 2,
+    }
+    assert forward["evidence"]["scored_diagnostic_outcomes"][
+        "selection_more_than_120m_before_p10"
+    ]["losses"] == 1
     assert checks["v12_promotion_gate"]["evidence"]["forward_officially_scored"] == 2
 
 

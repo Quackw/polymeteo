@@ -1,3 +1,4 @@
+import copy
 import importlib.util
 import json
 from pathlib import Path
@@ -153,6 +154,132 @@ def test_forward_case_retains_weather_timing_and_all_four_books(tmp_path: Path):
     assert evidence["alternatives"]["current_yes"]["quote"][
         "best_bid"
     ] == 0.4
+
+
+def test_forward_score_attributes_early_cheap_low_probability_loss(
+    tmp_path: Path,
+):
+    journal = tmp_path / "journal/decisions_2026-08-06.jsonl"
+    source = record(
+        "KORD", "2026-08-07", "2026-08-06T13:01:00Z",
+        label="80",
+    )
+    event = source["selection_events"][0]
+    event["timing_passport"].update({
+        "phase": "BEFORE_EXPECTED_WINDOW",
+        "minutes_to_peak": {"p10": 649, "p50": 829, "p90": 1009},
+    })
+    alternative = event["alternatives"]["current_yes"]
+    alternative["weather_probability"] = 0.0823575
+    alternative["quote"].update({
+        "best_ask": 0.03, "best_bid": 0.02,
+        "bid_depth_usd": 12.0, "spread": 0.01,
+        "bucket_interval_c": {"low": 26.5, "high": 27.5},
+    })
+    alternative["execution"].update({
+        "average_executable_ask": 0.03, "best_bid": 0.02,
+        "bid_depth_usd": 12.0, "spread": 0.01,
+        "two_sided_book_status": "executable",
+    })
+    event["weather"]["operational_running_daily_max_c"] = 27.2
+    write_journal(journal, source)
+    state = score.initial_state(config())
+    score.ingest(journal.parent, state)
+    report = score.build(
+        config(), state,
+        {"passports": {"KORD|2026-08-07": {
+            "status": "PROVEN", "official_daily_max_c": 30.5,
+            "bucket_rule": "nearest_integer", "market_temperature_unit": "F",
+        }}},
+    )
+
+    row = report["forward"]["cases"][0]
+    diagnostics = row["selected_decision_diagnostics"]
+    assert diagnostics["decision_influence"] is False
+    assert diagnostics["minutes_to_p10"] == 649.0
+    assert diagnostics["average_executable_ask"] == 0.03
+    assert diagnostics["tags"] == [
+        "cheap_low_probability_selection",
+        "selected_weather_probability_below_10pct",
+        "selection_before_expected_peak_window",
+        "selection_more_than_120m_before_p10",
+    ]
+    outcome = report["forward"]["summary"][
+        "scored_diagnostic_outcomes"
+    ]["selection_more_than_120m_before_p10"]
+    assert outcome["cases"] == 1
+    assert outcome["losses"] == 1
+    assert outcome["hold_pnl_after_entry_costs_usd"] == -1.02
+
+
+def test_selection_diagnostics_are_observation_only_and_do_not_change_score():
+    source = record(
+        "KORD", "2026-08-07", "2026-08-06T13:01:00Z",
+        label="80",
+    )
+    compact = score.compact_selection(source, source["selection_events"][0])
+    event_before = copy.deepcopy(compact["event"])
+    official = {
+        "status": "PROVEN",
+        "official_daily_max_c": 31.0,
+        "bucket_rule": "nearest_integer",
+        "market_temperature_unit": "C",
+    }
+    score_before = score.score_v12(compact["event"], official)
+    diagnostics = score.selected_decision_diagnostics(
+        compact, score_before,
+    )
+    score_after = score.score_v12(compact["event"], official)
+
+    assert compact["event"] == event_before
+    assert score_after == score_before
+    assert diagnostics["decision_influence"] is False
+    assert diagnostics["all_observations_retained"] is True
+
+
+def test_forward_score_attributes_expensive_no_and_missing_exit(
+    tmp_path: Path,
+):
+    journal = tmp_path / "journal/decisions_2026-08-06.jsonl"
+    source = record(
+        "KHOU", "2026-08-07", "2026-08-06T13:01:00Z",
+        label="86", side="NO",
+    )
+    event = source["selection_events"][0]
+    event["single_monetary_shadow_selection"]["role"] = "current_no"
+    event["promotion_gate"] = {
+        "status": "not_ready",
+        "reasons": ["current_no_timing_conditioning_not_calibrated"],
+    }
+    alternative = event["alternatives"]["current_no"]
+    alternative["weather_probability"] = 0.9999
+    alternative["quote"].update({
+        "best_ask": 0.998, "best_bid": None,
+        "bid_depth_usd": 0.0, "spread": None,
+    })
+    alternative["execution"].update({
+        "average_executable_ask": 0.998, "best_bid": None,
+        "bid_depth_usd": 0.0, "spread": None,
+        "two_sided_book_status": "entry_only",
+    })
+    write_journal(journal, source)
+    state = score.initial_state(config())
+    score.ingest(journal.parent, state)
+    report = score.build(
+        config(), state, closeouts("KHOU|2026-08-07")
+    )
+
+    diagnostics = report["forward"]["cases"][0][
+        "selected_decision_diagnostics"
+    ]
+    assert diagnostics["tags"] == [
+        "entry_ask_at_or_above_95c",
+        "entry_exit_bid_not_executable",
+        "promotion_gate_not_ready_at_selection",
+    ]
+    assert diagnostics["promotion_reasons"] == [
+        "current_no_timing_conditioning_not_calibrated"
+    ]
 
 
 def test_legacy_forward_state_backfills_exact_decision_evidence_once(
