@@ -420,6 +420,11 @@ def _settlement_source_candidate_confirmation(
                 math.floor(value_market_unit + 0.5)
                 == math.floor(bucket_value + 0.5)
             )
+    source_finalized = weather.get("official_history_finalized") is True
+    confirmation_scope = (
+        "finalized_daily_max"
+        if source_finalized else "open_day_running_max"
+    )
     return {
         "status": "PROVEN" if confirmed else "NO_EVIDENCE",
         "station": station or None,
@@ -431,6 +436,13 @@ def _settlement_source_candidate_confirmation(
         ),
         "candidate_bucket_market_unit": bucket_value,
         "candidate_bucket_confirmed": confirmed,
+        # PROVEN means that the candidate matches the causally observed
+        # settlement-source value.  It must not be confused with proof of the
+        # terminal daily maximum while the provider still marks the day open.
+        "confirmation_scope": confirmation_scope,
+        "source_finalized": source_finalized,
+        "terminal_bucket_guaranteed": bool(confirmed and source_finalized),
+        "open_day_revision_risk": bool(confirmed and not source_finalized),
         "official_history_confirm_status": weather.get(
             "official_history_confirm_status"
         ),

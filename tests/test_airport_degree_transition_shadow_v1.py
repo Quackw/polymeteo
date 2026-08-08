@@ -1518,9 +1518,40 @@ def test_confirmed_fact_accepts_matching_settlement_source_running_max() -> None
     assert "settlement_source_candidate_bucket_not_confirmed" not in contract[
         "reasons"
     ]
-    assert contract["settlement_source_candidate_confirmation"]["status"] == (
-        "PROVEN"
+    confirmation = contract["settlement_source_candidate_confirmation"]
+    assert confirmation["status"] == "PROVEN"
+    assert confirmation["confirmation_scope"] == "open_day_running_max"
+    assert confirmation["source_finalized"] is False
+    assert confirmation["terminal_bucket_guaranteed"] is False
+    assert confirmation["open_day_revision_risk"] is True
+
+
+def test_finalized_settlement_source_confirmation_is_terminal() -> None:
+    source = event()
+    source["weather"].update({
+        "official_history_running_daily_max_c": 31.0,
+        "official_history_finalized": True,
+        "official_history_confirm_status": "finalized",
+    })
+
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
     )
+
+    confirmation = result["strategy_observations"][
+        "CONFIRMED_FACT_LAG_YES"
+    ]["candidate"]["monetary_shadow_contract"][
+        "settlement_source_candidate_confirmation"
+    ]
+    assert confirmation["status"] == "PROVEN"
+    assert confirmation["confirmation_scope"] == "finalized_daily_max"
+    assert confirmation["source_finalized"] is True
+    assert confirmation["terminal_bucket_guaranteed"] is True
+    assert confirmation["open_day_revision_risk"] is False
 
 
 def test_hko_confirmation_uses_hko_running_max_not_vhhh() -> None:

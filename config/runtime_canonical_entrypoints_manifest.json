@@ -2,7 +2,7 @@
   "entries": [
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "9286520bcba53f3fe9cdd0d453f4108117a3d3a2bf5dfd3fd232f50f9d4b4813"
+      "sha256": "06ce2ddb219c6e3cb65d9ff3a1bd09c5b097f71454a190c2e887cf87e25f0b99"
     },
     {
       "path": "deploy/bin/pull_executor_state.py",
@@ -391,7 +391,7 @@
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     }
   ],
-  "manifest_id": "server68-forward-four-way-score-v1-20260808",
+  "manifest_id": "server68-open-day-confirmation-scope-v1-20260808",
   "safety": {
     "live_changed": false,
     "orders_sent": false,
