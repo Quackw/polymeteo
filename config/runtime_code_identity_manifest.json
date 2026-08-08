@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-station-day-aviation-high-water-canary-20260807",
+  "manifest_id": "server68-station-day-aviation-high-water-migration-v2-canary-20260808",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "d07d6eabc0bba74b794df1d6fde221161913283eb298d6106a6927b135ef8165"
+      "sha256": "3efcc0a2e16d3d5b03203060a5b5b311850161e23a4e4c15e412baa8d00a4ef8"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -93,7 +93,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "364b7cbde0abb2032031f9f5f82df3d775c5f512d3ee554181b31f31bbb18d8f"
+      "sha256": "28dd7d8e5ef012e59446dc6f58de680408d5ca8a8c5108d1069bfd95f2930355"
     },
     {
       "path": "work/build_paper_evidence_health.py",

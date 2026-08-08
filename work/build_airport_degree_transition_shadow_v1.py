@@ -777,6 +777,8 @@ def backfill_same_station_aviation_high_water_from_journal(
     journal_dir: Path,
     raw_events: list[dict[str, Any]],
     timing_index: Mapping[tuple[str, str], Mapping[str, Any]],
+    *,
+    reference_utc: datetime | None = None,
 ) -> dict[str, Any]:
     """One-time bounded migration of current station-day aviation evidence.
 
@@ -799,10 +801,63 @@ def backfill_same_station_aviation_high_water_from_journal(
         str(key) for key in migration.get("attempted_station_dates") or []
     }
     coverage = state.setdefault("capture_coverage", {})
-    candidate_keys = {
-        _station_date_key(event) for event in raw_events
-        if isinstance(event, Mapping)
-    }
+    candidate_keys: set[str] = set()
+    skipped_future_keys: set[str] = set()
+    skipped_capture_proven_keys: set[str] = set()
+    for event in raw_events:
+        if not isinstance(event, Mapping):
+            continue
+        key = _station_date_key(event)
+        station, _, local_date = key.partition("|")
+        weather = (
+            event.get("weather")
+            if isinstance(event.get("weather"), Mapping) else {}
+        )
+        aviation = (
+            weather.get("aviation_context")
+            if isinstance(weather.get("aviation_context"), Mapping) else {}
+        )
+        capture_evidence = (
+            aviation.get("station_day_high_water_evidence")
+            if isinstance(
+                aviation.get("station_day_high_water_evidence"), Mapping
+            ) else {}
+        )
+        capture_retained = _finite_number(
+            aviation.get("retained_station_day_high_water_c")
+        )
+        capture_already_proven = bool(
+            capture_retained is not None
+            and capture_evidence.get("physical_pass_guard_influence") is True
+            and capture_evidence.get("positive_selection_influence") is False
+            and str(capture_evidence.get("station") or "").upper()
+            == station
+            and str(capture_evidence.get("local_date") or "") == local_date
+        )
+        if capture_already_proven:
+            skipped_capture_proven_keys.add(key)
+            continue
+        timing_row = timing_index.get((station, local_date))
+        zone_name = str(
+            timing_row.get("timezone")
+            if isinstance(timing_row, Mapping) else ""
+        )
+        reference_local_date = None
+        if reference_utc is not None and zone_name:
+            try:
+                reference_local_date = reference_utc.astimezone(
+                    ZoneInfo(zone_name)
+                ).date().isoformat()
+            except ZoneInfoNotFoundError:
+                reference_local_date = None
+        if (
+            reference_local_date is not None
+            and local_date
+            and local_date > reference_local_date
+        ):
+            skipped_future_keys.add(key)
+            continue
+        candidate_keys.add(key)
     candidate_keys.update(
         str(key) for key in (state.get("active_positions") or {})
     )
@@ -901,6 +956,10 @@ def backfill_same_station_aviation_high_water_from_journal(
         "last_recovered_station_dates": recovered,
         "last_scanned_paths": scanned_paths,
         "last_rows_scanned": rows_scanned,
+        "last_skipped_future_station_dates": sorted(skipped_future_keys),
+        "last_skipped_capture_proven_station_dates": sorted(
+            skipped_capture_proven_keys
+        ),
         "read_only_journal": True,
     })
     state["same_station_aviation_high_water_migration"] = migration
@@ -913,6 +972,10 @@ def backfill_same_station_aviation_high_water_from_journal(
         "recovered_station_dates": recovered,
         "scanned_paths": scanned_paths,
         "rows_scanned": rows_scanned,
+        "skipped_future_station_dates": sorted(skipped_future_keys),
+        "skipped_capture_proven_station_dates": sorted(
+            skipped_capture_proven_keys
+        ),
         "journal_mutated": False,
     }
 
@@ -3289,6 +3352,10 @@ def main() -> int:
                 if isinstance(row, dict)
             ],
             timing_index,
+            reference_utc=(
+                _time(atomic.get("captured_at_utc"))
+                or _time(atomic.get("generated_at_utc"))
+            ),
         )
     )
     payouts = (

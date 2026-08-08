@@ -723,6 +723,74 @@ def test_journal_migration_recovers_predeploy_station_day_high_water(
     assert repeated["rows_scanned"] == 0
 
 
+def test_journal_migration_skips_future_and_capture_proven_events(
+    tmp_path: Path,
+) -> None:
+    current = event()
+    current["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "retained_station_day_high_water_c": 32.0,
+        "observation_utc": "2026-08-03T05:55:00+00:00",
+        "station_day_high_water_evidence": {
+            "status": "PROVEN",
+            "station": "WMKK",
+            "local_date": "2026-08-03",
+            "retained_station_day_high_water_c": 32.0,
+            "high_water_observation_utc": "2026-08-03T05:55:00+00:00",
+            "decision_influence": False,
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        },
+        "decision_influence": False,
+    }
+    future = json.loads(json.dumps(event()))
+    future["local_date"] = "2026-08-04"
+    timing_current = {
+        **timing(),
+        "station": "WMKK",
+        "local_date": "2026-08-03",
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    timing_future = {
+        **timing(),
+        "station": "WMKK",
+        "local_date": "2026-08-04",
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir()
+    # If either event were incorrectly targeted, this path would be opened
+    # and counted.  Both are deliberately excluded before journal I/O.
+    (journal_dir / "airport_degree_transition_2026-08-03.jsonl").write_text(
+        json.dumps({"events": [current]}) + "\n",
+        encoding="utf-8",
+    )
+
+    result = BUILDER.backfill_same_station_aviation_high_water_from_journal(
+        {},
+        journal_dir,
+        [current, future],
+        {
+            ("WMKK", "2026-08-03"): timing_current,
+            ("WMKK", "2026-08-04"): timing_future,
+        },
+        reference_utc=datetime(
+            2026, 8, 3, 6, 0, tzinfo=timezone.utc
+        ),
+    )
+
+    assert result["status"] == "not_needed"
+    assert result["rows_scanned"] == 0
+    assert result["scanned_paths"] == []
+    assert result["skipped_capture_proven_station_dates"] == [
+        "WMKK|2026-08-03"
+    ]
+    assert result["skipped_future_station_dates"] == [
+        "WMKK|2026-08-04"
+    ]
+
+
 def test_future_aviation_observation_cannot_enter_causal_high_water() -> None:
     state: dict = {}
     source = event()
