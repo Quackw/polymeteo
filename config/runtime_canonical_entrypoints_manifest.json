@@ -136,7 +136,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "aa03abf4317c2b3cdca1930fa74d058e1f3ede30eda9f0fdadb3da98be83418e"
+      "sha256": "a1ea114ac958adc690bac472198741f7a1434335bc74089be2599ca462fa473b"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -555,7 +555,7 @@
       "sha256": "717d29e81110f02446ed763c1aa376ce926bd75d27114d79a510fc2f2c1817eb"
     }
   ],
-  "manifest_id": "polymeteo-capacity-guard-v4-20260809",
+  "manifest_id": "polymeteo-capacity-guard-v5-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

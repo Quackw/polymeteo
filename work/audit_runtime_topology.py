@@ -161,6 +161,8 @@ EXTERNAL_ENTRYPOINT_CONTRACTS: dict[str, dict[str, str]] = {
 
 NONFAILURE_SYSTEMD_RESULTS = {"", "success", "exec-condition"}
 MONITOR_ALARM_EXIT_CODES = {
+    "polymeteo-deadman-68.service": {2},
+    "polymeteo-deadman-174.service": {2},
     "weather-hunt-healthcheck.service": {2},
 }
 

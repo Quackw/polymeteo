@@ -109,6 +109,24 @@ def test_deadman_is_registered_as_notification_only_observer() -> None:
     assert classify("polymeteo-deadman-68.service") == "OBSERVER"
 
 
+def test_deadman_alarm_is_not_misclassified_as_monitor_crash(tmp_path: Path) -> None:
+    script = tmp_path / "deadman.py"
+    script.write_text("raise SystemExit(2)\n", encoding="utf-8")
+    unit = inspect_unit(
+        {
+            **row(
+                "polymeteo-deadman-68.service",
+                f"python {script} --state /tmp/state.json --journal /tmp/journal.jsonl",
+            ),
+            "last_result": "exit-code",
+            "exec_main_status": 2,
+        },
+        tmp_path,
+    )
+    assert unit["evidence_state"] == "NO_EVIDENCE"
+    assert "monitor_reported_downstream_health_alarm" in unit["reasons"]
+
+
 def test_money_writer_without_output_contract_is_no_evidence(tmp_path: Path) -> None:
     script = tmp_path / "run_weatherbuck_early_paper.py"
     script.write_text("active_positions = {}\n", encoding="utf-8")
