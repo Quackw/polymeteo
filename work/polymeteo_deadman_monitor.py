@@ -9,6 +9,7 @@ Repeated failures are deduplicated in a small local state file.
 from __future__ import annotations
 
 import argparse
+import glob
 import hashlib
 import json
 import os
@@ -17,7 +18,7 @@ import socket
 import sys
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -213,6 +214,30 @@ def parse_disk(value: str) -> tuple[Path, float, float]:
     return Path(parts[0]), warning, critical
 
 
+def parse_disk_projection(value: str) -> tuple[Path, float, float, tuple[str, ...]]:
+    parts = value.split(":", 3)
+    if len(parts) != 4 or not parts[0] or not parts[3]:
+        raise argparse.ArgumentTypeError(
+            "disk projection must be "
+            "PATH:WARNING_PERCENT:CRITICAL_PERCENT:GLOB[,GLOB...]"
+        )
+    try:
+        warning = float(parts[1])
+        critical = float(parts[2])
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(
+            "disk projection thresholds must be numeric"
+        ) from exc
+    if not 0 < warning < critical <= 100:
+        raise argparse.ArgumentTypeError(
+            "disk projection thresholds must satisfy 0 < warning < critical <= 100"
+        )
+    patterns = tuple(item.strip() for item in parts[3].split(",") if item.strip())
+    if not patterns:
+        raise argparse.ArgumentTypeError("disk projection needs at least one glob")
+    return Path(parts[0]), warning, critical, patterns
+
+
 def disk_probe(path: Path, warning: float, critical: float) -> dict[str, Any]:
     row: dict[str, Any] = {
         "name": "disk_capacity",
@@ -235,6 +260,100 @@ def disk_probe(path: Path, warning: float, critical: float) -> dict[str, Any]:
         return {**row, "status": "BROKEN", "reason": "disk_capacity_critical"}
     if used_percent >= warning:
         return {**row, "status": "BROKEN", "reason": "disk_capacity_warning"}
+    return {**row, "status": "PROVEN", "reason": None}
+
+
+def disk_projection_probe(
+    path: Path,
+    warning: float,
+    critical: float,
+    patterns: tuple[str, ...],
+    *,
+    now: datetime,
+) -> dict[str, Any]:
+    """Project filesystem use at the next UTC day boundary.
+
+    Only current-day append-only journals are included.  This intentionally
+    underestimates total growth, so a warning is actionable but a green result
+    is not used as trading or data-retention permission.
+    """
+
+    row: dict[str, Any] = {
+        "name": "disk_capacity_projection",
+        "path": str(path),
+        "warning_percent": warning,
+        "critical_percent": critical,
+        "projection_boundary": "next_utc_midnight",
+    }
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError as exc:
+        return {**row, "status": "BROKEN", "reason": f"{type(exc).__name__}:unavailable"}
+
+    midnight = now.astimezone(timezone.utc).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    elapsed = max(0.0, (now - midnight).total_seconds())
+    remaining = max(0.0, ((midnight + timedelta(days=1)) - now).total_seconds())
+    expanded_patterns = [
+        pattern.replace("{date}", midnight.date().isoformat()) for pattern in patterns
+    ]
+    matched = sorted(
+        {Path(item) for pattern in expanded_patterns for item in glob.glob(pattern)}
+    )
+    sizes: dict[str, int] = {}
+    for item in matched:
+        try:
+            sizes[str(item)] = item.stat().st_size
+        except OSError:
+            continue
+    current_bytes = sum(sizes.values())
+    row.update(
+        {
+            "patterns": expanded_patterns,
+            "matched_files": sizes,
+            "matched_bytes": current_bytes,
+            "elapsed_seconds": round(elapsed, 3),
+            "remaining_seconds": round(remaining, 3),
+            "current_used_bytes": usage.used,
+            "current_used_percent": round(
+                usage.used / usage.total * 100.0, 3
+            ) if usage.total else 100.0,
+        }
+    )
+    if not sizes:
+        return {**row, "status": "BROKEN", "reason": "disk_projection_sources_missing"}
+    if elapsed < 3600:
+        return {**row, "status": "NO_EVIDENCE", "reason": "disk_projection_warmup"}
+
+    bytes_per_second = current_bytes / elapsed
+    projected_growth = round(bytes_per_second * remaining)
+    projected_used = min(usage.total, usage.used + projected_growth)
+    projected_percent = (
+        round(projected_used / usage.total * 100.0, 3) if usage.total else 100.0
+    )
+    row.update(
+        {
+            "observed_growth_bytes_per_hour": round(bytes_per_second * 3600),
+            "projected_additional_bytes": projected_growth,
+            "projected_used_bytes": projected_used,
+            "projected_free_bytes": max(0, usage.total - projected_used),
+            "projected_used_percent": projected_percent,
+            "projection_is_lower_bound": True,
+        }
+    )
+    if projected_percent >= critical:
+        return {
+            **row,
+            "status": "BROKEN",
+            "reason": "disk_capacity_projected_critical",
+        }
+    if projected_percent >= warning:
+        return {
+            **row,
+            "status": "BROKEN",
+            "reason": "disk_capacity_projected_warning",
+        }
     return {**row, "status": "PROVEN", "reason": None}
 
 
@@ -275,6 +394,10 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     checks.extend(
         disk_probe(path, warning, critical)
         for path, warning, critical in getattr(args, "disk", [])
+    )
+    checks.extend(
+        disk_projection_probe(path, warning, critical, patterns, now=checked_at)
+        for path, warning, critical, patterns in getattr(args, "disk_projection", [])
     )
     checks.append(telegram_route_probe(args.env_file))
     failures = [row for row in checks if row.get("status") != "PROVEN"]
@@ -380,6 +503,12 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--timeout", type=float, default=5.0)
     result.add_argument("--watch", action="append", type=parse_watch, default=[])
     result.add_argument("--disk", action="append", type=parse_disk, default=[])
+    result.add_argument(
+        "--disk-projection",
+        action="append",
+        type=parse_disk_projection,
+        default=[],
+    )
     result.add_argument("--state", type=Path, required=True)
     result.add_argument("--journal", type=Path, required=True)
     result.add_argument("--env-file", type=Path, default=Path("/opt/polymeteo_executor/.env"))

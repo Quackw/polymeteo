@@ -17,6 +17,7 @@ def args(tmp_path: Path, watched: Path) -> argparse.Namespace:
         timeout=1.0,
         watch=[(watched, 600.0)],
         disk=[],
+        disk_projection=[],
         state=tmp_path / "state.json",
         journal=tmp_path / "journal.jsonl",
         env_file=tmp_path / ".env",
@@ -132,6 +133,51 @@ def test_disk_capacity_warns_before_writes_fail_and_recovers(
     assert recovered["reason"] is None
 
 
+def test_disk_projection_warns_before_current_capacity_threshold(
+    tmp_path, monkeypatch
+) -> None:
+    Usage = namedtuple("Usage", "total used free")
+    monkeypatch.setattr(
+        monitor.shutil,
+        "disk_usage",
+        lambda _path: Usage(total=1000, used=800, free=200),
+    )
+    journal = tmp_path / "books_2026-08-09.jsonl"
+    journal.write_bytes(b"x" * 100)
+    result = monitor.disk_projection_probe(
+        tmp_path,
+        88.0,
+        92.0,
+        (str(tmp_path / "books_{date}.jsonl"),),
+        now=datetime(2026, 8, 9, 12, tzinfo=timezone.utc),
+    )
+    assert result["current_used_percent"] == 80.0
+    assert result["projected_used_percent"] == 90.0
+    assert result["status"] == "BROKEN"
+    assert result["reason"] == "disk_capacity_projected_warning"
+    assert result["projection_is_lower_bound"] is True
+
+
+def test_disk_projection_fails_closed_when_sources_are_missing(
+    tmp_path, monkeypatch
+) -> None:
+    Usage = namedtuple("Usage", "total used free")
+    monkeypatch.setattr(
+        monitor.shutil,
+        "disk_usage",
+        lambda _path: Usage(total=1000, used=500, free=500),
+    )
+    result = monitor.disk_projection_probe(
+        tmp_path,
+        80.0,
+        90.0,
+        (str(tmp_path / "missing_{date}.jsonl"),),
+        now=datetime(2026, 8, 9, 12, tzinfo=timezone.utc),
+    )
+    assert result["status"] == "BROKEN"
+    assert result["reason"] == "disk_projection_sources_missing"
+
+
 def test_test_delivery_is_exactly_once(tmp_path, monkeypatch) -> None:
     watched = tmp_path / "health.json"
     watched.write_text("{}\n")
@@ -166,6 +212,9 @@ def test_systemd_units_are_low_load_and_not_trading() -> None:
         assert "live" not in text.lower()
         assert "order" not in text.lower()
         assert "risk" not in text.lower()
+    server68 = (root / "deploy/systemd/polymeteo-deadman-68.service").read_text()
+    assert "--disk-projection /:88:92:" in server68
+    assert "books_{date}.jsonl" in server68
     for role in ("68", "174"):
         timer = (root / "deploy/systemd" / f"polymeteo-deadman-{role}.timer").read_text()
         assert "OnUnitActiveSec=2min" in timer

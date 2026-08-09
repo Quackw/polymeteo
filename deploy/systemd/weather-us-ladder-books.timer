@@ -1,0 +1,15 @@
+[Unit]
+Description=Capture focused US temperature ladders every ten minutes
+
+[Timer]
+# The canonical all-city ladder already includes US stations every five
+# minutes.  This focused research copy is intentionally slower so it cannot
+# double the write and CPU pressure of the primary evidence contour.
+OnCalendar=*-*-* *:03,13,23,33,43,53:00
+AccuracySec=20s
+RandomizedDelaySec=10s
+Persistent=true
+Unit=weather-us-ladder-books.service
+
+[Install]
+WantedBy=timers.target

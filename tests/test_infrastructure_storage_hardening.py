@@ -66,3 +66,12 @@ def test_ssh_hardening_preserves_key_route_and_bounds_one_source() -> None:
     assert "PerSourceMaxStartups 3" in text
     assert "AllowUsers" not in text
     assert "AllowGroups" not in text
+
+
+def test_redundant_us_ladder_capture_is_bounded_below_primary_cadence() -> None:
+    text = (
+        ROOT / "deploy/systemd/weather-us-ladder-books.timer"
+    ).read_text(encoding="utf-8")
+    assert "*:03,13,23,33,43,53:00" in text
+    assert "OnUnitActiveSec=2min" not in text
+    assert "Unit=weather-us-ladder-books.service" in text
