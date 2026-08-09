@@ -219,6 +219,8 @@ def _quote(
         "bid_depth_usd": _num(row.get("bid_depth_usd")),
         "ask_depth_usd": _num(row.get("ask_depth_usd")),
         "spread": _num(row.get("spread")),
+        "min_tick": _num(row.get("min_tick")),
+        "order_min_size": _num(row.get("order_min_size")),
         "execution_cost_observation": row.get("execution_cost_observation"),
         "book_hash": row.get("book_hash"),
         "book_timestamp": row.get("book_timestamp"),

@@ -11,6 +11,10 @@ from __future__ import annotations
 import math
 from datetime import datetime, timezone
 from typing import Any, Mapping
+
+from core.city_weather_adaptation_shadow_v1 import (
+    build_city_weather_adaptation_shadow,
+)
 from zoneinfo import ZoneInfo
 
 from core.degree_transition_shadow_contract import taker_fee
@@ -209,17 +213,66 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
     monetary_status = status
     monetary_code = code
     monetary_reason = reason
+    recovery_contract = (
+        dict(retained_aviation.get("source_regression_recovery_contract"))
+        if isinstance(
+            retained_aviation.get("source_regression_recovery_contract"), Mapping
+        )
+        else {}
+    )
+    recovery_rows = [
+        row
+        for row in recovery_contract.get("observations") or []
+        if isinstance(row, Mapping)
+    ]
+    recovery_times = [_time(row.get("observation_utc")) for row in recovery_rows]
+    regression_time = _time(
+        retained_aviation.get("latest_source_regression_observation_utc")
+    )
+    retained_max = _num(retained_aviation.get("running_daily_max_c"))
+    recovery_contract_consumer_proven = bool(
+        recovery_contract.get("status") == "PROVEN"
+        and recovery_contract.get("version")
+        == "two_distinct_causal_observations_v1"
+        and int(recovery_contract.get("observed_streak") or 0) >= 2
+        and len(recovery_rows) >= 2
+        and all(value is not None for value in recovery_times)
+        and len({value.isoformat() for value in recovery_times if value is not None}) >= 2
+        and regression_time is not None
+        and all(value > regression_time for value in recovery_times if value is not None)
+        and retained_max is not None
+        and all(
+            (_num(row.get("reported_running_daily_max_c")) or -math.inf)
+            >= retained_max - 1e-9
+            and row.get("decision_influence") is False
+            for row in recovery_rows
+        )
+    )
+    if recovery_contract:
+        recovery_contract["consumer_validation_status"] = (
+            "PROVEN" if recovery_contract_consumer_proven else "NO_EVIDENCE"
+        )
     if (
         status == "PROVEN"
         and retained_same_station_aviation
         and retained_aviation.get("source_regression_detected") is True
     ):
-        monetary_status = "NO_EVIDENCE"
-        monetary_code = "AVIATION_HISTORICAL_RUNNING_MAX_REGRESSION_RETAINED"
-        monetary_reason = (
-            "historical aviation source regression remains outside the "
-            "frozen monetary integrity contract"
-        )
+        if (
+            recovery_contract_consumer_proven
+        ):
+            monetary_status = "PROVEN"
+            monetary_code = "AVIATION_SOURCE_REGRESSION_CAUSALLY_RECOVERED"
+            monetary_reason = (
+                "two distinct causal observations after the regression match "
+                "the retained station-day high-water"
+            )
+        else:
+            monetary_status = "NO_EVIDENCE"
+            monetary_code = "AVIATION_HISTORICAL_RUNNING_MAX_REGRESSION_RETAINED"
+            monetary_reason = (
+                "historical aviation source regression remains quarantined "
+                "until two distinct causal recovery observations"
+            )
 
     return {
         "status": status,
@@ -252,6 +305,7 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
             retained_same_station_aviation
             and retained_aviation.get("source_regression_detected") is True
         ),
+        "aviation_source_regression_recovery": dict(recovery_contract),
         "aviation_high_water_rejection": dict(
             aviation_high_water_rejection
         ),
@@ -1705,6 +1759,10 @@ def build_airport_transition_event(
         default=None,
     )
     current_label = str((roles.get("current_yes") or {}).get("bucket_label") or "") or None
+    timing_evidence = _timing_evidence(event, peak_timing)
+    city_weather_adaptation = build_city_weather_adaptation_shadow(
+        event, timing_evidence, previous_event,
+    )
     return {
         "schema_version": SCHEMA_VERSION,
         "icao": event.get("icao"),
@@ -1728,7 +1786,8 @@ def build_airport_transition_event(
             "intraday_source_row_consistency"
         ),
         "model": event.get("model"),
-        "timing_evidence": _timing_evidence(event, peak_timing),
+        "timing_evidence": timing_evidence,
+        "city_weather_adaptation_shadow": city_weather_adaptation,
         "current_bucket_label": current_label,
         "ladder_roles": {
             role: dict(quote)

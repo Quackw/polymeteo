@@ -1,6 +1,7 @@
 import json
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from core.ltac_provider import read_ltac_model_snapshot
@@ -51,6 +52,86 @@ SOURCE_STALE_AFTER_SEC = {
 }
 ALERT_COOLDOWN_SEC = 1800
 STARTUP_CYCLE_GRACE_SEC = 180
+
+
+def _runtime_cgroup_dir() -> Optional[Path]:
+    """Resolve this process' cgroup-v2 directory without shelling out."""
+    try:
+        for line in Path("/proc/self/cgroup").read_text(encoding="utf-8").splitlines():
+            parts = line.split(":", 2)
+            if len(parts) == 3 and parts[0] == "0":
+                return Path("/sys/fs/cgroup") / parts[2].lstrip("/")
+    except Exception:
+        return None
+    return None
+
+
+def _read_cgroup_value(name: str) -> Optional[str]:
+    base = _runtime_cgroup_dir()
+    if base is None:
+        return None
+    try:
+        return (base / name).read_text(encoding="utf-8").strip()
+    except Exception:
+        return None
+
+
+def _cgroup_number(value: Optional[str]) -> Optional[int]:
+    if value in {None, "", "max"}:
+        return None
+    try:
+        return max(0, int(str(value)))
+    except (TypeError, ValueError):
+        return None
+
+
+def runtime_memory_health() -> Dict[str, Any]:
+    """Expose cgroup pressure instead of treating a live PID as healthy."""
+    current = _cgroup_number(_read_cgroup_value("memory.current"))
+    high = _cgroup_number(_read_cgroup_value("memory.high"))
+    maximum = _cgroup_number(_read_cgroup_value("memory.max"))
+    swap_current = _cgroup_number(_read_cgroup_value("memory.swap.current"))
+    swap_max = _cgroup_number(_read_cgroup_value("memory.swap.max"))
+    events = {}
+    for line in (_read_cgroup_value("memory.events") or "").splitlines():
+        key, _, raw_value = line.partition(" ")
+        parsed = _cgroup_number(raw_value)
+        if key and parsed is not None:
+            events[key] = parsed
+
+    high_ratio = (current / high) if current is not None and high else None
+    swap_ratio = (
+        swap_current / swap_max
+        if swap_current is not None and swap_max else None
+    )
+    if current is None:
+        status = "unavailable"
+        reason = "cgroup_memory_current_unavailable"
+    elif (high is not None and current >= high) or (
+        swap_ratio is not None and swap_ratio >= 0.98
+    ):
+        status = "alert"
+        reason = "memory_high_exceeded_or_swap_exhausted"
+    elif (high_ratio is not None and high_ratio >= 0.90) or (
+        swap_ratio is not None and swap_ratio >= 0.80
+    ):
+        status = "degraded"
+        reason = "memory_pressure_margin_low"
+    else:
+        status = "healthy"
+        reason = "memory_pressure_within_limits"
+    return {
+        "status": status,
+        "reason": reason,
+        "current_bytes": current,
+        "high_bytes": high,
+        "max_bytes": maximum,
+        "swap_current_bytes": swap_current,
+        "swap_max_bytes": swap_max,
+        "high_ratio": round(high_ratio, 6) if high_ratio is not None else None,
+        "swap_ratio": round(swap_ratio, 6) if swap_ratio is not None else None,
+        "events": events,
+    }
 
 
 def _now_ts() -> float:
@@ -628,6 +709,7 @@ def build_minute_runtime_snapshot(
 ) -> Dict:
     _ensure_runtime_structures(bot_state)
     now_ts = _now_ts()
+    memory_health = runtime_memory_health()
     cycle = dict(bot_state.get("runtime_cycle") or {})
     station_count = len(stations or {})
     last_successful_cycle_at = bot_state.get("last_successful_cycle_at")
@@ -742,7 +824,9 @@ def build_minute_runtime_snapshot(
     else:
         cycle_missing = cycle_age_seconds is None or cycle_age_seconds > cycle_stale_after_sec
 
-    if cycle_missing and not startup_warming_up:
+    if memory_health.get("status") == "alert":
+        overall_status = "alert"
+    elif cycle_missing and not startup_warming_up:
         overall_status = "alert"
     elif failed_cities or critical_failed_sources or critical_blocked_sources:
         overall_status = "alert"
@@ -752,6 +836,7 @@ def build_minute_runtime_snapshot(
         or partial_cities
         or partial_sources
         or listener_stale
+        or memory_health.get("status") == "degraded"
     ):
         overall_status = "degraded"
     else:
@@ -777,6 +862,7 @@ def build_minute_runtime_snapshot(
             "failed_cities": list(cycle.get("failed_cities") or []),
         },
         "network": network_health,
+        "resources": {"memory": memory_health},
         "sources": source_rows,
         "cities": city_rows,
         "counts": {
@@ -793,6 +879,7 @@ def build_minute_runtime_snapshot(
         },
         "issues": {
             "cycle_missing": cycle_missing and not startup_warming_up,
+            "memory_pressure": memory_health.get("status") in {"degraded", "alert"},
             "startup_warming_up": startup_warming_up,
             "listener_stale": listener_stale,
             "stale_cities": stale_cities,

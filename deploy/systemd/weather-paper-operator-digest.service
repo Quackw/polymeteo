@@ -1,6 +1,6 @@
 [Unit]
 Description=Publish low-noise Polymeteo paper operator digest
-After=weather-paper-evidence-health.service weather-project-paper-accounting-v1.service weather-source-aligned-v12-forward-score.service
+After=weather-paper-evidence-health.service weather-project-paper-accounting-v1.service weather-source-aligned-v12-forward-score.service weather-operator-paper-portfolio-v1.service
 ConditionPathExists=/opt/weather-hunt/new-chat/outputs/paper_operator_digest/state.json
 
 [Service]
@@ -22,6 +22,6 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 RestrictAddressFamilies=AF_INET AF_INET6
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work/publish_paper_operator_digest.py /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json /opt/weather-hunt/new-chat/outputs/runtime_topology_audit /opt/weather-hunt/new-chat/outputs/runtime_code_identity /opt/weather-hunt/new-chat/outputs/source_aligned_v12_forward_score /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1 /opt/weather-hunt/new-chat/outputs/official_weather_closeouts /opt/weather-hunt/new-chat/outputs/project_paper_accounting /opt/polymeteo_executor/.env
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/publish_paper_operator_digest.py /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json /opt/weather-hunt/new-chat/outputs/runtime_topology_audit /opt/weather-hunt/new-chat/outputs/runtime_code_identity /opt/weather-hunt/new-chat/outputs/source_aligned_v12_forward_score /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1 /opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1 /opt/weather-hunt/new-chat/outputs/official_weather_closeouts /opt/weather-hunt/new-chat/outputs/project_paper_accounting /opt/polymeteo_executor/.env
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/paper_operator_digest
 InaccessiblePaths=/root/.ssh /root/.config

@@ -153,3 +153,76 @@ def test_active_source_inventory_expands_rotation_beyond_hot_pult(tmp_path):
     assert len(rows) == 4
     assert first[0]["station"] == second[0]["station"]
     assert first[1]["station"] != second[1]["station"]
+
+
+def test_same_station_day_max_advance_emits_paper_only_atomic_request(monkeypatch, tmp_path):
+    observed = datetime(2026, 8, 9, 6, 8, tzinfo=timezone.utc)
+    captured = datetime(2026, 8, 9, 6, 9, tzinfo=timezone.utc)
+    pult = tmp_path / "pult.csv"
+    state = tmp_path / "state.json"
+    requests = tmp_path / "requests.jsonl"
+    _write_pult(pult, [{
+        "station": "RPLL",
+        "city": "Manila",
+        "date": "2026-08-09",
+        "market_timing_status": "open_window",
+        "distance_to_next_bucket": "1",
+        "remaining_gain_market": "0.2",
+        "event_url": "https://polymarket.test/manila-august-9",
+        "market_unit": "C",
+    }])
+    state.write_text(json.dumps({
+        "stations": {},
+        "station_days": {
+            "RPLL|2026-08-09": {
+                "station": "RPLL",
+                "observed_local_date": "2026-08-09",
+                "local_day_max_native": 30.0,
+                "effective_local_day_max_native": 30.0,
+            }
+        },
+    }))
+    monkeypatch.setattr(MODULE, "OUT", tmp_path)
+    monkeypatch.setattr(MODULE, "now_utc", lambda: captured)
+    monkeypatch.setattr(MODULE, "load_api_key", lambda: "test")
+    monkeypatch.setattr(
+        MODULE,
+        "fetch_current",
+        lambda station, api_key, timeout=10: (
+            _payload(int(observed.timestamp()), 31.0), "ok"
+        ),
+    )
+
+    report = MODULE.run(
+        "2026-08-09", pult, state, limit=1, timeout=1,
+        max_jump_request_journal=requests,
+    )
+    request = json.loads(requests.read_text().strip())
+
+    assert report["station_max_jump_request_count"] == 1
+    assert request["station"] == "RPLL"
+    assert request["local_date"] == "2026-08-09"
+    assert request["previous_max_native"] == 30.0
+    assert request["new_max_native"] == 31.0
+    assert request["decision_influence"] is False
+    assert request["orders_sent"] is False
+    assert request["telegram_sent"] is False
+
+
+def test_first_seen_or_wrong_market_day_does_not_emit_jump_request() -> None:
+    common = {
+        "station": "RPLL",
+        "observed_local_date": "2026-08-09",
+        "local_day_max_native": 31.0,
+        "observed_at_utc": "2026-08-09T06:08:00+00:00",
+        "captured_at_utc": "2026-08-09T06:09:00+00:00",
+        "native_unit": "C",
+        "market_unit": "C",
+    }
+
+    assert MODULE.station_max_jump_request(
+        {**common, "market_date": "2026-08-09"}, previous_max_native=None,
+    ) is None
+    assert MODULE.station_max_jump_request(
+        {**common, "market_date": "2026-08-10"}, previous_max_native=30.0,
+    ) is None

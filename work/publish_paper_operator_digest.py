@@ -281,10 +281,24 @@ def candidate_gate(
     spread_cost = spread * shares if spread is not None and shares is not None else None
     round_trip_friction = max(0.0, -immediate_pnl) if immediate_pnl is not None else None
     fee_cost = entry_fee + exit_fee if entry_fee is not None and exit_fee is not None else None
-    # This is a presentation-quality reserve, not a new strategy decision:
-    # one observed executable round trip is reserved for a possible switch,
-    # and the mandatory margin is tied to the larger measured fee/spread cost.
-    switching_cost_reserve = round_trip_friction
+    # expected_pnl already includes stake and entry fee.  Count the possible
+    # unwind exactly once: use the larger of direct exit+spread components and
+    # the observed round-trip loss net of the already-counted entry fee.  The
+    # mandatory margin remains a separate reserve, not another execution cost.
+    direct_incremental_exit_cost = (
+        exit_fee + spread_cost
+        if exit_fee is not None and spread_cost is not None else None
+    )
+    implied_incremental_exit_cost = (
+        max(0.0, round_trip_friction - entry_fee)
+        if round_trip_friction is not None and entry_fee is not None else None
+    )
+    switching_cost_reserve = (
+        max(direct_incremental_exit_cost, implied_incremental_exit_cost)
+        if direct_incremental_exit_cost is not None
+        and implied_incremental_exit_cost is not None
+        else None
+    )
     mandatory_margin = (
         max(fee_cost, spread_cost)
         if fee_cost is not None and spread_cost is not None else None
@@ -294,8 +308,8 @@ def candidate_gate(
         if shares is not None and stake is not None and entry_fee is not None else None
     )
     residual_costs = (
-        exit_fee + spread_cost + switching_cost_reserve + mandatory_margin
-        if all(value is not None for value in (exit_fee, spread_cost, switching_cost_reserve, mandatory_margin))
+        switching_cost_reserve + mandatory_margin
+        if switching_cost_reserve is not None and mandatory_margin is not None
         else None
     )
     conservative_expected_after_all_costs = (
@@ -367,8 +381,11 @@ def candidate_gate(
         "exit_fee_usd": exit_fee,
         "spread_cost_usd": spread_cost,
         "switching_cost_reserve_usd": switching_cost_reserve,
+        "direct_incremental_exit_cost_usd": direct_incremental_exit_cost,
+        "implied_incremental_exit_cost_usd": implied_incremental_exit_cost,
         "mandatory_margin_usd": mandatory_margin,
         "required_residual_costs_usd": residual_costs,
+        "cost_accounting_version": "single_count_execution_costs_v2",
         "profit_ceiling_after_all_costs_usd": profit_ceiling_after_all_costs,
         "conservative_edge_after_all_costs_usd": conservative_expected_after_all_costs,
         "source_age_minutes": source_age,
@@ -428,6 +445,18 @@ def closed_positions() -> dict[str, dict[str, Any]]:
     return rows if isinstance(rows, dict) else {}
 
 
+def experimental_positions() -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Read the isolated visible experiment; never infer it from strict state."""
+
+    payload = read_json(OUT / "operator_paper_portfolio_v1" / "state.json")
+    active = payload.get("active_positions")
+    closed = payload.get("closed_positions")
+    return (
+        active if isinstance(active, dict) else {},
+        closed if isinstance(closed, dict) else {},
+    )
+
+
 def official_finals() -> dict[str, dict[str, Any]]:
     payload = read_json(OUT / "official_weather_closeouts" / "latest.json")
     rows = payload.get("passports")
@@ -441,7 +470,12 @@ def health_snapshot() -> dict[str, Any]:
     topology = read_json(OUT / "runtime_topology_audit" / "latest.json")
     identity = read_json(OUT / "runtime_code_identity" / "latest.json")
     checks = paper.get("checks") if isinstance(paper.get("checks"), list) else []
-    broken = [str(row.get("name") or row.get("check") or "unknown") for row in checks if isinstance(row, dict) and row.get("status") == "BROKEN"]
+    broken = [
+        str(row.get("name") or row.get("check") or row.get("invariant") or "unknown")
+        for row in checks
+        if isinstance(row, dict)
+        and (row.get("status") == "BROKEN" or row.get("state") == "BROKEN")
+    ]
     return {
         "paper": paper.get("overall_status") or "NO_EVIDENCE",
         "topology": topology.get("status") or "NO_EVIDENCE",
@@ -469,6 +503,7 @@ def baseline(previous: dict[str, Any] | None = None) -> dict[str, Any]:
     cases = v12_cases()
     active = active_positions()
     closed = closed_positions()
+    experimental_active, experimental_closed = experimental_positions()
     finals = official_finals()
     health = health_snapshot()
     return {
@@ -479,6 +514,8 @@ def baseline(previous: dict[str, Any] | None = None) -> dict[str, Any]:
         "active_position_hash": stable_hash(active),
         "active_position_keys": sorted(active),
         "closed_position_keys": sorted(closed),
+        "experimental_active_position_keys": sorted(experimental_active),
+        "experimental_closed_position_keys": sorted(experimental_closed),
         "official_final_keys": sorted(finals),
         "health_hash": stable_hash(health),
         "last_health_status": health,
@@ -559,6 +596,37 @@ def build_changes(
         active_position_keys=sorted(active),
         closed_position_keys=sorted(closed),
     )
+
+    experimental_active, experimental_closed = experimental_positions()
+    previous_experimental_active = state.get("experimental_active_position_keys")
+    previous_experimental_closed = state.get("experimental_closed_position_keys")
+    # Schema migration is a baseline, not a backlog notification.  Only later
+    # genuine changes are eligible for one aggregate operator line.
+    if isinstance(previous_experimental_active, list) and isinstance(
+        previous_experimental_closed, list
+    ):
+        opened = sorted(
+            set(experimental_active) - set(previous_experimental_active)
+        )
+        settled = sorted(
+            set(experimental_closed) - set(previous_experimental_closed)
+        )
+        # Experimental opens are visible on the unified operator screen, not
+        # pushed into the main Telegram chat.  They deliberately retain a
+        # strategy-proof gap and therefore are not rare fully-passed cards.
+        if settled:
+            pnl = sum(
+                number(experimental_closed[key].get("realized_pnl_usd")) or 0.0
+                for key in settled
+                if isinstance(experimental_closed.get(key), dict)
+            )
+            lines.append(
+                "📘 Экспериментальный paper-портфель: "
+                f"официально закрыто {len(settled)}, PnL ${pnl:+.4f}. "
+                "Не складывать со строгим портфелем."
+            )
+    new_state["experimental_active_position_keys"] = sorted(experimental_active)
+    new_state["experimental_closed_position_keys"] = sorted(experimental_closed)
 
     finals = official_finals()
     new_finals = sorted(set(finals) - set(state.get("official_final_keys") or []))

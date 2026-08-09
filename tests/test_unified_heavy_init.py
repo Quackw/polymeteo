@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import polymeteo_unified as pm
 
 
@@ -103,6 +105,103 @@ def test_init_heavy_data_applies_initial_delay_before_loading(monkeypatch) -> No
 
     assert sleeps == [7]
     assert calls == ["models", "forecasts", "satellite", "odds", "pws"]
+
+
+def test_heavy_refresh_defaults_off_for_collector(monkeypatch) -> None:
+    monkeypatch.setattr(pm, "SERVER_SAFE_COLLECTOR_ONLY", True)
+    monkeypatch.setattr(pm, "get_env", lambda key, default=None: default)
+
+    assert pm.heavy_refresh_enabled() is False
+
+
+def test_heavy_refresh_defaults_on_outside_collector(monkeypatch) -> None:
+    monkeypatch.setattr(pm, "SERVER_SAFE_COLLECTOR_ONLY", False)
+    monkeypatch.setattr(pm, "get_env", lambda key, default=None: default)
+
+    assert pm.heavy_refresh_enabled() is True
+
+
+def test_heavy_refresh_explicit_override_wins(monkeypatch) -> None:
+    monkeypatch.setattr(pm, "SERVER_SAFE_COLLECTOR_ONLY", True)
+    monkeypatch.setattr(
+        pm,
+        "get_env",
+        lambda key, default=None: (
+            "true" if key == "POLYMETEO_HEAVY_REFRESH_ENABLED" else default
+        ),
+    )
+
+    assert pm.heavy_refresh_enabled() is True
+
+
+def test_heavy_context_applies_only_proven_exact_station_rows(monkeypatch) -> None:
+    monkeypatch.setattr(pm, "state", {"CYYZ": {}})
+    payload = {
+        "schema_version": "executor_heavy_weather_context_v1",
+        "live_trading_allowed": False,
+        "orders_allowed": False,
+        "rows": {
+            "CYYZ": {
+                "station": "CYYZ",
+                "status": "PROVEN",
+                "decision_influence": False,
+                "refreshed_at_utc": datetime.now(timezone.utc).isoformat(),
+                "model_max_avg": 27.5,
+                "forecast_full": {"temperature_2m": [27.5]},
+            }
+        },
+    }
+
+    result = pm.apply_heavy_weather_context(payload)
+
+    assert result["status"] == "PROVEN"
+    assert result["applied"] == ["CYYZ"]
+    assert pm.state["CYYZ"]["model_max_avg"] == 27.5
+    assert pm.state["CYYZ"]["forecast_full"] == {"temperature_2m": [27.5]}
+
+
+def test_heavy_context_rejects_future_or_wrong_station_without_mutation(monkeypatch) -> None:
+    monkeypatch.setattr(pm, "state", {"CYYZ": {"model_max_avg": 19.0}})
+    future = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat()
+    payload = {
+        "schema_version": "executor_heavy_weather_context_v1",
+        "live_trading_allowed": False,
+        "orders_allowed": False,
+        "rows": {
+            "CYYZ": {
+                "station": "EDDM",
+                "status": "PROVEN",
+                "decision_influence": False,
+                "refreshed_at_utc": future,
+                "model_max_avg": 99.0,
+            }
+        },
+    }
+
+    result = pm.apply_heavy_weather_context(payload)
+
+    assert result["status"] == "NO_EVIDENCE"
+    assert result["applied"] == []
+    assert pm.state["CYYZ"]["model_max_avg"] == 19.0
+
+
+def test_heavy_context_rejects_unsafe_action_contract(monkeypatch) -> None:
+    monkeypatch.setattr(pm, "state", {"CYYZ": {}})
+
+    result = pm.apply_heavy_weather_context(
+        {
+            "schema_version": "executor_heavy_weather_context_v1",
+            "live_trading_allowed": True,
+            "orders_allowed": False,
+            "rows": {},
+        }
+    )
+
+    assert result == {
+        "status": "NO_EVIDENCE",
+        "reason": "unsafe_payload_contract",
+        "applied": [],
+    }
 
 
 def test_hot_market_max_extra_passes_defaults_to_one_on_single_cpu(monkeypatch) -> None:

@@ -35,6 +35,7 @@ TRACKED_BOOK_TRANSITION_GRACE_MINUTES = 6.0
 STORAGE_WARNING_PERCENT = 80.0
 STORAGE_CRITICAL_PERCENT = 92.0
 JOURNAL_ARCHIVE_MAX_AGE_MINUTES = 36.0 * 60.0
+EXECUTOR_RUNTIME_MAX_AGE_MINUTES = 15.0
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -147,8 +148,10 @@ def build(
     *,
     now: datetime | None = None,
     disk_usage: Any | None = None,
+    executor_root: Path | None = None,
 ) -> dict[str, Any]:
     now = now or datetime.now(timezone.utc)
+    executor_root = executor_root or Path("/opt/polymeteo_executor")
     try:
         usage = disk_usage or shutil.disk_usage(outputs)
         disk_total = int(usage.total)
@@ -216,6 +219,40 @@ def build(
     )
     airport_transition_index = read_json(
         outputs / "airport_degree_transition_shadow_v1" / "journal" / "index.json"
+    )
+    executor_sync = read_json(outputs / "executor_state_sync_status.json")
+    executor_minute = read_json(executor_root / "runtime" / "polymeteo_minute_state.json")
+    executor_sync_age = age_minutes(executor_sync.get("synced_at_utc"), now)
+    executor_minute_age = age_minutes(executor_minute.get("generated_at"), now)
+    executor_sync_causal = timestamp_not_future(executor_sync.get("synced_at_utc"), now)
+    executor_minute_causal = timestamp_not_future(executor_minute.get("generated_at"), now)
+    executor_minute_overall = str(executor_minute.get("overall_status") or "").lower()
+    executor_issues = executor_minute.get("issues") if isinstance(executor_minute.get("issues"), dict) else {}
+    executor_memory = (
+        ((executor_minute.get("resources") or {}).get("memory") or {})
+        if isinstance(executor_minute.get("resources"), dict)
+        else {}
+    )
+    executor_runtime_broken = bool(
+        executor_minute
+        and (
+            not executor_minute_causal
+            or executor_minute_overall == "alert"
+            or executor_issues.get("cycle_missing") is True
+            or str(executor_memory.get("status") or "").lower() == "alert"
+        )
+    )
+    executor_runtime_proven = bool(
+        executor_sync.get("status") == "ok"
+        and executor_sync_causal
+        and executor_sync_age is not None
+        and executor_sync_age <= EXECUTOR_RUNTIME_MAX_AGE_MINUTES
+        and executor_minute_overall == "healthy"
+        and executor_minute_causal
+        and executor_minute_age is not None
+        and executor_minute_age <= EXECUTOR_RUNTIME_MAX_AGE_MINUTES
+        and executor_issues.get("cycle_missing") is False
+        and str(executor_memory.get("status") or "").lower() not in {"alert", "degraded"}
     )
     airport_active_entry_audit = read_json(
         outputs / "airport_degree_transition_shadow_v1" / "active_entry_audit.json"
@@ -1247,6 +1284,41 @@ def build(
     )
     checks = [
         check(
+            "executor_runtime_health",
+            "BROKEN"
+            if executor_runtime_broken
+            else "PROVEN"
+            if executor_runtime_proven
+            else "NO_EVIDENCE",
+            "executor_cycle_sources_and_memory_are_fresh"
+            if executor_runtime_proven
+            else "executor_reports_cycle_or_memory_alert"
+            if executor_runtime_broken
+            else "executor_runtime_or_sync_is_stale_degraded_or_missing",
+            {
+                "sync_status": executor_sync.get("status"),
+                "sync_age_minutes": round(executor_sync_age, 3)
+                if executor_sync_age is not None
+                else None,
+                "minute_overall_status": executor_minute.get("overall_status"),
+                "minute_age_minutes": round(executor_minute_age, 3)
+                if executor_minute_age is not None
+                else None,
+                "cycle_status": (executor_minute.get("cycle") or {}).get("cycle_status"),
+                "cycle_running_age_seconds": (executor_minute.get("cycle") or {}).get(
+                    "cycle_running_age_seconds"
+                ),
+                "cycle_missing": executor_issues.get("cycle_missing"),
+                "memory_status": executor_memory.get("status"),
+                "memory_current_bytes": executor_memory.get("current_bytes"),
+                "memory_high_bytes": executor_memory.get("high_bytes"),
+                "memory_swap_current_bytes": executor_memory.get("swap_current_bytes"),
+                "memory_swap_max_bytes": executor_memory.get("swap_max_bytes"),
+                "max_age_minutes": EXECUTOR_RUNTIME_MAX_AGE_MINUTES,
+                "decision_influence": False,
+            },
+        ),
+        check(
             "storage_capacity",
             "BROKEN" if disk_used_percent is not None
             and disk_used_percent >= STORAGE_CRITICAL_PERCENT else
@@ -2156,8 +2228,11 @@ def main() -> int:
     parser.add_argument("--output", type=Path)
     parser.add_argument("--city-output", type=Path)
     parser.add_argument("--city-markdown", type=Path)
+    parser.add_argument(
+        "--executor-root", type=Path, default=Path("/opt/polymeteo_executor")
+    )
     args = parser.parse_args()
-    report = build(args.outputs)
+    report = build(args.outputs, executor_root=args.executor_root)
     output = args.output or args.outputs / "PAPER_EVIDENCE_HEALTH.json"
     atomic_json(output, report)
     city_output = args.city_output or args.outputs / "city_station_day_health" / "latest.json"

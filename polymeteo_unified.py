@@ -2412,6 +2412,7 @@ METEO_MODELS = ["gfs_seamless", "ecmwf_ifs025", "icon_seamless"]
 
 STATS_FILE     = data_file("forecast_history.json")
 DAY_STATE_FILE = data_file("day_state.json")
+HEAVY_WEATHER_CONTEXT_FILE = data_file("executor_heavy_context.json")
 DAY_STATE_FLOOR_FILE = data_file("day_state_floor.json")
 DAY_STATE_REGRESSION_AUDIT_FILE = data_file("day_max_regression_audit.jsonl")
 DAY_MAX_ALERT_DEDUPE_FILE = data_file("day_max_alert_dedupe.json")
@@ -8669,6 +8670,20 @@ def init_day_max(icao):
         # Сверяемся с сохранённым day_state — WU или предыдущий рестарт мог видеть больше
         saved = _saved_day_state.get(icao)
         if saved and saved.get("date") == local_today:
+            # Collector-only runtimes may deliberately disable network-heavy
+            # model sweeps so the station poll cannot be starved.  Preserve the
+            # last bounded model summary across restart.  Its timestamp remains
+            # unchanged, therefore health still reports stale context honestly.
+            for model_field in (
+                "model_max_avg",
+                "model_max_range",
+                "model_maxes",
+                "model_maxes_tomorrow",
+                "model_maxes_by_day",
+                "model_cycle_updated_at",
+            ):
+                if saved.get(model_field) is not None:
+                    state[icao][model_field] = copy.deepcopy(saved.get(model_field))
             state[icao]["last_good_metar"] = saved.get("last_good_metar") or state[icao].get("last_good_metar")
             state[icao]["last_good_metar_raw"] = saved.get("last_good_metar_raw") or state[icao].get("last_good_metar_raw") or ""
             state[icao]["last_good_metar_source"] = saved.get("last_good_metar_source") or state[icao].get("last_good_metar_source")
@@ -16014,6 +16029,98 @@ def init_heavy_data():
     fetch_all_pws()
 
 
+def heavy_refresh_enabled():
+    """Whether heavy model/forecast/satellite sweeps may run in this process.
+
+    The compute-server collector is latency-sensitive.  Its previous monolith
+    ran all heavy sweeps alongside the station loop and the main thread was
+    throttled by MemoryHigh for hours.  An explicit environment value wins;
+    otherwise collector-only mode fails safe with heavy refresh disabled.
+    """
+    explicit = str(get_env("POLYMETEO_HEAVY_REFRESH_ENABLED", "") or "").strip()
+    if explicit:
+        return explicit.lower() in {"1", "true", "yes", "on"}
+    return not SERVER_SAFE_COLLECTOR_ONLY
+
+
+_HEAVY_CONTEXT_FIELDS = (
+    "model_max_avg",
+    "model_max_range",
+    "model_maxes",
+    "model_maxes_tomorrow",
+    "model_maxes_by_day",
+    "model_cycle_updated_at",
+    "forecast_full",
+    "forecast_loaded_at",
+    "satellite_radiation",
+    "satellite_loaded_at",
+)
+
+
+def apply_heavy_weather_context(payload):
+    """Merge a validated short-lived worker artifact into collector state."""
+    if not isinstance(payload, dict):
+        return {"status": "NO_EVIDENCE", "reason": "payload_not_mapping", "applied": []}
+    if payload.get("schema_version") != "executor_heavy_weather_context_v1":
+        return {"status": "NO_EVIDENCE", "reason": "schema_mismatch", "applied": []}
+    if payload.get("live_trading_allowed") is not False or payload.get("orders_allowed") is not False:
+        return {"status": "NO_EVIDENCE", "reason": "unsafe_payload_contract", "applied": []}
+    rows = payload.get("rows")
+    if not isinstance(rows, dict):
+        return {"status": "NO_EVIDENCE", "reason": "rows_missing", "applied": []}
+    now_utc = datetime.now(timezone.utc)
+    applied = []
+    rejected = []
+    for raw_station, row in rows.items():
+        station = str(raw_station or "").upper()
+        if station not in state or not isinstance(row, dict) or row.get("station") != station:
+            rejected.append({"station": station, "reason": "station_identity_mismatch"})
+            continue
+        if row.get("status") != "PROVEN" or row.get("decision_influence") is not False:
+            rejected.append({"station": station, "reason": "row_contract_not_proven"})
+            continue
+        try:
+            refreshed_at = datetime.fromisoformat(
+                str(row.get("refreshed_at_utc") or "").replace("Z", "+00:00")
+            )
+            if refreshed_at.tzinfo is None:
+                refreshed_at = refreshed_at.replace(tzinfo=timezone.utc)
+        except Exception:
+            rejected.append({"station": station, "reason": "refreshed_at_invalid"})
+            continue
+        if refreshed_at > now_utc + timedelta(seconds=30):
+            rejected.append({"station": station, "reason": "refreshed_at_future"})
+            continue
+        for field in _HEAVY_CONTEXT_FIELDS:
+            if field in row:
+                state[station][field] = copy.deepcopy(row.get(field))
+        state[station]["heavy_context_loaded_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        applied.append(station)
+    return {
+        "status": "PROVEN" if applied else "NO_EVIDENCE",
+        "reason": "validated_rows_applied" if applied else "no_valid_rows",
+        "applied": applied,
+        "rejected": rejected,
+    }
+
+
+def load_heavy_weather_context_file():
+    try:
+        payload = json.loads(HEAVY_WEATHER_CONTEXT_FILE.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {"status": "NO_EVIDENCE", "reason": f"artifact_unavailable:{type(exc).__name__}", "applied": []}
+    return apply_heavy_weather_context(payload)
+
+
+def heavy_context_file_refresher():
+    """Cheap file-only merge; network work belongs to the short-lived worker."""
+    while True:
+        result = load_heavy_weather_context_file()
+        if result.get("status") == "PROVEN":
+            print(f"  🧩 Heavy context merged: {len(result.get('applied') or [])} stations")
+        time.sleep(60)
+
+
 def init_startup_warmup():
     """Best-effort warmup that must never block Telegram listener startup."""
     try:
@@ -16142,7 +16249,17 @@ def main():
     else:
         print("  ℹ️ Telegram listener disabled for this instance (collector/passive mode)")
     threading.Thread(target=init_startup_warmup, daemon=True).start()  # FAST STARTUP WARMUP
-    threading.Thread(target=init_heavy_data,    daemon=True).start()  # BACKGROUND LOAD
+    heavy_enabled = heavy_refresh_enabled()
+    if heavy_enabled:
+        threading.Thread(target=init_heavy_data, daemon=True).start()  # BACKGROUND LOAD
+    else:
+        print("  ℹ️ Heavy model/forecast/satellite refresh disabled in collector process")
+        initial_heavy_context = load_heavy_weather_context_file()
+        print(
+            "  🧩 Heavy context artifact: "
+            f"{initial_heavy_context.get('status')} "
+            f"applied={len(initial_heavy_context.get('applied') or [])}"
+        )
     telegram_output_enabled = telegram_outbound_enabled()
     unified_signal_only = unified_signal_only_telegram_mode()
     if not SERVER_SAFE_COLLECTOR_ONLY and telegram_output_enabled and not unified_signal_only:
@@ -16152,12 +16269,16 @@ def main():
         print("  ℹ️ Telegram outbound disabled: auto summary and morning briefing not started")
     elif unified_signal_only:
         print("  ℹ️ Unified Telegram signal-only mode: legacy menu/briefing flows not started")
-    threading.Thread(target=model_refresher,    daemon=True).start()
+    if heavy_enabled:
+        threading.Thread(target=model_refresher, daemon=True).start()
     # threading.Thread(target=odds_refresher,     daemon=True).start()  # disabled: quotes not needed
     threading.Thread(target=midnight_resetter,  daemon=True).start()
-    threading.Thread(target=forecast_refresher, daemon=True).start()
-    threading.Thread(target=satellite_refresher, daemon=True).start()
+    if heavy_enabled:
+        threading.Thread(target=forecast_refresher, daemon=True).start()
+        threading.Thread(target=satellite_refresher, daemon=True).start()
     threading.Thread(target=pws_refresher,      daemon=True).start()
+    if not heavy_enabled:
+        threading.Thread(target=heavy_context_file_refresher, daemon=True).start()
     threading.Thread(target=trade_feed_heartbeat_publisher, daemon=True).start()
     threading.Thread(target=hourly_history_backup, daemon=True).start()  # HOURLY BACKUP
     threading.Thread(target=data_watchdog,        daemon=True).start()  # DATA WATCHDOG

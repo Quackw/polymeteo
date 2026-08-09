@@ -16,6 +16,7 @@ def test_executor_unit_explicitly_disables_every_external_action():
         "POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false",
         "POLYMETEO_TELEGRAM_LISTENER_ENABLED=false",
         "POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false",
+        "POLYMETEO_HEAVY_REFRESH_ENABLED=false",
     ):
         assert f"Environment={setting}" in unit
     assert "/opt/polymeteo_releases/current/polymeteo_unified.py" in unit
@@ -59,6 +60,20 @@ def test_release_activation_verifies_all_safety_flags():
         "POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false",
     ):
         assert setting in activator
+
+
+def test_release_activator_installs_bounded_heavy_context_timer():
+    activator = read("deploy/bin/activate_polymeteo_executor_release.sh")
+    assert (
+        '"polymeteo-heavy-context-refresh.service:polymeteo-heavy-context-refresh.service"'
+        in activator
+    )
+    assert (
+        '"polymeteo-heavy-context-refresh.timer:polymeteo-heavy-context-refresh.timer"'
+        in activator
+    )
+    assert "systemctl restart polymeteo-heavy-context-refresh.timer" in activator
+    assert "systemctl is-active --quiet polymeteo-heavy-context-refresh.timer" in activator
 
 
 def test_state_pull_uses_canonical_executor_host_and_safe_contract():

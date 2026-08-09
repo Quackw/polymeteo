@@ -586,6 +586,72 @@ def _retain_same_station_aviation_high_water(
         prior_max_regression_delta = float(
             retained.get("maximum_source_regression_delta_c") or 0.0
         )
+        prior_recovery_streak = int(
+            retained.get("source_regression_recovery_streak") or 0
+        )
+        prior_recovery_signature = str(
+            retained.get("latest_source_recovery_signature") or ""
+        )
+        prior_recovery_observations = [
+            dict(row)
+            for row in retained.get("source_regression_recovery_observations") or []
+            if isinstance(row, Mapping)
+        ][-2:]
+        latest_regression_time = _time(
+            aviation.get("observation_utc")
+            if regression
+            else retained.get("latest_source_regression_observation_utc")
+        )
+        current_observation_time = _time(aviation.get("observation_utc"))
+        recovery_signature = (
+            f"{observation_utc}|{float(source_reported_max):.4f}|"
+            f"{float(high_water):.4f}"
+            if observation_utc and source_reported_max is not None
+            else ""
+        )
+        recovery_observation_is_new = bool(
+            recovery_signature and recovery_signature != prior_recovery_signature
+        )
+        recovery_observation_is_after_regression = bool(
+            current_observation_time is not None
+            and latest_regression_time is not None
+            and current_observation_time > latest_regression_time
+        )
+        recovery_observation_is_consistent = bool(
+            regression_ever
+            and not regression
+            and source_reported_max is not None
+            and source_reported_max >= high_water - 1e-9
+            and recovery_observation_is_after_regression
+        )
+        if regression:
+            recovery_streak = 0
+            recovery_observations: list[dict[str, Any]] = []
+            latest_recovery_signature = ""
+        elif recovery_observation_is_consistent and recovery_observation_is_new:
+            recovery_streak = prior_recovery_streak + 1
+            recovery_observations = [
+                *prior_recovery_observations,
+                {
+                    "observation_utc": observation_utc,
+                    "reported_running_daily_max_c": round(
+                        float(source_reported_max), 4
+                    ),
+                    "retained_running_daily_max_c": round(float(high_water), 4),
+                    "capture_generation_id": capture_generation_id or None,
+                    "decision_influence": False,
+                },
+            ][-2:]
+            latest_recovery_signature = recovery_signature
+        else:
+            recovery_streak = prior_recovery_streak
+            recovery_observations = prior_recovery_observations
+            latest_recovery_signature = prior_recovery_signature
+        monetary_recovery_proven = bool(
+            regression_ever
+            and recovery_streak >= 2
+            and len({row.get("observation_utc") for row in recovery_observations}) >= 2
+        )
         if previous_max is None or current_max > previous_max + 1e-9:
             high_water_observation_utc = (
                 capture_high_water_evidence.get(
@@ -645,6 +711,25 @@ def _retain_same_station_aviation_high_water(
             "maximum_source_regression_delta_c": round(
                 max(prior_max_regression_delta, current_regression_delta), 4
             ),
+            "source_regression_recovery_contract": {
+                "version": "two_distinct_causal_observations_v1",
+                "status": "PROVEN" if monetary_recovery_proven else "NO_EVIDENCE",
+                "reason": (
+                    "two_distinct_post_regression_observations_match_retained_high_water"
+                    if monetary_recovery_proven
+                    else "waiting_for_two_distinct_post_regression_consistent_observations"
+                ),
+                "required_observations": 2,
+                "observed_streak": recovery_streak,
+                "observations": deepcopy(recovery_observations),
+                "decision_influence": False,
+                "all_observations_retained": True,
+            },
+            "source_regression_recovery_streak": recovery_streak,
+            "source_regression_recovery_observations": deepcopy(
+                recovery_observations
+            ),
+            "latest_source_recovery_signature": latest_recovery_signature,
             "date_alignment_basis": "aviation_observation_local_date",
             "decision_influence": False,
             "usage": "paper_shadow_physical_pass_guard_only",
@@ -4019,6 +4104,11 @@ def build_payload(
         "last_decision_at_utc": decision_time.isoformat() if decision_time else None,
         "previous_events": {
             f"{str(event.get('icao') or '').upper()}|{event.get('local_date') or ''}": {
+                # Preserve the exact station-day identity alongside the
+                # dictionary key.  Downstream city diagnostics revalidate the
+                # payload itself and must not trust a mutable state key alone.
+                "icao": str(event.get("icao") or "").upper(),
+                "local_date": event.get("local_date"),
                 "current_bucket_label": event.get("current_bucket_label"),
                 "captured_at_utc": event.get("captured_at_utc"),
                 "capture_generation_id": event.get("capture_generation_id"),

@@ -87,6 +87,77 @@ def atomic_json(path: Path, payload: Any) -> None:
     os.replace(incoming, path)
 
 
+def append_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def station_max_jump_request(
+    row: dict[str, Any],
+    *,
+    previous_max_native: float | None,
+) -> dict[str, Any] | None:
+    """Create a paper-only request for a same-station atomic book capture.
+
+    The fast source is only a trigger.  It never authorizes a strategy or a
+    position; the downstream capture must independently rebuild the exact
+    station/date weather passport and all market books.
+    """
+
+    station = str(row.get("station") or "").upper()
+    local_date = str(row.get("observed_local_date") or "")
+    market_date = str(row.get("market_date") or "")
+    new_max = fnum(row.get("local_day_max_native"))
+    observed_at = str(row.get("observed_at_utc") or "")
+    captured_at = str(row.get("captured_at_utc") or "")
+    if (
+        station not in WU_META
+        or not local_date
+        or market_date != local_date
+        or previous_max_native is None
+        or new_max is None
+        or new_max <= previous_max_native
+        or not observed_at
+        or not captured_at
+    ):
+        return None
+    identity = {
+        "station": station,
+        "local_date": local_date,
+        "previous_max_native": previous_max_native,
+        "new_max_native": new_max,
+        "observed_at_utc": observed_at,
+        "captured_at_utc": captured_at,
+    }
+    request_id = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    return {
+        "schema_version": "station_max_jump_atomic_request_v1",
+        "request_id": request_id,
+        **identity,
+        "city": row.get("city"),
+        "event_url": row.get("event_url"),
+        "native_unit": row.get("native_unit"),
+        "market_unit": row.get("market_unit"),
+        "jump_native": round(new_max - previous_max_native, 6),
+        "trigger_source": "wu_fast_current",
+        "trigger_source_role": "observation_only",
+        "reason": "station_day_max_advanced",
+        "decision_influence": False,
+        "paper_only": True,
+        "shadow_only": True,
+        "orders_sent": False,
+        "telegram_sent": False,
+        "live_changed": False,
+        "risk_changed": False,
+    }
+
+
 def load_api_key() -> str:
     value = os.getenv("WU_HISTORY_API_KEY") or os.getenv("WU_API_KEY")
     if value:
@@ -424,6 +495,7 @@ def run(
     limit: int,
     timeout: int,
     active_targets_path: Path | None = None,
+    max_jump_request_journal: Path | None = None,
 ) -> dict[str, Any]:
     captured = now_utc()
     rows: list[dict[str, Any]] = read_csv(pult_path)
@@ -444,6 +516,7 @@ def run(
     api_key = load_api_key()
     history = historical_map(date)
     results = []
+    max_jump_requests: list[dict[str, Any]] = []
     journal_rows = reconcile_history_for_state(
         stations, history, captured.replace(microsecond=0).isoformat()
     )
@@ -470,6 +543,7 @@ def run(
                 and latest.get("observed_local_date") == observed_date
                 else {}
             )
+        previous_local_max = fnum(previous.get("local_day_max_native"))
         updated, new_high = update_station_state(previous, parsed)
         official = history.get(station) or {}
         effective_fields, effective_new_high = merge_confirmed_daily_max(
@@ -520,6 +594,12 @@ def run(
         results.append(row)
         if new_high or effective_new_high:
             journal_rows.append(row)
+        request = station_max_jump_request(
+            row,
+            previous_max_native=previous_local_max,
+        )
+        if request is not None:
+            max_jump_requests.append(request)
     state_payload = {
         "schema_version": "wu-fast-current-state-v2",
         "generated_at_utc": captured.replace(microsecond=0).isoformat(),
@@ -535,14 +615,15 @@ def run(
         "stations": stations,
         "station_days": station_days,
         "last_cycle": results,
+        "station_max_jump_request_count": len(max_jump_requests),
     }
     atomic_json(state_path, state_payload)
     journal = OUT / f"wu_fast_current_snapshots_{date}.jsonl"
-    if journal_rows:
-        journal.parent.mkdir(parents=True, exist_ok=True)
-        with journal.open("a", encoding="utf-8") as handle:
-            for row in journal_rows:
-                handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+    append_jsonl(journal, journal_rows)
+    append_jsonl(
+        max_jump_request_journal or OUT / "station_max_jump_atomic_v1" / "requests.jsonl",
+        max_jump_requests,
+    )
     report_path = OUT / f"wu_fast_current_{date}.json"
     atomic_json(report_path, state_payload)
     md = [
@@ -573,6 +654,7 @@ def main() -> int:
     parser.add_argument("--limit", type=int, default=MAX_HOT_STATIONS)
     parser.add_argument("--timeout", type=int, default=10)
     parser.add_argument("--active-targets", type=Path)
+    parser.add_argument("--max-jump-request-journal", type=Path)
     args = parser.parse_args()
     pult = args.pult or OUT / f"weather_live_preprint_pult_{args.date}.csv"
     report = run(
@@ -582,6 +664,7 @@ def main() -> int:
         max(0, min(args.limit, MAX_HOT_STATIONS)),
         args.timeout,
         args.active_targets,
+        args.max_jump_request_journal,
     )
     print(json.dumps({k: report[k] for k in ("date", "selected_station_count", "successful_station_count")}, sort_keys=True))
     return 0 if report["successful_station_count"] or report["selected_station_count"] == 0 else 2

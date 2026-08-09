@@ -12,7 +12,9 @@ IDENTITY_MANIFEST = ROOT / "config/runtime_code_identity_manifest.json"
 
 SERVER68_CLOSURE = {
     "core/airport_degree_transition_shadow_v1.py",
+    "core/city_weather_adaptation_shadow_v1.py",
     "core/early_tail_value_shadow_v1.py",
+    "core/operator_paper_portfolio_v1.py",
     "deploy/bin/run_b05_narrow_daily.py",
     "work/build_asia_fast_flip_radar.py",
     "work/build_airport_degree_transition_shadow_v1.py",
@@ -31,6 +33,7 @@ SERVER68_CLOSURE = {
     "work/build_missed_opportunity_shadow_v1.py",
     "work/build_next_degree_remaining_gain_shadow.py",
     "work/build_overnight_profit_audit.py",
+    "work/build_operator_paper_portfolio_v1.py",
     "work/build_priority_city_comparison.py",
     "work/build_strategy_ledger.py",
     "work/build_us_range_flip_radar.py",
@@ -41,6 +44,8 @@ SERVER68_CLOSURE = {
     "work/build_wmkk_city_passport.py",
     "work/build_wu_only_lag_shadow.py",
     "work/capture_temperature_ladder_books.py",
+    "work/capture_station_max_jump_atomic_v1.py",
+    "work/capture_wu_fast_current.py",
     "work/capture_wu_intraday_station_observations.py",
     "work/fetch_hko_official_temperature.py",
     "work/build_adjacent_exclusion_pair_scorecard.py",

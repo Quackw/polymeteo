@@ -20,6 +20,7 @@ def configure(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setenv("POLYMETEO_OPERATOR_NOTIFICATIONS_ENABLED", "true")
     write(tmp_path / "outputs/source_aligned_v12_forward_score/latest.json", {"forward": {"cases": []}})
     write(tmp_path / "outputs/airport_degree_transition_shadow_v1/state.json", {"active_positions": {}, "closed_positions": {}})
+    write(tmp_path / "outputs/operator_paper_portfolio_v1/state.json", {"active_positions": {}, "closed_positions": {}})
     write(tmp_path / "outputs/official_weather_closeouts/latest.json", {"passports": {}})
     write(tmp_path / "outputs/PAPER_EVIDENCE_HEALTH.json", {"overall_status": "NEEDS_EVIDENCE", "checks": []})
     write(tmp_path / "outputs/runtime_topology_audit/latest.json", {"status": "PROVEN"})
@@ -177,6 +178,58 @@ def test_routine_position_churn_and_daily_rollover_are_suppressed(tmp_path, monk
     assert lines == []
     assert evaluations == []
     assert updated["active_position_keys"] == ["WMKK|2026-08-08"]
+
+
+def test_experimental_portfolio_migration_seeds_without_backlog_spam(tmp_path, monkeypatch) -> None:
+    configure(tmp_path, monkeypatch)
+    state = digest.baseline()
+    state.pop("experimental_active_position_keys")
+    state.pop("experimental_closed_position_keys")
+    write(
+        digest.OUT / "operator_paper_portfolio_v1/state.json",
+        {"active_positions": {"old": {"station": "WMKK"}}, "closed_positions": {}},
+    )
+
+    lines, updated, _ = digest.build_changes(state)
+
+    assert lines == []
+    assert updated["experimental_active_position_keys"] == ["old"]
+
+
+def test_experimental_open_is_dashboard_only_but_official_close_is_notified(tmp_path, monkeypatch) -> None:
+    configure(tmp_path, monkeypatch)
+    state = digest.baseline()
+    write(
+        digest.OUT / "operator_paper_portfolio_v1/state.json",
+        {
+            "active_positions": {"new": {"station": "EPWA"}},
+            "closed_positions": {"settled": {"realized_pnl_usd": 0.75}},
+        },
+    )
+
+    lines, updated, _ = digest.build_changes(state)
+    text = "\n".join(lines)
+
+    assert "открыто 1" not in text
+    assert "НЕ РЕАЛЬНЫЕ СДЕЛКИ" not in text
+    assert "официально закрыто 1, PnL $+0.7500" in text
+    assert updated["experimental_active_position_keys"] == ["new"]
+    assert updated["experimental_closed_position_keys"] == ["settled"]
+
+
+def test_health_reads_broken_state_field_not_only_status(tmp_path, monkeypatch) -> None:
+    configure(tmp_path, monkeypatch)
+    write(
+        digest.OUT / "PAPER_EVIDENCE_HEALTH.json",
+        {
+            "overall_status": "BROKEN",
+            "checks": [{"name": "observer_contract", "state": "BROKEN"}],
+        },
+    )
+
+    snapshot = digest.health_snapshot()
+
+    assert snapshot["broken_checks"] == ["observer_contract"]
 
 
 def test_initialize_migration_seeds_backlog_and_preserves_test_receipt(tmp_path, monkeypatch) -> None:

@@ -1,0 +1,24 @@
+[Unit]
+Description=Build Polymeteo strict + experimental paper operator board
+After=weather-airport-degree-transition-shadow-v1.service weather-paper-evidence-health.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-operator-paper-portfolio-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1
+ExecStart=/usr/bin/flock --wait 30 /run/weather-operator-paper-portfolio-v1/build.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_operator_paper_portfolio_v1.py --airport /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --health /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json --state /opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1/state.json --output-json /opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1/latest.json --output-md /opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1/latest.md --journal /opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1/journal.jsonl --research-root /opt/weather-hunt/new-chat/outputs --fee-rate 0.05
+Nice=19
+CPUQuota=8%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateNetwork=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work/build_operator_paper_portfolio_v1.py /opt/weather-hunt/new-chat/work/pair_settlement.py /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json -/opt/weather-hunt/new-chat/outputs/polymarket_event_resolution_cache.json -/opt/weather-hunt/new-chat/outputs/source_aligned_v12_forward_score/latest.json -/opt/weather-hunt/new-chat/outputs/WEATHERBUCK_2.json -/opt/weather-hunt/new-chat/outputs/STRATEGY_LEDGER.json -/opt/weather-hunt/new-chat/outputs/EDGE_LAB.json -/opt/weather-hunt/new-chat/outputs/early_tail_value_shadow_v1/latest.json -/opt/weather-hunt/new-chat/outputs/missed_opportunity_shadow_v1/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor

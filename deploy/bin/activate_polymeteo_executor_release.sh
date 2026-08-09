@@ -21,6 +21,8 @@ units=(
   "polymeteo-executor-174.service:polymeteo-executor.service"
   "polymeteo-executor-state-publish.service:polymeteo-executor-state-publish.service"
   "polymeteo-executor-state-publish.timer:polymeteo-executor-state-publish.timer"
+  "polymeteo-heavy-context-refresh.service:polymeteo-heavy-context-refresh.service"
+  "polymeteo-heavy-context-refresh.timer:polymeteo-heavy-context-refresh.timer"
 )
 
 rollback() {
@@ -40,6 +42,9 @@ rollback() {
       fi
     done
     systemctl daemon-reload
+    if [[ -f "${backup_dir}/polymeteo-heavy-context-refresh.timer.absent" ]]; then
+      systemctl disable --now polymeteo-heavy-context-refresh.timer || true
+    fi
     systemctl restart polymeteo-executor.service || true
   fi
   rm -rf "$backup_dir"
@@ -73,19 +78,25 @@ done
 ln -sfn "$release_dir" "${current_link}.new"
 mv -Tf "${current_link}.new" "$current_link"
 systemctl daemon-reload
-systemctl enable polymeteo-executor.service polymeteo-executor-state-publish.timer
+systemctl enable polymeteo-executor.service polymeteo-executor-state-publish.timer polymeteo-heavy-context-refresh.timer
 systemctl restart polymeteo-executor.service
 systemctl restart polymeteo-executor-state-publish.timer
+systemctl restart polymeteo-heavy-context-refresh.timer
 systemctl start polymeteo-executor-state-publish.service
 
 systemctl is-active --quiet polymeteo-executor.service
 systemctl is-active --quiet polymeteo-executor-state-publish.timer
+systemctl is-active --quiet polymeteo-heavy-context-refresh.timer
 safe_environment=$(systemctl show polymeteo-executor.service --property=Environment --value)
 grep -q 'POLYMETEO_AUTO_BOT_ENABLED=false' <<<"$safe_environment"
 grep -q 'POLYMETEO_LIVE_TRADING_ENABLED=false' <<<"$safe_environment"
 grep -q 'POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false' <<<"$safe_environment"
 grep -q 'POLYMETEO_TELEGRAM_LISTENER_ENABLED=false' <<<"$safe_environment"
 grep -q 'POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false' <<<"$safe_environment"
+heavy_safe_environment=$(systemctl show polymeteo-heavy-context-refresh.service --property=Environment --value)
+grep -q 'POLYMETEO_AUTO_BOT_ENABLED=false' <<<"$heavy_safe_environment"
+grep -q 'POLYMETEO_LIVE_TRADING_ENABLED=false' <<<"$heavy_safe_environment"
+grep -q 'POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false' <<<"$heavy_safe_environment"
 
 transaction_started=0
 echo "activated release: $(readlink -f "$current_link")"

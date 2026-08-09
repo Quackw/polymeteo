@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh bounded Polymeteo heavy weather context every 10 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=10min
+RandomizedDelaySec=20
+AccuracySec=5s
+Persistent=true
+Unit=polymeteo-heavy-context-refresh.service
+
+[Install]
+WantedBy=timers.target

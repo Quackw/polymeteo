@@ -852,6 +852,106 @@ def test_same_station_aviation_high_water_survives_later_source_regression() -> 
         "AVIATION_HISTORICAL_RUNNING_MAX_REGRESSION_RETAINED"
     )
 
+    second_recovery = event()
+    second_recovery["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:15:00+00:00",
+        "decision_influence": False,
+    }
+    BUILDER.update_capture_coverage(
+        state,
+        [second_recovery],
+        {("WMKK", "2026-08-03"): timing_row},
+        capture_at=datetime(2026, 8, 3, 6, 16, tzinfo=timezone.utc),
+        capture_generation_id="generation-4",
+    )
+    recovery_contract = second_recovery["weather"][
+        "same_station_aviation_high_water"
+    ]["source_regression_recovery_contract"]
+    assert recovery_contract["status"] == "PROVEN"
+    assert recovery_contract["observed_streak"] == 2
+    second_recovery_result = build_airport_transition_event(
+        second_recovery,
+        peak_timing=timing_row,
+    )
+    assert second_recovery_result["source_integrity"]["monetary_status"] == (
+        "PROVEN"
+    )
+    assert second_recovery_result["source_integrity"]["monetary_code"] == (
+        "AVIATION_SOURCE_REGRESSION_CAUSALLY_RECOVERED"
+    )
+
+    malformed = deepcopy(second_recovery)
+    malformed_contract = malformed["weather"][
+        "same_station_aviation_high_water"
+    ]["source_regression_recovery_contract"]
+    malformed_contract["observations"][1]["observation_utc"] = (
+        malformed_contract["observations"][0]["observation_utc"]
+    )
+    malformed_result = build_airport_transition_event(
+        malformed,
+        peak_timing=timing_row,
+    )
+    assert malformed_result["source_integrity"]["monetary_status"] == (
+        "NO_EVIDENCE"
+    )
+    assert malformed_result["source_integrity"][
+        "aviation_source_regression_recovery"
+    ]["consumer_validation_status"] == "NO_EVIDENCE"
+
+
+def test_repeated_same_recovery_observation_does_not_escape_quarantine() -> None:
+    state: dict = {}
+    timing_row = {**timing(), "timezone": "Asia/Kuala_Lumpur"}
+    high = event()
+    high["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:00:00+00:00",
+        "decision_influence": False,
+    }
+    low = event()
+    low["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 31.0,
+        "observation_utc": "2026-08-03T06:05:00+00:00",
+        "decision_influence": False,
+    }
+    recovered = event()
+    recovered["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:10:00+00:00",
+        "decision_influence": False,
+    }
+    repeated_recovery = event()
+    repeated_recovery["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:10:00+00:00",
+        "decision_influence": False,
+    }
+    for generation, raw, capture_at in (
+        ("g-high", high, datetime(2026, 8, 3, 6, 1, tzinfo=timezone.utc)),
+        ("g-low", low, datetime(2026, 8, 3, 6, 6, tzinfo=timezone.utc)),
+        ("g-recover", recovered, datetime(2026, 8, 3, 6, 11, tzinfo=timezone.utc)),
+        ("g-repeat", repeated_recovery, datetime(2026, 8, 3, 6, 12, tzinfo=timezone.utc)),
+    ):
+        BUILDER.update_capture_coverage(
+            state,
+            [raw],
+            {("WMKK", "2026-08-03"): timing_row},
+            capture_at=capture_at,
+            capture_generation_id=generation,
+        )
+
+    contract = repeated_recovery["weather"]["same_station_aviation_high_water"][
+        "source_regression_recovery_contract"
+    ]
+    assert contract["status"] == "NO_EVIDENCE"
+    assert contract["observed_streak"] == 1
+
 
 def test_nearby_hko_aviation_context_never_enters_retained_high_water() -> None:
     state: dict = {}

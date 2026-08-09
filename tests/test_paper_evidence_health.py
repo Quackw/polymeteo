@@ -28,6 +28,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     report = build(tmp_path)
     assert report["overall_status"] == "BROKEN"  # missing safety boundary is unsafe
     checks = {row["invariant"]: row for row in report["checks"]}
+    assert checks["executor_runtime_health"]["state"] == "NO_EVIDENCE"
     assert checks["weather_to_book_generation"]["state"] == "NO_EVIDENCE"
     assert checks["storage_capacity"]["state"] == "PROVEN"
     assert checks["journal_archive_freshness"]["state"] == "NO_EVIDENCE"
@@ -60,6 +61,85 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
         "airport_transition_strategy_loss_attribution"
     ]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
+
+
+def test_executor_alert_cannot_be_hidden_by_fresh_sync(tmp_path: Path) -> None:
+    now = datetime(2026, 8, 9, 12, 30, tzinfo=timezone.utc)
+    executor_root = tmp_path / "executor"
+    write_json(
+        tmp_path / "executor_state_sync_status.json",
+        {
+            "status": "ok",
+            "synced_at_utc": "2026-08-09T12:29:30+00:00",
+        },
+    )
+    write_json(
+        executor_root / "runtime/polymeteo_minute_state.json",
+        {
+            "generated_at": "2026-08-09T12:29:00+00:00",
+            "overall_status": "alert",
+            "cycle": {
+                "cycle_status": "running",
+                "cycle_running_age_seconds": 12796,
+            },
+            "issues": {"cycle_missing": True, "memory_pressure": True},
+            "resources": {
+                "memory": {
+                    "status": "alert",
+                    "current_bytes": 3_000_000_000,
+                    "high_bytes": 2_500_000_000,
+                    "swap_current_bytes": 536_000_000,
+                    "swap_max_bytes": 536_000_000,
+                }
+            },
+        },
+    )
+
+    report = build(tmp_path, now=now, executor_root=executor_root)
+    row = next(
+        check_row
+        for check_row in report["checks"]
+        if check_row["invariant"] == "executor_runtime_health"
+    )
+
+    assert row["state"] == "BROKEN"
+    assert row["reason"] == "executor_reports_cycle_or_memory_alert"
+    assert row["evidence"]["cycle_running_age_seconds"] == 12796
+    assert row["evidence"]["memory_status"] == "alert"
+
+
+def test_executor_is_proven_only_when_sync_cycle_and_memory_are_fresh(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 8, 9, 12, 30, tzinfo=timezone.utc)
+    executor_root = tmp_path / "executor"
+    write_json(
+        tmp_path / "executor_state_sync_status.json",
+        {
+            "status": "ok",
+            "synced_at_utc": "2026-08-09T12:29:30+00:00",
+        },
+    )
+    write_json(
+        executor_root / "runtime/polymeteo_minute_state.json",
+        {
+            "generated_at": "2026-08-09T12:29:00+00:00",
+            "overall_status": "healthy",
+            "cycle": {"cycle_status": "success", "cycle_running_age_seconds": None},
+            "issues": {"cycle_missing": False, "memory_pressure": False},
+            "resources": {"memory": {"status": "healthy"}},
+        },
+    )
+
+    report = build(tmp_path, now=now, executor_root=executor_root)
+    row = next(
+        check_row
+        for check_row in report["checks"]
+        if check_row["invariant"] == "executor_runtime_health"
+    )
+
+    assert row["state"] == "PROVEN"
+    assert row["reason"] == "executor_cycle_sources_and_memory_are_fresh"
 
 
 def test_airport_transition_losses_are_classified_without_changing_formula(
@@ -1746,7 +1826,19 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "deferred_count": 0,
         "saved_bytes": 9_000_000_000,
     })
-    report = build(tmp_path, now=now)
+    executor_root = tmp_path / "executor"
+    write_json(tmp_path / "executor_state_sync_status.json", {
+        "status": "ok",
+        "synced_at_utc": "2026-08-05T12:04:30+00:00",
+    })
+    write_json(executor_root / "runtime/polymeteo_minute_state.json", {
+        "generated_at": "2026-08-05T12:04:00+00:00",
+        "overall_status": "healthy",
+        "cycle": {"cycle_status": "success", "cycle_running_age_seconds": None},
+        "issues": {"cycle_missing": False, "memory_pressure": False},
+        "resources": {"memory": {"status": "healthy"}},
+    })
+    report = build(tmp_path, now=now, executor_root=executor_root)
     assert report["overall_status"] == "NEEDS_EVIDENCE"
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["v12_four_way_shadow"]["state"] == "PROVEN"

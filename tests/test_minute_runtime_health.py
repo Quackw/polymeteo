@@ -5,6 +5,47 @@ from unittest.mock import patch
 import bot_minute_runtime as mr
 
 
+class RuntimeMemoryHealthTests(unittest.TestCase):
+    def test_memory_high_is_alert(self):
+        values = {
+            "memory.current": str(3_000_000_000),
+            "memory.high": str(2_500_000_000),
+            "memory.max": str(4_000_000_000),
+            "memory.swap.current": str(500_000_000),
+            "memory.swap.max": str(512_000_000),
+            "memory.events": "high 42\nmax 0\noom 0\noom_kill 0\n",
+        }
+        with patch.object(mr, "_read_cgroup_value", side_effect=values.get):
+            health = mr.runtime_memory_health()
+
+        self.assertEqual(health["status"], "alert")
+        self.assertEqual(health["reason"], "memory_high_exceeded_or_swap_exhausted")
+        self.assertGreater(health["high_ratio"], 1.0)
+        self.assertEqual(health["events"]["high"], 42)
+
+    def test_memory_margin_low_is_degraded(self):
+        values = {
+            "memory.current": str(2_300_000_000),
+            "memory.high": str(2_500_000_000),
+            "memory.max": str(4_000_000_000),
+            "memory.swap.current": "0",
+            "memory.swap.max": str(512_000_000),
+            "memory.events": "high 0\n",
+        }
+        with patch.object(mr, "_read_cgroup_value", side_effect=values.get):
+            health = mr.runtime_memory_health()
+
+        self.assertEqual(health["status"], "degraded")
+        self.assertEqual(health["reason"], "memory_pressure_margin_low")
+
+    def test_missing_cgroup_is_explicitly_unavailable(self):
+        with patch.object(mr, "_read_cgroup_value", return_value=None):
+            health = mr.runtime_memory_health()
+
+        self.assertEqual(health["status"], "unavailable")
+        self.assertIsNone(health["current_bytes"])
+
+
 class MinuteRuntimeHealthTests(unittest.TestCase):
     def setUp(self):
         self._original_telegram_listener_enabled = mr.TELEGRAM_LISTENER_ENABLED

@@ -1,0 +1,29 @@
+[Unit]
+Description=Polymeteo bounded heavy weather context refresh
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/polymeteo_releases/current/work/refresh_executor_heavy_context.py
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/polymeteo_releases/current
+EnvironmentFile=-/opt/polymeteo_executor/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=POLYMETEO_AUTO_BOT_ENABLED=false
+Environment=POLYMETEO_LIVE_TRADING_ENABLED=false
+Environment=POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false
+Environment=POLYMETEO_TELEGRAM_LISTENER_ENABLED=false
+Environment=POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false
+Environment=POLYMETEO_SERVER_SAFE_MODE=collector
+ExecStart=/opt/polymeteo_executor/.venv/bin/python -B /opt/polymeteo_releases/current/work/refresh_executor_heavy_context.py --output /opt/polymeteo_releases/current/data/executor_heavy_context.json --limit 4 --deadline-seconds 420
+TimeoutStartSec=480
+MemoryHigh=900M
+MemoryMax=1400M
+MemorySwapMax=128M
+CPUQuota=75%
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/polymeteo_releases/current/data

@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch paper-only station maximum jump requests
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl
+Unit=weather-station-max-jump-atomic-v1.service
+
+[Install]
+WantedBy=multi-user.target
