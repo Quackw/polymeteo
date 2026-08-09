@@ -21,7 +21,8 @@ from core.degree_transition_shadow_contract import taker_fee
 
 
 SCHEMA_VERSION = "operator_paper_portfolio_v1"
-STATE_SCHEMA_VERSION = "operator_paper_portfolio_state_v1"
+STATE_SCHEMA_VERSION = "operator_paper_portfolio_state_v2"
+LEGACY_STATE_SCHEMA_VERSION = "operator_paper_portfolio_state_v1"
 EXPERIMENTAL_CONTRACT_VERSION = "operator_experimental_paper_contract_v2"
 REVERSIBLE_TAKER = "REVERSIBLE_TAKER"
 HOLD_TO_SETTLEMENT = "HOLD_TO_SETTLEMENT"
@@ -418,10 +419,11 @@ def experimental_candidate_gate(
     # entry is executable, but no quick exit is claimed.  It still needs the
     # market tick so a near-certain 99.9c card cannot pass when its maximum
     # payout fails to cover entry costs plus one adverse tick buffer.
-    hold_required_costs = (
-        entry_fee + tick_buffer
-        if entry_fee is not None and tick_buffer is not None else None
-    )
+    # expected_settlement_pnl_usd and profit_ceiling_after_entry_costs already
+    # contain the entry fee.  HOLD has no unwind, so its only incremental
+    # execution reserve is one adverse market tick.  Subtracting entry_fee a
+    # second time made otherwise positive ask-only observations disappear.
+    hold_required_costs = tick_buffer
     hold_edge = (
         expected_pnl - hold_required_costs
         if expected_pnl is not None and hold_required_costs is not None else None
@@ -460,6 +462,13 @@ def experimental_candidate_gate(
             or profit_ceiling_after_entry_costs <= hold_required_costs
         ):
             reasons.append("maximum_profit_does_not_cover_hold_cost_buffer")
+    maker_quote_identity_proven = bool(
+        quote_fresh
+        and quote.get("fetch_status") == "ok"
+        and quote.get("status") in {"two_sided", "ask_only"}
+        and str(quote.get("token_id") or "")
+        == str(candidate.get("token_id") or "")
+    )
     maker_limit_shadow = (
         _maker_limit_shadow_intent(
             probability=_number(candidate.get("weather_probability")),
@@ -468,7 +477,11 @@ def experimental_candidate_gate(
             order_min_size=order_min_size,
             stake_usd=principal if principal is not None and principal > 0.0 else 1.0,
         )
-        if pre_execution_contract_clear and not eligible_execution_modes
+        if (
+            pre_execution_contract_clear
+            and maker_quote_identity_proven
+            and not eligible_execution_modes
+        )
         else {
             "status": "NOT_APPLICABLE",
             "fill_status": "NO_EVIDENCE",
@@ -532,6 +545,7 @@ def experimental_candidate_gate(
             "switching_cost_usd": reversible_switching_cost,
             "mandatory_margin_usd": reversible_margin,
             "market_tick_buffer_usd": tick_buffer,
+            "hold_buffer_excludes_entry_fee_already_counted": True,
         },
         "entry": {
             "principal_usd": principal,
@@ -821,23 +835,103 @@ def _mark_position(
 
 def _initial_state(previous_state: Mapping[str, Any] | None) -> dict[str, Any]:
     previous = dict(previous_state or {})
-    if previous.get("schema_version") != STATE_SCHEMA_VERSION:
+    legacy = previous.get("schema_version") == LEGACY_STATE_SCHEMA_VERSION
+    if previous.get("schema_version") not in {
+        STATE_SCHEMA_VERSION,
+        LEGACY_STATE_SCHEMA_VERSION,
+    }:
         previous = {}
+        legacy = False
     initial_cash = _number(previous.get("initial_cash_usd"))
-    cash = _number(previous.get("cash_usd"))
-    realized = _number(previous.get("realized_pnl_usd"))
+    initial_cash = (
+        initial_cash if initial_cash is not None else DEFAULT_INITIAL_CASH_USD
+    )
+    raw_active = dict(previous.get("active_positions") or {})
+    raw_closed = dict(previous.get("closed_positions") or {})
+    quarantined = dict(previous.get("quarantined_positions") or {})
+    migration: dict[str, Any] = dict(previous.get("state_migration") or {})
+    if legacy:
+        def proven_mode(row: Any) -> bool:
+            return bool(
+                isinstance(row, Mapping)
+                and row.get("execution_mode") in {
+                    REVERSIBLE_TAKER,
+                    HOLD_TO_SETTLEMENT,
+                }
+                and row.get("contract_version") == EXPERIMENTAL_CONTRACT_VERSION
+            )
+
+        active = {
+            key: value for key, value in raw_active.items() if proven_mode(value)
+        }
+        closed = {
+            key: value for key, value in raw_closed.items() if proven_mode(value)
+        }
+        invalid = {
+            **{
+                f"active:{key}": {
+                    **dict(value),
+                    "quarantine_reason": "legacy_execution_mode_not_proven",
+                    "quarantined_from": "active_positions",
+                }
+                for key, value in raw_active.items()
+                if isinstance(value, Mapping) and key not in active
+            },
+            **{
+                f"closed:{key}": {
+                    **dict(value),
+                    "quarantine_reason": "legacy_execution_mode_not_proven",
+                    "quarantined_from": "closed_positions",
+                }
+                for key, value in raw_closed.items()
+                if isinstance(value, Mapping) and key not in closed
+            },
+        }
+        quarantined.update(invalid)
+        realized = _number(previous.get("realized_pnl_usd"))
+        realized = realized if realized is not None else 0.0
+        invalid_active_cost = sum(
+            _number(row.get("entry_total_cost_usd")) or 0.0
+            for key, row in raw_active.items()
+            if isinstance(row, Mapping) and key not in active
+        )
+        previous_cash = _number(previous.get("cash_usd"))
+        previous_cash = previous_cash if previous_cash is not None else initial_cash
+        # Refund only legacy rows that never had an explicit executable mode.
+        # Preserve any already-realized historical result and a genuine zero
+        # cash balance rather than rebuilding accounting from incomplete old
+        # closed-row detail.
+        cash = round(previous_cash + invalid_active_cost, 10)
+        terminal_keys = sorted(
+            {str(value) for value in previous.get("terminal_exposure_keys") or []}
+        )
+        migration = {
+            "status": "PROVEN",
+            "from_schema": LEGACY_STATE_SCHEMA_VERSION,
+            "to_schema": STATE_SCHEMA_VERSION,
+            "quarantined_positions": len(invalid),
+            "decision_influence": False,
+        }
+    else:
+        active = raw_active
+        closed = raw_closed
+        cash = _number(previous.get("cash_usd"))
+        cash = cash if cash is not None else initial_cash
+        realized = _number(previous.get("realized_pnl_usd"))
+        realized = realized if realized is not None else 0.0
+        terminal_keys = sorted(
+            {str(value) for value in previous.get("terminal_exposure_keys") or []}
+        )
     return {
         "schema_version": STATE_SCHEMA_VERSION,
-        "initial_cash_usd": (
-            initial_cash if initial_cash is not None else DEFAULT_INITIAL_CASH_USD
-        ),
-        "cash_usd": cash if cash is not None else DEFAULT_INITIAL_CASH_USD,
-        "active_positions": dict(previous.get("active_positions") or {}),
-        "closed_positions": dict(previous.get("closed_positions") or {}),
-        "terminal_exposure_keys": sorted(
-            {str(value) for value in previous.get("terminal_exposure_keys") or []}
-        ),
-        "realized_pnl_usd": realized if realized is not None else 0.0,
+        "initial_cash_usd": initial_cash,
+        "cash_usd": cash,
+        "active_positions": active,
+        "closed_positions": closed,
+        "quarantined_positions": quarantined,
+        "terminal_exposure_keys": terminal_keys,
+        "realized_pnl_usd": realized,
+        "state_migration": migration,
         "last_capture_generation_id": previous.get("last_capture_generation_id"),
         "last_updated_at_utc": previous.get("last_updated_at_utc"),
     }
@@ -1152,6 +1246,12 @@ def build_operator_paper_portfolio(
                 "reason_counts": dict(rejection_counts.most_common()),
                 "examples": rejected[:50],
             },
+            "QUARANTINED_LEGACY": {
+                "meaning": "retained for audit only; no proven execution mode and no active exposure",
+                "positions": state["quarantined_positions"],
+                "position_count": len(state["quarantined_positions"]),
+                "decision_influence": False,
+            },
         },
         "strategy_status": strategy_status,
         "summary": {
@@ -1176,6 +1276,9 @@ def build_operator_paper_portfolio(
                 sum(proven_marks), 8,
             ),
             "new_actions": len(actions),
+            "quarantined_legacy_positions": len(
+                state["quarantined_positions"]
+            ),
         },
         "accounting": {
             "strict_and_experimental_pnl_are_non_additive": True,

@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-operator-execution-recovery-v2-20260809",
+  "manifest_id": "server68-operator-execution-recovery-v3-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c43df459133d81d95ce4553c64d91052730a562b528dbe7fbf6dde2b06a80e22"
+      "sha256": "883faeb6b24f8c066949f0ae57fb25b795f60f3ce5f77fc6e00b2891efd82c1b"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -30,7 +30,7 @@
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "82cf5ab0f0ea8f91b031f0dac5e536b88c4776ecebe7251e0efc05e5cbf501b2"
+      "sha256": "e0a4aee2ba289da9f2b5cd96062a046099a5c053600d58ea2d798756c6257764"
     },
     {
       "path": "core/city_weather_adaptation_shadow_v1.py",
@@ -149,7 +149,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "fea20faa3190bae95bec9b2a01e4a70118e14d4e10112423167aa911b722eeb0"
+      "sha256": "dce78e35cefcfa0738c48c6e03470ec305671399a4d5eb458652e7d12486d59f"
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",
@@ -377,7 +377,7 @@
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
-      "sha256": "8313d49ab83f08adcbf609c4f0d575428b953a3115d60e2e5c1b3f4d5b8d3d76"
+      "sha256": "380875b685c9858f098c5269adf3ac4edf158eaf63f77413bc39fe378060ba64"
     },
     {
       "path": "work/capture_wu_fast_current.py",
@@ -389,7 +389,7 @@
     },
     {
       "path": "work/build_operator_paper_portfolio_v1.py",
-      "sha256": "4b90167c61f31604da73289a859dbe3534005df831d326f3d011176378b8eb1f"
+      "sha256": "97955e27cc6e0b92eb2cfbf894c032af2bd45a41b3e777085fb444b78696ae19"
     },
     {
       "installed_path": "/etc/systemd/system/weather-operator-paper-portfolio-v1.service",

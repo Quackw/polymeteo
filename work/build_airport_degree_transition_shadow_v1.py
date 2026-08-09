@@ -586,8 +586,11 @@ def _retain_same_station_aviation_high_water(
         prior_max_regression_delta = float(
             retained.get("maximum_source_regression_delta_c") or 0.0
         )
-        prior_recovery_streak = int(
-            retained.get("source_regression_recovery_streak") or 0
+        prior_contract = (
+            retained.get("source_regression_recovery_contract")
+            if isinstance(
+                retained.get("source_regression_recovery_contract"), Mapping
+            ) else {}
         )
         prior_recovery_signature = str(
             retained.get("latest_source_recovery_signature") or ""
@@ -596,7 +599,16 @@ def _retain_same_station_aviation_high_water(
             dict(row)
             for row in retained.get("source_regression_recovery_observations") or []
             if isinstance(row, Mapping)
-        ][-2:]
+            and str(row.get("station") or "").upper() == station
+            and str(row.get("local_date") or "") == local_date
+            and str(row.get("capture_generation_id") or "")
+            and _time(row.get("observation_utc")) is not None
+            and capture_at is not None
+            and _time(row.get("observation_utc")) <= capture_at
+        ][-2:] if prior_contract.get("version") == (
+            "two_distinct_causal_observations_v2"
+        ) else []
+        prior_recovery_streak = len(prior_recovery_observations)
         latest_regression_time = _time(
             aviation.get("observation_utc")
             if regression
@@ -623,6 +635,10 @@ def _retain_same_station_aviation_high_water(
             and source_reported_max is not None
             and source_reported_max >= high_water - 1e-9
             and recovery_observation_is_after_regression
+            and current_observation_time is not None
+            and capture_at is not None
+            and current_observation_time <= capture_at
+            and bool(capture_generation_id)
         )
         if regression:
             recovery_streak = 0
@@ -633,6 +649,8 @@ def _retain_same_station_aviation_high_water(
             recovery_observations = [
                 *prior_recovery_observations,
                 {
+                    "station": station,
+                    "local_date": local_date,
                     "observation_utc": observation_utc,
                     "reported_running_daily_max_c": round(
                         float(source_reported_max), 4
@@ -651,6 +669,11 @@ def _retain_same_station_aviation_high_water(
             regression_ever
             and recovery_streak >= 2
             and len({row.get("observation_utc") for row in recovery_observations}) >= 2
+            and len({
+                row.get("capture_generation_id")
+                for row in recovery_observations
+                if row.get("capture_generation_id")
+            }) >= 2
         )
         if previous_max is None or current_max > previous_max + 1e-9:
             high_water_observation_utc = (
@@ -712,7 +735,7 @@ def _retain_same_station_aviation_high_water(
                 max(prior_max_regression_delta, current_regression_delta), 4
             ),
             "source_regression_recovery_contract": {
-                "version": "two_distinct_causal_observations_v1",
+                "version": "two_distinct_causal_observations_v2",
                 "status": "PROVEN" if monetary_recovery_proven else "NO_EVIDENCE",
                 "reason": (
                     "two_distinct_post_regression_observations_match_retained_high_water"

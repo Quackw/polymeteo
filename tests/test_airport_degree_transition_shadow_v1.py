@@ -870,6 +870,7 @@ def test_same_station_aviation_high_water_survives_later_source_regression() -> 
         "same_station_aviation_high_water"
     ]["source_regression_recovery_contract"]
     assert recovery_contract["status"] == "PROVEN"
+    assert recovery_contract["version"] == "two_distinct_causal_observations_v2"
     assert recovery_contract["observed_streak"] == 2
     second_recovery_result = build_airport_transition_event(
         second_recovery,
@@ -897,6 +898,27 @@ def test_same_station_aviation_high_water_survives_later_source_regression() -> 
         "NO_EVIDENCE"
     )
     assert malformed_result["source_integrity"][
+        "aviation_source_regression_recovery"
+    ]["consumer_validation_status"] == "NO_EVIDENCE"
+
+    future = deepcopy(second_recovery)
+    future_contract = future["weather"][
+        "same_station_aviation_high_water"
+    ]["source_regression_recovery_contract"]
+    future_contract["observations"][0]["observation_utc"] = (
+        "2099-08-03T06:10:00+00:00"
+    )
+    future_contract["observations"][1]["observation_utc"] = (
+        "2099-08-03T06:15:00+00:00"
+    )
+    future_result = build_airport_transition_event(
+        future,
+        peak_timing=timing_row,
+    )
+    assert future_result["source_integrity"]["monetary_status"] == (
+        "NO_EVIDENCE"
+    )
+    assert future_result["source_integrity"][
         "aviation_source_regression_recovery"
     ]["consumer_validation_status"] == "NO_EVIDENCE"
 

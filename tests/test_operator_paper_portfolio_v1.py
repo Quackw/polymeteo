@@ -205,6 +205,40 @@ def test_fresh_ask_only_candidate_opens_explicit_hold_to_settlement_mode() -> No
     assert board["summary"]["experimental_hold_to_settlement_positions"] == 1
 
 
+def test_hold_mode_does_not_subtract_entry_fee_twice() -> None:
+    source = event(station="EPWA", token="b")
+    row = source["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+    row["quote"].update(
+        status="ask_only", best_bid=None, bid_depth_usd=None, spread=None,
+        min_tick=0.001,
+    )
+    row["economics"].update(
+        exit_status="missing_bid",
+        exit_fee_usd=None,
+        spread=None,
+        immediate_exit_pnl_usd=None,
+        expected_settlement_pnl_usd=0.043,
+    )
+    row["economics"]["immediate_exit"] = {
+        "fully_filled": False,
+        "missing_bid": True,
+        "average_bid": None,
+    }
+    row["monetary_shadow_contract"]["reasons"].append(
+        "real_exit_not_executable"
+    )
+
+    accepted, rejected = evaluate_board_candidates(airport_board(source))
+
+    assert rejected == []
+    assert accepted[0]["execution_mode"] == HOLD_TO_SETTLEMENT
+    assert accepted[0]["hold_required_cost_buffer_usd"] == pytest.approx(0.005)
+    assert accepted[0]["hold_edge_after_cost_buffer_usd"] == pytest.approx(0.038)
+    assert accepted[0]["cost_accounting"][
+        "hold_buffer_excludes_entry_fee_already_counted"
+    ] is True
+
+
 def test_strict_active_position_suppresses_experimental_overlap() -> None:
     strict = {"WMKK|2026-08-09": {"strategy": "POST_PEAK_UPPER_NO"}}
     board, state, _ = build_operator_paper_portfolio(
@@ -390,6 +424,26 @@ def test_maker_limit_shadow_is_visible_but_never_assumed_filled() -> None:
     assert actions == []
 
 
+@pytest.mark.parametrize("corruption", ["stale", "wrong_token"])
+def test_maker_shadow_requires_fresh_exact_token_quote(corruption: str) -> None:
+    source = event()
+    row = source["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+    row["economics"]["expected_settlement_pnl_usd"] = -0.55
+    if corruption == "stale":
+        row["quote"]["captured_at_utc"] = "2026-08-09T08:00:00+00:00"
+    else:
+        row["quote"]["token_id"] = "wrong-token"
+
+    board, state, actions = build_operator_paper_portfolio(
+        airport_board(source), atomic(),
+        generated_at_utc="2026-08-09T09:03:00+00:00",
+    )
+
+    assert board["levels"]["MAKER_LIMIT_SHADOW"]["current_intents"] == []
+    assert state["active_positions"] == {}
+    assert actions == []
+
+
 def test_execution_costs_are_counted_once_not_as_four_overlapping_terms() -> None:
     accepted, rejected = evaluate_board_candidates(airport_board(event()))
 
@@ -524,6 +578,57 @@ def test_cash_zero_is_not_silently_reset_to_initial_balance() -> None:
     assert state["cash_usd"] == 0.0
     assert state["active_positions"] == {}
     assert board["levels"]["REJECTED"]["reason_counts"]["experimental_cash_insufficient"] == 1
+
+
+def test_legacy_positions_without_execution_mode_are_quarantined_and_refunded() -> None:
+    previous = {
+        "schema_version": "operator_paper_portfolio_state_v1",
+        "initial_cash_usd": 100.0,
+        "cash_usd": 90.0,
+        "active_positions": {
+            "legacy": {
+                "station": "EPWA",
+                "market_date": "2026-08-09",
+                "entry_total_cost_usd": 10.0,
+                "execution_mode": None,
+            },
+        },
+        "closed_positions": {},
+        "terminal_exposure_keys": [],
+        "realized_pnl_usd": 0.0,
+    }
+
+    board, state, actions = build_operator_paper_portfolio(
+        airport_board(), atomic(), previous_state=previous,
+        generated_at_utc="2026-08-09T09:03:00+00:00",
+    )
+
+    assert state["schema_version"] == "operator_paper_portfolio_state_v2"
+    assert state["active_positions"] == {}
+    assert state["cash_usd"] == 100.0
+    assert len(state["quarantined_positions"]) == 1
+    assert board["summary"]["experimental_active_positions"] == 0
+    assert board["summary"]["quarantined_legacy_positions"] == 1
+    assert actions == []
+
+
+def test_markdown_renders_broken_health_without_unbound_trade_variables() -> None:
+    board, _, _ = build_operator_paper_portfolio(
+        airport_board(), atomic(),
+        generated_at_utc="2026-08-09T09:03:00+00:00",
+    )
+    board["operator_health"] = {
+        "overall_status": "BROKEN",
+        "broken_checks": ["executor_runtime_health"],
+        "no_evidence_checks": [],
+    }
+    board["official_closure_queue"] = []
+    board["research_lanes"] = {}
+
+    rendered = writer.render_markdown(board)
+
+    assert "executor_runtime_health" in rendered
+    assert "это не реальная сделка" in rendered
 
 
 def test_safety_contract_has_no_live_telegram_order_or_risk_authority() -> None:

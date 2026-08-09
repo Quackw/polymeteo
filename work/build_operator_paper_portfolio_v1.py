@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.operator_paper_portfolio_v1 import (  # noqa: E402
+    LEGACY_STATE_SCHEMA_VERSION,
     STATE_SCHEMA_VERSION,
     build_operator_paper_portfolio,
 )
@@ -313,10 +314,19 @@ def render_markdown(board: dict[str, Any]) -> str:
     else:
         for name in health.get("broken_checks") or []:
             lines.append(f"- `{name}`")
-            lines.append(
-                f"  - token `{short_token(row.get('token_id'))}`; mark status: "
-                f"`{mark.get('status') or 'NO_EVIDENCE'}`; это не реальная сделка."
-            )
+        lines.append(
+            "BROKEN относится к доказательному/runtime-контракту; "
+            "это не реальная сделка и не разрешение на вход."
+        )
+    quarantined = (
+        board.get("levels", {}).get("QUARANTINED_LEGACY", {})
+    )
+    lines.extend(["", "## QUARANTINED_LEGACY — только аудит", ""])
+    lines.append(
+        f"Старых записей без доказанного execution mode: "
+        f"**{quarantined.get('position_count', 0)}**. Они не являются "
+        "активными позициями, не влияют на cash/PnL и сохранены только для разбора."
+    )
     lines.extend([
         "",
         "## REJECTED — без позиции",
@@ -371,7 +381,10 @@ def main() -> int:
     previous_state: dict[str, Any] = {}
     if args.state.exists():
         previous_state = read_json(args.state)
-        if previous_state.get("schema_version") != STATE_SCHEMA_VERSION:
+        if previous_state.get("schema_version") not in {
+            STATE_SCHEMA_VERSION,
+            LEGACY_STATE_SCHEMA_VERSION,
+        }:
             raise SystemExit(
                 "existing experimental state is invalid; refusing to reset paper accounting"
             )
@@ -419,9 +432,13 @@ def main() -> int:
         if isinstance(row, dict)
     ]
     board["research_lanes"] = research_inventory(args.research_root)
+    # Presentation is rendered before any persistent accounting write.  A
+    # malformed health row therefore cannot advance state/latest while losing
+    # the matching journal action or leaving markdown stale.
+    rendered_markdown = render_markdown(board)
     atomic_json(args.state, state)
     atomic_json(args.output_json, board)
-    atomic_text(args.output_md, render_markdown(board))
+    atomic_text(args.output_md, rendered_markdown)
     append_jsonl(args.journal, actions)
     print(json.dumps({"status": "PROVEN", **board["summary"]}, sort_keys=True))
     return 0

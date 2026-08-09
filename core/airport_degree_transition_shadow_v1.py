@@ -226,21 +226,54 @@ def source_integrity_observation(event: Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(row, Mapping)
     ]
     recovery_times = [_time(row.get("observation_utc")) for row in recovery_rows]
+    recovery_generations = [
+        str(row.get("capture_generation_id") or "") for row in recovery_rows
+    ]
     regression_time = _time(
         retained_aviation.get("latest_source_regression_observation_utc")
     )
     retained_max = _num(retained_aviation.get("running_daily_max_c"))
+    recovery_station = str(event.get("icao") or "").upper()
+    recovery_local_date = str(event.get("local_date") or "")
+    recovery_cutoff = _time(event.get("captured_at_utc")) or _capture_time(event)
+    recovery_zone_name = str(ICAO_TIMEZONES.get(recovery_station) or "")
+    recovery_dates: list[str | None] = []
+    for value in recovery_times:
+        if value is None or not recovery_zone_name:
+            recovery_dates.append(None)
+            continue
+        try:
+            recovery_dates.append(
+                value.astimezone(ZoneInfo(recovery_zone_name)).date().isoformat()
+            )
+        except (KeyError, ValueError):
+            recovery_dates.append(None)
     recovery_contract_consumer_proven = bool(
         recovery_contract.get("status") == "PROVEN"
         and recovery_contract.get("version")
-        == "two_distinct_causal_observations_v1"
+        == "two_distinct_causal_observations_v2"
         and int(recovery_contract.get("observed_streak") or 0) >= 2
         and len(recovery_rows) >= 2
         and all(value is not None for value in recovery_times)
         and len({value.isoformat() for value in recovery_times if value is not None}) >= 2
+        and all(recovery_generations)
+        and len(set(recovery_generations)) >= 2
+        and recovery_cutoff is not None
+        and all(
+            value <= recovery_cutoff
+            for value in recovery_times if value is not None
+        )
+        and all(
+            str(row.get("station") or "").upper() == recovery_station
+            and str(row.get("local_date") or "") == recovery_local_date
+            for row in recovery_rows
+        )
+        and recovery_dates == [recovery_local_date] * len(recovery_rows)
         and regression_time is not None
         and all(value > regression_time for value in recovery_times if value is not None)
         and retained_max is not None
+        and recovery_contract.get("decision_influence") is False
+        and recovery_contract.get("all_observations_retained") is True
         and all(
             (_num(row.get("reported_running_daily_max_c")) or -math.inf)
             >= retained_max - 1e-9
