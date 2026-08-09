@@ -106,14 +106,30 @@ receipt-gate для всех городов. Поэтому контракт н�
 переполнении, но не подменит отсутствующее подтверждение старым или чужим
 наблюдением.
 
-Runtime default-off до отдельного canary deploy. Перед включением timer нужны:
+## Server68 canary 2026-08-09
 
-1. точные code/manifests hashes;
-2. профильные тесты и independent proof;
-3. один ручной collector cycle;
-4. минимум два разных atomic поколения;
-5. ноль failed/OOM и ноль `BROKEN` по source→atomic→four-book invariant;
-6. подтверждение, что server174, live, risk, orders и Telegram не изменились.
+Контур развёрнут на server68 как зависимость ladder transaction, а не отдельный
+торговый процесс. Два разных поколения после развёртывания подтвердили
+source→atomic→four-book invariant. В поколении
+`720ecde3-2cd0-45fd-9064-87cbace83893` urgent-очередь содержала три строки,
+все три были получены, `overflow=0`; точные цепочки сохранились для RCSS, RKPK,
+ZSPD, ZSQD и ZUCK. Два YES-контракта стали `ELIGIBLE` как paper-гипотезы, но
+новой денежной selection создано не было.
+
+Causal replay текущего контракта v10 обработал 771 архивный snapshot:
+`BROKEN=0`, `NO_EVIDENCE=771`, денежных действий и официально оценённых
+случаев нет. Это доказывает fail-closed совместимость старого архива, но не
+прибыльность новой стратегии. Runtime на server174 и флаги live, risk, orders и
+Telegram trading actions не изменялись.
+
+После добавления доказательного WU payload вырос размер полного ladder
+`latest.json`. Это выявило старый over-read в независимом paper-only
+WeatherBuck: он разбирал повторённый `weather_facts` для каждого токена, хотя не
+использовал его. WeatherBuck переведён на потоковый bounded working view без
+изменения формулы и без удаления канонических доказательств; прежний лимит
+памяти 500 MB сохранён. Первый реальный service-cycle завершился успешно:
+25.4 CPU-seconds под `CPUQuota=10%`, memory peak 429.7 MB, swap 0; повторного
+OOM не было.
 
 ## Статусы
 
