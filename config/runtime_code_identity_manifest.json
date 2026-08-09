@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "3a238941d58be56c7ac652cca526a60a8a0057736a6c03e510f3056abd5b1126"
+      "sha256": "f873ae66eb020770c47d9ec008923ece6c0c1f9aad4bc0c7964cbbe6f80a8a2c"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -181,7 +181,7 @@
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",
-      "sha256": "573a04d8b3b1baac21491fbc2f6dea2d311438b70c740c601fd9298c4a4f6739"
+      "sha256": "2f27e676b92b20bff991c88a9394959f182503a7e499ccf4ac077552ea72db4c"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",

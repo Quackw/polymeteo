@@ -407,12 +407,32 @@ def test_fresh_paper_timing_prioritizes_decision_relevant_station_days(tmp_path)
                     "phase": "AFTER_EXPECTED_WINDOW",
                     "fifth_layer_verdict": "COOLING_STARTED",
                 },
+                "strategy_observations": {
+                    "CONFIRMED_FACT_LAG_YES": {"candidate": {
+                        "monetary_shadow_contract": {
+                            "status": "OBSERVATION_ONLY",
+                            "reasons": [
+                                "settlement_source_candidate_bucket_not_confirmed"
+                            ],
+                        },
+                    }},
+                },
             },
             {
                 "icao": "EPWA", "local_date": "2026-08-09",
                 "timing_evidence": {
                     "phase": "EXPECTED_PEAK_WINDOW",
                     "fifth_layer_verdict": "COOLING_STARTED",
+                },
+                "strategy_observations": {
+                    "CONFIRMED_FACT_LAG_YES": {"candidate": {
+                        "monetary_shadow_contract": {
+                            "status": "OBSERVATION_ONLY",
+                            "reasons": [
+                                "settlement_source_candidate_bucket_not_confirmed"
+                            ],
+                        },
+                    }},
                 },
             },
         ],
@@ -439,6 +459,69 @@ def test_fresh_paper_timing_prioritizes_decision_relevant_station_days(tmp_path)
     assert result["decision_relevant_coverage_status"] == "PROVEN"
     assert set(result["station_days"]) == {
         "EHAM|2026-08-09", "EPWA|2026-08-09",
+    }
+
+
+def test_priority_requires_all_non_wu_gates_and_keeps_active_positive_yes(
+    tmp_path,
+):
+    payload_path = tmp_path / "priority-board.json"
+    payload = {
+        "generated_at_utc": "2026-08-09T09:59:00+00:00",
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+        "combined_portfolio": {
+            "active_positions": {
+                "FACT|2026-08-09": {
+                    "strategy": "CONFIRMED_FACT_LAG_YES",
+                },
+                "CYYZ|2026-08-09": {
+                    "strategy": "POST_PEAK_UPPER_NO",
+                },
+            },
+        },
+        "events": [],
+    }
+    for station, reasons in (
+        ("EHAM", ["settlement_source_candidate_bucket_not_confirmed"]),
+        ("EPWA", [
+            "settlement_source_candidate_bucket_not_confirmed",
+            "real_exit_not_executable",
+        ]),
+    ):
+        payload["events"].append({
+            "icao": station,
+            "local_date": "2026-08-09",
+            "timing_evidence": {
+                "phase": "AFTER_EXPECTED_WINDOW",
+                "fifth_layer_verdict": "COOLING_STARTED",
+            },
+            "strategy_observations": {
+                "CONFIRMED_FACT_LAG_YES": {"candidate": {
+                    "monetary_shadow_contract": {
+                        "status": "OBSERVATION_ONLY",
+                        "reasons": reasons,
+                    },
+                }},
+            },
+        })
+
+    payload_path.write_text(json.dumps(payload), encoding="utf-8")
+    tiers, status = MODULE.load_priority_target_tiers(
+        payload_path,
+        reference=datetime(2026, 8, 9, 10, 0, tzinfo=UTC),
+    )
+
+    assert status == "PROVEN"
+    assert tiers == {
+        ("FACT", "2026-08-09"): -1,
+        ("EHAM", "2026-08-09"): 0,
     }
 
 

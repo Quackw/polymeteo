@@ -39,6 +39,10 @@ ROW_SCHEMA_VERSION = "wu_intraday_settlement_station_observation_v1"
 NORMALIZED_OBSERVATION_SCHEMA_VERSION = "wu_intraday_normalized_observation_v1"
 MAX_REQUESTS_PER_CYCLE = 8
 MAX_PRIORITY_SOURCE_AGE_SECONDS = 15 * 60
+SOURCE_ONLY_PRIORITY_REASONS = {
+    "settlement_source_candidate_bucket_not_confirmed",
+    "open_day_daily_summary_not_station_observation_proof",
+}
 
 
 def utc_now() -> datetime:
@@ -213,6 +217,35 @@ def load_priority_target_tiers(
         return {}, "stale_or_future"
     events = payload.get("events") if isinstance(payload.get("events"), list) else []
     tiers: dict[tuple[str, str], int] = {}
+    portfolio = (
+        payload.get("combined_portfolio")
+        if isinstance(payload.get("combined_portfolio"), dict) else {}
+    )
+    active_positions = (
+        portfolio.get("active_positions")
+        if isinstance(portfolio.get("active_positions"), dict) else {}
+    )
+    for raw_key, value in active_positions.items():
+        if not isinstance(value, dict) or value.get("strategy") != (
+            "CONFIRMED_FACT_LAG_YES"
+        ):
+            continue
+        key_station, separator, key_date = str(raw_key).partition("|")
+        station = str(
+            value.get("settlement_station")
+            or value.get("station")
+            or value.get("icao")
+            or key_station
+            or ""
+        ).upper()
+        local_date = str(
+            value.get("market_date")
+            or value.get("local_date")
+            or (key_date if separator else "")
+            or ""
+        )
+        if station in WU_META and station != "HKO" and local_date:
+            tiers[(station, local_date)] = -1
     for value in events:
         if not isinstance(value, dict):
             continue
@@ -226,15 +259,52 @@ def load_priority_target_tiers(
         )
         phase = str(timing.get("phase") or "")
         verdict = str(timing.get("fifth_layer_verdict") or "")
+        observation = (
+            (value.get("strategy_observations") or {}).get(
+                "CONFIRMED_FACT_LAG_YES"
+            )
+            if isinstance(value.get("strategy_observations"), dict) else {}
+        )
+        observation = observation if isinstance(observation, dict) else {}
+        candidate = (
+            observation.get("candidate")
+            if isinstance(observation.get("candidate"), dict) else {}
+        )
+        contract = (
+            candidate.get("monetary_shadow_contract")
+            if isinstance(candidate.get("monetary_shadow_contract"), dict) else {}
+        )
+        contract_status = str(contract.get("status") or "")
+        contract_reasons = {
+            str(reason) for reason in (contract.get("reasons") or [])
+            if str(reason)
+        }
+        source_gap_only = bool(
+            "settlement_source_candidate_bucket_not_confirmed"
+            in contract_reasons
+            and contract_reasons <= SOURCE_ONLY_PRIORITY_REASONS
+        )
+        non_wu_gates_ready = bool(
+            contract_status == "ELIGIBLE" or source_gap_only
+        )
         tier = None
-        if phase == "AFTER_EXPECTED_WINDOW" and verdict == "COOLING_STARTED":
+        if (
+            non_wu_gates_ready
+            and phase == "AFTER_EXPECTED_WINDOW"
+            and verdict == "COOLING_STARTED"
+        ):
             tier = 0
-        elif phase == "EXPECTED_PEAK_WINDOW" and verdict == "COOLING_STARTED":
+        elif (
+            non_wu_gates_ready
+            and phase == "EXPECTED_PEAK_WINDOW"
+            and verdict == "COOLING_STARTED"
+        ):
             tier = 1
         # Other AFTER/EXPECTED rows stay in background rotation until their
-        # independent thermal verdict reaches COOLING_STARTED.  Treating every
-        # after-window city as urgent would exceed the proved request budget
-        # and make the five-minute receipt contract false.
+        # independent thermal verdict reaches COOLING_STARTED and every
+        # non-WU money gate is already clear.  Treating every after-window city
+        # as urgent would exceed the proved request budget and make the
+        # five-minute receipt contract false.
         if tier is not None:
             key = (station, local_date)
             tiers[key] = min(tier, tiers.get(key, tier))
