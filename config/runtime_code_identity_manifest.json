@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-wu-intraday-settlement-station-v10-20260809",
+  "manifest_id": "server68-wu-intraday-settlement-station-v10-midnight-guard-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "f873ae66eb020770c47d9ec008923ece6c0c1f9aad4bc0c7964cbbe6f80a8a2c"
+      "sha256": "7f2b5973ffd26615900422913955e03a6bce0554007134d422941fb3a3d41e57"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -145,7 +145,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "1b5078caf3ba13d39646f1f97a750517099a37e8a296256f68acea86372d2d99"
+      "sha256": "ee36dfcac8f8e3be8c074f9916b211816731a197e7c961805971c7ec0856a401"
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",

@@ -140,7 +140,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "1b5078caf3ba13d39646f1f97a750517099a37e8a296256f68acea86372d2d99"
+      "sha256": "ee36dfcac8f8e3be8c074f9916b211816731a197e7c961805971c7ec0856a401"
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",
@@ -459,7 +459,7 @@
       "sha256": "9901b32e169788f78f5561007baf31f27e6ebd5af642a0c2d801df0ce83c686e"
     }
   ],
-  "manifest_id": "polymeteo-wu-intraday-settlement-station-v10-20260809",
+  "manifest_id": "polymeteo-wu-intraday-settlement-station-v10-midnight-guard-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

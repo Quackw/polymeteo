@@ -801,6 +801,33 @@ def update_capture_coverage(
         }
 
 
+def _last_complete_jsonl_offset(path: Path) -> int:
+    """Return the byte just after the last newline-terminated JSONL row."""
+
+    try:
+        stream = path.open("rb")
+    except OSError:
+        return 0
+    with stream:
+        stream.seek(0, os.SEEK_END)
+        end = stream.tell()
+        if end == 0:
+            return 0
+        stream.seek(end - 1)
+        if stream.read(1) == b"\n":
+            return end
+        cursor = end
+        while cursor > 0:
+            chunk_size = min(8192, cursor)
+            cursor -= chunk_size
+            stream.seek(cursor)
+            chunk = stream.read(chunk_size)
+            newline = chunk.rfind(b"\n")
+            if newline >= 0:
+                return cursor + newline + 1
+        return 0
+
+
 def backfill_same_station_aviation_high_water_from_journal(
     state: dict[str, Any],
     journal_dir: Path,
@@ -821,9 +848,12 @@ def backfill_same_station_aviation_high_water_from_journal(
     """
 
     migration = state.get("same_station_aviation_high_water_migration")
-    if not isinstance(migration, dict) or migration.get("schema_version") != (
-        "same_station_aviation_high_water_migration_v1"
-    ):
+    migration_preexisting = bool(
+        isinstance(migration, dict)
+        and migration.get("schema_version")
+        == "same_station_aviation_high_water_migration_v1"
+    )
+    if not migration_preexisting:
         migration = {
             "schema_version": "same_station_aviation_high_water_migration_v1",
             "attempted_station_dates": [],
@@ -831,6 +861,10 @@ def backfill_same_station_aviation_high_water_from_journal(
     attempted = {
         str(key) for key in migration.get("attempted_station_dates") or []
     }
+    initial_historical_backfill_completed = bool(
+        migration.get("initial_historical_backfill_completed") is True
+        or (migration_preexisting and attempted)
+    )
     stored_offsets = migration.get("journal_offsets_by_station_date")
     if not isinstance(stored_offsets, dict):
         stored_offsets = {}
@@ -905,9 +939,10 @@ def backfill_same_station_aviation_high_water_from_journal(
             skipped_future_keys.add(key)
             continue
         candidate_keys.add(key)
-    candidate_keys.update(
+    active_position_keys = {
         str(key) for key in (state.get("active_positions") or {})
-    )
+    }
+    candidate_keys.update(active_position_keys)
     target_keys: list[str] = []
     baseline_initialized_keys: set[str] = set()
     key_paths: dict[str, list[Path]] = {}
@@ -938,12 +973,23 @@ def backfill_same_station_aviation_high_water_from_journal(
             # large historical journal again.  New bytes appended after this
             # baseline remain discoverable on the next cycle.
             stored_offsets[key] = {
-                str(path): path.stat().st_size if path.exists() else 0
+                str(path): _last_complete_jsonl_offset(path)
                 for path in paths
             }
             baseline_initialized_keys.add(key)
             continue
         if key not in attempted:
+            if (
+                initial_historical_backfill_completed
+                and key not in active_position_keys
+            ):
+                stored_offsets[key] = {
+                    str(path): _last_complete_jsonl_offset(path)
+                    for path in paths
+                }
+                attempted.add(key)
+                baseline_initialized_keys.add(key)
+                continue
             stored_offsets[key] = {
                 str(path): 0 for path in paths
             }
@@ -1050,6 +1096,7 @@ def backfill_same_station_aviation_high_water_from_journal(
         )
     )
     migration.update({
+        "initial_historical_backfill_completed": True,
         "attempted_station_dates": sorted(attempted),
         "last_attempted_at_utc": datetime.now(timezone.utc).isoformat(
             timespec="seconds"

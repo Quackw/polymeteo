@@ -1034,6 +1034,213 @@ def test_journal_migration_reads_only_new_tail_after_no_evidence_attempt(
     ]["running_daily_max_c"] == 32.0
 
 
+def test_completed_migration_baselines_new_nonactive_day_then_reads_tail(
+    tmp_path: Path,
+) -> None:
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir()
+    journal = journal_dir / "airport_degree_transition_2026-08-03.jsonl"
+    historical = event()
+    historical["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:00:00+00:00",
+        "decision_influence": False,
+    }
+    journal.write_text(json.dumps({
+        "capture_generation_id": "pre-baseline-generation",
+        "captured_at_utc": "2026-08-03T06:01:00+00:00",
+        "events": [historical],
+    }) + "\n", encoding="utf-8")
+    initial_size = journal.stat().st_size
+    current = event()
+    current["weather"].pop("aviation_context", None)
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    state = {
+        "same_station_aviation_high_water_migration": {
+            "schema_version": (
+                "same_station_aviation_high_water_migration_v1"
+            ),
+            "attempted_station_dates": ["WSSS|2026-08-03"],
+            "initial_historical_backfill_completed": True,
+        },
+    }
+
+    baseline = (
+        BUILDER.backfill_same_station_aviation_high_water_from_journal(
+            state,
+            journal_dir,
+            [current],
+            {("WMKK", "2026-08-03"): timing_row},
+        )
+    )
+    assert baseline["status"] == "not_needed"
+    assert baseline["rows_scanned"] == 0
+    assert baseline["baseline_initialized_station_dates"] == [
+        "WMKK|2026-08-03"
+    ]
+    migration = state["same_station_aviation_high_water_migration"]
+    assert "WMKK|2026-08-03" in migration["attempted_station_dates"]
+    assert migration["journal_offsets_by_station_date"][
+        "WMKK|2026-08-03"
+    ][str(journal)] == initial_size
+    assert "same_station_aviation_high_water" not in (
+        state.get("capture_coverage", {}).get("WMKK|2026-08-03", {})
+    )
+
+    newer = event()
+    newer["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 33.0,
+        "observation_utc": "2026-08-03T06:05:00+00:00",
+        "decision_influence": False,
+    }
+    with journal.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps({
+            "capture_generation_id": "post-baseline-generation",
+            "captured_at_utc": "2026-08-03T06:06:00+00:00",
+            "events": [newer],
+        }) + "\n")
+
+    incremental = (
+        BUILDER.backfill_same_station_aviation_high_water_from_journal(
+            state,
+            journal_dir,
+            [current],
+            {("WMKK", "2026-08-03"): timing_row},
+        )
+    )
+    assert incremental["status"] == "PROVEN"
+    assert incremental["rows_scanned"] == 1
+    assert state["capture_coverage"]["WMKK|2026-08-03"][
+        "same_station_aviation_high_water"
+    ]["running_daily_max_c"] == 33.0
+
+
+def test_completed_migration_still_scans_new_active_legacy_day(
+    tmp_path: Path,
+) -> None:
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir()
+    historical = event()
+    historical["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:00:00+00:00",
+        "decision_influence": False,
+    }
+    (journal_dir / "airport_degree_transition_2026-08-03.jsonl").write_text(
+        json.dumps({
+            "capture_generation_id": "active-legacy-generation",
+            "captured_at_utc": "2026-08-03T06:01:00+00:00",
+            "events": [historical],
+        }) + "\n",
+        encoding="utf-8",
+    )
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    state = {
+        "active_positions": {"WMKK|2026-08-03": {"status": "OPEN"}},
+        "same_station_aviation_high_water_migration": {
+            "schema_version": (
+                "same_station_aviation_high_water_migration_v1"
+            ),
+            "attempted_station_dates": ["WSSS|2026-08-03"],
+            "initial_historical_backfill_completed": True,
+        },
+    }
+
+    recovered = (
+        BUILDER.backfill_same_station_aviation_high_water_from_journal(
+            state,
+            journal_dir,
+            [],
+            {("WMKK", "2026-08-03"): timing_row},
+        )
+    )
+    assert recovered["status"] == "PROVEN"
+    assert recovered["rows_scanned"] == 1
+    assert recovered["recovered_station_dates"] == ["WMKK|2026-08-03"]
+    assert state["capture_coverage"]["WMKK|2026-08-03"][
+        "same_station_aviation_high_water"
+    ]["running_daily_max_c"] == 32.0
+
+
+def test_completed_migration_does_not_skip_partial_jsonl_tail(
+    tmp_path: Path,
+) -> None:
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir()
+    journal = journal_dir / "airport_degree_transition_2026-08-03.jsonl"
+    historical = event()
+    historical["weather"]["aviation_context"] = {
+        "station": "WMKK",
+        "running_daily_max_c": 32.0,
+        "observation_utc": "2026-08-03T06:00:00+00:00",
+        "decision_influence": False,
+    }
+    journal.write_text(json.dumps({
+        "capture_generation_id": "partial-generation",
+        "captured_at_utc": "2026-08-03T06:01:00+00:00",
+        "events": [historical],
+    }), encoding="utf-8")
+    current = event()
+    current["weather"].pop("aviation_context", None)
+    timing_row = {
+        **timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"
+        ),
+        "timezone": "Asia/Kuala_Lumpur",
+    }
+    state = {
+        "same_station_aviation_high_water_migration": {
+            "schema_version": (
+                "same_station_aviation_high_water_migration_v1"
+            ),
+            "attempted_station_dates": ["WSSS|2026-08-03"],
+            "initial_historical_backfill_completed": True,
+        },
+    }
+
+    baseline = (
+        BUILDER.backfill_same_station_aviation_high_water_from_journal(
+            state,
+            journal_dir,
+            [current],
+            {("WMKK", "2026-08-03"): timing_row},
+        )
+    )
+    assert baseline["rows_scanned"] == 0
+    assert state["same_station_aviation_high_water_migration"][
+        "journal_offsets_by_station_date"
+    ]["WMKK|2026-08-03"][str(journal)] == 0
+
+    with journal.open("a", encoding="utf-8") as stream:
+        stream.write("\n")
+    recovered = (
+        BUILDER.backfill_same_station_aviation_high_water_from_journal(
+            state,
+            journal_dir,
+            [current],
+            {("WMKK", "2026-08-03"): timing_row},
+        )
+    )
+    assert recovered["status"] == "PROVEN"
+    assert recovered["rows_scanned"] == 1
+    assert state["capture_coverage"]["WMKK|2026-08-03"][
+        "same_station_aviation_high_water"
+    ]["running_daily_max_c"] == 32.0
+
+
 def test_existing_v1_attempt_bootstraps_eof_and_active_legacy_can_backfill(
     tmp_path: Path,
 ) -> None:
