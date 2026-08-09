@@ -838,7 +838,7 @@ def test_weatherbuck_timers_preserve_raw_capture_and_stagger_heavy_v2() -> None:
         root / "ops/polymeteo/systemd/weather-weatherbuck-v2.timer"
     ).read_text(encoding="utf-8")
 
-    assert "OnCalendar=*-*-* *:02/5:00" in market_timer
+    assert "OnCalendar=*-*-* *:04,19,34,49:00" in market_timer
     assert "OnCalendar=*-*-* *:02,32:00" in v2_timer
 
 

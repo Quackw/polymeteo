@@ -75,3 +75,16 @@ def test_redundant_us_ladder_capture_is_bounded_below_primary_cadence() -> None:
     assert "*:03,13,23,33,43,53:00" in text
     assert "OnUnitActiveSec=2min" not in text
     assert "Unit=weather-us-ladder-books.service" in text
+
+
+def test_noncritical_research_timers_are_staggered_and_not_subminute() -> None:
+    expected = {
+        "weather-strategy-arbiter.timer": "*:08,23,38,53:00",
+        "weather-next-degree-limit-entry-shadow.timer": "*:10,25,40,55:00",
+        "weather-compact-portfolio-execution-shadow.timer": "*:12,27,42,57:00",
+    }
+    for name, cadence in expected.items():
+        text = (ROOT / "deploy/systemd" / name).read_text(encoding="utf-8")
+        assert cadence in text
+        assert "OnUnitActiveSec=30s" not in text
+        assert "OnUnitActiveSec=1min" not in text

@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh unified shadow-only weather strategy arbiter every fifteen minutes
+
+[Timer]
+OnCalendar=*-*-* *:08,23,38,53:00
+AccuracySec=20s
+RandomizedDelaySec=10s
+Persistent=true
+Unit=weather-strategy-arbiter.service
+
+[Install]
+WantedBy=timers.target

@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-capacity-guard-v3-20260809",
+  "manifest_id": "server68-capacity-guard-v4-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "3522812305ca9391a779e3229202323b4c4768904e6030ff4684b9396a22289d"
+      "sha256": "340c779056262fd3ca398ef4d5d4e74935088221cec5cd78c51e0371a708bfd4"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -459,6 +459,31 @@
       "installed_path": "/etc/weather-journal-archive.json",
       "path": "config/weather_journal_archive.server68.json",
       "sha256": "cac047b0e916272c4c4c6c21319247f8f8ab22d2869d0d0ae3a655a759ba471a"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-weatherbuck-market-first.timer",
+      "path": "ops/polymeteo/systemd/weather-weatherbuck-market-first.timer",
+      "sha256": "0ce73e9b18e7de7ddf3967e991ebebcc3b5ec35cd429ae82fd2ba8e5708472a6"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-degree-transition-v10-shadow.timer",
+      "path": "deploy/systemd/weather-degree-transition-v10-shadow.timer",
+      "sha256": "ac95cc450ac9f98c0cc04decd8dee50bde03848b34acb82651dda991bfaecce4"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-strategy-arbiter.timer",
+      "path": "deploy/systemd/weather-strategy-arbiter.timer",
+      "sha256": "7e6927986b8de6bd3b464a0bc3d7ef53e001298dc94720f6b856a72e0b858957"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-next-degree-limit-entry-shadow.timer",
+      "path": "deploy/systemd/weather-next-degree-limit-entry-shadow.timer",
+      "sha256": "c1303b6c1d79dd3975094ebb001ebc7d03a35766efc6b62a42bf37ebe129856a"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-compact-portfolio-execution-shadow.timer",
+      "path": "deploy/systemd/weather-compact-portfolio-execution-shadow.timer",
+      "sha256": "717d29e81110f02446ed763c1aa376ce926bd75d27114d79a510fc2f2c1817eb"
     }
   ],
   "safety": {

@@ -37,10 +37,10 @@ def test_v10_board_service_is_offline_paper_only_and_bounded():
     assert "risk" not in text.lower()
 
 
-def test_v10_board_timer_runs_after_five_minute_capture():
+def test_v10_board_timer_is_staggered_and_bounded():
     text = TIMER.read_text(encoding="utf-8")
 
-    assert "OnCalendar=*:01,06,11,16,21,26,31,36,41,46,51,56" in text
+    assert "OnCalendar=*:06,21,36,51" in text
     assert "Persistent=true" in text
 
 

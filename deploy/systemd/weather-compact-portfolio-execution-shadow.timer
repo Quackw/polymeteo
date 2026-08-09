@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh compact weather paper execution every fifteen minutes
+
+[Timer]
+OnBootSec=7min
+OnCalendar=*-*-* *:12,27,42,57:00
+AccuracySec=20s
+RandomizedDelaySec=10s
+Persistent=true
+Unit=weather-compact-portfolio-execution-shadow.service
+
+[Install]
+WantedBy=timers.target

@@ -1,8 +1,8 @@
 [Unit]
-Description=Run lightweight WeatherBuck market-first paper research every five minutes
+Description=Run lightweight WeatherBuck market-first paper research every fifteen minutes
 
 [Timer]
-OnCalendar=*-*-* *:02/5:00
+OnCalendar=*-*-* *:04,19,34,49:00
 AccuracySec=20s
 RandomizedDelaySec=5s
 Persistent=true

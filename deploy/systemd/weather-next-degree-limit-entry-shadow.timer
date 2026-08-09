@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh conservative next-degree limit-entry shadow every fifteen minutes
+
+[Timer]
+OnBootSec=5min
+OnCalendar=*-*-* *:10,25,40,55:00
+AccuracySec=20s
+RandomizedDelaySec=10s
+Persistent=true
+Unit=weather-next-degree-limit-entry-shadow.service
+
+[Install]
+WantedBy=timers.target
