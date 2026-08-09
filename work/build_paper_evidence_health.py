@@ -182,6 +182,10 @@ def build(
         journal_archive.get("generated_at_utc"), now
     )
     journal_archive_errors = int(journal_archive.get("error_count") or 0)
+    journal_archive_retryable = int(journal_archive.get("retryable_count") or 0)
+    journal_archive_retryable_bytes = int(
+        journal_archive.get("retryable_bytes") or 0
+    )
     journal_archive_apply = journal_archive.get("mode") == "apply"
     journal_archive_fresh = bool(
         journal_archive_age is not None
@@ -1349,14 +1353,18 @@ def build(
             )
             else "PROVEN"
             if journal_archive and journal_archive_apply and journal_archive_fresh
+            and journal_archive_retryable == 0
             else "NO_EVIDENCE",
             "journal_archive_apply_cycle_fresh_and_verified"
             if journal_archive and journal_archive_apply and journal_archive_fresh
             and journal_archive_errors == 0
+            and journal_archive_retryable == 0
             else "journal_archive_report_contains_errors"
             if journal_archive_errors > 0
             else "journal_archive_report_timestamp_is_in_future"
             if journal_archive and not journal_archive_timestamp_causal
+            else "journal_archive_retry_required_for_open_or_changed_sources"
+            if journal_archive_retryable > 0
             else "journal_archive_apply_cycle_stale_or_missing",
             {
                 "report_present": bool(journal_archive),
@@ -1366,6 +1374,8 @@ def build(
                 if journal_archive_age is not None else None,
                 "max_age_minutes": JOURNAL_ARCHIVE_MAX_AGE_MINUTES,
                 "error_count": journal_archive_errors,
+                "retryable_count": journal_archive_retryable,
+                "retryable_bytes": journal_archive_retryable_bytes,
                 "archived_count": journal_archive.get("archived_count"),
                 "deferred_count": journal_archive.get("deferred_count"),
                 "saved_bytes": journal_archive.get("saved_bytes"),

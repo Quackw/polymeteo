@@ -124,7 +124,7 @@
     },
     {
       "path": "work/archive_closed_daily_journals.py",
-      "sha256": "e959e53c5658f72e3b916e7b8109cad63b77f9827bcf6ec4af5271ac22c5110b"
+      "sha256": "9760c0cd58ba89bbd857d5b8bb80d6c24bdfeceb5e721b9750c33087f4e853ca"
     },
     {
       "path": "work/audit_degree_transition_cohort.py",
@@ -184,7 +184,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "d9e648505e33a246a6fec0724d6a7905d7043c492b6c0b475fca815424b47771"
+      "sha256": "6294c63cb64dd21969f51401d2911c14467914815003ff5f8f96fe72249ba0d4"
     },
     {
       "path": "work/build_peak_timing_shadow.py",
@@ -424,11 +424,11 @@
     },
     {
       "path": "work/polymeteo_deadman_monitor.py",
-      "sha256": "df0c615d799455c0634133072a9dad1c2ec83fdfee407cfeb152b5965f853d4e"
+      "sha256": "e2eb4187eb6d110a809ffcafbf41c0e6fe950bdb18872b10658edbf8bea30156"
     },
     {
       "path": "deploy/systemd/polymeteo-deadman-68.service",
-      "sha256": "6aba742c6f3d3b751554cf5b9a79962e114ff7a2b09ddc3a9281088ffacb6c54"
+      "sha256": "89a3458f0b02e04b964e06266347b8fe8b597853415922fa6af8c9682e1070f9"
     },
     {
       "path": "deploy/systemd/polymeteo-deadman-68.timer",
@@ -436,11 +436,35 @@
     },
     {
       "path": "deploy/systemd/polymeteo-deadman-174.service",
-      "sha256": "eac9df20ce86f3fe4c02f66af634b1e13ef3ebc55b814039f871227f2a868835"
+      "sha256": "26bf5acc7a5de8c51b00bc0a4cc915804172f262e9a3acc7059ac0f6ff00dda1"
     },
     {
       "path": "deploy/systemd/polymeteo-deadman-174.timer",
       "sha256": "85c61242c2bce895c10d02ab4f4adfca362e73ac23d3de428aac0b2454fbc7fa"
+    },
+    {
+      "path": "deploy/systemd/weather-journal-archive.service",
+      "sha256": "66f7d6145ebf3ef2e8f3804531406cedca85b9849bf7394d44e3ef1ac209d0e0"
+    },
+    {
+      "path": "deploy/systemd/weather-journal-archive.timer",
+      "sha256": "32753600244a090a34badc81c40a8471f0a75c4ca19211eb42ae751a04d7f93b"
+    },
+    {
+      "path": "deploy/systemd/journald-polymeteo-storage-server68.conf",
+      "sha256": "44bcc68a47faabab539845bfb2d36854ef53e8b740a51d4a166f8ca9959e4f0c"
+    },
+    {
+      "path": "deploy/systemd/journald-polymeteo-storage-server174.conf",
+      "sha256": "465e3507898be19de57a6516c45ea73a3fbf739646a2055ba02d8821f6c80e1f"
+    },
+    {
+      "path": "deploy/logrotate/rsyslog-polymeteo",
+      "sha256": "c7fdedeb72bf30fb6005e447571c44b56d4cc9baa6ac6f66aa0a2e41c2dde9b5"
+    },
+    {
+      "path": "deploy/ssh/60-polymeteo-hardening.conf",
+      "sha256": "6812b065ab1c7320694e12503bc91b22279246923e34a5bbea674132926e73fb"
     },
     {
       "path": "deploy/systemd/weather-wu-intraday-station-observations.service",
@@ -503,7 +527,7 @@
       "sha256": "b68a5d54c0b5cdfe092e89115ce5e7eb9118db2a07c279175b50811a7a61d6cc"
     }
   ],
-  "manifest_id": "polymeteo-operator-execution-recovery-v3-20260809",
+  "manifest_id": "polymeteo-infrastructure-reliability-v1-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

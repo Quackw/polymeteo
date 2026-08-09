@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import shutil
 import socket
 import sys
 import urllib.parse
@@ -194,6 +195,49 @@ def parse_watch(value: str) -> tuple[Path, float]:
     return Path(path_text), age
 
 
+def parse_disk(value: str) -> tuple[Path, float, float]:
+    parts = value.rsplit(":", 2)
+    if len(parts) != 3 or not parts[0]:
+        raise argparse.ArgumentTypeError(
+            "disk must be PATH:WARNING_PERCENT:CRITICAL_PERCENT"
+        )
+    try:
+        warning = float(parts[1])
+        critical = float(parts[2])
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("disk thresholds must be numeric") from exc
+    if not 0 < warning < critical <= 100:
+        raise argparse.ArgumentTypeError(
+            "disk thresholds must satisfy 0 < warning < critical <= 100"
+        )
+    return Path(parts[0]), warning, critical
+
+
+def disk_probe(path: Path, warning: float, critical: float) -> dict[str, Any]:
+    row: dict[str, Any] = {
+        "name": "disk_capacity",
+        "path": str(path),
+        "warning_percent": warning,
+        "critical_percent": critical,
+    }
+    try:
+        usage = shutil.disk_usage(path)
+    except OSError as exc:
+        return {**row, "status": "BROKEN", "reason": f"{type(exc).__name__}:unavailable"}
+    used_percent = round(usage.used / usage.total * 100.0, 3) if usage.total else 100.0
+    row.update({
+        "total_bytes": usage.total,
+        "used_bytes": usage.used,
+        "free_bytes": usage.free,
+        "used_percent": used_percent,
+    })
+    if used_percent >= critical:
+        return {**row, "status": "BROKEN", "reason": "disk_capacity_critical"}
+    if used_percent >= warning:
+        return {**row, "status": "BROKEN", "reason": "disk_capacity_warning"}
+    return {**row, "status": "PROVEN", "reason": None}
+
+
 def alert_text(role: str, peer: str, failures: list[dict[str, Any]]) -> str:
     reasons = ", ".join(f"{row['name']}={row.get('reason') or row['status']}" for row in failures)
     return (
@@ -228,6 +272,10 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     previous = read_json(args.state)
     checks = [peer_probe(args.peer_host, args.peer_port, args.timeout)]
     checks.extend(freshness_probe(path, age, now=checked_at) for path, age in args.watch)
+    checks.extend(
+        disk_probe(path, warning, critical)
+        for path, warning, critical in getattr(args, "disk", [])
+    )
     checks.append(telegram_route_probe(args.env_file))
     failures = [row for row in checks if row.get("status") != "PROVEN"]
     peer_label = f"{args.peer_host}:{args.peer_port}"
@@ -331,6 +379,7 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--peer-port", type=int, default=22)
     result.add_argument("--timeout", type=float, default=5.0)
     result.add_argument("--watch", action="append", type=parse_watch, default=[])
+    result.add_argument("--disk", action="append", type=parse_disk, default=[])
     result.add_argument("--state", type=Path, required=True)
     result.add_argument("--journal", type=Path, required=True)
     result.add_argument("--env-file", type=Path, default=Path("/opt/polymeteo_executor/.env"))

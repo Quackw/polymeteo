@@ -3,6 +3,7 @@ from __future__ import annotations
 import gzip
 import json
 import os
+from unittest.mock import patch
 from datetime import date, datetime, timezone
 from pathlib import Path
 
@@ -215,3 +216,61 @@ def test_apply_batch_limit_defers_without_dropping_sources(tmp_path: Path) -> No
     assert report["deferred_count"] == 1
     assert sum(source.exists() for source in sources) == 1
     assert sum(source.with_name(f"{source.name}.gz").exists() for source in sources) == 2
+
+
+def test_open_source_is_retained_and_reported_as_retryable(tmp_path: Path) -> None:
+    source = tmp_path / "outputs/books/books_2026-08-01.jsonl"
+    write_old(source)
+
+    with patch(
+        "work.archive_closed_daily_journals.is_open_by_process",
+        return_value=True,
+    ):
+        report = run(
+            config(tmp_path),
+            True,
+            today=date(2026, 8, 5),
+            now_timestamp=datetime(2026, 8, 5, tzinfo=timezone.utc).timestamp(),
+        )
+
+    assert source.exists()
+    assert report["archived_count"] == 0
+    assert report["retryable_count"] == 1
+    assert report["retryable_bytes"] == source.stat().st_size
+    assert report["rows"][0]["status"] == "skipped_open"
+
+
+def test_source_opened_after_restore_verification_is_not_removed(
+    tmp_path: Path,
+) -> None:
+    source = tmp_path / "outputs/books/books_2026-08-01.jsonl"
+    write_old(source)
+
+    with patch(
+        "work.archive_closed_daily_journals.is_open_by_process",
+        side_effect=[False, True],
+    ):
+        report = run(
+            config(tmp_path),
+            True,
+            today=date(2026, 8, 5),
+            now_timestamp=datetime(2026, 8, 5, tzinfo=timezone.utc).timestamp(),
+        )
+
+    assert source.exists()
+    assert report["archived_count"] == 0
+    assert report["retryable_count"] == 1
+    assert report["rows"][0]["status"] == "skipped_open_after_verify"
+    assert not Path(report["rows"][0].get("archive", "missing")).exists()
+
+
+def test_archive_timer_runs_after_rollover_and_retries_through_day() -> None:
+    timer = (
+        Path(__file__).resolve().parents[1]
+        / "deploy/systemd/weather-journal-archive.timer"
+    ).read_text(encoding="utf-8")
+
+    for hour in ("00", "04", "08", "12", "16", "20"):
+        assert f"OnCalendar=*-*-* {hour}:10:00 UTC" in timer
+    assert "RandomizedDelaySec=10m" in timer
+    assert "Persistent=true" in timer

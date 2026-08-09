@@ -2,8 +2,16 @@
 Description=Daily closed weather journal archive
 
 [Timer]
-OnCalendar=*-*-* 02:40:00 UTC
-RandomizedDelaySec=20m
+# Archive shortly after the UTC day boundary, then retry boundedly if a
+# completed journal was still held open by a reader during an earlier pass.
+OnCalendar=*-*-* 00:10:00 UTC
+OnCalendar=*-*-* 04:10:00 UTC
+OnCalendar=*-*-* 08:10:00 UTC
+OnCalendar=*-*-* 12:10:00 UTC
+OnCalendar=*-*-* 16:10:00 UTC
+OnCalendar=*-*-* 20:10:00 UTC
+RandomizedDelaySec=10m
+AccuracySec=1m
 Persistent=true
 Unit=weather-journal-archive.service
 

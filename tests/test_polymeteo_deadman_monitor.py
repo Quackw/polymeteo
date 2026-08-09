@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from collections import namedtuple
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -15,6 +16,7 @@ def args(tmp_path: Path, watched: Path) -> argparse.Namespace:
         peer_port=22,
         timeout=1.0,
         watch=[(watched, 600.0)],
+        disk=[],
         state=tmp_path / "state.json",
         journal=tmp_path / "journal.jsonl",
         env_file=tmp_path / ".env",
@@ -106,6 +108,30 @@ def test_future_or_invalid_health_file_is_broken(tmp_path) -> None:
     assert "invalid_json" in result["reason"]
 
 
+def test_disk_capacity_warns_before_writes_fail_and_recovers(
+    tmp_path, monkeypatch
+) -> None:
+    Usage = namedtuple("Usage", "total used free")
+    monkeypatch.setattr(
+        monitor.shutil,
+        "disk_usage",
+        lambda _path: Usage(total=1000, used=890, free=110),
+    )
+    warning = monitor.disk_probe(tmp_path, 88.0, 92.0)
+    assert warning["status"] == "BROKEN"
+    assert warning["reason"] == "disk_capacity_warning"
+    assert warning["used_percent"] == 89.0
+
+    monkeypatch.setattr(
+        monitor.shutil,
+        "disk_usage",
+        lambda _path: Usage(total=1000, used=850, free=150),
+    )
+    recovered = monitor.disk_probe(tmp_path, 88.0, 92.0)
+    assert recovered["status"] == "PROVEN"
+    assert recovered["reason"] is None
+
+
 def test_test_delivery_is_exactly_once(tmp_path, monkeypatch) -> None:
     watched = tmp_path / "health.json"
     watched.write_text("{}\n")
@@ -136,6 +162,7 @@ def test_systemd_units_are_low_load_and_not_trading() -> None:
         assert "MemoryMax=64M" in text
         assert "NoNewPrivileges=true" in text
         assert "InaccessiblePaths=/root/.ssh /root/.config" in text
+        assert "--disk /:" in text
         assert "live" not in text.lower()
         assert "order" not in text.lower()
         assert "risk" not in text.lower()

@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-operator-execution-recovery-v3-20260809",
+  "manifest_id": "server68-infrastructure-reliability-v1-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "883faeb6b24f8c066949f0ae57fb25b795f60f3ce5f77fc6e00b2891efd82c1b"
+      "sha256": "5c3c2dfca4237bf233759a15433a401a5e8d67c4a2eebafd7e47855e5673b0ef"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -161,7 +161,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "d9e648505e33a246a6fec0724d6a7905d7043c492b6c0b475fca815424b47771"
+      "sha256": "6294c63cb64dd21969f51401d2911c14467914815003ff5f8f96fe72249ba0d4"
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",
@@ -317,17 +317,46 @@
     },
     {
       "path": "work/polymeteo_deadman_monitor.py",
-      "sha256": "df0c615d799455c0634133072a9dad1c2ec83fdfee407cfeb152b5965f853d4e"
+      "sha256": "e2eb4187eb6d110a809ffcafbf41c0e6fe950bdb18872b10658edbf8bea30156"
     },
     {
       "installed_path": "/etc/systemd/system/polymeteo-deadman-68.service",
       "path": "deploy/systemd/polymeteo-deadman-68.service",
-      "sha256": "6aba742c6f3d3b751554cf5b9a79962e114ff7a2b09ddc3a9281088ffacb6c54"
+      "sha256": "89a3458f0b02e04b964e06266347b8fe8b597853415922fa6af8c9682e1070f9"
     },
     {
       "installed_path": "/etc/systemd/system/polymeteo-deadman-68.timer",
       "path": "deploy/systemd/polymeteo-deadman-68.timer",
       "sha256": "d66042ce74e1e1a77cdf5846e57d11db34ed23840ab7f8472be39459df6366c0"
+    },
+    {
+      "path": "work/archive_closed_daily_journals.py",
+      "sha256": "9760c0cd58ba89bbd857d5b8bb80d6c24bdfeceb5e721b9750c33087f4e853ca"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-journal-archive.service",
+      "path": "deploy/systemd/weather-journal-archive.service",
+      "sha256": "66f7d6145ebf3ef2e8f3804531406cedca85b9849bf7394d44e3ef1ac209d0e0"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-journal-archive.timer",
+      "path": "deploy/systemd/weather-journal-archive.timer",
+      "sha256": "32753600244a090a34badc81c40a8471f0a75c4ca19211eb42ae751a04d7f93b"
+    },
+    {
+      "installed_path": "/etc/systemd/journald.conf.d/60-polymeteo-storage.conf",
+      "path": "deploy/systemd/journald-polymeteo-storage-server68.conf",
+      "sha256": "44bcc68a47faabab539845bfb2d36854ef53e8b740a51d4a166f8ca9959e4f0c"
+    },
+    {
+      "installed_path": "/etc/logrotate.d/rsyslog",
+      "path": "deploy/logrotate/rsyslog-polymeteo",
+      "sha256": "c7fdedeb72bf30fb6005e447571c44b56d4cc9baa6ac6f66aa0a2e41c2dde9b5"
+    },
+    {
+      "installed_path": "/etc/ssh/sshd_config.d/60-polymeteo-hardening.conf",
+      "path": "deploy/ssh/60-polymeteo-hardening.conf",
+      "sha256": "6812b065ab1c7320694e12503bc91b22279246923e34a5bbea674132926e73fb"
     },
     {
       "path": "work/build_source_lag_causal_journal.py",

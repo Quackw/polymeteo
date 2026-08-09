@@ -87,6 +87,37 @@ def is_open_by_process(path: Path) -> bool:
     return False
 
 
+def retryable_row(source: Path, status: str) -> dict[str, Any]:
+    """Describe a safe retry without claiming that the source was archived."""
+
+    try:
+        source_bytes = source.stat().st_size
+    except OSError:
+        source_bytes = 0
+    return {
+        "source": str(source),
+        "source_bytes": source_bytes,
+        "retryable": True,
+        "status": status,
+    }
+
+
+def safe_file_size(path: Path) -> int:
+    try:
+        return path.stat().st_size
+    except OSError:
+        return 0
+
+
+def same_file_snapshot(before: os.stat_result, after: os.stat_result) -> bool:
+    return bool(
+        before.st_dev == after.st_dev
+        and before.st_ino == after.st_ino
+        and before.st_size == after.st_size
+        and before.st_mtime_ns == after.st_mtime_ns
+    )
+
+
 def archive_destination(
     archive_root: Path, target_name: str, source: Path, day: date
 ) -> Path:
@@ -135,7 +166,7 @@ def archive_one(
 ) -> dict[str, Any]:
     before = source.stat()
     if is_open_by_process(source):
-        return {"source": str(source), "status": "skipped_open"}
+        return retryable_row(source, "skipped_open")
 
     source_identity = file_hash_and_lines(source)
     destination.parent.mkdir(parents=True, exist_ok=True)
@@ -161,6 +192,14 @@ def archive_one(
                 "archive": str(destination),
                 "status": "archive_conflict",
             }
+        try:
+            after = source.stat()
+        except FileNotFoundError:
+            return retryable_row(source, "skipped_source_disappeared")
+        if not same_file_snapshot(before, after):
+            return retryable_row(source, "skipped_source_changed")
+        if is_open_by_process(source):
+            return retryable_row(source, "skipped_open_after_verify")
         source.unlink()
         return {
             "archived_at_utc": now_utc(),
@@ -191,11 +230,16 @@ def archive_one(
             raw_output.flush()
             os.fsync(raw_output.fileno())
 
-        after = source.stat()
-        if before.st_size != after.st_size or before.st_mtime_ns != after.st_mtime_ns:
-            raise RuntimeError("source changed while archiving")
+        try:
+            after = source.stat()
+        except FileNotFoundError:
+            return retryable_row(source, "skipped_source_disappeared")
+        if not same_file_snapshot(before, after):
+            return retryable_row(source, "skipped_source_changed")
         if gzip_hash_and_lines(temporary) != source_identity:
             raise RuntimeError("archive restore verification failed")
+        if is_open_by_process(source):
+            return retryable_row(source, "skipped_open_after_verify")
 
         os.replace(temporary, destination)
         directory_fd = os.open(destination.parent, os.O_RDONLY)
@@ -289,13 +333,21 @@ def run(
             deferred_count += 1
             continue
         apply_attempts += 1
-        row = archive_one(
-            source,
-            destination,
-            target["name"],
-            day,
-            preserve_conflict=bool(target.get("preserve_conflicting_source", False)),
-        )
+        try:
+            row = archive_one(
+                source,
+                destination,
+                target["name"],
+                day,
+                preserve_conflict=bool(target.get("preserve_conflicting_source", False)),
+            )
+        except (OSError, RuntimeError) as exc:
+            row = {
+                "source": str(source),
+                "source_bytes": safe_file_size(source),
+                "status": "archive_error",
+                "error": f"{type(exc).__name__}:{exc}",
+            }
         rows.append(row)
         if row.get("status") in {
             "archived",
@@ -304,7 +356,11 @@ def run(
         }:
             append_manifest(archive_root / "manifest.jsonl", row)
 
-    error_count = sum(row.get("status") == "archive_conflict" for row in rows)
+    error_count = sum(
+        row.get("status") in {"archive_conflict", "archive_error"}
+        for row in rows
+    )
+    retryable_rows = [row for row in rows if row.get("retryable") is True]
     report = {
         "generated_at_utc": now_utc(),
         "mode": "apply" if apply else "dry_run",
@@ -325,6 +381,8 @@ def run(
             for row in rows
         ),
         "skipped_count": sum(str(row.get("status") or "").startswith("skipped") for row in rows),
+        "retryable_count": len(retryable_rows),
+        "retryable_bytes": sum(int(row.get("source_bytes") or 0) for row in retryable_rows),
         "error_count": error_count,
         "source_bytes": sum(int(row.get("source_bytes") or 0) for row in rows),
         "saved_bytes": sum(int(row.get("saved_bytes") or 0) for row in rows),

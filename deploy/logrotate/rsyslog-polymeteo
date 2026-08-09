@@ -1,0 +1,20 @@
+/var/log/syslog
+/var/log/mail.log
+/var/log/kern.log
+/var/log/auth.log
+/var/log/user.log
+/var/log/cron.log
+{
+	daily
+	rotate 7
+	maxsize 250M
+	missingok
+	notifempty
+	su root adm
+	create 0640 syslog adm
+	compress
+	sharedscripts
+	postrotate
+		/usr/lib/rsyslog/rsyslog-rotate
+	endscript
+}

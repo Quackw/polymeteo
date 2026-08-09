@@ -1018,6 +1018,37 @@ def test_fresh_verified_archive_cycle_is_proven_and_errors_are_broken(
     assert row["reason"] == "journal_archive_report_contains_errors"
 
 
+def test_fresh_archive_with_retryable_open_source_is_not_false_green(
+    tmp_path: Path,
+) -> None:
+    write_json(tmp_path / "JOURNAL_ARCHIVE_REPORT.json", {
+        "generated_at_utc": "2026-08-08T17:55:00+00:00",
+        "mode": "apply",
+        "error_count": 0,
+        "archived_count": 0,
+        "retryable_count": 1,
+        "retryable_bytes": 5_588_435_730,
+        "rows": [{
+            "status": "skipped_open",
+            "retryable": True,
+            "source_bytes": 5_588_435_730,
+        }],
+    })
+    now = datetime(2026, 8, 8, 18, 0, tzinfo=timezone.utc)
+
+    row = next(
+        item for item in build(tmp_path, now=now)["checks"]
+        if item["invariant"] == "journal_archive_freshness"
+    )
+
+    assert row["state"] == "NO_EVIDENCE"
+    assert row["reason"] == (
+        "journal_archive_retry_required_for_open_or_changed_sources"
+    )
+    assert row["evidence"]["retryable_count"] == 1
+    assert row["evidence"]["retryable_bytes"] == 5_588_435_730
+
+
 def test_partial_official_closeout_coverage_is_not_green(tmp_path: Path) -> None:
     write_json(tmp_path / "official_weather_closeouts/latest.json", {
         "passports": {
