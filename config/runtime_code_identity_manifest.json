@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-journal-compaction-deadman-v1-20260809",
+  "manifest_id": "server68-infrastructure-archive-v2-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "813124b59c060b3f7d6b9b4970c792e1de48ad07cde9ea7a2cdafd125b167dac"
+      "sha256": "254de6fb0fd2fc9328fbcaf31b578c49ba8f564be789524923023797f91609fd"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -331,7 +331,7 @@
     },
     {
       "path": "work/archive_closed_daily_journals.py",
-      "sha256": "7e74a9df95f38a4c03df287b91761f3de79d1f5a07b963b03242f60890551ca0"
+      "sha256": "b320f196dbff34bf204f79b2e5c1d5664f5ab38970332c6d7b17f7063aa4e9f9"
     },
     {
       "installed_path": "/etc/systemd/system/weather-journal-archive.service",

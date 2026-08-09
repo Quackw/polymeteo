@@ -124,7 +124,7 @@
     },
     {
       "path": "work/archive_closed_daily_journals.py",
-      "sha256": "7e74a9df95f38a4c03df287b91761f3de79d1f5a07b963b03242f60890551ca0"
+      "sha256": "b320f196dbff34bf204f79b2e5c1d5664f5ab38970332c6d7b17f7063aa4e9f9"
     },
     {
       "path": "work/audit_degree_transition_cohort.py",
@@ -555,7 +555,7 @@
       "sha256": "717d29e81110f02446ed763c1aa376ce926bd75d27114d79a510fc2f2c1817eb"
     }
   ],
-  "manifest_id": "polymeteo-journal-compaction-deadman-v1-20260809",
+  "manifest_id": "polymeteo-infrastructure-archive-v2-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,
