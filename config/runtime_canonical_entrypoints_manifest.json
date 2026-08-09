@@ -216,7 +216,7 @@
     },
     {
       "path": "work/build_weatherbuck_v2.py",
-      "sha256": "33796ebaedd4e1c0b1c4435966aadcc99415f7426b9d83d32109b3f750156766"
+      "sha256": "7376a0564d174bf8c8c4a01d7a60ff52168be1f3e1e5ef3f102dd97f5965609c"
     },
     {
       "path": "work/build_wu_transition_evidence.py",
@@ -459,7 +459,7 @@
       "sha256": "9901b32e169788f78f5561007baf31f27e6ebd5af642a0c2d801df0ce83c686e"
     }
   ],
-  "manifest_id": "polymeteo-wu-intraday-settlement-station-v10-midnight-guard-20260809",
+  "manifest_id": "polymeteo-wu-intraday-v10-weatherbuck-bounded-memory-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

@@ -1300,3 +1300,211 @@ def test_independent_dynamic_lane_opens_from_real_ask_without_changing_standard_
         "dynamic_weather_entry_executed_with_real_ask"
     )
     assert target["entry_filter"] is False
+
+
+def test_streamed_source_view_preserves_consumed_economics_and_nested_receipts() -> None:
+    full_case = source_case("2026-07-27T10:05:00+00:00", settled=True)
+    for item in full_case["legs"]:
+        item["entry_model_features"] = {"unused": "x" * 10_000}
+        item["entry_weather_snapshot"] = {
+            "date_aligned": True,
+            "fresh": True,
+            "current_temp_c": 30.0,
+            "observed_max_c": 30.0,
+            "day_state": "BUILDING",
+            "remaining_gain_c": 1.0,
+            "unused_raw_weather": "y" * 10_000,
+        }
+        item["latest_exit_execution"] = {
+            "captured_at_utc": "2026-07-27T10:06:00+00:00",
+            "net_proceeds_usd": 1.25,
+        }
+        item["peak_exit_execution"] = {
+            "captured_at_utc": "2026-07-27T10:07:00+00:00",
+            "net_proceeds_usd": 1.50,
+        }
+    projected = weatherbuck_v2.compact_source_case(full_case)
+
+    assert "entry_model_features" not in projected["legs"][0]
+    assert projected["legs"][0]["entry_weather_snapshot"] == (
+        full_case["legs"][0]["entry_weather_snapshot"]
+    )
+    assert projected["legs"][0]["entry_execution_passport"] == (
+        full_case["legs"][0]["entry_execution_passport"]
+    )
+    assert projected["legs"][0]["latest_exit_execution"] == (
+        full_case["legs"][0]["latest_exit_execution"]
+    )
+
+    prior = {
+        "schema_version": weatherbuck_v2.SCHEMA_VERSION,
+        "research_started_at_utc": "2026-07-27T10:00:00+00:00",
+        "cases": {},
+    }
+    now = datetime(2026, 7, 27, 10, 10, tzinfo=timezone.utc)
+    full_state, full_opened, full_observations = weatherbuck_v2.build(
+        {"cases": {"case": full_case}}, json.loads(json.dumps(prior)), now=now
+    )
+    compact_state, compact_opened, compact_observations = weatherbuck_v2.build(
+        {"cases": {"case": projected}}, json.loads(json.dumps(prior)), now=now
+    )
+    full_report = weatherbuck_v2.report(
+        full_state,
+        weatherbuck_v2.historical_reference({"case": full_case}),
+        full_opened,
+        full_observations,
+    )
+    compact_report = weatherbuck_v2.report(
+        compact_state,
+        weatherbuck_v2.historical_reference({"case": projected}),
+        compact_opened,
+        compact_observations,
+    )
+    assert compact_report["summary"] == full_report["summary"]
+    assert compact_state["cases"]["case"]["hold_settlement_pnl_usd"] == (
+        full_state["cases"]["case"]["hold_settlement_pnl_usd"]
+    )
+    assert compact_state["cases"]["case"]["entry_portfolios"] == (
+        full_state["cases"]["case"]["entry_portfolios"]
+    )
+
+
+def test_streamed_source_and_book_containers_fail_closed_on_truncation(tmp_path: Path) -> None:
+    valid_source = tmp_path / "source.json"
+    valid_source.write_text(
+        json.dumps({"cases": {"one": source_case("2026-07-27T10:05:00+00:00")}}),
+        encoding="utf-8",
+    )
+    assert list(weatherbuck_v2.iter_json_mapping_field(valid_source, "cases"))[0][0] == "one"
+
+    truncated = tmp_path / "truncated.json"
+    truncated.write_text('{"rows":[{"token_id":"one"}', encoding="utf-8")
+    with pytest.raises(ValueError, match="truncated|invalid"):
+        list(weatherbuck_v2.iter_json_array_field(truncated, "rows"))
+
+    truncated_after_container = tmp_path / "truncated_after_container.json"
+    truncated_after_container.write_text('{"rows":[]', encoding="utf-8")
+    with pytest.raises(ValueError, match="truncated|invalid"):
+        list(weatherbuck_v2.iter_json_array_field(truncated_after_container, "rows"))
+
+
+def test_compact_book_index_preserves_dynamic_ladder_and_replacement_economics() -> None:
+    source = source_case("2026-07-29T09:00:00+00:00")
+    source["date"] = "2026-07-29"
+    source["legs"] = [
+        leg(1, 31.0, "31", price=0.35),
+        leg(2, 32.0, "32", price=0.31),
+        leg(3, 33.0, "33", price=0.16),
+    ]
+    now = datetime(2026, 7, 29, 11, 0, tzinfo=timezone.utc)
+
+    def row(token: str, probability: float, bid: float, ask: float) -> dict:
+        center = float(token)
+        return {
+            "icao": "TEST",
+            "local_date": "2026-07-29",
+            "side": "YES",
+            "token_id": token,
+            "bucket_label": token,
+            "bucket_c_normalized": center,
+            "bucket_interval_c": {"low": center - 0.5, "high": center + 0.5},
+            "market_unit": "C",
+            "captured_at_utc": "2026-07-29T10:59:00+00:00",
+            "best_bid": bid,
+            "best_ask": ask,
+            "spread": ask - bid,
+            "bid_depth_usd": bid * 100.0,
+            "ask_depth_usd": ask * 100.0,
+            "bids_top": [{"price": bid, "size": 100.0}],
+            "asks_top": [{"price": ask, "size": 100.0}],
+            "weather_facts": {"unused_repeated_payload": "z" * 100_000},
+            "model_features": {
+                "aifs": {"unused": "z" * 10_000},
+                "exact_bucket_probability": {"probability": probability},
+            },
+        }
+
+    rows = [
+        row("31", 0.05, 0.30, 0.32),
+        row("32", 0.15, 0.34, 0.36),
+        row("33", 0.80, 0.38, 0.40),
+    ]
+    raw_index = {
+        (item["icao"], item["local_date"], item["token_id"]): item for item in rows
+    }
+    compact_index = weatherbuck_v2.latest_book_index(rows, cutoff=now)
+    assert all("weather_facts" not in item for item in compact_index.values())
+    assert all("aifs" not in item["model_features"] for item in compact_index.values())
+
+    diagnostic = {"projected_additional_heating_c_capped": 2.0}
+    weather = {"current_temp_c": 31.0, "observed_max_c": 31.0}
+    assert weatherbuck_v2.dynamic_ladder(
+        source, diagnostic, weather, compact_index, now=now
+    ) == weatherbuck_v2.dynamic_ladder(
+        source, diagnostic, weather, raw_index, now=now
+    )
+
+    compact_target = weatherbuck_v2.prospective_case(
+        "compact", source, source["legs"][0], {}, {"median_model_error_c": 0.0}
+    )
+    raw_target = json.loads(json.dumps(compact_target))
+    timeline = [
+        {
+            "captured_at_utc": "2026-07-29T10:00:00+00:00",
+            "current_temp_c": 29.0,
+            "observed_max_c": 29.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+        {
+            "captured_at_utc": "2026-07-29T11:00:00+00:00",
+            "current_temp_c": 31.0,
+            "observed_max_c": 31.0,
+            "date_aligned": True,
+            "cloud_cover_category": "CLR",
+            "precip_mm_h": 0.0,
+        },
+    ]
+    compact_target["weather_timeline"] = json.loads(json.dumps(timeline))
+    raw_target["weather_timeline"] = json.loads(json.dumps(timeline))
+    timing = {"minutes_to_peak": {"p50": 60, "p90": 90}}
+    weatherbuck_v2.update_dynamic_rotation_lane(
+        compact_target, source, compact_index, timing, now=now
+    )
+    weatherbuck_v2.update_dynamic_rotation_lane(
+        raw_target, source, raw_index, timing, now=now
+    )
+    assert compact_target["dynamic_rotation_lane"] == raw_target["dynamic_rotation_lane"]
+
+
+def test_book_loader_streams_latest_rows_without_read_json(tmp_path: Path, monkeypatch) -> None:
+    for directory in weatherbuck_v2.BOOK_DIRECTORIES:
+        target = tmp_path / directory
+        target.mkdir()
+        (target / "latest.json").write_text(
+            json.dumps({
+                "rows": [{
+                    "icao": "TEST",
+                    "local_date": "2026-07-29",
+                    "side": "YES",
+                    "token_id": directory,
+                    "captured_at_utc": "2026-07-29T10:59:00+00:00",
+                    "bucket_c_normalized": 31.0,
+                    "weather_facts": {"must_not_survive": "x" * 100_000},
+                }]
+            }),
+            encoding="utf-8",
+        )
+
+    monkeypatch.setattr(
+        weatherbuck_v2,
+        "read_json",
+        lambda path: (_ for _ in ()).throw(AssertionError(f"full read: {path}")),
+    )
+    books = weatherbuck_v2.load_compact_book_index(
+        tmp_path,
+        cutoff=datetime(2026, 7, 29, 11, 0, tzinfo=timezone.utc),
+    )
+    assert len(books) == 2
+    assert all("weather_facts" not in item for item in books.values())

@@ -40,6 +40,26 @@ FIFTH_JOURNAL_FILENAME = "aviation_weather_enriched_v1/journal.jsonl"
 PEAK_TIMING_FILENAME = "peak_timing_shadow_v2/state.json"
 HKO_OFFICIAL_FILENAME = "hko_official_temperature_latest.json"
 BOOK_DIRECTORIES = ("temperature_ladder_books", "us_temperature_ladder_books")
+SOURCE_CASE_WORKING_KEYS = frozenset({
+    "schema_version", "city", "station", "date", "opened_at_utc", "event_url",
+    "market_corridor", "market_corridor_meta", "model_center_c", "model_spread_c",
+    "latest_at_utc", "settlement_status", "settled_at_utc", "settlement_evidence",
+    "settlement_truth_c", "settlement_token_prices",
+})
+SOURCE_LEG_WORKING_KEYS = frozenset({
+    "rank", "bucket", "side", "condition_id", "token_id", "interval_low_c",
+    "interval_high_c", "entry_avg_ask", "entry_bid", "entry_market_probability",
+    "entry_model_probability", "entry_model_edge", "shares", "entry_taker_fee_usd",
+    "entry_execution_passport", "entry_weather_snapshot", "entry_quote_at_utc",
+    "status", "exit_reason", "latest_exit_execution", "peak_exit_execution",
+    "latest_net_proceeds_usd",
+})
+BOOK_WORKING_KEYS = frozenset({
+    "side", "outcome", "captured_at_utc", "icao", "station", "local_date",
+    "token_id", "bucket_label", "bucket_c", "bucket_c_normalized",
+    "bucket_interval_c", "market_unit", "asks_top", "bids_top", "best_bid",
+    "best_ask", "spread", "bid_depth_usd", "ask_depth_usd",
+})
 # The operational calculation only uses changes over 30/60/90 minutes.  Keep
 # two hours of five-minute derived snapshots in the runtime state.  This still
 # covers the longest 90-minute calculation with a 30-minute safety margin. The raw
@@ -68,6 +88,112 @@ def read_json(path: Path) -> dict[str, Any]:
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def _iter_json_container_field(
+    path: Path,
+    field: str,
+    *,
+    mapping: bool,
+    chunk_size: int = 64 * 1024,
+):
+    """Stream one top-level JSON array/object without materialising the file.
+
+    The canonical WeatherBuck source and ladder ``latest.json`` files are
+    immutable inputs.  Their nested evidence can expand to many times the file
+    size in Python.  This decoder retains at most one case/book row plus a small
+    input buffer while the canonical files remain untouched.
+    """
+    try:
+        with path.open("rb") as envelope:
+            first = envelope.read(4096).lstrip()
+            envelope.seek(0, os.SEEK_END)
+            size = envelope.tell()
+            envelope.seek(max(0, size - 4096))
+            last = envelope.read().rstrip()
+    except OSError as exc:
+        raise ValueError(f"unreadable JSON input {path}") from exc
+    if not first.startswith(b"{") or not last.endswith(b"}"):
+        raise ValueError(f"truncated or invalid JSON object envelope in {path}")
+    decoder = json.JSONDecoder()
+    marker = json.dumps(field, ensure_ascii=False)
+    buffer = ""
+    started = False
+    eof = False
+    with path.open("r", encoding="utf-8") as handle:
+        while True:
+            if not eof and (not started or len(buffer) < chunk_size):
+                chunk = handle.read(chunk_size)
+                if chunk:
+                    buffer += chunk
+                else:
+                    eof = True
+            if not started:
+                marker_at = buffer.find(marker)
+                if marker_at < 0:
+                    if eof:
+                        raise ValueError(f"missing JSON field {field!r} in {path}")
+                    buffer = buffer[-(len(marker) + 16) :]
+                    continue
+                colon_at = buffer.find(":", marker_at + len(marker))
+                if colon_at < 0:
+                    if eof:
+                        raise ValueError(f"missing JSON field separator in {path}")
+                    continue
+                opener = "{" if mapping else "["
+                open_at = buffer.find(opener, colon_at + 1)
+                if open_at < 0:
+                    if eof:
+                        raise ValueError(f"invalid JSON container for {field!r} in {path}")
+                    continue
+                buffer = buffer[open_at + 1 :]
+                started = True
+
+            buffer = buffer.lstrip()
+            container_closed = (
+                buffer.startswith("}") if mapping else buffer.startswith("]")
+            )
+            if container_closed:
+                return
+            if buffer.startswith(","):
+                buffer = buffer[1:].lstrip()
+            if not buffer:
+                if eof:
+                    raise ValueError(f"truncated JSON container {field!r} in {path}")
+                continue
+            try:
+                if mapping:
+                    key, key_end = decoder.raw_decode(buffer)
+                    if not isinstance(key, str):
+                        raise ValueError(f"non-string key in {field!r} in {path}")
+                    remainder = buffer[key_end:].lstrip()
+                    if not remainder.startswith(":"):
+                        raise ValueError(f"missing mapping colon in {field!r} in {path}")
+                    value, value_end = decoder.raw_decode(remainder[1:].lstrip())
+                    consumed_prefix = len(buffer) - len(remainder) + 1
+                    value_buffer = remainder[1:].lstrip()
+                    consumed = consumed_prefix + (len(remainder[1:]) - len(value_buffer)) + value_end
+                    yield key, value
+                else:
+                    value, consumed = decoder.raw_decode(buffer)
+                    yield value
+                buffer = buffer[consumed:]
+            except json.JSONDecodeError:
+                if eof:
+                    raise ValueError(f"truncated JSON value in {field!r} in {path}")
+                chunk = handle.read(chunk_size)
+                if chunk:
+                    buffer += chunk
+                else:
+                    eof = True
+
+
+def iter_json_array_field(path: Path, field: str):
+    yield from _iter_json_container_field(path, field, mapping=False)
+
+
+def iter_json_mapping_field(path: Path, field: str):
+    yield from _iter_json_container_field(path, field, mapping=True)
 
 
 def trace_memory(stage: str) -> None:
@@ -312,6 +438,60 @@ def fnum(value: Any) -> float | None:
         return float(value)
     except (TypeError, ValueError):
         return None
+
+
+def compact_source_leg(leg: dict[str, Any]) -> dict[str, Any]:
+    """Project a market-first leg to the exact WeatherBuck consumer contract."""
+    projected = {
+        key: copy.deepcopy(leg.get(key))
+        for key in SOURCE_LEG_WORKING_KEYS
+        if key in leg
+    }
+    return projected
+
+
+def compact_source_case(source_case: dict[str, Any]) -> dict[str, Any]:
+    """Return a bounded case view while keeping all consumed receipts exact."""
+    projected = {
+        key: copy.deepcopy(source_case.get(key))
+        for key in SOURCE_CASE_WORKING_KEYS
+        if key in source_case
+    }
+    projected["legs"] = [
+        compact_source_leg(leg)
+        for leg in source_case.get("legs") or []
+        if isinstance(leg, dict)
+    ]
+    leader_no = source_case.get("leader_no_control_leg")
+    projected["leader_no_control_leg"] = (
+        compact_source_leg(leader_no) if isinstance(leader_no, dict) else None
+    )
+    no_controls = source_case.get("no_control_legs_by_yes_token")
+    projected["no_control_legs_by_yes_token"] = {
+        str(token): compact_source_leg(leg)
+        for token, leg in (no_controls or {}).items()
+        if isinstance(leg, dict)
+    }
+    return projected
+
+
+def load_source_working_view(path: Path) -> dict[str, Any]:
+    """Stream and project source cases, rejecting duplicate case identities."""
+    cases: dict[str, Any] = {}
+    for source_key, source_case in iter_json_mapping_field(path, "cases"):
+        if source_key in cases:
+            raise ValueError(f"duplicate WeatherBuck source case {source_key!r}")
+        if not isinstance(source_case, dict):
+            raise ValueError(f"invalid WeatherBuck source case {source_key!r}")
+        cases[source_key] = compact_source_case(source_case)
+    return {
+        "cases": cases,
+        "working_view": {
+            "schema_version": "weatherbuck_source_working_view_v1",
+            "source_filename": SOURCE_FILENAME,
+            "full_source_observations_preserved": True,
+        },
+    }
 
 
 def leg_center(leg: dict[str, Any]) -> float | None:
@@ -1239,13 +1419,33 @@ def dynamic_heating_diagnostic(
     }
 
 
-def latest_book_index(
-    rows: list[dict[str, Any]],
+def compact_book_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Keep only identity, bucket, probability and executable book evidence."""
+    projected = {
+        key: copy.deepcopy(row.get(key))
+        for key in BOOK_WORKING_KEYS
+        if key in row
+    }
+    exact_probability = (
+        (row.get("model_features") or {}).get("exact_bucket_probability")
+        if isinstance(row.get("model_features"), dict)
+        else None
+    )
+    projected["model_features"] = {
+        "exact_bucket_probability": copy.deepcopy(exact_probability)
+    }
+    return projected
+
+
+def merge_latest_book_index(
+    result: dict[tuple[str, str, str], dict[str, Any]],
+    rows,
     *,
     cutoff: datetime,
-) -> dict[tuple[str, str, str], dict[str, Any]]:
-    result: dict[tuple[str, str, str], dict[str, Any]] = {}
+) -> None:
     for row in rows:
+        if not isinstance(row, dict):
+            continue
         if str(row.get("side") or row.get("outcome") or "YES").upper() != "YES":
             continue
         captured = parse_time(row.get("captured_at_utc"))
@@ -1262,7 +1462,44 @@ def latest_book_index(
         if previous is None or str(row.get("captured_at_utc") or "") > str(
             previous.get("captured_at_utc") or ""
         ):
-            result[key] = row
+            result[key] = compact_book_row(row)
+
+
+def latest_book_index(
+    rows: list[dict[str, Any]],
+    *,
+    cutoff: datetime,
+) -> dict[tuple[str, str, str], dict[str, Any]]:
+    result: dict[tuple[str, str, str], dict[str, Any]] = {}
+    merge_latest_book_index(result, rows, cutoff=cutoff)
+    return result
+
+
+def load_compact_book_index(
+    outputs: Path,
+    *,
+    cutoff: datetime,
+) -> dict[tuple[str, str, str], dict[str, Any]]:
+    """Stream each latest book generation and discard full weather payloads."""
+    result: dict[tuple[str, str, str], dict[str, Any]] = {}
+    for directory in BOOK_DIRECTORIES:
+        latest_path = outputs / directory / "latest.json"
+        if latest_path.exists():
+            merge_latest_book_index(
+                result,
+                iter_json_array_field(latest_path, "rows"),
+                cutoff=cutoff,
+            )
+            gc.collect()
+            continue
+        book_paths = sorted((outputs / directory).glob("books_*.jsonl"))[-2:]
+        for book_path in book_paths:
+            merge_latest_book_index(
+                result,
+                read_jsonl_tail_bytes(book_path),
+                cutoff=cutoff,
+            )
+            gc.collect()
     return result
 
 
@@ -2343,6 +2580,7 @@ def build(
     fifth_rows: list[dict[str, Any]] | None = None,
     peak_timing: dict[str, Any] | None = None,
     book_rows: list[dict[str, Any]] | None = None,
+    book_index: dict[tuple[str, str, str], dict[str, Any]] | None = None,
     hko_official: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], Counter]:
@@ -2351,7 +2589,7 @@ def build(
     day_state = day_state or {}
     fifth_index = fifth_layer_index(fifth_rows or [])
     timing_index = peak_timing_index(peak_timing or {})
-    books = latest_book_index(book_rows or [], cutoff=now)
+    books = book_index if book_index is not None else latest_book_index(book_rows or [], cutoff=now)
     source_cases = source.get("cases") if isinstance(source.get("cases"), dict) else {}
     if prior.get("schema_version") == SCHEMA_VERSION:
         cases = prior.get("cases") if isinstance(prior.get("cases"), dict) else {}
@@ -2873,8 +3111,17 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outputs", type=Path, default=OUT)
     args = parser.parse_args()
-    source = read_json(args.outputs / SOURCE_FILENAME)
-    trace_memory("source_loaded")
+    run_at = datetime.now(timezone.utc)
+    # The latest book files repeat a large weather passport on every token.
+    # Stream them first, at the lowest RSS, and retain only the executable
+    # fields consumed by this observer.
+    books = load_compact_book_index(args.outputs, cutoff=run_at)
+    trace_memory("compact_books_loaded")
+    # The market-first source is also streamed one case at a time.  Full source
+    # receipts remain immutable in SOURCE_FILENAME; the working view carries
+    # every field consumed by WeatherBuck and a compact entry-weather receipt.
+    source = load_source_working_view(args.outputs / SOURCE_FILENAME)
+    trace_memory("source_working_view_loaded")
     # Historical results are a compact reference, not an input to the live
     # pass.  Build it before state mutation so the original 17 MB source tree
     # can be released before report serialization.
@@ -2903,16 +3150,6 @@ def main() -> int:
     fifth_rows = read_jsonl(args.outputs / FIFTH_JOURNAL_FILENAME)
     peak_timing = read_json(args.outputs / PEAK_TIMING_FILENAME)
     hko_official = read_json(args.outputs / HKO_OFFICIAL_FILENAME)
-    book_rows: list[dict[str, Any]] = []
-    for directory in BOOK_DIRECTORIES:
-        latest = read_json(args.outputs / directory / "latest.json")
-        latest_rows = latest.get("rows") if isinstance(latest, dict) else None
-        if isinstance(latest_rows, list):
-            book_rows.extend(row for row in latest_rows if isinstance(row, dict))
-            continue
-        book_paths = sorted((args.outputs / directory).glob("books_*.jsonl"))[-2:]
-        for book_path in book_paths:
-            book_rows.extend(read_jsonl_tail_bytes(book_path))
     trace_memory("all_inputs_loaded")
     state, opened, observations = build(
         source,
@@ -2921,15 +3158,16 @@ def main() -> int:
         day_state=day_state,
         fifth_rows=fifth_rows,
         peak_timing=peak_timing,
-        book_rows=book_rows,
+        book_index=books,
         hko_official=hko_official,
+        now=run_at,
     )
     trace_memory("state_built")
     # Each input may contain many full book levels or weather rows.  The
     # durable evidence is now in ``state`` and canonical journals; retaining
     # all inputs while encoding both state and report caused avoidable peaks on
     # the 1 GB observer.  This is cache release, not evidence deletion.
-    del source, prior, aviation, day_state, fifth_rows, peak_timing, book_rows
+    del source, prior, aviation, day_state, fifth_rows, peak_timing, books
     gc.collect()
     trace_memory("inputs_released")
     compact_runtime_state(

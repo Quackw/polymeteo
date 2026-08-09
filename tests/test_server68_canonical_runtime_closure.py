@@ -37,6 +37,7 @@ SERVER68_CLOSURE = {
     "work/build_weather_dynamics_research.py",
     "work/build_weather_strategy_arbiter.py",
     "work/build_weather_strategy_arbiter_candidate.py",
+    "work/build_weatherbuck_v2.py",
     "work/build_wmkk_city_passport.py",
     "work/build_wu_only_lag_shadow.py",
     "work/capture_temperature_ladder_books.py",
