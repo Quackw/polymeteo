@@ -2,7 +2,7 @@
   "entries": [
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "94cdeb8ccb6b2456434bfb6b33d07da402e169b69d3f89fd424ee3eaf8df3b0f"
+      "sha256": "62a2b2ba13af46dfc6c53c237e602b31c8e3b773f6db84692573281a9f8246ce"
     },
     {
       "path": "deploy/bin/pull_executor_state.py",

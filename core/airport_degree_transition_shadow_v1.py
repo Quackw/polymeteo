@@ -702,6 +702,31 @@ def _intraday_settlement_station_candidate_confirmation(
         reasons.append("intraday_collector_must_not_authorize_money")
     if proof.get("all_observations_retained") is not True:
         reasons.append("intraday_observation_retention_not_proven")
+    coverage = (
+        proof.get("collector_coverage")
+        if isinstance(proof.get("collector_coverage"), Mapping) else {}
+    )
+    if coverage.get("schema_version") != "wu_intraday_priority_coverage_v1":
+        reasons.append("intraday_priority_coverage_contract_missing")
+    if coverage.get("decision_influence") is not False:
+        reasons.append("intraday_priority_coverage_influence_invalid")
+    if coverage.get("priority_source_status") != "PROVEN":
+        reasons.append("intraday_priority_source_not_proven")
+    priority_target_count = int(
+        _num(coverage.get("priority_target_count")) or 0
+    )
+    priority_selected_count = int(
+        _num(coverage.get("priority_selected_count")) or 0
+    )
+    priority_overflow_count = int(
+        _num(coverage.get("priority_overflow_count")) or 0
+    )
+    if (
+        coverage.get("decision_relevant_coverage_status") != "PROVEN"
+        or priority_overflow_count != 0
+        or priority_selected_count != priority_target_count
+    ):
+        reasons.append("intraday_priority_coverage_not_proven")
     if proof.get("captured_with_book") is not True:
         reasons.append("intraday_not_captured_with_book")
     if str(proof.get("capture_generation_id") or "") != generation or not generation:
@@ -815,6 +840,12 @@ def _intraday_settlement_station_candidate_confirmation(
             maximum_payload_hash or None
         ),
         "capture_generation_id": generation or None,
+        "priority_target_count": priority_target_count,
+        "priority_selected_count": priority_selected_count,
+        "priority_overflow_count": priority_overflow_count,
+        "decision_relevant_coverage_status": coverage.get(
+            "decision_relevant_coverage_status"
+        ),
         "source_finalized": False,
         "terminal_bucket_guaranteed": False,
         "open_day_revision_risk": True,

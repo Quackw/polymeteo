@@ -2193,6 +2193,21 @@ def test_health_exposes_bounded_intraday_priority_capacity_overflow() -> None:
 
     assert invariant["status"] == "NO_EVIDENCE"
     assert "priority_overflow=2" in invariant["reason"]
+    candidate = result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"][
+        "candidate"
+    ]
+    confirmation = candidate["monetary_shadow_contract"][
+        "settlement_source_candidate_confirmation"
+    ]["intraday_settlement_station_observation"]
+    assert confirmation["status"] == "NO_EVIDENCE"
+    assert "intraday_priority_coverage_not_proven" in confirmation[
+        "rejection_reasons"
+    ]
+    assert candidate["monetary_shadow_contract"]["status"] == (
+        "OBSERVATION_ONLY"
+    )
+    selection = result["single_monetary_shadow_selection"]
+    assert selection is None or selection["strategy"] != "CONFIRMED_FACT_LAG_YES"
 
 
 def test_finalized_settlement_source_confirmation_is_terminal() -> None:

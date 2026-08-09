@@ -6,7 +6,7 @@
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "6a8458b5389d2e80bcf0c726aa42655f08a42593f84c93000b4c0f30f7e31e3d"
+      "sha256": "3a238941d58be56c7ac652cca526a60a8a0057736a6c03e510f3056abd5b1126"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -30,7 +30,7 @@
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "94cdeb8ccb6b2456434bfb6b33d07da402e169b69d3f89fd424ee3eaf8df3b0f"
+      "sha256": "62a2b2ba13af46dfc6c53c237e602b31c8e3b773f6db84692573281a9f8246ce"
     },
     {
       "path": "core/early_tail_value_shadow_v1.py",
