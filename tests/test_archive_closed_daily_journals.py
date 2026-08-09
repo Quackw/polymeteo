@@ -45,6 +45,8 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
         "outputs/airport_degree_transition_shadow_v1/journal"
     )
     assert airport["glob"] == "airport_degree_transition_*.jsonl"
+    assert targets["temperature_ladder_books"].get("hot_days") is None
+    assert targets["us_temperature_ladder_books"]["hot_days"] == 1
 
 
 def config(root: Path) -> dict:
@@ -110,6 +112,41 @@ def test_dry_run_and_hot_window_do_not_remove_observations(tmp_path: Path) -> No
     assert report["candidate_count"] == 1
     assert old.exists() and hot.exists()
     assert report["rows"][0]["source"].endswith("books_2026-08-01.jsonl")
+
+
+def test_target_hot_window_can_archive_redundant_journal_earlier(
+    tmp_path: Path,
+) -> None:
+    main = tmp_path / "outputs/main/books_2026-08-04.jsonl"
+    redundant = tmp_path / "outputs/redundant/books_2026-08-04.jsonl"
+    write_old(main)
+    write_old(redundant)
+    cfg = config(tmp_path)
+    cfg["hot_days"] = 2
+    cfg["targets"] = [
+        {
+            "name": "main",
+            "directory": "outputs/main",
+            "glob": "books_*.jsonl",
+            "date_regex": r"books_(\d{4}-\d{2}-\d{2})\.jsonl$",
+        },
+        {
+            "name": "redundant",
+            "directory": "outputs/redundant",
+            "glob": "books_*.jsonl",
+            "date_regex": r"books_(\d{4}-\d{2}-\d{2})\.jsonl$",
+            "hot_days": 1,
+        },
+    ]
+    report = run(
+        cfg,
+        False,
+        today=date(2026, 8, 5),
+        now_timestamp=datetime(2026, 8, 5, tzinfo=timezone.utc).timestamp(),
+    )
+    assert report["candidate_count"] == 1
+    assert report["rows"][0]["source"] == str(redundant)
+    assert main.exists() and redundant.exists()
 
 
 def test_existing_identical_archive_recovers_interrupted_manifest_window(tmp_path: Path) -> None:

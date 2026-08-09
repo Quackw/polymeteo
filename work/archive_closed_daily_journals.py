@@ -128,8 +128,6 @@ def eligible_files(
     config: dict[str, Any], today: date
 ) -> Iterable[tuple[dict[str, Any], Path, date]]:
     root = Path(config["root"])
-    hot_days = max(1, int(config.get("hot_days", 3)))
-    first_hot_day = today - timedelta(days=hot_days - 1)
     for target in config.get("targets", []):
         directory = root / target["directory"]
         if target.get("mode") == "gzip_in_place":
@@ -140,6 +138,8 @@ def eligible_files(
                 yield target, path, modified_day
             continue
         pattern = re.compile(target["date_regex"])
+        hot_days = max(1, int(target.get("hot_days", config.get("hot_days", 3))))
+        first_hot_day = today - timedelta(days=hot_days - 1)
         for path in sorted(directory.glob(target.get("glob", "*.jsonl"))):
             match = pattern.search(path.name)
             if not match:

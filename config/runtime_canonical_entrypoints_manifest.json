@@ -124,7 +124,7 @@
     },
     {
       "path": "work/archive_closed_daily_journals.py",
-      "sha256": "9760c0cd58ba89bbd857d5b8bb80d6c24bdfeceb5e721b9750c33087f4e853ca"
+      "sha256": "7e74a9df95f38a4c03df287b91761f3de79d1f5a07b963b03242f60890551ca0"
     },
     {
       "path": "work/audit_degree_transition_cohort.py",
@@ -529,9 +529,13 @@
     {
       "path": "deploy/systemd/weather-us-ladder-books.timer",
       "sha256": "965b6d117d5ab49269acfcc269e8b959f2eb27a1af06e6e847f2c2cad027679b"
+    },
+    {
+      "path": "config/weather_journal_archive.server68.json",
+      "sha256": "cac047b0e916272c4c4c6c21319247f8f8ab22d2869d0d0ae3a655a759ba471a"
     }
   ],
-  "manifest_id": "polymeteo-capacity-guard-v2-20260809",
+  "manifest_id": "polymeteo-capacity-guard-v3-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

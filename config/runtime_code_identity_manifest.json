@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-capacity-guard-v2-20260809",
+  "manifest_id": "server68-capacity-guard-v3-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "e2a46b1a882e9189131a1a07c9db0ad6b7ea6d51d03e48f3f5705cd00c64a7a6"
+      "sha256": "3522812305ca9391a779e3229202323b4c4768904e6030ff4684b9396a22289d"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -331,7 +331,7 @@
     },
     {
       "path": "work/archive_closed_daily_journals.py",
-      "sha256": "9760c0cd58ba89bbd857d5b8bb80d6c24bdfeceb5e721b9750c33087f4e853ca"
+      "sha256": "7e74a9df95f38a4c03df287b91761f3de79d1f5a07b963b03242f60890551ca0"
     },
     {
       "installed_path": "/etc/systemd/system/weather-journal-archive.service",
@@ -454,6 +454,11 @@
       "installed_path": "/etc/systemd/system/weather-us-ladder-books.timer",
       "path": "deploy/systemd/weather-us-ladder-books.timer",
       "sha256": "965b6d117d5ab49269acfcc269e8b959f2eb27a1af06e6e847f2c2cad027679b"
+    },
+    {
+      "installed_path": "/etc/weather-journal-archive.json",
+      "path": "config/weather_journal_archive.server68.json",
+      "sha256": "cac047b0e916272c4c4c6c21319247f8f8ab22d2869d0d0ae3a655a759ba471a"
     }
   ],
   "safety": {

@@ -25,7 +25,8 @@
       "name": "us_temperature_ladder_books",
       "directory": "outputs/us_temperature_ladder_books",
       "glob": "books_*.jsonl",
-      "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$"
+      "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
+      "hot_days": 1
     },
     {
       "name": "airport_degree_transition_shadow",
