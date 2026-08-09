@@ -90,6 +90,77 @@ def read_json(path: Path) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
+class _StreamingJsonReader:
+    """Small strict reader for one JSON value at a time."""
+
+    def __init__(self, path: Path, *, chunk_size: int) -> None:
+        self.path = path
+        self.chunk_size = chunk_size
+        self.handle = path.open("r", encoding="utf-8")
+        self.buffer = ""
+        self.position = 0
+        self.eof = False
+        self.decoder = json.JSONDecoder()
+
+    def close(self) -> None:
+        self.handle.close()
+
+    def _compact(self) -> None:
+        if self.position:
+            self.buffer = self.buffer[self.position :]
+            self.position = 0
+
+    def _read_more(self) -> bool:
+        self._compact()
+        chunk = self.handle.read(self.chunk_size)
+        if not chunk:
+            self.eof = True
+            return False
+        self.buffer += chunk
+        return True
+
+    def skip_whitespace(self) -> None:
+        while True:
+            while self.position < len(self.buffer) and self.buffer[self.position].isspace():
+                self.position += 1
+            if self.position < len(self.buffer) or self.eof:
+                return
+            self._read_more()
+
+    def peek(self) -> str | None:
+        self.skip_whitespace()
+        if self.position >= len(self.buffer):
+            return None
+        return self.buffer[self.position]
+
+    def expect(self, token: str, *, context: str) -> None:
+        if self.peek() != token:
+            raise ValueError(f"expected {token!r} {context} in {self.path}")
+        self.position += 1
+
+    def value(self, *, context: str) -> Any:
+        while True:
+            self.skip_whitespace()
+            try:
+                value, end = self.decoder.raw_decode(self.buffer, self.position)
+            except json.JSONDecodeError as exc:
+                if self.eof or not self._read_more():
+                    raise ValueError(f"invalid or truncated JSON {context} in {self.path}") from exc
+                continue
+            self.position = end
+            return value
+
+    def require_eof(self) -> None:
+        self.skip_whitespace()
+        if self.position < len(self.buffer):
+            raise ValueError(f"trailing JSON data in {self.path}")
+        if not self.eof:
+            self._read_more()
+            self.skip_whitespace()
+        if self.position < len(self.buffer):
+            raise ValueError(f"trailing JSON data in {self.path}")
+
+
 def _iter_json_container_field(
     path: Path,
     field: str,
@@ -97,95 +168,61 @@ def _iter_json_container_field(
     mapping: bool,
     chunk_size: int = 64 * 1024,
 ):
-    """Stream one top-level JSON array/object without materialising the file.
-
-    The canonical WeatherBuck source and ladder ``latest.json`` files are
-    immutable inputs.  Their nested evidence can expand to many times the file
-    size in Python.  This decoder retains at most one case/book row plus a small
-    input buffer while the canonical files remain untouched.
-    """
+    """Strictly stream one unique *top-level* JSON array/object field."""
     try:
-        with path.open("rb") as envelope:
-            first = envelope.read(4096).lstrip()
-            envelope.seek(0, os.SEEK_END)
-            size = envelope.tell()
-            envelope.seek(max(0, size - 4096))
-            last = envelope.read().rstrip()
+        reader = _StreamingJsonReader(path, chunk_size=chunk_size)
     except OSError as exc:
         raise ValueError(f"unreadable JSON input {path}") from exc
-    if not first.startswith(b"{") or not last.endswith(b"}"):
-        raise ValueError(f"truncated or invalid JSON object envelope in {path}")
-    decoder = json.JSONDecoder()
-    marker = json.dumps(field, ensure_ascii=False)
-    buffer = ""
-    started = False
-    eof = False
-    with path.open("r", encoding="utf-8") as handle:
+    found = False
+    try:
+        reader.expect("{", context="at top level")
+        first_top_level = True
         while True:
-            if not eof and (not started or len(buffer) < chunk_size):
-                chunk = handle.read(chunk_size)
-                if chunk:
-                    buffer += chunk
-                else:
-                    eof = True
-            if not started:
-                marker_at = buffer.find(marker)
-                if marker_at < 0:
-                    if eof:
-                        raise ValueError(f"missing JSON field {field!r} in {path}")
-                    buffer = buffer[-(len(marker) + 16) :]
-                    continue
-                colon_at = buffer.find(":", marker_at + len(marker))
-                if colon_at < 0:
-                    if eof:
-                        raise ValueError(f"missing JSON field separator in {path}")
-                    continue
-                opener = "{" if mapping else "["
-                open_at = buffer.find(opener, colon_at + 1)
-                if open_at < 0:
-                    if eof:
-                        raise ValueError(f"invalid JSON container for {field!r} in {path}")
-                    continue
-                buffer = buffer[open_at + 1 :]
-                started = True
-
-            buffer = buffer.lstrip()
-            container_closed = (
-                buffer.startswith("}") if mapping else buffer.startswith("]")
-            )
-            if container_closed:
-                return
-            if buffer.startswith(","):
-                buffer = buffer[1:].lstrip()
-            if not buffer:
-                if eof:
-                    raise ValueError(f"truncated JSON container {field!r} in {path}")
+            token = reader.peek()
+            if token == "}":
+                reader.position += 1
+                break
+            if not first_top_level:
+                reader.expect(",", context="between top-level fields")
+                if reader.peek() == "}":
+                    raise ValueError(f"trailing top-level comma in {path}")
+            key = reader.value(context="top-level key")
+            if not isinstance(key, str):
+                raise ValueError(f"non-string top-level key in {path}")
+            reader.expect(":", context=f"after top-level field {key!r}")
+            if key != field:
+                reader.value(context=f"for top-level field {key!r}")
+                first_top_level = False
                 continue
-            try:
+            if found:
+                raise ValueError(f"duplicate top-level JSON field {field!r} in {path}")
+            found = True
+            opener, closer = ("{", "}") if mapping else ("[", "]")
+            reader.expect(opener, context=f"for top-level field {field!r}")
+            first_item = True
+            while True:
+                if reader.peek() == closer:
+                    reader.position += 1
+                    break
+                if not first_item:
+                    reader.expect(",", context=f"between items in {field!r}")
+                    if reader.peek() == closer:
+                        raise ValueError(f"trailing comma in top-level field {field!r} in {path}")
                 if mapping:
-                    key, key_end = decoder.raw_decode(buffer)
-                    if not isinstance(key, str):
+                    item_key = reader.value(context=f"key in {field!r}")
+                    if not isinstance(item_key, str):
                         raise ValueError(f"non-string key in {field!r} in {path}")
-                    remainder = buffer[key_end:].lstrip()
-                    if not remainder.startswith(":"):
-                        raise ValueError(f"missing mapping colon in {field!r} in {path}")
-                    value, value_end = decoder.raw_decode(remainder[1:].lstrip())
-                    consumed_prefix = len(buffer) - len(remainder) + 1
-                    value_buffer = remainder[1:].lstrip()
-                    consumed = consumed_prefix + (len(remainder[1:]) - len(value_buffer)) + value_end
-                    yield key, value
+                    reader.expect(":", context=f"after key in {field!r}")
+                    yield item_key, reader.value(context=f"value in {field!r}")
                 else:
-                    value, consumed = decoder.raw_decode(buffer)
-                    yield value
-                buffer = buffer[consumed:]
-            except json.JSONDecodeError:
-                if eof:
-                    raise ValueError(f"truncated JSON value in {field!r} in {path}")
-                chunk = handle.read(chunk_size)
-                if chunk:
-                    buffer += chunk
-                else:
-                    eof = True
+                    yield reader.value(context=f"item in {field!r}")
+                first_item = False
+            first_top_level = False
+        if not found:
+            raise ValueError(f"missing top-level JSON field {field!r} in {path}")
+        reader.require_eof()
+    finally:
+        reader.close()
 
 
 def iter_json_array_field(path: Path, field: str):

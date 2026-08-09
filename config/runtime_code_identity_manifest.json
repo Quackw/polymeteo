@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-wu-intraday-v10-weatherbuck-bounded-memory-20260809",
+  "manifest_id": "server68-wu-intraday-v10-weatherbuck-strict-stream-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "1663adf71aaef9722c4a31be57eba1aa9086a5c232e5ec91f67e481bf0146353"
+      "sha256": "2a8e4e93fd48e0028f7cdbeda6f0e04b49d65251d1e449560598c7765fa74529"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -193,7 +193,7 @@
     },
     {
       "path": "work/build_weatherbuck_v2.py",
-      "sha256": "7376a0564d174bf8c8c4a01d7a60ff52168be1f3e1e5ef3f102dd97f5965609c"
+      "sha256": "ef837dce804f781462106a79b765e3c1668653f79ed20a97c4134bc011c80ce4"
     },
     {
       "path": "work/build_source_aligned_v12_shadow.py",

@@ -1387,6 +1387,32 @@ def test_streamed_source_and_book_containers_fail_closed_on_truncation(tmp_path:
     with pytest.raises(ValueError, match="truncated|invalid"):
         list(weatherbuck_v2.iter_json_array_field(truncated_after_container, "rows"))
 
+    malformed_cases = {
+        "junk_after_array.json": '{"rows":[] BROKEN}',
+        "wrong_type.json": '{"rows":"not-array","other":[{"token_id":"evil"}]}',
+        "array_trailing_comma.json": '{"rows":[{"token_id":"one"},]}',
+        "object_trailing_comma.json": '{"rows":[],}',
+        "duplicate_top_level.json": '{"rows":[],"rows":[]}',
+        "trailing_outer_data.json": '{"rows":[]} true',
+    }
+    for filename, payload in malformed_cases.items():
+        path = tmp_path / filename
+        path.write_text(payload, encoding="utf-8")
+        with pytest.raises(ValueError):
+            list(weatherbuck_v2.iter_json_array_field(path, "rows"))
+
+    nested = tmp_path / "nested_same_name.json"
+    nested.write_text(
+        json.dumps({
+            "meta": {"rows": [{"token_id": "evil"}]},
+            "rows": [{"token_id": "good"}],
+        }),
+        encoding="utf-8",
+    )
+    assert list(weatherbuck_v2.iter_json_array_field(nested, "rows")) == [
+        {"token_id": "good"}
+    ]
+
 
 def test_compact_book_index_preserves_dynamic_ladder_and_replacement_economics() -> None:
     source = source_case("2026-07-29T09:00:00+00:00")
