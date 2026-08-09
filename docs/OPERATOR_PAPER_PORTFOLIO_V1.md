@@ -52,6 +52,24 @@ BROKEN health и остальные research-контуры без смешив�
 экспериментальная бухгалтерия. `journal.jsonl` — только открытия и официальные
 закрытия; routine marks туда не пишутся.
 
+## Pre-hit research lanes
+
+The operator portfolio may derive two additional **experimental-only** rows
+from retained Airport observations without changing the strict formula:
+
+- `EXPERIMENTAL_PRE_HIT_NEXT_YES`: the next exact-degree YES remains visible
+  while the station is still at/near its running maximum and cooling has not
+  been established, even though the heating trajectory still lacks forward
+  calibration;
+- `PRE_HIT_NEXT_BUCKET_NO`: the NO of the next degree is evaluated before or
+  inside the expected peak window, covering the observed Amsterdam/Cape Town
+  pattern where continued heating skips past that exact bucket.
+
+Both lanes still require causal source/timing, a complete probability surface,
+fresh exact-token books, executable depth, fees/tick/spread accounting and a
+positive conservative edge. They remain paper/shadow-only and cannot alter the
+strict Airport selection, live trading, orders, risk, or Telegram actions.
+
 Telegram не получает обычные experimental открытия или maker intents. В чат
 попадают только редкая полностью прошедшая карточка, официальное закрытие или
 критическое изменение health. Первый запуск считается baseline, поэтому старый

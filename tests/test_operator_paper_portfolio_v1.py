@@ -7,7 +7,9 @@ import sys
 import pytest
 
 from core.operator_paper_portfolio_v1 import (
+    EXPERIMENTAL_PRE_HIT_NEXT_YES,
     HOLD_TO_SETTLEMENT,
+    PRE_HIT_NEXT_BUCKET_NO,
     REVERSIBLE_TAKER,
     SAFETY,
     build_operator_paper_portfolio,
@@ -507,6 +509,163 @@ def test_unreached_post_peak_upper_no_is_not_blocked_by_current_no_guard() -> No
 
     assert len(accepted) == 1
     assert rejected == []
+
+
+def test_missed_pre_hit_yes_becomes_visible_only_in_experimental_portfolio() -> None:
+    source = event(station="EHAM", token="yes-30")
+    source["weather"] = {"current_temp_c": 29.0, "running_daily_max_c": 29.0}
+    source["timing_evidence"].update(
+        phase="AFTER_EXPECTED_WINDOW", fifth_layer_verdict="DAILY_REVIEW",
+    )
+    observation = source["strategy_observations"]["PRE_HIT_NEXT_YES"]
+    observation.update(
+        status="NO_EVIDENCE", reasons=["next_degree_trajectory_not_confirmed"],
+    )
+    observation["candidate"]["role"] = "higher_step_1_yes"
+    observation["candidate"]["monetary_shadow_contract"]["reasons"] = [
+        "heating_not_confirmed",
+        "transition_exit_policy_not_causally_proven",
+    ]
+
+    accepted, rejected = evaluate_board_candidates(airport_board(source))
+
+    experimental = [
+        row for row in accepted
+        if row["strategy"] == EXPERIMENTAL_PRE_HIT_NEXT_YES
+    ]
+    assert len(experimental) == 1
+    assert experimental[0]["contract_status"] == "OBSERVATION_ONLY"
+    assert all(row["strategy"] != "PRE_HIT_NEXT_YES" for row in accepted)
+    assert any(row["strategy"] == "PRE_HIT_NEXT_YES" for row in rejected)
+
+
+def test_pre_hit_next_bucket_no_is_visible_without_weakening_post_peak_formula() -> None:
+    source = event(station="FACT", token="no-14")
+    source["weather"] = {"current_temp_c": 13.0, "running_daily_max_c": 13.0}
+    source["timing_evidence"].update(
+        phase="EXPECTED_PEAK_WINDOW", fifth_layer_verdict="DAILY_REVIEW",
+    )
+    observation = source["strategy_observations"]["PRE_HIT_NEXT_YES"]
+    source["strategy_observations"] = {
+        "POST_PEAK_UPPER_NO": observation,
+    }
+    observation.update(
+        status="NO_EVIDENCE", reasons=["post_peak_cooling_not_confirmed"],
+    )
+    row = observation["candidate"]
+    row.update(
+        strategy="POST_PEAK_UPPER_NO", side="NO", role="higher_step_1_no",
+        bucket_label="14",
+    )
+    row["quote"]["token_id"] = "no-14"
+    row["monetary_shadow_contract"].update({
+        "reasons": ["post_peak_cooling_not_confirmed"],
+        "same_station_physical_bucket": {
+            "candidate_bucket_physically_reached": False,
+        },
+        "settlement_source_candidate_confirmation": {
+            "candidate_bucket_confirmed": False,
+        },
+    })
+
+    accepted, rejected = evaluate_board_candidates(airport_board(source))
+
+    experimental = [
+        candidate for candidate in accepted
+        if candidate["strategy"] == PRE_HIT_NEXT_BUCKET_NO
+    ]
+    assert len(experimental) == 1
+    assert experimental[0]["side"] == "NO"
+    assert experimental[0]["bucket_label"] == "14"
+    assert any(row["strategy"] == "POST_PEAK_UPPER_NO" for row in rejected)
+
+
+def test_generic_pre_hit_derivation_never_applies_to_hko() -> None:
+    source = event(station="HKO", token="yes-35")
+    source["weather"] = {"current_temp_c": 34.0, "running_daily_max_c": 34.0}
+    source["timing_evidence"].update(
+        phase="EXPECTED_PEAK_WINDOW", fifth_layer_verdict="DAILY_REVIEW",
+    )
+    observation = source["strategy_observations"]["PRE_HIT_NEXT_YES"]
+    observation.update(status="NO_EVIDENCE", reasons=["heating_not_confirmed"])
+    observation["candidate"]["monetary_shadow_contract"]["reasons"] = [
+        "heating_not_confirmed"
+    ]
+
+    accepted, _ = evaluate_board_candidates(airport_board(source))
+
+    assert all(
+        row["strategy"] != EXPERIMENTAL_PRE_HIT_NEXT_YES for row in accepted
+    )
+
+
+def test_derived_next_bucket_no_rejects_bucket_already_physically_reached() -> None:
+    source = event(station="FACT", token="no-14")
+    source["weather"] = {"current_temp_c": 13.0, "running_daily_max_c": 13.0}
+    source["timing_evidence"].update(
+        phase="EXPECTED_PEAK_WINDOW", fifth_layer_verdict="DAILY_REVIEW",
+    )
+    observation = source["strategy_observations"]["PRE_HIT_NEXT_YES"]
+    source["strategy_observations"] = {"POST_PEAK_UPPER_NO": observation}
+    observation.update(status="NO_EVIDENCE", reasons=["post_peak_cooling_not_confirmed"])
+    row = observation["candidate"]
+    row.update(side="NO", role="higher_step_1_no", bucket_label="14")
+    row["quote"]["token_id"] = "no-14"
+    row["monetary_shadow_contract"].update({
+        "reasons": ["post_peak_cooling_not_confirmed"],
+        "same_station_physical_bucket": {
+            "candidate_bucket_physically_reached": True,
+        },
+        "settlement_source_candidate_confirmation": {
+            "candidate_bucket_confirmed": False,
+        },
+    })
+
+    accepted, rejected = evaluate_board_candidates(airport_board(source))
+
+    assert all(row["strategy"] != PRE_HIT_NEXT_BUCKET_NO for row in accepted)
+    derived_rejection = next(
+        row for row in rejected if row["strategy"] == PRE_HIT_NEXT_BUCKET_NO
+    )
+    assert "experimental_no_candidate_already_reached" in derived_rejection["reasons"]
+
+
+@pytest.mark.parametrize(
+    ("strategy", "phase", "verdict"),
+    [
+        (EXPERIMENTAL_PRE_HIT_NEXT_YES, "AFTER_EXPECTED_WINDOW", "COOLING_STARTED"),
+        (EXPERIMENTAL_PRE_HIT_NEXT_YES, "BEFORE_EXPECTED_WINDOW", "DAILY_REVIEW"),
+        (PRE_HIT_NEXT_BUCKET_NO, "AFTER_EXPECTED_WINDOW", "DAILY_REVIEW"),
+    ],
+)
+def test_derived_pre_hit_lanes_fail_closed_outside_their_timing_contract(
+    strategy: str, phase: str, verdict: str,
+) -> None:
+    token = "yes-31" if strategy == EXPERIMENTAL_PRE_HIT_NEXT_YES else "no-31"
+    source = event(station="WMKK", token=token)
+    source["weather"] = {"current_temp_c": 30.0, "running_daily_max_c": 30.0}
+    source["timing_evidence"].update(phase=phase, fifth_layer_verdict=verdict)
+    observation = source["strategy_observations"]["PRE_HIT_NEXT_YES"]
+    source_strategy = (
+        "PRE_HIT_NEXT_YES"
+        if strategy == EXPERIMENTAL_PRE_HIT_NEXT_YES
+        else "POST_PEAK_UPPER_NO"
+    )
+    source["strategy_observations"] = {source_strategy: observation}
+    observation["status"] = "NO_EVIDENCE"
+    row = observation["candidate"]
+    if strategy == EXPERIMENTAL_PRE_HIT_NEXT_YES:
+        row["monetary_shadow_contract"]["reasons"] = ["heating_not_confirmed"]
+    else:
+        row.update(side="NO", role="higher_step_1_no")
+        row["quote"]["token_id"] = token
+        row["monetary_shadow_contract"]["reasons"] = [
+            "post_peak_cooling_not_confirmed"
+        ]
+
+    accepted, _ = evaluate_board_candidates(airport_board(source))
+
+    assert all(row["strategy"] != strategy for row in accepted)
 
 
 def test_mismatched_airport_and_atomic_generation_cannot_open_new_position() -> None:

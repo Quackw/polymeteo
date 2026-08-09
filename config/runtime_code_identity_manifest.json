@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-capacity-guard-v5-20260809",
+  "manifest_id": "server68-visible-pre-hit-paper-v1-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "a28daebe12e64645b4f749daad610a950df7ac86caa5d2ad04f156b83e122997"
+      "sha256": "ddf4209d819d163902ece59eaa665ef71663d45b0e63cadd89625551b4d40b9d"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -406,7 +406,7 @@
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
-      "sha256": "380875b685c9858f098c5269adf3ac4edf158eaf63f77413bc39fe378060ba64"
+      "sha256": "1e51ce80f2a3f2d283725858d1bee8998d7a170e2ce67c6ff5834046a277fb95"
     },
     {
       "path": "work/capture_wu_fast_current.py",

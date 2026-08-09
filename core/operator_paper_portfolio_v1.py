@@ -10,6 +10,7 @@ It has no delivery, order, live, or risk authority.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -30,6 +31,8 @@ MAKER_LIMIT_SHADOW = "MAKER_LIMIT_SHADOW"
 DEFAULT_INITIAL_CASH_USD = 100.0
 DEFAULT_FEE_RATE = 0.05
 MAX_QUOTE_AGE_SECONDS = 300.0
+EXPERIMENTAL_PRE_HIT_NEXT_YES = "EXPERIMENTAL_PRE_HIT_NEXT_YES"
+PRE_HIT_NEXT_BUCKET_NO = "PRE_HIT_NEXT_BUCKET_NO"
 
 # These reasons mean the physical/source/execution evidence exists, while the
 # strategy itself still needs forward proof.  Anything else stays rejected.
@@ -44,6 +47,8 @@ ALLOWED_RESEARCH_GAPS = frozenset({
     "rotation_outside_transition_window",
     "too_early_for_transition_money",
     "transition_exit_policy_not_causally_proven",
+    "pre_hit_next_yes_trajectory_requires_forward_calibration",
+    "pre_hit_next_bucket_no_requires_forward_calibration",
 })
 
 SAFETY = {
@@ -577,6 +582,141 @@ def experimental_candidate_gate(
     }
 
 
+def _derived_pre_hit_observation(
+    event: Mapping[str, Any],
+    *,
+    source_strategy: str,
+    derived_strategy: str,
+) -> dict[str, Any] | None:
+    """Build one explicitly experimental pre-hit observation.
+
+    The strict Airport observer and its monetary contract are left untouched.
+    This adapter only makes a retained, fully priced candidate visible in the
+    separate operator paper portfolio when the missing claim is precisely the
+    forward calibration of an early transition. Source, probability, book,
+    depth and cost gates are independently rechecked downstream.
+    """
+
+    # HKO has a dedicated official-station contract.  It must never inherit
+    # the generic WU/aviation pre-hit experiment (VHHH is context only).
+    if str(event.get("icao") or event.get("station") or "").upper() == "HKO":
+        return None
+
+    observations = event.get("strategy_observations")
+    if not isinstance(observations, Mapping):
+        return None
+    source = observations.get(source_strategy)
+    if not isinstance(source, Mapping) or source.get("status") == "OBSERVED":
+        return None
+    candidate = source.get("candidate")
+    if not isinstance(candidate, Mapping):
+        return None
+    contract = candidate.get("monetary_shadow_contract")
+    if not isinstance(contract, Mapping) or contract.get("status") != "OBSERVATION_ONLY":
+        return None
+    timing = event.get("timing_evidence")
+    timing = timing if isinstance(timing, Mapping) else {}
+    weather = event.get("weather")
+    weather = weather if isinstance(weather, Mapping) else {}
+    if timing.get("status") != "causal_available":
+        return None
+    current = _number(weather.get("current_temp_c"))
+    running = _number(weather.get("running_daily_max_c"))
+    if current is None or running is None or current < running - 0.5:
+        return None
+
+    role = str(candidate.get("role") or "")
+    side = str(candidate.get("side") or "").upper()
+    phase = str(timing.get("phase") or "")
+    verdict = str(timing.get("fifth_layer_verdict") or "")
+    original_reasons = {
+        str(reason) for reason in (contract.get("reasons") or []) if reason
+    }
+    common_derivable = {
+        "real_exit_not_executable",
+        "transition_exit_policy_not_causally_proven",
+    }
+    if derived_strategy == EXPERIMENTAL_PRE_HIT_NEXT_YES:
+        if role != "higher_step_1_yes" or side != "YES":
+            return None
+        if phase not in {"EXPECTED_PEAK_WINDOW", "AFTER_EXPECTED_WINDOW"}:
+            return None
+        if verdict == "COOLING_STARTED":
+            return None
+        derivable = common_derivable | {
+            "heating_not_confirmed",
+            "too_early_for_transition_money",
+        }
+        research_reason = (
+            "pre_hit_next_yes_trajectory_requires_forward_calibration"
+        )
+    elif derived_strategy == PRE_HIT_NEXT_BUCKET_NO:
+        if role != "higher_step_1_no" or side != "NO":
+            return None
+        if phase not in {"BEFORE_EXPECTED_WINDOW", "EXPECTED_PEAK_WINDOW"}:
+            return None
+        if verdict == "COOLING_STARTED":
+            return None
+        derivable = common_derivable | {"post_peak_cooling_not_confirmed"}
+        research_reason = (
+            "pre_hit_next_bucket_no_requires_forward_calibration"
+        )
+    else:
+        return None
+    if original_reasons - derivable:
+        return None
+
+    derived = deepcopy(dict(source))
+    derived_candidate = deepcopy(dict(candidate))
+    derived_contract = deepcopy(dict(contract))
+    retained_reasons = sorted(original_reasons & common_derivable)
+    derived_contract["status"] = "OBSERVATION_ONLY"
+    derived_contract["reasons"] = sorted({*retained_reasons, research_reason})
+    derived_contract["derived_experimental_lane"] = {
+        "source_strategy": source_strategy,
+        "source_observer_status": source.get("status"),
+        "source_observer_reasons": list(source.get("reasons") or []),
+        "source_contract_reasons": sorted(original_reasons),
+        "at_or_near_station_day_high": True,
+        "strict_contract_changed": False,
+        "decision_influence": False,
+    }
+    derived_candidate["strategy"] = derived_strategy
+    derived_candidate["monetary_shadow_contract"] = derived_contract
+    derived["strategy"] = derived_strategy
+    derived["status"] = "OBSERVED"
+    derived["candidate_role"] = role
+    derived["candidate"] = derived_candidate
+    derived["derived_experimental_lane"] = True
+    derived["decision_influence"] = False
+    return derived
+
+
+def _operator_observations(
+    event: Mapping[str, Any],
+) -> list[tuple[str, Mapping[str, Any]]]:
+    observations = event.get("strategy_observations")
+    if not isinstance(observations, Mapping):
+        return []
+    rows: list[tuple[str, Mapping[str, Any]]] = [
+        (str(strategy), observation)
+        for strategy, observation in observations.items()
+        if isinstance(observation, Mapping)
+    ]
+    for source_strategy, derived_strategy in (
+        ("PRE_HIT_NEXT_YES", EXPERIMENTAL_PRE_HIT_NEXT_YES),
+        ("POST_PEAK_UPPER_NO", PRE_HIT_NEXT_BUCKET_NO),
+    ):
+        derived = _derived_pre_hit_observation(
+            event,
+            source_strategy=source_strategy,
+            derived_strategy=derived_strategy,
+        )
+        if derived is not None:
+            rows.append((derived_strategy, derived))
+    return rows
+
+
 def evaluate_board_candidates(
     airport_board: Mapping[str, Any],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -585,13 +725,8 @@ def evaluate_board_candidates(
     for event in airport_board.get("events") or []:
         if not isinstance(event, Mapping):
             continue
-        observations = event.get("strategy_observations")
-        if not isinstance(observations, Mapping):
-            continue
-        for strategy, observation in observations.items():
-            if not isinstance(observation, Mapping):
-                continue
-            row = experimental_candidate_gate(event, str(strategy), observation)
+        for strategy, observation in _operator_observations(event):
+            row = experimental_candidate_gate(event, strategy, observation)
             (accepted if row["status"] == "EXPERIMENTAL" else rejected).append(row)
     return accepted, rejected
 

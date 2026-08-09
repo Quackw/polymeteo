@@ -492,7 +492,7 @@
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
-      "sha256": "380875b685c9858f098c5269adf3ac4edf158eaf63f77413bc39fe378060ba64"
+      "sha256": "1e51ce80f2a3f2d283725858d1bee8998d7a170e2ce67c6ff5834046a277fb95"
     },
     {
       "path": "work/build_operator_paper_portfolio_v1.py",
@@ -555,7 +555,7 @@
       "sha256": "717d29e81110f02446ed763c1aa376ce926bd75d27114d79a510fc2f2c1817eb"
     }
   ],
-  "manifest_id": "polymeteo-capacity-guard-v5-20260809",
+  "manifest_id": "polymeteo-visible-pre-hit-paper-v1-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,
