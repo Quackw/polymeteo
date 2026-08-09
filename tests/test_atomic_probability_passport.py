@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from core.atomic_probability_passport import build_atomic_probability_passport
 from scripts.build_atomic_probability_passport import atomic_gzip_json
+from work.capture_temperature_ladder_books import compact_journal_row
 
 
 NOW = datetime(2026, 8, 3, 14, 0, tzinfo=timezone.utc)
@@ -213,6 +214,58 @@ def test_intraday_settlement_station_proof_survives_atomic_generation() -> None:
     assert atomic_proof == proof
     assert atomic_proof["capture_generation_id"] == "g1"
     assert atomic_proof["decision_influence"] is False
+    assert event["intraday_source_row_consistency"]["status"] == "PROVEN"
+    assert event["intraday_source_row_consistency"][
+        "distinct_proof_fingerprint_count"
+    ] == 1
+
+
+def test_compact_journal_row_preserves_atomic_intraday_decision_semantics() -> None:
+    full_source = payload()
+    proof = {
+        "schema_version": "wu_intraday_settlement_station_capture_v1",
+        "status": "PROVEN",
+        "station": "WMKK",
+        "local_date": "2026-08-03",
+        "native_unit": "C",
+        "query_role": "settlement",
+        "source_payload_sha256": "a" * 64,
+        "capture_generation_id": "g1",
+        "decision_influence": False,
+    }
+    for item in full_source["rows"]:
+        item["icao"] = "WMKK"
+        item["city"] = "Kuala Lumpur"
+        item["event_slug"] = "kuala-lumpur-august-3"
+        weather = item["weather_facts"]
+        weather["wu_intraday_settlement_station_observation"] = dict(proof)
+        contract = weather["market_source_contract_v10"]
+        contract.update({
+            "market_station": "WMKK",
+            "settlement_station": "WMKK",
+            "bucket_rule": "nearest_integer",
+            "wu_intraday_settlement_station_observation": dict(proof),
+            "source_provenance": {
+                "wu_intraday_settlement_station_observation": dict(proof),
+            },
+        })
+
+    compact_source = {
+        **full_source,
+        "rows": [compact_journal_row(row) for row in full_source["rows"]],
+    }
+    full_result = build_atomic_probability_passport(
+        full_source, calibration_loader=calibration, reference_utc=NOW,
+    )
+    compact_result = build_atomic_probability_passport(
+        compact_source, calibration_loader=calibration, reference_utc=NOW,
+    )
+
+    assert compact_result == full_result
+    event = compact_result["events"][0]
+    assert event["weather"][
+        "wu_intraday_settlement_station_observation"
+    ] == proof
     assert event["intraday_source_row_consistency"]["status"] == "PROVEN"
     assert event["intraday_source_row_consistency"][
         "distinct_proof_fingerprint_count"

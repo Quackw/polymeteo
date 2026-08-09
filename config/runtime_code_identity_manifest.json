@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-visible-pre-hit-paper-v1-20260809",
+  "manifest_id": "server68-journal-compaction-v1-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "ddf4209d819d163902ece59eaa665ef71663d45b0e63cadd89625551b4d40b9d"
+      "sha256": "963d6d293c4dfb1fbe2d9fce0fffe6a332f7a32bc0abfbe5c86f6675d6ab9bd1"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -181,7 +181,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "9a37790f4ccb64e0d33ca1c16dc24c22f3382d873314b62bf62a0d62e0aa6a24"
+      "sha256": "b3f44ce53cbfcbdc587d966a23612bc6d8945abd911188b67bf3768d640d4161"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",

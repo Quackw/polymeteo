@@ -1604,7 +1604,83 @@ def append_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as handle:
         for row in rows:
-            handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+            journal_row = compact_journal_row(row)
+            handle.write(
+                json.dumps(journal_row, ensure_ascii=False, sort_keys=True) + "\n"
+            )
+
+
+INTRADAY_JOURNAL_PROOF_PATH = (
+    "weather_facts.market_source_contract_v10."
+    "wu_intraday_settlement_station_observation"
+)
+
+
+def intraday_proof_fingerprint(proof: dict[str, Any]) -> str:
+    raw = json.dumps(
+        proof,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def compact_journal_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Drop duplicate intraday proof copies from the append-only journal.
+
+    The complete current snapshot and in-memory row are deliberately left
+    untouched.  The authoritative source-contract copy is retained because
+    the atomic passport reads that exact path.  A duplicate is removed only
+    when it is value-identical to the authoritative proof; divergent evidence
+    remains fully visible and therefore fails closed downstream.
+    """
+
+    compacted = dict(row)
+    source_weather = row.get("weather_facts")
+    if not isinstance(source_weather, dict):
+        return compacted
+    weather = dict(source_weather)
+    compacted["weather_facts"] = weather
+
+    source_contract = source_weather.get("market_source_contract_v10")
+    if not isinstance(source_contract, dict):
+        return compacted
+    contract = dict(source_contract)
+    weather["market_source_contract_v10"] = contract
+
+    authoritative = source_contract.get(
+        "wu_intraday_settlement_station_observation"
+    )
+    if not isinstance(authoritative, dict):
+        return compacted
+
+    removed = 0
+    direct = source_weather.get("wu_intraday_settlement_station_observation")
+    if isinstance(direct, dict) and direct == authoritative:
+        weather.pop("wu_intraday_settlement_station_observation", None)
+        removed += 1
+
+    source_provenance = source_contract.get("source_provenance")
+    if isinstance(source_provenance, dict):
+        provenance = dict(source_provenance)
+        provenance_intraday = source_provenance.get(
+            "wu_intraday_settlement_station_observation"
+        )
+        if isinstance(provenance_intraday, dict) and provenance_intraday == authoritative:
+            provenance.pop("wu_intraday_settlement_station_observation", None)
+            removed += 1
+        contract["source_provenance"] = provenance
+
+    if removed:
+        weather["wu_intraday_settlement_station_observation_ref"] = {
+            "schema_version": "wu_intraday_journal_proof_ref_v1",
+            "authoritative_path": INTRADAY_JOURNAL_PROOF_PATH,
+            "sha256": intraday_proof_fingerprint(authoritative),
+            "duplicate_copies_removed": removed,
+            "decision_influence": False,
+        }
+    return compacted
 
 
 def atomic_json(path: Path, payload: dict[str, Any], *, compact: bool = False) -> None:

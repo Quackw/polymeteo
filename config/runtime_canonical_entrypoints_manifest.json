@@ -228,7 +228,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "9a37790f4ccb64e0d33ca1c16dc24c22f3382d873314b62bf62a0d62e0aa6a24"
+      "sha256": "b3f44ce53cbfcbdc587d966a23612bc6d8945abd911188b67bf3768d640d4161"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",
@@ -555,7 +555,7 @@
       "sha256": "717d29e81110f02446ed763c1aa376ce926bd75d27114d79a510fc2f2c1817eb"
     }
   ],
-  "manifest_id": "polymeteo-visible-pre-hit-paper-v1-20260809",
+  "manifest_id": "polymeteo-journal-compaction-v1-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

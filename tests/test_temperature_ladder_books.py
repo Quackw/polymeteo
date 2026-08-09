@@ -618,6 +618,95 @@ def test_intraday_settlement_station_observation_binds_to_book_generation():
         assert direct["captured_with_book"] is True
 
 
+def test_append_jsonl_compacts_equal_intraday_copies_without_mutating_row(
+    tmp_path,
+):
+    proof = {
+        "schema_version": "wu_intraday_settlement_station_capture_v1",
+        "status": "PROVEN",
+        "station": "WMKK",
+        "local_date": "2026-08-03",
+        "capture_generation_id": "generation",
+        "source_payload_sha256": "a" * 64,
+        "decision_influence": False,
+    }
+    row = {
+        "token_id": "token",
+        "safety": {
+            "paper_only": True,
+            "live_enabled": False,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "risk_changed": False,
+        },
+        "weather_facts": {
+            "wu_intraday_settlement_station_observation": dict(proof),
+            "market_source_contract_v10": {
+                "wu_intraday_settlement_station_observation": dict(proof),
+                "source_provenance": {
+                    "wu_fast_current": {"status": "available"},
+                    "wu_intraday_settlement_station_observation": dict(proof),
+                },
+            },
+        },
+    }
+    original = json.loads(json.dumps(row))
+    journal = tmp_path / "books.jsonl"
+
+    # An already-retained full row remains valid legacy evidence.  The new
+    # append compacts only the subsequent journal copy.
+    journal.write_text(json.dumps(row) + "\n", encoding="utf-8")
+    MODULE.append_jsonl(journal, [row])
+    legacy, compacted = [json.loads(line) for line in journal.read_text().splitlines()]
+
+    assert row == original
+    assert legacy["weather_facts"][
+        "wu_intraday_settlement_station_observation"
+    ] == proof
+    weather = compacted["weather_facts"]
+    contract = weather["market_source_contract_v10"]
+    assert "wu_intraday_settlement_station_observation" not in weather
+    assert "wu_intraday_settlement_station_observation" not in contract[
+        "source_provenance"
+    ]
+    assert contract["wu_intraday_settlement_station_observation"] == proof
+    assert contract["source_provenance"]["wu_fast_current"] == {
+        "status": "available"
+    }
+    reference = weather["wu_intraday_settlement_station_observation_ref"]
+    assert reference == {
+        "schema_version": "wu_intraday_journal_proof_ref_v1",
+        "authoritative_path": MODULE.INTRADAY_JOURNAL_PROOF_PATH,
+        "sha256": MODULE.intraday_proof_fingerprint(proof),
+        "duplicate_copies_removed": 2,
+        "decision_influence": False,
+    }
+    assert compacted["safety"] == original["safety"]
+
+
+def test_journal_compaction_preserves_divergent_intraday_evidence():
+    authoritative = {"station": "WMKK", "status": "PROVEN"}
+    direct = {"station": "WSSS", "status": "NO_EVIDENCE"}
+    row = {
+        "weather_facts": {
+            "wu_intraday_settlement_station_observation": direct,
+            "market_source_contract_v10": {
+                "wu_intraday_settlement_station_observation": authoritative,
+                "source_provenance": {
+                    "wu_intraday_settlement_station_observation": direct,
+                },
+            },
+        },
+    }
+
+    compacted = MODULE.compact_journal_row(row)
+
+    assert compacted == row
+    assert "wu_intraday_settlement_station_observation_ref" not in compacted[
+        "weather_facts"
+    ]
+
+
 def test_intraday_settlement_station_observation_fails_closed_on_stale_receipt():
     proof = MODULE.wu_intraday_settlement_snapshot(
         "WMKK",
