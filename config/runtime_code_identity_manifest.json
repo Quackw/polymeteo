@@ -344,7 +344,7 @@
       "sha256": "32753600244a090a34badc81c40a8471f0a75c4ca19211eb42ae751a04d7f93b"
     },
     {
-      "installed_path": "/etc/systemd/journald.conf.d/60-polymeteo-storage.conf",
+      "installed_path": "/etc/systemd/journald.conf.d/zz-polymeteo-storage.conf",
       "path": "deploy/systemd/journald-polymeteo-storage-server68.conf",
       "sha256": "44bcc68a47faabab539845bfb2d36854ef53e8b740a51d4a166f8ca9959e4f0c"
     },

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 
@@ -22,6 +23,19 @@ def test_journald_caps_preserve_space_and_avoid_duplicate_syslog() -> None:
         assert "RuntimeMaxUse=100M" in text
         assert "MaxRetentionSec=14day" in text
         assert "ForwardToSyslog=no" in text
+
+    identity = json.loads(
+        (ROOT / "config/runtime_code_identity_manifest.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    installed = {
+        entry.get("path"): entry.get("installed_path")
+        for entry in identity["entries"]
+    }
+    assert installed["deploy/systemd/journald-polymeteo-storage-server68.conf"] == (
+        "/etc/systemd/journald.conf.d/zz-polymeteo-storage.conf"
+    )
 
 
 def test_rsyslog_rotation_is_daily_compressed_and_bounded() -> None:
