@@ -1775,9 +1775,14 @@ def collect_wu_web_history_observations(
         if str(row.get("obs_name") or "").strip()
     })
     observation_ids = sorted({
-        str(row.get("obs_id") or row.get("key") or "").strip()
+        str(row.get("obs_id") or "").strip()
         for row in scoped
-        if str(row.get("obs_id") or row.get("key") or "").strip()
+        if str(row.get("obs_id") or "").strip()
+    })
+    observation_keys = sorted({
+        str(row.get("key") or "").strip()
+        for row in scoped
+        if str(row.get("key") or "").strip()
     })
     expected_name_key = (
         "settlement_expected_observation_name"
@@ -1791,13 +1796,26 @@ def collect_wu_web_history_observations(
     )
     expected_name = str(meta.get(expected_name_key) or "").strip()
     expected_id = str(meta.get(expected_id_key) or station).strip()
+    identity_fields_complete = all(
+        str(row.get("obs_id") or "").strip()
+        and str(row.get("key") or "").strip()
+        and str(row.get("obs_name") or "").strip()
+        for row in scoped
+    )
     query_matches_registry = bool(
-        (not expected_name or expected_name in names)
-        and (not expected_id or expected_id in observation_ids)
+        identity_fields_complete
+        and observation_ids == [expected_id]
+        and observation_keys == [expected_id]
+        and len(names) == 1
+        and (not expected_name or names == [expected_name])
     )
     return {
-        "status": "PROVEN",
-        "reason": "wu_web_history_station_day_observations_collected",
+        "status": "PROVEN" if query_matches_registry else "NO_EVIDENCE",
+        "reason": (
+            "wu_web_history_station_day_observations_collected"
+            if query_matches_registry else
+            "wu_web_history_station_identity_not_exact"
+        ),
         "official_source_family": "wu_web_history_station_observations",
         "value_c": value_c,
         "value_market_unit": native_max,
@@ -1813,6 +1831,7 @@ def collect_wu_web_history_observations(
         "observation_count": len(scoped),
         "observation_names": names,
         "observation_ids": observation_ids,
+        "observation_keys": observation_keys,
         "first_observation_utc": (
             datetime.fromtimestamp(timestamps[0], timezone.utc).isoformat(
                 timespec="seconds"

@@ -11,12 +11,15 @@ from __future__ import annotations
 import math
 from datetime import datetime, timezone
 from typing import Any, Mapping
+from zoneinfo import ZoneInfo
 
 from core.degree_transition_shadow_contract import taker_fee
+from core.market_source_passports import market_source_passport
+from core.peak_timing_advisory import ICAO_TIMEZONES
 
 
 SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
-MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v9"
+MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v10"
 STRATEGIES = (
     "PRE_HIT_NEXT_YES",
     "REHEAT_REVERSAL_YES",
@@ -485,50 +488,70 @@ def _settlement_source_candidate_confirmation(
     # observation result.  A future intraday station-observation collector can
     # expose an explicit settlement-observation proof without reusing the
     # preliminary summary flag.
+    intraday = _intraday_settlement_station_candidate_confirmation(
+        event, candidate,
+    )
+    intraday_confirmed = bool(
+        intraday.get("status") == "PROVEN"
+        and intraday.get("candidate_bucket_confirmed") is True
+    )
     positive_yes_confirmed = bool(
         confirmed and (station == "HKO" or source_finalized)
+        or intraday_confirmed
     )
     open_summary_observation_only = bool(
         station != "HKO" and confirmed and not source_finalized
     )
     return {
-        "status": "PROVEN" if confirmed else "NO_EVIDENCE",
+        "status": "PROVEN" if confirmed or intraday_confirmed else "NO_EVIDENCE",
         "date_aligned": date_aligned,
         "reason": (
             "candidate_matches_date_aligned_settlement_source_running_max"
-            if confirmed else
+            if confirmed or intraday_confirmed else
             "settlement_source_date_mismatch"
             if not date_aligned else
             "candidate_not_confirmed_by_settlement_source_running_max"
         ),
         "station": station or None,
-        "source_role": source_role,
+        "source_role": (
+            "wu_intraday_settlement_station_observations"
+            if intraday_confirmed else source_role
+        ),
         "running_daily_max_c": value_c,
         "running_daily_max_market_unit": (
             round(value_market_unit, 4)
             if value_market_unit is not None else None
         ),
         "candidate_bucket_market_unit": bucket_value,
-        "candidate_bucket_observed": confirmed,
-        "candidate_bucket_confirmed": confirmed,
+        # Generic adverse/NO consumers retain their existing finalized/daily
+        # source semantics.  The new intraday proof is deliberately scoped to
+        # positive current-YES confirmation and cannot silently change another
+        # strategy before a separately versioned causal replay.
+        "candidate_bucket_observed": bool(confirmed),
+        "candidate_bucket_confirmed": bool(confirmed),
+        "intraday_positive_yes_candidate_confirmed": intraday_confirmed,
         "positive_yes_confirmation_status": (
             "PROVEN" if positive_yes_confirmed else "NO_EVIDENCE"
         ),
         "positive_yes_candidate_bucket_confirmed": positive_yes_confirmed,
         "positive_yes_confirmation_reason": (
             "candidate_confirmed_by_finalized_settlement_station_observations"
-            if positive_yes_confirmed and station != "HKO" else
+            if positive_yes_confirmed and station != "HKO" and source_finalized else
             "candidate_confirmed_by_hko_regional_observation_contract"
-            if positive_yes_confirmed else
+            if positive_yes_confirmed and station == "HKO" else
+            "candidate_confirmed_by_causal_intraday_settlement_station_observations"
+            if intraday_confirmed else
             "open_day_daily_summary_is_observation_only_not_positive_yes_proof"
             if open_summary_observation_only else
             "candidate_not_confirmed_by_settlement_station_observations"
         ),
         "positive_yes_confirmation_basis": (
             "wu_station_observations_finalized"
-            if positive_yes_confirmed and station != "HKO" else
+            if positive_yes_confirmed and station != "HKO" and source_finalized else
             "hko_regional_observation_contract"
-            if positive_yes_confirmed else
+            if positive_yes_confirmed and station == "HKO" else
+            "wu_intraday_settlement_station_observations"
+            if intraday_confirmed else
             "wu_daily_summary_open_observation_only"
             if open_summary_observation_only else None
         ),
@@ -536,11 +559,265 @@ def _settlement_source_candidate_confirmation(
         # PROVEN means that the candidate matches the causally observed
         # settlement-source value.  It must not be confused with proof of the
         # terminal daily maximum while the provider still marks the day open.
-        "confirmation_scope": confirmation_scope,
+        "confirmation_scope": (
+            "provisional_intraday_station_observations"
+            if intraday_confirmed and not source_finalized else confirmation_scope
+        ),
         "source_finalized": source_finalized,
         "terminal_bucket_guaranteed": bool(confirmed and source_finalized),
-        "open_day_revision_risk": bool(confirmed and not source_finalized),
+        "open_day_revision_risk": bool(
+            (confirmed or intraday_confirmed) and not source_finalized
+        ),
         "official_history_confirm_status": history_confirm_status,
+        "intraday_settlement_station_observation": intraday,
+        "decision_influence": False,
+    }
+
+
+def _intraday_settlement_station_candidate_confirmation(
+    event: Mapping[str, Any], candidate: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Revalidate provisional WU station observations inside the money core.
+
+    The collector and atomic passport are evidence carriers, not authorities.
+    This boundary independently checks exact station/date/unit/generation,
+    source identity, causal clocks and freshness.  The proof may confirm an
+    already-selected exact-degree YES candidate, but it may not change the
+    ladder surface, current bucket, NO logic or any live path.
+    """
+
+    weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+    proof = (
+        weather.get("wu_intraday_settlement_station_observation")
+        if isinstance(
+            weather.get("wu_intraday_settlement_station_observation"), Mapping,
+        )
+        else {}
+    )
+    station = str(
+        weather.get("settlement_station")
+        or weather.get("market_station")
+        or event.get("icao")
+        or ""
+    ).upper()
+    market_date = str(event.get("local_date") or "")
+    market_unit = str(event.get("market_unit") or "C").upper()
+    generation = str(event.get("capture_generation_id") or "")
+    captured_at = _time(event.get("captured_at_utc"))
+    fetched_at = _time(proof.get("fetched_at_utc"))
+    latest_observation_at = _time(proof.get("latest_observation_at_utc"))
+    maximum_observed_at = _time(proof.get("station_day_max_observed_at_utc"))
+    maximum_first_seen_at = _time(
+        proof.get("station_day_max_first_seen_at_utc")
+    )
+    timezone_name = str(ICAO_TIMEZONES.get(station) or "")
+    maximum_matches_local_date = False
+    latest_matches_local_date = False
+    if timezone_name:
+        try:
+            zone = ZoneInfo(timezone_name)
+            maximum_matches_local_date = bool(
+                maximum_observed_at is not None
+                and maximum_observed_at.astimezone(zone).date().isoformat()
+                == market_date
+            )
+            latest_matches_local_date = bool(
+                latest_observation_at is not None
+                and latest_observation_at.astimezone(zone).date().isoformat()
+                == market_date
+            )
+        except (KeyError, ValueError):
+            pass
+    reasons: list[str] = []
+    if not proof:
+        reasons.append("intraday_settlement_station_observation_missing")
+    if station == "HKO":
+        reasons.append("hko_uses_dedicated_observation_contract")
+    if proof.get("status") != "PROVEN":
+        reasons.append("intraday_observer_status_not_proven")
+    if str(proof.get("station") or "").upper() != station:
+        reasons.append("intraday_station_mismatch")
+    if str(proof.get("local_date") or "") != market_date:
+        reasons.append("intraday_local_date_mismatch")
+    if not maximum_matches_local_date:
+        reasons.append("intraday_maximum_observation_local_date_mismatch")
+    if not latest_matches_local_date:
+        reasons.append("intraday_latest_observation_local_date_mismatch")
+    if str(proof.get("native_unit") or "").upper() != market_unit:
+        reasons.append("intraday_market_unit_mismatch")
+    if proof.get("query_role") != "settlement":
+        reasons.append("intraday_query_role_not_settlement")
+    if proof.get("settlement_source_identity_status") != "PROVEN":
+        reasons.append("intraday_settlement_identity_not_proven")
+    if proof.get("settlement_query_matches_registry") is not True:
+        reasons.append("intraday_settlement_registry_match_not_proven")
+    if proof.get("collector_code_identity_status") != "PROVEN":
+        reasons.append("intraday_collector_code_identity_not_proven")
+    collector_hash = str(proof.get("collector_sha256") or "").lower()
+    if len(collector_hash) != 64 or any(
+        character not in "0123456789abcdef" for character in collector_hash
+    ):
+        reasons.append("intraday_collector_hash_invalid")
+    expected_id = str(proof.get("expected_observation_id") or "").upper()
+    observed_ids = {
+        str(value or "").upper()
+        for value in (proof.get("observation_ids") or [])
+        if str(value or "").strip()
+    }
+    source_passport = market_source_passport(station)
+    registry_expected_id = str(
+        source_passport.settlement_backend_observation_id
+        or source_passport.settlement_station
+        or ""
+    ).upper()
+    registry_expected_name = str(
+        source_passport.settlement_backend_observation_name or ""
+    ).strip()
+    if expected_id != registry_expected_id or not registry_expected_id:
+        reasons.append("intraday_expected_identity_not_registry_canonical")
+    if not expected_id or observed_ids != {expected_id}:
+        reasons.append("intraday_observation_identity_set_not_exact")
+    expected_name = str(proof.get("expected_observation_name") or "").strip()
+    observed_names = {
+        str(value or "").strip()
+        for value in (proof.get("observation_names") or [])
+        if str(value or "").strip()
+    }
+    if len(observed_names) != 1:
+        reasons.append("intraday_observation_name_set_not_exact")
+    if expected_name and observed_names != {expected_name}:
+        reasons.append("intraday_observation_name_set_not_exact")
+    if registry_expected_name and (
+        expected_name != registry_expected_name
+        or observed_names != {registry_expected_name}
+    ):
+        reasons.append("intraday_observation_name_not_registry_canonical")
+    if proof.get("provisional_not_final") is not True:
+        reasons.append("intraday_provisional_contract_missing")
+    if proof.get("decision_influence") is not False:
+        reasons.append("intraday_observer_decision_influence_invalid")
+    if proof.get("paper_only") is not True:
+        reasons.append("intraday_paper_only_contract_missing")
+    if proof.get("new_money_authorized") is not False:
+        reasons.append("intraday_collector_must_not_authorize_money")
+    if proof.get("all_observations_retained") is not True:
+        reasons.append("intraday_observation_retention_not_proven")
+    if proof.get("captured_with_book") is not True:
+        reasons.append("intraday_not_captured_with_book")
+    if str(proof.get("capture_generation_id") or "") != generation or not generation:
+        reasons.append("intraday_capture_generation_mismatch")
+    payload_hash = str(proof.get("source_payload_sha256") or "").lower()
+    if len(payload_hash) != 64 or any(
+        character not in "0123456789abcdef" for character in payload_hash
+    ):
+        reasons.append("intraday_source_payload_hash_invalid")
+    maximum_payload_hash = str(
+        proof.get("station_day_max_source_payload_sha256") or ""
+    ).lower()
+    if len(maximum_payload_hash) != 64 or any(
+        character not in "0123456789abcdef"
+        for character in maximum_payload_hash
+    ):
+        reasons.append("intraday_maximum_source_payload_hash_invalid")
+    if int(_num(proof.get("observation_count")) or 0) <= 0:
+        reasons.append("intraday_observations_empty")
+    if None in {
+        captured_at, fetched_at, latest_observation_at,
+        maximum_observed_at, maximum_first_seen_at,
+    }:
+        reasons.append("intraday_causal_time_missing")
+    elif not (
+        maximum_observed_at <= maximum_first_seen_at <= fetched_at <= captured_at
+        and latest_observation_at <= fetched_at
+    ):
+        reasons.append("intraday_causal_time_order_invalid")
+    if captured_at is not None and fetched_at is not None:
+        receipt_age = (captured_at - fetched_at).total_seconds() / 60.0
+        if receipt_age < -1.0 or receipt_age > 5.0:
+            reasons.append("intraday_receipt_not_fresh_at_book_capture")
+    else:
+        receipt_age = None
+    if captured_at is not None and latest_observation_at is not None:
+        observation_age = (
+            captured_at - latest_observation_at
+        ).total_seconds() / 60.0
+        if observation_age < -5.0 or observation_age > 90.0:
+            reasons.append("intraday_latest_observation_outside_cadence")
+    else:
+        observation_age = None
+
+    maximum_native = _num(proof.get("station_day_max_native"))
+    bucket_value = _num((candidate.get("quote") or {}).get("bucket_market_unit"))
+    if maximum_native is None:
+        reasons.append("intraday_station_day_max_missing")
+    if bucket_value is None:
+        reasons.append("candidate_bucket_missing")
+    bucket_confirmed = False
+    if maximum_native is not None and bucket_value is not None:
+        if market_unit == "F":
+            rounded = math.floor(maximum_native + 0.5)
+            bucket_confirmed = bucket_value <= rounded <= bucket_value + 1.0
+        elif str(event.get("bucket_rule") or "") == "one_decimal_floor":
+            bucket_confirmed = math.floor(maximum_native) == math.floor(bucket_value)
+        else:
+            bucket_confirmed = (
+                math.floor(maximum_native + 0.5)
+                == math.floor(bucket_value + 0.5)
+            )
+    if not bucket_confirmed:
+        reasons.append("candidate_not_confirmed_by_intraday_station_max")
+
+    # A preliminary daily summary remains adverse conflict evidence.  It is
+    # never promoted to positive proof, but a different reported bucket must
+    # quarantine the intraday candidate instead of being silently ignored.
+    summary_c = (
+        _num(weather.get("official_history_running_daily_max_c"))
+        if weather.get("date_aligned") is True else None
+    )
+    if summary_c is not None and bucket_value is not None:
+        summary_native = (
+            summary_c * 9.0 / 5.0 + 32.0 if market_unit == "F" else summary_c
+        )
+        if market_unit == "F":
+            rounded_summary = math.floor(summary_native + 0.5)
+            summary_matches = bucket_value <= rounded_summary <= bucket_value + 1.0
+        else:
+            summary_matches = (
+                math.floor(summary_native + 0.5)
+                == math.floor(bucket_value + 0.5)
+            )
+        if not summary_matches:
+            reasons.append("open_daily_summary_conflicts_with_intraday_station_max")
+
+    return {
+        "schema_version": "wu_intraday_candidate_confirmation_v1",
+        "status": "PROVEN" if not reasons else "NO_EVIDENCE",
+        "reason": (
+            "candidate_confirmed_by_causal_intraday_settlement_station_observations"
+            if not reasons else "intraday_settlement_station_proof_not_usable"
+        ),
+        "rejection_reasons": sorted(set(reasons)),
+        "station": station or None,
+        "local_date": market_date or None,
+        "native_unit": market_unit,
+        "station_day_max_native": maximum_native,
+        "candidate_bucket_market_unit": bucket_value,
+        "candidate_bucket_confirmed": bool(not reasons and bucket_confirmed),
+        "latest_observation_age_minutes": (
+            round(observation_age, 3) if observation_age is not None else None
+        ),
+        "receipt_age_minutes_at_book_capture": (
+            round(receipt_age, 3) if receipt_age is not None else None
+        ),
+        "source_payload_sha256": payload_hash or None,
+        "collector_sha256": collector_hash or None,
+        "station_day_max_source_payload_sha256": (
+            maximum_payload_hash or None
+        ),
+        "capture_generation_id": generation or None,
+        "source_finalized": False,
+        "terminal_bucket_guaranteed": False,
+        "open_day_revision_risk": True,
         "decision_influence": False,
     }
 
@@ -1108,7 +1385,14 @@ def monetary_shadow_contract(
             "positive_yes_candidate_bucket_confirmed"
         ]:
             reasons.append("settlement_source_candidate_bucket_not_confirmed")
-        if settlement_confirmation.get("daily_summary_observation_only") is True:
+        if (
+            settlement_confirmation.get("daily_summary_observation_only") is True
+            and (
+                settlement_confirmation.get(
+                    "intraday_settlement_station_observation"
+                ) or {}
+            ).get("status") != "PROVEN"
+        ):
             reasons.append(
                 "open_day_daily_summary_not_station_observation_proof"
             )
@@ -1409,9 +1693,16 @@ def build_airport_transition_event(
         "source_status": event.get("source_status"),
         "source_integrity": source_integrity,
         "weather": event.get("weather"),
+        "intraday_source_row_consistency": event.get(
+            "intraday_source_row_consistency"
+        ),
         "model": event.get("model"),
         "timing_evidence": _timing_evidence(event, peak_timing),
         "current_bucket_label": current_label,
+        "ladder_roles": {
+            role: dict(quote)
+            for role, quote in roles.items()
+        },
         "joint_probability_surface": surface,
         "strategy_observations": observers,
         "strategy_candidates": candidates,
@@ -1422,7 +1713,7 @@ def build_airport_transition_event(
                 row.get("status") == "OBSERVED" for row in observers.values()
             ) else "NO_EVIDENCE"
         ),
-        "selection_formula": "six_observers_horizon_separated_causal_money_contract_v9",
+        "selection_formula": "six_observers_horizon_separated_causal_money_contract_v10",
         "all_observations_retained": True,
         "paper_only": True,
         "shadow_only": True,

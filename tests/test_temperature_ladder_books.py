@@ -467,6 +467,245 @@ def test_wu_fast_wrong_date_is_explicit_source_missing_observation():
     assert block["decision_influence"] is False
 
 
+def test_intraday_loader_binds_artifact_to_exact_collector_code(tmp_path):
+    collector = tmp_path / "collector.py"
+    collector.write_text("print('paper only')\n", encoding="utf-8")
+    state = tmp_path / "state.json"
+    row = {
+        "status": "PROVEN",
+        "station": "WMKK",
+        "local_date": "2026-08-03",
+    }
+    state.write_text(json.dumps({
+        "schema_version": "wu_intraday_station_observations_state_v1",
+        "collector_sha256": MODULE.code_sha256(collector),
+        "updated_at_utc": "2026-08-03T13:59:00+00:00",
+        "active_target_count": 45,
+        "selected_target_count": 8,
+        "request_limit": 8,
+        "priority_source_status": "PROVEN",
+        "priority_target_count": 3,
+        "priority_selected_count": 3,
+        "priority_overflow_count": 0,
+        "decision_relevant_coverage_status": "PROVEN",
+        "station_days": {"WMKK|2026-08-03": row},
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "decision_influence": False,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+    }), encoding="utf-8")
+
+    loaded = MODULE.load_wu_intraday_settlement_observations(
+        state, collector_path=collector,
+    )[("WMKK", "2026-08-03")]
+
+    assert loaded["status"] == "PROVEN"
+    assert loaded["collector_code_identity_status"] == "PROVEN"
+    assert loaded["collector_sha256"] == MODULE.code_sha256(collector)
+    assert loaded["collector_coverage"][
+        "decision_relevant_coverage_status"
+    ] == "PROVEN"
+    assert loaded["collector_coverage"]["priority_overflow_count"] == 0
+
+
+def test_intraday_loader_rejects_stale_or_unknown_collector_code(tmp_path):
+    collector = tmp_path / "collector.py"
+    collector.write_text("print('new code')\n", encoding="utf-8")
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({
+        "schema_version": "wu_intraday_station_observations_state_v1",
+        "collector_sha256": "0" * 64,
+        "station_days": {"WMKK|2026-08-03": {
+            "status": "PROVEN",
+            "station": "WMKK",
+            "local_date": "2026-08-03",
+        }},
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "decision_influence": False,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+    }), encoding="utf-8")
+
+    loaded = MODULE.load_wu_intraday_settlement_observations(
+        state, collector_path=collector,
+    )[("WMKK", "2026-08-03")]
+
+    assert loaded["status"] == "NO_EVIDENCE"
+    assert loaded["collector_code_identity_status"] == "NO_EVIDENCE"
+    assert "intraday_collector_code_identity_mismatch" in loaded[
+        "rejection_reasons"
+    ]
+
+
+def test_intraday_settlement_station_observation_binds_to_book_generation():
+    captured = "2026-08-03T14:00:00+00:00"
+    proof = MODULE.wu_intraday_settlement_snapshot(
+        "WMKK",
+        "2026-08-03",
+        "C",
+        {("WMKK", "2026-08-03"): {
+            "status": "PROVEN",
+            "station": "WMKK",
+            "local_date": "2026-08-03",
+            "native_unit": "C",
+            "query_role": "settlement",
+            "settlement_source_identity_status": "PROVEN",
+            "settlement_query_matches_registry": True,
+            "collector_code_identity_status": "PROVEN",
+            "collector_sha256": "c" * 64,
+            "expected_observation_id": "WMKK",
+            "expected_observation_name": None,
+            "observation_ids": ["WMKK"],
+            "observation_names": ["Kuala Lumpur"],
+            "observation_count": 12,
+            "station_day_max_native": 31.0,
+            "station_day_max_observed_at_utc": "2026-08-03T13:30:00+00:00",
+            "station_day_max_first_seen_at_utc": "2026-08-03T13:45:00+00:00",
+            "latest_observation_at_utc": "2026-08-03T13:45:00+00:00",
+            "fetched_at_utc": "2026-08-03T13:59:00+00:00",
+            "source_payload_sha256": "a" * 64,
+            "station_day_max_source_payload_sha256": "a" * 64,
+            "provisional_not_final": True,
+            "all_observations_retained": True,
+            "paper_only": True,
+            "new_money_authorized": False,
+            "decision_influence": False,
+        }},
+        captured,
+    )
+    rows = [{
+        "token_id": role,
+        "weather_facts": {
+            "wu_intraday_settlement_station_observation": dict(proof),
+            "market_source_contract_v10": {
+                "wu_intraday_settlement_station_observation": dict(proof),
+                "source_provenance": {
+                    "wu_intraday_settlement_station_observation": dict(proof),
+                },
+            },
+        },
+    } for role in ("current_yes", "current_no", "plus_1_yes", "plus_2_yes")]
+
+    MODULE.add_generation_metadata(
+        rows, generation_id="intraday-generation", builder_sha256="b" * 64,
+    )
+
+    assert proof["status"] == "PROVEN"
+    assert proof["decision_influence"] is False
+    for row in rows:
+        direct = row["weather_facts"][
+            "wu_intraday_settlement_station_observation"
+        ]
+        contract = row["weather_facts"]["market_source_contract_v10"][
+            "wu_intraday_settlement_station_observation"
+        ]
+        provenance = row["weather_facts"]["market_source_contract_v10"][
+            "source_provenance"
+        ]["wu_intraday_settlement_station_observation"]
+        assert direct["capture_generation_id"] == "intraday-generation"
+        assert contract["capture_generation_id"] == "intraday-generation"
+        assert provenance["capture_generation_id"] == "intraday-generation"
+        assert direct["captured_with_book"] is True
+
+
+def test_intraday_settlement_station_observation_fails_closed_on_stale_receipt():
+    proof = MODULE.wu_intraday_settlement_snapshot(
+        "WMKK",
+        "2026-08-03",
+        "C",
+        {("WMKK", "2026-08-03"): {
+            "status": "PROVEN",
+            "station": "WMKK",
+            "local_date": "2026-08-03",
+            "native_unit": "C",
+            "query_role": "settlement",
+            "settlement_source_identity_status": "PROVEN",
+            "settlement_query_matches_registry": True,
+            "collector_code_identity_status": "PROVEN",
+            "collector_sha256": "c" * 64,
+            "expected_observation_id": "WMKK",
+            "expected_observation_name": None,
+            "observation_ids": ["WMKK"],
+            "observation_names": ["Kuala Lumpur"],
+            "observation_count": 1,
+            "station_day_max_native": 31.0,
+            "station_day_max_observed_at_utc": "2026-08-03T13:00:00+00:00",
+            "station_day_max_first_seen_at_utc": "2026-08-03T13:01:00+00:00",
+            "latest_observation_at_utc": "2026-08-03T13:00:00+00:00",
+            "fetched_at_utc": "2026-08-03T13:01:00+00:00",
+            "source_payload_sha256": "a" * 64,
+            "station_day_max_source_payload_sha256": "a" * 64,
+            "provisional_not_final": True,
+            "all_observations_retained": True,
+            "paper_only": True,
+            "new_money_authorized": False,
+            "decision_influence": False,
+        }},
+        "2026-08-03T14:00:00+00:00",
+    )
+
+    assert proof["status"] == "NO_EVIDENCE"
+    assert "intraday_receipt_not_fresh_at_book_capture" in proof[
+        "rejection_reasons"
+    ]
+
+
+def test_intraday_settlement_snapshot_rejects_wrong_station_local_day_times():
+    proof = MODULE.wu_intraday_settlement_snapshot(
+        "WMKK",
+        "2026-08-03",
+        "C",
+        {("WMKK", "2026-08-03"): {
+            "status": "PROVEN",
+            "station": "WMKK",
+            "local_date": "2026-08-03",
+            "native_unit": "C",
+            "query_role": "settlement",
+            "settlement_source_identity_status": "PROVEN",
+            "settlement_query_matches_registry": True,
+            "collector_code_identity_status": "PROVEN",
+            "collector_sha256": "c" * 64,
+            "expected_observation_id": "WMKK",
+            "expected_observation_name": None,
+            "observation_ids": ["WMKK"],
+            "observation_names": ["Kuala Lumpur"],
+            "observation_count": 1,
+            "station_day_max_native": 31.0,
+            "station_day_max_observed_at_utc": "2026-08-02T13:30:00+00:00",
+            "station_day_max_first_seen_at_utc": "2026-08-03T13:45:00+00:00",
+            "latest_observation_at_utc": "2026-08-02T13:45:00+00:00",
+            "fetched_at_utc": "2026-08-03T13:59:00+00:00",
+            "source_payload_sha256": "a" * 64,
+            "station_day_max_source_payload_sha256": "a" * 64,
+            "provisional_not_final": True,
+            "all_observations_retained": True,
+            "paper_only": True,
+            "new_money_authorized": False,
+            "decision_influence": False,
+        }},
+        "2026-08-03T14:00:00+00:00",
+    )
+
+    assert proof["status"] == "NO_EVIDENCE"
+    assert "intraday_maximum_observation_local_date_mismatch" in proof[
+        "rejection_reasons"
+    ]
+    assert "intraday_latest_observation_local_date_mismatch" in proof[
+        "rejection_reasons"
+    ]
+    assert proof["positive_yes_proof_candidate"] is False
+
+
 def test_missing_sources_are_explicit_observations_not_filters():
     row = {
         "capture_generation_id": "generation-test",

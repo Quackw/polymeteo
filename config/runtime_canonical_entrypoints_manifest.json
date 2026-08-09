@@ -2,7 +2,7 @@
   "entries": [
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "3e9d6a675298724f5d80a29a26a2de4f57e8f46475d1a416834169b35c4786b2"
+      "sha256": "94cdeb8ccb6b2456434bfb6b33d07da402e169b69d3f89fd424ee3eaf8df3b0f"
     },
     {
       "path": "deploy/bin/pull_executor_state.py",
@@ -132,7 +132,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "7d8b99716e4762dcdde2155a99464285e9df95a8a86f457e9c4f675f2b771e2e"
+      "sha256": "aa03abf4317c2b3cdca1930fa74d058e1f3ede30eda9f0fdadb3da98be83418e"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -140,7 +140,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "7ffbf853492b39c3f1322dd969fbdee2dc76499aa4e53a75fcf928ab50db7bdd"
+      "sha256": "1b5078caf3ba13d39646f1f97a750517099a37e8a296256f68acea86372d2d99"
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",
@@ -168,7 +168,7 @@
     },
     {
       "path": "work/build_official_weather_closeouts.py",
-      "sha256": "298efa7bac77944a7c769be187b77dd0d7f0ecff3975d6abe8acde31ce053d1c"
+      "sha256": "21b3e4c835d1d874078db390500b6e078ae3bc004794835a3a3ba20995b2ffcc"
     },
     {
       "path": "work/build_one_active_degree_city_shadow.py",
@@ -224,7 +224,11 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "2653003f953b3a90d9e2ae2c008dfe99eb7d2e3d20ba03bc7d9264c42ae7ee8d"
+      "sha256": "9a37790f4ccb64e0d33ca1c16dc24c22f3382d873314b62bf62a0d62e0aa6a24"
+    },
+    {
+      "path": "work/capture_wu_intraday_station_observations.py",
+      "sha256": "573a04d8b3b1baac21491fbc2f6dea2d311438b70c740c601fd9298c4a4f6739"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",
@@ -431,6 +435,18 @@
       "sha256": "85c61242c2bce895c10d02ab4f4adfca362e73ac23d3de428aac0b2454fbc7fa"
     },
     {
+      "path": "deploy/systemd/weather-wu-intraday-station-observations.service",
+      "sha256": "5bd78a264589a9cd07fb5ef6f1c5a649f3417fa269ba5b91f7a94949e9201cba"
+    },
+    {
+      "path": "deploy/systemd/weather-temperature-ladder-books.service.d/55-wu-intraday-settlement-station.conf",
+      "sha256": "65bc1c8a1ed9ec50a744e84d9d5b0330e32cdf0a04eac0493615a256322ecc1e"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-wu-intraday-station-observations.conf",
+      "sha256": "81ea52a722fd3e3163e43c9485d0c46a2d86ae961fab93f92da028c0f27fc775"
+    },
+    {
       "path": "deploy/systemd/weather-atomic-probability-passport.timer",
       "sha256": "4d1f7395b1cdd0605ccbf330a2528c41ebf32990c9577d6c499968314cf8ccaa"
     },
@@ -443,7 +459,7 @@
       "sha256": "9901b32e169788f78f5561007baf31f27e6ebd5af642a0c2d801df0ce83c686e"
     }
   ],
-  "manifest_id": "polymeteo-wu-open-summary-positive-gate-20260809",
+  "manifest_id": "polymeteo-wu-intraday-settlement-station-v10-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

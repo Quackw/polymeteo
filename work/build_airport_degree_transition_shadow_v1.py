@@ -3370,6 +3370,125 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if events and not incomplete_integrity else
         f"incomplete_or_conflicting={incomplete_integrity}; codes={dict(sorted(source_integrity_codes.items()))}",
     )
+    intraday_positive_chains: list[str] = []
+    broken_intraday_positive_chains: list[str] = []
+    intraday_observer_statuses: Counter[str] = Counter()
+    for event in events:
+        key = f"{event.get('icao')}|{event.get('local_date')}"
+        event_weather = (
+            event.get("weather") if isinstance(event.get("weather"), Mapping)
+            else {}
+        )
+        raw_intraday = (
+            event_weather.get("wu_intraday_settlement_station_observation")
+            if isinstance(
+                event_weather.get(
+                    "wu_intraday_settlement_station_observation"
+                ), Mapping,
+            )
+            else {}
+        )
+        if raw_intraday:
+            intraday_observer_statuses[str(
+                raw_intraday.get("status") or "missing"
+            )] += 1
+        candidate = (
+            ((event.get("strategy_observations") or {}).get(
+                "CONFIRMED_FACT_LAG_YES"
+            ) or {}).get("candidate")
+        )
+        if not isinstance(candidate, Mapping):
+            continue
+        confirmation = (
+            ((candidate.get("monetary_shadow_contract") or {}).get(
+                "settlement_source_candidate_confirmation"
+            ))
+        )
+        if not isinstance(confirmation, Mapping) or confirmation.get(
+            "positive_yes_confirmation_basis"
+        ) != "wu_intraday_settlement_station_observations":
+            continue
+        intraday_positive_chains.append(key)
+        proof = confirmation.get("intraday_settlement_station_observation")
+        proof = proof if isinstance(proof, Mapping) else {}
+        row_consistency = (
+            event.get("intraday_source_row_consistency")
+            if isinstance(event.get("intraday_source_row_consistency"), Mapping)
+            else {}
+        )
+        generation = str(event.get("capture_generation_id") or "")
+        roles = event.get("ladder_roles") or {}
+        role_generations = {
+            str((roles.get(role) or {}).get("capture_generation_id") or "")
+            for role in REQUIRED_LADDER_ROLES
+        }
+        role_presence = all(
+            (roles.get(role) or {}).get("present") is True
+            for role in REQUIRED_LADDER_ROLES
+        )
+        chain_valid = bool(
+            proof.get("status") == "PROVEN"
+            and proof.get("decision_influence") is False
+            and str(proof.get("station") or "").upper()
+            == str(event.get("icao") or "").upper()
+            and str(proof.get("local_date") or "")
+            == str(event.get("local_date") or "")
+            and str(proof.get("capture_generation_id") or "") == generation
+            and generation
+            and role_presence
+            and role_generations == {generation}
+            and row_consistency.get("status") == "PROVEN"
+            and int(row_consistency.get("distinct_proof_fingerprint_count") or 0)
+            == 1
+            and int(row_consistency.get("decision_row_count") or 0) >= 4
+        )
+        if not chain_valid:
+            broken_intraday_positive_chains.append(key)
+    add(
+        "intraday_settlement_station_positive_yes_chain",
+        "BROKEN" if broken_intraday_positive_chains else
+        "PROVEN" if intraday_positive_chains else "NO_EVIDENCE",
+        f"invalid source→atomic→four-book chains={broken_intraday_positive_chains}"
+        if broken_intraday_positive_chains else
+        f"causal exact-station positive YES chains={intraday_positive_chains}; "
+        f"observer_statuses={dict(sorted(intraday_observer_statuses.items()))}"
+        if intraday_positive_chains else
+        "no causal intraday settlement-station positive YES confirmation yet; "
+        f"observer_statuses={dict(sorted(intraday_observer_statuses.items()))}",
+    )
+    intraday_coverage_rows = []
+    for event in events:
+        weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+        proof = weather.get("wu_intraday_settlement_station_observation")
+        proof = proof if isinstance(proof, Mapping) else {}
+        coverage = proof.get("collector_coverage")
+        if isinstance(coverage, Mapping) and coverage:
+            intraday_coverage_rows.append(coverage)
+    coverage_overflow = max(
+        (int(row.get("priority_overflow_count") or 0) for row in intraday_coverage_rows),
+        default=0,
+    )
+    coverage_proven = bool(
+        intraday_coverage_rows
+        and coverage_overflow == 0
+        and all(
+            row.get("decision_relevant_coverage_status") == "PROVEN"
+            and row.get("priority_source_status") == "PROVEN"
+            for row in intraday_coverage_rows
+        )
+    )
+    add(
+        "intraday_settlement_station_priority_coverage",
+        "PROVEN" if coverage_proven else "NO_EVIDENCE",
+        (
+            "all decision-relevant station-days fit the bounded request budget; "
+            f"evidence_rows={len(intraday_coverage_rows)}"
+            if coverage_proven else
+            "bounded collector coverage is not yet proven; "
+            f"priority_overflow={coverage_overflow}; "
+            f"evidence_rows={len(intraday_coverage_rows)}"
+        ),
+    )
     official = sum((event.get("weather") or {}).get("official_final_c") is not None for event in events)
     add("official_outcome_join", "PROVEN" if events and official == len(events) else "NO_EVIDENCE", f"official_final={official}/{len(events)}")
     closed = list((state.get("closed_positions") or {}).values())

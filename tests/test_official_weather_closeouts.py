@@ -164,6 +164,7 @@ def wu_web_payload(
                 "temp": value,
                 "obs_name": name,
                 "obs_id": obs_id,
+                "key": obs_id,
             }
             for index, value in enumerate(values)
         ]
@@ -275,6 +276,35 @@ def test_shenzhen_settlement_uses_observed_market_backend_identity(
     assert result["first_daily_max_observation_local"] == "2026-08-04T09:00:00+08:00"
     assert result["first_daily_max_local_time"] == "09:00"
     assert result["daily_max_observation_count"] == 1
+
+
+def test_shenzhen_mixed_settlement_and_physical_rows_fail_identity() -> None:
+    mixed = wu_web_payload(
+        "2026-08-04", [29.0, 31.0],
+        name="Lau Fau Shan", obs_id="45035",
+    )
+    mixed["observations"].append({
+        "valid_time_gmt": mixed["observations"][-1]["valid_time_gmt"] + 3600,
+        "temp": 36.0,
+        "obs_name": "Shenzhen/Bao'An",
+        "obs_id": "ZGSZ",
+        "key": "ZGSZ",
+    })
+
+    result = closeouts.collect_wu_web_history_observations(
+        "ZGSZ",
+        "2026-08-04",
+        market_unit="C",
+        api_key="test-key",
+        opener=lambda *_args, **_kwargs: FakeWebResponse(mixed),
+    )
+
+    assert result["status"] == "NO_EVIDENCE"
+    assert result["reason"] == "wu_web_history_station_identity_not_exact"
+    assert result["settlement_query_matches_registry"] is False
+    assert result["settlement_source_identity_status"] == "NO_EVIDENCE"
+    assert result["observation_ids"] == ["45035", "ZGSZ"]
+    assert result["observation_keys"] == ["45035", "ZGSZ"]
 
 
 def test_shenzhen_physical_airport_query_is_separate_diagnostic(

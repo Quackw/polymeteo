@@ -156,6 +156,113 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     assert event["model"]["forecast_models"] == ["ifs", "aifs"]
 
 
+def test_intraday_settlement_station_proof_survives_atomic_generation() -> None:
+    source = payload()
+    proof = {
+        "schema_version": "wu_intraday_settlement_station_capture_v1",
+        "status": "PROVEN",
+        "station": "WMKK",
+        "local_date": "2026-08-03",
+        "native_unit": "C",
+        "query_role": "settlement",
+        "settlement_source_identity_status": "PROVEN",
+        "settlement_query_matches_registry": True,
+        "collector_code_identity_status": "PROVEN",
+        "collector_sha256": "c" * 64,
+        "expected_observation_id": "WMKK",
+        "expected_observation_name": None,
+        "observation_ids": ["WMKK"],
+        "observation_names": ["Kuala Lumpur"],
+        "observation_count": 12,
+        "station_day_max_native": 29.0,
+        "station_day_max_observed_at_utc": "2026-08-03T13:30:00+00:00",
+        "station_day_max_first_seen_at_utc": "2026-08-03T13:45:00+00:00",
+        "latest_observation_at_utc": "2026-08-03T13:45:00+00:00",
+        "fetched_at_utc": "2026-08-03T13:54:00+00:00",
+        "source_payload_sha256": "a" * 64,
+        "station_day_max_source_payload_sha256": "a" * 64,
+        "provisional_not_final": True,
+        "all_observations_retained": True,
+        "paper_only": True,
+        "new_money_authorized": False,
+        "captured_with_book": True,
+        "capture_generation_id": "g1",
+        "decision_influence": False,
+    }
+    for item in source["rows"]:
+        item["icao"] = "WMKK"
+        item["city"] = "Kuala Lumpur"
+        item["event_slug"] = "kuala-lumpur-august-3"
+        contract = item["weather_facts"]["market_source_contract_v10"]
+        contract.update({
+            "market_station": "WMKK",
+            "settlement_station": "WMKK",
+            "bucket_rule": "nearest_integer",
+            "wu_intraday_settlement_station_observation": dict(proof),
+        })
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW,
+    )
+    event = result["events"][0]
+    atomic_proof = event["weather"][
+        "wu_intraday_settlement_station_observation"
+    ]
+
+    assert event["capture_generation_id"] == "g1"
+    assert atomic_proof == proof
+    assert atomic_proof["capture_generation_id"] == "g1"
+    assert atomic_proof["decision_influence"] is False
+    assert event["intraday_source_row_consistency"]["status"] == "PROVEN"
+    assert event["intraday_source_row_consistency"][
+        "distinct_proof_fingerprint_count"
+    ] == 1
+
+
+def test_atomic_rejects_intraday_proof_divergence_within_one_book_generation() -> None:
+    source = payload()
+    base_proof = {
+        "schema_version": "wu_intraday_settlement_station_capture_v1",
+        "status": "PROVEN",
+        "station": "WMKK",
+        "local_date": "2026-08-03",
+        "native_unit": "C",
+        "query_role": "settlement",
+        "source_payload_sha256": "a" * 64,
+        "capture_generation_id": "g1",
+        "decision_influence": False,
+    }
+    for item in source["rows"]:
+        item["icao"] = "WMKK"
+        item["city"] = "Kuala Lumpur"
+        item["event_slug"] = "kuala-lumpur-august-3"
+        contract = item["weather_facts"]["market_source_contract_v10"]
+        contract.update({
+            "market_station": "WMKK",
+            "settlement_station": "WMKK",
+            "bucket_rule": "nearest_integer",
+            "wu_intraday_settlement_station_observation": dict(base_proof),
+        })
+    source["rows"][-1]["weather_facts"]["market_source_contract_v10"][
+        "wu_intraday_settlement_station_observation"
+    ] = {**base_proof, "station": "WSSS"}
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert result["snapshot_status"] == "source_missing"
+    assert "intraday_source_proof_row_mismatch" in result["source_missing"]
+    assert result["intraday_row_evidence_mismatches"] == 1
+    assert event["source_status"] == "source_missing"
+    assert "intraday_source_proof_row_mismatch" in event["source_missing"]
+    assert event["intraday_source_row_consistency"]["status"] == "BROKEN"
+    assert event["intraday_source_row_consistency"][
+        "distinct_proof_fingerprint_count"
+    ] == 2
+
+
 def test_tracked_shadow_token_is_exit_evidence_not_degree_input() -> None:
     source = payload()
     tracked = row("40", 40, "YES", 40.0, 41.0)

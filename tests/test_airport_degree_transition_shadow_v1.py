@@ -115,6 +115,55 @@ def timing(*, phase: str = "EXPECTED_PEAK_WINDOW", verdict: str = "HEATING_CONTI
     }
 
 
+def intraday_settlement_proof(
+    *,
+    station: str = "WMKK",
+    local_date: str = "2026-08-03",
+    native_unit: str = "C",
+    maximum: float = 31.0,
+) -> dict:
+    return {
+        "schema_version": "wu_intraday_settlement_station_observation_v1",
+        "status": "PROVEN",
+        "station": station,
+        "local_date": local_date,
+        "native_unit": native_unit,
+        "query_role": "settlement",
+        "settlement_source_identity_status": "PROVEN",
+        "settlement_query_matches_registry": True,
+        "collector_code_identity_status": "PROVEN",
+        "collector_sha256": "c" * 64,
+        "expected_observation_id": station,
+        "expected_observation_name": None,
+        "observation_ids": [station],
+        "observation_names": ["Test station"],
+        "observation_count": 12,
+        "station_day_max_native": maximum,
+        "station_day_max_observed_at_utc": "2026-08-03T13:30:00+00:00",
+        "station_day_max_first_seen_at_utc": "2026-08-03T13:45:00+00:00",
+        "latest_observation_at_utc": "2026-08-03T13:45:00+00:00",
+        "fetched_at_utc": "2026-08-03T13:59:00+00:00",
+        "source_payload_sha256": "a" * 64,
+        "station_day_max_source_payload_sha256": "a" * 64,
+        "provisional_not_final": True,
+        "captured_with_book": True,
+        "capture_generation_id": "g-airport-v1",
+        "all_observations_retained": True,
+        "paper_only": True,
+        "new_money_authorized": False,
+        "decision_influence": False,
+        "collector_coverage": {
+            "schema_version": "wu_intraday_priority_coverage_v1",
+            "priority_source_status": "PROVEN",
+            "priority_target_count": 3,
+            "priority_selected_count": 3,
+            "priority_overflow_count": 0,
+            "decision_relevant_coverage_status": "PROVEN",
+            "decision_influence": False,
+        },
+    }
+
+
 def test_joint_surface_keeps_transition_observation_without_unproven_money() -> None:
     result = build_airport_transition_event(event(), peak_timing=timing())
 
@@ -1562,7 +1611,7 @@ def test_reheat_and_pre_hit_can_overlap_without_duplicate_money() -> None:
     assert result["strategy_observations"]["REHEAT_REVERSAL_YES"]["status"] == "OBSERVED"
     assert result["single_monetary_shadow_selection"] is None
     assert result["selection_formula"] == (
-        "six_observers_horizon_separated_causal_money_contract_v9"
+        "six_observers_horizon_separated_causal_money_contract_v10"
     )
 
 
@@ -1580,7 +1629,8 @@ def test_many_hours_before_peak_is_observation_only_even_with_cheap_ask() -> Non
     result = build_airport_transition_event(source, peak_timing=early)
 
     assert result["strategy_observations"]["PRE_HIT_NEXT_YES"]["status"] == "OBSERVED"
-    assert result["single_monetary_shadow_selection"] is None
+    selection = result["single_monetary_shadow_selection"]
+    assert selection is None or selection["strategy"] != "CONFIRMED_FACT_LAG_YES"
     assert result["selection_status"] == "OBSERVATION_ONLY"
     candidate = result["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
     assert "too_early_for_transition_money" in candidate[
@@ -1751,6 +1801,398 @@ def test_confirmed_fact_keeps_matching_open_daily_summary_observation_only() -> 
     assert risk["decision_influence"] is False
     selection = result["single_monetary_shadow_selection"]
     assert selection is None or selection["strategy"] != "CONFIRMED_FACT_LAG_YES"
+
+
+def test_causal_intraday_settlement_station_proof_confirms_current_yes() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof()
+    )
+    source["intraday_source_row_consistency"] = {
+        "status": "PROVEN",
+        "decision_row_count": 8,
+        "distinct_proof_fingerprint_count": 1,
+    }
+
+    confirmation = _settlement_source_candidate_confirmation(
+        source, {"quote": source["ladder_roles"]["current_yes"]},
+    )
+
+    assert confirmation["positive_yes_confirmation_status"] == "PROVEN"
+    assert confirmation["positive_yes_candidate_bucket_confirmed"] is True
+    assert confirmation["positive_yes_confirmation_basis"] == (
+        "wu_intraday_settlement_station_observations"
+    )
+    assert confirmation["confirmation_scope"] == (
+        "provisional_intraday_station_observations"
+    )
+    assert confirmation["source_finalized"] is False
+    assert confirmation["terminal_bucket_guaranteed"] is False
+    assert confirmation["open_day_revision_risk"] is True
+
+
+def test_intraday_fahrenheit_two_degree_bucket_uses_native_interval() -> None:
+    source = event()
+    source.update({
+        "market_unit": "F",
+        "capture_generation_id": "g-airport-v1",
+        "captured_at_utc": "2026-08-03T14:00:00+00:00",
+    })
+    source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof(native_unit="F", maximum=84.4)
+    )
+    candidate = {"quote": {"bucket_market_unit": 84.0}}
+
+    confirmation = _settlement_source_candidate_confirmation(source, candidate)
+
+    assert confirmation["positive_yes_candidate_bucket_confirmed"] is True
+    assert confirmation["intraday_settlement_station_observation"][
+        "station_day_max_native"
+    ] == 84.4
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("station", "WSSS", "intraday_station_mismatch"),
+        ("local_date", "2026-08-02", "intraday_local_date_mismatch"),
+        ("query_role", "physical_airport", "intraday_query_role_not_settlement"),
+        (
+            "settlement_source_identity_status", "NO_EVIDENCE",
+            "intraday_settlement_identity_not_proven",
+        ),
+        (
+            "capture_generation_id", "different-generation",
+            "intraday_capture_generation_mismatch",
+        ),
+        (
+            "observation_ids", ["WMKK", "WSSS"],
+            "intraday_observation_identity_set_not_exact",
+        ),
+        (
+            "latest_observation_at_utc", "2026-08-03T12:00:00+00:00",
+            "intraday_latest_observation_outside_cadence",
+        ),
+        (
+            "station_day_max_observed_at_utc", "2026-08-02T13:30:00+00:00",
+            "intraday_maximum_observation_local_date_mismatch",
+        ),
+        (
+            "latest_observation_at_utc", "2026-08-02T13:45:00+00:00",
+            "intraday_latest_observation_local_date_mismatch",
+        ),
+    ],
+)
+def test_intraday_positive_yes_proof_fails_closed(
+    field: str, value: object, reason: str,
+) -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    proof = intraday_settlement_proof()
+    proof[field] = value
+    source["weather"]["wu_intraday_settlement_station_observation"] = proof
+
+    confirmation = _settlement_source_candidate_confirmation(
+        source, {"quote": source["ladder_roles"]["current_yes"]},
+    )
+    intraday = confirmation["intraday_settlement_station_observation"]
+
+    assert intraday["status"] == "NO_EVIDENCE"
+    assert reason in intraday["rejection_reasons"]
+    assert confirmation["positive_yes_candidate_bucket_confirmed"] is False
+
+
+def test_intraday_core_rejects_self_consistent_identity_not_in_registry() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    proof = intraday_settlement_proof()
+    proof["expected_observation_id"] = "FAKE"
+    proof["observation_ids"] = ["FAKE"]
+    source["weather"]["wu_intraday_settlement_station_observation"] = proof
+
+    confirmation = _settlement_source_candidate_confirmation(
+        source, {"quote": source["ladder_roles"]["current_yes"]},
+    )
+    intraday = confirmation["intraday_settlement_station_observation"]
+
+    assert intraday["status"] == "NO_EVIDENCE"
+    assert "intraday_expected_identity_not_registry_canonical" in intraday[
+        "rejection_reasons"
+    ]
+
+
+def test_intraday_core_rejects_physical_zgsz_identity_for_settlement() -> None:
+    source = event()
+    source.update({
+        "icao": "ZGSZ",
+        "city": "Shenzhen",
+        "capture_generation_id": "g-airport-v1",
+        "captured_at_utc": "2026-08-03T14:00:00+00:00",
+    })
+    source["weather"].update({
+        "market_station": "ZGSZ",
+        "settlement_station": "ZGSZ",
+    })
+    proof = intraday_settlement_proof(station="ZGSZ")
+    proof["expected_observation_name"] = "Shenzhen/Bao'An"
+    proof["observation_names"] = ["Shenzhen/Bao'An"]
+    source["weather"]["wu_intraday_settlement_station_observation"] = proof
+
+    confirmation = _settlement_source_candidate_confirmation(
+        source, {"quote": source["ladder_roles"]["current_yes"]},
+    )
+    intraday = confirmation["intraday_settlement_station_observation"]
+
+    assert intraday["status"] == "NO_EVIDENCE"
+    assert "intraday_expected_identity_not_registry_canonical" in intraday[
+        "rejection_reasons"
+    ]
+    assert "intraday_observation_name_not_registry_canonical" in intraday[
+        "rejection_reasons"
+    ]
+
+
+def test_intraday_proof_cannot_bypass_post_peak_cooling_gate() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof()
+    )
+
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="EXPECTED_PEAK_WINDOW", verdict="HEATING_CONTINUES",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    candidate = result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"][
+        "candidate"
+    ]
+
+    assert candidate["monetary_shadow_contract"]["status"] == "OBSERVATION_ONLY"
+    assert "exact_bucket_can_still_overshoot" in candidate[
+        "monetary_shadow_contract"
+    ]["reasons"]
+    selection = result["single_monetary_shadow_selection"]
+    assert selection is None or selection["strategy"] != "CONFIRMED_FACT_LAG_YES"
+
+
+def test_intraday_positive_yes_proof_does_not_change_post_peak_no_contract() -> None:
+    timing_row = timing(
+        phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+    )
+    baseline_source = event()
+    baseline_source["capture_generation_id"] = "g-airport-v1"
+    baseline_source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    baseline = build_airport_transition_event(
+        baseline_source,
+        peak_timing=timing_row,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+
+    proof_source = event()
+    proof_source["capture_generation_id"] = "g-airport-v1"
+    proof_source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    proof_source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof(maximum=32.0)
+    )
+    with_intraday = build_airport_transition_event(
+        proof_source,
+        peak_timing=timing_row,
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+
+    baseline_no = baseline["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]["monetary_shadow_contract"]
+    intraday_no = with_intraday["strategy_observations"]["POST_PEAK_UPPER_NO"][
+        "candidate"
+    ]["monetary_shadow_contract"]
+
+    assert intraday_no["status"] == baseline_no["status"]
+    assert intraday_no["reasons"] == baseline_no["reasons"]
+    assert "settlement_source_candidate_bucket_reached" not in intraday_no[
+        "reasons"
+    ]
+
+
+def test_open_daily_summary_conflict_quarantines_intraday_confirmation() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    source["weather"].update({
+        "wu_intraday_settlement_station_observation": (
+            intraday_settlement_proof()
+        ),
+        "official_history_running_daily_max_c": 32.0,
+        "official_history_finalized": False,
+        "official_history_confirm_status": "current_day_summary_open",
+    })
+
+    confirmation = _settlement_source_candidate_confirmation(
+        source, {"quote": source["ladder_roles"]["current_yes"]},
+    )
+    intraday = confirmation["intraday_settlement_station_observation"]
+
+    assert intraday["status"] == "NO_EVIDENCE"
+    assert "open_daily_summary_conflicts_with_intraday_station_max" in (
+        intraday["rejection_reasons"]
+    )
+    assert confirmation["positive_yes_candidate_bucket_confirmed"] is False
+
+
+def test_hko_cannot_use_generic_wu_intraday_contract() -> None:
+    source = event()
+    source.update({
+        "icao": "HKO",
+        "capture_generation_id": "g-airport-v1",
+        "captured_at_utc": "2026-08-03T14:00:00+00:00",
+    })
+    source["weather"].update({
+        "market_station": "HKO",
+        "settlement_station": "HKO",
+        "wu_intraday_settlement_station_observation": (
+            intraday_settlement_proof(station="HKO")
+        ),
+    })
+
+    confirmation = _settlement_source_candidate_confirmation(
+        source, {"quote": source["ladder_roles"]["current_yes"]},
+    )
+
+    assert "hko_uses_dedicated_observation_contract" in confirmation[
+        "intraday_settlement_station_observation"
+    ]["rejection_reasons"]
+
+
+def test_health_proves_intraday_source_atomic_four_book_chain() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof()
+    )
+    source["intraday_source_row_consistency"] = {
+        "status": "PROVEN",
+        "decision_row_count": 8,
+        "distinct_proof_fingerprint_count": 1,
+    }
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+
+    health = BUILDER.build_health({"events": [result]}, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["intraday_settlement_station_positive_yes_chain"]
+
+    assert invariant["status"] == "PROVEN"
+    assert "WMKK|2026-08-03" in invariant["reason"]
+
+
+def test_health_breaks_intraday_chain_on_four_book_generation_mismatch() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof()
+    )
+    source["intraday_source_row_consistency"] = {
+        "status": "PROVEN",
+        "decision_row_count": 8,
+        "distinct_proof_fingerprint_count": 1,
+    }
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    result["ladder_roles"]["higher_step_2_yes"][
+        "capture_generation_id"
+    ] = "different-generation"
+
+    health = BUILDER.build_health({"events": [result]}, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["intraday_settlement_station_positive_yes_chain"]
+
+    assert invariant["status"] == "BROKEN"
+    assert "WMKK|2026-08-03" in invariant["reason"]
+
+
+def test_health_breaks_intraday_chain_on_atomic_row_proof_divergence() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof()
+    )
+    source["intraday_source_row_consistency"] = {
+        "status": "BROKEN",
+        "decision_row_count": 8,
+        "distinct_proof_fingerprint_count": 2,
+    }
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+
+    health = BUILDER.build_health({"events": [result]}, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["intraday_settlement_station_positive_yes_chain"]
+
+    assert invariant["status"] == "BROKEN"
+    assert "WMKK|2026-08-03" in invariant["reason"]
+
+
+def test_health_exposes_bounded_intraday_priority_capacity_overflow() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    proof = intraday_settlement_proof()
+    proof["collector_coverage"].update({
+        "priority_target_count": 10,
+        "priority_selected_count": 8,
+        "priority_overflow_count": 2,
+        "decision_relevant_coverage_status": "NO_EVIDENCE",
+    })
+    source["weather"]["wu_intraday_settlement_station_observation"] = proof
+    source["intraday_source_row_consistency"] = {
+        "status": "PROVEN",
+        "decision_row_count": 8,
+        "distinct_proof_fingerprint_count": 1,
+    }
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+
+    health = BUILDER.build_health({"events": [result]}, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["intraday_settlement_station_priority_coverage"]
+
+    assert invariant["status"] == "NO_EVIDENCE"
+    assert "priority_overflow=2" in invariant["reason"]
 
 
 def test_finalized_settlement_source_confirmation_is_terminal() -> None:

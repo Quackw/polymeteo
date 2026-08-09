@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-wu-open-summary-positive-gate-20260809",
+  "manifest_id": "server68-wu-intraday-settlement-station-v10-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "caf9b50d6b8a1541e3a096647f086c25fa4ae8c18368d54d3fed650a47895237"
+      "sha256": "6a8458b5389d2e80bcf0c726aa42655f08a42593f84c93000b4c0f30f7e31e3d"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -22,7 +22,7 @@
     },
     {
       "path": "core/atomic_probability_passport.py",
-      "sha256": "6fbba51d640cfabcfc3e9f6263075d07c671afa152d9b8f2cd5f71cc81261d0d"
+      "sha256": "01cd4ad532686306576ebc237f81cf421bc99509e090fc34096029476f1f85eb"
     },
     {
       "path": "core/source_aligned_v12_shadow.py",
@@ -30,7 +30,7 @@
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "3e9d6a675298724f5d80a29a26a2de4f57e8f46475d1a416834169b35c4786b2"
+      "sha256": "94cdeb8ccb6b2456434bfb6b33d07da402e169b69d3f89fd424ee3eaf8df3b0f"
     },
     {
       "path": "core/early_tail_value_shadow_v1.py",
@@ -38,7 +38,7 @@
     },
     {
       "path": "core/weather_market_source_contract.py",
-      "sha256": "a7e8fb86ecd17eef8a018ec1bcbf75e29a1c4ac417cbfeca6dea41756b2c71ac"
+      "sha256": "098a791cb6a032a403d5592e5c96fd5907fac8c1437b57fcb87f2e18ed82dc07"
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
@@ -137,7 +137,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "7d8b99716e4762dcdde2155a99464285e9df95a8a86f457e9c4f675f2b771e2e"
+      "sha256": "aa03abf4317c2b3cdca1930fa74d058e1f3ede30eda9f0fdadb3da98be83418e"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -145,7 +145,7 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "7ffbf853492b39c3f1322dd969fbdee2dc76499aa4e53a75fcf928ab50db7bdd"
+      "sha256": "1b5078caf3ba13d39646f1f97a750517099a37e8a296256f68acea86372d2d99"
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",
@@ -177,7 +177,11 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "2653003f953b3a90d9e2ae2c008dfe99eb7d2e3d20ba03bc7d9264c42ae7ee8d"
+      "sha256": "9a37790f4ccb64e0d33ca1c16dc24c22f3382d873314b62bf62a0d62e0aa6a24"
+    },
+    {
+      "path": "work/capture_wu_intraday_station_observations.py",
+      "sha256": "573a04d8b3b1baac21491fbc2f6dea2d311438b70c740c601fd9298c4a4f6739"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",
@@ -332,6 +336,21 @@
     {
       "path": "work/hko_source_roles.py",
       "sha256": "0bd6dd2dc855d50e2963d79d858f4e09c0532f4c514bf3c8f50eb9aa817146fc"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-wu-intraday-station-observations.service",
+      "path": "deploy/systemd/weather-wu-intraday-station-observations.service",
+      "sha256": "5bd78a264589a9cd07fb5ef6f1c5a649f3417fa269ba5b91f7a94949e9201cba"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-temperature-ladder-books.service.d/55-wu-intraday-settlement-station.conf",
+      "path": "deploy/systemd/weather-temperature-ladder-books.service.d/55-wu-intraday-settlement-station.conf",
+      "sha256": "65bc1c8a1ed9ec50a744e84d9d5b0330e32cdf0a04eac0493615a256322ecc1e"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-wu-intraday-station-observations.conf",
+      "path": "deploy/tmpfiles/weather-wu-intraday-station-observations.conf",
+      "sha256": "81ea52a722fd3e3163e43c9485d0c46a2d86ae961fab93f92da028c0f27fc775"
     },
     {
       "installed_path": "/etc/systemd/system/weather-atomic-probability-passport.timer",

@@ -53,6 +53,15 @@ WU_FAST_CURRENT_STATE = Path(
         ROOT / "outputs" / "wu_fast_current_state.json",
     )
 )
+WU_INTRADAY_SETTLEMENT_STATE = Path(
+    os.environ.get(
+        "WEATHER_WU_INTRADAY_SETTLEMENT_PATH",
+        ROOT / "outputs" / "wu_intraday_station_observations" / "state.json",
+    )
+)
+WU_INTRADAY_SETTLEMENT_COLLECTOR = (
+    ROOT / "work" / "capture_wu_intraday_station_observations.py"
+)
 ACTIVE_POSITION_STATE = Path(
     os.environ.get(
         "WEATHER_AIRPORT_TRANSITION_STATE_PATH",
@@ -716,6 +725,264 @@ def load_wu_fast_current(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
     return result
 
 
+def load_wu_intraday_settlement_observations(
+    path: Path,
+    *,
+    collector_path: Path = WU_INTRADAY_SETTLEMENT_COLLECTOR,
+) -> dict[tuple[str, str], dict[str, Any]]:
+    """Load the provisional exact settlement-station observer artifact."""
+
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, json.JSONDecodeError, OSError):
+        return {}
+    if not isinstance(payload, dict):
+        return {}
+    station_days = payload.get("station_days")
+    if not isinstance(station_days, dict):
+        return {}
+    artifact_reasons: list[str] = []
+    if payload.get("schema_version") != "wu_intraday_station_observations_state_v1":
+        artifact_reasons.append("intraday_artifact_schema_mismatch")
+    safety = payload.get("safety") if isinstance(payload.get("safety"), dict) else {}
+    if not (
+        safety.get("paper_only") is True
+        and safety.get("shadow_only") is True
+        and safety.get("decision_influence") is False
+        and safety.get("orders_sent") is False
+        and safety.get("telegram_sent") is False
+        and safety.get("live_changed") is False
+        and safety.get("risk_changed") is False
+    ):
+        artifact_reasons.append("intraday_artifact_safety_contract_invalid")
+    artifact_collector_sha = str(payload.get("collector_sha256") or "").lower()
+    try:
+        expected_collector_sha = code_sha256(collector_path).lower()
+    except OSError:
+        expected_collector_sha = ""
+    if (
+        len(artifact_collector_sha) != 64
+        or artifact_collector_sha != expected_collector_sha
+    ):
+        artifact_reasons.append("intraday_collector_code_identity_mismatch")
+    collector_coverage = {
+        "schema_version": "wu_intraday_priority_coverage_v1",
+        "updated_at_utc": payload.get("updated_at_utc"),
+        "active_target_count": payload.get("active_target_count"),
+        "selected_target_count": payload.get("selected_target_count"),
+        "request_limit": payload.get("request_limit"),
+        "priority_source_status": payload.get("priority_source_status"),
+        "priority_target_count": payload.get("priority_target_count"),
+        "priority_selected_count": payload.get("priority_selected_count"),
+        "priority_overflow_count": payload.get("priority_overflow_count"),
+        "decision_relevant_coverage_status": payload.get(
+            "decision_relevant_coverage_status"
+        ),
+        "decision_influence": False,
+    }
+    result: dict[tuple[str, str], dict[str, Any]] = {}
+    for value in station_days.values():
+        if not isinstance(value, dict):
+            continue
+        row = dict(value)
+        row["collector_sha256"] = artifact_collector_sha or None
+        row["collector_code_identity_status"] = (
+            "PROVEN" if not artifact_reasons else "NO_EVIDENCE"
+        )
+        row["collector_coverage"] = dict(collector_coverage)
+        row["artifact_rejection_reasons"] = sorted(set(artifact_reasons))
+        if artifact_reasons:
+            row["status"] = "NO_EVIDENCE"
+            row["reason"] = "intraday_artifact_contract_not_usable"
+            row["rejection_reasons"] = sorted(set([
+                *(row.get("rejection_reasons") or []),
+                *artifact_reasons,
+            ]))
+        key = (
+            str(row.get("station") or "").upper(),
+            str(row.get("local_date") or ""),
+        )
+        if key[0] and key[1]:
+            result[key] = row
+    return result
+
+
+def wu_intraday_settlement_snapshot(
+    station: str,
+    local_date: str,
+    market_unit: str,
+    rows: dict[tuple[str, str], dict[str, Any]],
+    captured_at: str,
+) -> dict[str, Any]:
+    """Revalidate provisional WU station evidence at the book-capture clock."""
+
+    row = rows.get((station, local_date))
+    captured = parse_time(captured_at)
+    if not isinstance(row, dict):
+        other_dates = sorted(date for code, date in rows if code == station)
+        return {
+            "schema_version": "wu_intraday_settlement_station_capture_v1",
+            "status": "NO_EVIDENCE",
+            "reason": "intraday_settlement_station_observation_missing",
+            "rejection_reasons": [
+                "intraday_local_date_mismatch" if other_dates
+                else "intraday_source_missing"
+            ],
+            "station": station,
+            "local_date": local_date,
+            "native_unit": str(market_unit or "").upper() or None,
+            "available_other_dates": other_dates[-3:],
+            "provisional_not_final": True,
+            "captured_with_book": False,
+            "decision_influence": False,
+        }
+
+    proof = dict(row)
+    reasons: list[str] = []
+    fetched = parse_time(proof.get("fetched_at_utc"))
+    latest_observation = parse_time(proof.get("latest_observation_at_utc"))
+    maximum_observation = parse_time(
+        proof.get("station_day_max_observed_at_utc")
+    )
+    maximum_first_seen = parse_time(
+        proof.get("station_day_max_first_seen_at_utc")
+    )
+    timezone_name = str(ICAO_TIMEZONES.get(station) or "")
+    maximum_matches_local_date = False
+    latest_matches_local_date = False
+    if timezone_name:
+        try:
+            zone = ZoneInfo(timezone_name)
+            maximum_matches_local_date = bool(
+                maximum_observation is not None
+                and maximum_observation.astimezone(zone).date().isoformat()
+                == local_date
+            )
+            latest_matches_local_date = bool(
+                latest_observation is not None
+                and latest_observation.astimezone(zone).date().isoformat()
+                == local_date
+            )
+        except (KeyError, ValueError):
+            pass
+    if station == "HKO":
+        reasons.append("hko_uses_dedicated_observation_contract")
+    if proof.get("status") != "PROVEN":
+        reasons.append("intraday_observer_status_not_proven")
+    if str(proof.get("station") or "").upper() != station:
+        reasons.append("intraday_station_mismatch")
+    if str(proof.get("local_date") or "") != local_date:
+        reasons.append("intraday_local_date_mismatch")
+    if not maximum_matches_local_date:
+        reasons.append("intraday_maximum_observation_local_date_mismatch")
+    if not latest_matches_local_date:
+        reasons.append("intraday_latest_observation_local_date_mismatch")
+    if str(proof.get("native_unit") or "").upper() != str(
+        market_unit or ""
+    ).upper():
+        reasons.append("intraday_market_unit_mismatch")
+    if proof.get("query_role") != "settlement":
+        reasons.append("intraday_query_role_not_settlement")
+    if proof.get("settlement_source_identity_status") != "PROVEN":
+        reasons.append("intraday_settlement_identity_not_proven")
+    if proof.get("settlement_query_matches_registry") is not True:
+        reasons.append("intraday_settlement_registry_match_not_proven")
+    if proof.get("collector_code_identity_status") != "PROVEN":
+        reasons.append("intraday_collector_code_identity_not_proven")
+    collector_hash = str(proof.get("collector_sha256") or "").lower()
+    if len(collector_hash) != 64 or any(
+        character not in "0123456789abcdef" for character in collector_hash
+    ):
+        reasons.append("intraday_collector_hash_invalid")
+    expected_id = str(proof.get("expected_observation_id") or "").upper()
+    observed_ids = {
+        str(value or "").upper()
+        for value in (proof.get("observation_ids") or [])
+        if str(value or "").strip()
+    }
+    if not expected_id or observed_ids != {expected_id}:
+        reasons.append("intraday_observation_identity_set_not_exact")
+    expected_name = str(proof.get("expected_observation_name") or "").strip()
+    observed_names = {
+        str(value or "").strip()
+        for value in (proof.get("observation_names") or [])
+        if str(value or "").strip()
+    }
+    if expected_name and observed_names != {expected_name}:
+        reasons.append("intraday_observation_name_set_not_exact")
+    if proof.get("provisional_not_final") is not True:
+        reasons.append("intraday_provisional_contract_missing")
+    if proof.get("decision_influence") is not False:
+        reasons.append("intraday_observer_decision_influence_invalid")
+    if proof.get("paper_only") is not True:
+        reasons.append("intraday_paper_only_contract_missing")
+    if proof.get("new_money_authorized") is not False:
+        reasons.append("intraday_collector_must_not_authorize_money")
+    if proof.get("all_observations_retained") is not True:
+        reasons.append("intraday_observation_retention_not_proven")
+    payload_hash = str(proof.get("source_payload_sha256") or "").lower()
+    if len(payload_hash) != 64 or any(
+        character not in "0123456789abcdef" for character in payload_hash
+    ):
+        reasons.append("intraday_source_payload_hash_invalid")
+    maximum_payload_hash = str(
+        proof.get("station_day_max_source_payload_sha256") or ""
+    ).lower()
+    if len(maximum_payload_hash) != 64 or any(
+        character not in "0123456789abcdef"
+        for character in maximum_payload_hash
+    ):
+        reasons.append("intraday_maximum_source_payload_hash_invalid")
+    if int(fnum(proof.get("observation_count")) or 0) <= 0:
+        reasons.append("intraday_observations_empty")
+    if fnum(proof.get("station_day_max_native")) is None:
+        reasons.append("intraday_station_day_max_missing")
+    if None in {
+        captured, fetched, latest_observation,
+        maximum_observation, maximum_first_seen,
+    }:
+        reasons.append("intraday_causal_time_missing")
+    elif not (
+        maximum_observation <= maximum_first_seen <= fetched <= captured
+        and latest_observation <= fetched
+    ):
+        reasons.append("intraday_causal_time_order_invalid")
+    receipt_age = (
+        (captured - fetched).total_seconds() / 60.0
+        if captured is not None and fetched is not None else None
+    )
+    observation_age = (
+        (captured - latest_observation).total_seconds() / 60.0
+        if captured is not None and latest_observation is not None else None
+    )
+    if receipt_age is None or not (-1.0 <= receipt_age <= 5.0):
+        reasons.append("intraday_receipt_not_fresh_at_book_capture")
+    if observation_age is None or not (-5.0 <= observation_age <= 90.0):
+        reasons.append("intraday_latest_observation_outside_cadence")
+
+    status = "PROVEN" if not reasons else "NO_EVIDENCE"
+    return {
+        **proof,
+        "schema_version": "wu_intraday_settlement_station_capture_v1",
+        "status": status,
+        "reason": (
+            "intraday_settlement_station_observation_causal_and_fresh"
+            if not reasons else "intraday_settlement_station_observation_not_usable"
+        ),
+        "rejection_reasons": sorted(set(reasons)),
+        "latest_observation_age_minutes": (
+            round(observation_age, 3) if observation_age is not None else None
+        ),
+        "receipt_age_minutes_at_book_capture": (
+            round(receipt_age, 3) if receipt_age is not None else None
+        ),
+        "provisional_not_final": True,
+        "captured_with_book": False,
+        "positive_yes_proof_candidate": status == "PROVEN",
+        "decision_influence": False,
+    }
+
+
 def wu_fast_current_snapshot(
     station: str,
     local_date: str,
@@ -1080,10 +1347,11 @@ def enrich_targets(
     hko_archive_dir: Path = HKO_OFFICIAL_ARCHIVE_DIR,
     wu_history_path: Path = WU_HISTORY_SNAPSHOT,
     wu_fast_current_path: Path = WU_FAST_CURRENT_STATE,
+    wu_intraday_settlement_path: Path = WU_INTRADAY_SETTLEMENT_STATE,
 ) -> list[dict[str, Any]]:
     ifs=latest_model(MODEL_DIR/"ifs_tmax_shadow.jsonl");aifs=latest_model(MODEL_DIR/"aifs_tmax_shadow.jsonl");herbie=latest_herbie(HERBIE_FUSION)
     hm=datetime.fromtimestamp(HERBIE_FUSION.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if HERBIE_FUSION.exists() else None
-    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); wu_history=load_wu_history_confirm(wu_history_path); wu_fast_current=load_wu_fast_current(wu_fast_current_path); weather_time=now_utc(); hko_by_date={}
+    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); wu_history=load_wu_history_confirm(wu_history_path); wu_fast_current=load_wu_fast_current(wu_fast_current_path); wu_intraday_settlement=load_wu_intraday_settlement_observations(wu_intraday_settlement_path); weather_time=now_utc(); hko_by_date={}
     dm=datetime.fromtimestamp(DAY_STATE.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if DAY_STATE.exists() else None
     out=[]
     for target in targets:
@@ -1101,6 +1369,12 @@ def enrich_targets(
         facts = weather_snapshot(target,states,weather_time,dm,official,guidance)
         facts["wu_fast_current"] = wu_fast_current_snapshot(
             key[0], key[1], wu_fast_current, weather_time
+        )
+        facts["wu_intraday_settlement_station_observation"] = (
+            wu_intraday_settlement_snapshot(
+                key[0], key[1], str(target.get("market_unit") or "C"),
+                wu_intraday_settlement, weather_time,
+            )
         )
         if key[0] == "HKO":
             if key[1] not in hko_by_date:
@@ -1278,6 +1552,31 @@ def add_generation_metadata(
             wu_fast["captured_with_book"] = True
             wu_fast["capture_generation_id"] = generation_id
             wu_fast["evidence_builder_sha256"] = builder_sha256
+        wu_intraday = weather.get(
+            "wu_intraday_settlement_station_observation"
+        )
+        if isinstance(wu_intraday, dict):
+            wu_intraday["captured_with_book"] = True
+            wu_intraday["capture_generation_id"] = generation_id
+            wu_intraday["evidence_builder_sha256"] = builder_sha256
+        market_contract = weather.get("market_source_contract_v10")
+        if isinstance(market_contract, dict):
+            contract_intraday = market_contract.get(
+                "wu_intraday_settlement_station_observation"
+            )
+            if isinstance(contract_intraday, dict):
+                contract_intraday["captured_with_book"] = True
+                contract_intraday["capture_generation_id"] = generation_id
+                contract_intraday["evidence_builder_sha256"] = builder_sha256
+            provenance = market_contract.get("source_provenance")
+            if isinstance(provenance, dict):
+                provenance_intraday = provenance.get(
+                    "wu_intraday_settlement_station_observation"
+                )
+                if isinstance(provenance_intraday, dict):
+                    provenance_intraday["captured_with_book"] = True
+                    provenance_intraday["capture_generation_id"] = generation_id
+                    provenance_intraday["evidence_builder_sha256"] = builder_sha256
         weather["source_status"] = (
             "official_fallback_available"
             if weather.get("source_role") == "us_official_fallback"
@@ -1883,7 +2182,7 @@ def compact_signature(row: dict[str, Any]) -> str:
         model_signal.extend([item.get("relation"), item.get("adjusted_tmax_c") if model == "herbie" else item.get("tmax_c"), item.get("cycle_utc")])
     model_signal.append(features.get("exact_bucket_probability"))
     weather = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
-    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow", "wu_fast_current", "market_source_contract_v10")]
+    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow", "wu_fast_current", "wu_intraday_settlement_station_observation", "market_source_contract_v10")]
     # Level sizes fluctuate constantly. Price/model changes trigger an immediate
     # snapshot; the hourly heartbeat preserves unchanged full depth.
     values = [row.get("fetch_status"), row.get("best_ask"), row.get("best_bid"), fill.get("fully_filled"), fill.get("avg_price"), model_signal, weather_signal]

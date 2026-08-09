@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -18,6 +20,22 @@ PROBABILITY_MASS_TOLERANCE = 0.001
 # One millidegree is far below any market bucket width while avoiding a false
 # topology gap caused only by serialization precision.
 INTERVAL_BOUNDARY_TOLERANCE_C = 1e-3
+
+
+def _intraday_proof(row: Mapping[str, Any]) -> dict[str, Any]:
+    weather = row.get("weather_facts")
+    facts = weather if isinstance(weather, Mapping) else {}
+    contract = facts.get("market_source_contract_v10")
+    source = contract if isinstance(contract, Mapping) else {}
+    proof = source.get("wu_intraday_settlement_station_observation")
+    return dict(proof) if isinstance(proof, Mapping) else {}
+
+
+def _evidence_fingerprint(value: Mapping[str, Any]) -> str:
+    raw = json.dumps(
+        dict(value), ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
 
 
 def _num(value: Any) -> float | None:
@@ -238,6 +256,7 @@ def build_atomic_probability_passport(
         groups[key].append(row)
 
     events = []
+    intraday_row_evidence_mismatches = 0
     for (icao, local_date, event_slug), event_rows in sorted(groups.items()):
         first = event_rows[0]
         # A paper token can remain observable after it falls outside the
@@ -255,6 +274,35 @@ def build_atomic_probability_passport(
                 )
             )
         ]
+        intraday_proofs = [_intraday_proof(row) for row in decision_rows]
+        intraday_proof_present = any(bool(proof) for proof in intraday_proofs)
+        intraday_fingerprints = {
+            _evidence_fingerprint(proof) for proof in intraday_proofs
+        }
+        intraday_rows_consistent = len(intraday_fingerprints) <= 1
+        if not intraday_rows_consistent:
+            intraday_row_evidence_mismatches += 1
+        intraday_row_consistency = {
+            "schema_version": "wu_intraday_atomic_row_consistency_v1",
+            "status": (
+                "BROKEN" if not intraday_rows_consistent else
+                "PROVEN" if intraday_proof_present else "NO_EVIDENCE"
+            ),
+            "reason": (
+                "intraday_source_proof_differs_across_same_generation_rows"
+                if not intraday_rows_consistent else
+                "same_intraday_source_proof_on_all_decision_rows"
+                if intraday_proof_present else
+                "intraday_source_proof_absent"
+            ),
+            "decision_row_count": len(decision_rows),
+            "distinct_proof_fingerprint_count": len(intraday_fingerprints),
+            "proof_sha256": (
+                next(iter(intraday_fingerprints))
+                if intraday_rows_consistent and intraday_proof_present else None
+            ),
+            "decision_influence": False,
+        }
         weather = first.get("weather_facts") or {}
         source_contract = (
             weather.get("market_source_contract_v10")
@@ -358,6 +406,8 @@ def build_atomic_probability_passport(
             missing.append("market_source_contract")
         if not source_aligned:
             missing.append("weather_date_alignment")
+        if not intraday_rows_consistent:
+            missing.append("intraday_source_proof_row_mismatch")
         if source_status in {
             "source_missing", "row_missing", "date_mismatch", "date_misaligned",
             "missing_or_date_mismatch", "fetch_failed",
@@ -553,6 +603,7 @@ def build_atomic_probability_passport(
                     active_position_exit_observation
                 ),
                 "retained_position_quotes": retained_position_quotes,
+                "intraday_source_row_consistency": intraday_row_consistency,
                 "capture_local_date": capture_local_date,
                 "weather": {
                     "source": source_contract.get("market_reference_source"),
@@ -577,6 +628,17 @@ def build_atomic_probability_passport(
                     "official_history_running_daily_max_c": source_contract.get("official_history_running_daily_max_c"),
                     "official_history_finalized": source_contract.get("official_history_finalized"),
                     "official_history_confirm_status": source_contract.get("official_history_confirm_status"),
+                    "wu_intraday_settlement_station_observation": dict(
+                        source_contract.get(
+                            "wu_intraday_settlement_station_observation"
+                        )
+                    )
+                    if isinstance(
+                        source_contract.get(
+                            "wu_intraday_settlement_station_observation"
+                        ), Mapping,
+                    )
+                    else {},
                     "official_final_c": source_contract.get("market_final_daily_max_c"),
                     **hko_weather_fields,
                     "market_station": source_contract.get("market_station"),
@@ -655,6 +717,8 @@ def build_atomic_probability_passport(
         snapshot_missing.append("snapshot_freshness")
     if generation_mismatches:
         snapshot_missing.append("row_generation_mismatch")
+    if intraday_row_evidence_mismatches:
+        snapshot_missing.append("intraday_source_proof_row_mismatch")
     if not rows:
         snapshot_missing.append("rows")
     if snapshot_missing:
@@ -671,6 +735,7 @@ def build_atomic_probability_passport(
         "snapshot_status": snapshot_status,
         "source_missing": snapshot_missing,
         "row_generation_mismatches": generation_mismatches,
+        "intraday_row_evidence_mismatches": intraday_row_evidence_mismatches,
         "event_count": len(events),
         "events": events,
         "safety": {

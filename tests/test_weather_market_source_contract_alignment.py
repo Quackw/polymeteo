@@ -229,6 +229,40 @@ def test_open_daily_summary_conflict_cannot_override_station_day_maximum() -> No
     assert result["source_provenance"]["wu_fast_current"]["temp_max_24h_native"] == 38.0
 
 
+def test_intraday_settlement_proof_is_retained_without_changing_current_bucket() -> None:
+    facts = weather("EHAM", 20.0, 22.0)
+    proof = {
+        "status": "PROVEN",
+        "station": "EHAM",
+        "local_date": "2026-08-03",
+        "native_unit": "C",
+        "station_day_max_native": 19.0,
+        "settlement_source_identity_status": "PROVEN",
+        "settlement_query_matches_registry": True,
+        "query_role": "settlement",
+        "decision_influence": False,
+    }
+    facts["wu_intraday_settlement_station_observation"] = proof
+
+    result = build_weather_market_source_contract(
+        target("EHAM", 20),
+        {},
+        facts,
+        interval_market_unit={"low": 19.5, "high": 20.5},
+        captured_at_utc="2026-08-03T14:25:00+00:00",
+    )
+
+    assert result["market_reference_max_c"] == 20.0
+    assert result["market_reference_source"] == "wu_fast_station_day_high_water"
+    assert result["wu_intraday_settlement_station_observation"] == proof
+    assert result["source_provenance"][
+        "wu_intraday_settlement_station_observation"
+    ] == proof
+    assert result["wu_intraday_settlement_station_observation"][
+        "decision_influence"
+    ] is False
+
+
 def test_istanbul_observation_age_cannot_be_hidden_by_fresh_fetch() -> None:
     facts = {
         "date_aligned": True,

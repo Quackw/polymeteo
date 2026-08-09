@@ -124,6 +124,7 @@ def build_weather_market_source_contract(
     history_running_for_contract = None
     source_provenance: dict[str, Any] = {}
     hko_source_fields: dict[str, Any] = {}
+    intraday_settlement_observation: dict[str, Any] = {}
 
     if station == "HKO":
         aligned = bool(weather.get("date_aligned"))
@@ -200,6 +201,13 @@ def build_weather_market_source_contract(
         operational_running_c = running_c
     else:
         hko_day_epoch = None
+        intraday_settlement_observation = (
+            deepcopy(weather.get("wu_intraday_settlement_station_observation"))
+            if isinstance(
+                weather.get("wu_intraday_settlement_station_observation"), dict,
+            )
+            else {}
+        )
         fast = (
             weather.get("wu_fast_current")
             if isinstance(weather.get("wu_fast_current"), dict)
@@ -249,6 +257,9 @@ def build_weather_market_source_contract(
         source_provenance = {
             "wu_fast_current": deepcopy(fast),
             "wu_daily_history_confirm": deepcopy(confirm),
+            "wu_intraday_settlement_station_observation": deepcopy(
+                intraday_settlement_observation
+            ),
             "metar_context_decision_influence": False,
         }
         # A missing fast snapshot still carries the requested station name for
@@ -426,6 +437,9 @@ def build_weather_market_source_contract(
             history_confirm_status if station != "HKO" else status
         ),
         "source_provenance": source_provenance,
+        "wu_intraday_settlement_station_observation": deepcopy(
+            intraday_settlement_observation
+        ),
         "hko_day_epoch": hko_day_epoch,
         **hko_source_fields,
         "aviation_context": context,

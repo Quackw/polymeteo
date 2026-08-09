@@ -40,6 +40,7 @@ SERVER68_CLOSURE = {
     "work/build_wmkk_city_passport.py",
     "work/build_wu_only_lag_shadow.py",
     "work/capture_temperature_ladder_books.py",
+    "work/capture_wu_intraday_station_observations.py",
     "work/fetch_hko_official_temperature.py",
     "work/build_adjacent_exclusion_pair_scorecard.py",
     "work/build_exit_strategy_simulator.py",
