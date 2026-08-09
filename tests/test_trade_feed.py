@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -146,6 +147,27 @@ class TradeFeedTests(unittest.TestCase):
         self.assertEqual(payload["checked_at"], "2026-04-23T14:22:56+00:00")
         self.assertIsNone(payload["edge_pct"])
         self.assertIsNone(payload["nested"]["score"])
+
+    def test_atomic_writer_supports_overlapping_preview_publishers(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = Path(tmpdir) / "polytrade_signals.json"
+
+            def publish(writer: int) -> None:
+                for generation in range(20):
+                    _write_json_atomically(
+                        target,
+                        {"writer": writer, "generation": generation},
+                    )
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(publish, (1, 2)))
+
+            payload = json.loads(target.read_text(encoding="utf-8"))
+            self.assertIn(payload["writer"], (1, 2))
+            self.assertEqual(payload["generation"], 19)
+            self.assertEqual(
+                list(target.parent.glob(f".{target.name}.*.tmp")), []
+            )
 
     def test_export_trade_feed_writes_monitoring_from_repo_root(self):
         captured = {}

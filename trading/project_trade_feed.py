@@ -3,6 +3,8 @@
 
 import json
 import math
+import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional
@@ -55,11 +57,20 @@ def _json_safe(value):
 
 
 def _write_json_atomically(path: Path, payload: Dict) -> None:
-    tmp_path = path.with_suffix(f"{path.suffix}.tmp")
+    path.parent.mkdir(parents=True, exist_ok=True)
     tmp_payload = _json_safe(payload)
-    with open(tmp_path, "w", encoding="utf-8") as fh:
-        json.dump(tmp_payload, fh, ensure_ascii=False, indent=2, allow_nan=False)
-    tmp_path.replace(path)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as fh:
+            json.dump(tmp_payload, fh, ensure_ascii=False, indent=2, allow_nan=False)
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(temporary_name, path)
+    finally:
+        if os.path.exists(temporary_name):
+            os.unlink(temporary_name)
 
 
 def build_trade_feed_entry(icao: str, name: str, station_state: Dict, gate_row: Optional[Dict] = None) -> Dict:
