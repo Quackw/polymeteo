@@ -178,6 +178,700 @@ def test_disk_projection_fails_closed_when_sources_are_missing(
     assert result["reason"] == "disk_projection_sources_missing"
 
 
+def test_semantic_failure_signature_ignores_volatile_disk_values() -> None:
+    first = {
+        "name": "disk_capacity_projection",
+        "path": "/",
+        "status": "BROKEN",
+        "reason": "disk_capacity_projected_warning",
+        "projected_used_percent": 89.1,
+        "matched_bytes": 1_000,
+        "elapsed_seconds": 40_000,
+    }
+    later = {
+        **first,
+        "projected_used_percent": 91.7,
+        "matched_bytes": 9_000,
+        "elapsed_seconds": 50_000,
+    }
+    critical = {
+        **later,
+        "reason": "disk_capacity_projected_critical",
+    }
+
+    assert monitor.semantic_failure_signature([first]) == (
+        monitor.semantic_failure_signature([later])
+    )
+    assert monitor.semantic_failure_signature([critical]) != (
+        monitor.semantic_failure_signature([later])
+    )
+    assert monitor.semantic_incident(first)["key"] == (
+        monitor.semantic_incident(critical)["key"]
+    )
+
+
+def test_warning_escalates_once_and_new_independent_incident_notifies_once(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "health.json"
+    watched.write_text("{}\n")
+    proven_checks(monkeypatch)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": len(sent)}},
+    )
+    current_disk = {
+        "name": "disk_capacity",
+        "path": "/",
+        "status": "BROKEN",
+        "reason": "disk_capacity_warning",
+        "used_percent": 88.1,
+    }
+    monkeypatch.setattr(
+        monitor,
+        "disk_probe",
+        lambda *_args, **_kwargs: dict(current_disk),
+    )
+    run_args = args(tmp_path, watched)
+    run_args.disk = [(Path("/"), 88.0, 92.0)]
+    run_args.send = True
+
+    for percent in (88.1, 89.0, 91.9, 91.7):
+        current_disk["used_percent"] = percent
+        warning, _ = monitor.run(run_args)
+    assert len(sent) == 1
+    assert warning["notification"] is None
+
+    current_disk.update(
+        reason="disk_capacity_critical",
+        used_percent=92.1,
+    )
+    first_critical, _ = monitor.run(run_args)
+    second_critical, _ = monitor.run(run_args)
+    escalated, _ = monitor.run(run_args)
+    monitor.run(run_args)
+    assert first_critical["notification"] is None
+    assert second_critical["notification"] is None
+    assert escalated["notification"]["kind"] == "failure_update"
+    assert escalated["notification"]["changes"] == ["escalation"]
+    assert len(sent) == 2
+
+    watched.unlink()
+    first_missing, _ = monitor.run(run_args)
+    second_missing, _ = monitor.run(run_args)
+    new_incident, _ = monitor.run(run_args)
+    monitor.run(run_args)
+    assert first_missing["notification"] is None
+    assert second_missing["notification"] is None
+    assert new_incident["notification"]["kind"] == "failure_update"
+    assert new_incident["notification"]["changes"] == ["new_incident"]
+    assert len(sent) == 3
+
+
+def test_legacy_open_alert_migrates_previous_checks_without_hiding_new_incident(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "newly-missing.json"
+    proven_checks(monkeypatch)
+    current_disk = {
+        "name": "disk_capacity",
+        "path": "/",
+        "status": "BROKEN",
+        "reason": "disk_capacity_warning",
+        "used_percent": 89.5,
+    }
+    monkeypatch.setattr(
+        monitor,
+        "disk_probe",
+        lambda *_args, **_kwargs: dict(current_disk),
+    )
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": len(sent)}},
+    )
+    run_args = args(tmp_path, watched)
+    run_args.disk = [(Path("/"), 88.0, 92.0)]
+    run_args.send = True
+    run_args.state.write_text(
+        json.dumps(
+            {
+                "schema_version": monitor.SCHEMA,
+                "checked_at_utc": "2026-08-09T12:00:00+00:00",
+                "alert_open": True,
+                "consecutive_failures": 9,
+                "consecutive_successes": 0,
+                "checks": [
+                    {
+                        "name": "disk_capacity",
+                        "path": "/",
+                        "status": "BROKEN",
+                        "reason": "disk_capacity_warning",
+                        "used_percent": 89.0,
+                    }
+                ],
+            }
+        )
+    )
+
+    first, _ = monitor.run(run_args)
+    second, _ = monitor.run(run_args)
+    third, _ = monitor.run(run_args)
+    monitor.run(run_args)
+
+    assert first["notification"] is None
+    assert second["notification"] is None
+    assert third["notification"]["kind"] == "failure_update"
+    assert third["notification"]["changes"] == ["new_incident"]
+    assert len(sent) == 1
+
+
+def test_legacy_warning_escalates_if_first_new_state_is_critical(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "healthy.json"
+    watched.write_text("{}\n")
+    proven_checks(monkeypatch)
+    monkeypatch.setattr(
+        monitor,
+        "disk_probe",
+        lambda *_args, **_kwargs: {
+            "name": "disk_capacity",
+            "path": "/",
+            "status": "BROKEN",
+            "reason": "disk_capacity_critical",
+            "used_percent": 92.5,
+        },
+    )
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": len(sent)}},
+    )
+    run_args = args(tmp_path, watched)
+    run_args.disk = [(Path("/"), 88.0, 92.0)]
+    run_args.send = True
+    run_args.state.write_text(
+        json.dumps(
+            {
+                "schema_version": monitor.SCHEMA,
+                "checked_at_utc": "2026-08-09T12:00:00+00:00",
+                "alert_open": True,
+                "consecutive_failures": 9,
+                "consecutive_successes": 0,
+                "checks": [
+                    {
+                        "name": "disk_capacity",
+                        "path": "/",
+                        "status": "BROKEN",
+                        "reason": "disk_capacity_warning",
+                        "used_percent": 89.0,
+                    }
+                ],
+            }
+        )
+    )
+
+    first, _ = monitor.run(run_args)
+    second, _ = monitor.run(run_args)
+    third, _ = monitor.run(run_args)
+    monitor.run(run_args)
+
+    assert first["notification"] is None
+    assert second["notification"] is None
+    assert third["notification"]["kind"] == "failure_update"
+    assert third["notification"]["changes"] == ["escalation"]
+    assert len(sent) == 1
+
+
+def test_ambiguous_telegram_outcome_is_recorded_and_same_card_is_not_retried(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "missing.json"
+    proven_checks(monkeypatch)
+    remote_accepts: list[str] = []
+
+    def ambiguous_send(_env: Path, text: str):
+        remote_accepts.append(text)
+        raise TimeoutError("synthetic timeout after remote acceptance")
+
+    monkeypatch.setattr(monitor, "send_telegram", ambiguous_send)
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    monitor.run(run_args)
+    monitor.run(run_args)
+    ambiguous, ambiguous_code = monitor.run(run_args)
+    repeated, repeated_code = monitor.run(run_args)
+
+    assert ambiguous_code == 3
+    assert repeated_code == 3
+    assert len(remote_accepts) == 1
+    assert ambiguous["delivery_error"] == "telegram_delivery_unknown_no_retry"
+    assert repeated["notification"] is None
+    assert repeated["delivery_unknown"][0]["status"] == "delivery_unknown"
+    assert repeated["delivery_semantics"]["unknown_outcome_is_not_retried"] is True
+
+
+def test_send_success_then_state_write_failure_does_not_repeat_same_card(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "missing.json"
+    proven_checks(monkeypatch)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": len(sent)}},
+    )
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    monitor.run(run_args)
+    monitor.run(run_args)
+
+    original_atomic = monitor.atomic_json
+    writes = 0
+
+    def fail_final_state_write(path: Path, value: dict) -> None:
+        nonlocal writes
+        writes += 1
+        if writes == 2:
+            raise OSError("synthetic final state write failure")
+        original_atomic(path, value)
+
+    monkeypatch.setattr(monitor, "atomic_json", fail_final_state_write)
+    try:
+        monitor.run(run_args)
+    except OSError as exc:
+        assert "synthetic final state write failure" in str(exc)
+    else:  # pragma: no cover - failure injection must be observed
+        raise AssertionError("final state write failure was not raised")
+    monkeypatch.setattr(monitor, "atomic_json", original_atomic)
+
+    repeated, repeated_code = monitor.run(run_args)
+    assert repeated_code == 3
+    assert len(sent) == 1
+    assert repeated["notification"] is None
+    assert repeated["delivery_unknown"][0]["status"] == "delivery_unknown"
+
+
+def test_definite_pre_send_failure_remains_retryable(tmp_path, monkeypatch) -> None:
+    watched = tmp_path / "missing.json"
+    proven_checks(monkeypatch)
+    attempts = 0
+    delivered: list[str] = []
+
+    def pre_send_then_success(_env: Path, text: str):
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise monitor.TelegramPreSendError("synthetic credentials failure")
+        delivered.append(text)
+        return {"ok": True, "result": {"message_id": 17}}
+
+    monkeypatch.setattr(monitor, "send_telegram", pre_send_then_success)
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    monitor.run(run_args)
+    monitor.run(run_args)
+    failed, failed_code = monitor.run(run_args)
+    retried, retry_code = monitor.run(run_args)
+
+    assert failed_code == 3
+    assert failed["delivery_error"] == "TelegramPreSendError:failure_pre_send_failed"
+    assert retry_code == 2
+    assert retried["notification"]["kind"] == "failure"
+    assert attempts == 2
+    assert len(delivered) == 1
+
+
+def test_corrupt_state_after_successful_alert_enters_quarantine_without_replay(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "missing.json"
+    proven_checks(monkeypatch)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": len(sent)}},
+    )
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    for _ in range(3):
+        delivered, _ = monitor.run(run_args)
+    assert delivered["alert_open"] is True
+    assert len(sent) == 1
+
+    run_args.state.write_text("{corrupt\n")
+    quarantined, code = monitor.run(run_args)
+    repeated, repeated_code = monitor.run(run_args)
+
+    assert code == repeated_code == 3
+    assert len(sent) == 1
+    assert quarantined["status"] == "BROKEN"
+    assert quarantined["delivery_error"] == "delivery_guard_integrity"
+    assert quarantined["notification_quarantine"]["active"] is True
+    assert quarantined["notification_quarantine"]["integrity_detail"] == (
+        "state_invalid_json"
+    )
+    assert any(
+        row.get("reason") == "delivery_guard_integrity"
+        for row in quarantined["checks"]
+    )
+    assert repeated["notification"] is None
+    journal_row = json.loads(run_args.journal.read_text().splitlines()[-1])
+    assert journal_row["status"] == "BROKEN"
+    assert journal_row["delivery_error"] == "delivery_guard_integrity"
+    assert journal_row["notification_quarantine"]["active"] is True
+
+
+def test_corrupt_unknown_delivery_guard_quarantines_without_replay(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "missing.json"
+    proven_checks(monkeypatch)
+    accepted: list[str] = []
+
+    def accepted_then_timeout(_env: Path, text: str):
+        accepted.append(text)
+        raise TimeoutError("synthetic timeout after remote acceptance")
+
+    monkeypatch.setattr(monitor, "send_telegram", accepted_then_timeout)
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    monitor.run(run_args)
+    monitor.run(run_args)
+    ambiguous, _ = monitor.run(run_args)
+    assert len(accepted) == 1
+    assert ambiguous["delivery_unknown"]
+
+    state = json.loads(run_args.state.read_text())
+    state["delivery_guards"]["schema_version"] = "corrupt-schema"
+    run_args.state.write_text(json.dumps(state))
+    replayed: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: replayed.append(text)
+        or {"ok": True, "result": {"message_id": 99}},
+    )
+    quarantined, code = monitor.run(run_args)
+
+    assert code == 3
+    assert replayed == []
+    assert quarantined["notification"] is None
+    assert quarantined["delivery_error"] == "delivery_guard_integrity"
+    assert quarantined["notification_quarantine"]["active"] is True
+    assert quarantined["notification_quarantine"]["integrity_detail"] == (
+        "state_integrity_mismatch"
+    )
+
+
+def test_valid_json_event_key_bitflip_is_quarantined_without_replay(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "missing.json"
+    proven_checks(monkeypatch)
+    accepted: list[str] = []
+
+    def accepted_then_timeout(_env: Path, text: str):
+        accepted.append(text)
+        raise TimeoutError("synthetic timeout after remote acceptance")
+
+    monkeypatch.setattr(monitor, "send_telegram", accepted_then_timeout)
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    monitor.run(run_args)
+    monitor.run(run_args)
+    monitor.run(run_args)
+    assert len(accepted) == 1
+
+    state = json.loads(run_args.state.read_text())
+    guard = next(iter(state["delivery_guards"]["records"].values()))
+    guard["events"][0]["event_key"] = "bitflip-that-remains-valid-json"
+    run_args.state.write_text(json.dumps(state))
+    replayed: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: replayed.append(text)
+        or {"ok": True, "result": {"message_id": 99}},
+    )
+
+    quarantined, code = monitor.run(run_args)
+
+    assert code == 3
+    assert replayed == []
+    assert quarantined["notification"] is None
+    assert quarantined["delivery_error"] == "delivery_guard_integrity"
+    assert quarantined["notification_quarantine"]["active"] is True
+    assert quarantined["notification_quarantine"]["integrity_detail"] == (
+        "state_integrity_mismatch"
+    )
+    persisted = json.loads(run_args.state.read_text())
+    assert monitor.validate_state_integrity(persisted, state_exists=True) == (
+        None,
+        False,
+    )
+
+
+def test_active_incident_notified_severity_bitflip_is_quarantined_without_replay(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "missing.json"
+    proven_checks(monkeypatch)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": len(sent)}},
+    )
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    for _ in range(3):
+        monitor.run(run_args)
+    assert len(sent) == 1
+
+    state = json.loads(run_args.state.read_text())
+    incident = next(iter(state["active_incidents"].values()))
+    assert incident["notified_severity"] == "critical"
+    incident["notified_severity"] = "warning"
+    run_args.state.write_text(json.dumps(state))
+
+    quarantined, code = monitor.run(run_args)
+
+    assert code == 3
+    assert len(sent) == 1
+    assert quarantined["notification"] is None
+    assert quarantined["notification_quarantine"]["active"] is True
+    assert quarantined["notification_quarantine"]["integrity_detail"] == (
+        "state_integrity_mismatch"
+    )
+
+
+def test_signed_bad_counter_type_enters_quarantine_instead_of_crashing(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "health.json"
+    watched.write_text("{}\n")
+    proven_checks(monkeypatch)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": len(sent)}},
+    )
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    monitor.run(run_args)
+
+    state = json.loads(run_args.state.read_text())
+    state["consecutive_failures"] = "not-an-integer"
+    state = monitor.seal_state(monitor.state_integrity_material(state))
+    run_args.state.write_text(json.dumps(state))
+
+    quarantined, code = monitor.run(run_args)
+
+    assert code == 3
+    assert sent == []
+    assert quarantined["status"] == "BROKEN"
+    assert quarantined["notification"] is None
+    assert quarantined["notification_quarantine"]["active"] is True
+    assert quarantined["notification_quarantine"]["integrity_detail"] == (
+        "consecutive_failures_invalid"
+    )
+    persisted = json.loads(run_args.state.read_text())
+    assert monitor.validate_state_integrity(persisted, state_exists=True) == (
+        None,
+        False,
+    )
+
+
+def test_every_atomic_state_write_is_integrity_sealed(tmp_path, monkeypatch) -> None:
+    watched = tmp_path / "missing.json"
+    proven_checks(monkeypatch)
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, _text: {"ok": True, "result": {"message_id": 1}},
+    )
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    original_atomic = monitor.atomic_json
+    captured: list[dict] = []
+
+    def capture_atomic(path: Path, value: dict) -> None:
+        captured.append(json.loads(json.dumps(value)))
+        original_atomic(path, value)
+
+    monkeypatch.setattr(monitor, "atomic_json", capture_atomic)
+    monitor.run(run_args)
+    monitor.run(run_args)
+    monitor.run(run_args)
+
+    # One write per cycle plus the durable pre-send arm on the alerting cycle.
+    assert len(captured) == 4
+    for state in captured:
+        assert state["state_integrity"]["algorithm"] == "sha256"
+        assert monitor.validate_state_integrity(state, state_exists=True) == (
+            None,
+            False,
+        )
+
+
+def test_corrupt_state_during_healthy_bootstrap_blocks_test_delivery(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "health.json"
+    watched.write_text("{}\n")
+    proven_checks(monkeypatch)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": 1}},
+    )
+    run_args = args(tmp_path, watched)
+    run_args.test_delivery = True
+    run_args.state.write_text("[]\n")
+
+    quarantined, code = monitor.run(run_args)
+
+    assert code == 3
+    assert sent == []
+    assert quarantined["status"] == "BROKEN"
+    assert quarantined["notification"] is None
+    assert quarantined["test_delivery_sent"] is False
+    assert quarantined["notification_quarantine"]["active"] is True
+    assert quarantined["notification_quarantine"]["clean_cycles"] == 1
+
+
+def test_quarantine_releases_quietly_then_future_incident_can_page(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "missing.json"
+    proven_checks(monkeypatch)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": len(sent)}},
+    )
+    run_args = args(tmp_path, watched)
+    run_args.send = True
+    for _ in range(3):
+        monitor.run(run_args)
+    assert len(sent) == 1
+
+    run_args.state.write_text("{corrupt\n")
+    quarantined, _ = monitor.run(run_args)
+    still_failed, _ = monitor.run(run_args)
+    assert quarantined["notification_quarantine"]["active"] is True
+    assert still_failed["notification_quarantine"]["clean_cycles"] == 0
+    assert len(sent) == 1
+
+    watched.write_text("{}\n")
+    first_clean, first_code = monitor.run(run_args)
+    released, released_code = monitor.run(run_args)
+    assert first_code == 3
+    assert first_clean["notification_quarantine"]["active"] is True
+    assert first_clean["notification_quarantine"]["clean_cycles"] == 1
+    assert released_code == 0
+    assert released["status"] == "PROVEN"
+    assert released["notification"] is None
+    assert released["alert_open"] is False
+    assert released["notification_quarantine"]["active"] is False
+    assert released["notification_quarantine"]["clean_cycles"] == 2
+    assert released["notification_quarantine"]["released_at_utc"]
+    assert len(sent) == 1  # no false recovery
+
+    watched.unlink()
+    first_new, _ = monitor.run(run_args)
+    second_new, _ = monitor.run(run_args)
+    third_new, third_code = monitor.run(run_args)
+    assert first_new["notification"] is None
+    assert second_new["notification"] is None
+    assert third_code == 2
+    assert third_new["notification"]["kind"] == "failure"
+    assert len(sent) == 2
+
+
+def test_projection_warmup_is_non_pageable_but_actual_disk_still_pages(
+    tmp_path, monkeypatch
+) -> None:
+    watched = tmp_path / "health.json"
+    watched.write_text("{}\n")
+    proven_checks(monkeypatch)
+    sent: list[str] = []
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda _env, text: sent.append(text)
+        or {"ok": True, "result": {"message_id": len(sent)}},
+    )
+    actual_disk = {
+        "name": "disk_capacity",
+        "path": "/",
+        "status": "PROVEN",
+        "reason": None,
+        "used_percent": 83.0,
+    }
+    monkeypatch.setattr(
+        monitor,
+        "disk_probe",
+        lambda *_args, **_kwargs: dict(actual_disk),
+    )
+    monkeypatch.setattr(
+        monitor,
+        "disk_projection_probe",
+        lambda *_args, **_kwargs: {
+            "name": "disk_capacity_projection",
+            "path": "/",
+            "status": "NO_EVIDENCE",
+            "reason": "disk_projection_warmup",
+        },
+    )
+    run_args = args(tmp_path, watched)
+    run_args.disk = [(Path("/"), 88.0, 92.0)]
+    run_args.disk_projection = [
+        (Path("/"), 88.0, 92.0, (str(tmp_path / "books_{date}.jsonl"),))
+    ]
+    run_args.send = True
+
+    for _ in range(4):
+        warmup, code = monitor.run(run_args)
+    assert code == 0
+    assert warmup["status"] == "PROVEN"
+    assert warmup["consecutive_failures"] == 0
+    assert len(warmup["non_pageable_checks"]) == 1
+    assert sent == []
+
+    actual_disk.update(
+        status="BROKEN",
+        reason="disk_capacity_warning",
+        used_percent=89.0,
+    )
+    monitor.run(run_args)
+    monitor.run(run_args)
+    actual_warning, code = monitor.run(run_args)
+    assert code == 2
+    assert actual_warning["notification"]["kind"] == "failure"
+    assert len(sent) == 1
+
+
 def test_test_delivery_is_exactly_once(tmp_path, monkeypatch) -> None:
     watched = tmp_path / "health.json"
     watched.write_text("{}\n")

@@ -424,7 +424,7 @@
     },
     {
       "path": "work/polymeteo_deadman_monitor.py",
-      "sha256": "323a544ae3e928070a4bd0854d76105da3450a4a346be392a58beff100cf09c1"
+      "sha256": "afe722d89228e63d0a874d05ba314491f12e9490011c9ea137accabde14ff03b"
     },
     {
       "path": "deploy/systemd/polymeteo-deadman-68.service",
@@ -555,7 +555,7 @@
       "sha256": "717d29e81110f02446ed763c1aa376ce926bd75d27114d79a510fc2f2c1817eb"
     }
   ],
-  "manifest_id": "polymeteo-journal-compaction-v1-20260809",
+  "manifest_id": "polymeteo-journal-compaction-deadman-v1-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

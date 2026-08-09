@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-journal-compaction-v1-20260809",
+  "manifest_id": "server68-journal-compaction-deadman-v1-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "963d6d293c4dfb1fbe2d9fce0fffe6a332f7a32bc0abfbe5c86f6675d6ab9bd1"
+      "sha256": "813124b59c060b3f7d6b9b4970c792e1de48ad07cde9ea7a2cdafd125b167dac"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -317,7 +317,7 @@
     },
     {
       "path": "work/polymeteo_deadman_monitor.py",
-      "sha256": "323a544ae3e928070a4bd0854d76105da3450a4a346be392a58beff100cf09c1"
+      "sha256": "afe722d89228e63d0a874d05ba314491f12e9490011c9ea137accabde14ff03b"
     },
     {
       "installed_path": "/etc/systemd/system/polymeteo-deadman-68.service",
