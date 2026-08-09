@@ -1,12 +1,12 @@
 {
   "schema_version": "runtime_code_identity_manifest_v1",
-  "manifest_id": "server68-generation-chained-books-20260808",
+  "manifest_id": "server68-wu-open-summary-positive-gate-20260809",
   "canonical_base_commit": "0e3b7541",
   "mode": "paper_shadow_canary",
   "entries": [
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "dbffe0e598b4fc5d911a1ede1fdc0c08e5da6d318c239ff276bb6780fa367b25"
+      "sha256": "caf9b50d6b8a1541e3a096647f086c25fa4ae8c18368d54d3fed650a47895237"
     },
     {
       "path": "config/early_tail_value_shadow_v1.json",
@@ -30,7 +30,7 @@
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "39b8ad8ca4db38a38d70db20b2817730ea3a54880b89c1ac2d035160245ceece"
+      "sha256": "3e9d6a675298724f5d80a29a26a2de4f57e8f46475d1a416834169b35c4786b2"
     },
     {
       "path": "core/early_tail_value_shadow_v1.py",

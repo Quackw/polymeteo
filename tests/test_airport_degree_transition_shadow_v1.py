@@ -1704,11 +1704,11 @@ def test_confirmed_fact_requires_settlement_source_candidate_bucket() -> None:
     assert result["single_monetary_shadow_selection"] is None
 
 
-def test_confirmed_fact_accepts_matching_settlement_source_running_max() -> None:
+def test_confirmed_fact_keeps_matching_open_daily_summary_observation_only() -> None:
     source = event()
     source["weather"].update({
         "official_history_running_daily_max_c": 31.0,
-        "official_history_confirm_status": "confirmed",
+        "official_history_confirm_status": "current_day_summary_open",
     })
 
     result = build_airport_transition_event(
@@ -1722,21 +1722,35 @@ def test_confirmed_fact_accepts_matching_settlement_source_running_max() -> None
     contract = result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"][
         "candidate"
     ]["monetary_shadow_contract"]
-    assert "settlement_source_candidate_bucket_not_confirmed" not in contract[
+    assert "settlement_source_candidate_bucket_not_confirmed" in contract[
         "reasons"
     ]
+    assert "open_day_daily_summary_not_station_observation_proof" in contract[
+        "reasons"
+    ]
+    assert contract["status"] == "OBSERVATION_ONLY"
     confirmation = contract["settlement_source_candidate_confirmation"]
     assert confirmation["status"] == "PROVEN"
+    assert confirmation["candidate_bucket_observed"] is True
+    assert confirmation["candidate_bucket_confirmed"] is True
+    assert confirmation["positive_yes_confirmation_status"] == "NO_EVIDENCE"
+    assert confirmation["positive_yes_candidate_bucket_confirmed"] is False
+    assert confirmation["daily_summary_observation_only"] is True
+    assert confirmation["positive_yes_confirmation_basis"] == (
+        "wu_daily_summary_open_observation_only"
+    )
     assert confirmation["confirmation_scope"] == "open_day_running_max"
     assert confirmation["source_finalized"] is False
     assert confirmation["terminal_bucket_guaranteed"] is False
     assert confirmation["open_day_revision_risk"] is True
     risk = contract["strategy_risk_diagnostics"]
-    assert risk["status"] == "PROVEN"
-    assert risk["risk_class"] == "OPEN_DAY_RUNNING_MAX_REVISION"
-    assert risk["risk_present"] is True
+    assert risk["status"] == "NO_EVIDENCE"
+    assert risk["risk_class"] == "OPEN_DAY_DAILY_SUMMARY_OBSERVATION_ONLY"
+    assert risk["risk_present"] is None
     assert risk["forward_revision_probability_status"] == "NO_EVIDENCE"
     assert risk["decision_influence"] is False
+    selection = result["single_monetary_shadow_selection"]
+    assert selection is None or selection["strategy"] != "CONFIRMED_FACT_LAG_YES"
 
 
 def test_finalized_settlement_source_confirmation_is_terminal() -> None:
@@ -1761,6 +1775,11 @@ def test_finalized_settlement_source_confirmation_is_terminal() -> None:
         "settlement_source_candidate_confirmation"
     ]
     assert confirmation["status"] == "PROVEN"
+    assert confirmation["positive_yes_confirmation_status"] == "PROVEN"
+    assert confirmation["positive_yes_candidate_bucket_confirmed"] is True
+    assert confirmation["positive_yes_confirmation_basis"] == (
+        "wu_station_observations_finalized"
+    )
     assert confirmation["confirmation_scope"] == "finalized_daily_max"
     assert confirmation["source_finalized"] is True
     assert confirmation["terminal_bucket_guaranteed"] is True
@@ -1812,6 +1831,70 @@ def test_hko_confirmation_uses_hko_running_max_not_vhhh() -> None:
     assert confirmation["station"] == "HKO"
     assert confirmation["running_daily_max_c"] == 31.2
     assert confirmation["candidate_bucket_market_unit"] == 31.0
+    assert confirmation["positive_yes_confirmation_status"] == "PROVEN"
+    assert confirmation["positive_yes_confirmation_basis"] == (
+        "hko_regional_observation_contract"
+    )
+
+
+@pytest.mark.parametrize(
+    ("station", "bucket"),
+    [("EHAM", 26.0), ("FACT", 18.0), ("CYYZ", 31.0), ("EPWA", 23.0)],
+)
+def test_august_8_open_summary_cases_cannot_open_confirmed_fact_money(
+    station: str, bucket: float,
+) -> None:
+    source = event()
+    source.update({"icao": station, "city": station})
+    source["weather"].update({
+        "market_station": station,
+        "settlement_station": station,
+        "current_temp_c": bucket - 1.0,
+        "running_daily_max_c": bucket,
+        "operational_running_daily_max_c": bucket,
+        "official_history_running_daily_max_c": bucket,
+        "official_history_finalized": False,
+        "official_history_confirm_status": "current_day_summary_open",
+        "aviation_context": {
+            "station": station,
+            "running_daily_max_c": bucket,
+            "observation_utc": "2026-08-03T13:59:00+00:00",
+            "decision_influence": False,
+        },
+    })
+    current = source["ladder_roles"]["current_yes"]
+    current.update({
+        "bucket_label": str(int(bucket)),
+        "bucket_market_unit": bucket,
+    })
+    source["probability_surface"]["rows"] = [
+        {"bucket_label": str(int(bucket)), "probability": .80},
+        {"bucket_label": str(int(bucket + 1.0)), "probability": .15},
+        {"bucket_label": str(int(bucket + 2.0)), "probability": .05},
+    ]
+
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+
+    candidate = result["strategy_observations"]["CONFIRMED_FACT_LAG_YES"][
+        "candidate"
+    ]
+    confirmation = candidate["monetary_shadow_contract"][
+        "settlement_source_candidate_confirmation"
+    ]
+    assert candidate["bucket_label"] == str(int(bucket))
+    assert candidate["monetary_shadow_contract"]["status"] == (
+        "OBSERVATION_ONLY"
+    )
+    assert confirmation["candidate_bucket_observed"] is True
+    assert confirmation["positive_yes_candidate_bucket_confirmed"] is False
+    selection = result["single_monetary_shadow_selection"]
+    assert selection is None or selection["strategy"] != "CONFIRMED_FACT_LAG_YES"
 
 
 def test_before_window_near_p10_retains_warming_but_cannot_move_money() -> None:

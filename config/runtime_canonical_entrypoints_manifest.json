@@ -2,7 +2,7 @@
   "entries": [
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
-      "sha256": "39b8ad8ca4db38a38d70db20b2817730ea3a54880b89c1ac2d035160245ceece"
+      "sha256": "3e9d6a675298724f5d80a29a26a2de4f57e8f46475d1a416834169b35c4786b2"
     },
     {
       "path": "deploy/bin/pull_executor_state.py",
@@ -443,7 +443,7 @@
       "sha256": "9901b32e169788f78f5561007baf31f27e6ebd5af642a0c2d801df0ce83c686e"
     }
   ],
-  "manifest_id": "polymeteo-generation-chained-books-20260808",
+  "manifest_id": "polymeteo-wu-open-summary-positive-gate-20260809",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

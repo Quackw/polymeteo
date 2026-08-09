@@ -16,7 +16,7 @@ from core.degree_transition_shadow_contract import taker_fee
 
 
 SCHEMA_VERSION = "airport_degree_transition_shadow_event_v1"
-MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v8"
+MONEY_CONTRACT_VERSION = "airport_transition_money_contract_v9"
 STRATEGIES = (
     "PRE_HIT_NEXT_YES",
     "REHEAT_REVERSAL_YES",
@@ -416,7 +416,15 @@ def _same_station_aviation_physical_bucket(
 def _settlement_source_candidate_confirmation(
     event: Mapping[str, Any], candidate: Mapping[str, Any],
 ) -> dict[str, Any]:
-    """Require the settlement-source running maximum for exact-bucket money."""
+    """Separate an observed open-day bucket from positive YES proof.
+
+    The WU daily-summary endpoint is valuable adverse evidence: if it reports
+    that an upper bucket was already reached, a paper NO must not silently
+    ignore it.  It is not, however, the station-observation backend used by
+    the official closeout.  During an open day the summary can be revised by a
+    full exact-degree bucket.  Therefore it may block an unsafe NO, but it may
+    not positively authorize ``CONFIRMED_FACT_LAG_YES``.
+    """
 
     weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
     date_aligned = weather.get("date_aligned") is True
@@ -464,9 +472,24 @@ def _settlement_source_candidate_confirmation(
                 == math.floor(bucket_value + 0.5)
             )
     source_finalized = weather.get("official_history_finalized") is True
+    history_confirm_status = str(
+        weather.get("official_history_confirm_status") or "source_missing"
+    )
     confirmation_scope = (
         "finalized_daily_max"
         if source_finalized else "open_day_running_max"
+    )
+    # HKO has a dedicated regional-observation contract and is not backed by
+    # the WU daily-summary path repaired here.  For ordinary WU markets,
+    # positive exact-degree YES proof requires the finalized station-day
+    # observation result.  A future intraday station-observation collector can
+    # expose an explicit settlement-observation proof without reusing the
+    # preliminary summary flag.
+    positive_yes_confirmed = bool(
+        confirmed and (station == "HKO" or source_finalized)
+    )
+    open_summary_observation_only = bool(
+        station != "HKO" and confirmed and not source_finalized
     )
     return {
         "status": "PROVEN" if confirmed else "NO_EVIDENCE",
@@ -486,7 +509,30 @@ def _settlement_source_candidate_confirmation(
             if value_market_unit is not None else None
         ),
         "candidate_bucket_market_unit": bucket_value,
+        "candidate_bucket_observed": confirmed,
         "candidate_bucket_confirmed": confirmed,
+        "positive_yes_confirmation_status": (
+            "PROVEN" if positive_yes_confirmed else "NO_EVIDENCE"
+        ),
+        "positive_yes_candidate_bucket_confirmed": positive_yes_confirmed,
+        "positive_yes_confirmation_reason": (
+            "candidate_confirmed_by_finalized_settlement_station_observations"
+            if positive_yes_confirmed and station != "HKO" else
+            "candidate_confirmed_by_hko_regional_observation_contract"
+            if positive_yes_confirmed else
+            "open_day_daily_summary_is_observation_only_not_positive_yes_proof"
+            if open_summary_observation_only else
+            "candidate_not_confirmed_by_settlement_station_observations"
+        ),
+        "positive_yes_confirmation_basis": (
+            "wu_station_observations_finalized"
+            if positive_yes_confirmed and station != "HKO" else
+            "hko_regional_observation_contract"
+            if positive_yes_confirmed else
+            "wu_daily_summary_open_observation_only"
+            if open_summary_observation_only else None
+        ),
+        "daily_summary_observation_only": open_summary_observation_only,
         # PROVEN means that the candidate matches the causally observed
         # settlement-source value.  It must not be confused with proof of the
         # terminal daily maximum while the provider still marks the day open.
@@ -494,9 +540,7 @@ def _settlement_source_candidate_confirmation(
         "source_finalized": source_finalized,
         "terminal_bucket_guaranteed": bool(confirmed and source_finalized),
         "open_day_revision_risk": bool(confirmed and not source_finalized),
-        "official_history_confirm_status": weather.get(
-            "official_history_confirm_status"
-        ),
+        "official_history_confirm_status": history_confirm_status,
         "decision_influence": False,
     }
 
@@ -933,9 +977,11 @@ def monetary_shadow_contract(
     )
     if strategy == "CONFIRMED_FACT_LAG_YES":
         confirmation_proven = bool(
-            settlement_confirmation.get("status") == "PROVEN"
-            and settlement_confirmation.get("candidate_bucket_confirmed")
-            is True
+            settlement_confirmation.get("positive_yes_confirmation_status")
+            == "PROVEN"
+            and settlement_confirmation.get(
+                "positive_yes_candidate_bucket_confirmed"
+            ) is True
         )
         open_day_revision_risk = bool(
             confirmation_proven
@@ -946,6 +992,10 @@ def monetary_shadow_contract(
             "risk_class": (
                 "OPEN_DAY_RUNNING_MAX_REVISION"
                 if open_day_revision_risk else
+                "OPEN_DAY_DAILY_SUMMARY_OBSERVATION_ONLY"
+                if settlement_confirmation.get(
+                    "daily_summary_observation_only"
+                ) is True else
                 "FINALIZED_DAILY_MAX" if settlement_confirmation.get(
                     "source_finalized"
                 ) is True else "SOURCE_BUCKET_NOT_CONFIRMED"
@@ -969,6 +1019,10 @@ def monetary_shadow_contract(
             ),
             "reason": "open_day_max_can_be_revised_before_official_final"
             if open_day_revision_risk else
+            "open_day_daily_summary_cannot_confirm_positive_exact_degree_yes"
+            if settlement_confirmation.get(
+                "daily_summary_observation_only"
+            ) is True else
             "official_daily_max_is_finalized" if settlement_confirmation.get(
                 "source_finalized"
             ) is True else "candidate_not_confirmed_by_settlement_source",
@@ -1050,8 +1104,14 @@ def monetary_shadow_contract(
         # will stop there.  Exact-bucket money waits for post-peak cooling.
         if not (phase == "AFTER_EXPECTED_WINDOW" and verdict == "COOLING_STARTED"):
             reasons.append("exact_bucket_can_still_overshoot")
-        if not settlement_confirmation["candidate_bucket_confirmed"]:
+        if not settlement_confirmation[
+            "positive_yes_candidate_bucket_confirmed"
+        ]:
             reasons.append("settlement_source_candidate_bucket_not_confirmed")
+        if settlement_confirmation.get("daily_summary_observation_only") is True:
+            reasons.append(
+                "open_day_daily_summary_not_station_observation_proof"
+            )
     elif strategy == "OVERSHOOT_ROTATION":
         if verdict != "HEATING_CONTINUES":
             reasons.append("continued_heating_not_confirmed")
