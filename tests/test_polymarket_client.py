@@ -59,6 +59,8 @@ class PolymarketClientTests(unittest.TestCase):
                 "title": "Highest temperature in London on May 20, 2026",
                 "active": False,
                 "closed": True,
+                "description": "Resolution is based on Weather Underground station EGLC.",
+                "resolutionSource": "https://www.wunderground.com/history/daily/gb/london/EGLC",
                 "markets": [
                     {
                         "slug": "child-18c",
@@ -85,6 +87,8 @@ class PolymarketClientTests(unittest.TestCase):
         self.assertEqual(topology.open_child_market_count, 1)
         self.assertEqual(topology.child_markets[0].unit, "C")
         self.assertTrue(topology.child_markets[0].child_market_open)
+        self.assertEqual(topology.resolution_source, "https://www.wunderground.com/history/daily/gb/london/EGLC")
+        self.assertIn("station EGLC", topology.rule_text)
 
     def test_visible_weather_page_slug_extraction(self):
         html = '<a href="/event/highest-temperature-in-london-on-may-20-2026">London</a>'

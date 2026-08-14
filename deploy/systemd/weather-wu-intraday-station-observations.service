@@ -14,7 +14,7 @@ LoadCredential=wu_history_api_key:/etc/polymeteo/wu_history_api_key
 Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-wu-intraday-station-observations
 RuntimeDirectoryPreserve=yes
-ExecStart=/usr/bin/flock --wait 30 /run/weather-wu-intraday-station-observations/capture.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/capture_wu_intraday_station_observations.py --active-targets /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/active_source_targets.json --priority-events /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json --state /opt/weather-hunt/new-chat/outputs/wu_intraday_station_observations/state.json --output /opt/weather-hunt/new-chat/outputs/wu_intraday_station_observations/latest.json --journal /opt/weather-hunt/new-chat/outputs/wu_intraday_station_observations/journal.jsonl --limit 8 --timeout 20 --max-observation-age-seconds 5400
+ExecStart=/usr/bin/flock --wait 30 /run/weather-wu-intraday-station-observations/capture.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/capture_wu_intraday_station_observations.py --active-targets /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/active_source_targets.json --priority-events /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json --priority-events /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json --state /opt/weather-hunt/new-chat/outputs/wu_intraday_station_observations/state.json --output /opt/weather-hunt/new-chat/outputs/wu_intraday_station_observations/latest.json --journal /opt/weather-hunt/new-chat/outputs/wu_intraday_station_observations/journal.jsonl --limit 8 --timeout 20 --max-observation-age-seconds 5400
 Nice=19
 CPUQuota=15%
 MemoryMax=192M
@@ -30,6 +30,6 @@ ProtectKernelTunables=true
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
 RestrictSUIDSGID=true
 LockPersonality=true
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work/capture_wu_intraday_station_observations.py /opt/weather-hunt/new-chat/work/wu_registry.py /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/active_source_targets.json /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/capture_wu_intraday_station_observations.py /opt/weather-hunt/new-chat/work/wu_registry.py /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/active_source_targets.json /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/wu_intraday_station_observations
 InaccessiblePaths=/root/.ssh /root/.config

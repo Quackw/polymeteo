@@ -80,8 +80,9 @@ def test_redundant_us_ladder_capture_is_bounded_below_primary_cadence() -> None:
 def test_noncritical_research_timers_are_staggered_and_not_subminute() -> None:
     expected = {
         "weather-strategy-arbiter.timer": "*:08,23,38,53:00",
-        "weather-next-degree-limit-entry-shadow.timer": "*:10,25,40,55:00",
-        "weather-compact-portfolio-execution-shadow.timer": "*:12,27,42,57:00",
+        "weather-next-degree-limit-entry-shadow.timer": "*:39:00",
+        "weather-compact-portfolio-execution-shadow.timer": "*:47:00",
+        "weather-weatherbuck-early-paper.timer": "*:12,42:00",
     }
     for name, cadence in expected.items():
         text = (ROOT / "deploy/systemd" / name).read_text(encoding="utf-8")

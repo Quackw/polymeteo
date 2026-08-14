@@ -33,7 +33,7 @@ OUTPUT_CSV = ANALYSIS_DIR / "telegram_alert_inventory_board.csv"
 
 FRESH_MINUTES = 30.0
 STALE_MINUTES = 180.0
-ACTIVE_AUTO_TELEGRAM_SURFACES = {"weather_brain_pre_flip_telegram", "weather_brain_strict_paper_telegram"}
+ACTIVE_AUTO_TELEGRAM_SURFACES = {"paper_model_signal_publisher"}
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,24 @@ class Surface:
 
 
 SURFACES: tuple[Surface, ...] = (
+    Surface(
+        name="paper_model_signal_publisher",
+        category="scheduled_signal_publisher",
+        notes=(
+            "The only scheduled primary-chat writer: new fully verified paper "
+            "model signals, one candidate per card."
+        ),
+    ),
+    Surface(
+        name="deadman_68_local_only",
+        category="local_monitor",
+        notes="Server-68 dead-man incidents stay in the local journal; Telegram is disabled.",
+    ),
+    Surface(
+        name="deadman_174_local_only",
+        category="local_monitor",
+        notes="Server-174 dead-man incidents stay in the local journal; Telegram is disabled.",
+    ),
     Surface(
         name="unified_runtime_outbound",
         category="runtime_gate",
@@ -279,6 +297,8 @@ def blocked_reason(
     gate: Mapping[str, Any],
     summary: Mapping[str, Any],
 ) -> str:
+    if surface.category == "local_monitor":
+        return "local_only_no_telegram"
     if surface.category in {"card_renderer", "manual_cli_alert"}:
         if not gate.get("telegram_outbound_enabled"):
             return "global_telegram_outbound_disabled"
@@ -391,6 +411,8 @@ def build_row(surface: Surface, *, board_generated_at: str, gate: Mapping[str, A
             )
         elif surface.category in {"card_renderer", "manual_cli_alert"}:
             enabled = None
+        elif surface.category == "local_monitor":
+            enabled = True
         else:
             enabled = bool(gate.get("telegram_outbound_enabled") and gate.get("telegram_ready") and gate.get("project_alerts_enabled"))
         reason = blocked_reason(
@@ -416,7 +438,11 @@ def build_row(surface: Surface, *, board_generated_at: str, gate: Mapping[str, A
             "age_min": None,
             "freshness": "static_or_runtime",
             "enabled": enabled,
-            "effective_enabled": False if surface.category in {"card_renderer", "manual_cli_alert"} else enabled,
+            "effective_enabled": (
+                False
+                if surface.category in {"card_renderer", "manual_cli_alert", "local_monitor"}
+                else enabled
+            ),
             "candidates": 0,
             "selected": 0,
             "sent": 0,
@@ -494,7 +520,14 @@ def build_payload(*, generated_at_utc: str | None = None) -> dict[str, Any]:
     fresh_rows = [row for row in out_rows if row.get("freshness") == "fresh"]
     stale_rows = [row for row in out_rows if row.get("freshness") == "stale"]
     active_auto_rows = [row for row in out_rows if row.get("surface") in ACTIVE_AUTO_TELEGRAM_SURFACES]
-    new_signal_row = next((row for row in active_auto_rows if row.get("surface") == "weather_brain_pre_flip_telegram"), {})
+    new_signal_row = next(
+        (
+            row
+            for row in active_auto_rows
+            if row.get("surface") == "paper_model_signal_publisher"
+        ),
+        active_auto_rows[0] if active_auto_rows else {},
+    )
     if not gate.get("telegram_ready"):
         signal_system_status = "blocked_missing_telegram_credentials"
     elif not gate.get("telegram_outbound_enabled"):

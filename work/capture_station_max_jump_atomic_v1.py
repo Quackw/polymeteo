@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import time
 from typing import Any, Callable
 from zoneinfo import ZoneInfo
 
@@ -28,7 +29,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.atomic_probability_passport import build_atomic_probability_passport
-from forecast.normal_bucket_probabilities import load_normal_error_calibration
+from forecast.normal_bucket_probabilities import (
+    load_normal_error_calibration,
+    load_run_matched_normal_error_calibration,
+)
 from work.capture_temperature_ladder_books import capture as capture_ladder
 from work.wu_registry import WU_META
 
@@ -36,6 +40,17 @@ from work.wu_registry import WU_META
 SCHEMA_VERSION = "station_max_jump_atomic_v1"
 REQUEST_SCHEMA_VERSION = "station_max_jump_atomic_request_v1"
 MAX_REQUESTS_PER_RUN = 4
+SOURCE_SYNC_RETRY_ATTEMPTS = 3
+SOURCE_SYNC_RETRY_DELAY_SECONDS = 8.0
+SOURCE_SYNC_RETRY_REASONS = {"atomic_weather_does_not_include_trigger_max"}
+PENDING_RETRY_REASONS = {
+    "atomic_event_source_incomplete",
+    "atomic_weather_does_not_include_trigger_max",
+    "exact_station_date_event_missing_or_duplicate",
+}
+MAX_PENDING_RETRY_ATTEMPTS = 12
+MAX_PENDING_RETRY_AGE_SECONDS = 30 * 60
+MAX_TEMPERATURE_ROUNDING_EPSILON_C = 0.001
 REQUIRED_ROLES = (
     "current_yes", "current_no", "higher_step_1_yes", "higher_step_2_yes",
 )
@@ -48,6 +63,14 @@ SAFETY = {
     "live_changed": False,
     "risk_changed": False,
 }
+TIMING_SNAPSHOT_SCHEMA = "station_max_jump_peak_timing_snapshot_v1"
+TIMING_PHASES = {
+    "BEFORE_EXPECTED_WINDOW",
+    "EXPECTED_PEAK_WINDOW",
+    "INSIDE_EXPECTED_WINDOW",
+    "AFTER_EXPECTED_WINDOW",
+}
+MAX_TIMING_AS_OF_AGE_SECONDS = 20 * 60
 
 
 def utc_now() -> datetime:
@@ -121,6 +144,67 @@ def read_state(path: Path) -> dict[str, Any]:
     except (OSError, json.JSONDecodeError):
         return {}
     return payload if isinstance(payload, dict) else {}
+
+
+def causal_timing_snapshot(
+    path: Path | None,
+    *,
+    station: str,
+    local_date: str,
+    captured_at: datetime,
+) -> dict[str, Any]:
+    """Freeze only timing evidence already knowable before the jump book capture."""
+
+    reasons: list[str] = []
+    state = read_state(path) if path is not None else {}
+    if state.get("schema_version") != "peak_timing_shadow_state_v2":
+        reasons.append("timing_state_schema_mismatch")
+    rows = state.get("rows") if isinstance(state.get("rows"), list) else []
+    matches = [
+        row for row in rows
+        if isinstance(row, dict)
+        and str(row.get("station") or "").upper() == station.upper()
+        and str(row.get("local_date") or "") == local_date
+    ]
+    if len(matches) != 1:
+        reasons.append("timing_station_date_missing_or_duplicate")
+        row: dict[str, Any] = {}
+    else:
+        row = dict(matches[0])
+    as_of = _time(row.get("as_of_utc"))
+    cutoff = _time(row.get("source_cutoff_utc"))
+    if as_of is None or cutoff is None:
+        reasons.append("timing_causal_clock_missing")
+    else:
+        if cutoff > as_of:
+            reasons.append("timing_source_cutoff_after_as_of")
+        if as_of > captured_at or cutoff > captured_at:
+            reasons.append("timing_evidence_after_jump_capture")
+        if (captured_at - as_of).total_seconds() > MAX_TIMING_AS_OF_AGE_SECONDS:
+            reasons.append("timing_snapshot_stale")
+    phase = str(row.get("phase") or "")
+    if phase not in TIMING_PHASES:
+        reasons.append("timing_phase_invalid")
+    normalized_phase = (
+        "EXPECTED_PEAK_WINDOW" if phase == "INSIDE_EXPECTED_WINDOW" else phase
+    )
+    return {
+        "schema_version": TIMING_SNAPSHOT_SCHEMA,
+        "status": "PROVEN" if not reasons else "NO_EVIDENCE",
+        "reasons": sorted(set(reasons)),
+        "station": station.upper(),
+        "local_date": local_date,
+        "captured_at_utc": captured_at.isoformat(),
+        "phase": normalized_phase or None,
+        "fifth_layer_verdict": row.get("fifth_layer_verdict"),
+        "as_of_utc": row.get("as_of_utc"),
+        "source_cutoff_utc": row.get("source_cutoff_utc"),
+        "minutes_to_peak": row.get("minutes_to_peak"),
+        "expected_peak_local": row.get("expected_peak_local"),
+        "watch_status": row.get("watch_status"),
+        "uncertainty_reasons": row.get("uncertainty_reasons") or [],
+        "decision_influence": False,
+    }
 
 
 def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
@@ -237,6 +321,15 @@ def build_atomic(source: dict[str, Any], reference: datetime) -> dict[str, Any]:
         calibration_loader=lambda station, local_date: load_normal_error_calibration(
             station, target_local_date=local_date,
         ),
+        run_matched_calibration_loader=(
+            lambda station, local_date, station_timezone, provenance:
+            load_run_matched_normal_error_calibration(
+                station,
+                target_local_date=local_date,
+                station_timezone=station_timezone,
+                forecast_run_provenance=provenance,
+            )
+        ),
         reference_utc=reference,
         max_snapshot_age_minutes=20.0,
     )
@@ -256,7 +349,11 @@ def validate_atomic(
     reasons: list[str] = []
     if len(events) != 1:
         reasons.append("exact_station_date_event_missing_or_duplicate")
-        return "BROKEN", reasons, events[0] if events else None
+        # A connection-hub refresh may temporarily publish a healthy but
+        # incomplete roster.  That is missing evidence, not proof that the
+        # jump request itself is malformed.  The outer lifecycle retains the
+        # request and retries it after the quote-cache changes.
+        return "NO_EVIDENCE", reasons, events[0] if events else None
     event = events[0]
     if event.get("source_status") != "complete":
         reasons.append("atomic_event_source_incomplete")
@@ -277,15 +374,28 @@ def validate_atomic(
         if new_native is not None and request.get("native_unit") == "F"
         else new_native
     )
-    if running_c is None or new_c is None or running_c + 1e-6 < new_c:
+    if (
+        running_c is None
+        or new_c is None
+        or running_c + MAX_TEMPERATURE_ROUNDING_EPSILON_C < new_c
+    ):
         reasons.append("atomic_weather_does_not_include_trigger_max")
     roles = event.get("ladder_roles") if isinstance(event.get("ladder_roles"), dict) else {}
+    expected_sides = {
+        "current_yes": "YES",
+        "current_no": "NO",
+        "higher_step_1_yes": "YES",
+        "higher_step_2_yes": "YES",
+    }
     for role in REQUIRED_ROLES:
         quote = roles.get(role) if isinstance(roles.get(role), dict) else {}
         if quote.get("present") is not True:
             reasons.append(f"required_role_missing:{role}")
         elif str(quote.get("capture_generation_id") or "") != generation:
             reasons.append(f"required_role_generation_mismatch:{role}")
+        expected_side = expected_sides[role]
+        if str(quote.get("side") or "") != expected_side:
+            reasons.append(f"required_role_side_mismatch:{role}")
     status = "PROVEN" if not reasons else "NO_EVIDENCE"
     return status, sorted(set(reasons)), event
 
@@ -298,8 +408,13 @@ def process_request(
     reference: datetime,
     workers: int,
     timeout: float,
+    timing: Path | None = None,
     ladder_capture: Callable[..., dict[str, Any]] = capture_ladder,
     atomic_builder: Callable[[dict[str, Any], datetime], dict[str, Any]] = build_atomic,
+    source_sync_retry_attempts: int = SOURCE_SYNC_RETRY_ATTEMPTS,
+    source_sync_retry_delay_seconds: float = SOURCE_SYNC_RETRY_DELAY_SECONDS,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] = utc_now,
 ) -> dict[str, Any]:
     errors = request_errors(request, reference)
     request_id = str(request.get("request_id") or "missing")
@@ -319,31 +434,72 @@ def process_request(
     capture_dir = output_dir / "captures" / request_id
     books_dir = capture_dir / "books"
     try:
-        ladder_summary = ladder_capture(
-            cache,
-            books_dir,
-            workers,
-            timeout,
-            {local_date},
-            {station},
-            None,
-            None,
-        )
-        source = json.loads((books_dir / "latest.json").read_text(encoding="utf-8"))
-        atomic = atomic_builder(source, reference)
-        atomic["event_trigger"] = {
-            "schema_version": REQUEST_SCHEMA_VERSION,
-            "request_id": request_id,
-            "station": station,
-            "local_date": local_date,
-            "observed_at_utc": request.get("observed_at_utc"),
-            "captured_at_utc": request.get("captured_at_utc"),
-            "previous_max_native": request.get("previous_max_native"),
-            "new_max_native": request.get("new_max_native"),
-            "decision_influence": False,
-        }
-        atomic_json(capture_dir / "atomic.json", atomic)
-        status, reasons, event = validate_atomic(atomic, request)
+        attempts = max(1, min(int(source_sync_retry_attempts), 3))
+        retry_delay = max(0.0, min(float(source_sync_retry_delay_seconds), 30.0))
+        capture_attempts: list[dict[str, Any]] = []
+        timing_snapshot: dict[str, Any] = {}
+        ladder_summary: dict[str, Any] = {}
+        atomic: dict[str, Any] = {}
+        event: dict[str, Any] | None = None
+        status = "NO_EVIDENCE"
+        reasons: list[str] = []
+        for attempt_index in range(attempts):
+            attempt_reference = reference if attempt_index == 0 else clock()
+            if attempt_reference.tzinfo is None:
+                raise ValueError("source sync retry clock must be timezone-aware")
+            attempt_reference = attempt_reference.astimezone(timezone.utc)
+            timing_snapshot = causal_timing_snapshot(
+                timing,
+                station=station,
+                local_date=local_date,
+                captured_at=attempt_reference,
+            )
+            ladder_summary = ladder_capture(
+                cache,
+                books_dir,
+                workers,
+                timeout,
+                {local_date},
+                {station},
+                None,
+                None,
+            )
+            source = json.loads(
+                (books_dir / "latest.json").read_text(encoding="utf-8")
+            )
+            atomic = atomic_builder(source, attempt_reference)
+            atomic["event_trigger"] = {
+                "schema_version": REQUEST_SCHEMA_VERSION,
+                "request_id": request_id,
+                "station": station,
+                "local_date": local_date,
+                "observed_at_utc": request.get("observed_at_utc"),
+                "captured_at_utc": request.get("captured_at_utc"),
+                "previous_max_native": request.get("previous_max_native"),
+                "new_max_native": request.get("new_max_native"),
+                "decision_influence": False,
+            }
+            atomic_json(capture_dir / "atomic.json", atomic)
+            status, reasons, event = validate_atomic(atomic, request)
+            capture_attempts.append({
+                "attempt": attempt_index + 1,
+                "captured_at_utc": attempt_reference.isoformat(),
+                "status": status,
+                "reasons": reasons,
+                "capture_generation_id": (
+                    event.get("capture_generation_id")
+                    if isinstance(event, dict) else None
+                ),
+                "decision_influence": False,
+            })
+            retryable = bool(reasons) and set(reasons) <= SOURCE_SYNC_RETRY_REASONS
+            if status == "PROVEN" or not retryable or attempt_index + 1 >= attempts:
+                break
+            # Do not publish the too-early snapshot.  Give the independently
+            # collected station source a bounded chance to reach the atomic
+            # generation, then rebuild both weather and all four books.
+            shutil.rmtree(books_dir, ignore_errors=True)
+            sleep_fn(retry_delay)
         bundle_path = capture_dir / "evidence_bundle.json.gz"
         atomic_gzip_json(bundle_path, {
             "schema_version": "station_max_jump_atomic_evidence_bundle_v1",
@@ -351,6 +507,8 @@ def process_request(
             "ladder_summary": ladder_summary,
             "ladder_latest": source,
             "atomic_probability_passport": atomic,
+            "peak_timing_snapshot": timing_snapshot,
+            "capture_attempts": capture_attempts,
             "validation": {"status": status, "reasons": reasons},
             "safety": dict(SAFETY),
         })
@@ -393,6 +551,7 @@ def process_request(
         "ladder_summary": ladder_summary,
         "artifact": str(bundle_path),
         "artifact_compression": "gzip",
+        "capture_attempt_count": len(capture_attempts),
         "processed_at_utc": reference.isoformat(),
         "safety": dict(SAFETY),
     }
@@ -407,9 +566,14 @@ def run_cycle(
     limit: int = MAX_REQUESTS_PER_RUN,
     workers: int = 8,
     timeout: float = 8.0,
+    timing: Path | None = None,
     reference: datetime | None = None,
     ladder_capture: Callable[..., dict[str, Any]] = capture_ladder,
     atomic_builder: Callable[[dict[str, Any], datetime], dict[str, Any]] = build_atomic,
+    source_sync_retry_attempts: int = SOURCE_SYNC_RETRY_ATTEMPTS,
+    source_sync_retry_delay_seconds: float = SOURCE_SYNC_RETRY_DELAY_SECONDS,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] = utc_now,
 ) -> dict[str, Any]:
     now = reference or utc_now()
     previous = read_state(state_path)
@@ -417,11 +581,28 @@ def run_cycle(
     processed_ids = {
         str(value) for value in previous.get("processed_request_ids") or [] if value
     }
+    pending_rows = [
+        value for value in previous.get("pending_requests") or []
+        if isinstance(value, dict) and isinstance(value.get("request"), dict)
+    ]
+    run_limit = min(max(0, limit), MAX_REQUESTS_PER_RUN)
+    pending_now = pending_rows[:run_limit]
+    pending_later = pending_rows[run_limit:]
     rows, next_offset, failures = read_request_tail(
-        requests, offset, min(max(0, limit), MAX_REQUESTS_PER_RUN),
+        requests, offset, max(0, run_limit - len(pending_now)),
     )
     results = list(failures)
-    for request in rows:
+    next_pending = list(pending_later)
+    queue = [
+        (
+            value["request"],
+            int(value.get("attempt_count") or 0),
+            str(value.get("first_pending_at_utc") or now.isoformat()),
+        )
+        for value in pending_now
+    ]
+    queue.extend((request, 0, now.isoformat()) for request in rows)
+    for request, prior_attempts, first_pending_at in queue:
         request_id = str(request.get("request_id") or "")
         if request_id in processed_ids:
             results.append({
@@ -440,17 +621,53 @@ def run_cycle(
             reference=now,
             workers=workers,
             timeout=timeout,
+            timing=timing,
             ladder_capture=ladder_capture,
             atomic_builder=atomic_builder,
+            source_sync_retry_attempts=source_sync_retry_attempts,
+            source_sync_retry_delay_seconds=source_sync_retry_delay_seconds,
+            sleep_fn=sleep_fn,
+            clock=clock,
         )
+        attempt_count = prior_attempts + 1
+        result["request_attempt_count"] = attempt_count
+        reason_set = set(result.get("reasons") or [])
+        retryable = bool(reason_set) and reason_set <= PENDING_RETRY_REASONS
+        first_pending_time = _time(first_pending_at)
+        pending_age = (
+            (now - first_pending_time).total_seconds()
+            if first_pending_time is not None else MAX_PENDING_RETRY_AGE_SECONDS + 1
+        )
+        if (
+            retryable
+            and attempt_count < MAX_PENDING_RETRY_ATTEMPTS
+            and pending_age <= MAX_PENDING_RETRY_AGE_SECONDS
+        ):
+            result["retry_scheduled"] = True
+            result["retry_reason"] = "atomic_market_or_source_temporarily_incomplete"
+            next_pending.append({
+                "request": request,
+                "attempt_count": attempt_count,
+                "first_pending_at_utc": first_pending_at,
+                "last_attempt_at_utc": now.isoformat(),
+            })
+        else:
+            if retryable:
+                result["status"] = "BROKEN"
+                result["reasons"] = sorted(
+                    reason_set | {"transient_retry_budget_exhausted"}
+                )
+                result["retry_scheduled"] = False
+            processed_ids.add(request_id)
         results.append(result)
-        processed_ids.add(request_id)
     state = {
         "schema_version": "station_max_jump_atomic_state_v1",
         "updated_at_utc": now.isoformat(),
         "request_journal": str(requests),
         "request_journal_offset": next_offset,
         "processed_request_ids": sorted(processed_ids)[-5000:],
+        "pending_requests": next_pending,
+        "pending_request_count": len(next_pending),
         "last_results": results,
         "status_counts": {
             status: sum(row.get("status") == status for row in results)
@@ -479,18 +696,33 @@ def main() -> int:
         default=ROOT / "outputs" / "station_max_jump_atomic_v1",
     )
     parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument(
+        "--timing", type=Path,
+        default=ROOT / "outputs" / "peak_timing_shadow_v2" / "state.json",
+    )
     parser.add_argument("--limit", type=int, default=MAX_REQUESTS_PER_RUN)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--timeout", type=float, default=8.0)
+    parser.add_argument(
+        "--source-sync-retry-attempts", type=int,
+        default=SOURCE_SYNC_RETRY_ATTEMPTS,
+    )
+    parser.add_argument(
+        "--source-sync-retry-delay-seconds", type=float,
+        default=SOURCE_SYNC_RETRY_DELAY_SECONDS,
+    )
     args = parser.parse_args()
     result = run_cycle(
         requests=args.requests,
         state_path=args.state,
         output_dir=args.output_dir,
         cache=args.cache,
+        timing=args.timing,
         limit=args.limit,
         workers=args.workers,
         timeout=args.timeout,
+        source_sync_retry_attempts=args.source_sync_retry_attempts,
+        source_sync_retry_delay_seconds=args.source_sync_retry_delay_seconds,
     )
     print(json.dumps({
         "status_counts": result["status_counts"],

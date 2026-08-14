@@ -1,0 +1,30 @@
+[Unit]
+Description=Observe central receiver, conditional overshoot and adaptive minimum weather hypotheses
+After=weather-source-authority-audit-v1.service weather-peak-timing-shadow.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-architecture-repair-shadow-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-architecture-repair-shadow-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_architecture_repair_shadow_v1.py --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --atomic-archive-dir /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/archive --timing /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json --source-authority /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1
+TimeoutStartSec=180
+Nice=19
+CPUQuota=5%
+MemoryMax=160M
+MemorySwapMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core/degree_transition_shadow_contract.py /opt/weather-hunt/new-chat/work/build_weather_architecture_repair_shadow_v1.py /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/archive /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

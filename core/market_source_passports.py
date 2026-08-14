@@ -70,6 +70,17 @@ MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
         source_reporting_rule="reported_whole_degree",
         market_bucket_rule="nearest_integer",
     ),
+    "MPMG": MarketSourcePassport(
+        market_station="MPMG",
+        settlement_station="MPMG",
+        physical_pass_station="MPMG",
+        nearby_aviation_references=("MPTO",),
+        live_temperature_station="MPMG",
+        settlement_source="Weather Underground daily history / MPMG",
+        bucket_rule="reported_whole_degree",
+        source_reporting_rule="reported_whole_degree",
+        market_bucket_rule="nearest_integer",
+    ),
 }
 
 NOAA_WRH_SETTLEMENT_STATIONS = frozenset({"UUWW", "LLBG", "LTFM"})
@@ -84,6 +95,10 @@ _CITY_TO_MARKET_STATION: Mapping[str, str] = {
     "shenzhen": "ZGSZ",
     "шэньчжэнь": "ZGSZ",
     "шеньчжень": "ZGSZ",
+    "panama city": "MPMG",
+    "panamá city": "MPMG",
+    "panama": "MPMG",
+    "панама": "MPMG",
 }
 
 

@@ -805,7 +805,9 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         disk_projection_probe(path, warning, critical, patterns, now=checked_at)
         for path, warning, critical, patterns in getattr(args, "disk_projection", [])
     )
-    checks.append(telegram_route_probe(args.env_file))
+    local_only = getattr(args, "local_only", False) is True
+    if not local_only:
+        checks.append(telegram_route_probe(args.env_file))
     non_pageable_checks = [row for row in checks if is_non_pageable_check(row)]
     probe_failures = [
         row
@@ -1155,7 +1157,20 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
     elif eligible_incidents:
         eligible_rows = [row["source_row"] for row in eligible_incidents]
         notification_kind = "failure_update" if alert_open else "failure"
-        if args.send and not any(row["name"] == "telegram_route" for row in failures):
+        if local_only:
+            alert_open = True
+            notification = {
+                "kind": "local_failure_update" if notification_kind == "failure_update" else "local_failure",
+                "message_id": None,
+                "delivery_channel": "local_journal",
+                "incident_keys": [row["key"] for row in eligible_incidents],
+                "changes": [row["change"] for row in eligible_incidents],
+            }
+            for row in eligible_incidents:
+                incident_state = active_incidents[row["key"]]
+                incident_state["notified_severity"] = row["severity"]
+                incident_state["notified_at_utc"] = checked_at_iso
+        elif args.send and not any(row["name"] == "telegram_route" for row in failures):
             events = [row["delivery_event"] for row in eligible_incidents]
             alert_open_before_attempt = alert_open
             alert_open = True
@@ -1217,6 +1232,13 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         )
         if existing_recovery:
             delivery_error = "recovery_delivery_unknown_no_retry"
+            alert_open = False
+        elif local_only:
+            notification = {
+                "kind": "local_recovery",
+                "message_id": None,
+                "delivery_channel": "local_journal",
+            }
             alert_open = False
         elif args.send:
             recovery_event = {
@@ -1297,8 +1319,10 @@ def parser() -> argparse.ArgumentParser:
     result.add_argument("--env-file", type=Path, default=Path("/opt/polymeteo_executor/.env"))
     result.add_argument("--failure-threshold", type=int, default=3)
     result.add_argument("--recovery-threshold", type=int, default=2)
-    result.add_argument("--send", action="store_true")
-    result.add_argument("--test-delivery", action="store_true")
+    delivery = result.add_mutually_exclusive_group()
+    delivery.add_argument("--send", action="store_true")
+    delivery.add_argument("--test-delivery", action="store_true")
+    delivery.add_argument("--local-only", action="store_true")
     return result
 
 

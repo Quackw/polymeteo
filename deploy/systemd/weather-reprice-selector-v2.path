@@ -1,0 +1,9 @@
+[Unit]
+Description=Run calibrated weather selector after the paper lab state changes
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+Unit=weather-reprice-selector-v2.service
+
+[Install]
+WantedBy=multi-user.target

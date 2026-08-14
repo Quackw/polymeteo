@@ -1,0 +1,33 @@
+[Unit]
+Description=Prospective calibrated CORE and TAIL selector over weather reprice paper entries
+After=weather-reprice-strategy-lab-v1.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_reprice_selector_v2/state.json
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/flock --wait 20 /opt/weather-hunt/new-chat/outputs/weather_reprice_selector_v2/run.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_reprice_selector_v2.py --config /opt/weather-hunt/new-chat/config/weather_reprice_selector_v2.json --lab-state /opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json --state /opt/weather-hunt/new-chat/outputs/weather_reprice_selector_v2/state.json --output /opt/weather-hunt/new-chat/outputs/weather_reprice_selector_v2/latest.json
+TimeoutStartSec=180
+CPUQuota=5%
+MemoryMax=512M
+MemorySwapMax=128M
+PrivateNetwork=true
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_weather_reprice_selector_v2.py /opt/weather-hunt/new-chat/config/weather_reprice_selector_v2.json /opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/weather_reprice_selector_v2
+
+[Install]
+WantedBy=multi-user.target

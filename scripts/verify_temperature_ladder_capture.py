@@ -247,7 +247,7 @@ def role_statuses(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def inspect_snapshot(
     path: Path,
     *,
-    now: datetime,
+    now: datetime | None = None,
     max_age_minutes: float,
     include_role_observations: bool = True,
 ) -> dict[str, Any]:
@@ -265,6 +265,12 @@ def inspect_snapshot(
         return {"path": str(path), "status": "FAIL", "errors": [f"unreadable:{exc}"], "warnings": []}
     if not isinstance(payload, dict):
         return {"path": str(path), "status": "FAIL", "errors": ["root_not_object"], "warnings": []}
+    # Capture the evaluation clock only after the atomic snapshot has been
+    # read.  The main and US producers can replace their latest files while
+    # this verifier is streaming the other (much larger) snapshot.  Reusing a
+    # clock captured before both reads falsely makes the later replacement
+    # look as though it came from the future.
+    evaluated_at = now or datetime.now(timezone.utc)
     rows = payload.get("rows")
     if not isinstance(rows, list):
         rows = []
@@ -286,7 +292,9 @@ def inspect_snapshot(
         errors.append("captured_at_invalid")
         age_minutes = None
     else:
-        age_minutes = (now - captured.astimezone(timezone.utc)).total_seconds() / 60
+        age_minutes = (
+            evaluated_at - captured.astimezone(timezone.utc)
+        ).total_seconds() / 60
         if age_minutes < -1 or age_minutes > max_age_minutes:
             errors.append("snapshot_stale")
 
@@ -414,16 +422,15 @@ def verify(
     require_distinct_generations: int,
     include_role_observations: bool = True,
 ) -> dict[str, Any]:
-    now = datetime.now(timezone.utc)
     snapshots = [
         inspect_snapshot(
             path,
-            now=now,
             max_age_minutes=max_age_minutes,
             include_role_observations=include_role_observations,
         )
         for path in paths
     ]
+    generated_at = datetime.now(timezone.utc)
     generations = {item.get("capture_generation_id") for item in snapshots if item.get("capture_generation_id")}
     errors = []
     if len(generations) < require_distinct_generations:
@@ -434,7 +441,7 @@ def verify(
         errors.append("snapshot_validation_failed")
     return {
         "schema_version": "temperature_ladder_capture_verification_v1",
-        "generated_at_utc": now.replace(microsecond=0).isoformat(),
+        "generated_at_utc": generated_at.replace(microsecond=0).isoformat(),
         "status": "PASS" if not errors else "FAIL",
         "snapshots_checked": len(snapshots),
         "distinct_generations": len(generations),

@@ -16,7 +16,7 @@ import math
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 
 def _number(value: Any) -> float | None:
@@ -47,6 +47,19 @@ def _append_jsonl(path: Path, row: Mapping[str, Any]) -> None:
         stream.write(json.dumps(dict(row), ensure_ascii=False, sort_keys=True) + "\n")
 
 
+def _append_jsonl_rows(path: Path, rows: Iterable[Mapping[str, Any]]) -> int:
+    """Append a batch with one file open while preserving one-row JSONL records."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    written = 0
+    with path.open("a", encoding="utf-8") as stream:
+        for row in rows:
+            stream.write(
+                json.dumps(dict(row), ensure_ascii=False, sort_keys=True) + "\n"
+            )
+            written += 1
+    return written
+
+
 def _candidate_path_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
     """One candidate path, independent of repeated decision snapshots."""
     return tuple(str(row.get(field) or "") for field in (
@@ -62,6 +75,120 @@ def _candidate_path_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
 
 def _candidate_path_id(row: Mapping[str, Any]) -> str:
     return hashlib.sha256("|".join(_candidate_path_identity(row)).encode()).hexdigest()
+
+
+def _causal_miss_assessment(
+    row: Mapping[str, Any], *, research_pnl: float
+) -> tuple[str, list[str]]:
+    """Separate a profitable outcome from a causally credible missed decision.
+
+    A winning token is not evidence that the rejected decision was wrong.  The
+    decision also needed positive expected value *at that time*, an atomic
+    generation identity, and decision-time source/integrity proof.  This helper
+    intentionally does not promote post-outcome luck into a model signal.
+    """
+    if research_pnl <= 0:
+        return "NOT_PROFITABLE_AFTER_OUTCOME", []
+
+    known = row.get("known_at_decision")
+    known = known if isinstance(known, Mapping) else {}
+    reasons: list[str] = []
+    expected = _number(known.get("expected_settlement_pnl_usd"))
+    if expected is None or expected <= 0:
+        reasons.append("expected_edge_not_positive_at_decision")
+    if not str(row.get("capture_generation_id") or ""):
+        reasons.append("atomic_capture_generation_missing")
+    if str(known.get("observer_status") or "") not in {"OBSERVED", "PROVEN"}:
+        reasons.append("decision_source_observation_not_proven")
+    reason_classes = {
+        str(value) for value in (row.get("reason_classes") or []) if value
+    }
+    raw_reasons = {
+        str(value) for value in (row.get("raw_reasons") or []) if value
+    }
+    if reason_classes & {
+        "source_or_passport_incomplete",
+        "integrity_conflict",
+        "stale_book",
+        "entry_not_executable",
+    }:
+        reasons.append("decision_integrity_or_freshness_not_proven")
+    if any(
+        marker in reason
+        for reason in raw_reasons
+        for marker in (
+            "requires_causal_forward_calibration",
+            "not_causally_proven",
+            "causal_timing_not_available",
+            "early_forecast_window_not_observed",
+        )
+    ):
+        reasons.append("decision_strategy_causal_gate_not_proven")
+    if reasons:
+        return "PROFITABLE_COUNTERFACTUAL_NO_CAUSAL_PROOF", sorted(set(reasons))
+    return "CAUSALLY_AUDITABLE_POTENTIAL_MISS_RESEARCH", []
+
+
+def _forward_calibration_assessment(
+    row: Mapping[str, Any],
+) -> tuple[str, list[str]]:
+    """Select an outcome-blind early-forecast cohort for forward scoring only."""
+    reasons: list[str] = []
+    if str(row.get("strategy") or "") != "EARLY_FORECAST_VALUE":
+        reasons.append("not_early_forecast_value")
+    if row.get("exact_entry_executability") != "PROVEN":
+        reasons.append("entry_executability_not_proven")
+    if not str(row.get("capture_generation_id") or ""):
+        reasons.append("atomic_capture_generation_missing")
+    known = row.get("known_at_decision")
+    known = known if isinstance(known, Mapping) else {}
+    if str(known.get("observer_status") or "") not in {"OBSERVED", "PROVEN"}:
+        reasons.append("early_forecast_observer_not_proven")
+    if str(known.get("exit_status") or "") != "executable":
+        reasons.append("reversible_exit_not_executable")
+    expected = _number(known.get("expected_settlement_pnl_usd"))
+    if expected is None or expected <= 0:
+        reasons.append("expected_edge_not_positive_at_decision")
+    reason_classes = {
+        str(value) for value in (row.get("reason_classes") or []) if value
+    }
+    if reason_classes & {
+        "source_or_passport_incomplete",
+        "integrity_conflict",
+        "stale_book",
+        "entry_not_executable",
+        "missing_bid",
+    }:
+        reasons.append("decision_integrity_or_reversibility_not_proven")
+    calibration_reason = str(
+        known.get("calibration_compatibility_reason") or ""
+    )
+    run_aligned_fallback = bool(
+        calibration_reason
+        == "calibration_anchor_run_incompatible_with_forecast_horizon"
+        and str(known.get("calibration_method") or "") == "fallback"
+        and int(known.get("calibration_sample_size") or 0) == 0
+    )
+    allowed_advisories = {
+        "forecast_only_requires_causal_forward_calibration",
+        "not_selected_by_frozen_formula",
+    }
+    if run_aligned_fallback:
+        # This is the repaired, outcome-blind research variant: the current
+        # model run is retained, while a station bias trained at a different
+        # horizon is explicitly refused.  It remains forward paper only.
+        allowed_advisories.update({
+            "calibration_model_horizon_compatibility_not_proven",
+            "probability_surface_not_calibrated",
+        })
+    unexpected_reasons = {
+        str(value) for value in (row.get("raw_reasons") or []) if value
+    } - allowed_advisories
+    if unexpected_reasons:
+        reasons.append("additional_decision_gate_not_proven")
+    if reasons:
+        return "NOT_ELIGIBLE", sorted(set(reasons))
+    return "ELIGIBLE_FORWARD_PAPER", []
 
 
 def _material_evaluation_fingerprint(row: Mapping[str, Any]) -> str:
@@ -125,16 +252,17 @@ def retain_material_transitions(
     return retained, suppressed
 
 
-def incremental_records(
+def _scan_incremental_records(
     journal_paths: Iterable[Path],
     *,
     state: Mapping[str, Any],
     backfill: bool = False,
-) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Read appended complete lines only; default first run suppresses backlog."""
+    on_record: Callable[[dict[str, Any]], None],
+) -> dict[str, Any]:
+    """Apply a consumer to appended complete records without retaining sources."""
     offsets = dict(state.get("journal_offsets") or {})
-    rows: list[dict[str, Any]] = []
     bootstrap: list[str] = []
+    record_count = 0
     for path in sorted(journal_paths):
         key = str(path)
         size = path.stat().st_size
@@ -160,15 +288,33 @@ def incremental_records(
                 except (UnicodeDecodeError, json.JSONDecodeError):
                     continue
                 if isinstance(value, dict):
-                    rows.append(value)
+                    on_record(value)
+                    record_count += 1
             offsets[key] = stream.tell()
-    return rows, {
+    return {
         "schema_version": "missed_opportunity_incremental_state_v1",
         "updated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "journal_offsets": offsets,
         "backlog_suppressed_paths": sorted(set(state.get("backlog_suppressed_paths") or []) | set(bootstrap)),
-        "last_scan_records": len(rows),
+        "last_scan_records": record_count,
     }
+
+
+def incremental_records(
+    journal_paths: Iterable[Path],
+    *,
+    state: Mapping[str, Any],
+    backfill: bool = False,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Read appended complete lines only; default first run suppresses backlog."""
+    rows: list[dict[str, Any]] = []
+    next_state = _scan_incremental_records(
+        journal_paths,
+        state=state,
+        backfill=backfill,
+        on_record=rows.append,
+    )
+    return rows, next_state
 
 
 def _reason_classes(reasons: Iterable[Any], economics: Mapping[str, Any]) -> list[str]:
@@ -316,6 +462,29 @@ def build_rows(
                         "principal_usd": principal,
                         "entry_fee_usd": entry_fee,
                         "exit_status": economics.get("exit_status"),
+                        "probability_formula_version": event.get(
+                            "source_probability_formula_version"
+                        ),
+                        "calibration_method": (
+                            (event.get("model") or {}).get(
+                                "calibration_method"
+                            )
+                        ),
+                        "calibration_sample_size": (
+                            (event.get("model") or {}).get(
+                                "calibration_sample_size"
+                            )
+                        ),
+                        "calibration_compatibility_status": (
+                            ((event.get("model") or {}).get(
+                                "calibration_compatibility"
+                            ) or {}).get("status")
+                        ),
+                        "calibration_compatibility_reason": (
+                            ((event.get("model") or {}).get(
+                                "calibration_compatibility"
+                            ) or {}).get("reason")
+                        ),
                     },
                     "exact_entry_executability": "PROVEN" if exact_entry_proven else "NO_EVIDENCE",
                     "official_token_outcome": settlement_status,
@@ -338,22 +507,120 @@ def build_rows(
     return rows
 
 
+def incremental_candidate_rows(
+    journal_paths: Iterable[Path],
+    *,
+    state: Mapping[str, Any],
+    settlement_cache: Mapping[str, Any],
+    backfill: bool = False,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Build compact candidates one source record at a time.
+
+    Airport journal records contain a full decision board and can be many
+    megabytes each.  Retaining a backlog of those boards before projecting the
+    small missed-opportunity rows violates the observer's bounded-memory
+    contract.  The authoritative journal remains untouched; only each parsed
+    source record is released before the next one is read.
+    """
+    candidate_rows: list[dict[str, Any]] = []
+
+    def project(record: dict[str, Any]) -> None:
+        candidate_rows.extend(build_rows((record,), settlement_cache=settlement_cache))
+
+    next_state = _scan_incremental_records(
+        journal_paths,
+        state=state,
+        backfill=backfill,
+        on_record=project,
+    )
+    return candidate_rows, next_state
+
+
+def build_settlement_transition_rows(
+    existing_rows: Iterable[Mapping[str, Any]],
+    *,
+    settlement_cache: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Materialize post-outcome research transitions for prior executable paths.
+
+    Airport decisions often stop producing journal rows before the official token
+    settlement arrives. The daily aggregate can rescore those paths in memory,
+    but without this transition the append-only research ledger remains stuck at
+    ``UNRESOLVED`` and the reported misses cannot be audited individually.
+
+    The copied row keeps the original decision timestamp and decision-known
+    evidence. Only explicitly post-outcome fields are updated, and the result
+    remains research-only with no decision authority.
+    """
+    first_executable_by_path: dict[tuple[str, ...], Mapping[str, Any]] = {}
+    path_order: list[tuple[str, ...]] = []
+    seen_paths: set[tuple[str, ...]] = set()
+    for row in existing_rows:
+        path = _candidate_path_identity(row)
+        if path not in seen_paths:
+            seen_paths.add(path)
+            path_order.append(path)
+        if row.get("exact_entry_executability") != "PROVEN":
+            continue
+        current = first_executable_by_path.get(path)
+        if current is None or str(row.get("decision_at_utc") or "") < str(
+            current.get("decision_at_utc") or ""
+        ):
+            first_executable_by_path[path] = row
+
+    transitions: list[dict[str, Any]] = []
+    for path in path_order:
+        first_executable = first_executable_by_path.get(path)
+        if first_executable is None:
+            continue
+        settlement_status, payout = _settlement(
+            settlement_cache,
+            str(first_executable.get("event_slug") or ""),
+            str(first_executable.get("token_id") or ""),
+        )
+        if settlement_status != "PROVEN" or payout is None:
+            continue
+        known = first_executable.get("known_at_decision")
+        known = known if isinstance(known, Mapping) else {}
+        shares = _number(known.get("shares"))
+        principal = _number(known.get("principal_usd"))
+        entry_fee = _number(known.get("entry_fee_usd"))
+        if shares is None or principal is None or entry_fee is None:
+            continue
+        research_pnl = payout * shares - principal - entry_fee
+        transition = dict(first_executable)
+        transition.update({
+            "official_token_outcome": "PROVEN",
+            "token_payout": payout,
+            "research_hold_to_settlement_pnl_after_entry_costs_usd": round(
+                research_pnl, 8
+            ),
+            "classification": (
+                "POTENTIALLY_MISSED_RESEARCH"
+                if research_pnl > 0 else "CORRECTLY_SKIPPED_AFTER_OUTCOME"
+            ),
+            "classification_is_post_outcome_research_only": True,
+            "decision_error_claimed": False,
+            "decision_influence": False,
+            "paper_only": True,
+            "orders_sent": False,
+            "risk_changed": False,
+            "telegram_trade_action": False,
+        })
+        transition["candidate_path_id"] = _candidate_path_id(transition)
+        transition["evaluation_fingerprint"] = _material_evaluation_fingerprint(
+            transition
+        )
+        transitions.append(transition)
+    return transitions
+
+
 def daily_report(
-    rows: list[Mapping[str, Any]],
+    rows: Iterable[Mapping[str, Any]],
     *,
     report_date: str | None = None,
     settlement_cache: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    selected = [
-        row for row in rows
-        if not report_date or str(row.get("decision_at_utc") or "")[:10] == report_date
-    ]
-    reason_counts = Counter(
-        reason for row in selected for reason in (row.get("reason_classes") or [])
-    )
-    class_counts = Counter(str(row.get("classification") or "UNKNOWN") for row in selected)
-    executable = [row for row in selected if row.get("exact_entry_executability") == "PROVEN"]
-
     def decision_snapshot_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
         return tuple(str(row.get(field) or "") for field in (
             "station",
@@ -362,36 +629,73 @@ def daily_report(
             "capture_generation_id",
         ))
 
-    rows_by_candidate_path: dict[tuple[str, ...], list[Mapping[str, Any]]] = {}
-    for row in selected:
-        rows_by_candidate_path.setdefault(_candidate_path_identity(row), []).append(row)
-    unique_candidate_paths = set(rows_by_candidate_path)
-    unique_station_dates = {
-        (str(row.get("station") or ""), str(row.get("market_date") or ""))
-        for row in selected
-    }
-    unique_decision_snapshots = {decision_snapshot_identity(row) for row in selected}
-    executable_candidate_paths = {_candidate_path_identity(row) for row in executable}
-
+    selected_count = 0
+    executable_count = 0
+    reason_counts: Counter[str] = Counter()
+    class_counts: Counter[str] = Counter()
+    representative_by_path: dict[tuple[str, ...], Mapping[str, Any]] = {}
+    global_representative_by_path: dict[tuple[str, ...], Mapping[str, Any]] = {}
+    first_executable_by_path: dict[tuple[str, ...], Mapping[str, Any]] = {}
+    global_first_executable_by_path: dict[tuple[str, ...], Mapping[str, Any]] = {}
+    unique_station_dates: set[tuple[str, str]] = set()
+    unique_decision_snapshots: set[tuple[str, ...]] = set()
+    executable_candidate_paths: set[tuple[str, ...]] = set()
     candidate_reason_sets: dict[tuple[str, ...], set[str]] = {}
-    for row in selected:
-        candidate_reason_sets.setdefault(_candidate_path_identity(row), set()).update(
+    for row in rows:
+        path = _candidate_path_identity(row)
+        decision_at = str(row.get("decision_at_utc") or "")
+        global_representative = global_representative_by_path.get(path)
+        if global_representative is None or decision_at < str(
+            global_representative.get("decision_at_utc") or ""
+        ):
+            global_representative_by_path[path] = row
+        if row.get("exact_entry_executability") == "PROVEN":
+            global_executable = global_first_executable_by_path.get(path)
+            if global_executable is None or decision_at < str(
+                global_executable.get("decision_at_utc") or ""
+            ):
+                global_first_executable_by_path[path] = row
+        if report_date and str(row.get("decision_at_utc") or "")[:10] != report_date:
+            continue
+        selected_count += 1
+        current_representative = representative_by_path.get(path)
+        if current_representative is None or decision_at < str(
+            current_representative.get("decision_at_utc") or ""
+        ):
+            representative_by_path[path] = row
+        reasons = [
+            str(reason) for reason in (row.get("reason_classes") or []) if reason
+        ]
+        reason_counts.update(reasons)
+        class_counts[str(row.get("classification") or "UNKNOWN")] += 1
+        candidate_reason_sets.setdefault(path, set()).update(
             str(reason) for reason in (row.get("reason_classes") or []) if reason
         )
+        unique_station_dates.add(
+            (str(row.get("station") or ""), str(row.get("market_date") or ""))
+        )
+        unique_decision_snapshots.add(decision_snapshot_identity(row))
+        if row.get("exact_entry_executability") == "PROVEN":
+            executable_count += 1
+            executable_candidate_paths.add(path)
+            current_executable = first_executable_by_path.get(path)
+            if current_executable is None or decision_at < str(
+                current_executable.get("decision_at_utc") or ""
+            ):
+                first_executable_by_path[path] = row
+
+    unique_candidate_paths = set(representative_by_path)
     unique_candidate_reason_counts = Counter(
         reason for reasons in candidate_reason_sets.values() for reason in reasons
     )
-    first_executable_by_path: dict[tuple[str, ...], Mapping[str, Any]] = {}
-    for row in sorted(executable, key=lambda item: str(item.get("decision_at_utc") or "")):
-        first_executable_by_path.setdefault(_candidate_path_identity(row), row)
 
     scored: list[tuple[Mapping[str, Any], float]] = []
+    scored_candidate_paths: list[dict[str, Any]] = []
+    forward_calibration_candidate_paths: list[dict[str, Any]] = []
     current_class_counts: Counter[str] = Counter()
-    for path, rows_for_path in rows_by_candidate_path.items():
-        first_executable = first_executable_by_path.get(path)
-        representative = first_executable or min(
-            rows_for_path, key=lambda item: str(item.get("decision_at_utc") or "")
-        )
+    for path, representative in representative_by_path.items():
+        first_executable = global_first_executable_by_path.get(path)
+        representative = first_executable or representative
         settlement_status = str(representative.get("official_token_outcome") or "NO_EVIDENCE")
         payout = _number(representative.get("token_payout"))
         if settlement_cache is not None:
@@ -416,11 +720,221 @@ def daily_report(
             continue
         research_pnl = payout * shares - principal - entry_fee
         scored.append((first_executable, research_pnl))
-        current_class_counts[
+        classification = (
             "POTENTIALLY_MISSED_RESEARCH"
             if research_pnl > 0 else "CORRECTLY_SKIPPED_AFTER_OUTCOME"
-        ] += 1
+        )
+        causal_miss_status, causal_miss_reasons = _causal_miss_assessment(
+            first_executable, research_pnl=research_pnl
+        )
+        current_class_counts[classification] += 1
+        scored_candidate_paths.append({
+            "candidate_path_id": str(
+                first_executable.get("candidate_path_id")
+                or _candidate_path_id(first_executable)
+            ),
+            "station": first_executable.get("station"),
+            "market_date": first_executable.get("market_date"),
+            "event_slug": first_executable.get("event_slug"),
+            "strategy": first_executable.get("strategy"),
+            "token_id": first_executable.get("token_id"),
+            "side": first_executable.get("side"),
+            "bucket_label": first_executable.get("bucket_label"),
+            "first_proven_executable_decision_at_utc": first_executable.get(
+                "decision_at_utc"
+            ),
+            "capture_generation_id": first_executable.get(
+                "capture_generation_id"
+            ),
+            "reason_classes_at_decision": list(
+                first_executable.get("reason_classes") or []
+            ),
+            "raw_reasons_at_decision": list(
+                first_executable.get("raw_reasons") or []
+            ),
+            "entry_execution": {
+                "average_executable_ask": known.get("average_executable_ask"),
+                "shares": shares,
+                "principal_usd": principal,
+                "entry_fee_usd": entry_fee,
+            },
+            "weather_probability_at_decision": known.get(
+                "weather_probability"
+            ),
+            "expected_settlement_pnl_at_decision_usd": known.get(
+                "expected_settlement_pnl_usd"
+            ),
+            "official_token_outcome": settlement_status,
+            "token_payout": payout,
+            "research_hold_to_settlement_pnl_after_entry_costs_usd": round(
+                research_pnl, 8
+            ),
+            "classification": classification,
+            "causal_miss_status": causal_miss_status,
+            "causal_miss_reasons": causal_miss_reasons,
+            "classification_is_post_outcome_research_only": True,
+            "decision_error_claimed": False,
+            "decision_influence": False,
+        })
+
+    # The calibration cohort is cumulative rather than tied to one UTC report
+    # date.  Otherwise a valid unresolved forward case would silently vanish at
+    # midnight before its official outcome arrived.
+    for path, representative in global_representative_by_path.items():
+        first_executable = global_first_executable_by_path.get(path)
+        if first_executable is None:
+            continue
+        forward_status, forward_reasons = _forward_calibration_assessment(
+            first_executable
+        )
+        if forward_status != "ELIGIBLE_FORWARD_PAPER":
+            continue
+        known = first_executable.get("known_at_decision")
+        known = known if isinstance(known, Mapping) else {}
+        shares = _number(known.get("shares"))
+        principal = _number(known.get("principal_usd"))
+        entry_fee = _number(known.get("entry_fee_usd"))
+        settlement_status = str(
+            representative.get("official_token_outcome") or "NO_EVIDENCE"
+        )
+        payout = _number(representative.get("token_payout"))
+        if settlement_cache is not None:
+            settlement_status, payout = _settlement(
+                settlement_cache,
+                str(first_executable.get("event_slug") or ""),
+                str(first_executable.get("token_id") or ""),
+            )
+        forward_research_pnl = (
+            payout * shares - principal - entry_fee
+            if settlement_status == "PROVEN"
+            and payout is not None
+            and shares is not None
+            and principal is not None
+            and entry_fee is not None
+            else None
+        )
+        forward_calibration_candidate_paths.append({
+            "candidate_path_id": str(
+                first_executable.get("candidate_path_id")
+                or _candidate_path_id(first_executable)
+            ),
+            "station": first_executable.get("station"),
+            "market_date": first_executable.get("market_date"),
+            "event_slug": first_executable.get("event_slug"),
+            "token_id": first_executable.get("token_id"),
+            "side": first_executable.get("side"),
+            "bucket_label": first_executable.get("bucket_label"),
+            "first_proven_executable_decision_at_utc": first_executable.get(
+                "decision_at_utc"
+            ),
+            "capture_generation_id": first_executable.get(
+                "capture_generation_id"
+            ),
+            "average_executable_ask": known.get("average_executable_ask"),
+            "weather_probability_at_decision": known.get(
+                "weather_probability"
+            ),
+            "expected_settlement_pnl_at_decision_usd": known.get(
+                "expected_settlement_pnl_usd"
+            ),
+            "official_token_outcome": settlement_status,
+            "research_hold_to_settlement_pnl_after_entry_costs_usd": (
+                round(forward_research_pnl, 8)
+                if forward_research_pnl is not None else None
+            ),
+            "forward_calibration_status": forward_status,
+            "forward_calibration_reasons": forward_reasons,
+            "probability_formula_version": known.get(
+                "probability_formula_version"
+            ),
+            "calibration_variant": (
+                "RUN_ALIGNED_UNCALIBRATED_FALLBACK"
+                if known.get("calibration_compatibility_reason")
+                == "calibration_anchor_run_incompatible_with_forecast_horizon"
+                else "HORIZON_MATCHED_STATION_CALIBRATION"
+            ),
+            "calibration_compatibility_reason": known.get(
+                "calibration_compatibility_reason"
+            ),
+            "decision_influence": False,
+            "paper_only": True,
+        })
+
+    token_exposure_by_identity: dict[tuple[str, str], dict[str, Any]] = {}
+    for item in scored_candidate_paths:
+        identity = (
+            str(item.get("event_slug") or ""),
+            str(item.get("token_id") or ""),
+        )
+        current = token_exposure_by_identity.get(identity)
+        if current is None or str(
+            item.get("first_proven_executable_decision_at_utc") or ""
+        ) < str(current.get("first_proven_executable_decision_at_utc") or ""):
+            token_exposure_by_identity[identity] = item
+    scored_token_exposures = list(token_exposure_by_identity.values())
+    token_exposure_pnl = sum(
+        float(item["research_hold_to_settlement_pnl_after_entry_costs_usd"])
+        for item in scored_token_exposures
+    )
+    profitable_token_exposures = [
+        item for item in scored_token_exposures
+        if float(item["research_hold_to_settlement_pnl_after_entry_costs_usd"]) > 0
+    ]
+    causally_auditable_misses = [
+        item for item in scored_candidate_paths
+        if item["causal_miss_status"]
+        == "CAUSALLY_AUDITABLE_POTENTIAL_MISS_RESEARCH"
+    ]
+    causal_miss_status_counts = Counter(
+        str(item.get("causal_miss_status") or "UNKNOWN")
+        for item in scored_candidate_paths
+    )
+    forward_scored = [
+        item for item in forward_calibration_candidate_paths
+        if item["official_token_outcome"] == "PROVEN"
+        and item["research_hold_to_settlement_pnl_after_entry_costs_usd"]
+        is not None
+    ]
+    forward_probabilities = [
+        float(item["weather_probability_at_decision"])
+        for item in forward_scored
+        if _number(item.get("weather_probability_at_decision")) is not None
+    ]
+    forward_outcomes = [
+        1.0
+        if float(item["research_hold_to_settlement_pnl_after_entry_costs_usd"])
+        > 0 else 0.0
+        for item in forward_scored
+    ]
+    forward_independent_dates = sorted({
+        str(item.get("market_date") or "") for item in forward_scored
+        if item.get("market_date")
+    })
+    forward_mean_probability = (
+        sum(forward_probabilities) / len(forward_probabilities)
+        if forward_probabilities else None
+    )
+    forward_hit_rate = (
+        sum(forward_outcomes) / len(forward_outcomes)
+        if forward_outcomes else None
+    )
+    forward_brier = (
+        sum(
+            (probability - outcome) ** 2
+            for probability, outcome in zip(
+                forward_probabilities, forward_outcomes, strict=True
+            )
+        ) / len(forward_outcomes)
+        if len(forward_probabilities) == len(forward_outcomes)
+        and forward_outcomes else None
+    )
     pnl = sum(value for _row, value in scored)
+    potentially_missed_pnl = sum(
+        value for _row, value in scored if value > 0
+    )
+    correctly_skipped_after_outcome_pnl = sum(
+        value for _row, value in scored if value <= 0
+    )
     top_reason, top_count = (
         unique_candidate_reason_counts.most_common(1)[0]
         if unique_candidate_reason_counts else (None, 0)
@@ -432,11 +946,11 @@ def daily_report(
         and top_count / unique_candidate_count >= 0.30
     )
     return {
-        "schema_version": "missed_opportunity_daily_report_v3",
+        "schema_version": "missed_opportunity_daily_report_v5",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "report_date_utc": report_date,
-        "candidate_evaluation_rows": len(selected),
-        "missed_candidate_evaluations": len(selected),
+        "candidate_evaluation_rows": selected_count,
+        "missed_candidate_evaluations": selected_count,
         "unique_candidate_paths": unique_candidate_count,
         "unique_station_dates": len(unique_station_dates),
         "unique_decision_snapshots": len(unique_decision_snapshots),
@@ -446,9 +960,11 @@ def daily_report(
         "unique_candidate_current_classification_counts": dict(
             sorted(current_class_counts.items())
         ),
-        "provably_executable_evaluations": len(executable),
-        "provably_executable_at_decision": len(executable),
-        "provably_executable_share": round(len(executable) / len(selected), 6) if selected else 0.0,
+        "provably_executable_evaluations": executable_count,
+        "provably_executable_at_decision": executable_count,
+        "provably_executable_share": (
+            round(executable_count / selected_count, 6) if selected_count else 0.0
+        ),
         "provably_executable_unique_candidate_paths": len(executable_candidate_paths),
         "provably_executable_unique_candidate_share": (
             round(len(executable_candidate_paths) / unique_candidate_count, 6)
@@ -456,14 +972,135 @@ def daily_report(
         ),
         "officially_scored_executable": len(scored),
         "officially_scored_unique_candidate_paths": len(scored),
+        "officially_scored_unique_token_exposures": len(scored_token_exposures),
+        "profitable_unique_token_exposures": len(profitable_token_exposures),
+        "deduplicated_token_exposure_pnl_after_entry_costs_usd": round(
+            token_exposure_pnl, 8
+        ),
+        "deduplicated_profitable_token_exposure_pnl_usd": round(
+            sum(
+                float(item["research_hold_to_settlement_pnl_after_entry_costs_usd"])
+                for item in profitable_token_exposures
+            ),
+            8,
+        ),
+        "officially_scored_candidate_paths": sorted(
+            scored_candidate_paths,
+            key=lambda item: (
+                -float(
+                    item[
+                        "research_hold_to_settlement_pnl_after_entry_costs_usd"
+                    ]
+                ),
+                str(item.get("candidate_path_id") or ""),
+            ),
+        ),
+        "potentially_missed_research_candidate_paths": [
+            item for item in sorted(
+                scored_candidate_paths,
+                key=lambda value: (
+                    -float(
+                        value[
+                            "research_hold_to_settlement_pnl_after_entry_costs_usd"
+                        ]
+                    ),
+                    str(value.get("candidate_path_id") or ""),
+                ),
+            )
+            if item["classification"] == "POTENTIALLY_MISSED_RESEARCH"
+        ],
+        "post_outcome_profitable_counterfactual_candidate_paths": [
+            item for item in sorted(
+                scored_candidate_paths,
+                key=lambda value: (
+                    -float(value["research_hold_to_settlement_pnl_after_entry_costs_usd"]),
+                    str(value.get("candidate_path_id") or ""),
+                ),
+            )
+            if item["classification"] == "POTENTIALLY_MISSED_RESEARCH"
+        ],
+        "causally_auditable_potential_miss_candidate_paths": sorted(
+            causally_auditable_misses,
+            key=lambda value: (
+                -float(value["research_hold_to_settlement_pnl_after_entry_costs_usd"]),
+                str(value.get("candidate_path_id") or ""),
+            ),
+        ),
+        "causally_auditable_potential_miss_count": len(
+            causally_auditable_misses
+        ),
+        "causal_miss_status_counts": dict(sorted(causal_miss_status_counts.items())),
+        "early_forecast_positive_edge_forward_cohort": {
+            "selection_is_outcome_blind": True,
+            "decision_influence": False,
+            "paper_only": True,
+            "candidate_count": len(forward_calibration_candidate_paths),
+            "officially_scored_count": len(forward_scored),
+            "officially_scored_wins": int(sum(forward_outcomes)),
+            "officially_scored_pnl_after_entry_costs_usd": round(
+                sum(
+                    float(item["research_hold_to_settlement_pnl_after_entry_costs_usd"] or 0)
+                    for item in forward_scored
+                ),
+                8,
+            ),
+            "independent_market_dates": len(forward_independent_dates),
+            "market_dates": forward_independent_dates,
+            "mean_model_probability": (
+                round(forward_mean_probability, 8)
+                if forward_mean_probability is not None else None
+            ),
+            "observed_hit_rate": (
+                round(forward_hit_rate, 8)
+                if forward_hit_rate is not None else None
+            ),
+            "expected_wins_from_model": round(
+                sum(forward_probabilities), 8
+            ),
+            "calibration_gap_observed_minus_expected": (
+                round(forward_hit_rate - forward_mean_probability, 8)
+                if forward_hit_rate is not None
+                and forward_mean_probability is not None else None
+            ),
+            "brier_score": (
+                round(forward_brier, 8) if forward_brier is not None else None
+            ),
+            "calibration_readiness": "NO_EVIDENCE",
+            "minimum_readiness_requirements": {
+                "officially_scored_count": 20,
+                "independent_market_dates": 3,
+                "note": "thresholds permit evaluation; they do not prove profit",
+            },
+            "profit_proven": False,
+            "candidate_paths": sorted(
+                forward_calibration_candidate_paths,
+                key=lambda item: (
+                    str(item.get("first_proven_executable_decision_at_utc") or ""),
+                    str(item.get("candidate_path_id") or ""),
+                ),
+            ),
+        },
         "hypothetical_hold_to_settlement_pnl_after_entry_costs_usd": round(pnl, 8),
+        "potentially_missed_research_pnl_after_entry_costs_usd": round(
+            potentially_missed_pnl, 8
+        ),
+        "correctly_skipped_after_outcome_pnl_if_taken_usd": round(
+            correctly_skipped_after_outcome_pnl, 8
+        ),
+        "largest_potentially_missed_research_pnl_usd": round(
+            max((value for _row, value in scored if value > 0), default=0.0),
+            8,
+        ),
         "pnl_is_research_only": True,
         "top_repeating_reason": {"reason": top_reason, "count": top_count},
         "counting_contract": {
             "candidate_evaluation_rows": "every causal decision-time evaluation retained in the ledger",
             "unique_candidate_paths": "station/date/event/strategy/token/side/bucket, independent of repeated evaluation time",
             "unique_decision_snapshots": "station/date/decision timestamp/capture generation",
-            "research_pnl": "first provably executable observation per unique candidate path, scored once after exact token settlement",
+            "research_pnl": "first globally provably executable observation per unique candidate path, scored once after exact token settlement",
+            "report_date_scope": "a path appears when it had an evaluation on report_date_utc; its entry economics always use the globally first executable observation",
+            "unique_token_exposures": "event/token deduplication across overlapping strategy candidate paths",
+            "post_outcome_profit_is_not_a_decision_error": True,
             "not_a_trade_count": True,
         },
         "telegram_daily_insight": {
@@ -491,33 +1128,32 @@ def main() -> int:
     args = parser.parse_args()
     cache = json.loads(args.settlement_cache.read_text(encoding="utf-8"))
     state = json.loads(args.state.read_text(encoding="utf-8")) if args.state.exists() else {}
-    records, next_state = incremental_records(
+    candidate_evaluation_rows, next_state = incremental_candidate_rows(
         sorted(args.journal_dir.glob("airport_degree_transition_*.jsonl")),
         state=state,
+        settlement_cache=cache,
         backfill=args.backfill,
     )
-    candidate_evaluation_rows = build_rows(
-        records,
+    settlement_transition_rows = build_settlement_transition_rows(
+        _jsonl([args.ledger]) if args.ledger.exists() else (),
         settlement_cache=cache,
     )
-    existing_ledger_rows = list(_jsonl([args.ledger])) if args.ledger.exists() else []
     rows, suppressed_unchanged = retain_material_transitions(
-        candidate_evaluation_rows,
-        existing_rows=existing_ledger_rows,
+        [*candidate_evaluation_rows, *settlement_transition_rows],
+        existing_rows=_jsonl([args.ledger]) if args.ledger.exists() else (),
     )
-    for row in rows:
-        _append_jsonl(args.ledger, row)
-    ledger_rows = [*existing_ledger_rows, *rows]
+    _append_jsonl_rows(args.ledger, rows)
     report_date = args.report_date or datetime.now(timezone.utc).date().isoformat()
     payload = {
         "schema_version": "missed_opportunity_shadow_v1",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "new_rows": len(rows),
         "new_candidate_evaluation_rows": len(candidate_evaluation_rows),
+        "settlement_transition_candidates": len(settlement_transition_rows),
         "new_material_transition_rows": len(rows),
         "suppressed_unchanged_evaluations": suppressed_unchanged,
         "daily_report": daily_report(
-            ledger_rows,
+            _jsonl([args.ledger]) if args.ledger.exists() else (),
             report_date=report_date,
             settlement_cache=cache,
         ),
@@ -539,7 +1175,30 @@ def main() -> int:
     args.state.write_text(json.dumps(next_state, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps({"new_rows": len(rows), "daily_report": payload["daily_report"]}, ensure_ascii=False))
+    report = payload["daily_report"]
+    print(json.dumps({
+        "new_rows": len(rows),
+        "new_candidate_evaluation_rows": len(candidate_evaluation_rows),
+        "settlement_transition_candidates": len(settlement_transition_rows),
+        "suppressed_unchanged_evaluations": suppressed_unchanged,
+        "daily_report_summary": {
+            "schema_version": report["schema_version"],
+            "unique_candidate_paths": report["unique_candidate_paths"],
+            "officially_scored_unique_candidate_paths": report[
+                "officially_scored_unique_candidate_paths"
+            ],
+            "unique_candidate_current_classification_counts": report[
+                "unique_candidate_current_classification_counts"
+            ],
+            "hypothetical_hold_to_settlement_pnl_after_entry_costs_usd": report[
+                "hypothetical_hold_to_settlement_pnl_after_entry_costs_usd"
+            ],
+            "potentially_missed_research_pnl_after_entry_costs_usd": report[
+                "potentially_missed_research_pnl_after_entry_costs_usd"
+            ],
+            "top_repeating_reason": report["top_repeating_reason"],
+        },
+    }, ensure_ascii=False))
     return 0
 
 

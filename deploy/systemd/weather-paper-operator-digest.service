@@ -1,6 +1,7 @@
 [Unit]
-Description=Publish low-noise Polymeteo paper operator digest
-After=weather-paper-evidence-health.service weather-project-paper-accounting-v1.service weather-source-aligned-v12-forward-score.service weather-operator-paper-portfolio-v1.service
+Description=Publish rare verified Polymeteo paper model signals only
+After=weather-paper-evidence-health.service weather-atomic-probability-passport.service weather-source-aligned-v12-forward-score.service
+Requires=weather-paper-evidence-health.service
 ConditionPathExists=/opt/weather-hunt/new-chat/outputs/paper_operator_digest/state.json
 
 [Service]
@@ -8,20 +9,22 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
 Environment=WEATHER_HUNT_ROOT=/opt/weather-hunt/new-chat
 Environment=POLYMETEO_OPERATOR_NOTIFICATIONS_ENABLED=true
+Environment=POLYMETEO_OPERATOR_CHANNEL_MODE=paper_model_signals_only
 RuntimeDirectory=weather-paper-operator-digest
 RuntimeDirectoryPreserve=yes
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/paper_operator_digest
 ExecStart=/usr/bin/flock --wait 30 /run/weather-paper-operator-digest/digest.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/publish_paper_operator_digest.py --send
 Nice=19
 CPUQuota=5%
-MemoryMax=96M
+MemoryMax=192M
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 RestrictAddressFamilies=AF_INET AF_INET6
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work/publish_paper_operator_digest.py /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json /opt/weather-hunt/new-chat/outputs/runtime_topology_audit /opt/weather-hunt/new-chat/outputs/runtime_code_identity /opt/weather-hunt/new-chat/outputs/source_aligned_v12_forward_score /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1 /opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1 /opt/weather-hunt/new-chat/outputs/official_weather_closeouts /opt/weather-hunt/new-chat/outputs/project_paper_accounting /opt/polymeteo_executor/.env
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/publish_paper_operator_digest.py /opt/weather-hunt/new-chat/core/degree_transition_shadow_contract.py /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json /opt/weather-hunt/new-chat/outputs/runtime_topology_audit /opt/weather-hunt/new-chat/outputs/runtime_code_identity /opt/weather-hunt/new-chat/outputs/source_aligned_v12_forward_score /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/polymeteo_executor/.env
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/paper_operator_digest
 InaccessiblePaths=/root/.ssh /root/.config

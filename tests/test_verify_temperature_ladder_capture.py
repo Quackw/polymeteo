@@ -112,6 +112,43 @@ def test_two_distinct_canary_generations_are_required(tmp_path, monkeypatch):
     assert result["distinct_generations"] == 2
 
 
+def test_each_snapshot_uses_a_post_read_clock_during_concurrent_rotation(
+    tmp_path, monkeypatch
+):
+    first = snapshot(tmp_path, "generation-a")
+    second = snapshot(tmp_path, "generation-b")
+    second_payload = json.loads(second.read_text(encoding="utf-8"))
+    second_payload["captured_at_utc"] = "2026-08-01T07:03:00+00:00"
+    second.write_text(json.dumps(second_payload), encoding="utf-8")
+
+    clock = iter(
+        (
+            datetime(2026, 8, 1, 7, 1, tzinfo=timezone.utc),
+            datetime(2026, 8, 1, 7, 4, tzinfo=timezone.utc),
+            datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+        )
+    )
+    monkeypatch.setattr(
+        MODULE,
+        "datetime",
+        type(
+            "AdvancingDateTime",
+            (datetime,),
+            {"now": classmethod(lambda cls, tz=None: next(clock))},
+        ),
+    )
+
+    result = MODULE.verify(
+        [first, second],
+        max_age_minutes=10,
+        require_distinct_generations=2,
+    )
+
+    assert result["status"] == "PASS"
+    assert [item["age_minutes"] for item in result["snapshots"]] == [1.0, 1.0]
+    assert result["generated_at_utc"] == "2026-08-01T07:05:00+00:00"
+
+
 def test_missing_role_is_saved_as_warning_not_a_scan_filter(tmp_path):
     path = snapshot(tmp_path)
     payload = json.loads(path.read_text(encoding="utf-8"))

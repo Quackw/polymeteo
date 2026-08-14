@@ -90,6 +90,9 @@ class PolymarketWeatherEventTopology:
     closed: Optional[bool] = None
     volume: Optional[float] = None
     liquidity: Optional[float] = None
+    description: str = ""
+    resolution_source: str = ""
+    rule_text: str = ""
     child_markets: List[PolymarketChildMarketTopology] = field(default_factory=list)
     source: str = "gamma_events_slug"
     error: Optional[str] = None
@@ -310,6 +313,26 @@ def extract_weather_topology(events: Iterable[dict], slug: str) -> PolymarketWea
     if not isinstance(markets, list):
         markets = []
 
+    rule_parts: List[str] = []
+    resolution_sources: List[str] = []
+    for key in ("description", "resolutionSource", "rules", "title", "question"):
+        value = event.get(key)
+        if value not in (None, ""):
+            rule_parts.append(str(value))
+        if key == "resolutionSource" and value not in (None, ""):
+            resolution_sources.append(str(value))
+    for market in markets:
+        if not isinstance(market, Mapping):
+            continue
+        for key in ("resolutionSource", "description", "rules", "question"):
+            value = market.get(key)
+            if value not in (None, ""):
+                rule_parts.append(str(value))
+            if key == "resolutionSource" and value not in (None, ""):
+                resolution_sources.append(str(value))
+    rule_text = re.sub(r"\s+", " ", " ".join(rule_parts)).strip()
+    resolution_source = " | ".join(dict.fromkeys(item.strip() for item in resolution_sources if item.strip()))
+
     child_markets: List[PolymarketChildMarketTopology] = []
     for market in markets:
         if not isinstance(market, Mapping):
@@ -380,6 +403,9 @@ def extract_weather_topology(events: Iterable[dict], slug: str) -> PolymarketWea
         closed=_safe_bool(event.get("closed")),
         volume=_safe_float(event.get("volume") or event.get("volumeNum")),
         liquidity=_safe_float(event.get("liquidity") or event.get("liquidityNum")),
+        description=str(event.get("description") or ""),
+        resolution_source=resolution_source,
+        rule_text=rule_text,
         child_markets=child_markets,
         error=error,
     )

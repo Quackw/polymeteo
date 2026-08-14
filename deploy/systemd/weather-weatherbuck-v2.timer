@@ -1,12 +1,12 @@
 [Unit]
-Description=Run WeatherBuck 2 paper research in a staggered thirty-minute batch
+Description=Run WeatherBuck 2 paper research in a staggered hourly batch
 
 [Timer]
 # Temperature ladder books remain captured every five minutes. WeatherBuck 2
-# reads the retained recent book journals, so a thirty-minute rebuild keeps
-# all source observations.  The :02/:32 slot avoids running this multi-minute
-# derived job together with the other heavy paper/shadow consumers.
-OnCalendar=*-*-* *:02,32:00
+# reads the retained recent book journals, so an hourly rebuild keeps all
+# source observations.  The :02 slot preserves the existing stagger while
+# removing the redundant second heavy rebuild each hour.
+OnCalendar=*-*-* *:02:00
 AccuracySec=20s
 RandomizedDelaySec=5s
 Persistent=true

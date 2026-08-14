@@ -2,7 +2,7 @@
 Description=Polymeteo atomic probability passport shadow
 After=network-online.target
 ConditionPathExists=/opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json
-OnSuccess=weather-airport-degree-transition-shadow-v1.service
+OnSuccess=weather-airport-degree-transition-shadow-v1.service weather-source-authority-audit-v1.service
 
 [Service]
 Type=oneshot

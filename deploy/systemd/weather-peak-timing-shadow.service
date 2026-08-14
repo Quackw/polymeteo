@@ -12,7 +12,10 @@ ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/pea
 ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_peak_timing_shadow.py
 Nice=19
 IOSchedulingClass=idle
-CPUQuota=5%
+# This is an entry-critical freshness consumer.  Five percent caused roughly
+# 8 CPU-seconds of work to stretch across 2.5-3 wall-clock minutes on server68.
+# Keep it bounded, but let it finish before its evidence becomes stale.
+CPUQuota=10%
 MemoryMax=192M
 NoNewPrivileges=true
 PrivateTmp=true

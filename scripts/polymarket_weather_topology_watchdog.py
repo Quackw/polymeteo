@@ -33,6 +33,7 @@ from market.project_polymarket_client import (  # noqa: E402
     make_weather_slug,
 )
 from core.time_oracle import TimeOracle  # noqa: E402
+from core.market_source_passports import market_source_passport  # noqa: E402
 from project_paths import BASE_DIR, data_file  # noqa: E402
 from project_runtime import fetch_text  # noqa: E402
 from scripts.polymarket_weather_topology_io import (  # noqa: E402,F401
@@ -74,6 +75,12 @@ CSV_FIELDS = [
     "zero_liquidity_shell_count",
     "unit",
     "wu_station",
+    "configured_settlement_station",
+    "polymarket_settlement_station",
+    "configured_resolution_family",
+    "polymarket_resolution_family",
+    "settlement_contract_status",
+    "resolution_source",
     "min_tick_missing",
     "order_min_size_missing",
     "recommended_mode",
@@ -210,6 +217,70 @@ def unit_from_station(cfg: Mapping[str, Any]) -> str:
     return "unknown"
 
 
+def resolution_family(text: str) -> str:
+    low = str(text or "").lower()
+    if "weather.gov.hk" in low or "hong kong observatory" in low or "hko daily extract" in low:
+        return "HKO"
+    if "weather.gov" in low or "noaa" in low or "national weather service" in low:
+        return "NOAA_WRH"
+    if "wunderground" in low or "weather underground" in low:
+        return "WU"
+    if "aviationweather" in low or "metar" in low:
+        return "METAR"
+    return "UNKNOWN"
+
+
+def resolution_station(text: str, fallback: str = "") -> str:
+    raw = str(text or "")
+    fallback = str(fallback or "").upper()
+    url_codes = re.findall(r"(?:site=|/)([A-Z0-9]{4})(?:[/?#.\s]|$)", raw.upper())
+    if url_codes:
+        if fallback and fallback in url_codes:
+            return fallback
+        return url_codes[-1]
+    blocked = {
+        "NOAA", "TEMP", "HIGH", "RULE", "THIS", "WILL", "FROM", "DAILY",
+        "DATE", "TIME", "THAT", "ONLY", "CITY", "SITE", "HERE", "YORK",
+        "WITH", "MORE", "LESS",
+    }
+    for candidate in re.findall(r"\b[A-Z]{4}\b", raw.upper()):
+        if candidate not in blocked:
+            return candidate
+    return fallback
+
+
+def settlement_contract(
+    *,
+    icao: str,
+    cfg: Mapping[str, Any],
+    topology: Any,
+) -> dict[str, str]:
+    event_url = str(getattr(topology, "event_url", "") or "")
+    passport = market_source_passport(icao, city=cfg.get("name"), event_url=event_url)
+    configured_station = str(passport.settlement_station or icao).upper()
+    configured_text = " ".join(
+        [
+            str(cfg.get("source_url") or ""),
+            str(cfg.get("source") or ""),
+            str(cfg.get("resolution_note") or ""),
+            str(passport.settlement_source or ""),
+        ]
+    )
+    rule_text = str(getattr(topology, "rule_text", "") or "")
+    resolution_source = str(getattr(topology, "resolution_source", "") or "")
+    actual_family = resolution_family(f"{resolution_source} {rule_text}")
+    actual_station = resolution_station(f"{resolution_source} {rule_text}", "")
+    if actual_family == "HKO":
+        actual_station = "HKO"
+    return {
+        "configured_station": configured_station,
+        "actual_station": actual_station,
+        "configured_family": resolution_family(configured_text),
+        "actual_family": actual_family,
+        "resolution_source": resolution_source,
+    }
+
+
 def build_station_indexes(stations: Mapping[str, Any]) -> tuple[dict[str, str], dict[str, Mapping[str, Any]]]:
     city_to_icao: dict[str, str] = {}
     cfg_by_icao: dict[str, Mapping[str, Any]] = {}
@@ -299,6 +370,10 @@ def classify_row(row: Mapping[str, Any], issues: Sequence[str]) -> str:
         return "vanished_or_404"
     if "no_child_markets" in issues:
         return "broken_event_shell"
+    if any(item.startswith(("settlement_station_mismatch", "settlement_source_family_mismatch")) for item in issues):
+        return "settlement_contract_mismatch"
+    if "settlement_contract_no_evidence" in issues:
+        return "settlement_contract_no_evidence"
     if row.get("open_child_market_count"):
         return "child_market_open"
     if row.get("tokenized_child_market_count"):
@@ -311,6 +386,12 @@ def recommended_mode(*, mapped: bool, trade_alert: bool, issues: Sequence[str]) 
         return "frozen_no_live_use"
     if not mapped:
         return "shadow_only_new_or_unmapped_city"
+    if any(
+        item == "settlement_contract_no_evidence"
+        or item.startswith(("settlement_station_mismatch", "settlement_source_family_mismatch"))
+        for item in issues
+    ):
+        return "shadow_only_settlement_contract_repair"
     if (
         "event_not_found" in issues
         or "fetch_failed" in issues
@@ -341,6 +422,13 @@ def flatten_topology_row(
     unit = units[0] if units else unit_from_station(cfg)
     min_tick_missing = sum(1 for child in children if child.min_tick is None)
     order_min_missing = sum(1 for child in children if child.order_min_size is None)
+    contract = settlement_contract(icao=icao, cfg=cfg, topology=topology) if icao else {
+        "configured_station": "",
+        "actual_station": "",
+        "configured_family": "UNKNOWN",
+        "actual_family": "UNKNOWN",
+        "resolution_source": "",
+    }
 
     issues: list[str] = []
     if getattr(topology, "error", None):
@@ -361,6 +449,20 @@ def flatten_topology_row(
         issues.append("min_tick_missing")
     if order_min_missing:
         issues.append("order_min_size_missing")
+    if icao and contract["actual_family"] == "UNKNOWN" and not contract["actual_station"]:
+        issues.append("settlement_contract_no_evidence")
+    if contract["configured_station"] and contract["actual_station"] and contract["configured_station"] != contract["actual_station"]:
+        issues.append(
+            f"settlement_station_mismatch:{contract['configured_station']}!={contract['actual_station']}"
+        )
+    if (
+        contract["configured_family"] != "UNKNOWN"
+        and contract["actual_family"] != "UNKNOWN"
+        and contract["configured_family"] != contract["actual_family"]
+    ):
+        issues.append(
+            f"settlement_source_family_mismatch:{contract['configured_family']}!={contract['actual_family']}"
+        )
 
     row = {
         "slug": slug,
@@ -379,6 +481,18 @@ def flatten_topology_row(
         "zero_liquidity_shell_count": getattr(topology, "zero_liquidity_shell_count", 0),
         "unit": unit,
         "wu_station": str(cfg.get("wu_location") or icao or ""),
+        "configured_settlement_station": contract["configured_station"],
+        "polymarket_settlement_station": contract["actual_station"],
+        "configured_resolution_family": contract["configured_family"],
+        "polymarket_resolution_family": contract["actual_family"],
+        "settlement_contract_status": (
+            "mismatch"
+            if any(item.startswith(("settlement_station_mismatch", "settlement_source_family_mismatch")) for item in issues)
+            else "no_evidence"
+            if "settlement_contract_no_evidence" in issues
+            else "match"
+        ),
+        "resolution_source": contract["resolution_source"],
         "min_tick_missing": min_tick_missing,
         "order_min_size_missing": order_min_missing,
         "issues": issues,
@@ -531,9 +645,19 @@ def build_payload(
         "shadow_only_new_city_rows": sum(
             1 for row in rows if row.get("recommended_mode") == "shadow_only_new_or_unmapped_city"
         ),
+        "settlement_contract_matches": sum(
+            1 for row in rows if row.get("settlement_contract_status") == "match"
+        ),
+        "settlement_contract_mismatches": sum(
+            1 for row in rows if row.get("settlement_contract_status") == "mismatch"
+        ),
+        "settlement_contract_no_evidence": sum(
+            1 for row in rows if row.get("settlement_contract_status") == "no_evidence"
+        ),
         "policy": {
             "event_closed_is_metadata_only": True,
             "final_gate": "child_market_open + token ids + CLOB/order metadata",
+            "settlement_station_gate": "exact official resolution family + settlement station; mismatch is shadow-only",
             "new_cities_default": "shadow_only",
             "legacy_may_17_19": str(FROZEN_COHORT_JSON),
         },
@@ -541,7 +665,7 @@ def build_payload(
     return {
         "generated_at_utc": generated_at,
         "mode": "read_only_polymarket_weather_topology_watchdog",
-        "schema_version": 1,
+        "schema_version": 2,
         "source_urls": {
             "weather_page": WEATHER_PAGE_URL,
             "gamma_events_slug_validation": f"{GAMMA_API_BASE}/events/slug/<slug>",
@@ -578,6 +702,8 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
         f"- Last-good topology used: **{summary.get('topology_last_good_used', False)}**",
         f"- Zero-liquidity shells: **{summary.get('zero_liquidity_shells')}**",
         f"- New/unmapped shadow-only rows: **{summary.get('shadow_only_new_city_rows')}**",
+        f"- Settlement contracts match/mismatch/no-evidence: **{summary.get('settlement_contract_matches')}** / "
+        f"**{summary.get('settlement_contract_mismatches')}** / **{summary.get('settlement_contract_no_evidence')}**",
         f"- Frozen May 17-19 still visible: **{summary.get('frozen_legacy_visible_rows')}**",
         f"- Discovery source counts: `{summary.get('discovery_source_counts')}`",
         f"- Unit counts: `{summary.get('unit_counts')}`",

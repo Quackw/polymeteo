@@ -11,11 +11,16 @@ CANONICAL_MANIFEST = ROOT / "config/runtime_canonical_entrypoints_manifest.json"
 IDENTITY_MANIFEST = ROOT / "config/runtime_code_identity_manifest.json"
 
 SERVER68_CLOSURE = {
+    "core/atomic_probability_passport.py",
     "core/airport_degree_transition_shadow_v1.py",
     "core/city_weather_adaptation_shadow_v1.py",
+    "core/degree_transition_shadow_contract.py",
     "core/early_tail_value_shadow_v1.py",
     "core/operator_paper_portfolio_v1.py",
     "deploy/bin/run_b05_narrow_daily.py",
+    "forecast/normal_bucket_probabilities.py",
+    "scripts/build_atomic_probability_passport.py",
+    "scripts/build_station_model_run_matched_calibration_v1.py",
     "work/archive_closed_daily_journals.py",
     "work/build_asia_fast_flip_radar.py",
     "work/build_airport_degree_transition_shadow_v1.py",
@@ -47,6 +52,14 @@ SERVER68_CLOSURE = {
     "work/build_wu_only_lag_shadow.py",
     "work/capture_temperature_ladder_books.py",
     "work/capture_station_max_jump_atomic_v1.py",
+    "work/build_station_max_jump_forward_cohort_v1.py",
+    "work/build_station_jump_transition_lifecycle_v1.py",
+    "work/build_reached_vs_next_calibration_shadow_v1.py",
+    "work/build_weather_portfolio_repair_shadow_v1.py",
+    "work/build_weather_architecture_repair_shadow_v1.py",
+    "work/build_weather_source_authority_audit_v1.py",
+    "work/build_weather_reprice_strategy_lab_v1.py",
+    "work/build_weather_execution_entry_lab_v1.py",
     "work/capture_wu_fast_current.py",
     "work/capture_wu_intraday_station_observations.py",
     "work/fetch_hko_official_temperature.py",
@@ -57,7 +70,88 @@ SERVER68_CLOSURE = {
     "work/build_strategy_evidence_scorecard.py",
     "work/build_telegram_portfolio_reconciliation.py",
     "work/polymeteo_deadman_monitor.py",
+    "work/publish_paper_operator_digest.py",
+    "work/refresh_pair_market_settlements.py",
+    "work/run_compact_portfolio_execution_shadow.py",
+    "work/run_next_degree_limit_entry_shadow.py",
 }
+
+SERVER68_SCHEDULER_CLOSURE = {
+    "config/station_model_calibration_run_matched_v1/manifest.json",
+    "config/station_max_jump_forward_cohort_v1.json",
+    "config/station_jump_transition_lifecycle_v1.json",
+    "config/weather_reprice_strategy_lab_v1.json",
+    "config/weather_execution_entry_lab_v1.json",
+    "deploy/systemd/weather-station-max-jump-forward-cohort-v1.service",
+    "deploy/systemd/weather-station-max-jump-forward-cohort-v1.path",
+    "deploy/systemd/weather-station-max-jump-forward-cohort-v1.timer",
+    "deploy/tmpfiles/weather-station-max-jump-forward-cohort-v1.conf",
+    "deploy/systemd/weather-station-jump-transition-lifecycle-v1.service",
+    "deploy/systemd/weather-station-jump-transition-lifecycle-v1.path",
+    "deploy/systemd/weather-station-jump-transition-lifecycle-v1.timer",
+    "deploy/tmpfiles/weather-station-jump-transition-lifecycle-v1.conf",
+    "deploy/systemd/weather-architecture-repair-shadow-v1.service",
+    "deploy/systemd/weather-architecture-repair-shadow-v1.path",
+    "deploy/systemd/weather-architecture-repair-shadow-v1.timer",
+    "deploy/tmpfiles/weather-architecture-repair-shadow-v1.conf",
+    "deploy/systemd/weather-reached-vs-next-calibration-shadow-v1.service",
+    "deploy/systemd/weather-reached-vs-next-calibration-shadow-v1.path",
+    "deploy/systemd/weather-reached-vs-next-calibration-shadow-v1.timer",
+    "deploy/tmpfiles/weather-reached-vs-next-calibration-shadow-v1.conf",
+    "deploy/systemd/weather-portfolio-repair-shadow-v1.service",
+    "deploy/systemd/weather-portfolio-repair-shadow-v1.path",
+    "deploy/systemd/weather-portfolio-repair-shadow-v1.timer",
+    "deploy/tmpfiles/weather-portfolio-repair-shadow-v1.conf",
+    "deploy/systemd/weather-atomic-probability-passport.service",
+    "deploy/systemd/weather-source-authority-audit-v1.service",
+    "deploy/systemd/weather-source-authority-audit-v1.path",
+    "deploy/systemd/weather-source-authority-audit-v1.timer",
+    "deploy/tmpfiles/weather-source-authority-audit-v1.conf",
+    "deploy/systemd/weather-reprice-strategy-lab-v1.service",
+    "deploy/systemd/weather-reprice-strategy-lab-v1.path",
+    "deploy/systemd/weather-reprice-strategy-lab-v1.timer",
+    "deploy/tmpfiles/weather-reprice-strategy-lab-v1.conf",
+    "deploy/systemd/weather-execution-entry-lab-v1.service",
+    "deploy/systemd/weather-execution-entry-lab-v1.path",
+    "deploy/systemd/weather-execution-entry-lab-v1.timer",
+    "deploy/tmpfiles/weather-execution-entry-lab-v1.conf",
+    "deploy/systemd/weather-paper-operator-digest.service",
+    "deploy/systemd/weather-paper-operator-digest.timer",
+    "deploy/systemd/weather-peak-timing-shadow.service",
+    "deploy/systemd/weather-weatherbuck-v2.timer",
+    "deploy/systemd/weather-weatherbuck-early-paper.timer",
+    "deploy/systemd/weather-compact-portfolio-execution-shadow.timer",
+    "deploy/systemd/weather-next-degree-limit-entry-shadow.timer",
+    "deploy/systemd/weather-b06-source-lag-shadow.timer",
+    "deploy/systemd/weather-source-aligned-v12-forward-score.timer",
+    "deploy/systemd/weather-temperature-ladder-books.service.d/80-cpu-priority.conf",
+    "deploy/systemd/polymeteo-deadman-68.service",
+    "ops/polymeteo/systemd/weather-edge-lab.timer",
+    "ops/polymeteo/systemd/weather-weatherbuck-v2.timer",
+}
+
+
+def test_run_matched_station_files_are_transitively_hash_frozen() -> None:
+    directory = ROOT / "config/station_model_calibration_run_matched_v1"
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["schema_version"] == "station_model_run_matched_calibration_v1"
+    assert manifest["station_count"] == 48
+    assert manifest["row_count"] >= 8 * 48
+    assert manifest["safety"] == {
+        "paper_only": True,
+        "shadow_only": True,
+        "decision_influence": False,
+        "telegram_sent": False,
+        "orders_sent": False,
+        "live_changed": False,
+        "risk_changed": False,
+    }
+    assert len(manifest["station_files"]) == 48
+    for station, entry in manifest["station_files"].items():
+        path = directory / entry["path"]
+        assert entry["path"] == f"{station}_forecast_error_memory.csv"
+        assert path.is_file()
+        assert entry["sha256"] == _sha256(path)
 
 FORBIDDEN_CALLS = {
     "os.system",
@@ -98,10 +192,11 @@ def test_server68_runtime_dependency_closure_is_owned_and_hash_frozen() -> None:
     canonical = _manifest_entries(CANONICAL_MANIFEST)
     identity = _manifest_entries(IDENTITY_MANIFEST)
 
-    assert SERVER68_CLOSURE <= canonical.keys()
-    assert SERVER68_CLOSURE <= identity.keys()
+    frozen_paths = SERVER68_CLOSURE | SERVER68_SCHEDULER_CLOSURE
+    assert frozen_paths <= canonical.keys()
+    assert frozen_paths <= identity.keys()
 
-    for relative_path in SERVER68_CLOSURE:
+    for relative_path in frozen_paths:
         source_path = ROOT / relative_path
         assert source_path.is_file()
         digest = _sha256(source_path)

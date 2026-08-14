@@ -1,0 +1,30 @@
+[Unit]
+Description=Audit weather market coverage and settlement-source authority (paper only)
+After=weather-atomic-probability-passport.service
+OnSuccess=weather-architecture-repair-shadow-v1.service weather-reprice-strategy-lab-v1.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-source-authority-audit-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-source-authority-audit-v1/audit.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_source_authority_audit_v1.py --books /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --output-json /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json --output-md /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.md
+TimeoutStartSec=90
+Nice=19
+CPUQuota=5%
+MemoryMax=160M
+MemorySwapMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_weather_source_authority_audit_v1.py /opt/weather-hunt/new-chat/work/build_weatherbuck_v2.py /opt/weather-hunt/new-chat/work/wu_registry.py /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/latest.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

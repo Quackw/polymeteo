@@ -1,9 +1,12 @@
 [Unit]
-Description=Refresh compact weather paper execution every fifteen minutes
+Description=Refresh compact weather paper execution hourly
 
 [Timer]
 OnBootSec=7min
-OnCalendar=*-*-* *:12,27,42,57:00
+# Compatibility/research portfolio projection over retained evidence.  Keep a
+# natural hourly refresh, separated from the early-paper :42 memory burst and
+# the limit-entry replay at :39.
+OnCalendar=*-*-* *:47:00
 AccuracySec=20s
 RandomizedDelaySec=10s
 Persistent=true

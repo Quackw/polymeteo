@@ -17,6 +17,13 @@ def test_atomic_probability_service_is_shadow_only_and_hardened() -> None:
     assert "order" not in text.lower()
 
 
+def test_atomic_probability_completion_chains_source_authority_after_atomic_write() -> None:
+    text = (ROOT / "deploy/systemd/weather-atomic-probability-passport.service").read_text()
+    on_success = next(line for line in text.splitlines() if line.startswith("OnSuccess="))
+    assert "weather-airport-degree-transition-shadow-v1.service" in on_success
+    assert "weather-source-authority-audit-v1.service" in on_success
+
+
 def test_atomic_probability_timer_is_bounded() -> None:
     text = (ROOT / "deploy/systemd/weather-atomic-probability-passport.timer").read_text()
     assert "OnUnitInactiveSec=10min" in text

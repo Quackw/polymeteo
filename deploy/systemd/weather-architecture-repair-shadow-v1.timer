@@ -1,0 +1,13 @@
+[Unit]
+Description=Backstop the non-monetary weather architecture-repair observer
+
+[Timer]
+OnBootSec=20min
+OnCalendar=*-*-* *:04,09,14,19,24,29,34,39,44,49,54,59:30
+RandomizedDelaySec=5s
+AccuracySec=10s
+Persistent=true
+Unit=weather-architecture-repair-shadow-v1.service
+
+[Install]
+WantedBy=timers.target

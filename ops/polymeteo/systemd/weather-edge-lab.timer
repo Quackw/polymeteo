@@ -1,8 +1,10 @@
 [Unit]
-Description=Run EdgeLab paper research every fifteen minutes
+Description=Run EdgeLab paper research twice per hour
 
 [Timer]
-OnCalendar=*:03,18,33,48
+# Avoid the :03/:33 critical book, post-peak and reprice burst.  EdgeLab reads
+# retained evidence, so the two quieter existing slots preserve observations.
+OnCalendar=*:18,48
 AccuracySec=20s
 RandomizedDelaySec=20s
 Persistent=true

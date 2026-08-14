@@ -1,0 +1,12 @@
+[Unit]
+Description=Backstop the paper execution laboratory
+
+[Timer]
+OnCalendar=*-*-* *:08,23,38,53:30
+RandomizedDelaySec=10s
+AccuracySec=15s
+Persistent=true
+Unit=weather-execution-entry-lab-v1.service
+
+[Install]
+WantedBy=timers.target

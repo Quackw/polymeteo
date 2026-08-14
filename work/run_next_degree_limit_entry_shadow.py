@@ -33,6 +33,7 @@ ORDER_TTL_SECONDS = 120
 MAX_BOOK_AGE_SECONDS = 90
 MAX_CANDIDATE_AGE_SECONDS = 10 * 60
 TAIL_BOOTSTRAP_BYTES = 32 * 1024 * 1024
+PAGE_CACHE_RELEASE_BYTES = 8 * 1024 * 1024
 TAKER_FEE_RATE = 0.05
 POLICIES = ("immediate_market", "join_bid", "improve_one_tick", "midpoint", "hybrid_limit_then_market")
 HYBRID_MAX_SLIPPAGE = 0.25
@@ -221,12 +222,15 @@ def expire_orders(orders: list[dict[str, Any]], generated: datetime) -> None:
 
 def read_appended(path: Path, offset: int, bootstrap_bytes: int = TAIL_BOOTSTRAP_BYTES) -> tuple[list[dict[str, Any]], int]:
     size = path.stat().st_size
-    start = offset if 0 <= offset <= size else max(0, size - bootstrap_bytes)
+    offset_is_cursor = 0 <= offset <= size
+    start = offset if offset_is_cursor else max(0, size - bootstrap_bytes)
+    skip_partial_prefix = not offset_is_cursor and start > 0
     if offset == 0 and size > bootstrap_bytes:
         start = size - bootstrap_bytes
+        skip_partial_prefix = start > 0
     with path.open("rb") as handle:
         handle.seek(start)
-        if start:
+        if skip_partial_prefix:
             handle.readline()
         rows = []
         while True:
@@ -242,6 +246,68 @@ def read_appended(path: Path, offset: int, bootstrap_bytes: int = TAIL_BOOTSTRAP
                 continue
             if isinstance(row, dict):
                 rows.append(row)
+
+
+def scan_appended(
+    path: Path,
+    offset: int,
+    visit: Any,
+    bootstrap_bytes: int = TAIL_BOOTSTRAP_BYTES,
+) -> int:
+    """Stream complete JSONL rows and return the next durable byte offset.
+
+    Weather ladder rows contain large evidence payloads.  Accumulating an
+    hour of them in a Python list can exceed the observer cgroup even when the
+    caller ultimately keeps only a handful of token books.  This scanner keeps
+    at most one raw row alive and lets the caller project it immediately.
+    """
+
+    size = path.stat().st_size
+    offset_is_cursor = 0 <= offset <= size
+    start = offset if offset_is_cursor else max(0, size - bootstrap_bytes)
+    skip_partial_prefix = not offset_is_cursor and start > 0
+    if offset == 0 and size > bootstrap_bytes:
+        start = size - bootstrap_bytes
+        skip_partial_prefix = start > 0
+    with path.open("rb") as handle:
+        handle.seek(start)
+        if skip_partial_prefix:
+            handle.readline()
+        cache_release_start = handle.tell()
+
+        def release_consumed_cache(end: int) -> None:
+            nonlocal cache_release_start
+            if end <= cache_release_start:
+                return
+            advise = getattr(os, "posix_fadvise", None)
+            dontneed = getattr(os, "POSIX_FADV_DONTNEED", None)
+            if advise is not None and dontneed is not None:
+                try:
+                    advise(
+                        handle.fileno(),
+                        cache_release_start,
+                        end - cache_release_start,
+                        dontneed,
+                    )
+                except OSError:
+                    pass
+            cache_release_start = end
+
+        while True:
+            line_start = handle.tell()
+            line = handle.readline()
+            if not line or not line.endswith(b"\n"):
+                release_consumed_cache(line_start)
+                return line_start
+            try:
+                row = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if isinstance(row, dict):
+                visit(row)
+            current = handle.tell()
+            if current - cache_release_start >= PAGE_CACHE_RELEASE_BYTES:
+                release_consumed_cache(current)
 
 
 def candidate_rows(selector: dict[str, Any], generated: datetime) -> list[dict[str, Any]]:
@@ -403,7 +469,9 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
 
     book_dir = outputs / BOOK_DIR_NAME
     dates = {generated.date(), (generated - timedelta(days=1)).date()}
-    new_rows: list[dict[str, Any]] = []
+    orders_by_token: dict[str, list[dict[str, Any]]] = {}
+    for order in orders:
+        orders_by_token.setdefault(str(order.get("token_id") or ""), []).append(order)
     book_paths: list[Path] = []
     for day in sorted(dates):
         path = book_dir / f"books_{day.isoformat()}.jsonl"
@@ -412,35 +480,28 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
         book_paths.append(path)
         key = str(path)
         offset = int(state.setdefault("cursors", {}).get(key, 0) or 0)
-        rows, new_offset = read_appended(path, offset)
-        state["cursors"][key] = new_offset
-        for row in rows:
+        def retain_relevant(row: dict[str, Any]) -> None:
             token = str(row.get("token_id") or "")
             if token in relevant:
                 clean = normalized_book(row)
                 state.setdefault("latest_books", {})[token] = clean
-                new_rows.append(clean)
+                for order in orders_by_token.get(token, []):
+                    update_order(order, clean)
+        state["cursors"][key] = scan_appended(path, offset, retain_relevant)
 
     missing = relevant.difference(state.get("latest_books", {}))
     if missing:
         # A token may become relevant just after the shared file cursor passed its latest row.
         # Bootstrap only then; normal cycles continue reading appended bytes only.
         for path in book_paths:
-            rows, _ = read_appended(path, 0)
-            for row in rows:
+            def retain_missing(row: dict[str, Any]) -> None:
                 token = str(row.get("token_id") or "")
                 if token in missing:
                     clean = normalized_book(row)
                     state.setdefault("latest_books", {})[token] = clean
-                    new_rows.append(clean)
-
-    new_rows.sort(key=lambda row: parse_time(row.get("captured_at_utc")) or datetime.min.replace(tzinfo=timezone.utc))
-    by_token: dict[str, list[dict[str, Any]]] = {}
-    for row in new_rows:
-        by_token.setdefault(str(row.get("token_id")), []).append(row)
-    for order in orders:
-        for row in by_token.get(str(order.get("token_id")), []):
-            update_order(order, row)
+                    for order in orders_by_token.get(token, []):
+                        update_order(order, clean)
+            scan_appended(path, 0, retain_missing)
     expire_orders(orders, generated)
 
     existing_candidates = {

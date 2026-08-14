@@ -25,6 +25,7 @@ def args(tmp_path: Path, watched: Path) -> argparse.Namespace:
         recovery_threshold=2,
         send=False,
         test_delivery=False,
+        local_only=False,
     )
 
 
@@ -99,6 +100,45 @@ def test_real_alert_opens_once_and_recovery_requires_two_cycles(tmp_path, monkey
     assert first_recovery["alert_open"] is True
     assert second_recovery["alert_open"] is False
     assert len(sent) == 2
+
+
+def test_local_only_records_one_failure_and_recovery_without_telegram(tmp_path, monkeypatch) -> None:
+    watched = tmp_path / "health.json"
+    monkeypatch.setattr(
+        monitor,
+        "peer_probe",
+        lambda *a, **k: {"name": "peer_tcp", "status": "PROVEN", "reason": None},
+    )
+    monkeypatch.setattr(
+        monitor,
+        "telegram_route_probe",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("Telegram route must not be touched")),
+    )
+    monkeypatch.setattr(
+        monitor,
+        "send_telegram",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("Telegram send must not be touched")),
+    )
+    run_args = args(tmp_path, watched)
+    run_args.local_only = True
+
+    cycles = [monitor.run(run_args)[0] for _ in range(4)]
+    assert [row["notification"] and row["notification"]["kind"] for row in cycles] == [
+        None,
+        None,
+        "local_failure",
+        None,
+    ]
+    assert cycles[-1]["alert_open"] is True
+
+    watched.write_text("{}\n")
+    first_recovery, _ = monitor.run(run_args)
+    second_recovery, _ = monitor.run(run_args)
+    quiet, _ = monitor.run(run_args)
+    assert first_recovery["notification"] is None
+    assert second_recovery["notification"]["kind"] == "local_recovery"
+    assert second_recovery["alert_open"] is False
+    assert quiet["notification"] is None
 
 
 def test_future_or_invalid_health_file_is_broken(tmp_path) -> None:
@@ -897,7 +937,10 @@ def test_systemd_units_are_low_load_and_not_trading() -> None:
     root = Path(__file__).resolve().parents[1]
     for name in ("polymeteo-deadman-68.service", "polymeteo-deadman-174.service"):
         text = (root / "deploy/systemd" / name).read_text()
-        assert "--send" in text
+        assert "--send" not in text
+        assert "--local-only" in text
+        assert "POLYMETEO_DEADMAN_NOTIFICATION_MODE=local_only" in text
+        assert "/opt/polymeteo_executor/.env" not in text
         assert "CPUQuota=3%" in text
         assert "MemoryMax=64M" in text
         assert "NoNewPrivileges=true" in text

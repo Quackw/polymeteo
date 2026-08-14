@@ -2,11 +2,15 @@
 Description=Refresh Polymeteo paper operator digest
 
 [Timer]
-OnBootSec=8min
-OnCalendar=*:03,08,13,18,23,28,33,38,43,48,53,58
-RandomizedDelaySec=10
-AccuracySec=20s
-Persistent=true
+# v12 shadow runs at :04/:09/... and forward scoring one minute later.  Wait
+# for the next ladder -> atomic refresh, then make two checks inside the
+# six-minute notification-validity window.  This signal route intentionally
+# has no timer catch-up; a genuinely fresh (<6 minute) case may still survive
+# a brief restart, while older and pre-activation rows remain suppressed.
+OnCalendar=*-*-* *:02,03,07,08,12,13,17,18,22,23,27,28,32,33,37,38,42,43,47,48,52,53,57,58:30
+RandomizedDelaySec=5
+AccuracySec=10s
+Persistent=false
 Unit=weather-paper-operator-digest.service
 
 [Install]

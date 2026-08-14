@@ -1,9 +1,10 @@
 [Unit]
-Description=Refresh Polymeteo B06 source-lag shadow every 30 minutes
+Description=Refresh Polymeteo B06 source-lag shadow hourly
 
 [Timer]
-# Start after the short hybrid job and leave margin before WeatherBuck2.
-OnCalendar=*-*-* *:17,47:00
+# This is a replay/research projection over retained evidence, not a source
+# capture.  Keep the established :17 phase but remove the duplicate :47 run.
+OnCalendar=*-*-* *:17:00
 Persistent=true
 RandomizedDelaySec=20
 Unit=weather-b06-source-lag-shadow.service

@@ -526,6 +526,52 @@ def test_forward_formula_mismatch_is_broken(tmp_path: Path):
     assert report["promotion_status"] == "BROKEN"
 
 
+def test_successor_formula_selection_is_quarantined_from_frozen_v1_epoch(
+    tmp_path: Path,
+):
+    for index, formula in enumerate((
+        "market_interval_run_aligned_normal_v2",
+        "market_interval_exact_run_calibrated_normal_v3",
+    )):
+        journal = tmp_path / f"journal-{index}/decisions_2026-08-10.jsonl"
+        row = record("KATL", "2026-08-10", "2026-08-10T12:09:09Z")
+        row["atomic_probability_formula_version"] = formula
+        write_journal(journal, row)
+        state = score.initial_state(config())
+        score.ingest(journal.parent, state)
+
+        report = score.build(config(), state, {})
+
+        assert report["status"] == "PROVEN"
+        assert report["promotion_status"] == "NO_EVIDENCE"
+        assert report["integrity_errors"] == []
+        assert report["forward"]["summary"]["first_selection_cases"] == 0
+        quarantine = report["formula_epoch_quarantine"]
+        assert quarantine["count"] == 1
+        assert quarantine["decision_influence"] is False
+        assert quarantine["rows"][0]["key"] == "KATL|2026-08-10"
+        assert quarantine["rows"][0]["reason"] == (
+            "successor_probability_formula_requires_new_forward_epoch"
+        )
+
+
+def test_unknown_probability_formula_drift_remains_broken(tmp_path: Path):
+    journal = tmp_path / "journal/decisions_2026-08-10.jsonl"
+    row = record("KATL", "2026-08-10", "2026-08-10T12:09:09Z")
+    row["atomic_probability_formula_version"] = "unknown_formula"
+    write_journal(journal, row)
+    state = score.initial_state(config())
+    score.ingest(journal.parent, state)
+
+    report = score.build(config(), state, {})
+
+    assert report["status"] == "BROKEN"
+    assert report["promotion_status"] == "BROKEN"
+    assert report["integrity_errors"] == [
+        "probability_formula_mismatch:KATL|2026-08-10"
+    ]
+
+
 def test_invalid_journal_line_remains_broken_after_offset_advances(tmp_path: Path):
     journal = tmp_path / "journal/decisions_2026-08-06.jsonl"
     journal.parent.mkdir(parents=True)

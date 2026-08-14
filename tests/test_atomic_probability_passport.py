@@ -115,7 +115,9 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     result = build_atomic_probability_passport(payload(), calibration_loader=calibration, reference_utc=NOW)
     event = result["events"][0]
     assert result["snapshot_status"] == "complete"
-    assert result["probability_formula_version"] == "market_interval_normal_calibrated_v1"
+    assert result["probability_formula_version"] == (
+        "market_interval_exact_run_calibrated_normal_v3"
+    )
     assert event["source_status"] == "complete"
     assert event["ladder_roles"]["current_yes"]["bucket_label"] == "28"
     assert event["ladder_roles"]["current_no"]["bucket_label"] == "28"
@@ -454,6 +456,215 @@ def test_incompatible_gfs_error_memory_cannot_shift_ifs_aifs_herbie_surface() ->
     assert event["model"]["mean_true_tmax_c"] < 30.0
     assert event["probability_surface"]["status"] == "available"
     assert event["all_observations_retained"] is True
+
+
+def test_partial_model_overlap_cannot_authorize_a_different_ensemble() -> None:
+    different_ensemble = SimpleNamespace(
+        mean_error_c=3.0,
+        std_error_c=0.5,
+        sample_size=25,
+        method="all_time",
+        anchor_models=("ifs", "aifs"),
+        anchor_sources=("test",),
+        anchor_runs=("causal",),
+    )
+    source = payload()
+    for item in source["rows"]:
+        item["model_features"]["aifs"]["tmax_c"] = None
+
+    result = build_atomic_probability_passport(
+        source,
+        calibration_loader=lambda *_args: different_ensemble,
+        reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert event["model"]["forecast_models"] == ["ifs"]
+    assert event["model"]["calibration_sample_size"] == 0
+    assert event["model"]["calibration_compatibility"]["status"] == "BROKEN"
+    assert event["model"]["calibration_compatibility"]["reason"] == (
+        "calibration_anchor_model_incompatible_with_forecast_ensemble"
+    )
+
+
+def test_pre_midnight_station_calibration_cannot_shift_same_day_model_run() -> None:
+    station_calibration = SimpleNamespace(
+        mean_error_c=3.946,
+        std_error_c=1.0,
+        sample_size=25,
+        method="all_time",
+        anchor_models=("ifs", "aifs"),
+        anchor_sources=("ecmwf_shadow_histories_day_ahead_ensemble",),
+        anchor_runs=("latest_available_before_station_midnight",),
+        source_path="config/station_model_calibration_v2/RCSS_forecast_error_memory.csv",
+        source_sha256="b" * 64,
+    )
+    source = payload()
+    for item in source["rows"]:
+        item["weather_facts"]["station_timezone"] = "Asia/Taipei"
+        item["model_features"]["ifs"].update({
+            "cycle_utc": "2026-08-03T06:00:00+00:00",
+            "generated_at_utc": "2026-08-03T12:00:00+00:00",
+        })
+        item["model_features"]["aifs"].update({
+            "cycle_utc": "2026-08-03T06:00:00+00:00",
+            "generated_at_utc": "2026-08-03T12:30:00+00:00",
+        })
+
+    result = build_atomic_probability_passport(
+        source,
+        calibration_loader=lambda *_args: station_calibration,
+        reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert event["model"]["calibration_candidate_sample_size"] == 25
+    assert event["model"]["calibration_sample_size"] == 0
+    assert event["model"]["calibration_method"] == "fallback"
+    assert event["model"]["calibration_compatibility"]["status"] == "BROKEN"
+    assert event["model"]["calibration_compatibility"]["reason"] == (
+        "calibration_anchor_run_incompatible_with_forecast_horizon"
+    )
+    assert event["model"]["calibration_compatibility"][
+        "models_after_station_day_start"
+    ] == ["aifs", "ifs"]
+    assert event["model"]["mean_true_tmax_c"] < 30.0
+
+
+def test_pre_midnight_station_calibration_applies_to_matching_forecast_run() -> None:
+    station_calibration = SimpleNamespace(
+        mean_error_c=1.0,
+        std_error_c=1.0,
+        sample_size=25,
+        method="all_time",
+        anchor_models=("ifs", "aifs"),
+        anchor_sources=("ecmwf_shadow_histories_day_ahead_ensemble",),
+        anchor_runs=("latest_available_before_station_midnight",),
+        source_path="config/station_model_calibration_v2/RCSS_forecast_error_memory.csv",
+        source_sha256="b" * 64,
+    )
+    source = payload()
+    for item in source["rows"]:
+        item["weather_facts"]["station_timezone"] = "Asia/Taipei"
+        item["model_features"]["ifs"].update({
+            "cycle_utc": "2026-08-02T06:00:00+00:00",
+            "generated_at_utc": "2026-08-02T12:00:00+00:00",
+        })
+        item["model_features"]["aifs"].update({
+            "cycle_utc": "2026-08-02T06:00:00+00:00",
+            "generated_at_utc": "2026-08-02T12:30:00+00:00",
+        })
+
+    result = build_atomic_probability_passport(
+        source,
+        calibration_loader=lambda *_args: station_calibration,
+        reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert event["model"]["calibration_sample_size"] == 25
+    assert event["model"]["calibration_compatibility"]["status"] == "PROVEN"
+    assert event["model"]["calibration_compatibility"]["reason"] == (
+        "calibration_model_and_anchor_run_match_forecast_ensemble"
+    )
+    assert event["model"]["mean_true_tmax_c"] > 29.0
+
+
+def test_exact_run_matched_calibration_applies_to_intraday_forecast() -> None:
+    source = payload()
+    for item in source["rows"]:
+        item["weather_facts"]["station_timezone"] = "Asia/Hong_Kong"
+        item["model_features"]["ifs"].update({
+            "cycle_utc": "2026-08-02T18:00:00+00:00",
+            "generated_at_utc": "2026-08-03T01:00:00+00:00",
+            "coverage_status": "full_day",
+            "first_local_hour": 2,
+            "last_local_hour": 23,
+            "lead_count": 8,
+        })
+        item["model_features"]["aifs"].update({
+            "cycle_utc": "2026-08-03T00:00:00+00:00",
+            "generated_at_utc": "2026-08-03T08:00:00+00:00",
+            "coverage_status": "partial_day",
+            "first_local_hour": 8,
+            "last_local_hour": 20,
+            "lead_count": 3,
+        })
+    matched = SimpleNamespace(
+        mean_error_c=2.0,
+        std_error_c=1.0,
+        sample_size=24,
+        method="run_matched_all_time",
+        anchor_models=("aifs", "ifs"),
+        anchor_sources=("ecmwf_shadow_run_matched_ensemble",),
+        anchor_runs=("exact_station_day_run_signature_v1",),
+        run_signature=(
+            "aifs:+8:partial_day:8-20|ifs:+2:full_day:2-23"
+        ),
+        source_path="config/station_model_calibration_run_matched_v1/HKO.csv",
+        source_sha256="c" * 64,
+    )
+
+    result = build_atomic_probability_passport(
+        source,
+        calibration_loader=lambda *_args: None,
+        run_matched_calibration_loader=lambda *_args: matched,
+        reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert event["model"]["calibration_sample_size"] == 24
+    assert event["model"]["calibration_method"] == "run_matched_all_time"
+    assert event["model"]["calibration_compatibility"]["status"] == "PROVEN"
+    assert event["model"]["calibration_compatibility"]["reason"] == (
+        "calibration_exact_run_signature_matches_forecast"
+    )
+    assert event["model"]["mean_true_tmax_c"] > 30.0
+
+
+def test_run_matched_calibration_mismatch_fails_closed() -> None:
+    source = payload()
+    for item in source["rows"]:
+        item["weather_facts"]["station_timezone"] = "Asia/Hong_Kong"
+        item["model_features"]["ifs"].update({
+            "cycle_utc": "2026-08-02T18:00:00+00:00",
+            "generated_at_utc": "2026-08-03T01:00:00+00:00",
+            "coverage_status": "full_day",
+            "first_local_hour": 2,
+            "last_local_hour": 23,
+        })
+        item["model_features"]["aifs"].update({
+            "cycle_utc": "2026-08-03T00:00:00+00:00",
+            "generated_at_utc": "2026-08-03T08:00:00+00:00",
+            "coverage_status": "partial_day",
+            "first_local_hour": 8,
+            "last_local_hour": 20,
+        })
+    mismatched = SimpleNamespace(
+        mean_error_c=50.0,
+        std_error_c=0.25,
+        sample_size=24,
+        method="run_matched_all_time",
+        anchor_models=("aifs", "ifs"),
+        anchor_sources=("test",),
+        anchor_runs=("exact_station_day_run_signature_v1",),
+        run_signature="different-signature",
+    )
+
+    result = build_atomic_probability_passport(
+        source,
+        calibration_loader=lambda *_args: None,
+        run_matched_calibration_loader=lambda *_args: mismatched,
+        reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert event["model"]["calibration_sample_size"] == 0
+    assert event["model"]["calibration_method"] == "fallback"
+    assert event["model"]["calibration_compatibility"]["status"] == "BROKEN"
+    assert event["model"]["calibration_compatibility"]["reason"] == (
+        "run_matched_calibration_signature_mismatch"
+    )
 
 
 def test_generation_mismatch_is_preserved_not_silently_green() -> None:

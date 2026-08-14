@@ -1,0 +1,9 @@
+[Unit]
+Description=Run portfolio repair report after weather reprice laboratory updates
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+Unit=weather-portfolio-repair-shadow-v1.service
+
+[Install]
+WantedBy=multi-user.target

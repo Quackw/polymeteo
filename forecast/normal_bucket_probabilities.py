@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import math
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
 from project_paths import BASE_DIR
@@ -46,6 +47,11 @@ class NormalErrorCalibration:
     anchor_models: Tuple[str, ...] = ()
     anchor_sources: Tuple[str, ...] = ()
     anchor_runs: Tuple[str, ...] = ()
+    run_signature: Optional[str] = None
+
+
+RUN_MATCHED_SCHEMA_VERSION = "station_model_run_matched_calibration_v1"
+RUN_MATCHED_ANCHOR_RUN = "exact_station_day_run_signature_v1"
 
 
 def _safe_float(value: object) -> Optional[float]:
@@ -198,6 +204,163 @@ def _station_error_path(station: str) -> Path:
     if versioned.is_file():
         return versioned
     return BASE_DIR / "reports" / "analysis" / f"{station}_forecast_error_memory.csv"
+
+
+def _run_matched_error_path(station: str) -> Path:
+    return (
+        BASE_DIR / "config" / "station_model_calibration_run_matched_v1"
+        / f"{station}_forecast_error_memory.csv"
+    )
+
+
+def _run_matched_artifact_verified(path: Path, station: str) -> bool:
+    manifest_path = path.parent / "manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    safety = manifest.get("safety") if isinstance(manifest, dict) else None
+    station_files = manifest.get("station_files") if isinstance(manifest, dict) else None
+    entry = station_files.get(station) if isinstance(station_files, dict) else None
+    return bool(
+        manifest.get("schema_version") == RUN_MATCHED_SCHEMA_VERSION
+        and isinstance(safety, dict)
+        and safety.get("paper_only") is True
+        and safety.get("shadow_only") is True
+        and safety.get("decision_influence") is False
+        and safety.get("orders_sent") is False
+        and safety.get("telegram_sent") is False
+        and safety.get("live_changed") is False
+        and safety.get("risk_changed") is False
+        and isinstance(entry, dict)
+        and entry.get("path") == path.name
+        and entry.get("sha256") == _file_sha256(path)
+    )
+
+
+def _canonical_offset(value: float) -> str:
+    rounded = round(float(value), 6)
+    if rounded == 0:
+        rounded = 0.0
+    return f"{rounded:+g}"
+
+
+def build_run_signature(
+    forecast_run_provenance: Mapping[str, Mapping[str, Any]],
+    *,
+    target_local_date: str,
+    station_timezone: str,
+) -> Optional[str]:
+    """Return the exact model/horizon/coverage identity used at decision time."""
+
+    target = _parse_date(target_local_date)
+    if target is None or not station_timezone:
+        return None
+    try:
+        midnight = datetime.combine(
+            target, time.min, ZoneInfo(station_timezone),
+        ).astimezone(timezone.utc)
+    except (KeyError, ValueError):
+        return None
+    parts: list[str] = []
+    for model_name in sorted(forecast_run_provenance):
+        model = forecast_run_provenance.get(model_name)
+        if not isinstance(model, Mapping):
+            return None
+        cycle = _parse_datetime(model.get("cycle_utc"))
+        coverage = str(model.get("coverage_status") or "").strip().lower()
+        first_hour = _safe_float(model.get("first_local_hour"))
+        last_hour = _safe_float(model.get("last_local_hour"))
+        if (
+            cycle is None
+            or coverage not in {"full_day", "partial_day"}
+            or first_hour is None
+            or last_hour is None
+        ):
+            return None
+        offset_hours = (cycle - midnight).total_seconds() / 3600.0
+        parts.append(
+            ":".join((
+                str(model_name).strip().lower(),
+                _canonical_offset(offset_hours),
+                coverage,
+                f"{first_hour:g}-{last_hour:g}",
+            ))
+        )
+    return "|".join(parts) if parts else None
+
+
+def load_run_matched_normal_error_calibration(
+    station: str,
+    *,
+    target_local_date: str,
+    station_timezone: str,
+    forecast_run_provenance: Mapping[str, Mapping[str, Any]],
+    min_samples: int = 8,
+) -> Optional[NormalErrorCalibration]:
+    """Load only errors from the exact model run/horizon/coverage cohort."""
+
+    station = str(station or "").strip().upper()
+    target_date = _parse_date(target_local_date)
+    signature = build_run_signature(
+        forecast_run_provenance,
+        target_local_date=target_local_date,
+        station_timezone=station_timezone,
+    )
+    if not station or target_date is None or signature is None:
+        return None
+    path = _run_matched_error_path(station)
+    if not _run_matched_artifact_verified(path, station):
+        return None
+    try:
+        stream = path.open("r", encoding="utf-8")
+    except OSError:
+        return None
+    used: list[tuple[date, float, datetime | None, str]] = []
+    with stream:
+        reader = csv.DictReader(stream)
+        for row in reader:
+            if str(row.get("schema_version") or "") != RUN_MATCHED_SCHEMA_VERSION:
+                continue
+            if str(row.get("run_signature") or "") != signature:
+                continue
+            row_date = _parse_date(row.get("local_date"))
+            error = _safe_float(row.get("forecast_error_c"))
+            available = _parse_datetime(row.get("official_available_at_utc"))
+            timezone_name = str(row.get("station_timezone") or "").strip()
+            if row_date is None or error is None or row_date >= target_date:
+                continue
+            try:
+                cutoff = datetime.combine(
+                    target_date, time.min, ZoneInfo(timezone_name),
+                ).astimezone(timezone.utc)
+            except (KeyError, ValueError):
+                continue
+            if available is None or available >= cutoff:
+                continue
+            used.append((row_date, float(error), available, timezone_name))
+    if len(used) < int(min_samples):
+        return None
+    values = [row[1] for row in used]
+    mean_err = _mean(values)
+    std_err = max(_std(values, mean_err), 0.25)
+    return NormalErrorCalibration(
+        station=station,
+        sample_size=len(values),
+        mean_error_c=round(mean_err, 3),
+        std_error_c=round(std_err, 3),
+        method="run_matched_all_time",
+        window=f"before:{target_date.isoformat()}",
+        source_path=(
+            str(path.relative_to(BASE_DIR)) if path.is_relative_to(BASE_DIR)
+            else str(path)
+        ),
+        source_sha256=_file_sha256(path),
+        anchor_models=tuple(sorted(forecast_run_provenance)),
+        anchor_sources=("ecmwf_shadow_run_matched_ensemble",),
+        anchor_runs=(RUN_MATCHED_ANCHOR_RUN,),
+        run_signature=signature,
+    )
 
 
 def load_normal_error_calibration(

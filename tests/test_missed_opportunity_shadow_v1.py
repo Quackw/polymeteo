@@ -4,8 +4,11 @@ import json
 from pathlib import Path
 
 from work.build_missed_opportunity_shadow_v1 import (
+    _append_jsonl_rows,
     build_rows,
+    build_settlement_transition_rows,
     daily_report,
+    incremental_candidate_rows,
     incremental_records,
     retain_material_transitions,
 )
@@ -94,7 +97,7 @@ def test_daily_report_allows_only_aggregate_insight() -> None:
         },
     )
     report = daily_report(rows, report_date="2026-08-08")
-    assert report["schema_version"] == "missed_opportunity_daily_report_v3"
+    assert report["schema_version"] == "missed_opportunity_daily_report_v5"
     assert report["candidate_evaluation_rows"] == 5
     assert report["missed_candidate_evaluations"] == 5
     assert report["unique_candidate_paths"] == 5
@@ -178,9 +181,303 @@ def test_daily_pnl_scores_first_executable_candidate_path_once_after_close() -> 
     assert report["unique_candidate_paths"] == 1
     assert report["officially_scored_unique_candidate_paths"] == 1
     assert report["hypothetical_hold_to_settlement_pnl_after_entry_costs_usd"] == 3.98
+    assert report["potentially_missed_research_pnl_after_entry_costs_usd"] == 3.98
+    assert report["correctly_skipped_after_outcome_pnl_if_taken_usd"] == 0.0
+    assert report["largest_potentially_missed_research_pnl_usd"] == 3.98
     assert report["unique_candidate_current_classification_counts"] == {
         "POTENTIALLY_MISSED_RESEARCH": 1,
     }
+    assert report["potentially_missed_research_candidate_paths"] == [
+        report["officially_scored_candidate_paths"][0]
+    ]
+    detail = report["officially_scored_candidate_paths"][0]
+    assert detail["station"] == "WSSS"
+    assert detail["first_proven_executable_decision_at_utc"] == (
+        "2026-08-08T06:00:00+00:00"
+    )
+    assert detail["entry_execution"] == {
+        "average_executable_ask": 0.2,
+        "shares": 5.0,
+        "principal_usd": 1.0,
+        "entry_fee_usd": 0.02,
+    }
+    assert detail["decision_error_claimed"] is False
+    assert detail["decision_influence"] is False
+    assert detail["causal_miss_status"] == (
+        "CAUSALLY_AUDITABLE_POTENTIAL_MISS_RESEARCH"
+    )
+    assert report["causally_auditable_potential_miss_count"] == 1
+    assert report["officially_scored_unique_token_exposures"] == 1
+    cohort = report["early_forecast_positive_edge_forward_cohort"]
+    assert cohort["candidate_count"] == 0
+    assert cohort["profit_proven"] is False
+
+
+def test_daily_report_uses_global_first_execution_across_utc_report_boundary() -> None:
+    first_record = record()
+    first_record["events"][0]["decision_at_utc"] = "2026-08-07T23:59:00+00:00"
+    first_record["events"][0]["capture_generation_id"] = "gen-before-midnight"
+    first_record["events"][0]["strategy_observations"]["EARLY_FORECAST_VALUE"][
+        "candidate"
+    ]["economics"]["exit_status"] = "executable"
+    first = build_rows([first_record], settlement_cache={})[0]
+    later_record = record()
+    later_record["events"][0]["decision_at_utc"] = "2026-08-08T00:01:00+00:00"
+    later_record["events"][0]["capture_generation_id"] = "gen-after-midnight"
+    later_record["events"][0]["strategy_observations"]["EARLY_FORECAST_VALUE"][
+        "candidate"
+    ]["economics"]["fill"]["average_ask"] = 0.90
+    later_record["events"][0]["strategy_observations"]["EARLY_FORECAST_VALUE"][
+        "candidate"
+    ]["economics"]["shares"] = 1.11111111
+    later = build_rows([later_record], settlement_cache={})[0]
+
+    report = daily_report(
+        [first, later],
+        report_date="2026-08-08",
+        settlement_cache={
+            "wsss-aug-8": {
+                "resolution_status": "resolved",
+                "token_settlements": {"token-a": 1.0},
+            }
+        },
+    )
+
+    detail = report["officially_scored_candidate_paths"][0]
+    assert report["candidate_evaluation_rows"] == 1
+    assert detail["first_proven_executable_decision_at_utc"] == (
+        "2026-08-07T23:59:00+00:00"
+    )
+    assert detail["entry_execution"]["average_executable_ask"] == 0.2
+    assert report["hypothetical_hold_to_settlement_pnl_after_entry_costs_usd"] == 3.98
+    assert report["early_forecast_positive_edge_forward_cohort"][
+        "candidate_count"
+    ] == 1
+
+
+def test_profitable_outcome_without_source_proof_is_not_a_causal_miss() -> None:
+    value = build_rows(
+        [record()],
+        settlement_cache={
+            "wsss-aug-8": {
+                "resolution_status": "resolved",
+                "token_settlements": {"token-a": 1.0},
+            }
+        },
+    )[0]
+    value["known_at_decision"]["observer_status"] = "NO_EVIDENCE"
+    value["reason_classes"] = ["source_or_passport_incomplete"]
+
+    report = daily_report([value], report_date="2026-08-08")
+
+    detail = report["officially_scored_candidate_paths"][0]
+    assert detail["causal_miss_status"] == (
+        "PROFITABLE_COUNTERFACTUAL_NO_CAUSAL_PROOF"
+    )
+    assert report["causally_auditable_potential_miss_count"] == 0
+    assert report["early_forecast_positive_edge_forward_cohort"][
+        "candidate_count"
+    ] == 0
+
+
+def test_missing_forward_calibration_never_becomes_a_causal_miss() -> None:
+    value = build_rows(
+        [record()],
+        settlement_cache={
+            "wsss-aug-8": {
+                "resolution_status": "resolved",
+                "token_settlements": {"token-a": 1.0},
+            }
+        },
+    )[0]
+    value["raw_reasons"] = ["forecast_only_requires_causal_forward_calibration"]
+
+    report = daily_report([value], report_date="2026-08-08")
+
+    detail = report["officially_scored_candidate_paths"][0]
+    assert detail["causal_miss_status"] == (
+        "PROFITABLE_COUNTERFACTUAL_NO_CAUSAL_PROOF"
+    )
+    assert detail["causal_miss_reasons"] == [
+        "decision_strategy_causal_gate_not_proven"
+    ]
+    assert report["causally_auditable_potential_miss_count"] == 0
+
+
+def test_reversible_positive_edge_early_forecast_enters_forward_cohort() -> None:
+    source = record()
+    source["events"][0]["strategy_observations"]["EARLY_FORECAST_VALUE"][
+        "candidate"
+    ]["economics"]["exit_status"] = "executable"
+    value = build_rows(
+        [source],
+        settlement_cache={
+            "wsss-aug-8": {
+                "resolution_status": "resolved",
+                "token_settlements": {"token-a": 1.0},
+            }
+        },
+    )[0]
+    value["raw_reasons"] = [
+        "forecast_only_requires_causal_forward_calibration",
+        "not_selected_by_frozen_formula",
+    ]
+    value["reason_classes"] = ["not_selected_by_frozen_formula"]
+
+    report = daily_report([value], report_date="2026-08-08")
+
+    cohort = report["early_forecast_positive_edge_forward_cohort"]
+    assert cohort["candidate_count"] == 1
+    assert cohort["officially_scored_count"] == 1
+    assert cohort["officially_scored_wins"] == 1
+    assert cohort["officially_scored_pnl_after_entry_costs_usd"] == 3.98
+    assert cohort["independent_market_dates"] == 1
+    assert cohort["mean_model_probability"] == 0.25
+    assert cohort["observed_hit_rate"] == 1.0
+    assert cohort["expected_wins_from_model"] == 0.25
+    assert cohort["calibration_gap_observed_minus_expected"] == 0.75
+    assert cohort["calibration_readiness"] == "NO_EVIDENCE"
+    assert cohort["profit_proven"] is False
+
+
+def test_run_aligned_fallback_is_kept_as_separate_forward_paper_variant() -> None:
+    source = record()
+    event = source["events"][0]
+    event["source_probability_formula_version"] = (
+        "market_interval_exact_run_calibrated_normal_v3"
+    )
+    event["model"] = {
+        "calibration_method": "fallback",
+        "calibration_sample_size": 0,
+        "calibration_compatibility": {
+            "status": "BROKEN",
+            "reason": (
+                "calibration_anchor_run_incompatible_with_forecast_horizon"
+            ),
+        },
+    }
+    candidate = event["strategy_observations"]["EARLY_FORECAST_VALUE"][
+        "candidate"
+    ]
+    candidate["economics"]["exit_status"] = "executable"
+    candidate["monetary_shadow_contract"] = {
+        "status": "OBSERVATION_ONLY",
+        "reasons": [
+            "probability_surface_not_calibrated",
+            "calibration_model_horizon_compatibility_not_proven",
+            "forecast_only_requires_causal_forward_calibration",
+        ],
+    }
+    value = build_rows([source], settlement_cache={})[0]
+
+    report = daily_report([value], report_date="2026-08-08")
+
+    cohort = report["early_forecast_positive_edge_forward_cohort"]
+    assert cohort["candidate_count"] == 1
+    detail = cohort["candidate_paths"][0]
+    assert detail["calibration_variant"] == (
+        "RUN_ALIGNED_UNCALIBRATED_FALLBACK"
+    )
+    assert detail["probability_formula_version"] == (
+        "market_interval_exact_run_calibrated_normal_v3"
+    )
+    assert detail["calibration_compatibility_reason"] == (
+        "calibration_anchor_run_incompatible_with_forecast_horizon"
+    )
+    assert detail["decision_influence"] is False
+
+
+def test_report_deduplicates_same_token_across_strategy_paths() -> None:
+    first = build_rows([record()], settlement_cache={})[0]
+    duplicate = dict(first)
+    duplicate["strategy"] = "SECOND_STRATEGY"
+    duplicate["candidate_path_id"] = "different-path"
+
+    report = daily_report(
+        [first, duplicate],
+        report_date="2026-08-08",
+        settlement_cache={
+            "wsss-aug-8": {
+                "resolution_status": "resolved",
+                "token_settlements": {"token-a": 1.0},
+            }
+        },
+    )
+
+    assert report["officially_scored_unique_candidate_paths"] == 2
+    assert report["officially_scored_unique_token_exposures"] == 1
+    assert report["profitable_unique_token_exposures"] == 1
+    assert report["deduplicated_token_exposure_pnl_after_entry_costs_usd"] == 3.98
+
+
+def test_official_close_materializes_append_only_research_transition() -> None:
+    unresolved = build_rows([record()], settlement_cache={})[0]
+    transitions = build_settlement_transition_rows(
+        [unresolved],
+        settlement_cache={
+            "wsss-aug-8": {
+                "resolution_status": "resolved",
+                "token_settlements": {"token-a": 1.0},
+            }
+        },
+    )
+
+    assert len(transitions) == 1
+    transition = transitions[0]
+    assert transition["decision_at_utc"] == unresolved["decision_at_utc"]
+    assert transition["known_at_decision"] == unresolved["known_at_decision"]
+    assert transition["classification"] == "POTENTIALLY_MISSED_RESEARCH"
+    assert transition["research_hold_to_settlement_pnl_after_entry_costs_usd"] == 3.98
+    assert transition["decision_error_claimed"] is False
+    assert transition["decision_influence"] is False
+    assert transition["orders_sent"] is False
+    assert transition["telegram_trade_action"] is False
+
+    retained, suppressed = retain_material_transitions(
+        transitions, existing_rows=[unresolved]
+    )
+    assert retained == transitions
+    assert suppressed == 0
+    retained, suppressed = retain_material_transitions(
+        transitions, existing_rows=[unresolved, transition]
+    )
+    assert retained == []
+    assert suppressed == 1
+
+
+def test_streaming_ledger_inputs_match_materialized_report_and_transitions() -> None:
+    unresolved = build_rows([record()], settlement_cache={})[0]
+    later_record = record(token="token-b")
+    later_record["events"][0]["decision_at_utc"] = "2026-08-08T06:05:00+00:00"
+    later = build_rows([later_record], settlement_cache={})[0]
+    ledger = [unresolved, later]
+    cache = {
+        "wsss-aug-8": {
+            "resolution_status": "resolved",
+            "token_settlements": {"token-a": 1.0, "token-b": 0.0},
+        }
+    }
+
+    assert daily_report(
+        (row for row in ledger),
+        report_date="2026-08-08",
+        settlement_cache=cache,
+    ) == daily_report(
+        ledger,
+        report_date="2026-08-08",
+        settlement_cache=cache,
+    )
+    assert build_settlement_transition_rows(
+        (row for row in ledger), settlement_cache=cache
+    ) == build_settlement_transition_rows(ledger, settlement_cache=cache)
+
+
+def test_batched_jsonl_append_preserves_individual_rows(tmp_path: Path) -> None:
+    ledger = tmp_path / "ledger.jsonl"
+    rows = [{"id": 1}, {"id": 2}]
+
+    assert _append_jsonl_rows(ledger, (row for row in rows)) == 2
+    assert [json.loads(line) for line in ledger.read_text().splitlines()] == rows
 
 
 def test_incremental_reader_suppresses_backlog_then_reads_one_append(tmp_path: Path) -> None:
@@ -211,3 +508,24 @@ def test_incremental_reader_retries_partial_eof_line(tmp_path: Path) -> None:
         stream.write(b"}\n")
     rows, _ = incremental_records([journal], state=partial_state)
     assert [row["record_id"] for row in rows] == ["partial"]
+
+
+def test_incremental_projection_matches_materialized_source_records(
+    tmp_path: Path,
+) -> None:
+    journal = tmp_path / "airport_degree_transition_2026-08-08.jsonl"
+    source_records = [record(token="token-a"), record(token="token-b")]
+    journal.write_text(
+        "".join(json.dumps(value) + "\n" for value in source_records),
+        encoding="utf-8",
+    )
+
+    projected, state = incremental_candidate_rows(
+        [journal],
+        state={},
+        settlement_cache={},
+        backfill=True,
+    )
+
+    assert projected == build_rows(source_records, settlement_cache={})
+    assert state["last_scan_records"] == 2

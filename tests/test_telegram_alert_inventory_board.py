@@ -12,6 +12,9 @@ def write_json(path: Path, payload: dict) -> None:
 def test_inventory_marks_fresh_candidate_blocked_by_outbound(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(board, "ANALYSIS_DIR", tmp_path)
     monkeypatch.setattr(
+        board, "ACTIVE_AUTO_TELEGRAM_SURFACES", {"weather_brain_pre_flip_telegram"}
+    )
+    monkeypatch.setattr(
         board,
         "SURFACES",
         (
@@ -74,6 +77,9 @@ def test_inventory_marks_fresh_candidate_blocked_by_outbound(tmp_path: Path, mon
 def test_inventory_reports_ready_no_signal_for_new_signal_surface(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(board, "ANALYSIS_DIR", tmp_path)
     monkeypatch.setattr(
+        board, "ACTIVE_AUTO_TELEGRAM_SURFACES", {"weather_brain_pre_flip_telegram"}
+    )
+    monkeypatch.setattr(
         board,
         "SURFACES",
         (
@@ -126,6 +132,9 @@ def test_inventory_reports_ready_no_signal_for_new_signal_surface(tmp_path: Path
 
 def test_inventory_marks_deduped_signal_as_already_sent(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(board, "ANALYSIS_DIR", tmp_path)
+    monkeypatch.setattr(
+        board, "ACTIVE_AUTO_TELEGRAM_SURFACES", {"weather_brain_pre_flip_telegram"}
+    )
     monkeypatch.setattr(
         board,
         "SURFACES",
@@ -213,6 +222,36 @@ def test_inventory_marks_deduped_signal_as_already_sent(tmp_path: Path, monkeypa
     assert payload["summary"]["new_signal_raw_candidates"] == 1
     assert payload["summary"]["new_signal_candidates"] == 0
     assert payload["summary"]["new_signal_deduped"] == 1
+
+
+def test_default_inventory_has_one_primary_writer_and_local_deadmen(monkeypatch) -> None:
+    monkeypatch.setattr(
+        board,
+        "telegram_gate_status",
+        lambda: {
+            "project_alerts_enabled": True,
+            "telegram_outbound_enabled": True,
+            "unified_tg_enabled": False,
+            "telegram_listener_enabled": False,
+            "telegram_ready": True,
+            "telegram_route": "default",
+            "missing_credentials": [],
+        },
+    )
+
+    payload = board.build_payload(generated_at_utc="2026-08-09T19:30:00+00:00")
+    rows = {row["surface"]: row for row in payload["rows"]}
+
+    assert payload["summary"]["active_auto_surfaces"] == [
+        "paper_model_signal_publisher"
+    ]
+    assert rows["paper_model_signal_publisher"]["effective_enabled"] is True
+    assert rows["deadman_68_local_only"]["effective_enabled"] is False
+    assert rows["deadman_174_local_only"]["effective_enabled"] is False
+    assert rows["deadman_68_local_only"]["blocked_reason"] == "local_only_no_telegram"
+    assert rows["deadman_174_local_only"]["blocked_reason"] == "local_only_no_telegram"
+    assert rows["weather_brain_pre_flip_telegram"]["effective_enabled"] is False
+    assert rows["weather_brain_strict_paper_telegram"]["effective_enabled"] is False
 
 
 def test_inventory_marks_stale_artifact(tmp_path: Path, monkeypatch) -> None:

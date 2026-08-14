@@ -115,3 +115,11 @@ var/
 !config/station_error_calibration/
 !config/station_error_calibration/*.csv
 !config/station_error_calibration/README.md
+!config/station_model_calibration_run_matched_v1/
+!config/station_model_calibration_run_matched_v1/*.csv
+!config/station_model_calibration_run_matched_v1/manifest.json
+
+# Local/generated operator artifacts. Reproducible evidence belongs in docs/
+# and config/; mutable runtime state must never enter source-control commits.
+/outputs/
+/visualizations/

@@ -1,0 +1,35 @@
+[Unit]
+Description=Paper-only taker, maker, and limit-ladder execution laboratory
+After=weather-reprice-selector-v2.service weather-atomic-probability-passport.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_reprice_selector_v2/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_execution_entry_lab_v1/state.json
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/flock --wait 20 /opt/weather-hunt/new-chat/outputs/weather_execution_entry_lab_v1/run.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_execution_entry_lab_v1.py --config /opt/weather-hunt/new-chat/config/weather_execution_entry_lab_v1.json --selector /opt/weather-hunt/new-chat/outputs/weather_reprice_selector_v2/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --state /opt/weather-hunt/new-chat/outputs/weather_execution_entry_lab_v1/state.json --output /opt/weather-hunt/new-chat/outputs/weather_execution_entry_lab_v1/latest.json
+TimeoutStartSec=90
+CPUQuota=3%
+MemoryMax=128M
+MemorySwapMax=32M
+PrivateNetwork=true
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_weather_execution_entry_lab_v1.py /opt/weather-hunt/new-chat/core/degree_transition_shadow_contract.py /opt/weather-hunt/new-chat/config/weather_execution_entry_lab_v1.json /opt/weather-hunt/new-chat/outputs/weather_reprice_selector_v2/latest.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/weather_execution_entry_lab_v1
+
+[Install]
+WantedBy=multi-user.target

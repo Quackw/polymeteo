@@ -1,0 +1,12 @@
+[Unit]
+Description=Backstop the non-monetary reached-vs-next calibration observer
+
+[Timer]
+OnCalendar=*-*-* *:02,12,22,32,42,52:30
+RandomizedDelaySec=5s
+AccuracySec=10s
+Persistent=false
+Unit=weather-reached-vs-next-calibration-shadow-v1.service
+
+[Install]
+WantedBy=timers.target

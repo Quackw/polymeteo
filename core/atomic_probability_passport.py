@@ -6,14 +6,19 @@ import hashlib
 import json
 import math
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, time, timezone
 from typing import Any, Callable, Mapping, Sequence
+from zoneinfo import ZoneInfo
 
 from forecast.bucket_probability_surface import build_normal_ensemble_surface, normal_cdf
+from forecast.normal_bucket_probabilities import (
+    RUN_MATCHED_ANCHOR_RUN,
+    build_run_signature,
+)
 
 
 SCHEMA_VERSION = "atomic_probability_passport_v1"
-FORMULA_VERSION = "market_interval_normal_calibrated_v1"
+FORMULA_VERSION = "market_interval_exact_run_calibrated_normal_v3"
 PROBABILITY_MASS_TOLERANCE = 0.001
 # Fahrenheit bucket boundaries arrive converted and independently rounded to
 # Celsius.  A shared 79/80 F boundary can therefore differ by a few 1e-5 C.
@@ -147,9 +152,34 @@ def _model_values(row: Mapping[str, Any]) -> tuple[list[float], list[str]]:
     return values, identities
 
 
+def _model_run_provenance(
+    row: Mapping[str, Any], forecast_models: Sequence[str],
+) -> dict[str, dict[str, Any]]:
+    """Retain the run clocks needed to prove calibration-horizon alignment."""
+
+    features = row.get("model_features") or {}
+    result: dict[str, dict[str, Any]] = {}
+    for name in forecast_models:
+        model = features.get(name) or {}
+        result[str(name)] = {
+            "cycle_utc": model.get("cycle_utc"),
+            "generated_at_utc": model.get("generated_at_utc"),
+            "coverage_status": model.get("coverage_status"),
+            "full_day_coverage": model.get("full_day_coverage"),
+            "first_local_hour": model.get("first_local_hour"),
+            "last_local_hour": model.get("last_local_hour"),
+            "lead_count": model.get("lead_count"),
+        }
+    return result
+
+
 def _calibration_compatibility(
     calibration: Any,
     forecast_models: Sequence[str],
+    *,
+    forecast_run_provenance: Mapping[str, Mapping[str, Any]] | None = None,
+    target_local_date: str | None = None,
+    station_timezone: str | None = None,
 ) -> dict[str, Any]:
     if calibration is None:
         return {
@@ -171,19 +201,112 @@ def _calibration_compatibility(
             "forecast_models": current,
             "calibration_anchor_models": [],
         }
-    if set(anchor_models).isdisjoint(current):
+    if set(anchor_models) != set(current):
         return {
             "status": "BROKEN",
             "reason": "calibration_anchor_model_incompatible_with_forecast_ensemble",
             "forecast_models": current,
             "calibration_anchor_models": anchor_models,
         }
-    return {
+    result = {
         "status": "PROVEN",
         "reason": "calibration_anchor_model_matches_forecast_ensemble",
         "forecast_models": current,
         "calibration_anchor_models": anchor_models,
     }
+    anchor_runs = sorted({
+        str(value or "").strip().lower()
+        for value in getattr(calibration, "anchor_runs", ())
+        if str(value or "").strip()
+    })
+    result["calibration_anchor_runs"] = anchor_runs
+    if RUN_MATCHED_ANCHOR_RUN in anchor_runs:
+        signature = build_run_signature(
+            forecast_run_provenance or {},
+            target_local_date=str(target_local_date or ""),
+            station_timezone=str(station_timezone or ""),
+        )
+        calibration_signature = str(
+            getattr(calibration, "run_signature", "") or ""
+        )
+        result.update({
+            "forecast_run_signature": signature,
+            "calibration_run_signature": calibration_signature or None,
+            "forecast_run_provenance": dict(forecast_run_provenance or {}),
+        })
+        if not signature or not calibration_signature:
+            return {
+                **result,
+                "status": "BROKEN",
+                "reason": "run_matched_calibration_signature_missing",
+            }
+        if signature != calibration_signature:
+            return {
+                **result,
+                "status": "BROKEN",
+                "reason": "run_matched_calibration_signature_mismatch",
+            }
+        result["reason"] = "calibration_exact_run_signature_matches_forecast"
+        return result
+    # The v2 station error memory is trained on the last forecast that was
+    # available before the target station-day began.  Applying its mean error
+    # wholesale to a same-day model update changes the forecast horizon and
+    # was shown to shift exact-degree modes by several Celsius.  Fail closed:
+    # keep the current model values, but do not apply that historical bias
+    # unless every decision model was actually available before local midnight.
+    if "latest_available_before_station_midnight" not in anchor_runs:
+        return result
+    provenance = forecast_run_provenance or {}
+    try:
+        local_day = datetime.fromisoformat(str(target_local_date or "")[:10]).date()
+        cutoff = datetime.combine(
+            local_day, time.min, ZoneInfo(str(station_timezone or "")),
+        ).astimezone(timezone.utc)
+    except (KeyError, TypeError, ValueError):
+        return {
+            **result,
+            "status": "BROKEN",
+            "reason": "calibration_anchor_run_cutoff_not_proven",
+            "target_local_date": target_local_date,
+            "station_timezone": station_timezone,
+        }
+    incompatible: list[str] = []
+    missing: list[str] = []
+    normalized: dict[str, dict[str, Any]] = {}
+    for model_name in current:
+        model = provenance.get(model_name) or {}
+        cycle = _dt(model.get("cycle_utc"))
+        generated = _dt(model.get("generated_at_utc"))
+        normalized[model_name] = {
+            "cycle_utc": None if cycle is None else cycle.isoformat(),
+            "generated_at_utc": (
+                None if generated is None else generated.isoformat()
+            ),
+        }
+        if cycle is None or generated is None:
+            missing.append(model_name)
+        elif cycle >= cutoff or generated >= cutoff:
+            incompatible.append(model_name)
+    result.update({
+        "station_day_start_utc": cutoff.isoformat(),
+        "forecast_run_provenance": normalized,
+    })
+    if missing:
+        return {
+            **result,
+            "status": "BROKEN",
+            "reason": "forecast_run_provenance_missing_for_calibration",
+            "models_missing_run_provenance": missing,
+        }
+    if incompatible:
+        return {
+            **result,
+            "status": "BROKEN",
+            "reason": "calibration_anchor_run_incompatible_with_forecast_horizon",
+            "models_after_station_day_start": incompatible,
+        }
+    result["reason"] = "calibration_model_and_anchor_run_match_forecast_ensemble"
+    return result
 
 
 def _quote(
@@ -237,6 +360,9 @@ def build_atomic_probability_passport(
     payload: Mapping[str, Any],
     *,
     calibration_loader: Callable[[str, str], Any],
+    run_matched_calibration_loader: (
+        Callable[[str, str, str, Mapping[str, Mapping[str, Any]]], Any] | None
+    ) = None,
     reference_utc: datetime | None = None,
     max_snapshot_age_minutes: float = 20.0,
 ) -> dict[str, Any]:
@@ -318,9 +444,24 @@ def build_atomic_probability_passport(
             if source_aligned else None
         )
         values, forecast_models = _model_values(first)
-        calibration_candidate = calibration_loader(icao, local_date)
+        forecast_run_provenance = _model_run_provenance(
+            first, forecast_models,
+        )
+        raw_weather = first.get("weather_facts") or {}
+        station_timezone = str(raw_weather.get("station_timezone") or "")
+        calibration_candidate = None
+        if run_matched_calibration_loader is not None:
+            calibration_candidate = run_matched_calibration_loader(
+                icao, local_date, station_timezone, forecast_run_provenance,
+            )
+        if calibration_candidate is None:
+            calibration_candidate = calibration_loader(icao, local_date)
         calibration_compatibility = _calibration_compatibility(
-            calibration_candidate, forecast_models,
+            calibration_candidate,
+            forecast_models,
+            forecast_run_provenance=forecast_run_provenance,
+            target_local_date=local_date,
+            station_timezone=station_timezone,
         )
         calibration = (
             calibration_candidate
@@ -656,6 +797,7 @@ def build_atomic_probability_passport(
                     "calibration_method": method,
                     "calibration_sample_size": sample_size,
                     "forecast_models": forecast_models,
+                    "forecast_run_provenance": forecast_run_provenance,
                     "calibration_compatibility": calibration_compatibility,
                     "calibration_candidate_method": (
                         None if calibration_candidate is None

@@ -1,0 +1,9 @@
+[Unit]
+Description=Evaluate the weather reprice lab after each atomic generation
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+Unit=weather-reprice-strategy-lab-v1.service
+
+[Install]
+WantedBy=multi-user.target

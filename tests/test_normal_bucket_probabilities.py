@@ -1,4 +1,6 @@
 import csv
+import hashlib
+import json
 from datetime import datetime, time, timezone
 from pathlib import Path
 import unittest
@@ -7,8 +9,11 @@ from zoneinfo import ZoneInfo
 import forecast.normal_bucket_probabilities as calibration_module
 from forecast.normal_bucket_probabilities import (
     NormalErrorCalibration,
+    RUN_MATCHED_SCHEMA_VERSION,
+    build_run_signature,
     bucket_probabilities_for_exact_strike,
     load_normal_error_calibration,
+    load_run_matched_normal_error_calibration,
 )
 
 
@@ -220,6 +225,191 @@ def test_zggg_versioned_calibration_is_causal_and_sufficient():
         ) < cutoff
     ]
     assert len(causally_available) == result.sample_size
+
+
+def _run_provenance(*, aifs_cycle="2026-07-09T00:00:00+00:00"):
+    return {
+        "aifs": {
+            "cycle_utc": aifs_cycle,
+            "generated_at_utc": "2026-07-09T08:00:00+00:00",
+            "coverage_status": "partial_day",
+            "first_local_hour": 8,
+            "last_local_hour": 20,
+            "lead_count": 3,
+        },
+        "ifs": {
+            "cycle_utc": "2026-07-08T18:00:00+00:00",
+            "generated_at_utc": "2026-07-09T07:00:00+00:00",
+            "coverage_status": "full_day",
+            "first_local_hour": 2,
+            "last_local_hour": 23,
+            "lead_count": 8,
+        },
+    }
+
+
+def _write_run_manifest(directory: Path, path: Path, station: str = "KTEST"):
+    (directory / "manifest.json").write_text(json.dumps({
+        "schema_version": RUN_MATCHED_SCHEMA_VERSION,
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "decision_influence": False,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+        "station_files": {
+            station: {
+                "path": path.name,
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            },
+        },
+    }), encoding="utf-8")
+
+
+def test_run_signature_binds_horizon_and_coverage():
+    signature = build_run_signature(
+        _run_provenance(),
+        target_local_date="2026-07-09",
+        station_timezone="Asia/Taipei",
+    )
+    assert signature == (
+        "aifs:+8:partial_day:8-20|ifs:+2:full_day:2-23"
+    )
+    changed = _run_provenance()
+    changed["aifs"]["coverage_status"] = "full_day"
+    assert build_run_signature(
+        changed,
+        target_local_date="2026-07-09",
+        station_timezone="Asia/Taipei",
+    ) != signature
+
+
+def test_run_matched_loader_uses_only_exact_signature_and_causal_truth(
+    tmp_path, monkeypatch,
+):
+    directory = tmp_path / "config" / "station_model_calibration_run_matched_v1"
+    directory.mkdir(parents=True)
+    path = directory / "KTEST_forecast_error_memory.csv"
+    fields = [
+        "schema_version", "local_date", "run_signature", "forecast_error_c",
+        "official_available_at_utc", "station_timezone",
+    ]
+    matching = build_run_signature(
+        _run_provenance(),
+        target_local_date="2026-07-10",
+        station_timezone="Asia/Taipei",
+    )
+    assert matching
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        for day in range(1, 9):
+            writer.writerow({
+                "schema_version": RUN_MATCHED_SCHEMA_VERSION,
+                "local_date": f"2026-07-{day:02d}",
+                "run_signature": matching,
+                "forecast_error_c": 1.0,
+                "official_available_at_utc": f"2026-07-{day + 1:02d}T04:00:00+00:00",
+                "station_timezone": "Asia/Taipei",
+            })
+        writer.writerow({
+            "schema_version": RUN_MATCHED_SCHEMA_VERSION,
+            "local_date": "2026-07-08",
+            "run_signature": "different-run",
+            "forecast_error_c": 99.0,
+            "official_available_at_utc": "2026-07-09T04:00:00+00:00",
+            "station_timezone": "Asia/Taipei",
+        })
+        writer.writerow({
+            "schema_version": RUN_MATCHED_SCHEMA_VERSION,
+            "local_date": "2026-07-09",
+            "run_signature": matching,
+            "forecast_error_c": 50.0,
+            "official_available_at_utc": "2026-07-10T04:00:00+00:00",
+            "station_timezone": "Asia/Taipei",
+        })
+    _write_run_manifest(directory, path)
+    monkeypatch.setattr(calibration_module, "BASE_DIR", tmp_path)
+    calibration_module._HASH_CACHE.clear()
+
+    result = load_run_matched_normal_error_calibration(
+        "KTEST",
+        target_local_date="2026-07-10",
+        station_timezone="Asia/Taipei",
+        forecast_run_provenance=_run_provenance(),
+    )
+
+    assert result is not None
+    assert result.sample_size == 8
+    assert result.mean_error_c == 1.0
+    assert result.method == "run_matched_all_time"
+    assert result.run_signature == matching
+    assert result.anchor_runs == ("exact_station_day_run_signature_v1",)
+
+
+def test_run_matched_loader_fails_closed_for_different_cycle(
+    tmp_path, monkeypatch,
+):
+    directory = tmp_path / "config" / "station_model_calibration_run_matched_v1"
+    directory.mkdir(parents=True)
+    path = directory / "KTEST_forecast_error_memory.csv"
+    matching = build_run_signature(
+        _run_provenance(),
+        target_local_date="2026-07-09",
+        station_timezone="Asia/Taipei",
+    )
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=[
+            "schema_version", "local_date", "run_signature", "forecast_error_c",
+            "official_available_at_utc", "station_timezone",
+        ])
+        writer.writeheader()
+        for day in range(1, 9):
+            writer.writerow({
+                "schema_version": RUN_MATCHED_SCHEMA_VERSION,
+                "local_date": f"2026-07-{day:02d}",
+                "run_signature": matching,
+                "forecast_error_c": 1.0,
+                "official_available_at_utc": f"2026-07-{day + 1:02d}T04:00:00+00:00",
+                "station_timezone": "Asia/Taipei",
+            })
+    _write_run_manifest(directory, path)
+    monkeypatch.setattr(calibration_module, "BASE_DIR", tmp_path)
+    calibration_module._HASH_CACHE.clear()
+
+    assert load_run_matched_normal_error_calibration(
+        "KTEST",
+        target_local_date="2026-07-10",
+        station_timezone="Asia/Taipei",
+        forecast_run_provenance=_run_provenance(
+            aifs_cycle="2026-07-09T06:00:00+00:00",
+        ),
+    ) is None
+
+
+def test_run_matched_loader_rejects_file_not_bound_by_manifest(
+    tmp_path, monkeypatch,
+):
+    directory = tmp_path / "config" / "station_model_calibration_run_matched_v1"
+    directory.mkdir(parents=True)
+    path = directory / "KTEST_forecast_error_memory.csv"
+    path.write_text("schema_version,local_date\n", encoding="utf-8")
+    _write_run_manifest(directory, path)
+    # A valid-JSON/data mutation after manifest creation must fail closed.
+    with path.open("a", encoding="utf-8") as handle:
+        handle.write(f"{RUN_MATCHED_SCHEMA_VERSION},2026-07-01\n")
+    monkeypatch.setattr(calibration_module, "BASE_DIR", tmp_path)
+    calibration_module._HASH_CACHE.clear()
+
+    assert load_run_matched_normal_error_calibration(
+        "KTEST",
+        target_local_date="2026-07-10",
+        station_timezone="Asia/Taipei",
+        forecast_run_provenance=_run_provenance(),
+    ) is None
 
 
 if __name__ == "__main__":

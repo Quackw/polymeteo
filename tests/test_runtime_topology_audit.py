@@ -109,6 +109,10 @@ def test_deadman_is_registered_as_notification_only_observer() -> None:
     assert classify("polymeteo-deadman-68.service") == "OBSERVER"
 
 
+def test_reprice_selector_is_registered_as_observer() -> None:
+    assert classify("weather-reprice-selector-v2.service") == "OBSERVER"
+
+
 def test_deadman_alarm_is_not_misclassified_as_monitor_crash(tmp_path: Path) -> None:
     script = tmp_path / "deadman.py"
     script.write_text("raise SystemExit(2)\n", encoding="utf-8")
@@ -180,6 +184,14 @@ def test_reconciliation_consumed_cohort_state_and_report_are_not_owned() -> None
 
 def test_forward_score_is_registered_as_read_only_observer() -> None:
     assert classify("weather-source-aligned-v12-forward-score.service") == "OBSERVER"
+
+
+def test_station_max_jump_forward_cohort_is_registered_as_observer() -> None:
+    assert classify("weather-station-max-jump-forward-cohort-v1.service") == "OBSERVER"
+
+
+def test_station_jump_transition_lifecycle_is_registered_as_observer() -> None:
+    assert classify("weather-station-jump-transition-lifecycle-v1.service") == "OBSERVER"
 
 
 def test_weather_hunt_direct_service_is_registered_as_observer() -> None:
@@ -546,7 +558,7 @@ def test_weatherbuck_v2_is_canonical_and_not_scheduled_continuously() -> None:
     )
     assert "MemoryMax=500M" in service
     assert "MemorySwapMax=0" in service
-    assert "OnCalendar=*-*-* *:02,32:00" in timer
+    assert "OnCalendar=*-*-* *:02:00" in timer
     assert "*:04/5:00" not in timer
 
 
@@ -568,10 +580,31 @@ def test_heavy_derived_shadow_jobs_use_separate_minutes() -> None:
         ).read_text(encoding="utf-8"),
     }
 
-    assert "*:02,32:00" in schedules["weatherbuck_v2"]
+    assert "*:02:00" in schedules["weatherbuck_v2"]
     assert "*:08,38:00" in schedules["flip"]
     assert "*:15,45" in schedules["hybrid"]
-    assert "*:17,47:00" in schedules["b06"]
+    assert "*:17:00" in schedules["b06"]
+
+
+def test_server68_cpu_relief_keeps_critical_peak_bounded_and_prioritized() -> None:
+    root = Path(__file__).resolve().parents[1]
+    service = (
+        root / "deploy/systemd/weather-peak-timing-shadow.service"
+    ).read_text(encoding="utf-8")
+    edge_timer = (
+        root / "ops/polymeteo/systemd/weather-edge-lab.timer"
+    ).read_text(encoding="utf-8")
+
+    assert "CPUQuota=10%" in service
+    assert "MemoryMax=192M" in service
+    assert "OnCalendar=*:18,48" in edge_timer
+    assert "OnCalendar=*:03,18,33,48" not in edge_timer
+
+    ladder_priority = (
+        root
+        / "deploy/systemd/weather-temperature-ladder-books.service.d/80-cpu-priority.conf"
+    ).read_text(encoding="utf-8")
+    assert "CPUQuota=45%" in ladder_priority
 
 
 def test_resource_growth_radar_has_versioned_external_hash_contract() -> None:

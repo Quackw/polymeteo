@@ -20,6 +20,7 @@ from work.run_next_degree_limit_entry_shadow import (
     normalized_book,
     place_orders,
     read_appended,
+    scan_appended,
     sell_fill,
     update_order,
 )
@@ -573,8 +574,10 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
         or needs_exit_lane_observation(row)
     )
 
+    orders_by_token: dict[str, list[dict[str, Any]]] = {}
+    for order in orders:
+        orders_by_token.setdefault(str(order.get("token_id") or ""), []).append(order)
     paths = []
-    appended = []
     for day in sorted({generated.date(), (generated - timedelta(days=1)).date()}):
         path = outputs / BOOK_DIR_NAME / f"books_{day.isoformat()}.jsonl"
         if not path.exists():
@@ -584,38 +587,33 @@ def run(outputs: Path, generated: datetime) -> dict[str, Any]:
             state.setdefault("cursors", {})[str(path)] = path.stat().st_size
             continue
         offset = int(state.setdefault("cursors", {}).get(str(path), 0) or 0)
-        rows, new_offset = read_appended(path, offset)
-        state["cursors"][str(path)] = new_offset
-        for row in rows:
+        def retain_relevant(row: dict[str, Any]) -> None:
             token = str(row.get("token_id") or "")
             if token in relevant:
                 clean = normalized_book(row)
                 state.setdefault("latest_books", {})[token] = clean
-                appended.append(clean)
+                for order in orders_by_token.get(token, []):
+                    update_compact_order(order, clean)
+        state["cursors"][str(path)] = scan_appended(
+            path, offset, retain_relevant,
+        )
 
     missing = relevant.difference(state.get("latest_books", {}))
     for path in paths:
         if not missing:
             break
-        rows, _ = read_appended(
-            path,
-            0,
-            bootstrap_bytes=MISSING_BOOK_BOOTSTRAP_BYTES,
-        )
-        for row in rows:
+        def retain_missing(row: dict[str, Any]) -> None:
             token = str(row.get("token_id") or "")
             if token in missing:
                 clean = normalized_book(row)
                 state.setdefault("latest_books", {})[token] = clean
-                appended.append(clean)
+                for order in orders_by_token.get(token, []):
+                    update_compact_order(order, clean)
+        scan_appended(
+            path, 0, retain_missing,
+            bootstrap_bytes=MISSING_BOOK_BOOTSTRAP_BYTES,
+        )
 
-    appended.sort(key=lambda row: parse_time(row.get("captured_at_utc")) or datetime.min.replace(tzinfo=timezone.utc))
-    by_token: dict[str, list[dict[str, Any]]] = {}
-    for row in appended:
-        by_token.setdefault(str(row.get("token_id")), []).append(row)
-    for order in orders:
-        for row in by_token.get(str(order.get("token_id")), []):
-            update_compact_order(order, row)
     expire_orders(orders, generated)
     close_officially_settled_orders(orders, official_settlements(outputs))
 

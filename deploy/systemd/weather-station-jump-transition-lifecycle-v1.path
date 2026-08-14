@@ -1,0 +1,9 @@
+[Unit]
+Description=Observe newly frozen station-jump transition entries
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json
+Unit=weather-station-jump-transition-lifecycle-v1.service
+
+[Install]
+WantedBy=multi-user.target

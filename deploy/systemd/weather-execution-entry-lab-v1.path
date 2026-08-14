@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh the paper execution laboratory on selector or atomic changes
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_reprice_selector_v2/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+Unit=weather-execution-entry-lab-v1.service
+
+[Install]
+WantedBy=multi-user.target

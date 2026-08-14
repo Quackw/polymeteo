@@ -1,9 +1,9 @@
 [Unit]
-Description=Refresh frozen source-aligned v12 forward score every ten minutes
+Description=Refresh frozen source-aligned v12 forward score every five minutes
 
 [Timer]
 OnBootSec=8min
-OnCalendar=*:04,14,24,34,44,54
+OnCalendar=*-*-* *:00,05,10,15,20,25,30,35,40,45,50,55:00
 RandomizedDelaySec=10
 AccuracySec=20s
 Persistent=true

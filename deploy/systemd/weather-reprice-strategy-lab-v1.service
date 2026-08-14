@@ -1,0 +1,34 @@
+[Unit]
+Description=Compare eleven weather signals across TP25/50/90 split and official-hold paper policies
+After=weather-atomic-probability-passport.service weather-peak-timing-shadow.service weather-source-authority-audit-v1.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-reprice-strategy-lab-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-reprice-strategy-lab-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_reprice_strategy_lab_v1.py --config /opt/weather-hunt/new-chat/config/weather_reprice_strategy_lab_v1.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --timing /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json --source-authority /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --output-dir /opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1
+# Keep the low-impact CPU quota.  The state reached ~100 MB in cycle two and
+# now needs ~15+ CPU seconds for settlement joins plus durable serialization;
+# 360 wall seconds preserves a bounded limit without increasing CPU pressure.
+TimeoutStartSec=360
+Nice=19
+CPUQuota=8%
+MemoryMax=512M
+MemorySwapMax=128M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core/degree_transition_shadow_contract.py /opt/weather-hunt/new-chat/work/build_station_max_jump_forward_cohort_v1.py /opt/weather-hunt/new-chat/work/capture_station_max_jump_atomic_v1.py /opt/weather-hunt/new-chat/work/build_weather_reprice_strategy_lab_v1.py /opt/weather-hunt/new-chat/config/weather_reprice_strategy_lab_v1.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

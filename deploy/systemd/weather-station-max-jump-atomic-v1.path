@@ -3,6 +3,10 @@ Description=Watch paper-only station maximum jump requests
 
 [Path]
 PathChanged=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl
+# A jump request can arrive during a connection-hub generation that omits one
+# otherwise valid station/date.  Re-run pending requests when the atomic quote
+# cache is replaced; the worker itself keeps a bounded retry ledger.
+PathChanged=/opt/polymeteo_executor/data/polymarket_connection_quote_cache.json
 Unit=weather-station-max-jump-atomic-v1.service
 
 [Install]

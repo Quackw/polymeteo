@@ -1,0 +1,27 @@
+[Unit]
+Description=Score station-max jump captures as a forward paper cohort
+After=weather-station-max-jump-atomic-v1.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/captures
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-station-max-jump-forward-cohort-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-station-max-jump-forward-cohort-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_station_max_jump_forward_cohort_v1.py --config /opt/weather-hunt/new-chat/config/station_max_jump_forward_cohort_v1.json --capture-dir /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/captures --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --output-dir /opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1
+TimeoutStartSec=90
+Nice=19
+CPUQuota=10%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/forecast /opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/config/station_max_jump_forward_cohort_v1.json /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/captures /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

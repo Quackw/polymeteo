@@ -103,7 +103,7 @@ def test_city_profile_marks_qingdao_as_humid_marine_city(tmp_path: Path) -> None
     assert row["bucket_behavior"] == "upper_bucket_requires_clear_dry_breakout"
 
 
-def test_registry_mode_keeps_all_48_cities_and_marks_peak_evidence(tmp_path: Path) -> None:
+def test_registry_mode_keeps_all_registered_cities_and_marks_peak_evidence(tmp_path: Path) -> None:
     payload = profile.build_payload(
         temperature_core_json=tmp_path / "missing_temp.json",
         weather_impact_json=tmp_path / "missing_weather.json",
@@ -112,8 +112,11 @@ def test_registry_mode_keeps_all_48_cities_and_marks_peak_evidence(tmp_path: Pat
         include_registry=True,
         generated_at_utc="2026-08-03T12:00:00+00:00",
     )
-    assert payload["summary"]["rows"] == 48
+    assignments = profile.read_station_assignments().get("STATIONS")
+    assert isinstance(assignments, dict)
+    assert payload["summary"]["rows"] == len(assignments)
     by_icao = {row["icao"]: row for row in payload["rows"]}
+    assert "MPMG" in by_icao
     assert by_icao["HKO"]["peak_evidence_tier"] == "regional_or_static_prior"
     assert by_icao["KATL"]["peak_evidence_tier"] == "measured_moderate"
     assert by_icao["HKO"]["peak_advisory_decision_influence"] is False

@@ -869,6 +869,7 @@ def build(
     expected_probability_formula = str(
         config.get("atomic_probability_formula_version") or ""
     )
+    formula_epoch_quarantine: list[dict[str, Any]] = []
     backfill: list[dict[str, Any]] = []
     forward: list[dict[str, Any]] = []
     for key, row in (state.get("first_selections") or {}).items():
@@ -888,9 +889,34 @@ def build(
             errors.append(f"first_selection_time_invalid:{key}")
             continue
         if frozen is not None and selected_at >= frozen:
+            row_probability_formula = str(
+                row.get("atomic_probability_formula_version") or ""
+            )
+            # v12 is a frozen v1 experiment.  Successor probability repairs
+            # start a different forward epoch and must never be mixed
+            # into this score.  Retain the first selection visibly, but keep
+            # it outside both the v12 cohort and integrity failures.  Unknown
+            # formula drift remains BROKEN below.
+            if (
+                expected_probability_formula
+                == "market_interval_normal_calibrated_v1"
+                and row_probability_formula in {
+                    "market_interval_run_aligned_normal_v2",
+                    "market_interval_exact_run_calibrated_normal_v3",
+                }
+            ):
+                formula_epoch_quarantine.append({
+                    "key": key,
+                    "selected_at_utc": row.get("selected_at_utc"),
+                    "expected_probability_formula": expected_probability_formula,
+                    "observed_probability_formula": row_probability_formula,
+                    "reason": "successor_probability_formula_requires_new_forward_epoch",
+                    "decision_influence": False,
+                })
+                continue
             if str(selection.get("selection_formula") or "") != expected_formula:
                 errors.append(f"selection_formula_mismatch:{key}")
-            if str(row.get("atomic_probability_formula_version") or "") != expected_probability_formula:
+            if row_probability_formula != expected_probability_formula:
                 errors.append(f"probability_formula_mismatch:{key}")
             if (
                 row_event.get("decision_evidence") is not None
@@ -935,6 +961,11 @@ def build(
         "integrity_errors": sorted(set(errors)),
         "promotion_status": promotion_status,
         "promotion_reason": promotion_reason,
+        "formula_epoch_quarantine": {
+            "count": len(formula_epoch_quarantine),
+            "rows": formula_epoch_quarantine,
+            "decision_influence": False,
+        },
         "backfill_diagnostic": {"summary": backfill_summary, "cases": backfill_rows},
         "forward": {"summary": forward_summary, "cases": forward_rows},
         "decision_evidence_backfill": state.get(

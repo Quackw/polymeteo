@@ -58,6 +58,7 @@ ICAO_TIMEZONES = {
     "WSSS": "Asia/Singapore",
     "KDEN": "America/Denver",
     "KBKF": "America/Denver",
+    "MPMG": "America/Panama",
     "MMMX": "America/Mexico_City",
     "ZBAA": "Asia/Shanghai",
     "SAEZ": "America/Argentina/Buenos_Aires",

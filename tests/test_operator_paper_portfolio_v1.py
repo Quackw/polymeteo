@@ -848,6 +848,20 @@ def test_research_inventory_labels_laboratories_as_non_positions(tmp_path) -> No
     (tmp_path / "EDGE_LAB.json").write_text(json.dumps({
         "summary": {"unique_opportunities": 5000, "latest_executable_mark_usd": -30.0}
     }))
+    (tmp_path / "station_jump_transition_lifecycle_v1").mkdir()
+    (tmp_path / "station_jump_transition_lifecycle_v1/latest.json").write_text(
+        json.dumps({
+            "generated_at_utc": DECISION_AT,
+            "summary": {
+                "active_paper_positions": 2,
+                "closed_paper_positions": 1,
+                "causal_degree_hits": 1,
+                "tp25_causal_exits": 1,
+                "paper_exit_realized_pnl_usd": 0.25,
+                "promotion_evidence_status": "NO_EVIDENCE",
+            },
+        })
+    )
 
     inventory = writer.research_inventory(tmp_path)
 
@@ -857,6 +871,12 @@ def test_research_inventory_labels_laboratories_as_non_positions(tmp_path) -> No
     )
     assert inventory["SOURCE_ALIGNED_V12"]["summary"]["profit_proven"] is False
     assert inventory["EDGE_LAB"]["summary"]["unique_opportunities"] == 5000
+    assert inventory["STATION_JUMP_TRANSITION"]["summary"][
+        "active_paper_positions"
+    ] == 2
+    assert inventory["STATION_JUMP_TRANSITION"]["classification"] == (
+        "RESEARCH_NOT_CURRENT_OPERATOR_POSITION"
+    )
     assert inventory["WEATHERBUCK_V2"]["status"] == "NO_EVIDENCE"
 
 

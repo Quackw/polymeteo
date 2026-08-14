@@ -1,0 +1,28 @@
+[Unit]
+Description=Track causal station-jump transition paper lifecycle
+After=weather-atomic-probability-passport.service weather-station-max-jump-forward-cohort-v1.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/station_jump_transition_lifecycle_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-station-jump-transition-lifecycle-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/station_jump_transition_lifecycle_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-station-jump-transition-lifecycle-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_station_jump_transition_lifecycle_v1.py --config /opt/weather-hunt/new-chat/config/station_jump_transition_lifecycle_v1.json --source-state /opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/station_jump_transition_lifecycle_v1
+TimeoutStartSec=240
+Nice=19
+CPUQuota=15%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core/degree_transition_shadow_contract.py /opt/weather-hunt/new-chat/work/build_station_jump_transition_lifecycle_v1.py /opt/weather-hunt/new-chat/config/station_jump_transition_lifecycle_v1.json /opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/station_jump_transition_lifecycle_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

@@ -40,6 +40,9 @@ FIFTH_JOURNAL_FILENAME = "aviation_weather_enriched_v1/journal.jsonl"
 PEAK_TIMING_FILENAME = "peak_timing_shadow_v2/state.json"
 HKO_OFFICIAL_FILENAME = "hko_official_temperature_latest.json"
 BOOK_DIRECTORIES = ("temperature_ladder_books", "us_temperature_ladder_books")
+RUNTIME_STATE_MAPPING_FIELDS = frozenset({
+    "cases", "dynamic_heating_cases", "observed_cases",
+})
 SOURCE_CASE_WORKING_KEYS = frozenset({
     "schema_version", "city", "station", "date", "opened_at_utc", "event_url",
     "market_corridor", "market_corridor_meta", "model_center_c", "model_spread_c",
@@ -231,6 +234,84 @@ def iter_json_array_field(path: Path, field: str):
 
 def iter_json_mapping_field(path: Path, field: str):
     yield from _iter_json_container_field(path, field, mapping=True)
+
+
+def _read_streaming_mapping(
+    reader: _StreamingJsonReader,
+    *,
+    context: str,
+) -> dict[str, Any]:
+    """Decode one mapping entry at a time without retaining its source text."""
+    reader.expect("{", context=context)
+    result: dict[str, Any] = {}
+    first_item = True
+    while True:
+        if reader.peek() == "}":
+            reader.position += 1
+            break
+        if not first_item:
+            reader.expect(",", context=f"between items in {context}")
+            if reader.peek() == "}":
+                raise ValueError(f"trailing comma in {context} in {reader.path}")
+        item_key = reader.value(context=f"key in {context}")
+        if not isinstance(item_key, str):
+            raise ValueError(f"non-string key in {context} in {reader.path}")
+        if item_key in result:
+            raise ValueError(f"duplicate key {item_key!r} in {context} in {reader.path}")
+        reader.expect(":", context=f"after key in {context}")
+        result[item_key] = reader.value(context=f"value in {context}")
+        first_item = False
+    return result
+
+
+def load_runtime_state_working_view(path: Path) -> dict[str, Any]:
+    """Strictly stream the large prior state while preserving its exact shape.
+
+    ``weatherbuck_v2_state.json`` is compact on disk but expands by hundreds of
+    megabytes when ``Path.read_text`` and ``json.loads`` coexist with the final
+    Python tree.  The three large top-level mappings are therefore decoded one
+    member at a time.  This changes only the read path: the returned object is
+    identical to a normal JSON decode and is compacted by the existing runtime
+    policy before use.
+    """
+    if not path.exists():
+        return {}
+    try:
+        reader = _StreamingJsonReader(path, chunk_size=64 * 1024)
+    except OSError as exc:
+        raise ValueError(f"unreadable WeatherBuck runtime state {path}") from exc
+    result: dict[str, Any] = {}
+    try:
+        reader.expect("{", context="at runtime-state top level")
+        first_top_level = True
+        while True:
+            if reader.peek() == "}":
+                reader.position += 1
+                break
+            if not first_top_level:
+                reader.expect(",", context="between runtime-state fields")
+                if reader.peek() == "}":
+                    raise ValueError(f"trailing top-level comma in {path}")
+            key = reader.value(context="runtime-state top-level key")
+            if not isinstance(key, str):
+                raise ValueError(f"non-string runtime-state key in {path}")
+            if key in result:
+                raise ValueError(f"duplicate runtime-state field {key!r} in {path}")
+            reader.expect(":", context=f"after runtime-state field {key!r}")
+            if key in RUNTIME_STATE_MAPPING_FIELDS:
+                result[key] = _read_streaming_mapping(
+                    reader,
+                    context=f"runtime-state field {key!r}",
+                )
+            else:
+                result[key] = reader.value(
+                    context=f"runtime-state field {key!r}"
+                )
+            first_top_level = False
+        reader.require_eof()
+    finally:
+        reader.close()
+    return result
 
 
 def trace_memory(stage: str) -> None:
@@ -3166,7 +3247,7 @@ def main() -> int:
         source.get("cases") if isinstance(source.get("cases"), dict) else {}
     )
     trace_memory("historical_built")
-    prior = read_json(args.outputs / STATE_FILENAME)
+    prior = load_runtime_state_working_view(args.outputs / STATE_FILENAME)
     trace_memory("prior_loaded")
     # Release old duplicate cache rows before loading the other weather and
     # order-book inputs.  This is what keeps the service below its fixed memory

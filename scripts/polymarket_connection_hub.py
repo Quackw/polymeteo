@@ -200,6 +200,15 @@ def build_health(
     tokenized = int(summary.get("tokenized_child_markets") or sum(int(row.get("tokenized_child_market_count") or 0) for row in topology_rows))
     quote_side_counts = Counter(str(row.get("side") or "unknown") for row in quote_rows)
     quote_city_count = len({str(row.get("icao") or "") for row in quote_rows if row.get("icao")})
+    unmapped_open_rows = [
+        row
+        for row in topology_rows
+        if not str(row.get("icao") or "").strip()
+        and int(row.get("open_child_market_count") or 0) > 0
+    ]
+    unmapped_open_child_markets = sum(
+        int(row.get("open_child_market_count") or 0) for row in unmapped_open_rows
+    )
     issues = []
     if not topology_payload:
         issues.append("topology_missing")
@@ -217,6 +226,8 @@ def build_health(
         issues.append("quote_cache_empty")
     if quote_side_counts.get("YES", 0) != quote_side_counts.get("NO", 0):
         issues.append("quote_side_imbalance")
+    if unmapped_open_rows:
+        issues.append("open_weather_event_unmapped")
     if not issues:
         status = "ok"
     elif {"topology_stale"} == set(issues):
@@ -239,6 +250,12 @@ def build_health(
         "tokenized_child_markets": tokenized,
         "quote_rows": len(quote_rows),
         "quote_city_count": quote_city_count,
+        "unmapped_open_event_rows": len(unmapped_open_rows),
+        "unmapped_open_child_markets": unmapped_open_child_markets,
+        "unmapped_open_event_slugs": [
+            str(row.get("event_slug") or row.get("slug") or "")
+            for row in unmapped_open_rows
+        ],
         "quote_side_counts": dict(quote_side_counts),
         "listing_discovery_failed": bool(summary.get("listing_discovery_failed")),
         "visible_page_status": summary.get("visible_page_status"),

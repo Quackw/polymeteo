@@ -1,0 +1,9 @@
+[Unit]
+Description=Observe newly completed station-max jump evidence bundles
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/captures
+Unit=weather-station-max-jump-forward-cohort-v1.service
+
+[Install]
+WantedBy=multi-user.target

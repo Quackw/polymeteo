@@ -485,3 +485,31 @@ runs, zero shared write targets and zero kernel OOM events in the rolling
 24-hour window. `PAPER_EVIDENCE_HEALTH` is `NEEDS_EVIDENCE`, not `BROKEN`: the
 remaining gaps are forward official settlements, causal comparison and proven
 paper PnL. Live, Telegram, risk and orders were not changed.
+
+## Forecast-horizon calibration repair — 2026-08-10
+
+A later forward-paper miss audit exposed a narrower mathematical contract
+violation. Station calibration v2 is trained from the last IFS/AIFS forecast
+available **before station-local midnight**, but the atomic passport checked
+only model names. It therefore applied a day-ahead station mean error to
+same-day model updates generated after midnight. The effect was material: the
+RCSS calibration added about `+3.946 C` to same-day forecasts and moved the
+exact-degree mode several buckets above the official result.
+
+`market_interval_run_aligned_normal_v2` now freezes each contributing model's
+cycle and generation time. For calibration memories with anchor run
+`latest_available_before_station_midnight`, all contributing forecasts must
+also have been available before that station-day began. Missing clocks or an
+after-midnight cycle fail closed; the historical station bias is not applied
+and the existing uncalibrated fallback surface is retained for observation.
+The contributing model set must also match exactly; partial overlap such as
+`IFS` versus calibrated `IFS+AIFS` is no longer accepted.
+The mismatch remains explicit in `calibration_compatibility`, so it cannot
+silently authorize money.
+
+The missed-opportunity observer records that repaired fallback as the separate
+`RUN_ALIGNED_UNCALIBRATED_FALLBACK` forward-paper variant. It can accumulate
+future official outcomes without weakening the strict monetary gate. This
+repair does not claim that the fallback is profitable. A horizon-matched
+same-day calibration needs multiple independent forward dates before it can
+replace the fallback.

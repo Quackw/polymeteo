@@ -196,3 +196,35 @@ Canary установлен на сервере 68 отдельными тайм
 - Live, Telegram, risk и orders не менялись; во всех новых снимках и проверках
   `paper_only=true`, `live_enabled=false`, `orders_sent=false`,
   `telegram_sent=false`, `risk_changed=false`.
+
+## Дополнение 2026-08-12 19:37 Europe/Kiev: приоритет exact-settlement receipt
+
+- Причина малого покрытия локализована: WU-сборщик корректно запускается до
+  ladder, но намеренно ограничен восемью запросами на цикл при 46 текущих
+  station-day. До ремонта приоритет получали только четыре почти готовых
+  `CONFIRMED_FACT_LAG_YES`; перспективный post-peak кандидат мог ждать общей
+  ротации и получить exact-settlement receipt слишком поздно.
+- Добавлен bounded prewarm для `POST_PEAK_UPPER_NO`: только в
+  `EXPECTED_PEAK_WINDOW`, только при исполнимом входе, ожидаемом after-cost
+  результате не меньше `$0.05` на paper `$1` и только если остаются разрешённые
+  prewarm-причины. Отрицательные, неисполняемые и уже физически пробитые
+  NO-корзины не получают приоритет. Лимит запросов `8`, формулы и разрешения на
+  деньги не менялись.
+- На точном предремонтном server68 fixture приоритет расширился `4 -> 5`:
+  `EGLC`, `EHAM`, `EPWA`, `LIMC` плюс `SAEZ`. Overflow остался `0`, три слота
+  общей ротации сохранены.
+- Две естественные генерации 16:30 и 16:35 UTC прошли без ошибок: `8/8`
+  fetch, priority `5/5`, `decision_relevant_coverage_status=PROVEN`. SAEZ в
+  обеих atomic-генерациях получил точный receipt той же генерации с возрастом
+  `0.167` минуты; после пересчёта у него остался только честный blocker
+  `post_peak_cooling_not_confirmed`.
+- Связанный suite: `266 passed`; runtime identity server68 `163/163 PROVEN`,
+  manifest `server68-wu-settlement-candidate-priority-v1-20260812`. WU цикл
+  занял около 10 секунд и 1.64 CPU-секунды; серверный лимит и расписание не
+  расширялись.
+- Текущий source-authority overall всё ещё может быть `BROKEN/NO_EVIDENCE` для
+  других неперспективных или конфликтных городов. Этот статус не скрыт и не
+  ослаблен: ремонт гарантирует своевременное доказательство выбранным
+  перспективным кандидатам, а не делает все 46 рынков доказанными одновременно.
+- Safety: `paper_only=true`, `shadow_only=true`, decision influence/orders/
+  Telegram/live/risk остаются `false`.

@@ -839,7 +839,7 @@ def test_weatherbuck_timers_preserve_raw_capture_and_stagger_heavy_v2() -> None:
     ).read_text(encoding="utf-8")
 
     assert "OnCalendar=*-*-* *:04,19,34,49:00" in market_timer
-    assert "OnCalendar=*-*-* *:02,32:00" in v2_timer
+    assert "OnCalendar=*-*-* *:02:00" in v2_timer
 
 
 def test_market_first_service_is_canonical_paper_only_and_network_isolated() -> None:
@@ -1534,3 +1534,93 @@ def test_book_loader_streams_latest_rows_without_read_json(tmp_path: Path, monke
     )
     assert len(books) == 2
     assert all("weather_facts" not in item for item in books.values())
+
+
+def test_runtime_state_loader_streams_large_mappings_with_exact_shape(tmp_path: Path) -> None:
+    path = tmp_path / weatherbuck_v2.STATE_FILENAME
+    payload = {
+        "schema_version": weatherbuck_v2.SCHEMA_VERSION,
+        "cases": {
+            "case-a": {
+                "weather_timeline": [
+                    {"captured_at_utc": f"2026-08-09T10:{minute:02d}:00+00:00"}
+                    for minute in range(30)
+                ],
+                "entry_execution_passport": {"fully_filled": True},
+            }
+        },
+        "dynamic_heating_cases": {
+            "case-b": {
+                "fifth_layer_management_timeline": [
+                    {"recorded_at_utc": f"2026-08-09T10:{minute:02d}:00+00:00"}
+                    for minute in range(30)
+                ]
+            }
+        },
+        "observed_cases": {"case-a": {"count": 7}},
+        "updated_at_utc": "2026-08-09T11:00:00+00:00",
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    streamed = weatherbuck_v2.load_runtime_state_working_view(path)
+
+    assert streamed == payload
+    expected = json.loads(json.dumps(payload))
+    expected_archive: list[dict] = []
+    actual_archive: list[dict] = []
+    expected_removed = weatherbuck_v2.compact_runtime_state(
+        expected, archived_observations=expected_archive
+    )
+    actual_removed = weatherbuck_v2.compact_runtime_state(
+        streamed, archived_observations=actual_archive
+    )
+    assert streamed == expected
+    assert actual_removed == expected_removed
+    assert actual_archive == expected_archive
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"cases":{},"cases":{}}',
+        '{"cases":{"a":{},"a":{}}}',
+        '{"cases":{},}',
+        '{"cases":{}',
+        '{"cases":[]} trailing',
+    ],
+)
+def test_runtime_state_loader_fails_closed_on_invalid_or_ambiguous_json(
+    tmp_path: Path, raw: str
+) -> None:
+    path = tmp_path / weatherbuck_v2.STATE_FILENAME
+    path.write_text(raw, encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        weatherbuck_v2.load_runtime_state_working_view(path)
+
+
+def test_runtime_state_loader_does_not_use_full_file_read_text(
+    tmp_path: Path, monkeypatch
+) -> None:
+    path = tmp_path / weatherbuck_v2.STATE_FILENAME
+    path.write_text(
+        json.dumps({
+            "schema_version": weatherbuck_v2.SCHEMA_VERSION,
+            "cases": {"case": {"entry_execution_passport": {"ok": True}}},
+            "dynamic_heating_cases": {},
+            "observed_cases": {},
+        }),
+        encoding="utf-8",
+    )
+    original = Path.read_text
+
+    def guarded_read_text(target: Path, *args, **kwargs):
+        if target == path:
+            raise AssertionError("runtime state must not be loaded as one text buffer")
+        return original(target, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", guarded_read_text)
+
+    state = weatherbuck_v2.load_runtime_state_working_view(path)
+
+    assert state["cases"]["case"]["entry_execution_passport"] == {"ok": True}

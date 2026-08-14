@@ -98,6 +98,22 @@ def research_inventory(outputs: Path) -> dict[str, dict[str, Any]]:
             ),
             "meaning": "research audit of skipped candidates; not trades",
         },
+        "STATION_JUMP_TRANSITION": {
+            "path": outputs / "station_jump_transition_lifecycle_v1/latest.json",
+            "summary_path": ("summary",),
+            "fields": (
+                "source_evaluations", "entry_rejections",
+                "entry_rejection_counts",
+                "active_paper_positions", "closed_paper_positions",
+                "causal_degree_hits", "tp25_causal_exits",
+                "paper_exit_realized_pnl_usd", "official_hold_realized_pnl_usd",
+                "promotion_evidence_status",
+            ),
+            "meaning": (
+                "visible forward-paper next-listed-bucket lifecycle; separate from "
+                "strict Airport positions and canonical PnL"
+            ),
+        },
     }
     inventory: dict[str, dict[str, Any]] = {}
     for name, spec in specifications.items():

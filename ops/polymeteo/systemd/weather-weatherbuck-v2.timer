@@ -1,11 +1,12 @@
 [Unit]
-Description=Run WeatherBuck 2 paper research in a staggered thirty-minute batch
+Description=Run WeatherBuck 2 paper research in a staggered hourly batch
 
 [Timer]
 # Raw five-minute ladder captures remain unchanged.  WeatherBuck consumes the
 # retained journal later, so reducing derived rebuild frequency loses no source
-# observation and keeps it away from the other long-running shadow jobs.
-OnCalendar=*-*-* *:02,32:00
+# observation and keeps it away from the other long-running shadow jobs.  One
+# hourly rebuild is enough because this is a derived paper report, not capture.
+OnCalendar=*-*-* *:02:00
 AccuracySec=20s
 RandomizedDelaySec=5s
 Persistent=true

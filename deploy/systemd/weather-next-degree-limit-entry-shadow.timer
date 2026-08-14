@@ -1,9 +1,12 @@
 [Unit]
-Description=Refresh conservative next-degree limit-entry shadow every fifteen minutes
+Description=Refresh conservative next-degree limit-entry shadow hourly
 
 [Timer]
 OnBootSec=5min
-OnCalendar=*-*-* *:10,25,40,55:00
+# Historical execution-mechanics replay over retained books.  It is not a
+# source capture.  Run after the settlement-refresh collision window; the
+# streaming reader now makes the hourly catch-up bounded.
+OnCalendar=*-*-* *:39:00
 AccuracySec=20s
 RandomizedDelaySec=10s
 Persistent=true

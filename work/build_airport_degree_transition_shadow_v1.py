@@ -2850,12 +2850,45 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         )
     else:
         add("mutually_exclusive_probability_mass", "PROVEN", "all surfaces sum to one")
+    probability_formula_version = str(
+        payload.get("source_probability_formula_version") or ""
+    )
+    def safely_unapplied_calibration_fallback(event: Mapping[str, Any]) -> bool:
+        model = event.get("model") or {}
+        compatibility = model.get("calibration_compatibility") or {}
+        forecast_mean = model.get("forecast_mean_c")
+        applied_mean = model.get("mean_true_tmax_c")
+        return (
+            probability_formula_version in {
+                "market_interval_run_aligned_normal_v2",
+                "market_interval_exact_run_calibrated_normal_v3",
+            }
+            and compatibility.get("status") == "BROKEN"
+            and model.get("calibration_method") == "fallback"
+            and int(model.get("calibration_sample_size") or 0) == 0
+            and isinstance(forecast_mean, (int, float))
+            and isinstance(applied_mean, (int, float))
+            # The atomic passport stores the ensemble mean at four decimals
+            # and the applied true-Tmax center at three.  This tolerance only
+            # accepts that serialization rounding; it cannot hide a degree
+            # bias or any material calibration adjustment.
+            and abs(float(applied_mean) - float(forecast_mean)) <= 0.001
+        )
+
+    safely_unapplied_calibration = [
+        f"{event.get('icao')}|{event.get('local_date')}"
+        for event in events
+        if safely_unapplied_calibration_fallback(event)
+    ]
+    safely_unapplied_calibration_set = set(safely_unapplied_calibration)
     incompatible_calibration = [
         f"{event.get('icao')}|{event.get('local_date')}"
         for event in events
         if ((event.get("model") or {}).get("calibration_compatibility") or {}).get(
             "status"
         ) == "BROKEN"
+        and f"{event.get('icao')}|{event.get('local_date')}"
+        not in safely_unapplied_calibration_set
     ]
     unproven_calibration = [
         f"{event.get('icao')}|{event.get('local_date')}"
@@ -2863,6 +2896,8 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if ((event.get("model") or {}).get("calibration_compatibility") or {}).get(
             "status"
         ) != "PROVEN"
+        and f"{event.get('icao')}|{event.get('local_date')}"
+        not in safely_unapplied_calibration_set
     ]
     add(
         "station_specific_calibration_compatibility",
@@ -2872,6 +2907,12 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
         if incompatible_calibration else
         f"calibration provenance missing: {unproven_calibration}"
         if unproven_calibration else
+        (
+            "every applied calibration matches the forecast ensemble/run horizon; "
+            f"incompatible calibration safely unapplied via v2 fallback: "
+            f"{safely_unapplied_calibration}"
+        )
+        if safely_unapplied_calibration else
         "every applied calibration matches a model in the forecast ensemble",
     )
     missing_strategies = [e.get("icao") for e in events if set((e.get("strategy_observations") or {}).keys()) != set(STRATEGIES)]
@@ -3572,15 +3613,7 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
             else {}
         )
         generation = str(event.get("capture_generation_id") or "")
-        roles = event.get("ladder_roles") or {}
-        role_generations = {
-            str((roles.get(role) or {}).get("capture_generation_id") or "")
-            for role in REQUIRED_LADDER_ROLES
-        }
-        role_presence = all(
-            (roles.get(role) or {}).get("present") is True
-            for role in REQUIRED_LADDER_ROLES
-        )
+        four_book_complete, _ = _complete_four_book_capture(event, generation)
         chain_valid = bool(
             proof.get("status") == "PROVEN"
             and proof.get("decision_influence") is False
@@ -3590,8 +3623,7 @@ def build_health(payload: Mapping[str, Any], state: Mapping[str, Any]) -> dict[s
             == str(event.get("local_date") or "")
             and str(proof.get("capture_generation_id") or "") == generation
             and generation
-            and role_presence
-            and role_generations == {generation}
+            and four_book_complete
             and row_consistency.get("status") == "PROVEN"
             and int(row_consistency.get("distinct_proof_fingerprint_count") or 0)
             == 1

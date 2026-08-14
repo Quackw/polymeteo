@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from pair_settlement import CACHE_NAME, event_slug
+from build_weatherbuck_v2 import iter_json_array_field, iter_json_mapping_field
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -778,9 +779,10 @@ def candidate_slugs(
             if slug and market_day < today:
                 slugs.add(slug)
     for filename in WEATHERBUCK_STATE_FILES:
-        cases = read(out / filename).get("cases", {})
-        values = cases.values() if isinstance(cases, dict) else []
-        for row in values:
+        path = out / filename
+        if not path.exists():
+            continue
+        for _, row in iter_json_mapping_field(path, "cases"):
             if not isinstance(row, dict):
                 continue
             try:
@@ -791,7 +793,10 @@ def candidate_slugs(
             if slug and market_day < today:
                 slugs.add(slug)
     for filename, rows_key in COMPACT_SOURCE_FILES:
-        for row in read(out / filename).get(rows_key, []):
+        path = out / filename
+        if not path.exists():
+            continue
+        for row in iter_json_array_field(path, rows_key):
             if not isinstance(row, dict):
                 continue
             try:

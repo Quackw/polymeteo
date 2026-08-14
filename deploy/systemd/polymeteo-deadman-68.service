@@ -8,8 +8,9 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=POLYMETEO_DEADMAN_NOTIFICATION_MODE=local_only
 StateDirectory=polymeteo-deadman-68
-ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/polymeteo_deadman_monitor.py --role 68 --peer-host 174.138.0.113 --peer-port 22 --watch /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json:1200 --watch /opt/weather-hunt/new-chat/outputs/runtime_topology_audit/latest.json:1200 --watch /opt/weather-hunt/new-chat/outputs/runtime_code_identity/latest.json:1200 --disk /:88:92 --disk-projection /:88:92:/opt/weather-hunt/new-chat/outputs/temperature_ladder_books/books_{date}.jsonl,/opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books/books_{date}.jsonl,/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/journal/airport_degree_transition_{date}.jsonl --state /var/lib/polymeteo-deadman-68/state.json --journal /var/lib/polymeteo-deadman-68/journal.jsonl --env-file /opt/polymeteo_executor/.env --failure-threshold 3 --recovery-threshold 2 --send
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/polymeteo_deadman_monitor.py --role 68 --peer-host 174.138.0.113 --peer-port 22 --watch /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json:1200 --watch /opt/weather-hunt/new-chat/outputs/runtime_topology_audit/latest.json:1200 --watch /opt/weather-hunt/new-chat/outputs/runtime_code_identity/latest.json:1200 --disk /:88:92 --disk-projection /:88:92:/opt/weather-hunt/new-chat/outputs/temperature_ladder_books/books_{date}.jsonl,/opt/weather-hunt/new-chat/outputs/us_temperature_ladder_books/books_{date}.jsonl,/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/journal/airport_degree_transition_{date}.jsonl --state /var/lib/polymeteo-deadman-68/state.json --journal /var/lib/polymeteo-deadman-68/journal.jsonl --failure-threshold 3 --recovery-threshold 2 --local-only
 Nice=19
 CPUQuota=3%
 MemoryMax=64M
@@ -18,6 +19,6 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 RestrictAddressFamilies=AF_INET AF_INET6
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work/polymeteo_deadman_monitor.py /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json /opt/weather-hunt/new-chat/outputs/runtime_topology_audit/latest.json /opt/weather-hunt/new-chat/outputs/runtime_code_identity/latest.json /opt/polymeteo_executor/.env
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/polymeteo_deadman_monitor.py /opt/weather-hunt/new-chat/outputs/PAPER_EVIDENCE_HEALTH.json /opt/weather-hunt/new-chat/outputs/runtime_topology_audit/latest.json /opt/weather-hunt/new-chat/outputs/runtime_code_identity/latest.json
 ReadWritePaths=/var/lib/polymeteo-deadman-68
 InaccessiblePaths=/root/.ssh /root/.config

@@ -16,7 +16,12 @@ from work.run_compact_portfolio_execution_shadow import (
     record_exit_lanes,
     release_prior_market_date,
 )
-from work.run_next_degree_limit_entry_shadow import place_orders, update_order
+from work.run_next_degree_limit_entry_shadow import (
+    place_orders,
+    read_appended,
+    scan_appended,
+    update_order,
+)
 
 
 def book(captured_at: datetime) -> dict:
@@ -367,3 +372,37 @@ def test_official_closeout_report_excludes_non_official_and_keeps_missing_eviden
     report = official_closeout_report([closed, {"status": "closed_tp25", "realized_pnl_usd": 1.0}], datetime(2026, 7, 25, tzinfo=timezone.utc))
     assert report["summary"] == {"officially_closed": 1, "wins": 0, "losses": 1, "net_pnl_usd": -1.0, "with_adjacent_ladder": 0}
     assert report["closeouts"][0]["adjacent_ladder_status"] == "not_recorded"
+
+
+def test_streaming_book_scanner_commits_only_complete_lines(tmp_path: Path) -> None:
+    path = tmp_path / "books.jsonl"
+    first = json.dumps({"token_id": "keep", "unused": "x" * 200_000})
+    second = json.dumps({"token_id": "skip", "unused": "y" * 200_000})
+    partial = json.dumps({"token_id": "later", "unused": "z" * 200_000})
+    path.write_bytes((first + "\n" + second + "\n" + partial).encode("utf-8"))
+
+    retained: list[str] = []
+    offset = scan_appended(
+        path, 0,
+        lambda row: retained.append(str(row.get("token_id"))),
+        bootstrap_bytes=1_000_000,
+    )
+    assert retained == ["keep", "skip"]
+    assert offset == len((first + "\n" + second + "\n").encode("utf-8"))
+
+    with path.open("ab") as handle:
+        handle.write(b"\n")
+    retained.clear()
+    final_offset = scan_appended(
+        path, offset,
+        lambda row: retained.append(str(row.get("token_id"))),
+        bootstrap_bytes=1_000_000,
+    )
+    assert retained == ["later"]
+    assert final_offset == path.stat().st_size
+
+    rows, list_offset = read_appended(
+        path, offset, bootstrap_bytes=1_000_000,
+    )
+    assert [row["token_id"] for row in rows] == ["later"]
+    assert list_offset == path.stat().st_size

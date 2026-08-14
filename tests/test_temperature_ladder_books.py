@@ -1367,6 +1367,12 @@ def test_herbie_observation_without_permission_is_excluded_from_probability(
             ("KATL", "2026-08-07"): {
                 "tmax_c": value,
                 "cycle_utc": "2026-08-07T00:00:00+00:00",
+                "generated_at_utc": "2026-08-07T01:00:00+00:00",
+                "coverage_status": "partial_day",
+                "full_day_coverage": False,
+                "first_local_hour": 8,
+                "last_local_hour": 20,
+                "lead_count": 3,
             }
         }
 
@@ -1411,6 +1417,9 @@ def test_herbie_observation_without_permission_is_excluded_from_probability(
     assert probability["model_count"] == 2
     assert herbie["adjusted_tmax_c"] == 40.0
     assert herbie["decision_influence"] is False
+    assert row["model_features"]["ifs"]["coverage_status"] == "partial_day"
+    assert row["model_features"]["ifs"]["first_local_hour"] == 8
+    assert row["model_features"]["aifs"]["last_local_hour"] == 20
 
 
 def test_hko_decimal_bucket_uses_floor_ranges_not_half_degree_rounding():

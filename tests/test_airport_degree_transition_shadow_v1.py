@@ -217,6 +217,68 @@ def test_incompatible_calibration_is_retained_but_cannot_move_shadow_money() -> 
     assert "WMKK|2026-08-03" in invariant["reason"]
 
 
+def test_run_aligned_v2_safe_fallback_does_not_break_health_or_authorize_money() -> None:
+    source = event()
+    source["model"].update({
+        "forecast_mean_c": 31.4055,
+        "mean_true_tmax_c": 31.405,
+        "calibration_method": "fallback",
+        "calibration_sample_size": 0,
+        "calibration_compatibility": {
+            "status": "BROKEN",
+            "reason": "calibration_anchor_run_incompatible_with_forecast_horizon",
+            "forecast_models": ["ifs", "aifs"],
+            "calibration_anchor_models": ["ifs", "aifs"],
+            "models_after_station_day_start": ["ifs", "aifs"],
+        },
+    })
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED"),
+    )
+
+    assert result["single_monetary_shadow_selection"] is None
+    assert all(
+        "calibration_model_horizon_compatibility_not_proven"
+        in row["monetary_shadow_contract"]["reasons"]
+        for row in result["strategy_candidates"]
+    )
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-run-aligned-fallback",
+        "source_probability_formula_version": "market_interval_run_aligned_normal_v2",
+        "events": [result],
+    }, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["station_specific_calibration_compatibility"]
+    assert invariant["status"] == "PROVEN"
+    assert "safely unapplied via v2 fallback" in invariant["reason"]
+
+
+def test_run_aligned_v2_rejects_broken_compatibility_if_bias_was_applied() -> None:
+    source = event()
+    source["model"].update({
+        "forecast_mean_c": 31.0,
+        "mean_true_tmax_c": 32.0,
+        "calibration_method": "all_time",
+        "calibration_sample_size": 25,
+        "calibration_compatibility": {
+            "status": "BROKEN",
+            "reason": "calibration_anchor_run_incompatible_with_forecast_horizon",
+        },
+    })
+    result = build_airport_transition_event(source, peak_timing=timing())
+    health = BUILDER.build_health({
+        "capture_generation_id": "g-run-aligned-bad-bias",
+        "source_probability_formula_version": "market_interval_run_aligned_normal_v2",
+        "events": [result],
+    }, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["station_specific_calibration_compatibility"]
+    assert invariant["status"] == "BROKEN"
+
+
 def test_hko_reaching_next_degree_is_not_terminal_exact_bucket_proof() -> None:
     source = event()
     source["icao"] = "HKO"
@@ -2451,6 +2513,74 @@ def test_health_breaks_intraday_chain_on_four_book_generation_mismatch() -> None
     result["ladder_roles"]["higher_step_2_yes"][
         "capture_generation_id"
     ] = "different-generation"
+
+    health = BUILDER.build_health({"events": [result]}, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["intraday_settlement_station_positive_yes_chain"]
+
+    assert invariant["status"] == "BROKEN"
+    assert "WMKK|2026-08-03" in invariant["reason"]
+
+
+def test_health_accepts_explicit_terminal_tail_without_fabricating_plus_two() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof()
+    )
+    source["intraday_source_row_consistency"] = {
+        "status": "PROVEN",
+        "decision_row_count": 8,
+        "distinct_proof_fingerprint_count": 1,
+    }
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    result["ladder_roles"]["higher_step_1_yes"]["bucket_label"] = "≥32"
+    result["ladder_roles"]["higher_step_2_yes"] = {
+        "present": False,
+        "status": "market_bucket_not_listed",
+    }
+
+    health = BUILDER.build_health({"events": [result]}, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["intraday_settlement_station_positive_yes_chain"]
+
+    assert invariant["status"] == "PROVEN"
+    assert "WMKK|2026-08-03" in invariant["reason"]
+
+
+def test_health_rejects_missing_plus_two_when_next_bucket_is_not_terminal() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof()
+    )
+    source["intraday_source_row_consistency"] = {
+        "status": "PROVEN",
+        "decision_row_count": 8,
+        "distinct_proof_fingerprint_count": 1,
+    }
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    result["ladder_roles"]["higher_step_1_yes"]["bucket_label"] = "32"
+    result["ladder_roles"]["higher_step_2_yes"] = {
+        "present": False,
+        "status": "market_bucket_not_listed",
+    }
 
     health = BUILDER.build_health({"events": [result]}, {})
     invariant = {

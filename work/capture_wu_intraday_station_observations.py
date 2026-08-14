@@ -23,7 +23,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterable
 from zoneinfo import ZoneInfo
 
 
@@ -43,6 +43,11 @@ SOURCE_ONLY_PRIORITY_REASONS = {
     "settlement_source_candidate_bucket_not_confirmed",
     "open_day_daily_summary_not_station_observation_proof",
 }
+POST_PEAK_PREWARM_REASONS = {
+    "post_peak_cooling_not_confirmed",
+    "source_integrity_not_proven",
+}
+MIN_PREWARM_EXPECTED_PNL_USD = 0.05
 
 
 def utc_now() -> datetime:
@@ -182,7 +187,7 @@ def select_rotation(
     return selected, (start + count) % len(targets)
 
 
-def load_priority_target_tiers(
+def _load_priority_target_tiers_one(
     path: Path | None, *, reference: datetime,
 ) -> tuple[dict[tuple[str, str], int], str]:
     """Read the previous paper decision board without granting authority.
@@ -215,6 +220,27 @@ def load_priority_target_tiers(
         -60 <= age_seconds <= MAX_PRIORITY_SOURCE_AGE_SECONDS
     ):
         return {}, "stale_or_future"
+    # The architecture observer publishes observations rather than Airport
+    # events.  An executable operational reached-bucket diagnostic may only
+    # prioritize a future exact receipt; it never grants weather authority.
+    if payload.get("schema_version") == "weather_architecture_repair_shadow_report_v4":
+        tiers: dict[tuple[str, str], int] = {}
+        for value in payload.get("observations") or []:
+            if not isinstance(value, dict):
+                continue
+            station = str(value.get("station") or "").upper()
+            local_date = str(value.get("local_date") or "")
+            if (
+                value.get("family") == "OPERATIONAL_REACHED_BUCKET_DIAGNOSTIC"
+                and value.get("diagnostic_status") == "OBSERVED_EXECUTABLE"
+                and value.get("priority_hint_for_next_settlement_receipt") is True
+                and value.get("operational_indicator_only") is True
+                and value.get("probability_authority") is False
+                and value.get("monetary_permission") is False
+                and station in WU_META and station != "HKO" and local_date
+            ):
+                tiers[(station, local_date)] = 0
+        return tiers, "PROVEN"
     events = payload.get("events") if isinstance(payload.get("events"), list) else []
     tiers: dict[tuple[str, str], int] = {}
     portfolio = (
@@ -308,7 +334,78 @@ def load_priority_target_tiers(
         if tier is not None:
             key = (station, local_date)
             tiers[key] = min(tier, tiers.get(key, tier))
+
+        # A positive, executable POST_PEAK_UPPER_NO can become actionable as
+        # soon as cooling is confirmed.  Refresh its exact settlement station
+        # while it is still in the expected peak window so the next decision
+        # does not inherit an arbitrary rotation delay.  This is evidence
+        # scheduling only: negative/unexecutable candidates, already-reached
+        # NO buckets, and candidates with any other blocker stay in rotation.
+        post_peak_observation = (
+            (value.get("strategy_observations") or {}).get(
+                "POST_PEAK_UPPER_NO"
+            )
+            if isinstance(value.get("strategy_observations"), dict) else {}
+        )
+        post_peak_observation = (
+            post_peak_observation
+            if isinstance(post_peak_observation, dict) else {}
+        )
+        post_peak_candidate = (
+            post_peak_observation.get("candidate")
+            if isinstance(post_peak_observation.get("candidate"), dict) else {}
+        )
+        post_peak_contract = (
+            post_peak_candidate.get("monetary_shadow_contract")
+            if isinstance(
+                post_peak_candidate.get("monetary_shadow_contract"), dict
+            ) else {}
+        )
+        post_peak_reasons = {
+            str(reason) for reason in (post_peak_contract.get("reasons") or [])
+            if str(reason)
+        }
+        post_peak_economics = (
+            post_peak_candidate.get("economics")
+            if isinstance(post_peak_candidate.get("economics"), dict) else {}
+        )
+        expected_pnl = number(
+            post_peak_economics.get("expected_settlement_pnl_usd")
+        )
+        prewarm_ready = bool(
+            phase == "EXPECTED_PEAK_WINDOW"
+            and post_peak_contract.get("status") == "OBSERVATION_ONLY"
+            and post_peak_reasons
+            and post_peak_reasons <= POST_PEAK_PREWARM_REASONS
+            and post_peak_economics.get("entry_status") == "executable"
+            and expected_pnl is not None
+            and expected_pnl >= MIN_PREWARM_EXPECTED_PNL_USD
+        )
+        if prewarm_ready:
+            key = (station, local_date)
+            tiers[key] = min(2, tiers.get(key, 2))
     return tiers, "PROVEN"
+
+
+def load_priority_target_tiers(
+    paths: Path | Iterable[Path] | None, *, reference: datetime,
+) -> tuple[dict[tuple[str, str], int], str]:
+    """Merge independent paper-only priority hints without granting authority."""
+
+    if paths is None or isinstance(paths, Path):
+        return _load_priority_target_tiers_one(paths, reference=reference)
+    merged: dict[tuple[str, str], int] = {}
+    statuses: list[str] = []
+    for path in paths:
+        tiers, status = _load_priority_target_tiers_one(
+            Path(path), reference=reference,
+        )
+        statuses.append(status)
+        for key, tier in tiers.items():
+            merged[key] = min(tier, merged.get(key, tier))
+    if any(status == "PROVEN" for status in statuses):
+        return merged, "PROVEN"
+    return merged, statuses[0] if statuses else "not_configured"
 
 
 def select_priority_then_rotation(
@@ -808,7 +905,7 @@ def run_cycle(
     limit: int,
     timeout: float,
     max_observation_age_seconds: float,
-    priority_events: Path | None = None,
+    priority_events: Path | Iterable[Path] | None = None,
     reference: datetime | None = None,
     receipt_clock: Callable[[], datetime] | None = None,
     opener: Callable[..., Any] = urllib.request.urlopen,
@@ -967,7 +1064,7 @@ def main() -> int:
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--journal", type=Path, required=True)
-    parser.add_argument("--priority-events", type=Path)
+    parser.add_argument("--priority-events", type=Path, action="append")
     parser.add_argument("--limit", type=int, default=8)
     parser.add_argument("--timeout", type=float, default=20.0)
     parser.add_argument("--max-observation-age-seconds", type=float, default=5400.0)

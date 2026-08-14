@@ -1261,6 +1261,43 @@ STATIONS = {
         "shadow_note": "Denver/KBKF is shadow/watch only until Buckley closeout behavior is proven.",
         "volatility_note": "HIGH-PLAINS WINDOW: Denver/KBKF can reprice on downslope warming, dry air, cloud timing, and storm outflow.",
     },
+    "MPMG": {
+        "name": "Panama City / Albrook 🇵🇦",
+        "cmd": "pty",
+        "source": "Weather Underground (MPMG)",
+        "source_url": "https://www.wunderground.com/history/daily/pa/panama-city/MPMG",
+        "resolution_note": (
+            "🟡 Shadow-only exact whole-degree Celsius settlement station: Panama City resolves on "
+            "MPMG/Albrook. MPTO/Tocumen is nearby context and is never interchangeable."
+        ),
+        "wu_location": "MPMG:9:PA",
+        "wu_api_key": WU_API_KEY,
+        "lat": 8.9733, "lon": -79.5556,
+        "tz": "America/Panama",
+        "utc_offset": -5,
+        "peak_local": 14,
+        "metar_url": "https://tgftp.nws.noaa.gov/data/observations/metar/stations/MPMG.TXT",
+        "taf_url": "https://tgftp.nws.noaa.gov/data/forecasts/taf/stations/MPMG.TXT",
+        "avwx_url": "https://aviationweather.gov/api/data/metar?ids=MPMG&format=json",
+        "alert_thresholds": [24.5, 25.5, 26.5, 27.5, 28.5, 29.5, 30.5, 31.5, 32.5, 33.5, 34.5, 35.5],
+        "polymarket_city": "panama-city",
+        "nearby_radius_deg": 0.6,
+        "nearby_reference_stations": ("MPTO",),
+        "not_interchangeable_with": "MPTO",
+        "wind_south_range": (120, 220),
+        "wind_west_range": (230, 310),
+        "wind_cold_range": (300, 80),
+        "uhi_correction": 0.7,
+        "shadow_mode": True,
+        "shadow_note": (
+            "Panama City/MPMG is collected in paper/shadow only until exact-source "
+            "forward closeouts and executable books are proven."
+        ),
+        "volatility_note": (
+            "TROPICAL CONVECTION WINDOW: cloud breaks, sea-breeze convergence, rain, "
+            "and outflow can abruptly stop or restart heating."
+        ),
+    },
     "MMMX": {
         "name": "Mexico City 🇲🇽",
         "cmd": "mex",
@@ -1729,6 +1766,7 @@ UI_CITY_LABELS = {
     "NZWN": "🇳🇿 Wellington",
     "WSSS": "🇸🇬 Singapore",
     "KBKF": "🇺🇸 Denver",
+    "MPMG": "🇵🇦 Panama City",
     "MMMX": "🇲🇽 Mexico City",
     "ZBAA": "🇨🇳 Beijing",
     "SAEZ": "🇦🇷 Buenos Aires",

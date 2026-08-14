@@ -17,7 +17,8 @@ risk, orders, or Telegram trading permissions.
 2. **Early storage warning**
    - server 68 dead-man warning at 88%, critical at 92%;
    - server 174 warning at 80%, critical at 90%;
-   - alert is emitted by the independent dead-man route and deduplicated.
+   - incidents are deduplicated in each server's local dead-man journal; the
+     primary Telegram chat is not an infrastructure-alert route.
 3. **Bound system logs**
    - journald keeps free disk space and has a hard size/age budget;
    - rsyslog rotates daily, compresses immediately, and keeps seven rotations;
@@ -66,9 +67,9 @@ Completed and deployed:
   measured 10.4–10.5 MB instead of 15.8 MB. Atomic passports remained complete
   with zero generation or intraday-evidence mismatches.
 - The independent dead-man on servers 68 and 174 now uses stable semantic
-  incidents, one confirmed warning-to-critical escalation, durable at-most-once
-  delivery state, a SHA-256 state seal, and fail-closed notification quarantine
-  for damaged state. Existing server state migrated without a duplicate alert.
+  incidents, one confirmed warning-to-critical escalation, durable state, a
+  SHA-256 state seal, and fail-closed quarantine for damaged state. Incidents
+  remain local-only; neither dead-man may write to the primary Telegram chat.
 - The archive worker now has a fair retry queue, strict generation-keyed retry
   ledger, crash-consistent outbox, idempotent manifest transactions, verified
   torn-tail recovery, atomic source claims, and deterministic preservation of

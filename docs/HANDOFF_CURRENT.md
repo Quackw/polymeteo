@@ -10165,6 +10165,24 @@ bash scripts/money_weather_brain_smoke.sh
     then inspect new paper/passport rows. Run heavy collector/model refreshes
     only as bounded scheduled/manual jobs, not as an always-on CPU-heavy loop.
 
+## 2026-08-14 — Forward-only portfolio repair lines
+
+- Added `work/build_weather_portfolio_repair_shadow_v1.py` as a sealed,
+  forward-only observer of the canonical weather-reprice lab state.
+- Its new activation boundary excludes all existing entries. It never rewrites
+  current cycles or changes formulas, positions, exits, live, risk, orders, or
+  Telegram.
+- Every daily/cycle review must now read
+  `outputs/weather_portfolio_repair_shadow_v1/latest.json` (or `latest.md`) and
+  show all three lines even when their entry count is zero:
+  `CHEAP_LOTTERY_ISOLATION`, `LATE_HIGH_WATER_INVALIDATION`, and
+  `CORE_CONVEX_PORTFOLIO_SPLIT`.
+- Money truth is one `HOLD_OFFICIAL` row per entry group, with official PnL,
+  pending count, capital, largest winner, and PnL excluding the largest winner.
+  Five exit-policy mirrors are not additive.
+- Promotion remains forbidden by this observer; `profit_proven=false` and all
+  safety permissions remain false.
+
 For docs-only changes:
 
 ```bash
@@ -10177,9 +10195,30 @@ Use this in a new chat:
 
 ```text
 Read docs/HANDOFF_CURRENT.md first and use it as the source of truth.
-We are not reopening broad repo cleanup.
-Continue from the Next Objective section and verify the current VPS/runtime state
-before changing anything.
+The 2026-08-14 local closure suite passed 5771 tests, 21 skipped, and 180
+subtests after the city-registry test was made inventory-driven and MPMG was
+explicitly covered. Generated outputs/ and visualizations/ are intentionally
+local-only; do not commit or delete them as part of model work.
+Continue from the current forward-only cycle/portfolio observers. Verify the
+current VPS/runtime identity and freshness before changing formulas or starting
+a new cycle. Keep model changes forward-only and preserve activation boundaries.
 Do not enable live, do not change risk, do not place orders, and do not weaken
 TG/live gates.
 ```
+
+## 2026-08-14 — Repository closure checkpoint
+
+- The station registry contains 49 cities after Panama City / MPMG onboarding.
+  The city-profile test now derives the expected row count from the registry
+  and explicitly requires MPMG, instead of freezing the obsolete value 48.
+- Full local regression command:
+  `PYTHONDONTWRITEBYTECODE=1 /Users/mac/miniforge3/bin/python3 -B -m pytest -q -p no:cacheprovider`
+  -> `5771 passed, 21 skipped, 180 subtests passed`; ten warnings are existing
+  `datetime.utcnow()` deprecations, not functional failures.
+- `outputs/` and `visualizations/` contain generated/local artifacts and are
+  ignored. They were not deleted. Reproducible PSF learning remains under
+  `docs/control_cases/`; run-matched calibration remains under
+  `config/station_model_calibration_run_matched_v1/`.
+- Runtime-manifest and server-closure tests were part of the green full suite.
+- This checkpoint does not prove strategy profitability. It proves repository
+  consistency for the tested revision and preserves paper/shadow-only safety.

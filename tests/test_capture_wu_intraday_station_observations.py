@@ -525,6 +525,144 @@ def test_priority_requires_all_non_wu_gates_and_keeps_active_positive_yes(
     }
 
 
+def test_positive_executable_post_peak_candidate_is_prewarmed_before_cooling(
+    tmp_path,
+):
+    payload_path = tmp_path / "priority-board.json"
+    payload_path.write_text(json.dumps({
+        "generated_at_utc": "2026-08-09T09:59:00+00:00",
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+        "events": [{
+            "icao": "SAEZ",
+            "local_date": "2026-08-09",
+            "timing_evidence": {
+                "phase": "EXPECTED_PEAK_WINDOW",
+                "fifth_layer_verdict": "HEATING_LIMITED",
+            },
+            "strategy_observations": {
+                "POST_PEAK_UPPER_NO": {"candidate": {
+                    "economics": {
+                        "entry_status": "executable",
+                        "expected_settlement_pnl_usd": 0.27,
+                    },
+                    "monetary_shadow_contract": {
+                        "status": "OBSERVATION_ONLY",
+                        "reasons": ["post_peak_cooling_not_confirmed"],
+                    },
+                }},
+            },
+        }],
+    }), encoding="utf-8")
+
+    tiers, status = MODULE.load_priority_target_tiers(
+        payload_path,
+        reference=datetime(2026, 8, 9, 10, 0, tzinfo=UTC),
+    )
+
+    assert status == "PROVEN"
+    assert tiers == {("SAEZ", "2026-08-09"): 2}
+
+
+def test_operational_reached_diagnostic_prioritizes_receipt_without_authority(
+    tmp_path,
+):
+    architecture = tmp_path / "architecture.json"
+    architecture.write_text(json.dumps({
+        "schema_version": "weather_architecture_repair_shadow_report_v4",
+        "generated_at_utc": "2026-08-09T09:59:00+00:00",
+        "observations": [{
+            "family": "OPERATIONAL_REACHED_BUCKET_DIAGNOSTIC",
+            "station": "EPWA",
+            "local_date": "2026-08-09",
+            "diagnostic_status": "OBSERVED_EXECUTABLE",
+            "priority_hint_for_next_settlement_receipt": True,
+            "operational_indicator_only": True,
+            "probability_authority": False,
+            "monetary_permission": False,
+        }],
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "decision_influence": False,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+    }), encoding="utf-8")
+
+    tiers, status = MODULE.load_priority_target_tiers(
+        [architecture],
+        reference=datetime(2026, 8, 9, 10, 0, tzinfo=UTC),
+    )
+
+    assert status == "PROVEN"
+    assert tiers == {("EPWA", "2026-08-09"): 0}
+
+
+@pytest.mark.parametrize(
+    ("entry_status", "expected_pnl", "reasons"),
+    [
+        ("not_executable", 0.27, ["post_peak_cooling_not_confirmed"]),
+        ("executable", 0.049, ["post_peak_cooling_not_confirmed"]),
+        ("executable", 0.27, [
+            "post_peak_cooling_not_confirmed",
+            "same_station_physical_max_reached_candidate_bucket",
+        ]),
+    ],
+)
+def test_post_peak_prewarm_rejects_weak_or_unsafe_candidate(
+    tmp_path, entry_status, expected_pnl, reasons,
+):
+    payload_path = tmp_path / "priority-board.json"
+    payload_path.write_text(json.dumps({
+        "generated_at_utc": "2026-08-09T09:59:00+00:00",
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+        "events": [{
+            "icao": "SAEZ",
+            "local_date": "2026-08-09",
+            "timing_evidence": {
+                "phase": "EXPECTED_PEAK_WINDOW",
+                "fifth_layer_verdict": "HEATING_LIMITED",
+            },
+            "strategy_observations": {
+                "POST_PEAK_UPPER_NO": {"candidate": {
+                    "economics": {
+                        "entry_status": entry_status,
+                        "expected_settlement_pnl_usd": expected_pnl,
+                    },
+                    "monetary_shadow_contract": {
+                        "status": "OBSERVATION_ONLY",
+                        "reasons": reasons,
+                    },
+                }},
+            },
+        }],
+    }), encoding="utf-8")
+
+    tiers, status = MODULE.load_priority_target_tiers(
+        payload_path,
+        reference=datetime(2026, 8, 9, 10, 0, tzinfo=UTC),
+    )
+
+    assert status == "PROVEN"
+    assert tiers == {}
+
+
 def test_priority_overflow_is_explicit_no_evidence_not_false_full_coverage():
     targets = [
         {**target(station), "local_date": "2026-08-09"}

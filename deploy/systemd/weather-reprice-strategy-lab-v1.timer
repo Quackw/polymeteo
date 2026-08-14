@@ -1,0 +1,13 @@
+[Unit]
+Description=Backstop the 55-line weather reprice paper lab
+
+[Timer]
+OnBootSec=15min
+OnCalendar=*-*-* *:03,08,13,18,23,28,33,38,43,48,53,58:30
+RandomizedDelaySec=5s
+AccuracySec=10s
+Persistent=true
+Unit=weather-reprice-strategy-lab-v1.service
+
+[Install]
+WantedBy=timers.target

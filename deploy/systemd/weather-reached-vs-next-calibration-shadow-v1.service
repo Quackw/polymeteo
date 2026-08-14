@@ -1,0 +1,29 @@
+[Unit]
+Description=Calibrate settlement-authorized reached bucket versus next-or-hotter
+After=weather-architecture-repair-shadow-v1.service weather-official-closeout-shadow.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/reached_vs_next_calibration_shadow_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-reached-vs-next-calibration-shadow-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/reached_vs_next_calibration_shadow_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-reached-vs-next-calibration-shadow-v1/calibrator.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_reached_vs_next_calibration_shadow_v1.py --architecture /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/reached_vs_next_calibration_shadow_v1
+TimeoutStartSec=90
+Nice=19
+CPUQuota=3%
+MemoryMax=96M
+MemorySwapMax=32M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_reached_vs_next_calibration_shadow_v1.py /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/reached_vs_next_calibration_shadow_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

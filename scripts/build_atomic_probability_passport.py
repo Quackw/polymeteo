@@ -18,7 +18,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.atomic_probability_passport import build_atomic_probability_passport  # noqa: E402
-from forecast.normal_bucket_probabilities import load_normal_error_calibration  # noqa: E402
+from forecast.normal_bucket_probabilities import (  # noqa: E402
+    load_normal_error_calibration,
+    load_run_matched_normal_error_calibration,
+)
 from project_paths import BASE_DIR  # noqa: E402
 
 
@@ -93,6 +96,15 @@ def main() -> int:
         source,
         calibration_loader=lambda station, local_date: load_normal_error_calibration(
             station, target_local_date=local_date
+        ),
+        run_matched_calibration_loader=(
+            lambda station, local_date, station_timezone, provenance:
+            load_run_matched_normal_error_calibration(
+                station,
+                target_local_date=local_date,
+                station_timezone=station_timezone,
+                forecast_run_provenance=provenance,
+            )
         ),
         reference_utc=datetime.now(timezone.utc),
         max_snapshot_age_minutes=args.max_age_minutes,

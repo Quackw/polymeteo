@@ -1,0 +1,9 @@
+[Unit]
+Description=Run settlement-source authority audit after every atomic snapshot
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+Unit=weather-source-authority-audit-v1.service
+
+[Install]
+WantedBy=multi-user.target

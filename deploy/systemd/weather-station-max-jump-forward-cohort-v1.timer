@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh official closeouts for the station-max jump forward cohort
+
+[Timer]
+OnBootSec=12min
+OnCalendar=*-*-* *:02,17,32,47:00
+RandomizedDelaySec=20s
+AccuracySec=20s
+Persistent=true
+Unit=weather-station-max-jump-forward-cohort-v1.service
+
+[Install]
+WantedBy=timers.target

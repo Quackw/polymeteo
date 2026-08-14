@@ -1,0 +1,12 @@
+[Unit]
+Description=Backstop the prospective calibrated weather selector
+
+[Timer]
+OnCalendar=*-*-* *:04,19,34,49:30
+RandomizedDelaySec=15s
+AccuracySec=20s
+Persistent=true
+Unit=weather-reprice-selector-v2.service
+
+[Install]
+WantedBy=timers.target

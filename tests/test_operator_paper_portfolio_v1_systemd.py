@@ -12,6 +12,7 @@ def test_service_is_paper_only_offline_and_writes_only_its_output() -> None:
     assert "build_operator_paper_portfolio_v1.py" in service
     assert "PrivateNetwork=true" in service
     assert "ReadOnlyPaths=/opt/weather-hunt/new-chat/core" in service
+    assert "station_jump_transition_lifecycle_v1/latest.json" in service
     assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1" in service
     assert "InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor" in service
     assert "TELEGRAM" not in service
@@ -31,7 +32,7 @@ def test_airport_success_chains_operator_board_without_formula_change() -> None:
     )
 
 
-def test_tmpfiles_and_digest_visibility_are_narrow() -> None:
+def test_tmpfiles_exist_but_primary_chat_cannot_read_experimental_portfolio() -> None:
     tmpfiles = (
         ROOT / "deploy/tmpfiles/weather-operator-paper-portfolio-v1.conf"
     ).read_text()
@@ -40,5 +41,5 @@ def test_tmpfiles_and_digest_visibility_are_narrow() -> None:
     ).read_text()
 
     assert "outputs/operator_paper_portfolio_v1" in tmpfiles
-    assert "After=" in digest and "weather-operator-paper-portfolio-v1.service" in digest
-    assert "outputs/operator_paper_portfolio_v1" in digest
+    assert "weather-operator-paper-portfolio-v1.service" not in digest
+    assert "outputs/operator_paper_portfolio_v1" not in digest

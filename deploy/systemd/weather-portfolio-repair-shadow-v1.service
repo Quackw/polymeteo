@@ -1,0 +1,28 @@
+[Unit]
+Description=Report forward-only weather portfolio repair shadow lines
+After=weather-reprice-strategy-lab-v1.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_portfolio_repair_shadow_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-portfolio-repair-shadow-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/weather_portfolio_repair_shadow_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-portfolio-repair-shadow-v1/reporter.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_portfolio_repair_shadow_v1.py --lab-state /opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json --output-dir /opt/weather-hunt/new-chat/outputs/weather_portfolio_repair_shadow_v1
+TimeoutStartSec=90
+Nice=19
+CPUQuota=3%
+MemoryMax=256M
+MemorySwapMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_weather_portfolio_repair_shadow_v1.py /opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/weather_portfolio_repair_shadow_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env
