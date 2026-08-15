@@ -286,3 +286,23 @@ def test_overlapping_runtime_manifests_freeze_the_same_file_identity() -> None:
     }
 
     assert mismatches == {}
+
+
+def test_new_cycle5_evidence_units_freeze_installed_runtime_paths() -> None:
+    identity = _manifest_entries(IDENTITY_MANIFEST)
+    unit_names = (
+        "weather-exact-next-degree-cycle5-evidence-v2.service",
+        "weather-exact-next-degree-cycle5-evidence-v2.path",
+        "weather-exact-next-degree-cycle5-evidence-v2.timer",
+        "weather-strategy-economic-dedup-v1.service",
+        "weather-strategy-economic-dedup-v1.path",
+        "weather-strategy-economic-dedup-v1.timer",
+    )
+    for name in unit_names:
+        assert identity[f"deploy/systemd/{name}"]["installed_path"] == f"/etc/systemd/system/{name}"
+    tmpfiles_names = (
+        "weather-exact-next-degree-cycle5-evidence-v2.conf",
+        "weather-strategy-economic-dedup-v1.conf",
+    )
+    for name in tmpfiles_names:
+        assert identity[f"deploy/tmpfiles/{name}"]["installed_path"] == f"/etc/tmpfiles.d/{name}"

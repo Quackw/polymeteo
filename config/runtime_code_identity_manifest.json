@@ -235,14 +235,17 @@
       "sha256": "2cf90e95fbd83a60d99c32be3734582e0bd368cf550eb0942ad07650aab77809"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-exact-next-degree-cycle5-evidence-v2.path",
       "path": "deploy/systemd/weather-exact-next-degree-cycle5-evidence-v2.path",
       "sha256": "cb219ab4c5bb093d56eb8305ceeb8d6faa9aa8bcdd0bdfec181f13408d97fce8"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-exact-next-degree-cycle5-evidence-v2.service",
       "path": "deploy/systemd/weather-exact-next-degree-cycle5-evidence-v2.service",
       "sha256": "0153f24275379013e64e49645bb466531923b0e087b3262d58802bd4b782d722"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-exact-next-degree-cycle5-evidence-v2.timer",
       "path": "deploy/systemd/weather-exact-next-degree-cycle5-evidence-v2.timer",
       "sha256": "d772db4729c3d02b8b179ed05339418579cfc15d0bd0b97ea4d13c109881b6c5"
     },
@@ -502,14 +505,17 @@
       "sha256": "7e6927986b8de6bd3b464a0bc3d7ef53e001298dc94720f6b856a72e0b858957"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-strategy-economic-dedup-v1.path",
       "path": "deploy/systemd/weather-strategy-economic-dedup-v1.path",
       "sha256": "4d89ecee26ddfef3edc2f450e7b2b94b637d3de81e7b88bd55851e26981d2af6"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-strategy-economic-dedup-v1.service",
       "path": "deploy/systemd/weather-strategy-economic-dedup-v1.service",
       "sha256": "d90ec8b4954aeb6f73a482a47ccc43aeb01b056af8df5af86c7132a327948adf"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-strategy-economic-dedup-v1.timer",
       "path": "deploy/systemd/weather-strategy-economic-dedup-v1.timer",
       "sha256": "55055958d78bdcce58efbb409e6a2e6007915d8a4cb2ec14c3ec8ac5f27450e1"
     },
@@ -594,6 +600,7 @@
       "sha256": "df671c51ec2022e787d95f921cdfacf500bdcc360aef777ac198b7bd57228799"
     },
     {
+      "installed_path": "/etc/tmpfiles.d/weather-exact-next-degree-cycle5-evidence-v2.conf",
       "path": "deploy/tmpfiles/weather-exact-next-degree-cycle5-evidence-v2.conf",
       "sha256": "773e19d652ebc8015d2463ea9112846c78a92b2eefcc242015ae4fee21c89017"
     },
@@ -668,6 +675,7 @@
       "sha256": "d3e651d63a0cd14a9aad7d9d2fe62ae1f7a95d5cfd8ce47da110271d01c895aa"
     },
     {
+      "installed_path": "/etc/tmpfiles.d/weather-strategy-economic-dedup-v1.conf",
       "path": "deploy/tmpfiles/weather-strategy-economic-dedup-v1.conf",
       "sha256": "05e96ccf0a0c5b7ce7380e512406782ded858fc8c993a79310e83cab6aee9a14"
     },
