@@ -10454,7 +10454,7 @@ TG/live gates.
   with about 25 GiB free; two clean dead-man cycles reached `PROVEN`, with
   projected next-midnight use 78.79%.
 
-## 2026-08-15 — Cycle 5 evidence/accounting closure in progress
+## 2026-08-15 — Cycle 5 evidence/accounting closure complete
 
 - The original Cycle 5 review gate incorrectly used filled market entries as a
   proxy for executable pre-reprice windows. A new forward-only
@@ -10476,8 +10476,32 @@ TG/live gates.
 - Shared architecture consumers now have bounded unique 5-30 second systemd
   start delays to reduce path-trigger fan-out without loosening CPU or memory
   caps. Timer backstops for the new reports use separate minute offsets.
-- Local focused verification passed, followed by the exact full suite:
-  `PYTHONDONTWRITEBYTECODE=1 /Users/mac/miniforge3/bin/python3 -B -m pytest -q -p no:cacheprovider`
-  -> `5837 passed, 29 skipped, 180 subtests passed`, zero failures. Server
-  activation boundary, canary, and serving identity must be appended only after
-  deployment proof. Live trading, orders, risk, and Telegram remain disabled.
+- Cycle 5 v2 is deployed with activation boundary
+  `2026-08-15T07:39:20.196793+00:00`; atomic generation
+  `1895235f-d384-4d05-82bf-1c8382c21f5f` was baselined without importing v1.
+  The post-deploy canary completed with exit 0. Current honest state is 0 v2
+  opportunities, 0 causal pre-reprice proofs, 0 official closes, and therefore
+  `COLLECTING` / profit not proven. Cycle 5 v1 contains its 3 existing
+  opportunities and now reports `CLOSEOUT_ONLY_CYCLE5_V1_CUTOFF` with no new
+  opportunities.
+- The first server dedup report found 611 physical station/date/token risks,
+  12 true cross-strategy overlap groups, and excluded 13 alternative rows. Its
+  official-hold-only consolidated view is $639.25061192 invested, 469 official
+  closes, 142 pending, and -$305.25774988 official PnL; without the largest
+  positive case it is -$374.79220988. This historical cross-strategy total is
+  not Cycle 5 profit and cannot be combined with TP or open mark.
+- All three Cycle 5/dedup timers are enabled and active at separate offsets.
+  The canary services exited successfully; systemd unit verification passed.
+  Root disk is 69% used with 25 GiB available, memory has about 2.8 GiB
+  available, swap use is 70 MiB, and systemd has no failed units.
+- A final identity audit initially exposed 15 old source/installed byte
+  mismatches. Direct diffs proved every mismatch was only one trailing blank
+  line. After a narrow backup and byte reconciliation, runtime identity is
+  `PROVEN 228/228`. Rollback artifacts are in
+  `/opt/weather-hunt/backups/cycle5-evidence-closure-bc7fbf37/` and
+  `/opt/weather-hunt/backups/runtime-newline-reconcile-20260815/`.
+- Final local full suite on commit `32f5f0d2` plus this documentation update:
+  `/Users/mac/miniforge3/bin/python3 -m pytest -q` -> `5839 passed, 29 skipped,
+  180 subtests passed`, zero failures. Ten existing `datetime.utcnow()`
+  deprecation warnings remain non-functional cleanup, not a Cycle 5 failure.
+  Live trading, orders, risk, Telegram, and decision influence remain disabled.
