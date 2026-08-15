@@ -10505,3 +10505,53 @@ TG/live gates.
   180 subtests passed`, zero failures. Ten existing `datetime.utcnow()`
   deprecation warnings remain non-functional cleanup, not a Cycle 5 failure.
   Live trading, orders, risk, Telegram, and decision influence remain disabled.
+
+## 2026-08-15 — Transition edge audit and settlement discovery repair
+
+- A PSF cross-case audit covers 30 unique station-days from 13–14 August;
+  the overlapping 14-market Asia aggregate is not counted as a separate
+  economic observation. Ten cases retain a causal, minimum-order-compliant
+  early capture of the exact or directly tested target bucket before material
+  repricing. This proves that early executable capture exists in the evidence,
+  but not that Cycle 5 is profitable. Full evidence map:
+  `docs/control_cases/TRANSITION_EDGE_AUDIT_2026-08-13_TO_15.md`.
+- Blind next-degree selection is contradicted by the broad jump scorecards:
+  `JUMP_PLUS_1_YES`, `JUMP_CURRENT_YES`, and `JUMP_PLUS_2_YES` all have deeply
+  negative official paper PnL. Cycle 5 v2 therefore remains frozen on the
+  selective contract: clean authority, continuing heat, permitted phase, and
+  causal executable book. No threshold or formula was changed.
+- The settlement refresher omitted active
+  `weather_reprice_strategy_lab_v1/state.json` events from discovery. The
+  repair adds only past active event slugs, deduplicates alternative exit rows,
+  and requires slug date to equal position date. Exact token payouts remain
+  authoritative; weather closeout never forces a token settlement.
+- Server canary first proved Amsterdam 13 Aug absent from cache, then fetched
+  it as exact Polymarket `resolved`, winning YES33. The closeout-only strategy
+  lab moved 12 alternative policy rows belonging to three unique EHAM tokens
+  from active to closed. All three official HOLD outcomes lost; the YES32 split
+  alternative retained `+$0.25794526` realized paper TP. Those alternatives
+  are not additive.
+- The remaining pre-Cycle4/legacy active surface is three unique economic
+  groups: HKO Aug14 YES32 and YES27, plus Los Angeles Aug14 YES80. HKO remains
+  `open_or_unconfirmed`; Los Angeles has a close timestamp but no confirmed
+  winning token. They correctly remain open instead of receiving inferred
+  weather settlements.
+- During the same forward observation window, Cycle 5 evidence v2 created its
+  first independent opportunity: `EFHK|2026-08-15`, target YES21 from clean
+  settlement-authorized max20, `HEATING_CONTINUES`, and a causal $1 market
+  paper fill at 5.100306 cents. At the last causal book it had open mark
+  `-$0.48777755`, target not reached, realized TP `$0`, official settlement
+  pending, and pre-reprice proof still waiting. Thus Cycle 5 remains
+  `COLLECTING`, not profitable/proven.
+- Refreshed economic dedup after closeout: 612 physical risks, 471 official
+  closes, 141 pending, `$640.29806176` invested and `-$307.35627988` official
+  PnL; without the largest positive case, `-$376.89073988`. This is historical
+  cross-strategy official-HOLD accounting, not Cycle 5 PnL and not additive
+  with realized TP or open mark.
+- Local regression on commit `7266db25`: `5840 passed, 29 skipped, 180
+  subtests passed`, zero failures. Server runtime identity is `PROVEN 228/228`;
+  settlement refresh, strategy closeout, and dedup canaries exited 0. Backup:
+  `/opt/weather-hunt/backups/settlement-discovery-7266db25/`. Root disk remained
+  69% used with 24 GiB available, about 2.7 GiB RAM available, and no failed
+  systemd units. Live trading, orders, risk, Telegram, and decision influence
+  were not changed.
