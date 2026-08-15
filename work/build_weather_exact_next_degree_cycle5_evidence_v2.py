@@ -14,12 +14,16 @@ from datetime import datetime, timezone
 import json
 import math
 from pathlib import Path
+import sys
 from typing import Any, Mapping
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 
 from work import build_weather_exact_next_degree_cycle5 as base
 
 
-ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_SCHEMA = "weather_exact_next_degree_cycle5_evidence_contract_v2"
 STATE_SCHEMA = "weather_exact_next_degree_cycle5_evidence_state_v2"
 REPORT_SCHEMA = "weather_exact_next_degree_cycle5_evidence_report_v2"

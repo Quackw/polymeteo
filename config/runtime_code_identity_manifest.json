@@ -19,7 +19,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "8483d23ca3de23c9b40dc9dd2dc212b47aae2f84dc05fcd970e9d20a681c0958"
+      "sha256": "c27fad44004670548deb04a2658f6ba206d47ab4cf0c0f4c04d9b9f642a9c4f0"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -908,7 +908,7 @@
     },
     {
       "path": "work/build_weather_exact_next_degree_cycle5_evidence_v2.py",
-      "sha256": "4592193971ee5c91cddc8c7603fb89c8efadc5751ba4c3339ad44785977647cc"
+      "sha256": "86fb3bb1d0ec29560cfc24c17c7af24895ca225e2d914bc984a49d458df91f8b"
     },
     {
       "path": "work/build_weather_execution_entry_lab_v1.py",

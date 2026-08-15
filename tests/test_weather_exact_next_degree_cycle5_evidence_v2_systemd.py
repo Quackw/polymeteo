@@ -1,4 +1,6 @@
 from pathlib import Path
+import subprocess
+import sys
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,3 +25,16 @@ def test_cycle5_evidence_v2_path_timer_and_tmpfiles_are_isolated():
     assert "weather-exact-next-degree-cycle5-evidence-v2.service" in path
     assert "OnCalendar=*:2/15" in timer
     assert tmpfiles == "d /opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5_evidence_v2 0755 root root -"
+
+
+def test_cycle5_evidence_v2_imports_by_absolute_path_outside_repo(tmp_path):
+    script = ROOT / "work/build_weather_exact_next_degree_cycle5_evidence_v2.py"
+    result = subprocess.run(
+        [sys.executable, "-B", str(script), "--help"],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Cycle 5 evidence v2" in result.stdout
