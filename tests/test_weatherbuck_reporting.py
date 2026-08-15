@@ -245,6 +245,58 @@ def test_settlement_refresh_includes_weatherbuck_events(tmp_path: Path) -> None:
     assert "weatherbuck-case" in slugs
 
 
+def test_settlement_refresh_includes_active_weather_reprice_strategy_lab_events(
+    tmp_path: Path,
+) -> None:
+    state_dir = tmp_path / "weather_reprice_strategy_lab_v1"
+    state_dir.mkdir()
+    amsterdam = "highest-temperature-in-amsterdam-on-august-13-2026"
+    hong_kong = "highest-temperature-in-hong-kong-on-august-14-2026"
+    mismatched = "highest-temperature-in-amsterdam-on-august-12-2026"
+    (state_dir / "state.json").write_text(
+        json.dumps(
+            {
+                "active_positions": {
+                    "amsterdam-hold": {
+                        "local_date": "2026-08-13",
+                        "event_slug": amsterdam,
+                        "token_id": "amsterdam-yes-33",
+                    },
+                    "amsterdam-tp25-alternative": {
+                        "local_date": "2026-08-13",
+                        "event_slug": amsterdam,
+                        "token_id": "amsterdam-yes-33",
+                    },
+                    "hong-kong": {
+                        "local_date": "2026-08-14",
+                        "event_slug": hong_kong,
+                        "token_id": "hong-kong-yes-32",
+                    },
+                    "date-mismatch": {
+                        "local_date": "2026-08-13",
+                        "event_slug": mismatched,
+                        "token_id": "must-not-expand-refresh-surface",
+                    },
+                },
+                "closed_positions": {
+                    "closed": {
+                        "local_date": "2026-08-12",
+                        "event_slug": "closed-event-must-not-fetch",
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    slugs = settlement_refresh.candidate_slugs(
+        tmp_path,
+        datetime(2026, 8, 15, tzinfo=timezone.utc).date(),
+    )
+
+    assert slugs == {amsterdam, hong_kong}
+
+
 def test_settlement_refresh_includes_explicit_past_control_event(tmp_path: Path) -> None:
     manifest = tmp_path / "controls.json"
     manifest.write_text(json.dumps({"requests": [

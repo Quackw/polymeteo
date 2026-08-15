@@ -988,7 +988,7 @@
     },
     {
       "path": "work/refresh_pair_market_settlements.py",
-      "sha256": "0a5c6386385ee82285e549dfc4c1e6aa6435c00e8612ce4371c86c5021c796c2"
+      "sha256": "dc4997a3c329ed4e219525212752b5c7dc9769a3ee784789679f45b0e0fa7952"
     },
     {
       "path": "work/refresh_wu_history_source_snapshot.py",

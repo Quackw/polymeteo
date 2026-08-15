@@ -38,6 +38,9 @@ DEGREE_TRANSITION_COHORT_DIRS = (
     Path("degree_transition_fee_v4"),
 )
 AIRPORT_TRANSITION_STATE = Path("airport_degree_transition_shadow_v1/state.json")
+WEATHER_REPRICE_STRATEGY_LAB_STATE = Path(
+    "weather_reprice_strategy_lab_v1/state.json"
+)
 EVENT_SLUG_DATE = re.compile(r"-on-([a-z]+)-(\d{1,2})-(\d{4})$")
 LEGACY_EVENT_CITIES = {
     "EDDM": "munich",
@@ -72,6 +75,39 @@ LEGACY_EVENT_CITIES = {
 
 def row_event_slug(row: dict[str, Any]) -> str:
     return event_slug(row.get("event_url")) or str(row.get("event_slug") or "").strip("/")
+
+
+def weather_reprice_strategy_lab_slugs(out: Path, today: date) -> set[str]:
+    """Return exact past-event slugs for unresolved strategy-lab positions.
+
+    The strategy lab keeps each alternative exit policy as a separate active
+    row.  Event discovery therefore deduplicates by slug, while settlement
+    remains token-exact in ``load_token_settlements``.  Closed rows and future
+    market dates must never expand the refresh surface.
+    """
+
+    state = read(out / WEATHER_REPRICE_STRATEGY_LAB_STATE)
+    active = state.get("active_positions") or {}
+    if not isinstance(active, dict):
+        return set()
+    slugs: set[str] = set()
+    for row in active.values():
+        if not isinstance(row, dict):
+            continue
+        try:
+            market_day = date.fromisoformat(
+                str(row.get("local_date") or row.get("market_date") or "")
+            )
+        except ValueError:
+            continue
+        slug = row_event_slug(row)
+        if (
+            market_day < today
+            and slug
+            and event_slug_market_date(slug) == market_day.isoformat()
+        ):
+            slugs.add(slug)
+    return slugs
 
 
 def legacy_transition_event_slug(position: dict[str, Any]) -> str:
@@ -761,6 +797,7 @@ def candidate_slugs(
 ) -> set[str]:
     slugs = transition_state_slugs(out, today)
     slugs.update(airport_transition_state_slugs(out))
+    slugs.update(weather_reprice_strategy_lab_slugs(out, today))
     if control_manifest is not None:
         slugs.update(control_manifest_slugs(control_manifest, today))
     for path in sorted(out.glob("weather_strategy_arbiter_*.json")):

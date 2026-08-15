@@ -19,7 +19,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "24c59a110b6112828d6e2de355edae797c383d1142b18bc8252ad040aba4d6a0"
+      "sha256": "5482a1ebe031f22eb29f6b639b059347bc5829fd50326948cb85a4c934da597d"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1012,7 +1012,7 @@
     },
     {
       "path": "work/refresh_pair_market_settlements.py",
-      "sha256": "0a5c6386385ee82285e549dfc4c1e6aa6435c00e8612ce4371c86c5021c796c2"
+      "sha256": "dc4997a3c329ed4e219525212752b5c7dc9769a3ee784789679f45b0e0fa7952"
     },
     {
       "path": "work/run_compact_portfolio_execution_shadow.py",
