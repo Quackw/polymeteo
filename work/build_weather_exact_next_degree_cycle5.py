@@ -173,7 +173,7 @@ def _from_engine_state(state: Mapping[str, Any], contract_sha256: str) -> dict[s
         "cohort_id": COHORT_ID,
         "contract_sha256": contract_sha256,
         "opportunities": opportunities,
-        "entry_mode": "CYCLE5_FORWARD_ONLY",
+        "entry_mode": state.get("entry_mode") or "CYCLE5_FORWARD_ONLY",
         "safety": dict(SAFETY),
     })
 
@@ -304,7 +304,7 @@ def build_report(
         "schema_version": REPORT_SCHEMA,
         "cohort_id": COHORT_ID,
         "cycle_id": "cycle5",
-        "entry_mode": "CYCLE5_FORWARD_ONLY",
+        "entry_mode": state.get("entry_mode") or "CYCLE5_FORWARD_ONLY",
         "selection_contract": "exact_next_listed_bucket_after_authorized_high_v1",
         "time_to_target_reached_minutes": {
             "count": len(reached_delays),

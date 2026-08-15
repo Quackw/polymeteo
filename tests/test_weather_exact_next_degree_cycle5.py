@@ -168,5 +168,6 @@ def test_cycle5_v1_closeout_only_does_not_open_new_opportunities():
     )
     assert state["opportunities"] == {}
     assert state["entry_mode"] == "CLOSEOUT_ONLY_CYCLE5_V1_CUTOFF"
+    assert report["entry_mode"] == "CLOSEOUT_ONLY_CYCLE5_V1_CUTOFF"
     assert report["last_generation_diagnostics"]["entry_mode"] == "CLOSEOUT_ONLY_CYCLE5_V1_CUTOFF"
     assert events == []
