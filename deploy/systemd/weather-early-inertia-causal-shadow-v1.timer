@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop early inertia causal timeline observer
+
+[Timer]
+OnCalendar=*:0/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-early-inertia-causal-shadow-v1.service
+
+[Install]
+WantedBy=timers.target

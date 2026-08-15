@@ -165,3 +165,22 @@ forward station cohort.
 нужен потому, что Polymarket может изменить resolution contract в будущем; при
 таком изменении город должен остановиться до осознанного ремонта, а не молча
 переключиться на другую станцию.
+
+## Forward repair test — 14 августа 2026
+
+Новый независимый день подтвердил именно coverage/identity часть ремонта:
+основной ladder сохранил точный Panama City event, `MPMG`, все корзины и
+двухсторонние книги; `MPTO` нигде не подменила settlement-станцию. Поэтому
+прежний coverage repair получает статус `supported`, но не объявляется полным
+модельным исправлением.
+
+Отдельный пробел, уже отмеченный 12 августа, действительно проявился: для MPMG
+по-прежнему не было run-matched model values/probabilities. Быстрый operational
+источник увидел максимум 33°C в 17:23:54Z, когда сохранённый YES33 ещё находился
+около исполнимых 19¢, но station-jump consumer не смог собрать точную atomic
+generation, а authority-safe strategy не имела свежего settlement receipt и
+кандидата. Точный WU settlement-family 33°C был впервые получен только в
+18:50:07Z, после движения ask как минимум к 82¢.
+
+Подробный кейс:
+`PANAMA_CITY_2026-08-14_MPMG_33C_OPERATIONAL_TIMING_CALIBRATION_GAP.md`.

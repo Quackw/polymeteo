@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop strict terminal reached receiver shadow v2
+
+[Timer]
+OnCalendar=*:0/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-terminal-reached-receiver-shadow-v2.service
+
+[Install]
+WantedBy=timers.target

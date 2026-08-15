@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop pre-reached next-degree flip shadow
+
+[Timer]
+OnCalendar=*:0/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-pre-reached-next-degree-flip-shadow-v1.service
+
+[Install]
+WantedBy=timers.target

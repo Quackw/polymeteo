@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop post-lock upper re-entry guard shadow
+
+[Timer]
+OnCalendar=*:0/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-post-lock-upper-reentry-guard-shadow-v1.service
+
+[Install]
+WantedBy=timers.target

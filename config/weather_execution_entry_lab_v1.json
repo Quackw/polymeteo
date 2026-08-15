@@ -1,0 +1,32 @@
+{
+  "schema_version": "weather_execution_entry_lab_contract_v1",
+  "cohort_id": "weather-execution-entry-lab-v1-20260813",
+  "stake_usd": 10.0,
+  "fee_rate": 0.05,
+  "maximum_selection_age_seconds": 360,
+  "maximum_book_age_seconds": 120,
+  "maker_ttl_seconds": 180,
+  "maximum_probability_drift_before_cancel": 0.05,
+  "policies": [
+    "TAKER_NOW",
+    "MAKER_JOIN_BID",
+    "LIMIT_LADDER"
+  ],
+  "ladder": {
+    "cash_weights": [0.34, 0.33, 0.33],
+    "levels": [
+      "BEST_BID",
+      "BEST_BID_PLUS_TICK",
+      "MIDPOINT_POST_ONLY"
+    ]
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

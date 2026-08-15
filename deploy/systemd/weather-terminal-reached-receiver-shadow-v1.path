@@ -1,0 +1,10 @@
+[Unit]
+Description=Run terminal reached receiver when observations or closeouts change
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+Unit=weather-terminal-reached-receiver-shadow-v1.service
+
+[Install]
+WantedBy=multi-user.target

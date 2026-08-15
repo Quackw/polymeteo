@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop Cycle 5 evidence v2
+
+[Timer]
+OnCalendar=*:2/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-exact-next-degree-cycle5-evidence-v2.service
+
+[Install]
+WantedBy=timers.target

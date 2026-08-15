@@ -3386,6 +3386,7 @@ def build_report(
             "cycle_boundary_capture_generation_id"
         ),
         "summary": {
+            "entry_mode": state.get("entry_mode") or "FORWARD_ENTRIES_ENABLED",
             "strategy_lines": len(SIGNAL_FAMILIES) * len(EXIT_POLICIES),
             "signal_families": len(SIGNAL_FAMILIES),
             "exit_policies": len(EXIT_POLICIES),
@@ -3621,6 +3622,7 @@ def process_cycle(
     source_authority: Mapping[str, Any],
     settlements: Mapping[str, tuple[float, str | None]], state: Mapping[str, Any],
     contract: Mapping[str, Any], contract_sha256: str, reference: datetime,
+    new_entries_allowed: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     if state.get("schema_version") != STATE_SCHEMA:
         raise ValueError("weather reprice lab state schema mismatch")
@@ -3853,6 +3855,8 @@ def process_cycle(
             )
             if _new_family_trigger_is_prospective(trigger, state)
         )
+    if not new_entries_allowed:
+        new_triggers = []
 
     pending = {key: dict(value) for key, value in (state.get("pending_triggers") or {}).items()}
     legacy_pending_trigger_ids = set(state.get("legacy_pending_trigger_ids") or [])
@@ -3869,6 +3873,23 @@ def process_cycle(
             if _trigger_precedes_family_disposition_boundary(trigger, state):
                 legacy_disposition_pending_ids.add(trigger_id)
     evaluations = dict(state.get("evaluations_by_trigger_id") or {})
+    if not new_entries_allowed:
+        for trigger_id, trigger in list(pending.items()):
+            evaluations[trigger_id] = {
+                "schema_version": EVALUATION_SCHEMA,
+                "evaluation_id": trigger_id,
+                "signal_family": trigger.get("signal_family"),
+                "station": trigger.get("station"),
+                "local_date": trigger.get("local_date"),
+                "evaluated_at_utc": reference.isoformat(),
+                "status": "REJECTED_FINAL",
+                "reasons": ["entry_cutoff_cycle5_closeout_only"],
+                **SAFETY,
+            }
+            pending.pop(trigger_id, None)
+            legacy_pending_trigger_ids.discard(trigger_id)
+            legacy_disposition_pending_ids.discard(trigger_id)
+            seen_triggers.add(trigger_id)
     exposure_keys = {
         _position_exposure_key(row)
         for row in [*active.values(), *closed.values()]
@@ -4084,6 +4105,10 @@ def process_cycle(
     next_state.update({
         "updated_at_utc": reference.isoformat(),
         "last_capture_generation_id": atomic.get("capture_generation_id"),
+        "entry_mode": (
+            "FORWARD_ENTRIES_ENABLED" if new_entries_allowed
+            else "CLOSEOUT_ONLY_CYCLE5_CUTOFF"
+        ),
         "last_event_contexts": current_contexts,
         "known_timing_state": next_known_timing,
         "pending_triggers": pending,
@@ -4123,6 +4148,7 @@ def main() -> int:
     parser.add_argument("--migrate-family-dispositions", action="store_true")
     parser.add_argument("--migrate-entry-integrity", action="store_true")
     parser.add_argument("--start-cycle-id")
+    parser.add_argument("--closeout-only", action="store_true")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     contract, digest = read_contract(args.config)
@@ -4384,6 +4410,7 @@ def main() -> int:
         contract=contract,
         contract_sha256=digest,
         reference=now,
+        new_entries_allowed=not args.closeout_only,
     )
     rendered = render_markdown(report)
     append_jsonl(args.output_dir / f"market_observations_{now.date().isoformat()}.jsonl", observations)

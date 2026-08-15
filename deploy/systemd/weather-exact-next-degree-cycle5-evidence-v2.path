@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch aligned inputs for Cycle 5 evidence v2
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+Unit=weather-exact-next-degree-cycle5-evidence-v2.service
+
+[Install]
+WantedBy=multi-user.target

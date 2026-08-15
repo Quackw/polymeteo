@@ -1,0 +1,68 @@
+{
+  "schema_version": "early_inertia_causal_contract_v1",
+  "cohort_id": "early_inertia_causal_shadow_v1",
+  "purpose": "Measure whether a causal upper-NO signal becomes executable before Polymarket reprices; this contract does not modify Cycle 4 or authorize trading.",
+  "target": {
+    "requires_clean_settlement_authority": true,
+    "requires_exact_next_listed_bucket": true,
+    "side": "NO",
+    "open_tail_allowed": false
+  },
+  "execution_observation": {
+    "stake_usd": 1.0,
+    "fee_rate": 0.05,
+    "requires_full_market_vwap": true,
+    "requires_order_minimum": true
+  },
+  "reference_grid": {
+    "EARLY": {
+      "minimum_no_new_high_minutes": 15.0,
+      "minimum_cooling_c": 0.5,
+      "minimum_next_bucket_probability_drop": 0.02,
+      "maximum_no_vwap": 0.20
+    },
+    "BALANCED": {
+      "minimum_no_new_high_minutes": 30.0,
+      "minimum_cooling_c": 1.0,
+      "minimum_next_bucket_probability_drop": 0.05,
+      "maximum_no_vwap": 0.10
+    },
+    "STRICT": {
+      "minimum_no_new_high_minutes": 60.0,
+      "minimum_cooling_c": 1.5,
+      "minimum_next_bucket_probability_drop": 0.10,
+      "maximum_no_vwap": 0.05
+    }
+  },
+  "market_reprice_observation": {
+    "minimum_absolute_no_vwap_increase": 0.05,
+    "minimum_no_vwap_multiple": 2.0
+  },
+  "reporting": {
+    "minimum_independent_official_closes_for_rule_selection": 20,
+    "minimum_pre_reprice_executable_windows_for_rule_selection": 10,
+    "reference_grid_lines_are_overlapping_and_not_additive": true,
+    "historical_inertia_rows_are_research_only": true,
+    "profit_promotion_allowed": false
+  },
+  "legacy_reference": {
+    "headline_closed_rows": 29,
+    "headline_direction_wins": 27,
+    "headline_direction_losses": 2,
+    "forward_like_fast_quote_closed_rows": 4,
+    "forward_like_fast_quote_wins": 2,
+    "forward_like_fast_quote_losses": 2,
+    "proven_direction_and_fill_rows": 2,
+    "interpretation": "The 27/29 headline is dominated by late or unknown-timing observations and is not used to fit this prospective grid."
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

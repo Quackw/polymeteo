@@ -1,0 +1,39 @@
+{
+  "schema_version": "post_lock_upper_reentry_guard_contract_v1",
+  "cohort_id": "post_lock_upper_reentry_guard_shadow_v1",
+  "guard": {
+    "requires_clean_settlement_authority": true,
+    "requires_exact_next_listed_bucket": true,
+    "requires_generation_aligned_entry_and_atomic_book": true,
+    "minimum_reached_bucket_best_bid": 0.9,
+    "minimum_reached_bucket_bid_depth_usd": 1.0,
+    "minimum_cooling_from_authorized_max_c": 1.0,
+    "minimum_minutes_since_high_water": 30,
+    "eligible_entry_statuses": [
+      "ACTIVE",
+      "CLOSED_REPRICE_TP25",
+      "CLOSED_REPRICE_TP50",
+      "CLOSED_REPRICE_TP90"
+    ]
+  },
+  "reporting": {
+    "counterfactual_only": true,
+    "not_additive_with": [
+      "weather_reprice_strategy_lab_cycle4",
+      "terminal_reached_receiver_shadow_v1",
+      "pre_reached_next_degree_flip_shadow_v1"
+    ],
+    "minimum_independent_official_closes_for_review": 20,
+    "model_promotion_allowed": false
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop exact next-degree Cycle 5
+
+[Timer]
+OnCalendar=*:0/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-exact-next-degree-cycle5.service
+
+[Install]
+WantedBy=timers.target

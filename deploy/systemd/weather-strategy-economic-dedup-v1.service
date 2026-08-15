@@ -1,0 +1,25 @@
+[Unit]
+Description=Build deduplicated cross-strategy weather economic report
+After=weather-exact-next-degree-cycle5-evidence-v2.service weather-exact-next-degree-cycle5.service
+ConditionPathExists=/opt/weather-hunt/new-chat/config/weather_strategy_economic_dedup_v1.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/weather_strategy_economic_dedup_v1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_strategy_economic_dedup_v1.py --contract /opt/weather-hunt/new-chat/config/weather_strategy_economic_dedup_v1.json --output /opt/weather-hunt/new-chat/outputs/weather_strategy_economic_dedup_v1/latest.json
+TimeoutStartSec=90
+Nice=19
+CPUQuota=3%
+MemoryMax=128M
+MemorySwapMax=32M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_weather_strategy_economic_dedup_v1.py /opt/weather-hunt/new-chat/config/weather_strategy_economic_dedup_v1.json /opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1 /opt/weather-hunt/new-chat/outputs/pre_reached_next_degree_flip_shadow_v1 /opt/weather-hunt/new-chat/outputs/terminal_reached_receiver_shadow_v1 /opt/weather-hunt/new-chat/outputs/terminal_reached_receiver_shadow_v2 /opt/weather-hunt/new-chat/outputs/early_inertia_causal_shadow_v1 /opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5 /opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5_evidence_v2
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/weather_strategy_economic_dedup_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

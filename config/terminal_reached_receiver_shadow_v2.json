@@ -1,0 +1,40 @@
+{
+  "acceptance": {
+    "minimum_independent_official_closes": 20,
+    "require_positive_pnl_without_largest_winner": true
+  },
+  "cohort_id": "terminal_reached_receiver_shadow_v2",
+  "entry": {
+    "maximum_architecture_age_seconds": 900,
+    "minimum_cooling_from_authorized_high_c": 1.0,
+    "minimum_high_water_age_minutes": 30.0,
+    "one_entry_per_station_day": true,
+    "required_fifth_layer_verdict": "COOLING_STARTED",
+    "required_phase": "AFTER_EXPECTED_WINDOW",
+    "requires_clean_settlement_authority": true,
+    "requires_current_temperature_fresh_minutes": 30.0,
+    "requires_fixed_one_dollar_execution": true,
+    "requires_station_day_max_not_advanced": true
+  },
+  "reporting": {
+    "not_additive_with": [
+      "weather_reprice_strategy_lab_cycle4",
+      "terminal_reached_receiver_shadow_v1",
+      "pre_reached_next_degree_flip_shadow_v1",
+      "early_inertia_causal_shadow_v1"
+    ],
+    "official_hold_only": true,
+    "official_settlement_separate_from_market_marks": true
+  },
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  },
+  "schema_version": "terminal_reached_receiver_contract_v2"
+}

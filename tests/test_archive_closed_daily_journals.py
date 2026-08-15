@@ -47,7 +47,7 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
         "outputs/airport_degree_transition_shadow_v1/journal"
     )
     assert airport["glob"] == "airport_degree_transition_*.jsonl"
-    assert targets["temperature_ladder_books"].get("hot_days") is None
+    assert targets["temperature_ladder_books"]["hot_days"] == 1
     assert targets["us_temperature_ladder_books"]["hot_days"] == 1
 
 

@@ -129,3 +129,17 @@ timing edge. Одновременно он усиливает требовани
 `partial / correct YES40 captured at34¢ / fresh bid99.2¢ / paper mark +$1.8835 /
 official pending / real min-order compliance partial / adjacent exposures must be
 netted / no live action`.
+
+## Forward comparison — 14 августа 2026
+
+Следующий Madrid station-day снова дал ранний exact-winner capture, но уже в
+чистой Cycle 4 линии `PERSISTENT_VALUE_TOP2`: YES39 был открыт в 10:30:35Z по
+VWAP17.142857¢, 5.833 shares при min size5 и GREEN exact LEMD receipt. В отличие
+от 13 августа, minimum-order proof полный. TP25/50/90 дали альтернативные
+after-cost paper результаты `+$0.30537 / +$0.70451 / +$4.48639`, HOLD mark —
+`+$4.78578`; official settlement пока pending.
+
+Это поддерживает широкий Madrid pattern раннего exact capture, но не является
+строгим тестом именно `EARLY_FORECAST_VALUE`: 14 августа сработала другая frozen
+family. Подробный кейс:
+`MADRID_2026-08-14_CYCLE4_39C_CAPTURE_AND_38C_FALSE_LEADER.md`.

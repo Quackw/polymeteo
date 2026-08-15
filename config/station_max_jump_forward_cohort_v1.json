@@ -1,0 +1,46 @@
+{
+  "acceptance": {
+    "cheap_entry_max_average_ask": 0.2,
+    "minimum_cheap_official_closes": 10,
+    "minimum_cheap_wins": 3,
+    "minimum_independent_local_dates": 3,
+    "minimum_official_closes": 20
+  },
+  "cohort_id": "station_max_jump_forward_cohort_v1",
+  "entry_contract": {
+    "fee_rate": 0.05,
+    "hold_policy": "official_exact_token_payout_only",
+    "requested_stake_usd": 1.0,
+    "requires_bid_for_hold_entry": false,
+    "requires_full_ask_fill": true,
+    "requires_order_minimum": true
+  },
+  "roles": {
+    "current_no": {
+      "side": "NO",
+      "strategy_id": "JUMP_CURRENT_NO"
+    },
+    "current_yes": {
+      "side": "YES",
+      "strategy_id": "JUMP_CURRENT_YES"
+    },
+    "higher_step_1_yes": {
+      "side": "YES",
+      "strategy_id": "JUMP_PLUS_1_YES"
+    },
+    "higher_step_2_yes": {
+      "side": "YES",
+      "strategy_id": "JUMP_PLUS_2_YES"
+    }
+  },
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  },
+  "schema_version": "station_max_jump_forward_contract_v1"
+}

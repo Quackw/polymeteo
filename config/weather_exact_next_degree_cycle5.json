@@ -1,0 +1,59 @@
+{
+  "schema_version": "weather_exact_next_degree_cycle5_contract_v1",
+  "cohort_id": "weather_exact_next_degree_cycle5",
+  "entry": {
+    "allowed_phases": [
+      "BEFORE_EXPECTED_WINDOW",
+      "EXPECTED_PEAK_WINDOW"
+    ],
+    "required_fifth_layer_verdict": "HEATING_CONTINUES",
+    "minimum_weather_probability": 0.15,
+    "minimum_entry_price": 0.005,
+    "maximum_entry_price": 0.2,
+    "stake_usd": 1.0,
+    "fee_rate": 0.05,
+    "market_policy": "MARKET_TAKER_FIXED_1USD",
+    "limit_policy": "LIMIT_IMPROVE_ONE_TICK_STRICT_TRADE_THROUGH",
+    "limit_ttl_seconds": 900,
+    "requires_exact_next_listed_bucket": true,
+    "requires_clean_settlement_authority": true,
+    "requires_proven_same_generation_settlement_high_water": true,
+    "requires_generation_aligned_atomic_book": true,
+    "one_economic_opportunity_per_station_day": true
+  },
+  "exit": {
+    "requires_settlement_authorized_target_reached": true,
+    "take_profit_returns": [
+      0.25,
+      0.5,
+      0.9
+    ],
+    "requires_full_executable_bid_depth": true,
+    "official_hold_fallback": true
+  },
+  "reporting": {
+    "execution_policies_are_alternatives": true,
+    "exit_policies_are_alternatives": true,
+    "not_additive_with": [
+      "weather_reprice_strategy_lab_cycle4",
+      "pre_reached_next_degree_flip_shadow_v1",
+      "terminal_reached_receiver_shadow_v1",
+      "terminal_reached_receiver_shadow_v2",
+      "early_inertia_causal_shadow_v1"
+    ],
+    "minimum_independent_official_closes_for_review": 20,
+    "minimum_executable_pre_reprice_windows_for_review": 10,
+    "require_positive_official_pnl_without_largest_winner": true,
+    "model_promotion_allowed": false
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

@@ -102,6 +102,10 @@ class StationCardConsistencyTests(unittest.TestCase):
         # state. Keep them detached from the live runtime monotonic day-max floor,
         # otherwise today's persisted bot state leaks into deterministic fixtures.
         self._patch("_apply_saved_day_max_floor_to_state", lambda icao, local_date=None: False)
+        # Other full-suite modules may leave a live odds refresh thread running.
+        # These fixtures intentionally exercise the static synthetic ladder, so
+        # a concurrent odds_updated_at write must not remap its bucket topology.
+        self._patch("_fresh_market_odds_for_outcome", lambda icao, max_age_sec=None: {})
         self._patch("save_day_state", lambda: None)
 
         for icao in pm.STATIONS:
@@ -153,6 +157,7 @@ class StationCardConsistencyTests(unittest.TestCase):
                         "≥21": 0.24,
                         "≥27": 0.01,
                     },
+                    "odds_updated_at": None,
                     "wu_temp": None,
                     "pws_temp": None,
                     "stats_log": [],

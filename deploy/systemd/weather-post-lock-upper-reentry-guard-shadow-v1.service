@@ -1,0 +1,33 @@
+[Unit]
+Description=Observe counterfactual post-lock upper re-entry quarantine
+After=weather-reprice-strategy-lab.service weather-atomic-probability-passport.service weather-official-closeout-shadow.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/post_lock_upper_reentry_guard_shadow_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/config/post_lock_upper_reentry_guard_shadow_v1.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/archive
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-post-lock-upper-reentry-guard-shadow-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/post_lock_upper_reentry_guard_shadow_v1
+ExecStartPre=/usr/bin/sleep 25
+ExecStart=/usr/bin/flock --wait 20 /run/weather-post-lock-upper-reentry-guard-shadow-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_post_lock_upper_reentry_guard_shadow_v1.py --contract /opt/weather-hunt/new-chat/config/post_lock_upper_reentry_guard_shadow_v1.json --lab-state /opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --atomic-archive-dir /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/archive --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/post_lock_upper_reentry_guard_shadow_v1
+TimeoutStartSec=120
+Nice=19
+CPUQuota=4%
+MemoryMax=128M
+MemorySwapMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_post_lock_upper_reentry_guard_shadow_v1.py /opt/weather-hunt/new-chat/config/post_lock_upper_reentry_guard_shadow_v1.json /opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/archive /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/post_lock_upper_reentry_guard_shadow_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

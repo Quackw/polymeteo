@@ -1,0 +1,32 @@
+{
+  "schema_version": "weather_strategy_economic_dedup_contract_v1",
+  "dedup_policy": "earliest_causal_entry_then_source_precedence_v1",
+  "risk_identity": ["station", "local_date", "token_id"],
+  "sources": [
+    {"strategy_id": "cycle4", "kind": "cycle4", "path": "outputs/weather_reprice_strategy_lab_v1/state.json"},
+    {"strategy_id": "pre_reached_v1", "kind": "opportunities", "path": "outputs/pre_reached_next_degree_flip_shadow_v1/state.json"},
+    {"strategy_id": "terminal_reached_v1", "kind": "positions", "path": "outputs/terminal_reached_receiver_shadow_v1/state.json"},
+    {"strategy_id": "terminal_reached_v2", "kind": "positions", "path": "outputs/terminal_reached_receiver_shadow_v2/state.json"},
+    {"strategy_id": "early_inertia_EARLY", "kind": "early_inertia", "grid": "EARLY", "path": "outputs/early_inertia_causal_shadow_v1/state.json"},
+    {"strategy_id": "early_inertia_BALANCED", "kind": "early_inertia", "grid": "BALANCED", "path": "outputs/early_inertia_causal_shadow_v1/state.json"},
+    {"strategy_id": "early_inertia_STRICT", "kind": "early_inertia", "grid": "STRICT", "path": "outputs/early_inertia_causal_shadow_v1/state.json"},
+    {"strategy_id": "cycle5_v1", "kind": "opportunities", "path": "outputs/weather_exact_next_degree_cycle5/state.json"},
+    {"strategy_id": "cycle5_evidence_v2", "kind": "opportunities", "path": "outputs/weather_exact_next_degree_cycle5_evidence_v2/state.json", "optional": true}
+  ],
+  "execution_policy_precedence": ["MARKET_TAKER", "LIMIT_IMPROVE_ONE_TICK"],
+  "reporting": {
+    "official_hold_only_for_cross_strategy_pnl": true,
+    "realized_paper_tp_and_open_mark_excluded_from_cross_strategy_pnl": true,
+    "show_each_strategy_separately": true
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

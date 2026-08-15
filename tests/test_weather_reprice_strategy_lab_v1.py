@@ -478,6 +478,28 @@ def test_non_green_source_authority_blocks_new_paper_entry_but_keeps_retry() -> 
     )
 
 
+def test_closeout_only_cycle5_cutoff_opens_no_new_positions_and_retires_pending() -> None:
+    state, cfg, digest = initialized()
+    changed = atomic(
+        generation="g1", captured="2026-08-10T00:05:00+00:00",
+        mean=31.2, probabilities=(0.10, 0.32, 0.20),
+    )
+    next_state, report, _, actions = module.process_cycle(
+        atomic=changed,
+        timing=timing(generated="2026-08-10T00:04:00+00:00"),
+        source_authority=source_authority(changed),
+        settlements={}, state=state, contract=cfg,
+        contract_sha256=digest,
+        reference=datetime(2026, 8, 10, 0, 5, 30, tzinfo=timezone.utc),
+        new_entries_allowed=False,
+    )
+    assert next_state["active_positions"] == {}
+    assert next_state["pending_triggers"] == {}
+    assert actions == []
+    assert next_state["entry_mode"] == "CLOSEOUT_ONLY_CYCLE5_CUTOFF"
+    assert report["summary"]["entry_mode"] == "CLOSEOUT_ONLY_CYCLE5_CUTOFF"
+
+
 def test_cycle2_family_disposition_migration_is_prospective_and_preserves_books() -> None:
     state, _, _ = initialized()
     for key in (

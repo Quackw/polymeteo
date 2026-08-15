@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch strategy states for economic dedup report
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5/state.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5_evidence_v2/state.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+Unit=weather-strategy-economic-dedup-v1.service
+
+[Install]
+WantedBy=multi-user.target

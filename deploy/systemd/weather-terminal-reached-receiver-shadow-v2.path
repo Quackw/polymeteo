@@ -1,0 +1,11 @@
+[Unit]
+Description=Run strict terminal receiver v2 when causal inputs change
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+Unit=weather-terminal-reached-receiver-shadow-v2.service
+
+[Install]
+WantedBy=multi-user.target

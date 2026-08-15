@@ -1,0 +1,11 @@
+[Unit]
+Description=Run post-lock upper re-entry guard when causal inputs change
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_reprice_strategy_lab_v1/state.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+Unit=weather-post-lock-upper-reentry-guard-shadow-v1.service
+
+[Install]
+WantedBy=multi-user.target

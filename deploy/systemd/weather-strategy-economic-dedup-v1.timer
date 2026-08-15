@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop weather economic dedup report
+
+[Timer]
+OnCalendar=*:4/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-strategy-economic-dedup-v1.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Run pre-reached next-degree flip observer when causal inputs change
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+Unit=weather-pre-reached-next-degree-flip-shadow-v1.service
+
+[Install]
+WantedBy=multi-user.target

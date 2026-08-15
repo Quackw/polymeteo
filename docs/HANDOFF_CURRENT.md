@@ -10183,6 +10183,54 @@ bash scripts/money_weather_brain_smoke.sh
 - Promotion remains forbidden by this observer; `profit_proven=false` and all
   safety permissions remain false.
 
+## 2026-08-14 — Terminal reached-bucket receiver v1
+
+- The repeated Cycle 4 adjacent-bucket defect was isolated without changing
+  the frozen Cycle 4 formula or positions. `PERSISTENT_VALUE_TOP2` produced 34
+  unique entry groups and 33 were above the settlement-authorized reached
+  bucket; same-snapshot review showed the reached alternative was usually no
+  longer executable (ask above 20c, missing ladder token, or missing two-sided
+  depth). This is evidence of late receiver timing plus upper-tail selection,
+  not proof that every displayed chart reversal was tradable.
+- Added `work/build_terminal_reached_receiver_shadow_v1.py` as a separate,
+  forward-only `TERMINAL_REACHED_CORE` paper line. It accepts only a PROVEN
+  `REACHED_BUCKET_RECEIVER` during/after the peak window, rejects explicit
+  `HEATING_CONTINUES`, requires clean GREEN settlement authority and a fully
+  executable fixed-$1 receipt with positive after-cost edge, and opens at most
+  one position per station/date.
+- The paired `CONDITIONAL_OVERSHOOT` is retained as
+  `SUPPRESSED_FROM_CORE_CONVEX_DIAGNOSTIC_ONLY`: it creates zero core exposure
+  and must not be added to the reached position. Reporting separates invested
+  capital, official HOLD PnL, pending/quarantined positions, largest winner,
+  and PnL without the largest winner. Profit remains unproven until independent
+  official closes accumulate.
+- Server68 activation boundary:
+  `2026-08-14T13:26:42.908969+00:00`. Existing Asia movements were baselined
+  and cannot be backfilled. The path and timer are enabled; the service is
+  paper/shadow-only, has no network, decision, order, live, risk, or Telegram
+  permission, and is capped at 3% CPU / 96 MiB RAM.
+- Fresh server proof after deployment: a post-boundary architecture generation
+  was processed with `entries=0`; runtime identity was `PROVEN 186/186`.
+  Current zero-entry causes are upstream settlement authority gaps/conflicts,
+  no positive after-cost edge, or incomplete/minimum-order execution. The
+  observer records per-generation rejection counts so future zeroes are
+  diagnosable without loosening safeguards.
+- Local focused/related verification passed `91 passed`. The first full-suite
+  attempt exposed a real repository reproducibility defect: five frozen
+  runtime contracts named by the canonical manifest were ignored and existed
+  only in the original checkout/server. Their bytes and SHA-256 values matched
+  the frozen runtime manifest, so they were added unchanged under Git control.
+  Three remaining card tests were order-dependent because another module's
+  background odds refresh could remap their synthetic ladder; the fixture now
+  disables fresh-live topology and clears `odds_updated_at`. Final exact suite:
+  `/Users/mac/miniforge3/bin/python3 -B -m pytest -q -p no:cacheprovider` ->
+  `5772 passed, 29 skipped, 180 subtests passed`, zero failures. This repair
+  changes test/repository reproducibility only, not the Cycle 4 formula or its
+  frozen evidence.
+- Rollback backup for the server manifests:
+  `/opt/weather-hunt/new-chat/backups/terminal_reached_receiver_v1_20260814T1325Z/`.
+  No live trading, orders, risk, or Telegram settings changed.
+
 For docs-only changes:
 
 ```bash
@@ -10222,3 +10270,214 @@ TG/live gates.
 - Runtime-manifest and server-closure tests were part of the green full suite.
 - This checkpoint does not prove strategy profitability. It proves repository
   consistency for the tested revision and preserves paper/shadow-only safety.
+
+## 2026-08-14 — PRE_REACHED_NEXT_DEGREE_FLIP shadow v1
+
+- A new forward-only frozen cohort was added for the exact next listed degree
+  before it is reached. It requires clean settlement authority, the current
+  authorized maximum, `HEATING_CONTINUES`, an allowed peak phase, at least 15%
+  weather probability, and a same-generation executable atomic book.
+- Market $1 taker and one-tick-improved strict trade-through limit policies are
+  alternative execution lanes. They represent one economic opportunity and
+  must never be summed. Only one opportunity per station/date is allowed.
+- TP25/50/90 remain disabled until settlement authority confirms that the
+  target degree was reached. TP lanes and official hold are alternative exits;
+  official settlement, realized paper TP, and open mark stay separate.
+- The cohort is not additive with Cycle 4 or the terminal reached receiver and
+  has a fresh activation boundary with no backfill. It cannot promote a model;
+  review requires at least 20 independent official closes.
+- Frozen contract: `config/pre_reached_next_degree_flip_shadow_v1.json`.
+  Observer: `work/build_pre_reached_next_degree_flip_shadow_v1.py`.
+  Full rationale and accounting boundary:
+  `docs/PRE_REACHED_NEXT_DEGREE_FLIP_SHADOW_V1_2026-08-14.md`.
+- Live trading, orders, risk, and Telegram remain unchanged and disabled for
+  this observer. Profitability remains unproven until fresh forward evidence.
+- Server activation boundary is `2026-08-14T14:01:14.831224+00:00`. A transient
+  upstream generation mismatch found during canary was repaired as a safe
+  `WAITING_FOR_ALIGNED_GENERATION` state: no candidate, no generation advance,
+  and no failed systemd unit. The first aligned forward generation
+  `3b682fc0-9d9a-43b9-b8b2-6715f447ed3e` processed 80 conditional rows and
+  produced 0 opportunities (48 heating not proven, 24 phase disallowed,
+  7 settlement authority not clean, 1 probability below floor).
+- Post-deploy runtime identity is `PROVEN 192/192`; observer path and timer are
+  active. Final local suite after the race repair: `5784 passed, 29 skipped,
+  180 subtests passed`, zero failures. Rollback manifests:
+  `/opt/weather-hunt/new-chat/backups/pre_reached_next_degree_flip_v1_20260814T1402Z/`.
+
+## 2026-08-15 — POST_LOCK_UPPER_REENTRY_GUARD shadow v1
+
+- Added a separate forward-only counterfactual guard for the repeated late
+  upper-tail re-entry pattern. It never rewrites Cycle 4 and cannot place an
+  order. It observes only a newly created exact +1 bucket entry with clean
+  GREEN settlement authority after the reached bucket has a >=90% executable
+  bid, >=$1 bid depth, at least 1°C cooling, and a high-water age of at least
+  30 minutes. Any missing condition leaves the early next-degree path open.
+- The first canary exposed a real integration race: the heavy Cycle 4 lab can
+  finish after atomic `latest.json` advances. The repaired observer uses the
+  immutable gzip atomic archive for the lab's exact generation; it does not
+  weaken generation identity or consume a missed entry group. Server canary
+  processed aligned generation `97f27de0-c079-4bfc-90c6-cd682b5dd19c`.
+- Server activation boundary:
+  `2026-08-14T21:02:40.481949+00:00`. Existing positions were baselined out;
+  initial `would_quarantine=0`, official closes=0, and profit remains
+  unproven. Path/timer are active and the service is offline, paper/shadow
+  only, and bounded to 4% CPU / 128 MiB.
+- Runtime identity after canary is `PROVEN 198/198`. Rollback artifacts are in
+  `/opt/weather-hunt/new-chat/backups/post_lock_upper_reentry_guard_20260815T0008Z/`.
+  Full contract and accounting notes:
+  `docs/POST_LOCK_UPPER_REENTRY_GUARD_SHADOW_V1_2026-08-15.md`.
+- `SETTLEMENT_MAX_ADVANCE_IMMEDIATE_CAPTURE` is already owned by the deployed
+  station-max-jump atomic producer plus forward cohort; do not duplicate it.
+  MPMG run-matched calibration remains unavailable: server model histories
+  and frozen official-truth artifacts currently contain zero MPMG rows, so no
+  coefficient may be fabricated. The next legitimate MPMG repair is evidence
+  collection followed by a new activation boundary.
+- Server disk reached the real 88% warning because the global ladder kept two
+  uncompressed daily files at roughly 10-11 GB/day. The archive contract was
+  narrowed only for `temperature_ladder_books` to `hot_days=1`. Dry-run chose
+  only closed `books_2026-08-13.jsonl` (11,024,997,741 bytes); the current UTC
+  day remained untouched. Archival is verified and reversible via cold gzip.
+  The apply run completed successfully with `restore_verified=true`, 502,484
+  verified lines, uncompressed SHA-256
+  `95d03c2b2d797df7b5a315f98b43d7d05b3ad69a121994738d72bd085de31598`,
+  a 666,852,433-byte cold gzip, and 10,358,145,308 bytes freed. Root disk
+  returned from 90% during the transaction to 77% after completion. The
+  independent dead-man then reached `PROVEN` with two clean cycles and a
+  projected next-midnight use of 77.776%; the healthcheck passed and systemd
+  had no failed units.
+- Final post-storage runtime identity remained `PROVEN 198/198`; the guard
+  processed aligned generation `efdade38-8d04-4deb-9a4a-d52ed1ee6269` with
+  no new entry groups and `would_quarantine=0`. This is expected collection,
+  not evidence of profit. The final local suite for this repair was
+  `5796 passed, 29 skipped, 180 subtests passed`, zero failures; docs inventory
+  and `git diff --check` were clean.
+
+## 2026-08-15 — EARLY_INERTIA_CAUSAL shadow v1
+
+- The historical `market-inertia` headline (`27W/2L`) remains research-only:
+  only four closed rows belong to the forward-like fast-quote line (`2W/2L`),
+  and only two historical rows prove both direction and execution. No legacy
+  PnL or row was imported into the new cohort.
+- Added a separate forward-only observer for the exact next listed upper
+  bucket on side `NO`. It requires clean GREEN settlement authority, aligned
+  atomic generation identity, causal high-water/cooling/probability evidence,
+  and a real $1 market VWAP including depth and minimum-order checks.
+- `EARLY`, `BALANCED`, and `STRICT` are prospectively frozen, overlapping
+  research lines. They are reported separately and are not additive with each
+  other, Cycle 4, reached receiver, pre-reached flip, or any other strategy.
+- Server activation boundary is `2026-08-15T03:38:00.986721+00:00` at atomic
+  generation `5b44192e-8857-48ef-b364-bb7742d501fa`. Initial status is
+  `BASELINED_NO_BACKFILL`: 0 timelines, 0 receipts, 0 closes, and $0 PnL.
+  A manual post-boundary atomic refresh reproduced the same immutable
+  generation, so it was correctly not counted as new forward evidence.
+- The first genuinely new aligned generation
+  `0c98336a-79a6-493e-8d79-c8626253bc3a` was then processed automatically.
+  It wrote 7 causal snapshots, created 0 grid receipts, and locally rejected
+  73 rows because settlement authority was not clean. This proves the runtime
+  producer/consumer path and fail-closed behavior; it is not profit evidence.
+- Path and timer are enabled and active. The oneshot canary succeeded; runtime
+  identity is `PROVEN 204/204`. Live trading, orders, risk, Telegram, and
+  decision influence remain disabled. Rollback artifacts are in
+  `/opt/weather-hunt/new-chat/backups/early_inertia_causal_shadow_v1_20260815T0645Z/`.
+- Frozen contract and full accounting boundary:
+  `config/early_inertia_causal_shadow_v1.json` and
+  `docs/EARLY_INERTIA_CAUSAL_SHADOW_V1_2026-08-15.md`. Profit remains
+  `NO_EVIDENCE` until at least 20 independent official closes and 10
+  executable pre-reprice windows exist.
+- Final local suite: `5803 passed, 29 skipped, 180 subtests passed`, zero
+  failures. Root disk was 80% used with 16 GiB available at deployment; this
+  observer adds only bounded small state/JSONL output and does not change the
+  existing storage policy.
+
+## 2026-08-15 — TERMINAL_REACHED_RECEIVER shadow v2
+
+- Cycle 4 remains frozen.  Its first 44 official HOLD closes selected 19
+  buckets below the official final, 21 above it, and only 4 exact.  The
+  repeated operational defect was not proven to be a single wrong forecast
+  model: a full causal run-matched comparison found only a small historical
+  gain from inverse-error weighting over the equal IFS/AIFS blend, while an
+  IFS-only switch was worse across the complete history.
+- Added a separate forward-only strict terminal reached-bucket receiver.  It
+  accepts one station/day only after `AFTER_EXPECTED_WINDOW`, exact
+  `COOLING_STARTED`, a clean same-generation `PROVEN` settlement high-water
+  aged at least 30 minutes without advancing, and a fresh aviation current
+  temperature at least 1C below the authorized maximum.  Aviation is a
+  cooling-direction gate only and never owns bucket identity.
+- Server activation boundary is `2026-08-15T05:41:14.668671+00:00`.
+  Generation `50457b7a-761f-4b1f-959e-7034d43523ce` was baselined without
+  backfill.  The path automatically processed first new aligned generation
+  `9bf6b458-6dd0-46e1-b7a7-d31ae81910a8`: 80 reached rows, 0 eligible entries,
+  78 `receiver_not_proven`, 2 `terminal_phase_not_proven`.
+- Path and timer are enabled and active; the oneshot completed with exit 0.
+  Runtime identity is `PROVEN 210/210`.  Rollback:
+  `/opt/weather-hunt/backups/terminal-reached-receiver-v2-20260815T0542Z/`.
+- Final local suite: `5810 passed, 29 skipped, 180 subtests passed`, zero
+  failures.  Live trading, orders, risk, Telegram, and Cycle 4 were not
+  changed.  Profit remains `NO_EVIDENCE`: 0 entries, 0 official closes, $0
+  invested, and $0 official PnL.
+
+## 2026-08-15 — WEATHER_EXACT_NEXT_DEGREE Cycle 5
+
+- Cycle 5 is the new clean forward-only paper cohort for exactly one target:
+  the next listed degree above a clean same-generation settlement-authorized
+  high-water mark while `HEATING_CONTINUES` is proven before or during the
+  expected peak window. It requires a causal executable $1 book and keeps
+  market and limit execution separate.
+- Server activation boundary is `2026-08-15T06:19:14.520653+00:00`; generation
+  `1d52d2e2-2e7f-447f-a09d-045a3ec2e159` was recorded as
+  `BASELINED_NO_BACKFILL`. The first forward case is `LLBG|2026-08-15`, created
+  from generation `a0c36835-91d5-4448-a4e8-b9dada73439f`: clean authorized max
+  29C, exact next listed bucket 31C because the lower market interval is
+  `<=30C`, 18.227783% weather probability, and a causal $1 market paper fill at
+  an average 1.313321 cents plus fee. Target, TP, and official settlement are
+  pending. This proves execution collection, not profit.
+- Cycle 4 and PRE_REACHED v1 were not removed. Both now run closeout-only, so
+  existing paper positions can reach TP/settlement but no new entry can be
+  added. First canary: Cycle 4 `new_actions=0`, 264 active, 3,399 closed and
+  478 pending triggers retired; PRE_REACHED v1 remained at 14 opportunities
+  with `new_opportunities=0`.
+- Cycle 5 path/timer and both closeout-only legacy path/timers are enabled and
+  active. Runtime identity is `PROVEN 216/216`. Rollback:
+  `/opt/weather-hunt/backups/weather-exact-next-degree-cycle5-20260815T0610Z/`.
+- Final local suite: `5821 passed, 29 skipped, 180 subtests passed`, zero
+  failures. The suite includes a direct absolute-path launch from outside the
+  repository so the server import boundary cannot regress silently.
+- TP25/50/90 are currently alternative full-position comparison ledgers, not a
+  split-position exit. Official settlement, realized paper TP, and open mark
+  remain separate, and overlapping strategies must not be summed.
+- Full contract, accounting and safety boundary:
+  `docs/WEATHER_EXACT_NEXT_DEGREE_CYCLE5_2026-08-15.md`.
+- During canary the dead-man found a real disk projection incident caused by a
+  closed 11 GB temperature-ladder journal left hot. The existing archive
+  transaction restore-verified 502,015 lines and reconciled its deferred
+  deletion on a second pass, freeing 10,334,311,732 bytes. Disk returned to 68%
+  with about 25 GiB free; two clean dead-man cycles reached `PROVEN`, with
+  projected next-midnight use 78.79%.
+
+## 2026-08-15 — Cycle 5 evidence/accounting closure in progress
+
+- The original Cycle 5 review gate incorrectly used filled market entries as a
+  proxy for executable pre-reprice windows. A new forward-only
+  `weather_exact_next_degree_cycle5_evidence_v2` cohort repairs the definition:
+  only a later causal full-position executable bid proving at least 25% return
+  after all entry/exit fees creates a `PROVEN` pre-reprice receipt. Existing v1
+  opportunities are not imported; v1 is closeout-only.
+- The v2 cohort adds a true alternative split-position ledger: 25% at each of
+  TP25/TP50/TP90 and 25% to official settlement. All tranches consume shared
+  visible bid depth. Realized paper TP, official residual PnL, and open mark are
+  reported separately and are never added to full-position comparisons or
+  market/limit alternatives.
+- `weather_strategy_economic_dedup_v1` provides a deterministic consolidated
+  official-hold view keyed by station/date/token. It deduplicates alternatives
+  inside each strategy, then assigns cross-strategy ownership by earliest
+  causal entry (fixed source precedence only breaks ties). PnL never determines
+  ownership. Realized paper TP and open mark are excluded from consolidated
+  official PnL.
+- Shared architecture consumers now have bounded unique 5-30 second systemd
+  start delays to reduce path-trigger fan-out without loosening CPU or memory
+  caps. Timer backstops for the new reports use separate minute offsets.
+- Local focused verification passed, followed by the exact full suite:
+  `PYTHONDONTWRITEBYTECODE=1 /Users/mac/miniforge3/bin/python3 -B -m pytest -q -p no:cacheprovider`
+  -> `5837 passed, 29 skipped, 180 subtests passed`, zero failures. Server
+  activation boundary, canary, and serving identity must be appended only after
+  deployment proof. Live trading, orders, risk, and Telegram remain disabled.
