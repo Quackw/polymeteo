@@ -107,7 +107,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "55d2a43271f2a9c266d2479f7486cfa77563fd8520abb34e62bbd592de41be71"
+      "sha256": "7f6406d1d917d6c030fd825e4797c381266c4cd8ecb2eb7e2531ca14e2246a5a"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -953,7 +953,7 @@
     },
     {
       "path": "work/aviation_weather_enrichment.py",
-      "sha256": "19f47147927fedf5331f2605821229987baf4185536862dc586b0a780298551c"
+      "sha256": "fc2c73c3a91d5a7d469eeb2c00ef705fec67e442d0348228ab38ddf8b39f1202"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",
