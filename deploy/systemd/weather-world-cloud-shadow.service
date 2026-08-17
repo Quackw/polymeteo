@@ -8,7 +8,7 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/world_cloud_shadow.py --station-source /opt/polymeteo_executor/polymeteo_unified.py --state /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/state.json --output /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/latest.json --journal /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/journal.jsonl --patch-dir /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/patches --timeout 30
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/world_cloud_shadow.py --station-source /opt/polymeteo_executor/polymeteo_unified.py --state /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/state.json --output /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/latest.json --journal /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/journal.jsonl --patch-dir /opt/weather-hunt/new-chat/outputs/world_cloud_shadow/patches --timeout 30
 Nice=19
 IOSchedulingClass=idle
 CPUQuota=8%

@@ -1,0 +1,63 @@
+{
+  "schema_version": "weather_confirmed_transition_cycle6_contract_v1",
+  "cohort_id": "weather_confirmed_transition_cycle6_v1",
+  "entry": {
+    "allowed_phases": ["BEFORE_EXPECTED_WINDOW", "EXPECTED_PEAK_WINDOW"],
+    "required_fifth_layer_verdict": "HEATING_CONTINUES",
+    "minimum_weather_probability": 0.15,
+    "minimum_one_more_or_hotter_probability": 0.8,
+    "minimum_entry_price": 0.1,
+    "maximum_entry_price": 0.2,
+    "stake_usd": 1.0,
+    "fee_rate": 0.05,
+    "market_policy": "MARKET_TAKER_FIXED_1USD",
+    "limit_policy": "LIMIT_IMPROVE_ONE_TICK_STRICT_TRADE_THROUGH",
+    "limit_ttl_seconds": 900,
+    "requires_exact_next_listed_bucket": true,
+    "requires_clean_settlement_authority": true,
+    "requires_proven_same_generation_settlement_high_water": true,
+    "requires_generation_aligned_atomic_book": true,
+    "one_economic_opportunity_per_station_day": true
+  },
+  "pre_reprice_proof": {
+    "minimum_executable_return_after_all_costs": 0.25,
+    "requires_later_causal_book": true,
+    "requires_full_position_bid_depth": true
+  },
+  "exit": {
+    "requires_settlement_authorized_target_reached": true,
+    "take_profit_returns": [0.25, 0.5, 0.9],
+    "split_position_fractions": [0.25, 0.25, 0.25],
+    "official_residual_fraction": 0.25,
+    "requires_combined_executable_bid_depth": true,
+    "official_hold_fallback": true
+  },
+  "reporting": {
+    "execution_policies_are_alternatives": true,
+    "full_position_comparison_and_split_position_are_alternatives": true,
+    "not_additive_with": [
+      "weather_reprice_strategy_lab_cycle4",
+      "weather_exact_next_degree_cycle5",
+      "weather_exact_next_degree_cycle5_evidence_v2",
+      "pre_reached_next_degree_flip_shadow_v1",
+      "terminal_reached_receiver_shadow_v1",
+      "terminal_reached_receiver_shadow_v2",
+      "early_inertia_causal_shadow_v1"
+    ],
+    "minimum_independent_official_closes_for_review": 20,
+    "minimum_proven_pre_reprice_windows_for_review": 10,
+    "require_positive_official_pnl_without_largest_winner": true,
+    "model_promotion_allowed": false,
+    "development_cohort_is_not_validation_evidence": true
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

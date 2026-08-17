@@ -1,0 +1,29 @@
+{
+  "schema_version": "weather_confirmed_transition_cycle6_immediate_tp_contract_v1",
+  "cohort_id": "weather_confirmed_transition_cycle6_immediate_tp_v1",
+  "source_cohort_id": "weather_confirmed_transition_cycle6_v1",
+  "exit": {
+    "take_profit_returns": [0.25, 0.5, 0.9],
+    "requires_later_causal_book": true,
+    "requires_full_position_bid_depth": true,
+    "requires_settlement_authorized_target_reached": false,
+    "fee_rate": 0.05
+  },
+  "reporting": {
+    "minimum_forward_entries_for_review": 20,
+    "minimum_realized_immediate_tp_exits_for_review": 10,
+    "require_positive_realized_pnl_without_largest_winner": true,
+    "source_cycle6_hold_and_target_gated_tp_are_alternatives": true,
+    "model_promotion_allowed": false
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

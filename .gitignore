@@ -135,6 +135,11 @@ var/
 !config/station_model_calibration_run_matched_v1/manifest.json
 !config/product_read_model_v1.json
 !config/product_component_registry_v1.json
+!config/adaptive_minimum_receiver_paper_v1.json
+!config/pre_rotation_market_lag_receiver_v1.json
+!config/weather_confirmed_rotation_cycle6_v1.json
+!config/weather_confirmed_transition_cycle6_immediate_tp_v1.json
+!config/weather_confirmed_transition_cycle6_v1.json
 
 # Local/generated operator artifacts. Reproducible evidence belongs in docs/
 # and config/; mutable runtime state must never enter source-control commits.
