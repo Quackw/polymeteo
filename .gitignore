@@ -133,6 +133,8 @@ var/
 !config/station_model_calibration_run_matched_v1/
 !config/station_model_calibration_run_matched_v1/*.csv
 !config/station_model_calibration_run_matched_v1/manifest.json
+!config/product_read_model_v1.json
+!config/product_component_registry_v1.json
 
 # Local/generated operator artifacts. Reproducible evidence belongs in docs/
 # and config/; mutable runtime state must never enter source-control commits.

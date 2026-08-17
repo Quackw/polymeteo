@@ -1,0 +1,79 @@
+{
+  "schema_version": "polymeteo_product_component_registry_v1",
+  "authoritative_host": "server68",
+  "components": [
+    {
+      "id": "product_read_model_v1",
+      "class": "PRODUCT_BOUNDARY",
+      "owner": "work/build_product_read_model_v1.py",
+      "output": "outputs/product_read_model_v1/latest.json",
+      "new_entries": false,
+      "may_be_consumed_by": ["website", "telegram_read_only"]
+    },
+    {
+      "id": "unified_opportunity_lifecycle_v2",
+      "class": "CANONICAL_ECONOMIC_OWNER",
+      "owner": "work/build_unified_opportunity_lifecycle_v2.py",
+      "output": "outputs/unified_opportunity_lifecycle_v2/latest.json",
+      "new_entries": true,
+      "may_be_consumed_by": ["product_read_model_v1"]
+    },
+    {
+      "id": "opportunity_lifecycle_v1",
+      "class": "CANONICAL_SIGNAL_AGGREGATOR",
+      "owner": "work/build_opportunity_lifecycle_v1.py",
+      "output": "outputs/opportunity_lifecycle_v1/latest.json",
+      "new_entries": false,
+      "may_be_consumed_by": ["unified_opportunity_lifecycle_v2"]
+    },
+    {
+      "id": "cycle6_and_lag_signal_families",
+      "class": "ACTIVE_PAPER_SIGNAL_SOURCES",
+      "owners": [
+        "work/build_weather_confirmed_transition_cycle6_v1.py",
+        "work/build_weather_confirmed_rotation_cycle6_v1.py",
+        "work/build_pre_rotation_market_lag_receiver_v1.py",
+        "work/build_adaptive_minimum_receiver_paper_v1.py",
+        "work/build_station_jump_transition_lifecycle_v1.py"
+      ],
+      "new_entries": true,
+      "may_be_consumed_by": ["opportunity_lifecycle_v1"],
+      "cross_strategy_pnl_sum_forbidden": true
+    },
+    {
+      "id": "legacy_position_closeout_families",
+      "class": "CLOSEOUT_ONLY",
+      "description": "Cycle 2-5, reprice and retained historical positions remain available for closeout and audit; they are not a product PnL source.",
+      "new_entries": false,
+      "may_be_consumed_by": ["official_closeout", "economic_dedup", "operator_audit"],
+      "may_be_consumed_by_product": false
+    },
+    {
+      "id": "weatherbuck_and_counterfactual_labs",
+      "class": "RESEARCH_FROZEN_OR_ISOLATED",
+      "description": "Retained for marginal-value research and reproducibility; never combined with canonical economics.",
+      "new_entries": false,
+      "may_be_consumed_by": ["research_only"],
+      "may_be_consumed_by_product": false
+    },
+    {
+      "id": "cloudflare_status_export",
+      "class": "INFRASTRUCTURE_HEALTH_ONLY",
+      "owner": "deploy/bin/cloudflare_status_export.py",
+      "output": "outputs/cloudflare_status.json",
+      "new_entries": false,
+      "may_be_consumed_by": ["infrastructure_status"],
+      "may_be_consumed_by_product": false
+    }
+  ],
+  "global_rules": {
+    "one_product_boundary": "product_read_model_v1",
+    "one_canonical_economic_owner": "unified_opportunity_lifecycle_v2",
+    "official_settlement_paper_tp_and_open_mark_are_separate": true,
+    "overlapping_strategy_pnl_sum_forbidden": true,
+    "live_trading": false,
+    "orders": false,
+    "risk_mutation": false,
+    "telegram_outbound": false
+  }
+}

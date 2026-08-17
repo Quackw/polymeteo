@@ -1,0 +1,32 @@
+{
+  "schema_version": "polymeteo_product_read_model_contract_v1",
+  "contract_id": "polymeteo_product_read_model_v1",
+  "sources": {
+    "canonical_lifecycle": "outputs/unified_opportunity_lifecycle_v2/latest.json",
+    "runtime_identity": "outputs/runtime_code_identity/latest.json",
+    "runtime_topology": "outputs/runtime_topology_audit/latest.json"
+  },
+  "evidence": {
+    "minimum_independent_official_closes": 20,
+    "require_positive_result_without_largest_winner": true,
+    "overlapping_strategy_totals_forbidden": true,
+    "official_tp_and_open_mark_must_remain_separate": true
+  },
+  "consumers": {
+    "website_read_only": true,
+    "telegram_read_only": true,
+    "may_place_orders": false,
+    "may_change_risk": false,
+    "may_promote_model": false
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}
