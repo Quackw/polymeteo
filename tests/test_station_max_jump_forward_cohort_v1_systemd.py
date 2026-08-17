@@ -24,6 +24,9 @@ def test_forward_cohort_runtime_is_isolated_and_paper_only() -> None:
     assert "InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env" in service
     assert "pair_market_settlement_cache.json" in service
     assert "outputs/station_max_jump_forward_cohort_v1" in service
+    assert "CPUQuota=10%" in service
+    assert "MemoryMax=192M" in service
+    assert "TimeoutStartSec=180" in service
     assert "telegram" not in service.lower()
     assert "PathChanged=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/captures" in path
     assert "Unit=weather-station-max-jump-forward-cohort-v1.service" in path

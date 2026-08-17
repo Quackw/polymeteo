@@ -9,7 +9,7 @@ import os
 import re
 import tempfile
 from collections import Counter, defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -250,6 +250,7 @@ def inspect_snapshot(
     now: datetime | None = None,
     max_age_minutes: float,
     include_role_observations: bool = True,
+    allow_concurrent_rotation: bool = False,
 ) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
@@ -265,11 +266,9 @@ def inspect_snapshot(
         return {"path": str(path), "status": "FAIL", "errors": [f"unreadable:{exc}"], "warnings": []}
     if not isinstance(payload, dict):
         return {"path": str(path), "status": "FAIL", "errors": ["root_not_object"], "warnings": []}
-    # Capture the evaluation clock only after the atomic snapshot has been
-    # read.  The main and US producers can replace their latest files while
-    # this verifier is streaming the other (much larger) snapshot.  Reusing a
-    # clock captured before both reads falsely makes the later replacement
-    # look as though it came from the future.
+    # Direct callers evaluate after reading.  The two-snapshot health pass
+    # supplies one shared start clock so its intentionally slow 5%-CPU read
+    # time cannot make the second snapshot stale merely by inspecting it.
     evaluated_at = now or datetime.now(timezone.utc)
     rows = payload.get("rows")
     if not isinstance(rows, list):
@@ -295,7 +294,12 @@ def inspect_snapshot(
         age_minutes = (
             evaluated_at - captured.astimezone(timezone.utc)
         ).total_seconds() / 60
-        if age_minutes < -1 or age_minutes > max_age_minutes:
+        if age_minutes < -1 and allow_concurrent_rotation:
+            # A producer may atomically replace the second snapshot after the
+            # shared verification clock.  ``verify`` checks this timestamp
+            # again against the real completion clock before accepting it.
+            age_minutes = 0.0
+        elif age_minutes < -1 or age_minutes > max_age_minutes:
             errors.append("snapshot_stale")
 
     row_generation_counts = Counter(str(row.get("capture_generation_id") or "") for row in rows if isinstance(row, dict))
@@ -422,15 +426,24 @@ def verify(
     require_distinct_generations: int,
     include_role_observations: bool = True,
 ) -> dict[str, Any]:
+    verification_started_at = datetime.now(timezone.utc)
     snapshots = [
         inspect_snapshot(
             path,
+            now=verification_started_at,
             max_age_minutes=max_age_minutes,
             include_role_observations=include_role_observations,
+            allow_concurrent_rotation=True,
         )
         for path in paths
     ]
     generated_at = datetime.now(timezone.utc)
+    latest_credible_capture = generated_at + timedelta(minutes=1)
+    for snapshot in snapshots:
+        captured = parse_time(snapshot.get("captured_at_utc"))
+        if captured is not None and captured > latest_credible_capture:
+            snapshot.setdefault("errors", []).append("snapshot_timestamp_from_future")
+            snapshot["status"] = "FAIL"
     generations = {item.get("capture_generation_id") for item in snapshots if item.get("capture_generation_id")}
     errors = []
     if len(generations) < require_distinct_generations:
@@ -442,6 +455,9 @@ def verify(
     return {
         "schema_version": "temperature_ladder_capture_verification_v1",
         "generated_at_utc": generated_at.replace(microsecond=0).isoformat(),
+        "verification_started_at_utc": verification_started_at.replace(
+            microsecond=0
+        ).isoformat(),
         "status": "PASS" if not errors else "FAIL",
         "snapshots_checked": len(snapshots),
         "distinct_generations": len(generations),

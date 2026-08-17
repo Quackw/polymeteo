@@ -17,10 +17,14 @@ import json
 import math
 import os
 from pathlib import Path
+import sys
 from typing import Any, Iterable, Mapping
 
-
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core import paper_execution_engine_v1 as paper_execution
 CONTRACT_SCHEMA = "pre_reached_next_degree_flip_contract_v1"
 STATE_SCHEMA = "pre_reached_next_degree_flip_state_v1"
 REPORT_SCHEMA = "pre_reached_next_degree_flip_report_v1"
@@ -292,21 +296,38 @@ def exact_next_quote(
 
 
 def fee(shares: float, price: float, rate: float) -> float:
-    return shares * rate * price * (1.0 - price)
+    return paper_execution.fee(shares, price, rate)
 
 
 def market_entry(
     quote: Mapping[str, Any], probability: float, contract: Mapping[str, Any], *, observed_at: str,
 ) -> dict[str, Any]:
     entry = contract["entry"]
-    fill = quote.get("fill_1usd") if isinstance(quote.get("fill_1usd"), Mapping) else {}
-    shares = number(fill.get("shares"))
-    average = number(fill.get("avg_price"))
-    cost = number(fill.get("cost_usd"))
     minimum = number(quote.get("order_min_size"))
     reasons: list[str] = []
-    if fill.get("fully_filled") is not True or cost is None or abs(cost - float(entry["stake_usd"])) > 1e-6:
-        reasons.append("market_one_dollar_not_fully_filled")
+    adaptive = entry.get("stake_mode") == "BASE_CASH_OR_EXACT_MINIMUM"
+    if adaptive and minimum is not None and minimum > 0:
+        fill = paper_execution.adaptive_minimum_ask_fill(
+            quote,
+            base_cash_usd=float(entry["stake_usd"]),
+            order_min_size=minimum,
+            fee_rate=float(entry["fee_rate"]),
+            maximum_total_cost_usd=float(entry["maximum_total_cost_usd"]),
+        )
+        shares = number(fill.get("shares"))
+        average = number(fill.get("average_ask"))
+        cost = number(fill.get("cost_usd"))
+        if fill.get("fully_filled") is not True:
+            reasons.append("market_adaptive_minimum_not_fully_filled")
+        if fill.get("within_total_cost_cap") is not True:
+            reasons.append("market_adaptive_total_cost_above_cap")
+    else:
+        fill = quote.get("fill_1usd") if isinstance(quote.get("fill_1usd"), Mapping) else {}
+        shares = number(fill.get("shares"))
+        average = number(fill.get("avg_price"))
+        cost = number(fill.get("cost_usd"))
+        if fill.get("fully_filled") is not True or cost is None or abs(cost - float(entry["stake_usd"])) > 1e-6:
+            reasons.append("market_one_dollar_not_fully_filled")
     if shares is None or minimum is None or shares + 1e-9 < minimum:
         reasons.append("market_order_minimum_not_met")
     if average is None or not float(entry["minimum_entry_price"]) <= average <= float(entry["maximum_entry_price"]):
@@ -326,6 +347,9 @@ def market_entry(
         "entry_cash_usd": cost,
         "entry_fee_usd": entry_fee,
         "entry_total_cost_usd": total,
+        "stake_mode": "BASE_CASH_OR_EXACT_MINIMUM" if adaptive else "FIXED_CASH",
+        "fill_mode": fill.get("mode") if adaptive else "FIXED_CASH",
+        "maximum_total_cost_usd": entry.get("maximum_total_cost_usd") if adaptive else None,
         "expected_official_hold_pnl_usd": expected,
         "book_hash": quote.get("book_hash"),
         "quote_captured_at_utc": quote.get("captured_at_utc"),
@@ -346,13 +370,18 @@ def limit_entry(
         limit = round(min(bid + tick, ask - tick), 8)
         if limit <= bid + 1e-12 or limit >= ask - 1e-12:
             reasons.append("limit_improvement_not_placeable")
-    shares = float(entry["stake_usd"]) / limit if limit is not None and limit > 0 else None
+    adaptive = entry.get("stake_mode") == "BASE_CASH_OR_EXACT_MINIMUM"
+    base_shares = float(entry["stake_usd"]) / limit if limit is not None and limit > 0 else None
+    shares = max(base_shares, minimum) if adaptive and base_shares is not None and minimum is not None else base_shares
+    cash = shares * limit if shares is not None and limit is not None else None
     if limit is None or not float(entry["minimum_entry_price"]) <= limit <= float(entry["maximum_entry_price"]):
         reasons.append("limit_price_outside_band")
     if shares is None or minimum is None or shares + 1e-9 < minimum:
         reasons.append("limit_order_minimum_not_met")
     entry_fee = fee(shares, limit, float(entry["fee_rate"])) if shares is not None and limit is not None else None
-    total = float(entry["stake_usd"]) + entry_fee if entry_fee is not None else None
+    total = cash + entry_fee if cash is not None and entry_fee is not None else None
+    if adaptive and (total is None or total > float(entry["maximum_total_cost_usd"]) + 1e-9):
+        reasons.append("limit_adaptive_total_cost_above_cap")
     expected = probability * shares - total if shares is not None and total is not None else None
     if expected is None or expected <= 0:
         reasons.append("limit_after_cost_edge_not_positive")
@@ -365,11 +394,13 @@ def limit_entry(
         "expires_at_utc": expires.isoformat() if not reasons else None,
         "limit_price": limit,
         "requested_shares": shares,
-        "entry_cash_usd": float(entry["stake_usd"]) if not reasons else None,
+        "entry_cash_usd": cash if not reasons else None,
         "conservative_entry_fee_usd": entry_fee,
         "conservative_entry_total_cost_usd": total,
         "expected_official_hold_pnl_usd": expected,
         "placement_book_hash": quote.get("book_hash"),
+        "stake_mode": "BASE_CASH_OR_EXACT_MINIMUM" if adaptive else "FIXED_CASH",
+        "maximum_total_cost_usd": entry.get("maximum_total_cost_usd") if adaptive else None,
     }
 
 
@@ -466,31 +497,7 @@ def asks_at_or_below(quote: Mapping[str, Any], limit: float) -> float:
 
 
 def full_bid_fill(quote: Mapping[str, Any], shares: float, fee_rate: float) -> dict[str, Any] | None:
-    remaining, proceeds = shares, 0.0
-    levels: list[tuple[float, float]] = []
-    for level in quote.get("bids_top") or []:
-        price, size = number(level.get("price")), number(level.get("size"))
-        if price is not None and size is not None and 0 < price <= 1 and size > 0:
-            levels.append((price, size))
-    for price, size in sorted(levels, reverse=True):
-        sold = min(remaining, size)
-        proceeds += sold * price
-        remaining -= sold
-        if remaining <= 1e-9:
-            break
-    if remaining > 1e-9:
-        return None
-    average = proceeds / shares
-    exit_fee = fee(shares, average, fee_rate)
-    return {
-        "shares": shares,
-        "average_bid": average,
-        "gross_proceeds_usd": proceeds,
-        "exit_fee_usd": exit_fee,
-        "net_proceeds_usd": proceeds - exit_fee,
-        "book_hash": quote.get("book_hash"),
-        "quote_captured_at_utc": quote.get("captured_at_utc"),
-    }
+    return paper_execution.bid_fill_shares(quote, shares, fee_rate)
 
 
 def entry_fill_view(policy: Mapping[str, Any]) -> tuple[float | None, float | None, datetime | None]:
@@ -565,8 +572,9 @@ def update_limit(policy: dict[str, Any], quote: Mapping[str, Any] | None, contra
                 "entered_at_utc": captured.isoformat(),
                 "shares": requested,
                 "average_price": limit,
+                "entry_cash_usd": requested * limit,
                 "entry_fee_usd": entry_fee,
-                "entry_total_cost_usd": float(contract["entry"]["stake_usd"]) + entry_fee,
+                "entry_total_cost_usd": requested * limit + entry_fee,
                 "fill_book_hash": quote.get("book_hash"),
                 "fill_proof": "later_best_ask_strictly_below_limit_with_full_visible_depth",
                 "exit_lanes": make_exit_lanes(),

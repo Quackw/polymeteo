@@ -18,6 +18,152 @@
       "history_preserved": true,
       "latest_sha256": "93e40b4bbdf87d0afe075a284e02f54fab7f69f3069bb6167bdfd36160eb83bc",
       "history_sha256": "d74a572072eebc8e5e7733bc5a0ba91584800a1fcb89967da741b669e4c82b94"
+    },
+    {
+      "timer": "weather-weatherbuck.timer",
+      "service": "weather-weatherbuck.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal base cohort; no open positions and PnL without largest winner is negative",
+      "history_preserved": true
+    },
+    {
+      "timer": "weather-weatherbuck-market-hybrid.timer",
+      "service": "weather-weatherbuck-market-hybrid.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal cohort; 66 closed, no open positions, official PnL -29.244 USD",
+      "history_preserved": true
+    },
+    {
+      "timer": "weather-degree-transition-v10-shadow.timer",
+      "service": "weather-degree-transition-v10-shadow.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "superseded terminal v10 observer",
+      "history_preserved": true,
+      "state_sha256": "68da975485a6a7a55b095d9be84cc4cf92a0a0570b6e2d2d668ff31ca0fd18bd"
+    },
+    {
+      "timer": "weather-degree-transition-v10-forward.timer",
+      "service": "weather-degree-transition-v10-forward.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal v10 cohort; 46 officially closed, zero wins, PnL -48.244 USD",
+      "history_preserved": true,
+      "report_sha256": "346162bc362b1f0afc4029a952133af81fa0777788b1dc3c1a806fed02b0e888"
+    },
+    {
+      "timer": "weather-post-peak-upper-no-v11-shadow.timer",
+      "service": "weather-post-peak-upper-no-v11-shadow.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "superseded terminal v11 observer; nine closed cases add only 0.010465 USD",
+      "history_preserved": true,
+      "state_sha256": "ff38038bcd403c0cdade4c6b3cf1c477201e39f77a6e20738dced91028d7c91a"
+    },
+    {
+      "timer": "weather-post-peak-upper-no-v11-forward.timer",
+      "service": "weather-post-peak-upper-no-v11-forward.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal v11 accounting companion",
+      "history_preserved": true,
+      "report_sha256": "d53a33aff6a4848e1c824521b65e6ed7116f4bdbe7a72159f2177365621446c4"
+    },
+    {
+      "timer": "weather-source-aligned-v12-shadow.timer",
+      "service": "weather-source-aligned-v12-shadow.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal v12 cohort; 159 scored, PnL -88.743 USD, promotion NO_EVIDENCE",
+      "history_preserved": true,
+      "latest_sha256": "e46cb5e685127af9d33b471018cb98fc4e22f538363b99dbf353055c817051d9"
+    },
+    {
+      "timer": "weather-source-aligned-v12-forward-score.timer",
+      "service": "weather-source-aligned-v12-forward-score.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal v12 scorer; frozen output remains available to read-only consumers",
+      "history_preserved": true
+    },
+    {
+      "timer": "weather-v11-v12-causal-comparison.timer",
+      "service": "weather-v11-v12-causal-comparison.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "comparison inputs are terminal and frozen",
+      "history_preserved": true,
+      "latest_sha256": "decdc2bea32e815fc6404972b05eb774e471f6c33c41a93683a21f2284ad9353"
+    },
+    {
+      "timer": "weather-early-tail-value-shadow-v1.timer",
+      "service": "weather-early-tail-value-shadow-v1.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal cohort; 333 scored, 5 wins, 328 losses, PnL -129.372 USD",
+      "history_preserved": true,
+      "state_sha256": "0bfdbeede46fc77e0c2ff57f5328b88ff3192c58daf55f23378caf5a12102201"
+    },
+    {
+      "timer": "weather-terminal-reached-receiver-shadow-v1.timer",
+      "path": "weather-terminal-reached-receiver-shadow-v1.path",
+      "service": "weather-terminal-reached-receiver-shadow-v1.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal closeout-only cohort; 34 entries and 34 losses",
+      "history_preserved": true,
+      "state_sha256": "3dbd3f6920accde3b875af4d4f07a1280b3113c18a3a8d824fb7c71846a36fba"
+    },
+    {
+      "timer": "weather-terminal-reached-receiver-shadow-v2.timer",
+      "path": "weather-terminal-reached-receiver-shadow-v2.path",
+      "service": "weather-terminal-reached-receiver-shadow-v2.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal empty cohort; zero entries",
+      "history_preserved": true,
+      "state_sha256": "1ce528db41794d5bb4b39edb96e8f452f813052fd855ebba89663e55085d9535"
+    },
+    {
+      "timer": "weather-pre-reached-next-degree-flip-shadow-v1.timer",
+      "path": "weather-pre-reached-next-degree-flip-shadow-v1.path",
+      "service": "weather-pre-reached-next-degree-flip-shadow-v1.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal closeout-only cohort; all paper entries officially closed",
+      "history_preserved": true,
+      "state_sha256": "5e48aba78836119b435e9ad409dd94828164d09c68c8400396b13f73001c6f53"
+    },
+    {
+      "timer": "weather-exact-next-degree-cycle5.timer",
+      "path": "weather-exact-next-degree-cycle5.path",
+      "service": "weather-exact-next-degree-cycle5.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal Cycle 5 v1 cohort; no pending positions",
+      "history_preserved": true,
+      "state_sha256": "ce1e9aa71a0405911e0e54ffb375ff05c4726908e9afc14d38446b3132261dd1"
+    },
+    {
+      "timer": "weather-exact-next-degree-cycle5-evidence-v2.timer",
+      "path": "weather-exact-next-degree-cycle5-evidence-v2.path",
+      "service": "weather-exact-next-degree-cycle5-evidence-v2.service",
+      "retired_at_utc": "2026-08-17T08:00:00+00:00",
+      "reason": "terminal Cycle 5 evidence cohort; all observations officially closed",
+      "history_preserved": true,
+      "state_sha256": "1d8abe9d9799fbd7d040748f0c3c495fca90d5f9ca6aecddb1cf2c41d2787c80"
+    },
+    {
+      "timer": "weather-paper-operator-digest.timer",
+      "service": "weather-paper-operator-digest.service",
+      "retired_at_utc": "2026-08-17T08:37:00+00:00",
+      "reason": "Telegram excluded from the current research scope; sender consumed frozen v12 evidence and had no Cycle 6 dependency",
+      "history_preserved": true,
+      "delivery_journal_sha256": "48baaea0b50ac25b5c969ed4ea18eb1d8af1d5ea28685d81b0bc6442fbf38180"
+    },
+    {
+      "timer": "weather-reprice-strategy-lab-v1.timer",
+      "service": "weather-reprice-strategy-lab-v1.service",
+      "retired_at_utc": "2026-08-17T08:43:00+00:00",
+      "reason": "closeout-only legacy family with zero active positions; profit not proven and no remaining lifecycle work",
+      "history_preserved": true,
+      "state_sha256": "07b1ab5d2864d440a66e9e369b400675e6532cbb6f8e12c35aaf46f628233b2e"
+    },
+    {
+      "timer": "weather-reprice-selector-v2.timer",
+      "service": "weather-reprice-selector-v2.service",
+      "retired_at_utc": "2026-08-17T08:43:00+00:00",
+      "reason": "selector consumed the retired closeout-only lab and produced zero new Cycle 6 selections",
+      "history_preserved": true,
+      "state_sha256": "0623093c89527a99489225ee5e7eace713d5e64e728eb638d3bbe8fcafc2b8f6"
     }
   ],
   "safety": {

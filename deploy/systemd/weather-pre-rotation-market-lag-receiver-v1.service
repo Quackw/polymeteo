@@ -1,0 +1,28 @@
+[Unit]
+Description=Build forward-only pre-rotation market-lag paper receiver
+After=weather-architecture-repair-shadow-v1.service weather-atomic-probability-passport.service weather-official-closeout-shadow.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/pre_rotation_market_lag_receiver_v1/state.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-pre-rotation-market-lag-receiver-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/pre_rotation_market_lag_receiver_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-pre-rotation-market-lag-receiver-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_pre_rotation_market_lag_receiver_v1.py --contract /opt/weather-hunt/new-chat/config/pre_rotation_market_lag_receiver_v1.json --architecture /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/pre_rotation_market_lag_receiver_v1
+TimeoutStartSec=120
+Nice=19
+CPUQuota=4%
+MemoryMax=128M
+MemorySwapMax=32M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_pre_rotation_market_lag_receiver_v1.py /opt/weather-hunt/new-chat/work/build_weather_confirmed_rotation_cycle6_v1.py /opt/weather-hunt/new-chat/work/build_weather_exact_next_degree_cycle5_evidence_v2.py /opt/weather-hunt/new-chat/work/build_pre_reached_next_degree_flip_shadow_v1.py /opt/weather-hunt/new-chat/config/pre_rotation_market_lag_receiver_v1.json /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core/paper_execution_engine_v1.py
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/pre_rotation_market_lag_receiver_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

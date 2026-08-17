@@ -9,6 +9,7 @@ import pytest
 from scripts.verify_runtime_orientation import (
     build_remote_probe,
     load_registry,
+    resolve_surface,
     resolve_target,
     verify_target,
 )
@@ -26,6 +27,27 @@ def test_registry_has_canonical_runtime_targets() -> None:
     assert registry["targets"]["server174"]["ssh_host"] == "174.138.0.113"
     assert registry["targets"]["server174"]["runtime_path"] == "/opt/polymeteo_executor"
     assert "68.183.216.68" in registry["denied_hosts"]
+    assert registry["report_routes"]["daily_pnl"]["target"] == "server68"
+    assert "daily_pnl" in registry["targets"]["server68"]["authoritative_surfaces"]
+    assert "daily_pnl" in registry["targets"]["server174"]["non_authoritative_surfaces"]
+
+
+def test_daily_pnl_surface_resolves_only_to_server68() -> None:
+    registry = load_registry(REGISTRY_PATH)
+
+    name, target, route = resolve_surface(registry, "daily_pnl")
+
+    assert name == "server68"
+    assert target["runtime_path"] == "/opt/weather-hunt/new-chat"
+    assert route["authority"] == "paper_strategy_state"
+
+
+def test_surface_authority_mismatch_is_rejected() -> None:
+    registry = load_registry(REGISTRY_PATH)
+    registry["report_routes"]["daily_pnl"]["target"] = "server174"
+
+    with pytest.raises(ValueError, match="not authoritative"):
+        resolve_surface(registry, "daily_pnl")
 
 
 def test_unknown_target_is_rejected() -> None:

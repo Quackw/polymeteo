@@ -165,6 +165,44 @@ def test_exact_next_heating_signal_creates_alternative_market_and_limit_policies
     assert report["safety"] == module.SAFETY
 
 
+def test_adaptive_execution_lifts_only_the_fixed_one_dollar_minimum_block() -> None:
+    cfg, _ = contract()
+    cfg = deepcopy(cfg)
+    cfg["entry"].update({
+        "stake_mode": "BASE_CASH_OR_EXACT_MINIMUM",
+        "maximum_total_cost_usd": 5.25,
+        "maximum_entry_price": .5,
+        "market_policy": "MARKET_TAKER_BASE_1USD_OR_EXACT_MINIMUM",
+        "limit_policy": "LIMIT_BASE_1USD_OR_EXACT_MINIMUM",
+    })
+    at = T0 + timedelta(minutes=1)
+    expensive = quote("31", 30.5, 31.5, "token31", at, ask=.28, bid=.27, ask_size=100)
+    fixed = module.market_entry(expensive, .4, contract()[0], observed_at=at.isoformat())
+    adaptive = module.market_entry(expensive, .4, cfg, observed_at=at.isoformat())
+
+    assert fixed["status"] == "NO_ENTRY"
+    assert "market_order_minimum_not_met" in fixed["reasons"]
+    assert adaptive["status"] == "FILLED"
+    assert adaptive["shares"] == 5
+    assert adaptive["entry_cash_usd"] == pytest.approx(1.4)
+    assert adaptive["fill_mode"] == "EXACT_EXCHANGE_MINIMUM"
+
+
+def test_adaptive_execution_does_not_lift_price_edge_depth_or_cost_cap() -> None:
+    cfg, _ = contract()
+    cfg = deepcopy(cfg)
+    cfg["entry"].update({
+        "stake_mode": "BASE_CASH_OR_EXACT_MINIMUM",
+        "maximum_total_cost_usd": 1.2,
+        "maximum_entry_price": .5,
+    })
+    at = T0 + timedelta(minutes=1)
+    expensive = quote("31", 30.5, 31.5, "token31", at, ask=.28, bid=.27, ask_size=100)
+    policy = module.market_entry(expensive, .4, cfg, observed_at=at.isoformat())
+    assert policy["status"] == "NO_ENTRY"
+    assert policy["reasons"] == ["market_adaptive_total_cost_above_cap"]
+
+
 @pytest.mark.parametrize(
     "mutator,reason",
     [

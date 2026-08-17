@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core import paper_execution_engine_v1 as paper_execution
 from work import build_weather_exact_next_degree_cycle5 as base
 
 
@@ -191,26 +192,7 @@ def bid_levels(quote: Mapping[str, Any]) -> list[list[float]]:
 
 
 def consume_fill(levels: list[list[float]], shares: float, fee_rate: float):
-    trial = deepcopy(levels)
-    remaining, gross = shares, 0.0
-    for level in trial:
-        sold = min(remaining, level[1])
-        gross += sold * level[0]
-        level[1] -= sold
-        remaining -= sold
-        if remaining <= 1e-9:
-            break
-    if remaining > 1e-9:
-        return None, levels
-    average = gross / shares
-    exit_fee = base.engine.fee(shares, average, fee_rate)
-    return {
-        "shares": shares,
-        "average_bid": average,
-        "gross_proceeds_usd": gross,
-        "exit_fee_usd": exit_fee,
-        "net_proceeds_usd": gross - exit_fee,
-    }, [level for level in trial if level[1] > 1e-9]
+    return paper_execution.consume_bid_levels(levels, shares, fee_rate)
 
 
 def update_pre_reprice(
@@ -419,14 +401,14 @@ def build_report(state: Mapping[str, Any], contract: Mapping[str, Any], referenc
 def process_cycle(
     architecture: Mapping[str, Any], atomic: Mapping[str, Any], closeouts: Mapping[str, Any],
     state: Mapping[str, Any], contract: Mapping[str, Any], contract_sha256: str,
-    *, reference: datetime,
+    *, reference: datetime, new_entries_allowed: bool = True,
 ):
     current = validate_state(state, contract_sha256)
     translated = base_contract(contract)
     translated_sha = base.digest(translated)
     next_base, _report, events = base.process_cycle(
         architecture, atomic, closeouts, to_base_state(current, translated_sha), translated, translated_sha,
-        reference=reference, new_entries_allowed=True,
+        reference=reference, new_entries_allowed=new_entries_allowed,
     )
     next_state = from_base_state(next_base, contract_sha256)
     quotes = base.engine.all_current_quotes(atomic)
@@ -449,7 +431,16 @@ def process_cycle(
             official_event = apply_split_official(policy)
             if official_event:
                 wrapped_events.append({**official_event, "economic_opportunity_id": opportunity["economic_opportunity_id"], "execution_policy": name, "cycle_id": "cycle5_evidence_v2", "cohort_id": COHORT_ID})
-    next_state = seal({**unsigned(next_state), "opportunities": opportunities, "updated_at_utc": reference.isoformat(), "safety": dict(SAFETY)})
+    next_state = seal({
+        **unsigned(next_state),
+        "opportunities": opportunities,
+        "updated_at_utc": reference.isoformat(),
+        "entry_mode": (
+            "CYCLE5_EVIDENCE_V2_FORWARD_ONLY"
+            if new_entries_allowed else "CLOSEOUT_ONLY_CYCLE6_CUTOFF"
+        ),
+        "safety": dict(SAFETY),
+    })
     return next_state, build_report(next_state, contract, reference), wrapped_events
 
 
@@ -461,6 +452,7 @@ def main() -> int:
     parser.add_argument("--official-closeouts", type=Path, default=ROOT / "outputs/official_weather_closeouts/latest.json")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/weather_exact_next_degree_cycle5_evidence_v2")
     parser.add_argument("--initialize", action="store_true")
+    parser.add_argument("--closeout-only", action="store_true")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     contract, contract_sha256 = load_contract(args.contract)
@@ -477,6 +469,7 @@ def main() -> int:
     state, report, events = process_cycle(
         architecture, atomic, base.read_json(args.official_closeouts), base.read_json(state_path),
         contract, contract_sha256, reference=now,
+        new_entries_allowed=not args.closeout_only,
     )
     base.append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events)
     base.atomic_json(state_path, state)

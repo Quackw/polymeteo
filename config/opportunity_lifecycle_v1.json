@@ -1,0 +1,44 @@
+{
+  "schema_version": "opportunity_lifecycle_contract_v1",
+  "consumer_id": "opportunity_lifecycle_v1",
+  "sources": [
+    {
+      "strategy_id": "weather_confirmed_transition_cycle6_v1",
+      "kind": "cycle6_policies",
+      "path": "outputs/weather_confirmed_transition_cycle6_v1/state.json"
+    },
+    {
+      "strategy_id": "weather_confirmed_rotation_cycle6_v1",
+      "kind": "cycle6_policies",
+      "path": "outputs/weather_confirmed_rotation_cycle6_v1/state.json"
+    },
+    {
+      "strategy_id": "pre_rotation_market_lag_receiver_v1",
+      "kind": "lag_receiver",
+      "path": "outputs/pre_rotation_market_lag_receiver_v1/state.json"
+    },
+    {
+      "strategy_id": "station_jump_transition_lifecycle_v1",
+      "kind": "station_jump_lifecycle",
+      "path": "outputs/station_jump_transition_lifecycle_v1/latest.json"
+    }
+  ],
+  "accounting": {
+    "economic_risk_identity": "station|local_date|token_id",
+    "strategy_results_are_separate": true,
+    "market_and_limit_are_alternatives": true,
+    "full_position_and_split_position_are_alternatives": true,
+    "official_settlement_realized_paper_tp_and_open_mark_are_separate": true,
+    "cross_strategy_pnl_total_forbidden": true
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

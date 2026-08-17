@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop Cycle 6 confirmed market rotation
+
+[Timer]
+OnCalendar=*:7/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-confirmed-rotation-cycle6-v1.service
+
+[Install]
+WantedBy=timers.target

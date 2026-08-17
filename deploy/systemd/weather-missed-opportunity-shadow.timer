@@ -3,11 +3,13 @@ Description=Refresh Polymeteo missed-opportunity shadow research
 
 [Timer]
 OnBootSec=10min
-OnUnitActiveSec=15min
+# This research layer scans a large cumulative ledger and does not influence
+# decisions. Hourly cadence preserves causal transitions while avoiding four
+# full-ledger scans per hour on the one-vCPU observer.
+OnUnitActiveSec=1h
 AccuracySec=30s
 Persistent=true
 Unit=weather-missed-opportunity-shadow.service
 
 [Install]
 WantedBy=timers.target
-

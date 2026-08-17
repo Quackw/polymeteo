@@ -1,0 +1,59 @@
+{
+  "schema_version": "unified_opportunity_lifecycle_contract_v2",
+  "cohort_id": "unified_opportunity_lifecycle_v2",
+  "input": {
+    "source_board_schema": "opportunity_lifecycle_report_v1",
+    "accepted_policy_status": "FILLED",
+    "requires_post_boundary_immutable_entry_receipt": true,
+    "requires_clean_settlement_authority": true,
+    "operational_source_may_select_or_upgrade": false
+  },
+  "accounting": {
+    "economic_event_identity": "station|local_date|event_slug",
+    "one_active_position_per_economic_event": true,
+    "cross_strategy_pnl_total_forbidden": true,
+    "official_settlement_realized_paper_tp_and_open_mark_are_separate": true
+  },
+  "upgrade": {
+    "enabled": true,
+    "requires_exact_settlement_authorized_reached_bucket": true,
+    "requires_later_causal_receipt": true,
+    "requires_generation_aligned_exact_book": true,
+    "requires_full_old_position_bid_exit": true,
+    "double_exposure_forbidden": true
+  },
+  "arrival_lag_guard": {
+    "enabled": true,
+    "applies_at_or_below_entry_price": 0.10,
+    "maximum_authority_arrival_lag_seconds": 90,
+    "requires_authorized_max_observed_at_utc": true,
+    "requires_authorized_max_received_at_utc": true,
+    "requires_quote_not_before_authority_received": true
+  },
+  "exit": {
+    "fee_rate": 0.05,
+    "tranches": {
+      "TP25": {"return": 0.25, "fraction_of_entry_shares": 0.25},
+      "TP50": {"return": 0.50, "fraction_of_entry_shares": 0.25},
+      "TP90": {"return": 0.90, "fraction_of_entry_shares": 0.25},
+      "HOLD_OFFICIAL": {"fraction_of_entry_shares": 0.25}
+    },
+    "single_exit_owner": true,
+    "shares_must_decrement_after_each_exit": true
+  },
+  "reporting": {
+    "minimum_independent_official_closes_for_review": 20,
+    "require_positive_result_without_largest_winner": true,
+    "model_promotion_allowed": false
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

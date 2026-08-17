@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch aligned inputs for Cycle 6 confirmed market rotation
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+Unit=weather-confirmed-rotation-cycle6-v1.service
+
+[Install]
+WantedBy=multi-user.target

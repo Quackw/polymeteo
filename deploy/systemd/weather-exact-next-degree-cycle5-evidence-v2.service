@@ -14,7 +14,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-exact-next-degree-cycle5-evidence-v2
 RuntimeDirectoryPreserve=yes
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5_evidence_v2
-ExecStart=/usr/bin/flock --wait 20 /run/weather-exact-next-degree-cycle5-evidence-v2/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_exact_next_degree_cycle5_evidence_v2.py --contract /opt/weather-hunt/new-chat/config/weather_exact_next_degree_cycle5_evidence_v2.json --architecture /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5_evidence_v2
+ExecStart=/usr/bin/flock --wait 20 /run/weather-exact-next-degree-cycle5-evidence-v2/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_exact_next_degree_cycle5_evidence_v2.py --contract /opt/weather-hunt/new-chat/config/weather_exact_next_degree_cycle5_evidence_v2.json --architecture /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5_evidence_v2 --closeout-only
 TimeoutStartSec=120
 Nice=19
 CPUQuota=4%
@@ -26,5 +26,6 @@ PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
 ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_weather_exact_next_degree_cycle5_evidence_v2.py /opt/weather-hunt/new-chat/work/build_weather_exact_next_degree_cycle5.py /opt/weather-hunt/new-chat/work/build_pre_reached_next_degree_flip_shadow_v1.py /opt/weather-hunt/new-chat/config/weather_exact_next_degree_cycle5_evidence_v2.json /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core/paper_execution_engine_v1.py
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5_evidence_v2
 InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

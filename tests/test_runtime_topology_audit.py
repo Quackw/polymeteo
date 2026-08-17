@@ -109,6 +109,16 @@ def test_deadman_is_registered_as_notification_only_observer() -> None:
     assert classify("polymeteo-deadman-68.service") == "OBSERVER"
 
 
+def test_current_product_and_infrastructure_observers_are_registered() -> None:
+    assert classify("weather-adaptive-minimum-receiver-paper-v1.service") == "OBSERVER"
+    assert classify("weather-product-read-model-v1.service") == "OBSERVER"
+    assert classify("polymeteo-cloudflare-status-68.service") == "OBSERVER"
+
+
+def test_opportunity_lifecycle_is_registered_as_observer() -> None:
+    assert classify("weather-opportunity-lifecycle-v1.service") == "OBSERVER"
+
+
 def test_reprice_selector_is_registered_as_observer() -> None:
     assert classify("weather-reprice-selector-v2.service") == "OBSERVER"
 
@@ -558,6 +568,7 @@ def test_weatherbuck_v2_is_canonical_and_not_scheduled_continuously() -> None:
     )
     assert "MemoryMax=500M" in service
     assert "MemorySwapMax=0" in service
+    assert "build_weatherbuck_v2.py --closeout-only" in service
     assert "OnCalendar=*-*-* *:02:00" in timer
     assert "*:04/5:00" not in timer
 
@@ -581,7 +592,7 @@ def test_heavy_derived_shadow_jobs_use_separate_minutes() -> None:
     }
 
     assert "*:02:00" in schedules["weatherbuck_v2"]
-    assert "*:08,38:00" in schedules["flip"]
+    assert "*:38:00" in schedules["flip"]
     assert "*:15,45" in schedules["hybrid"]
     assert "*:17:00" in schedules["b06"]
 

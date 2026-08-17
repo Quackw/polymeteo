@@ -7,7 +7,7 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/build_weatherbuck_v2.py
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/build_weatherbuck_v2.py --closeout-only
 Nice=15
 CPUQuota=10%
 MemoryMax=500M

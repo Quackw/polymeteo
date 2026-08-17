@@ -40,6 +40,31 @@ def resolve_target(registry: dict[str, Any], target_name: str) -> dict[str, Any]
     return target
 
 
+def resolve_surface(
+    registry: dict[str, Any], surface: str,
+) -> tuple[str, dict[str, Any], dict[str, Any]]:
+    routes = registry.get("report_routes")
+    if not isinstance(routes, dict):
+        raise ValueError("runtime registry has no report_routes object")
+    route = routes.get(surface)
+    if not isinstance(route, dict):
+        known = ", ".join(sorted(routes))
+        raise ValueError(f"unknown surface {surface!r}; choose one of: {known}")
+    target_name = str(route.get("target") or "")
+    target = resolve_target(registry, target_name)
+    authority = str(route.get("authority") or "")
+    surfaces = target.get("authoritative_surfaces") or []
+    if authority not in surfaces:
+        raise ValueError(
+            f"target {target_name!r} is not authoritative for {authority!r}"
+        )
+    if surface in (target.get("non_authoritative_surfaces") or []):
+        raise ValueError(
+            f"target {target_name!r} explicitly forbids surface {surface!r}"
+        )
+    return target_name, target, route
+
+
 def build_remote_probe(target: dict[str, Any]) -> str:
     runtime_path = str(target["runtime_path"])
     checks = [f"test -d {shlex.quote(runtime_path)}"]
@@ -99,7 +124,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Verify a canonical Polymeteo server and runtime path before diagnostics."
     )
-    parser.add_argument("--target", required=True, help="Canonical target name, e.g. server68.")
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--target", help="Canonical target name, e.g. server68.")
+    selection.add_argument(
+        "--surface",
+        help="Authoritative report surface, e.g. daily_pnl or executor_health.",
+    )
     parser.add_argument("--registry", type=Path, default=DEFAULT_REGISTRY)
     parser.add_argument("--timeout-seconds", type=int, default=12)
     parser.add_argument(
@@ -114,7 +144,12 @@ def main() -> int:
     args = parse_args()
     try:
         registry = load_registry(args.registry)
-        target = resolve_target(registry, args.target)
+        route = None
+        if args.surface:
+            target_name, target, route = resolve_surface(registry, args.surface)
+        else:
+            target_name = str(args.target)
+            target = resolve_target(registry, target_name)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         return 2
@@ -122,24 +157,31 @@ def main() -> int:
     if args.print_only:
         result = {
             "ok": True,
-            "target": args.target,
+            "target": target_name,
             "role": target.get("role"),
             "ssh_host": target.get("ssh_host"),
             "runtime_path": target.get("runtime_path"),
+            "requested_surface": args.surface,
+            "authority": route.get("authority") if route else None,
         }
     else:
         try:
             result = verify_target(
-                args.target,
+                target_name,
                 target,
                 timeout_seconds=max(1, int(args.timeout_seconds)),
             )
+            result.update({
+                "requested_surface": args.surface,
+                "authority": route.get("authority") if route else None,
+            })
         except (OSError, subprocess.TimeoutExpired) as exc:
             result = {
                 "ok": False,
-                "target": args.target,
+                "target": target_name,
                 "ssh_host": target.get("ssh_host"),
                 "runtime_path": target.get("runtime_path"),
+                "requested_surface": args.surface,
                 "error": str(exc),
             }
 

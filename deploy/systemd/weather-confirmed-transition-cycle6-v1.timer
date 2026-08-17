@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop Cycle 6 confirmed exact-next transition
+
+[Timer]
+OnCalendar=*:6/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-confirmed-transition-cycle6-v1.service
+
+[Install]
+WantedBy=timers.target

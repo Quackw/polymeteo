@@ -122,6 +122,26 @@ def test_v2_state_integrity_fails_closed():
         raise AssertionError("tampered Cycle 5 evidence v2 state must fail closed")
 
 
+def test_closeout_only_keeps_existing_opportunities_but_adds_no_new_entry():
+    cfg, sha = contract()
+    state = mod.initialize_state(
+        architecture("g0", T0), snapshot("g0", T0), cfg, sha,
+        reference=T0 + timedelta(seconds=2),
+    )
+    next_at = T0 + timedelta(minutes=1)
+    state, report, events = mod.process_cycle(
+        architecture("g1", next_at, [row("g1", next_at)]),
+        snapshot("g1", next_at), {}, state, cfg, sha,
+        reference=next_at + timedelta(seconds=2),
+        new_entries_allowed=False,
+    )
+
+    assert state["opportunities"] == {}
+    assert state["entry_mode"] == "CLOSEOUT_ONLY_CYCLE6_CUTOFF"
+    assert report["entry_mode"] == "CLOSEOUT_ONLY_CYCLE6_CUTOFF"
+    assert not any(event.get("event") == "pre_reached_flip_opportunity_frozen" for event in events)
+
+
 def test_split_tranches_and_open_mark_share_one_depth_budget():
     cfg, sha = contract()
     state = mod.initialize_state(architecture("g0", T0), snapshot("g0", T0), cfg, sha, reference=T0 + timedelta(seconds=2))

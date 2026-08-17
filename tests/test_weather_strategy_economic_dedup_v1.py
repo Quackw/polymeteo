@@ -79,6 +79,57 @@ def test_optional_future_cycle_is_explicitly_not_activated():
     assert report["deduplicated_official_hold"]["official_pnl_usd"] == 0
 
 
+def test_installed_contract_declares_cycle6_as_optional_deduplicated_source():
+    contract = mod.read_json(ROOT / "config/weather_strategy_economic_dedup_v1.json")
+    source = next(
+        row for row in contract["sources"]
+        if row["strategy_id"] == "cycle6_confirmed_transition_v1"
+    )
+    assert source == {
+        "strategy_id": "cycle6_confirmed_transition_v1",
+        "kind": "opportunities",
+        "path": "outputs/weather_confirmed_transition_cycle6_v1/state.json",
+        "optional": True,
+    }
+
+
+def test_installed_contract_declares_cycle6_rotation_as_separate_optional_source():
+    contract = mod.read_json(ROOT / "config/weather_strategy_economic_dedup_v1.json")
+    source = next(
+        row for row in contract["sources"]
+        if row["strategy_id"] == "cycle6_confirmed_rotation_v1"
+    )
+    assert source == {
+        "strategy_id": "cycle6_confirmed_rotation_v1",
+        "kind": "opportunities",
+        "path": "outputs/weather_confirmed_rotation_cycle6_v1/state.json",
+        "optional": True,
+    }
+
+
+def test_installed_contract_declares_pre_rotation_lag_as_optional_deduplicated_source():
+    contract = mod.read_json(ROOT / "config/weather_strategy_economic_dedup_v1.json")
+    source = next(row for row in contract["sources"] if row["strategy_id"] == "pre_rotation_market_lag_receiver_v1")
+    assert source == {
+        "strategy_id": "pre_rotation_market_lag_receiver_v1",
+        "kind": "lag_receiver",
+        "path": "outputs/pre_rotation_market_lag_receiver_v1/state.json",
+        "optional": True,
+    }
+
+
+def test_installed_contract_declares_adaptive_minimum_as_optional_deduplicated_source():
+    contract = mod.read_json(ROOT / "config/weather_strategy_economic_dedup_v1.json")
+    source = next(row for row in contract["sources"] if row["strategy_id"] == "adaptive_minimum_receiver_paper_v1")
+    assert source == {
+        "strategy_id": "adaptive_minimum_receiver_paper_v1",
+        "kind": "opportunities",
+        "path": "outputs/adaptive_minimum_receiver_paper_v1/state.json",
+        "optional": True,
+    }
+    assert "ADAPTIVE_MINIMUM_MARKET" in contract["execution_policy_precedence"]
+
+
 def test_cycle4_hold_pnl_field_is_recognized():
     contract = mod.read_json(ROOT / "config/weather_strategy_economic_dedup_v1.json")
     contract["sources"] = [{"strategy_id": "cycle4", "kind": "cycle4", "path": "unused"}]

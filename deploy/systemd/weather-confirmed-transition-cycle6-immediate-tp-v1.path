@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch Cycle 6 and atomic books for immediate causal TP
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_confirmed_transition_cycle6_v1/state.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+Unit=weather-confirmed-transition-cycle6-immediate-tp-v1.service
+
+[Install]
+WantedBy=multi-user.target

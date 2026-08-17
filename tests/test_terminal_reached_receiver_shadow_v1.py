@@ -194,3 +194,16 @@ def test_one_entry_per_station_day_and_state_bitflip_fails_closed() -> None:
     broken["activation_boundary_utc"] = (T0 - timedelta(days=1)).isoformat()
     with pytest.raises(ValueError, match="integrity"):
         module.validate_state(broken)
+
+
+def test_closeout_only_preserves_positions_and_retires_new_entries() -> None:
+    observed = T0 + timedelta(minutes=1)
+    state, report, events = module.process_cycle(
+        architecture(reached(observed=observed), generated=observed), {}, initialized(),
+        reference=observed + timedelta(seconds=1), new_entries_allowed=False,
+    )
+    assert state["positions"] == {}
+    assert state["entry_mode"] == "CLOSEOUT_ONLY_CYCLE6_FOCUS"
+    assert report["entry_mode"] == "CLOSEOUT_ONLY_CYCLE6_FOCUS"
+    assert report["last_generation_diagnostics"]["rejection_counts"] == {"entry_cutoff_closeout_only": 1}
+    assert events == []

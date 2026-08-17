@@ -57,6 +57,8 @@ data/quarantine/ltac_today_staging/
 !config/early_inertia_causal_shadow_v1.json
 !config/pre_reached_next_degree_flip_shadow_v1.json
 !config/post_lock_upper_reentry_guard_shadow_v1.json
+!config/opportunity_lifecycle_v1.json
+!config/unified_opportunity_lifecycle_v2.json
 !config/station_jump_transition_lifecycle_v1.json
 !config/station_max_jump_forward_cohort_v1.json
 !config/terminal_reached_receiver_shadow_v1.json

@@ -354,6 +354,7 @@ def build(
     *,
     initialize_latest: bool = False,
     closed_market_keys: set[str] | None = None,
+    allow_new_entries: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], Counter]:
     closed_market_keys = closed_market_keys or set()
     cases = prior.get("cases", {}) if prior.get("schema_version") == "weatherbuck_market_first_state_v1" else {}
@@ -376,6 +377,9 @@ def build(
             continue
         key = f"{snapshot[0].get('icao')}|{date}"
         if key not in cases:
+            if not allow_new_entries:
+                screen["closeout_only_new_entry_blocked"] += 1
+                continue
             if key in closed_market_keys:
                 screen["official_market_already_closed"] += 1
                 continue
@@ -502,6 +506,11 @@ def main() -> int:
     # is paper-only in either mode; accepting the legacy switch prevents a
     # harmless service-file mismatch from stopping fresh book collection.
     parser.add_argument("--control-observation", action="store_true")
+    parser.add_argument(
+        "--closeout-only",
+        action="store_true",
+        help="update and settle existing paper cases without opening new ones",
+    )
     args = parser.parse_args()
     today = datetime.now(timezone.utc).date()
     dates = set(args.dates or [(today + timedelta(days=offset)).isoformat() for offset in (0, 1, 2)])
@@ -533,6 +542,7 @@ def main() -> int:
         prior,
         initialize_latest=not bool(prior.get("cases")),
         closed_market_keys=base.confirmed_closed_market_keys(args.outputs, dates),
+        allow_new_entries=not args.closeout_only,
     )
     base.apply_settlements(state, args.outputs)
     payload = report(state, dates, opened, screen)

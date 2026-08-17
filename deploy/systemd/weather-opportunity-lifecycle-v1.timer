@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic fallback for opportunity lifecycle board
+
+[Timer]
+OnCalendar=*:11/15
+Persistent=true
+RandomizedDelaySec=20
+Unit=weather-opportunity-lifecycle-v1.service
+
+[Install]
+WantedBy=timers.target

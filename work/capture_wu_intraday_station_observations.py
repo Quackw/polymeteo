@@ -425,6 +425,39 @@ def select_priority_then_rotation(
             str(row["station"]), str(row["local_date"]),
         ),
     )
+    if len(priority) > limit:
+        # Preserve strict tier precedence, but rotate inside the first tier
+        # that does not fit.  The previous ``priority[:limit]`` permanently
+        # starved alphabetically later station-days whenever the actionable
+        # set exceeded the eight-request source budget.  Rotation changes only
+        # evidence scheduling: it does not authorize a weather fact, relax a
+        # gate, or raise the bounded API request ceiling.
+        selected_priority: list[dict[str, Any]] = []
+        next_cursor = cursor
+        for tier in sorted(set(priority_tiers.values())):
+            tier_rows = [
+                row for row in priority
+                if priority_tiers[(
+                    str(row["station"]), str(row["local_date"]),
+                )] == tier
+            ]
+            remaining_capacity = limit - len(selected_priority)
+            if remaining_capacity <= 0:
+                break
+            if len(tier_rows) <= remaining_capacity:
+                selected_priority.extend(tier_rows)
+                continue
+            rotated, next_cursor = select_rotation(
+                tier_rows, cursor=cursor, limit=remaining_capacity,
+            )
+            selected_priority.extend(rotated)
+            break
+        return (
+            selected_priority,
+            next_cursor,
+            len(priority),
+            len(priority) - len(selected_priority),
+        )
     selected_priority = priority[:limit]
     selected_keys = {
         (str(row["station"]), str(row["local_date"]))

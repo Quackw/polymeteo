@@ -1,0 +1,11 @@
+[Unit]
+Description=Backstop Cycle 6 immediate causal TP comparison
+
+[Timer]
+OnCalendar=*:8/15
+AccuracySec=30s
+Persistent=false
+Unit=weather-confirmed-transition-cycle6-immediate-tp-v1.service
+
+[Install]
+WantedBy=timers.target

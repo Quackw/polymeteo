@@ -11,7 +11,29 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 
-from publish_executor_state import FILES
+try:
+    from deploy.bin.publish_executor_state import FILES
+except ModuleNotFoundError:  # pragma: no cover - direct server entrypoint
+    from publish_executor_state import FILES
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_REGISTRY = PROJECT_ROOT / "config" / "runtime_hosts.json"
+
+
+def executor_target(registry_path: Path = DEFAULT_REGISTRY) -> dict[str, object]:
+    registry = json.loads(registry_path.read_text(encoding="utf-8"))
+    route = (registry.get("report_routes") or {}).get("executor_health") or {}
+    target_name = str(route.get("target") or "")
+    target = (registry.get("targets") or {}).get(target_name)
+    if not isinstance(target, dict):
+        raise ValueError("executor route target missing")
+    authority = str(route.get("authority") or "")
+    if authority not in (target.get("authoritative_surfaces") or []):
+        raise ValueError("executor route authority mismatch")
+    if target_name != "server174":
+        raise ValueError("executor state producer must be server174")
+    return target
 
 
 def sha256(path: Path) -> str:
@@ -41,9 +63,10 @@ def safe_relative(value: str) -> str:
 
 
 def main() -> int:
-    root = Path("/opt/polymeteo_executor")
+    source = executor_target()
+    root = Path(str(source["runtime_path"]))
     output = Path("/opt/weather-hunt/new-chat/outputs/executor_state_sync_status.json")
-    host = "174.138.0.113"
+    host = str(source["ssh_host"])
     user = "weather_compute"
     key = Path("/etc/weather-hunt/compute_worker_ed25519")
     known_hosts = Path("/etc/weather-hunt/compute_known_hosts")

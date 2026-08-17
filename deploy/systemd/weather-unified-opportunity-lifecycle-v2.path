@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch causal inputs for unified opportunity lifecycle v2
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/opportunity_lifecycle_v1/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+Unit=weather-unified-opportunity-lifecycle-v2.service
+
+[Install]
+WantedBy=multi-user.target

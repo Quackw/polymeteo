@@ -147,6 +147,7 @@ def initialize_state(architecture: Mapping[str, Any], *, reference: datetime) ->
         "activation_boundary_utc": reference.isoformat(),
         "baseline_capture_generation_id": architecture.get("capture_generation_id"),
         "last_processed_capture_generation_id": architecture.get("capture_generation_id"),
+        "entry_mode": "FORWARD_ENTRIES_ENABLED",
         "positions": {},
         "updated_at_utc": reference.isoformat(),
         "contract": {
@@ -324,6 +325,7 @@ def build_report(state: Mapping[str, Any], *, reference: datetime) -> dict[str, 
         "schema_version": REPORT_SCHEMA,
         "generated_at_utc": reference.isoformat(),
         "activation_boundary_utc": state.get("activation_boundary_utc"),
+        "entry_mode": state.get("entry_mode", "FORWARD_ENTRIES_ENABLED"),
         "last_processed_capture_generation_id": state.get("last_processed_capture_generation_id"),
         "lines": {
             "TERMINAL_REACHED_CORE": {
@@ -361,6 +363,7 @@ def build_report(state: Mapping[str, Any], *, reference: datetime) -> dict[str, 
 
 def process_cycle(
     architecture: Mapping[str, Any], closeouts: Mapping[str, Any], state: Mapping[str, Any], *, reference: datetime,
+    new_entries_allowed: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     current = validate_state(state)
     generated = validate_architecture(architecture, reference=reference, fresh=False)
@@ -394,6 +397,9 @@ def process_cycle(
                 "upstream_reasons": list(raw.get("reasons") or []),
             })
         for candidate in sorted(candidates, key=lambda row: row["entry_at_utc"]):
+            if not new_entries_allowed:
+                rejection_counts["entry_cutoff_closeout_only"] = rejection_counts.get("entry_cutoff_closeout_only", 0) + 1
+                continue
             key = candidate["station_day_id"]
             if key in positions:
                 rejection_counts["station_day_already_held"] = rejection_counts.get("station_day_already_held", 0) + 1
@@ -421,6 +427,7 @@ def process_cycle(
     next_state = seal({
         **_unsigned(current),
         "positions": positions,
+        "entry_mode": "FORWARD_ENTRIES_ENABLED" if new_entries_allowed else "CLOSEOUT_ONLY_CYCLE6_FOCUS",
         "updated_at_utc": reference.isoformat(),
         "safety": dict(SAFETY),
     })
@@ -433,6 +440,7 @@ def main() -> int:
     parser.add_argument("--official-closeouts", type=Path, default=ROOT / "outputs/official_weather_closeouts/latest.json")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/terminal_reached_receiver_shadow_v1")
     parser.add_argument("--initialize", action="store_true")
+    parser.add_argument("--closeout-only", action="store_true")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     architecture = read_json(args.architecture)
@@ -445,6 +453,7 @@ def main() -> int:
         return 0
     state, report, events = process_cycle(
         architecture, read_json(args.official_closeouts), read_json(state_path), reference=now,
+        new_entries_allowed=not args.closeout_only,
     )
     append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events)
     atomic_json(state_path, state)

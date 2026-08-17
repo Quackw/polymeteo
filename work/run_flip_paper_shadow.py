@@ -973,6 +973,7 @@ def run(
     hko_official_path: Path | None = None,
     compact_runtime_report: bool = False,
     max_book_rows_per_file: int = DEFAULT_MAX_BOOK_ROWS_PER_FILE,
+    closeout_only: bool = False,
 ) -> dict[str, Any]:
     state_path = outputs / "flip_paper_contract_state.json"
     new_prospective_state = not state_path.exists()
@@ -1067,7 +1068,8 @@ def run(
             )
             snapshot["fee_rate"] = max(0.0, fee_rate)
             snapshot["fee_rate_source"] = "configured_fallback_unverified"
-            new_events.extend(observe_snapshot(state, snapshot))
+            if not closeout_only:
+                new_events.extend(observe_snapshot(state, snapshot))
             update_open_positions(state, snapshot)
             weather_event = (
                 important_weather_book_event(state, snapshot)
@@ -1128,6 +1130,7 @@ def run(
             "the order-book snapshot; otherwise the flip remains observation-only"
         ),
         "officially_closed_this_run": official_closed,
+        "closeout_only": closeout_only,
         "legacy_official_positions_reconciled_this_run": (
             legacy_official_positions_reconciled
         ),
@@ -1218,6 +1221,14 @@ def main() -> int:
         type=Path,
         help="official HKO temperature snapshot; VHHH remains context only",
     )
+    parser.add_argument(
+        "--closeout-only",
+        action="store_true",
+        help=(
+            "advance cursors and update/settle existing paper positions without "
+            "creating new flip events, entries, or replacements"
+        ),
+    )
     args = parser.parse_args()
     if args.source is None and not args.book_dir:
         parser.error("at least one --source or --book-dir is required")
@@ -1236,6 +1247,7 @@ def main() -> int:
         or (args.outputs / HKO_OFFICIAL_FILENAME),
         True,
         max(1, args.max_book_rows_per_file),
+        args.closeout_only,
     )
     print(json.dumps(payload["summary"], ensure_ascii=False, sort_keys=True))
     return 0

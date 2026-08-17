@@ -48,8 +48,12 @@ PENDING_RETRY_REASONS = {
     "atomic_weather_does_not_include_trigger_max",
     "exact_station_date_event_missing_or_duplicate",
 }
-MAX_PENDING_RETRY_ATTEMPTS = 12
-MAX_PENDING_RETRY_AGE_SECONDS = 30 * 60
+# Source/event identity can lag the initial station jump for longer than one
+# half-hour capture window.  Keep the candidate quarantined for a bounded
+# intraday window and, if it recovers, use the *new* causal book.  This never
+# backfills the original displayed price.
+MAX_PENDING_RETRY_ATTEMPTS = 72
+MAX_PENDING_RETRY_AGE_SECONDS = 6 * 60 * 60
 MAX_TEMPERATURE_ROUNDING_EPSILON_C = 0.001
 REQUIRED_ROLES = (
     "current_yes", "current_no", "higher_step_1_yes", "higher_step_2_yes",

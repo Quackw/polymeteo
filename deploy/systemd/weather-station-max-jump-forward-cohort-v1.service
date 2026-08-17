@@ -13,7 +13,10 @@ RuntimeDirectory=weather-station-max-jump-forward-cohort-v1
 RuntimeDirectoryPreserve=yes
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1
 ExecStart=/usr/bin/flock --wait 20 /run/weather-station-max-jump-forward-cohort-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_station_max_jump_forward_cohort_v1.py --config /opt/weather-hunt/new-chat/config/station_max_jump_forward_cohort_v1.json --capture-dir /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/captures --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --output-dir /opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1
-TimeoutStartSec=90
+# The paper observer is intentionally capped at 10% CPU.  Its cumulative
+# evidence files now exceed 40 MiB, so 90 wall-clock seconds was a race even
+# though successful runs consumed only about nine CPU seconds.
+TimeoutStartSec=180
 Nice=19
 CPUQuota=10%
 MemoryMax=192M

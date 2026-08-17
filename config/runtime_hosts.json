@@ -1,9 +1,15 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "canonical_local_repo": "/Users/mac/Projects/polymeteo",
   "targets": {
     "server68": {
       "role": "weather_hunt_runtime",
+      "authoritative_surfaces": [
+        "daily_pnl",
+        "paper_strategy_state",
+        "official_settlement",
+        "weather_market_research"
+      ],
       "ssh_host": "68.183.9.4",
       "ssh_user": "root",
       "runtime_path": "/opt/weather-hunt/new-chat",
@@ -21,6 +27,14 @@
     },
     "server174": {
       "role": "polymeteo_executor",
+      "authoritative_surfaces": [
+        "executor_runtime_state",
+        "forecast_compute"
+      ],
+      "non_authoritative_surfaces": [
+        "daily_pnl",
+        "paper_strategy_state"
+      ],
       "ssh_host": "174.138.0.113",
       "ssh_user": "root",
       "runtime_path": "/opt/polymeteo_executor",
@@ -36,6 +50,54 @@
       ]
     }
   },
+  "report_routes": {
+    "daily_pnl": {
+      "target": "server68",
+      "authority": "paper_strategy_state",
+      "reports": [
+        {
+          "id": "strategy_economic_dedup",
+          "kind": "aggregate",
+          "path": "outputs/weather_strategy_economic_dedup_v1/latest.json"
+        },
+        {
+          "id": "cycle6_confirmed_transition",
+          "kind": "cohort",
+          "path": "outputs/weather_confirmed_transition_cycle6_v1/latest.json"
+        },
+        {
+          "id": "cycle5_evidence_v2",
+          "kind": "cohort",
+          "path": "outputs/weather_exact_next_degree_cycle5_evidence_v2/latest.json"
+        },
+        {
+          "id": "cycle5_v1",
+          "kind": "cohort",
+          "path": "outputs/weather_exact_next_degree_cycle5/latest.json"
+        }
+      ]
+    },
+    "executor_health": {
+      "target": "server174",
+      "authority": "executor_runtime_state"
+    }
+  },
+  "data_flows": [
+    {
+      "id": "executor_state_to_weather_hunt",
+      "producer": "server174",
+      "consumer": "server68",
+      "contract": "generation_manifest_sha256_shadow_only",
+      "may_supply_daily_pnl": false
+    },
+    {
+      "id": "forecast_compute_to_weather_hunt",
+      "producer": "server174",
+      "consumer": "server68",
+      "contract": "task_generation_manifest_sha256_shadow_only",
+      "may_supply_daily_pnl": false
+    }
+  ],
   "denied_hosts": {
     "68.183.216.68": "Incorrect legacy address. Do not use for Polymeteo diagnostics."
   }

@@ -47,6 +47,12 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
         "outputs/airport_degree_transition_shadow_v1/journal"
     )
     assert airport["glob"] == "airport_degree_transition_*.jsonl"
+    terminal_v12 = targets["source_aligned_v12_terminal_journal"]
+    assert terminal_v12["directory"] == (
+        "outputs/source_aligned_v12_shadow/journal"
+    )
+    assert terminal_v12["glob"] == "decisions_*.jsonl"
+    assert terminal_v12["hot_days"] == 0
     assert targets["temperature_ladder_books"]["hot_days"] == 1
     assert targets["us_temperature_ladder_books"]["hot_days"] == 1
 
@@ -1581,7 +1587,10 @@ def test_archive_timer_runs_after_rollover_and_retries_through_day() -> None:
         / "deploy/systemd/weather-journal-archive.timer"
     ).read_text(encoding="utf-8")
 
-    for hour in ("00", "04", "08", "12", "16", "20"):
+    # The dated ladder files use a six-hour freshness guard.  The 06:10 pass
+    # reclaims the previous UTC day as soon as that guard permits, instead of
+    # carrying another 10-11 GiB until the 08:10 retry.
+    for hour in ("00", "04", "06", "08", "12", "16", "20"):
         assert f"OnCalendar=*-*-* {hour}:10:00 UTC" in timer
     assert "RandomizedDelaySec=10m" in timer
     assert "Persistent=true" in timer

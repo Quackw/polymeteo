@@ -126,6 +126,24 @@ def extract_positions(strategy: str, state: Mapping[str, Any]):
     return result
 
 
+def extract_lag_receiver(strategy: str, state: Mapping[str, Any]):
+    result = []
+    for row in rows(state.get("opportunities")):
+        execution = row.get("execution") or {}
+        official = execution.get("official_settlement") or {}
+        normalized_official = {
+            "status": "CLOSED_OFFICIAL" if official.get("status") == "PROVEN" else "PENDING_OFFICIAL_SETTLEMENT",
+            "realized_pnl_usd": official.get("pnl_usd"),
+        }
+        item = risk_row(
+            strategy, row, entry_at=row.get("signal_at_utc"),
+            cost=execution.get("entry_total_cost_usd"), official=normalized_official,
+        )
+        if item:
+            result.append(item)
+    return result
+
+
 def extract_early_inertia(strategy: str, state: Mapping[str, Any], grid: str):
     result = []
     for timeline in rows(state.get("timelines")):
@@ -186,6 +204,8 @@ def build(contract: Mapping[str, Any], states: Mapping[str, Mapping[str, Any]], 
             found = extract_positions(strategy, state)
         elif kind == "early_inertia":
             found = extract_early_inertia(strategy, state, str(source.get("grid") or ""))
+        elif kind == "lag_receiver":
+            found = extract_lag_receiver(strategy, state)
         else:
             raise ValueError(f"unsupported strategy source kind: {kind}")
         for row in found:

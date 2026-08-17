@@ -23,6 +23,25 @@ def test_atomic_json_is_compact_and_round_trips(tmp_path):
     assert ": " not in raw
 
 
+def test_atomic_json_streams_without_building_a_full_json_string(
+    tmp_path, monkeypatch,
+):
+    path = tmp_path / "state.json"
+    payload = {"observations": [{"value": value} for value in range(50)]}
+
+    monkeypatch.setattr(
+        paper.json,
+        "dumps",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("atomic_json must stream with json.dump")
+        ),
+    )
+
+    paper.atomic_json(path, payload)
+
+    assert json.loads(path.read_text(encoding="utf-8")) == payload
+
+
 def row(
     city: str,
     bucket: str,
@@ -84,6 +103,64 @@ def test_initial_run_baselines_history_without_retroactive_entries() -> None:
     assert state["baseline_observations"] == 1
     assert len(state["seen_opportunity_ids"]) == 1
     assert state["positions"] == []
+
+
+def test_closeout_only_records_fresh_signal_without_opening_position() -> None:
+    state = paper.initial_state(
+        {"rows": []},
+        "2026-07-29T00:00:00+00:00",
+        new_entries_allowed=False,
+    )
+    source = {
+        "rows": [
+            row("Wellington", "12", "12", 0.02, 0.258, "2026-07-29T00:10:00+00:00")
+        ]
+    }
+
+    paper.process_cycle(
+        state,
+        source,
+        "2026-07-29T00:15:00+00:00",
+        new_entries_allowed=False,
+    )
+
+    assert state["positions"] == []
+    assert state["entry_mode"] == paper.ENTRY_MODE_CLOSEOUT_ONLY
+    assert state["observations"][-1]["paper_entry_reason"] == (
+        "closeout_only_new_entry_frozen"
+    )
+    report = paper.build_report(state)
+    assert report["entry_mode"] == paper.ENTRY_MODE_CLOSEOUT_ONLY
+    assert report["summary"]["entry_mode"] == paper.ENTRY_MODE_CLOSEOUT_ONLY
+
+
+def test_closeout_only_still_settles_existing_position() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    early = row("Test", "20", "20", 0.20, 0.40, "2026-07-29T01:00:00+00:00")
+    paper.process_cycle(state, {"rows": [early]}, "2026-07-29T01:05:00+00:00")
+    settled = dict(early)
+    settled["official_token_payout"] = 1.0
+
+    paper.process_cycle(
+        state,
+        {"rows": [settled]},
+        "2026-07-30T01:00:00+00:00",
+        new_entries_allowed=False,
+    )
+
+    assert len(state["positions"]) == 1
+    assert state["positions"][0]["status"] == "closed_official"
+    assert state["entry_mode"] == paper.ENTRY_MODE_CLOSEOUT_ONLY
+
+
+def test_systemd_runs_weatherbuck_paper_closeout_only() -> None:
+    service = (
+        Path(__file__).resolve().parents[1]
+        / "deploy/systemd/weather-weatherbuck-early-paper.service"
+    ).read_text(encoding="utf-8")
+
+    command = next(line for line in service.splitlines() if line.startswith("ExecStart="))
+    assert command.endswith("run_weatherbuck_early_paper.py --closeout-only")
 
 
 def test_observation_counts_distinguish_new_cycle_from_retained_history() -> None:

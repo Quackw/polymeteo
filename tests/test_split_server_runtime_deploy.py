@@ -78,10 +78,17 @@ def test_release_activator_installs_bounded_heavy_context_timer():
 
 def test_state_pull_uses_canonical_executor_host_and_safe_contract():
     puller = read("deploy/bin/pull_executor_state.py")
-    assert 'host = "174.138.0.113"' in puller
+    assert "executor_target()" in puller
+    assert 'target_name != "server174"' in puller
+    assert 'host = str(source["ssh_host"])' in puller
     assert 'manifest.get("shadow_only") is not True' in puller
     assert 'manifest.get("live_trading_allowed") is not False' in puller
     assert "checksum mismatch" in puller
+
+
+def test_state_pull_unit_reads_the_runtime_registry():
+    unit = read("deploy/systemd/weather-executor-state-pull.service")
+    assert "/opt/weather-hunt/new-chat/config/runtime_hosts.json" in unit
 
 
 def test_release_builder_rejects_every_persistent_top_level_directory():

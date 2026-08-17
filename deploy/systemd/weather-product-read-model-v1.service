@@ -1,0 +1,25 @@
+[Unit]
+Description=Polymeteo product read model v1 (read-only consumer boundary)
+After=weather-unified-opportunity-lifecycle-v2.service weather-paper-evidence-health.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-product-read-model-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/product_read_model_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-product-read-model-v1/builder.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_product_read_model_v1.py --contract /opt/weather-hunt/new-chat/config/product_read_model_v1.json --project-root /opt/weather-hunt/new-chat --output /opt/weather-hunt/new-chat/outputs/product_read_model_v1/latest.json
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/product_read_model_v1
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_product_read_model_v1.py /opt/weather-hunt/new-chat/config/product_read_model_v1.json /opt/weather-hunt/new-chat/outputs/unified_opportunity_lifecycle_v2/latest.json /opt/weather-hunt/new-chat/outputs/runtime_code_identity/latest.json /opt/weather-hunt/new-chat/outputs/runtime_topology_audit/latest.json
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env
+MemoryMax=64M
+MemorySwapMax=8M
+CPUQuota=3%

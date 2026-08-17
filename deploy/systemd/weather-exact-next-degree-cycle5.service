@@ -27,5 +27,6 @@ PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
 ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_weather_exact_next_degree_cycle5.py /opt/weather-hunt/new-chat/work/build_pre_reached_next_degree_flip_shadow_v1.py /opt/weather-hunt/new-chat/config/weather_exact_next_degree_cycle5.json /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core/paper_execution_engine_v1.py
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/weather_exact_next_degree_cycle5
 InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

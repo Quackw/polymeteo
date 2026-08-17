@@ -17,5 +17,5 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/etc/weather-hunt/compute_worker_ed25519 /etc/weather-hunt/compute_known_hosts
+ReadOnlyPaths=/etc/weather-hunt/compute_worker_ed25519 /etc/weather-hunt/compute_known_hosts /opt/weather-hunt/new-chat/config/runtime_hosts.json
 ReadWritePaths=/opt/polymeteo_executor/data /opt/polymeteo_executor/runtime /opt/weather-hunt/new-chat/outputs

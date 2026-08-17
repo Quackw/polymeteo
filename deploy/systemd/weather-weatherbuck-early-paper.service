@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 WorkingDirectory=/opt/weather-hunt/new-chat
-ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/run_weatherbuck_early_paper.py
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/run_weatherbuck_early_paper.py --closeout-only
 Nice=15
 IOSchedulingClass=idle
 MemoryMax=256M

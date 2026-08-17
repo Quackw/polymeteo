@@ -303,6 +303,92 @@ def test_runtime_compaction_replaces_duplicate_observed_legs_with_source_receipt
     assert removed["observed_case_full_entry_legs"] == 1
 
 
+def test_runtime_compaction_keeps_only_last_timeline_row_for_settled_cases() -> None:
+    weather_rows = [
+        {"captured_at_utc": f"2026-08-16T06:{minute:02d}:00+00:00"}
+        for minute in range(12)
+    ]
+    state = {
+        "cases": {
+            "settled": {
+                "status": "SETTLED",
+                "weather_timeline": weather_rows,
+                "latest_weather_snapshot": dict(weather_rows[-1]),
+                "entry_execution_passport": {"fully_filled": True},
+                "settlement_evidence": {"official": True},
+            }
+        }
+    }
+
+    removed = weatherbuck_v2.compact_runtime_state(state)
+    case = state["cases"]["settled"]
+
+    assert case["weather_timeline"] == [weather_rows[-1]]
+    assert case["latest_weather_snapshot"] is case["weather_timeline"][-1]
+    assert case["entry_execution_passport"]["fully_filled"] is True
+    assert case["settlement_evidence"]["official"] is True
+    assert removed["weather_timeline"] == 11
+    assert state["runtime_compaction"]["settled_case_history_limit"] == 1
+
+
+def test_settled_dynamic_watch_without_position_closes_without_new_observation() -> None:
+    source = source_case("2026-08-16T04:00:00+00:00")
+    source.update({
+        "settlement_status": "SETTLED",
+        "settled_at_utc": "2026-08-16T07:00:00+00:00",
+        "settlement_token_prices": {},
+    })
+    target = weatherbuck_v2.dynamic_watch_case(
+        "TEST|2026-08-16",
+        source,
+        {
+            "captured_at_utc": "2026-08-16T05:00:00+00:00",
+            "current_temp_c": 30.0,
+        },
+    )
+    timeline_before = list(target["weather_timeline"])
+
+    weatherbuck_v2.update_dynamic_rotation_lane(
+        target,
+        source,
+        {},
+        None,
+        now=datetime(2026, 8, 16, 7, 0, tzinfo=timezone.utc),
+    )
+
+    assert target["status"] == "SETTLED"
+    assert target["dynamic_rotation_lane"]["status"] == (
+        "SETTLED_NO_ACTIVE_POSITION"
+    )
+    assert target["weather_timeline"] == timeline_before
+    assert target["paper_only"] is True
+    assert target["live_order_allowed"] is False
+
+
+def test_settled_dynamic_watch_with_position_keeps_official_payout_math() -> None:
+    source = source_case("2026-08-16T04:00:00+00:00")
+    source.update({
+        "settlement_status": "SETTLED",
+        "settled_at_utc": "2026-08-16T07:00:00+00:00",
+        "settlement_token_prices": {"yes-31": 1.0},
+    })
+    target = weatherbuck_v2.dynamic_watch_case(
+        "TEST|2026-08-16", source, {}
+    )
+    target["dynamic_rotation_lane"].update({
+        "initial_total_cost_usd": 1.05,
+        "active_position": {"token_id": "yes-31", "shares": 4.0},
+    })
+
+    assert weatherbuck_v2.settle_dynamic_watch(target, source) is True
+
+    lane = target["dynamic_rotation_lane"]
+    assert target["status"] == "SETTLED"
+    assert lane["status"] == "SETTLED"
+    assert lane["official_payout_usd"] == 4.0
+    assert lane["settlement_pnl_after_costs_usd"] == 2.95
+
+
 def test_dynamic_rotation_report_keeps_compacted_attempt_counts() -> None:
     result = weatherbuck_v2.dynamic_rotation_results([{
         "dynamic_rotation_lane": {
@@ -464,6 +550,31 @@ def test_first_run_is_strictly_prospective() -> None:
     )
     assert list(state["cases"]) == ["new"]
     assert len(opened) == 1
+
+
+def test_closeout_only_blocks_new_money_and_dynamic_cases() -> None:
+    now = datetime(2026, 7, 27, 10, 10, tzinfo=timezone.utc)
+    prior = {
+        "schema_version": weatherbuck_v2.SCHEMA_VERSION,
+        "research_started_at_utc": "2026-07-27T10:00:00+00:00",
+        "dynamic_heating_started_at_utc": "2026-07-27T10:00:00+00:00",
+        "cases": {},
+        "dynamic_heating_cases": {},
+        "observed_cases": {},
+    }
+    source = {"cases": {"new": source_case("2026-07-27T10:05:00+00:00")}}
+
+    state, opened, observations = weatherbuck_v2.build(
+        source,
+        prior,
+        now=now,
+        allow_new_entries=False,
+    )
+
+    assert state["cases"] == {}
+    assert state["dynamic_heating_cases"] == {}
+    assert opened == []
+    assert observations["closeout_only_new_entry_blocked"] == 1
 
 
 def test_official_settlement_uses_hold_policy_after_costs() -> None:
@@ -838,7 +949,7 @@ def test_weatherbuck_timers_preserve_raw_capture_and_stagger_heavy_v2() -> None:
         root / "ops/polymeteo/systemd/weather-weatherbuck-v2.timer"
     ).read_text(encoding="utf-8")
 
-    assert "OnCalendar=*-*-* *:04,19,34,49:00" in market_timer
+    assert "OnCalendar=*-*-* *:19:00" in market_timer
     assert "OnCalendar=*-*-* *:02:00" in v2_timer
 
 
@@ -848,7 +959,7 @@ def test_market_first_service_is_canonical_paper_only_and_network_isolated() -> 
         root / "ops/polymeteo/systemd/weather-weatherbuck-market-first.service"
     ).read_text(encoding="utf-8")
 
-    assert "build_weatherbuck_market_first.py --control-observation" in service
+    assert "build_weatherbuck_market_first.py --control-observation --closeout-only" in service
     assert "PrivateNetwork=true" in service
     assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs" in service
     assert "MemoryMax=700M" in service

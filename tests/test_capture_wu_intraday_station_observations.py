@@ -683,6 +683,56 @@ def test_priority_overflow_is_explicit_no_evidence_not_false_full_coverage():
     assert overflow == 1
 
 
+def test_priority_overflow_rotates_the_cutoff_tier_instead_of_starving_tail():
+    targets = [
+        {**target(station), "local_date": "2026-08-09"}
+        for station in ("EHAM", "EPWA", "FACT")
+    ]
+    tiers = {
+        (str(row["station"]), str(row["date"])): 0 for row in targets
+    }
+
+    first, cursor, priority_count, overflow = (
+        MODULE.select_priority_then_rotation(
+            targets, priority_tiers=tiers, cursor=0, limit=2,
+        )
+    )
+    second, next_cursor, next_priority_count, next_overflow = (
+        MODULE.select_priority_then_rotation(
+            targets, priority_tiers=tiers, cursor=cursor, limit=2,
+        )
+    )
+
+    assert [row["station"] for row in first] == ["EHAM", "EPWA"]
+    assert [row["station"] for row in second] == ["FACT", "EHAM"]
+    assert cursor == 2
+    assert next_cursor == 1
+    assert (priority_count, overflow) == (3, 1)
+    assert (next_priority_count, next_overflow) == (3, 1)
+
+
+def test_priority_overflow_never_rotates_past_a_higher_tier():
+    targets = [
+        {**target(station), "local_date": "2026-08-09"}
+        for station in ("EHAM", "EPWA", "FACT")
+    ]
+    tiers = {
+        ("EHAM", "2026-08-09"): -1,
+        ("EPWA", "2026-08-09"): 0,
+        ("FACT", "2026-08-09"): 0,
+    }
+
+    selected, cursor, priority_count, overflow = (
+        MODULE.select_priority_then_rotation(
+            targets, priority_tiers=tiers, cursor=1, limit=2,
+        )
+    )
+
+    assert [row["station"] for row in selected] == ["EHAM", "FACT"]
+    assert cursor == 0
+    assert (priority_count, overflow) == (3, 1)
+
+
 def test_missing_target_market_unit_fails_closed_without_request(tmp_path):
     locations = paths(tmp_path)
     row = target()

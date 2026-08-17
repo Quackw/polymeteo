@@ -401,7 +401,7 @@ def test_temporarily_missing_mpmg_market_retries_after_quote_cache_change(
     assert second["last_results"][0]["request_attempt_count"] == 2
 
 
-def test_missing_market_retry_expires_fail_closed(tmp_path: Path) -> None:
+def test_missing_market_retry_survives_half_hour_then_expires_fail_closed(tmp_path: Path) -> None:
     requests = tmp_path / "requests.jsonl"
     requests.write_text(json.dumps(request()) + "\n")
     state = tmp_path / "state.json"
@@ -419,12 +419,25 @@ def test_missing_market_retry_expires_fail_closed(tmp_path: Path) -> None:
     )
     assert first["pending_request_count"] == 1
 
-    expired = module.run_cycle(
+    retained = module.run_cycle(
         requests=requests,
         state_path=state,
         output_dir=output,
         cache=tmp_path / "cache.json",
         reference=NOW + timedelta(minutes=31),
+        ladder_capture=fake_ladder,
+        atomic_builder=lambda source, reference: missing,
+    )
+    assert retained["status_counts"]["NO_EVIDENCE"] == 1
+    assert retained["pending_request_count"] == 1
+    assert retained["last_results"][0]["retry_scheduled"] is True
+
+    expired = module.run_cycle(
+        requests=requests,
+        state_path=state,
+        output_dir=output,
+        cache=tmp_path / "cache.json",
+        reference=NOW + timedelta(hours=6, minutes=1),
         ladder_capture=fake_ladder,
         atomic_builder=lambda source, reference: missing,
     )

@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodic refresh for Polymeteo product read model v1
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=15s
+Persistent=true
+Unit=weather-product-read-model-v1.service
+
+[Install]
+WantedBy=timers.target

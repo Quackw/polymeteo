@@ -106,6 +106,66 @@ def test_evaluation_archive_rejects_conflicting_same_id(tmp_path: Path) -> None:
         module.commit_evaluation_archive(archive, [second])
 
 
+def test_explicit_archive_gap_accounts_for_missing_historical_payloads(tmp_path: Path) -> None:
+    archive = tmp_path / "evaluation_archive.sqlite3"
+    rows = [
+        module._evaluation_archive_record(f"e{index}", {
+            "evaluation_id": f"e{index}",
+            "status": "REJECTED_FINAL",
+            "reasons": ["historical"],
+        })
+        for index in range(2)
+    ]
+    module.commit_evaluation_archive(archive, rows)
+    state = {
+        "evaluation_summary": {
+            "archived_unique_triggers": 5,
+            "status_counts": {"REJECTED_FINAL": 5},
+            "rejection_counts": {"historical": 5},
+        },
+        "evaluation_archive_outbox": [],
+        "active_positions": {"active": {"pnl": 1}},
+        "closed_positions": {"closed": {"pnl": 2}},
+    }
+    before_active = json.dumps(state["active_positions"], sort_keys=True)
+    before_closed = json.dumps(state["closed_positions"], sort_keys=True)
+    source = tmp_path / "recovered.sqlite3"
+    source.write_bytes(archive.read_bytes())
+
+    repaired = module.adopt_evaluation_archive_gap(
+        state, archive, reference=BASE,
+        reason="historical_sqlite_removed_during_runtime_cleanup",
+        source_artifact=str(source), source_sha256=module.sha256_file(source),
+    )
+
+    assert module.validate_evaluation_archive_accounting(archive, repaired) == 2
+    receipt = repaired["evaluation_archive_gap_receipt"]
+    assert receipt["missing_payload_count"] == 3
+    assert receipt["status"] == "NO_EVIDENCE_HISTORICAL_PAYLOAD_GAP"
+    assert repaired["evaluation_archive_committed_count"] == 2
+    assert json.dumps(repaired["active_positions"], sort_keys=True) == before_active
+    assert json.dumps(repaired["closed_positions"], sort_keys=True) == before_closed
+
+
+def test_archive_gap_never_hides_a_new_physical_count_mismatch(tmp_path: Path) -> None:
+    archive = tmp_path / "evaluation_archive.sqlite3"
+    row = module._evaluation_archive_record("e1", {
+        "evaluation_id": "e1", "status": "REJECTED_FINAL", "reasons": [],
+    })
+    module.commit_evaluation_archive(archive, [row])
+    source = tmp_path / "source.sqlite3"
+    source.write_bytes(archive.read_bytes())
+    state = module.adopt_evaluation_archive_gap(
+        {"evaluation_summary": {"archived_unique_triggers": 2}, "evaluation_archive_outbox": []},
+        archive, reference=BASE, reason="known_historical_gap",
+        source_artifact=str(source), source_sha256=module.sha256_file(source),
+    )
+    state["evaluation_summary"]["archived_unique_triggers"] = 3
+
+    with pytest.raises(ValueError, match="physical ids plus explicit gap"):
+        module.validate_evaluation_archive_accounting(archive, state)
+
+
 BASE = datetime(2026, 8, 10, 0, 0, tzinfo=timezone.utc)
 
 

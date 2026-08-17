@@ -441,6 +441,30 @@ def test_runner_cursor_is_idempotent_and_reads_first_new_appended_line(tmp_path)
     assert len(journal) == 1
 
 
+def test_runner_closeout_only_advances_cursor_without_new_flip_entry(tmp_path) -> None:
+    source = tmp_path / "snapshots.jsonl"
+    outputs = tmp_path / "outputs"
+    rows = [
+        snap("2026-07-25T05:00:00Z", 33, 0.60, 34, 0.40),
+        snap("2026-07-25T05:01:00Z", 33, 0.45, 34, 0.55),
+        snap("2026-07-25T05:02:00Z", 33, 0.40, 34, 0.60),
+    ]
+    source.write_text(
+        "".join(json.dumps(row) + "\n" for row in rows),
+        encoding="utf-8",
+    )
+
+    payload = run(outputs, source, closeout_only=True)
+
+    assert payload["input_contract"]["closeout_only"] is True
+    assert payload["summary"]["journal_rows"] == 0
+    assert payload["summary"]["money_positions"] == 0
+    state = json.loads(
+        (outputs / "flip_paper_contract_state.json").read_text(encoding="utf-8")
+    )
+    assert state["cursors"][str(source)] == source.stat().st_size
+
+
 def test_read_jsonl_bounded_batch_keeps_cursor_at_next_unread_row(tmp_path) -> None:
     from work.run_flip_paper_shadow import read_jsonl
 

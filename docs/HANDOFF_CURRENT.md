@@ -1,5 +1,68 @@
 # Current Handoff
 
+## Дополнение 2026-08-17: Productization Gate и единый read-only product contract
+
+- На server68 активирован `weather-product-read-model-v1`: единственная
+  поддерживаемая read-only граница для будущих сайта и Telegram.
+- Источник: `outputs/unified_opportunity_lifecycle_v2/latest.json`; runtime proof
+  берётся из code identity и topology audit. Стратегии напрямую продуктом не
+  читаются.
+- Server68 proof: runtime identity `PROVEN`, topology `PROVEN` (89/89),
+  111 canonical entrypoints matched, 0 unregistered, 0 hash mismatch,
+  0 shared write targets, 0 external side-effect units.
+- Product system status `PROVEN`; profit evidence остаётся `NO_EVIDENCE`
+  (0/20 independent official closes). Official settlement, paper TP и open mark
+  физически разделены; cross-strategy PnL отсутствует.
+- Cloudflare status exporter возвращён в канонический репозиторий и явно
+  помечен `legacy_infrastructure_health_only`, не product API.
+- Старые позиции и closeout-контуры не удалялись. Live/orders/risk/Telegram
+  outbound остаются выключены.
+- Детали: `docs/POLYMETEO_PRODUCTIZATION_GATE_2026-08-17.md` и
+  `config/product_component_registry_v1.json`.
+
+## Дополнение 2026-08-17: Unified Opportunity Lifecycle v2 активирован на server68
+
+- Новый forward-only владелец paper-возможности активирован на
+  `server68:/opt/weather-hunt/new-chat` без изменения Cycle 4/5/6.
+- Activation boundary: `2026-08-17T18:02:36.150170+00:00`.
+- При инициализации 42 уже существовавших entry receipts зафиксированы как
+  baseline; backfill-позиций, капитала и PnL не создано.
+- Два первых canary-прохода завершились с `Result=success`, `ExecMainStatus=0`;
+  пик памяти второго прохода 57,294,848 bytes. Path и timer enabled/active,
+  периодический catch-up — 5 минут.
+- Локальные и server68 SHA-256 совпали: contract
+  `e6f943822555b2058dede39e12f8a1b5f1ced1e5df2d6e54a722a0009f4bed60`,
+  owner code
+  `980239827d9fbd3fcf924f0b51b80341764ff2a713d4a48cbd21397b140c8065`.
+- Новый state на момент canary: receipts 0, economic events 0, ledger rows 0,
+  `profit_proven=false`. Это корректный чистый старт, а не отсутствие работы.
+- Локальный suite после реализации: `5943 passed`, `29 skipped`, `0 failed`,
+  плюс 180 subtests. Live, orders, risk и Telegram не менялись.
+- Узкий backup pre-state:
+  `.repair-backups/unified-lifecycle-v2-20260817T1805Z`.
+- Два ранее существовавших failed units (`weather-hunt-healthcheck.service`,
+  `weather-paper-evidence-health.service`) остались без изменения и не вызваны
+  этим deploy.
+
+## Дополнение 2026-08-17: adaptive minimum receiver paper v1
+
+- Фиксированный `$1` больше не является окончательным отказом для отдельной
+  новой forward-only paper-линии. Если `$1` не набирает exchange minimum,
+  контур покупает ровно минимальное число shares по причинному стакану.
+- Сохраняются полный VWAP, комиссия, положительный after-cost edge, чистая
+  settlement authority, generation identity и общий предел `$5.25`.
+- Старые Cycle 4/5/6 состояния и результаты не переписаны. Новая activation
+  boundary server68: `2026-08-17T11:45:03.884377+00:00`.
+- Историческая проверка 15–17 августа нашла 15 уникальных station-day, где
+  fixed `$1` не проходил minimum, а exact-minimum receipt был PROVEN. Это
+  доказывает реальность блокера, но не прибыльность новой линии.
+- Локальный suite: `5932 passed`, `29 skipped`, `0 failed`, плюс 180 subtests.
+  Server68 runtime identity: `267/267 PROVEN`; новый path/timer active/enabled,
+  первый post-activation natural generation обработан успешно, входов пока 0.
+- Live, orders, risk и Telegram не менялись. Official settlement, paper TP и
+  open mark по-прежнему считаются отдельно; economic dedup включает новую
+  линию как независимую альтернативу.
+
 > Внимание: этот большой файл хранит историческую передачу июня. Актуальная
 > проверенная точка входа на 2026-07-29 находится в
 > `docs/CURRENT_TASK_HANDOFF_2026-07-29.md`. Канонический локальный проект:
@@ -10555,3 +10618,131 @@ TG/live gates.
   69% used with 24 GiB available, about 2.7 GiB RAM available, and no failed
   systemd units. Live trading, orders, risk, Telegram, and decision influence
   were not changed.
+
+## 2026-08-17 — Pre-rotation market-lag receiver v1
+
+- Добавлен отдельный forward-only paper/shadow контур
+  `pre_rotation_market_lag_receiver_v1`. Он не выбирает далёкий финальный
+  градус: target — ровно settlement-authorized достигнутая корзина, пока
+  прежний market leader всё ещё лидирует и target ещё не сделал trade-through.
+- Frozen entry требует чистую authority/identity, aligned atomic generation,
+  продолжающийся нагрев, causal ask 1–20¢, полный `$10 VWAP`, глубину и minimum
+  order. Один station/date создаёт не более одного экономического риска.
+- Слой отдельно ведёт lag-to-rotation, TP25/50/90, official settlement и open
+  mark. Эти линии не складываются; новая стратегия добавлена как optional
+  source в общий station/date/token economic dedup.
+- Activation выполняется только после server canary; старые случаи могут
+  использоваться для разработки, но не для доказательства. До 20 official
+  closes и 10 causal windows статус остаётся `COLLECTING`; profit не proven.
+- Контракт и systemd остаются paper/shadow-only, offline и resource-bounded.
+  Live trading, orders, risk, Telegram и decision influence не включались.
+- Server68 activation boundary: `2026-08-17T09:33:07.166347+00:00`, baseline
+  generation `6de84f96-4f6b-467d-ab33-65361ab75a8c`. Initialization сначала
+  fail-closed отклонила несовпадающие поколения, затем приняла выровненный
+  snapshot без backfill. Первый canary: exit 0, 0 opportunities, 0 TP, 0
+  official closes, `COLLECTING`; path/timer enabled и active.
+- Итоговый runtime identity на server68: `PROVEN 253/253`. Локальный полный
+  suite после реализации: `5905 passed, 29 skipped, 180 subtests passed`, 0
+  failures. Backup развёртывания:
+  `/opt/weather-hunt/backups/pre-rotation-lag-receiver-20260817T0935Z/`.
+- Отдельный незакрытый runtime-хвост: старый closeout-only
+  `weather-reprice-strategy-lab-v1` иногда падает с
+  `evaluation archive count mismatch after cycle`; это не меняет activation или
+  state нового lag receiver, но требует отдельного ремонта архивного счётчика.
+
+## 2026-08-17 — Weather reprice legacy archive repair
+
+- Хвост `weather-reprice-strategy-lab-v1` закрыт без изменения формулы,
+  позиций или PnL. Причиной падения был удалённый ранее SQLite evaluation
+  archive при сохранённом логическом summary: 43,205 archived evaluations.
+- Из доступных server68 backup восстановлена последняя доказанная SQLite-копия:
+  23,193 payload rows, `PRAGMA integrity_check=ok`, SHA256
+  `250da68146a1998110a79364c042b90d2a90723bc969e09b8085e6e6b1a16d6b`.
+  Оставшиеся 20,012 payload rows отсутствуют во всех найденных копиях и честно
+  помечены sealed receipt `NO_EVIDENCE_HISTORICAL_PAYLOAD_GAP`; они не были
+  выдуманы или восстановлены из будущих данных.
+- Accounting invariant теперь требует:
+  `physical SQLite rows + sealed historical gap == logical archived summary`.
+  Новый непредусмотренный рассинхрон по-прежнему fail-closed; существующая
+  квитанция не может маскировать новый разрыв.
+- Server canary завершился exit 0: 0 active, 3,663 closed, 0 new actions,
+  0 new observations. Хеши `active_positions` и `closed_positions` совпали с
+  pre-repair backup; следовательно, paper positions и PnL не изменились.
+- После canary unit снова disabled/inactive согласно frozen retired manifest:
+  открытых позиций нет и lifecycle work не осталось. Runtime topology вернулся
+  из `BROKEN` в `NO_EVIDENCE`; единственный остаток — ранее известный
+  unregistered `polymeteo-cloudflare-status-68`, не относящийся к reprice.
+- Runtime identity: `PROVEN 253/253`. Локальный полный suite:
+  `5907 passed, 29 skipped, 180 subtests passed`, 0 failures. Server backup:
+  `/opt/weather-hunt/backups/reprice-archive-gap-repair-20260817T0950Z/`.
+- Граница безопасности сохранена: paper/shadow-only; live trading, orders,
+  risk, Telegram и decision influence не включались. Этот ремонт не создаёт
+  новые входы и не доказывает прибыль — он возвращает воспроизводимость
+  исторического closeout-only контура и не позволяет скрывать потерю архива.
+
+## 2026-08-17 — Opportunity Lifecycle v1
+
+- Добавлен единый read-only lifecycle board поверх существующих
+  `weather_confirmed_transition_cycle6_v1`,
+  `weather_confirmed_rotation_cycle6_v1` и
+  `pre_rotation_market_lag_receiver_v1`. Это не новый цикл и не новая формула:
+  consumer не выбирает корзину и не пишет обратно в стратегии.
+- Карточка связывает station jump/authorized max, выбранную корзину, causal
+  generation и authority, rotation/lag proof, market/limit вход или точную
+  причину отказа, TP25/50/90, open mark и official settlement. Все outcome
+  линии остаются раздельными и не складываются.
+- Экономические пересечения группируются по `station|local_date|token_id`, но
+  cross-strategy PnL физически отсутствует (`null`) по frozen accounting
+  contract. Source-state SHA256 сохраняется для воспроизводимости.
+- Первый server68 snapshot: 8 lifecycle cards / 8 unique risks / 0 overlaps;
+  3 official closes, 1 open executable mark и 4 выбранных корзины без market
+  entry из-за `market_average_price_outside_band`.
+- Первый canary fail-closed обнаружил отсутствующий pre-created namespace write
+  directory; tmpfiles-контракт исправлен и покрыт тестом. Повторный canary exit
+  0. SHA256 всех трёх source state до/после совпали — слой доказанно read-only.
+- Runtime identity `PROVEN 259/259`; topology: 85 `PROVEN`, только прежний
+  Cloudflare-status остаётся `NO_EVIDENCE`. Полный локальный suite:
+  `5915 passed, 29 skipped, 180 subtests passed`, 0 failures. Backup:
+  `/opt/weather-hunt/backups/opportunity-lifecycle-v1-pre-20260817/`.
+- Подробный контракт и proof capsule:
+  `docs/OPPORTUNITY_LIFECYCLE_V1_2026-08-17.md`. Live trading, orders, risk,
+  Telegram и decision influence не включались.
+# 2026-08-17 — paper execution engine v1 closure
+
+- Common pure paper-execution arithmetic was centralized in
+  `core/paper_execution_engine_v1.py` without changing strategy selection,
+  activation boundaries, stake sizes, market/limit gates, or TP activation.
+- Migrated consumers cover Cycle 6 transition, Cycle 6 rotation, the
+  pre-rotation market-lag receiver, the pre-reached shadow, and Cycle 5 evidence
+  split-depth accounting.  Strategy-specific policy remains separate.
+- Fresh local proof: 5921 passed, 29 skipped, 180 subtests passed, 0 failed.
+- Fresh server68 proof: 1254 compatibility comparisons / 0 mismatches; cloned
+  closeout-only canary preserved all opportunity/entry economics; runtime
+  identity 261/261 PROVEN; failed units 0.
+- Runtime topology remains 85 PROVEN / 1 unrelated pre-existing NO_EVIDENCE
+  (`polymeteo-cloudflare-status-68.service`).  Disk is 69% used with about 25 GB
+  free; no live trading, orders, risk, or Telegram were enabled.
+- Full proof and preserved policy matrix:
+  `docs/PAPER_EXECUTION_ENGINE_V1_2026-08-17.md`.
+
+## 2026-08-17 — station-jump observation-to-lifecycle bridge repair
+
+- Закрыт архитектурный разрыв между отдельным
+  `station_jump_transition_lifecycle_v1` и общей картой
+  `opportunity_lifecycle_v1`. Общая карта теперь импортирует уже рассчитанные
+  владельцем позиции entry/open executable mark/TP25/official fallback и не
+  пересчитывает их второй формулой.
+- После server68 canary общая карта выросла с 10 до 281 карточки: 271 карточка
+  пришла из station-jump lifecycle (включая 19 активных и его исторические
+  закрытия). Экономический риск по-прежнему дедуплицируется как
+  `station|local_date|token_id`; combined cross-strategy PnL остаётся `null`.
+- Временная неполнота atomic identity больше не выбрасывает кандидата через
+  30 минут. Fail-closed quarantine теперь bounded до 6 часов / 72 попыток.
+  При восстановлении используется только свежий causal стакан; старая цена
+  задним числом не превращается в paper-entry. После исчерпания окна результат
+  остаётся `BROKEN/NO_EVIDENCE`, settlement-защита не ослаблена.
+- Runtime canary: service exit 0, path active, atomic path active; deployed
+  hashes совпали с local для contract/consumer/atomic worker. Backup:
+  `/opt/weather-hunt/backups/lifecycle-bridge-20260817T124310Z/`.
+- Свежий полный suite: `5933 passed, 29 skipped, 180 subtests passed`, 0 failed.
+  Live trading, orders, risk, Telegram и decision influence не включались.

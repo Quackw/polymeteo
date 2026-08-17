@@ -1,0 +1,11 @@
+[Unit]
+Description=Run WeatherBuck market-first closeout-only paper research hourly
+
+[Timer]
+OnCalendar=*-*-* *:19:00
+AccuracySec=20s
+RandomizedDelaySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

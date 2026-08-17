@@ -27,5 +27,5 @@ def test_missed_opportunity_service_is_bounded_paper_shadow_only() -> None:
 
 def test_missed_opportunity_timer_is_slow_and_persistent() -> None:
     text = TIMER.read_text(encoding="utf-8")
-    assert "OnUnitActiveSec=15min" in text
+    assert "OnUnitActiveSec=1h" in text
     assert "Persistent=true" in text

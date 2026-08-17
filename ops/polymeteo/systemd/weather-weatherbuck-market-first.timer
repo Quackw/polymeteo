@@ -1,8 +1,8 @@
 [Unit]
-Description=Run lightweight WeatherBuck market-first paper research every fifteen minutes
+Description=Run WeatherBuck market-first closeout-only paper research hourly
 
 [Timer]
-OnCalendar=*-*-* *:04,19,34,49:00
+OnCalendar=*-*-* *:19:00
 AccuracySec=20s
 RandomizedDelaySec=5s
 Persistent=true

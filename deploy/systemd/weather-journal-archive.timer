@@ -6,6 +6,7 @@ Description=Daily closed weather journal archive
 # completed journal was still held open by a reader during an earlier pass.
 OnCalendar=*-*-* 00:10:00 UTC
 OnCalendar=*-*-* 04:10:00 UTC
+OnCalendar=*-*-* 06:10:00 UTC
 OnCalendar=*-*-* 08:10:00 UTC
 OnCalendar=*-*-* 12:10:00 UTC
 OnCalendar=*-*-* 16:10:00 UTC

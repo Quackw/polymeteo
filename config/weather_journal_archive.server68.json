@@ -36,6 +36,13 @@
       "date_regex": "airport_degree_transition_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$"
     },
     {
+      "name": "source_aligned_v12_terminal_journal",
+      "directory": "outputs/source_aligned_v12_shadow/journal",
+      "glob": "decisions_*.jsonl",
+      "date_regex": "decisions_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
+      "hot_days": 0
+    },
+    {
       "name": "degree_transition_census_archive",
       "directory": "outputs/degree_transition_fee_v4/census_archive",
       "glob": "prefilter_signals.*.jsonl",

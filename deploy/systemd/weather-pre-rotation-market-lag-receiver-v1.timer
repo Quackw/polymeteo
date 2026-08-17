@@ -1,0 +1,11 @@
+[Unit]
+Description=Periodic fallback for pre-rotation market-lag receiver
+
+[Timer]
+OnCalendar=*:9/15
+Persistent=true
+RandomizedDelaySec=20
+Unit=weather-pre-rotation-market-lag-receiver-v1.service
+
+[Install]
+WantedBy=timers.target

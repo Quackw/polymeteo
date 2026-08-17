@@ -52,6 +52,8 @@ PAPER_STAKE_USD = 1.0
 FEE_RATE = 0.05
 REPLACEMENT_MAX_QUOTE_AGE_SECONDS = 300.0
 REPLACEMENT_MIN_SCORE_IMPROVEMENT = 0.15
+ENTRY_MODE_ENABLED = "FORWARD_ENTRIES_ENABLED"
+ENTRY_MODE_CLOSEOUT_ONLY = "CLOSEOUT_ONLY_MARGINAL_VALUE_UNPROVEN"
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -65,22 +67,20 @@ def read_json(path: Path) -> dict[str, Any]:
 def atomic_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     incoming = path.with_name(path.name + ".incoming")
-    incoming.write_text(
-        # This state is rewritten every 15 minutes and can contain tens of
-        # thousands of preserved observations. Pretty-printing duplicated
-        # the same evidence into very large state/report writes and could
-        # exceed the paper unit's 180 second deadline under idle I/O
-        # scheduling. Compact JSON preserves the exact data contract while
-        # materially reducing bytes, allocation pressure, and write time.
-        json.dumps(
+    # This state is tens of megabytes.  ``json.dumps`` first allocated one
+    # equally large Python string while the decoded state and report graphs
+    # were both still resident, pushing the 256 MB paper observer into heavy
+    # swap.  Stream the identical compact JSON contract to the incoming file
+    # so atomic replacement no longer needs that full-size transient copy.
+    with incoming.open("w", encoding="utf-8") as stream:
+        json.dump(
             value,
+            stream,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
         )
-        + "\n",
-        encoding="utf-8",
-    )
+        stream.write("\n")
     os.replace(incoming, path)
 
 
@@ -428,7 +428,12 @@ def calculated_replacement(
     )
 
 
-def initial_state(source: dict[str, Any], started_at_utc: str) -> dict[str, Any]:
+def initial_state(
+    source: dict[str, Any],
+    started_at_utc: str,
+    *,
+    new_entries_allowed: bool = True,
+) -> dict[str, Any]:
     state = empty_state()
     state.update(
         {
@@ -453,6 +458,11 @@ def initial_state(source: dict[str, Any], started_at_utc: str) -> dict[str, Any]
             "live_permission": False,
             "telegram_permission": False,
             "order_permission": False,
+            "entry_mode": (
+                ENTRY_MODE_ENABLED
+                if new_entries_allowed
+                else ENTRY_MODE_CLOSEOUT_ONLY
+            ),
         }
     )
     return state
@@ -670,6 +680,8 @@ def process_cycle(
     state: dict[str, Any],
     source: dict[str, Any],
     cycle_at_utc: str,
+    *,
+    new_entries_allowed: bool = True,
 ) -> list[dict[str, Any]]:
     journal: list[dict[str, Any]] = []
     rows = [row for row in source.get("rows") or [] if isinstance(row, dict)]
@@ -679,6 +691,9 @@ def process_cycle(
         state["observations_seen_after_baseline"] = 0
         state["new_observations_last_cycle"] = 0
         state["observation_counter_started_at_utc"] = cycle_at_utc
+    state["entry_mode"] = (
+        ENTRY_MODE_ENABLED if new_entries_allowed else ENTRY_MODE_CLOSEOUT_ONLY
+    )
     update_existing_positions(state, rows, journal, cycle_at_utc)
     _, market_books, _ = build_latest_books(rows)
     seen = set(str(value) for value in state.get("seen_opportunity_ids") or [])
@@ -721,6 +736,8 @@ def process_cycle(
     grouped: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
     for row, is_transition, book in new_rows:
         reason = opening_reason(row, book)
+        if reason is None and not new_entries_allowed:
+            reason = "closeout_only_new_entry_frozen"
         observation = {
             "event": (
                 "early_value_state_transition"
@@ -994,7 +1011,9 @@ def build_report(state: dict[str, Any]) -> dict[str, Any]:
         "generated_at_utc": state.get("updated_at_utc"),
         "prospective_started_at_utc": state.get("started_at_utc"),
         "paper_only": True,
+        "entry_mode": state.get("entry_mode", ENTRY_MODE_ENABLED),
         "summary": {
+            "entry_mode": state.get("entry_mode", ENTRY_MODE_ENABLED),
             "baseline_observations_not_opened": state.get("baseline_observations", 0),
             "new_observations_last_cycle": int(
                 state.get("new_observations_last_cycle") or 0
@@ -1046,6 +1065,7 @@ def render(report: dict[str, Any]) -> str:
         "# WeatherBuck: ранний бумажный вход",
         "",
         f"- начало новой выборки: `{report.get('prospective_started_at_utc')}`",
+        f"- режим входов: `{summary['entry_mode']}`",
         f"- старых наблюдений только в базе: `{summary['baseline_observations_not_opened']}`",
         f"- новых наблюдений за последний цикл: `{summary['new_observations_last_cycle']}`",
         "- наблюдений с начала точного счётчика: "
@@ -1083,13 +1103,25 @@ def render(report: dict[str, Any]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outputs", type=Path, default=OUT)
+    parser.add_argument(
+        "--closeout-only",
+        action="store_true",
+        help=(
+            "freeze all new/replacement paper entries while continuing quote, "
+            "TP-lane, and official-settlement accompaniment of existing positions"
+        ),
+    )
     args = parser.parse_args()
     source = read_json(args.outputs / SOURCE_FILENAME)
     now = utc_now()
     state_path = args.outputs / STATE_FILENAME
     state = read_json(state_path)
     if state.get("schema_version") != SCHEMA:
-        state = initial_state(source, now)
+        state = initial_state(
+            source,
+            now,
+            new_entries_allowed=not args.closeout_only,
+        )
         journal = [
             {
                 "event": "prospective_baseline_created",
@@ -1098,7 +1130,12 @@ def main() -> int:
             }
         ]
     else:
-        journal = process_cycle(state, source, now)
+        journal = process_cycle(
+            state,
+            source,
+            now,
+            new_entries_allowed=not args.closeout_only,
+        )
     report = build_report(state)
     atomic_json(state_path, state)
     atomic_json(args.outputs / REPORT_FILENAME, report)
