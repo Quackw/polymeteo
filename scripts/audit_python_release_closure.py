@@ -32,7 +32,7 @@ def normalized_path(value: str, *, parent: Path) -> str | None:
     return None
 
 
-def import_paths(tree: ast.AST) -> Iterable[str]:
+def import_paths(tree: ast.AST, *, parent: Path) -> Iterable[str]:
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom) and node.module:
             if node.module in LOCAL_PACKAGES:
@@ -40,6 +40,8 @@ def import_paths(tree: ast.AST) -> Iterable[str]:
                     yield f"{node.module}/{alias.name.replace('.', '/')}.py"
             elif node.module.split(".", 1)[0] in LOCAL_PACKAGES:
                 yield node.module.replace(".", "/") + ".py"
+            elif "." not in node.module and node.module.startswith("weather_"):
+                yield (parent / f"{node.module}.py").as_posix()
         elif isinstance(node, ast.Import):
             for alias in node.names:
                 if alias.name.split(".", 1)[0] in LOCAL_PACKAGES:
@@ -63,7 +65,14 @@ def string_paths(tree: ast.AST, *, parent: Path) -> Iterable[str]:
             if isinstance(value, ast.BinOp) and isinstance(value.op, ast.Div):
                 return collect(value.left) and collect(value.right)
             if isinstance(value, ast.Name):
-                mapping = {"ROOT": "", "WORK": "work", "SCRIPTS": "scripts"}
+                mapping = {
+                    "ROOT": "",
+                    "root": "",
+                    "WORK": "work",
+                    "work": "work",
+                    "SCRIPTS": "scripts",
+                    "scripts": "scripts",
+                }
                 if value.id in mapping:
                     parts.append(mapping[value.id])
                     return True
@@ -146,7 +155,7 @@ def main() -> int:
         except (OSError, SyntaxError, UnicodeError) as exc:
             parse_errors[relative] = f"{type(exc).__name__}: {exc}"
             continue
-        dependencies = set(import_paths(tree))
+        dependencies = set(import_paths(tree, parent=Path(relative).parent))
         dependencies.update(string_paths(tree, parent=Path(relative).parent))
         dependencies.discard(relative)
         edges[relative] = sorted(dependencies)

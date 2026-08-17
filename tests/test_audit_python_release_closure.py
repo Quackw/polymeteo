@@ -83,3 +83,23 @@ def test_tracked_manifest_prevents_untracked_file_from_proving_release(tmp_path:
 
     assert completed.returncode == 1
     assert payload["fallback_only"] == ["work/helper.py"]
+
+
+def test_follows_release_local_bare_import_and_lowercase_work_path(tmp_path: Path):
+    project = tmp_path / "project"
+    (project / "work").mkdir(parents=True)
+    (project / "work" / "root.py").write_text(
+        'from weather_csv_io import read_csv_snapshot\nwork = project / "work"\n'
+        'STEP = work / "build_child.py"\n',
+        encoding="utf-8",
+    )
+    (project / "work" / "weather_csv_io.py").write_text(
+        "def read_csv_snapshot(): return []\n", encoding="utf-8"
+    )
+    (project / "work" / "build_child.py").write_text("VALUE = 1\n", encoding="utf-8")
+
+    completed, payload = run(tmp_path, project, "work/root.py\n")
+
+    assert completed.returncode == 0
+    assert payload["status"] == "PROVEN"
+    assert payload["closure_count"] == 3
