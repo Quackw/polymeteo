@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0d0e">
+  <title>Polymeteo Weather Edge</title>
+  <link rel="preconnect" href="https://unpkg.com">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true"><span>P</span></div>
+        <div>
+          <div class="brand-name">POLYMETEO</div>
+          <div class="brand-sub">WEATHER EDGE TERMINAL</div>
+        </div>
+      </div>
+      <nav class="view-tabs" aria-label="Разделы">
+        <button class="view-tab active" data-view="overview">Обзор</button>
+        <button class="view-tab" data-view="markets">Рынки</button>
+        <button class="view-tab" data-view="strategy">Стратегии</button>
+        <button class="view-tab" data-view="system">Система</button>
+      </nav>
+      <div class="topbar-status">
+        <div class="live-state"><span class="live-dot"></span><span id="liveLabel">LIVE DATA</span></div>
+        <div class="sync-copy"><span id="syncTime">Синхронизация...</span><small id="syncAge">—</small></div>
+        <button class="icon-button" id="refreshButton" title="Обновить данные" aria-label="Обновить данные"><i data-lucide="refresh-cw"></i></button>
+      </div>
+    </header>
+
+    <aside class="rail" aria-label="Навигация">
+      <button class="rail-button active" data-view="overview" title="Обзор"><i data-lucide="layout-dashboard"></i></button>
+      <button class="rail-button" data-view="markets" title="Рынки"><i data-lucide="list-filter"></i></button>
+      <button class="rail-button" data-view="strategy" title="Стратегии"><i data-lucide="waypoints"></i></button>
+      <button class="rail-button" data-view="system" title="Система"><i data-lucide="activity"></i></button>
+      <div class="rail-spacer"></div>
+      <button class="rail-button" id="themeButton" title="Изменить контраст"><i data-lucide="sun-medium"></i></button>
+    </aside>
+
+    <main class="workspace">
+      <section class="view active" id="view-overview">
+        <div class="command-strip">
+          <div class="decision-block">
+            <span class="eyebrow">РЕШЕНИЕ СИСТЕМЫ</span>
+            <strong id="systemDecision">Загрузка...</strong>
+          </div>
+          <div class="metric"><span>Paper идеи</span><strong id="metricIdeas">—</strong><small>с исполнимым стаканом</small></div>
+          <div class="metric"><span>Быстрый радар</span><strong id="metricWatch">—</strong><small>требуют внимания</small></div>
+          <div class="metric"><span>Execution proof</span><strong id="metricProof">—</strong><small>снимков стакана</small></div>
+          <div class="metric"><span>Открыто paper</span><strong id="metricOpen">—</strong><small>ждут результата</small></div>
+          <div class="money-lock" id="moneyLock"><i data-lucide="lock-keyhole"></i><div><span>REAL MONEY</span><strong>OFF</strong></div></div>
+        </div>
+
+        <div class="overview-grid">
+          <section class="map-panel panel">
+            <div class="panel-heading overlay-heading">
+              <div><span class="eyebrow">ГЛОБАЛЬНОЕ ПОКРЫТИЕ</span><h1>Живой погодный радар</h1></div>
+              <div class="map-tools">
+                <div class="segmented" id="regionFilter">
+                  <button class="active" data-region="all">Все</button>
+                  <button data-region="asia">Азия</button>
+                  <button data-region="europe">Европа</button>
+                  <button data-region="americas">Америка</button>
+                </div>
+                <button class="icon-button light" id="fitMap" title="Показать все города"><i data-lucide="scan"></i></button>
+              </div>
+            </div>
+            <div id="map" aria-label="Карта погодных рынков"></div>
+            <div class="map-legend">
+              <span><i class="legend-dot paper"></i>Paper идея</span>
+              <span><i class="legend-dot watch"></i>Наблюдение</span>
+              <span><i class="legend-dot blocked"></i>Проблема</span>
+              <span><i class="legend-dot quiet"></i>Спокойно</span>
+            </div>
+          </section>
+
+          <section class="queue-panel panel">
+            <div class="panel-heading">
+              <div><span class="eyebrow">ПРИОРИТЕТ СЕЙЧАС</span><h2>Очередь внимания</h2></div>
+              <span class="count-badge" id="queueCount">0</span>
+            </div>
+            <div class="queue-controls">
+              <label class="search-field"><i data-lucide="search"></i><input id="queueSearch" type="search" placeholder="Город или станция"></label>
+              <button class="filter-button active" id="paperOnlyButton"><i data-lucide="crosshair"></i><span>Главное</span></button>
+            </div>
+            <div id="actionQueue" class="action-queue"></div>
+          </section>
+        </div>
+
+        <section class="market-tape panel">
+          <div class="panel-heading tape-heading">
+            <div><span class="eyebrow">РЫНОЧНЫЙ СРЕЗ</span><h2>Города и ближайшие корзины</h2></div>
+            <div class="tape-summary"><span id="visibleCount">0</span> из <span id="cityCount">0</span> городов</div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Город</th><th>Режим</th><th>Факт</th><th>Прогноз</th><th>Корзина</th><th>Ask</th><th>Источник</th><th>Возраст</th><th></th></tr></thead>
+              <tbody id="marketRows"></tbody>
+            </table>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="view-markets">
+        <div class="view-header"><div><span class="eyebrow" id="cityCoverage">ГОРОДА</span><h1>Рынки температуры</h1><p>Факт, прогноз, корзина и реальная цена в одном ряду.</p></div><label class="search-field wide"><i data-lucide="search"></i><input id="marketSearch" type="search" placeholder="Поиск по городу, ICAO или корзине"></label></div>
+        <div class="market-layout">
+          <section class="panel market-list-panel"><div class="list-toolbar"><div class="segmented" id="marketLevelFilter"><button class="active" data-level="all">Все</button><button data-level="paper">Paper</button><button data-level="watch">Watch</button><button data-level="blocked">Проблемы</button></div><span id="marketResultCount">0 рынков</span></div><div id="marketCards" class="market-cards"></div></section>
+          <aside class="panel city-inspector" id="cityInspector"></aside>
+        </div>
+      </section>
+
+      <section class="view" id="view-strategy">
+        <div class="view-header"><div><span class="eyebrow">RESEARCH PIPELINE</span><h1>Стратегии и доказательства</h1><p>Здесь гипотеза становится повторяемой системой или честно отправляется в архив.</p></div><div class="readiness-pill" id="strategyReadiness">0 / 20 случаев</div></div>
+        <div class="strategy-feature">
+          <div class="strategy-main">
+            <div class="strategy-title"><div class="strategy-icon"><i data-lucide="trending-up"></i></div><div><span class="eyebrow">TRAJECTORY EDGE RADAR V2</span><h2>Подтверждённый прогрев до движения рынка</h2></div></div>
+            <p class="strategy-thesis">Ищем exact YES по 1–30¢ после начала реального прогрева: свежий факт, локальное дневное окно, поддержка минимум двух моделей и исполнимый стакан.</p>
+            <div class="rule-flow"><div><span>01</span><strong>Факт свежий</strong><small>температура уже растёт</small></div><i data-lucide="arrow-right"></i><div><span>02</span><strong>05:30–16:00</strong><small>реальное местное время</small></div><i data-lucide="arrow-right"></i><div><span>03</span><strong>≥2 модели</strong><small>поддерживают exact bucket</small></div><i data-lucide="arrow-right"></i><div><span>04</span><strong>TP +25%</strong><small>выход подтверждён глубиной</small></div></div>
+          </div>
+          <aside class="strategy-score"><span>Policy paper PnL</span><strong id="trajectoryPnl">$0.00</strong><small>$1 на каждый вход</small><div class="score-progress"><span id="trajectoryProgress"></span></div><p id="trajectoryStatus">Ждём независимые случаи</p></aside>
+        </div>
+        <section class="panel arbiter-panel">
+          <div class="panel-heading arbiter-heading"><div><span class="eyebrow">STRATEGY LEDGER</span><h2>Единый учёт без двойного PnL</h2></div><div class="arbiter-summary"><span id="ledgerCount">0 позиций</span><strong id="ledgerOverlap">0 дублей</strong><small>совокупный PnL не складывается</small></div></div>
+          <div id="ledgerRows" class="strategy-rows"></div>
+        </section>
+        <section class="panel arbiter-panel">
+          <div class="panel-heading arbiter-heading"><div><span class="eyebrow">THREE-BUCKET LADDER</span><h2>Предыдущая + модель + следующая</h2></div><div class="arbiter-summary"><span id="ladderCount">0 портфелей</span><strong id="ladderPnl">$0.00</strong><small>$1 на каждую ступень</small></div></div>
+          <div class="arbiter-columns"><span>Город</span><span>Bucket</span><span>Ask</span><span>Результат</span><span>Статус</span></div>
+          <div id="ladderRows" class="arbiter-rows"></div>
+        </section>
+        <section class="panel arbiter-panel">
+          <div class="panel-heading arbiter-heading"><div><span class="eyebrow">UNIFIED SHADOW ARBITER</span><h2>Сценарии из разбора рынка</h2></div><div class="arbiter-summary"><span id="arbiterCount">0 причинных</span><strong id="arbiterPnl">$0.00</strong><small>зафиксированный paper PnL</small></div></div>
+          <div class="arbiter-columns"><span>Город и режим</span><span>Цель</span><span>Вход</span><span>Результат</span><span>Статус</span></div>
+          <div id="arbiterRows" class="arbiter-rows"></div>
+        </section>
+        <div class="strategy-grid"><section class="panel"><div class="panel-heading"><div><span class="eyebrow">TRAJECTORY EDGE</span><h2>Причинные paper-входы</h2></div></div><div id="trajectoryCases" class="case-list"></div></section><section class="panel"><div class="panel-heading"><div><span class="eyebrow">ВСЕ НАПРАВЛЕНИЯ</span><h2>Состояние исследований</h2></div></div><div id="strategyRows" class="strategy-rows"></div></section></div>
+      </section>
+
+      <section class="view" id="view-system">
+        <div class="view-header"><div><span class="eyebrow">READ-ONLY OPERATIONS</span><h1>Состояние системы</h1><p>Свежесть контуров, защита данных и причины, почему деньги остаются выключены.</p></div><button class="command-button" id="systemRefresh"><i data-lucide="refresh-cw"></i>Проверить сейчас</button></div>
+        <div class="system-grid" id="systemGrid"></div>
+        <section class="panel system-decision-panel"><div><span class="eyebrow">СЛЕДУЮЩИЙ РУБЕЖ</span><h2 id="nextAction">Загрузка...</h2></div><div class="safety-seal"><i data-lucide="shield-check"></i><div><strong>Paper only</strong><span>Dashboard не отправляет ордера</span></div></div></section>
+      </section>
+    </main>
+
+    <div class="toast" id="toast"><i data-lucide="check-circle-2"></i><span>Данные обновлены</span></div>
+  </div>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

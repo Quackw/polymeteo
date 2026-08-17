@@ -24,6 +24,7 @@ if [[ -e "$archive" ]]; then
 fi
 
 temporary=$(mktemp -d)
+chmod 0755 "$temporary"
 cleanup() {
   rm -rf "$temporary"
 }
