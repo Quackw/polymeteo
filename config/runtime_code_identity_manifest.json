@@ -1,5 +1,5 @@
 {
-  "canonical_base_commit": "0e3b7541",
+  "canonical_base_commit": "f62ff79bdfc56b0f485eebd5bb9fe42b0b8505d3",
   "entries": [
     {
       "path": "deploy/bin/cloudflare_status_export.py",
@@ -15,19 +15,19 @@
     },
     {
       "path": "deploy/systemd/weather-product-read-model-v1.service",
-      "sha256": "2a6f21bd84a106214e32fb2eac76b23e30c76193b3938def4881ee469543700a"
+      "sha256": "b02a0e813fc3f6fa72d77cfd5bb04fdd1c84b05f1eb62d916d4ffa959dadaa20"
     },
     {
       "path": "deploy/systemd/weather-product-read-model-v1.path",
-      "sha256": "f39d2585088546e9f912349e82ac5b7c4e3735806e50406a9164b9e9ad015e24"
+      "sha256": "ac3185a1ea86fcbb4d244db121c0cce340734889d87f1642bf3bf4aacea288ce"
     },
     {
       "path": "deploy/systemd/weather-product-read-model-v1.timer",
-      "sha256": "6a7cb51eebbe7f989407f01850667c73101b35c6b100048d1127cde2718f5350"
+      "sha256": "a30c7c335aabdca3640cd208e19b8bee51dd20e960ff422cc67b3e2fb3f94cc6"
     },
     {
       "path": "deploy/tmpfiles/weather-product-read-model-v1.conf",
-      "sha256": "2761ba11854fcd78963f3450fad3bbb0368874ba62166d2e4867ea0d9abf9528"
+      "sha256": "088bc3ec55d30c4713bc0338fc1f58250381d2303edf3f9cc238532fecb5d1c5"
     },
     {
       "path": "config/unified_opportunity_lifecycle_v2.json",
@@ -43,11 +43,11 @@
     },
     {
       "path": "deploy/systemd/weather-unified-opportunity-lifecycle-v2.path",
-      "sha256": "bb763d64965980c632736c748cfd31c8e1e99da92fcbeec9801127c81407ab7f"
+      "sha256": "95a73746156a472e829cb289d270be6081d80cf629aa7fc73359d45cacd83e14"
     },
     {
       "path": "deploy/systemd/weather-unified-opportunity-lifecycle-v2.timer",
-      "sha256": "f4b38918598ea3ac2d03c4ede19f572bf5a2a97f7d9efde8aea574fa21f29170"
+      "sha256": "5b4209c0345c6b1eb20b5cebd264ce80dc6cc1d902c7d10c713b716d5e3e790f"
     },
     {
       "path": "deploy/tmpfiles/weather-unified-opportunity-lifecycle-v2.conf",
@@ -107,7 +107,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "a62bf2bd3a9d8b868e8f746f1be55a0c5b00256bf868cf8653be9f5fc625e60d"
+      "sha256": "55d2a43271f2a9c266d2479f7486cfa77563fd8520abb34e62bbd592de41be71"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
