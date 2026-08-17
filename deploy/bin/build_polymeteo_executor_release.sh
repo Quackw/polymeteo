@@ -14,7 +14,7 @@ if [[ ! "$release_name" =~ ^[0-9]{8}T[0-9]{4}Z$ ]]; then
   echo "release name must look like 20260729T1210Z" >&2
   exit 2
 fi
-if [[ ! -d "${source_repo}/.git" ]]; then
+if ! git -C "$source_repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo "source repository is not a Git worktree: $source_repo" >&2
   exit 2
 fi
