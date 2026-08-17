@@ -72,6 +72,10 @@ def now_utc() -> str:
 def read_csv(path: Path) -> list[dict[str, str]]:
     if not path.exists():
         return []
+    # Historical proof rows can contain embedded causal snapshots larger than
+    # Python's conservative 128 KiB CSV default.  They are valid evidence and
+    # must not make the supervisor fail merely because the archive grew.
+    csv.field_size_limit(10 * 1024 * 1024)
     with path.open("r", encoding="utf-8", newline="") as handle:
         return list(csv.DictReader(handle))
 
