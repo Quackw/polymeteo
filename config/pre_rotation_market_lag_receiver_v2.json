@@ -1,0 +1,57 @@
+{
+  "schema_version": "pre_rotation_market_lag_receiver_contract_v2",
+  "cohort_id": "pre_rotation_market_lag_receiver_v2",
+  "entry": {
+    "allowed_phases": ["BEFORE_EXPECTED_WINDOW", "EXPECTED_PEAK_WINDOW"],
+    "required_fifth_layer_verdict": "HEATING_CONTINUES",
+    "target_degree_offset_from_authorized_max": 0,
+    "minimum_entry_price": 0.01,
+    "maximum_entry_price": 0.20,
+    "stake_usd": 10.0,
+    "fee_rate": 0.05,
+    "requires_clean_settlement_authority": true,
+    "requires_generation_aligned_atomic_book": true,
+    "requires_old_market_leader_to_remain_leader": true,
+    "requires_old_market_leader_to_weaken": true,
+    "minimum_old_leader_bid_drop": 0.01,
+    "requires_target_bid_improvement": true,
+    "minimum_target_bid_improvement": 0.001,
+    "maximum_target_ask_increase_absolute": 0.01,
+    "maximum_target_ask_increase_ratio": 0.25,
+    "requires_target_not_to_be_market_leader": true,
+    "requires_target_not_to_have_traded_through_previous_ask": true,
+    "one_economic_opportunity_per_station_day": true
+  },
+  "exit": {
+    "take_profit_returns": [0.25, 0.50, 0.90],
+    "split_position_fractions": [0.25, 0.25, 0.25],
+    "official_residual_fraction": 0.25,
+    "requires_combined_executable_bid_depth": true,
+    "official_hold_fallback": true
+  },
+  "reporting": {
+    "not_additive_with": [
+      "pre_rotation_market_lag_receiver_v1",
+      "station_max_jump_forward_cohort_v1",
+      "weather_confirmed_transition_cycle6_v1",
+      "weather_confirmed_rotation_cycle6_v1",
+      "weather_reprice_strategy_lab_cycle4",
+      "terminal_reached_receiver_shadow_v2"
+    ],
+    "minimum_independent_official_closes_for_review": 20,
+    "minimum_causal_pre_rotation_windows_for_review": 10,
+    "require_positive_official_pnl_without_largest_winner": true,
+    "model_promotion_allowed": false,
+    "development_cohort_is_not_validation_evidence": true
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

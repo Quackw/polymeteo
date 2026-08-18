@@ -140,6 +140,22 @@ def test_latest_rejections_remain_visible_when_there_are_no_cards():
     assert report["summary"]["latest_rejection_counts"] == {"already_moved": 4, "no_rotation": 3, "weak_heat": 2}
 
 
+def test_optional_lifecycle_source_can_be_absent_before_activation():
+    contract, _ = mod.load_contract(ROOT / "config/opportunity_lifecycle_v1.json")
+    states = {
+        "weather_confirmed_transition_cycle6_v1": base("transition", {}),
+        "weather_confirmed_rotation_cycle6_v1": base("rotation", {}),
+        "pre_rotation_market_lag_receiver_v1": base("lag", {}),
+        "station_jump_transition_lifecycle_v1": station_lifecycle(),
+    }
+    report = mod.build(contract, states, reference=NOW)
+    source = next(
+        row for row in report["source_status"]
+        if row["strategy_id"] == "pre_rotation_market_lag_receiver_v2"
+    )
+    assert source["status"] == "OPTIONAL_NOT_ACTIVATED"
+
+
 def test_station_jump_lifecycle_is_visible_without_recomputing_tp():
     contract, _ = mod.load_contract(ROOT / "config/opportunity_lifecycle_v1.json")
     states = {

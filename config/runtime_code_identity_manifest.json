@@ -87,7 +87,7 @@
     },
     {
       "path": "config/opportunity_lifecycle_v1.json",
-      "sha256": "25e463ede04e5c62bca59d10748d3d41726ad73a2794fef4f4d8e1baa9e2952f"
+      "sha256": "1b527584f3dd0568eefcdc0dc9a15dff71409dcf90562f3137b6c3ff84fe139d"
     },
     {
       "path": "config/early_inertia_causal_shadow_v1.json",
@@ -107,7 +107,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "7f6406d1d917d6c030fd825e4797c381266c4cd8ecb2eb7e2531ca14e2246a5a"
+      "sha256": "7453ef9296bfa449983d4612b4b09e2fd94395a70a2d00e07353a48b1eef087c"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -176,7 +176,7 @@
     },
     {
       "path": "config/weather_strategy_economic_dedup_v1.json",
-      "sha256": "84b55c428c3fbf8563e1f29e7ea7d5b0a8d4f3e521aa4592fbed59b0555790d9"
+      "sha256": "2c1f196ec0bdbdd919beed1c456209b66e3fa94a6128cb59c5a10827863e8355"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
@@ -391,12 +391,12 @@
     {
       "installed_path": "/etc/systemd/system/weather-opportunity-lifecycle-v1.path",
       "path": "deploy/systemd/weather-opportunity-lifecycle-v1.path",
-      "sha256": "aea2961fa9955d1c0997132e4f847dd006011f344410ca528cb9631c884e010b"
+      "sha256": "9eeb293c08d9fab3f21bbea60c24dc930ada3459124ab411ed9d2991bb14b139"
     },
     {
       "installed_path": "/etc/systemd/system/weather-opportunity-lifecycle-v1.service",
       "path": "deploy/systemd/weather-opportunity-lifecycle-v1.service",
-      "sha256": "4dc6dbd050a97a6c26c74235ba3f8f0030c9bf2dd1343c759b8ac8e71de2e6fc"
+      "sha256": "f7d62344ba77598404ac5aa988766a49f1e132e48f1f767384b021f7254c087c"
     },
     {
       "installed_path": "/etc/systemd/system/weather-opportunity-lifecycle-v1.timer",
@@ -406,7 +406,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-pre-rotation-market-lag-receiver-v1.service",
       "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v1.service",
-      "sha256": "d7bfe3fe768e3822e516feaa39e5b2e56bc1dcc66ed9572f5ae9ba542d9e9653"
+      "sha256": "a95f742b8b0a8fa4bf06debc10b833279aaab52dc06bd5ab61d5d1eb4ba58749"
     },
     {
       "installed_path": "/etc/systemd/system/weather-pre-rotation-market-lag-receiver-v1.timer",
@@ -686,12 +686,12 @@
     {
       "installed_path": "/etc/systemd/system/weather-strategy-economic-dedup-v1.path",
       "path": "deploy/systemd/weather-strategy-economic-dedup-v1.path",
-      "sha256": "30f8b4b898070ad3080bfa67f6303c1ea9a9dd4a92d84aeca0b5729fe54617ae"
+      "sha256": "f14013b37e14b6652a971bcb0804e886a4a8399463758e8c58d39a65bb28ade7"
     },
     {
       "installed_path": "/etc/systemd/system/weather-strategy-economic-dedup-v1.service",
       "path": "deploy/systemd/weather-strategy-economic-dedup-v1.service",
-      "sha256": "409624dea8678371e2666aa2a0955d3c29a5f9e93db37b86d608d471b56c2938"
+      "sha256": "764731896c50c8e4b7da83520f28313216d8b19a0804bc5aa7ecc0853b4cac7a"
     },
     {
       "installed_path": "/etc/systemd/system/weather-strategy-economic-dedup-v1.timer",
@@ -1117,7 +1117,7 @@
     },
     {
       "path": "work/build_opportunity_lifecycle_v1.py",
-      "sha256": "b94a337c0068acef0505cc11a0cfac5236d5c41178752d830a6f3a3eab8271ae"
+      "sha256": "7543dab677090eb640d1aadf4a8506bf9cd3b7729f3991f5877aa09506b23d31"
     },
     {
       "path": "work/build_weather_architecture_repair_shadow_v1.py",
@@ -1258,6 +1258,38 @@
     {
       "path": "work/wu_registry.py",
       "sha256": "de33c595fe72eff29d36fa52f279d73e89a898481c00028b7a8f219f5b10eec0"
+    },
+    {
+      "path": "config/product_component_registry_v1.json",
+      "sha256": "f1e4f21ad372244a835e2f2672fb0d2b17f763b2716ed1535e9f34762076ddac"
+    },
+    {
+      "path": "config/pre_rotation_market_lag_receiver_v2.json",
+      "sha256": "cc636b7f0d08e7fbfa4711c88e34b54570563d1cc38c0ed294f6f594d6fe6756"
+    },
+    {
+      "path": "work/build_pre_rotation_market_lag_receiver_v2.py",
+      "sha256": "0aa653c75966927c56b9f6518e1110dbf762d48e5b1801576249abb6360a3eb5"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-pre-rotation-market-lag-receiver-v2.path",
+      "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v2.path",
+      "sha256": "e27f66d475297810bdad628b9f983592b9ab358186b879d940f0c11c0261acfa"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-pre-rotation-market-lag-receiver-v2.service",
+      "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v2.service",
+      "sha256": "a835bd7f6c78699c7c6ea5a477ecfb4e0f0e28bbc88484de1b4040a67a8e73e1"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-pre-rotation-market-lag-receiver-v2.timer",
+      "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v2.timer",
+      "sha256": "62b9e6e4d0d86dacefeeb3d77a01dd0002e1d0039448384ae218703ae9bacdb1"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-pre-rotation-market-lag-receiver-v2.conf",
+      "path": "deploy/tmpfiles/weather-pre-rotation-market-lag-receiver-v2.conf",
+      "sha256": "59a0ad3a13a1280881e5d0cc3dc2085d875ace1a4becf8257fdf9062545cda81"
     }
   ],
   "manifest_id": "server68-portfolio-repair-shadow-v1-20260814",

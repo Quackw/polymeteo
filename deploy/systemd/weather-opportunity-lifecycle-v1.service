@@ -1,6 +1,6 @@
 [Unit]
 Description=Build read-only Polymeteo opportunity lifecycle board
-After=weather-confirmed-transition-cycle6-v1.service weather-confirmed-rotation-cycle6-v1.service weather-pre-rotation-market-lag-receiver-v1.service weather-station-jump-transition-lifecycle-v1.service
+After=weather-confirmed-transition-cycle6-v1.service weather-confirmed-rotation-cycle6-v1.service weather-pre-rotation-market-lag-receiver-v1.service weather-pre-rotation-market-lag-receiver-v2.service weather-station-jump-transition-lifecycle-v1.service
 
 [Service]
 Type=oneshot
@@ -21,6 +21,6 @@ PrivateTmp=true
 PrivateNetwork=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_opportunity_lifecycle_v1.py /opt/weather-hunt/new-chat/config/opportunity_lifecycle_v1.json /opt/weather-hunt/new-chat/outputs/weather_confirmed_transition_cycle6_v1/state.json /opt/weather-hunt/new-chat/outputs/weather_confirmed_rotation_cycle6_v1/state.json /opt/weather-hunt/new-chat/outputs/pre_rotation_market_lag_receiver_v1/state.json /opt/weather-hunt/new-chat/outputs/station_jump_transition_lifecycle_v1/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_opportunity_lifecycle_v1.py /opt/weather-hunt/new-chat/config/opportunity_lifecycle_v1.json /opt/weather-hunt/new-chat/outputs/weather_confirmed_transition_cycle6_v1/state.json /opt/weather-hunt/new-chat/outputs/weather_confirmed_rotation_cycle6_v1/state.json /opt/weather-hunt/new-chat/outputs/pre_rotation_market_lag_receiver_v1/state.json /opt/weather-hunt/new-chat/outputs/pre_rotation_market_lag_receiver_v2/state.json /opt/weather-hunt/new-chat/outputs/station_jump_transition_lifecycle_v1/latest.json
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/opportunity_lifecycle_v1
 InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

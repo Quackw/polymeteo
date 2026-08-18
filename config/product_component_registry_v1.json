@@ -32,7 +32,7 @@
       "owners": [
         "work/build_weather_confirmed_transition_cycle6_v1.py",
         "work/build_weather_confirmed_rotation_cycle6_v1.py",
-        "work/build_pre_rotation_market_lag_receiver_v1.py",
+        "work/build_pre_rotation_market_lag_receiver_v2.py",
         "work/build_adaptive_minimum_receiver_paper_v1.py",
         "work/build_station_jump_transition_lifecycle_v1.py"
       ],
@@ -44,6 +44,7 @@
       "id": "legacy_position_closeout_families",
       "class": "CLOSEOUT_ONLY",
       "description": "Cycle 2-5, reprice and retained historical positions remain available for closeout and audit; they are not a product PnL source.",
+      "owners": ["work/build_pre_rotation_market_lag_receiver_v1.py"],
       "new_entries": false,
       "may_be_consumed_by": ["official_closeout", "economic_dedup", "operator_audit"],
       "may_be_consumed_by_product": false

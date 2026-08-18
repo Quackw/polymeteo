@@ -118,6 +118,17 @@ def test_installed_contract_declares_pre_rotation_lag_as_optional_deduplicated_s
     }
 
 
+def test_installed_contract_declares_pre_rotation_lag_v2_as_separate_optional_source():
+    contract = mod.read_json(ROOT / "config/weather_strategy_economic_dedup_v1.json")
+    source = next(row for row in contract["sources"] if row["strategy_id"] == "pre_rotation_market_lag_receiver_v2")
+    assert source == {
+        "strategy_id": "pre_rotation_market_lag_receiver_v2",
+        "kind": "lag_receiver",
+        "path": "outputs/pre_rotation_market_lag_receiver_v2/state.json",
+        "optional": True,
+    }
+
+
 def test_installed_contract_declares_adaptive_minimum_as_optional_deduplicated_source():
     contract = mod.read_json(ROOT / "config/weather_strategy_economic_dedup_v1.json")
     source = next(row for row in contract["sources"] if row["strategy_id"] == "adaptive_minimum_receiver_paper_v1")

@@ -58,6 +58,7 @@ SERVER68_CLOSURE = {
     "work/build_terminal_reached_receiver_shadow_v1.py",
     "work/build_terminal_reached_receiver_shadow_v2.py",
     "work/build_pre_rotation_market_lag_receiver_v1.py",
+    "work/build_pre_rotation_market_lag_receiver_v2.py",
     "work/build_weather_confirmed_transition_cycle6_immediate_tp_v1.py",
     "work/build_weather_confirmed_transition_cycle6_v1.py",
     "work/build_weather_confirmed_rotation_cycle6_v1.py",
@@ -90,6 +91,7 @@ SERVER68_CLOSURE = {
 
 SERVER68_SCHEDULER_CLOSURE = {
     "config/pre_rotation_market_lag_receiver_v1.json",
+    "config/pre_rotation_market_lag_receiver_v2.json",
     "config/weather_confirmed_transition_cycle6_immediate_tp_v1.json",
     "config/weather_confirmed_transition_cycle6_v1.json",
     "config/weather_confirmed_rotation_cycle6_v1.json",
@@ -149,6 +151,10 @@ SERVER68_SCHEDULER_CLOSURE = {
     "deploy/systemd/weather-pre-rotation-market-lag-receiver-v1.path",
     "deploy/systemd/weather-pre-rotation-market-lag-receiver-v1.timer",
     "deploy/tmpfiles/weather-pre-rotation-market-lag-receiver-v1.conf",
+    "deploy/systemd/weather-pre-rotation-market-lag-receiver-v2.service",
+    "deploy/systemd/weather-pre-rotation-market-lag-receiver-v2.path",
+    "deploy/systemd/weather-pre-rotation-market-lag-receiver-v2.timer",
+    "deploy/tmpfiles/weather-pre-rotation-market-lag-receiver-v2.conf",
     "deploy/systemd/weather-exact-next-degree-cycle5.service",
     "deploy/systemd/weather-exact-next-degree-cycle5.path",
     "deploy/systemd/weather-exact-next-degree-cycle5.timer",

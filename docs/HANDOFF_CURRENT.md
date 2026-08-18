@@ -10746,3 +10746,25 @@ TG/live gates.
   `/opt/weather-hunt/backups/lifecycle-bridge-20260817T124310Z/`.
 - Свежий полный suite: `5933 passed, 29 skipped, 180 subtests passed`, 0 failed.
   Live trading, orders, risk, Telegram и decision influence не включались.
+
+## 2026-08-18 — two-sided pre-rotation lag receiver v2
+
+- После американских закрытий доказан повторяемый дефект v1: он требовал,
+  чтобы прежний лидер рынка оставался лидером, но не требовал его ослабления.
+  Нью-Йорк, Даллас и Сиэтл поэтому получили поздние paper-входы при растущем
+  bid старого лидера; New York 76F особенно показателен — ранний station-jump
+  около 1.6c взял TP25, а поздний lag-вход около 12.4c проиграл официально.
+- Реализован отдельный `pre_rotation_market_lag_receiver_v2`. Он требует
+  одновременно: падение bid старого лидера минимум на 1c, рост bid target
+  минимум на 0.1c и отсутствие уже произошедшей переоценки ask более чем на
+  1c или 25%. Все прежние authority/generation/heating/depth/minimum-order
+  защиты сохранены.
+- V1 не переписан и не удалён: его service переведён в `--closeout-only` для
+  сопровождения накопленных позиций. V2 имеет отдельные schema/cohort/state,
+  output namespace, timer/path и будущую activation boundary без backfill.
+- Lifecycle и economic dedup принимают v2 как отдельный optional source;
+  cross-strategy PnL запрещён, official settlement, realized paper TP и open
+  mark остаются раздельными.
+- Локальный полный suite перед сервером: `5973 passed, 29 skipped, 180
+  subtests passed`, 0 failed. Runtime activation пока не заявлена; подробный
+  контракт: `docs/PRE_ROTATION_MARKET_LAG_RECEIVER_V2_2026-08-18.md`.

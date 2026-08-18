@@ -288,6 +288,14 @@ def build(contract: Mapping[str, Any], states: Mapping[str, tuple[Mapping[str, A
     rejection_totals: Counter[str] = Counter()
     for source in contract["sources"]:
         strategy, kind = str(source["strategy_id"]), str(source["kind"])
+        if strategy not in states and source.get("optional") is True:
+            source_status.append({
+                "strategy_id": strategy,
+                "kind": kind,
+                "status": "OPTIONAL_NOT_ACTIVATED",
+                "cards": 0,
+            })
+            continue
         state, source_sha = states[strategy]
         source_safety = state.get("safety") or {
             key: state.get(key) for key in SAFETY
@@ -345,6 +353,8 @@ def main() -> int:
     states = {}
     for source in contract["sources"]:
         path = args.project_root / source["path"]
+        if not path.exists() and source.get("optional") is True:
+            continue
         states[str(source["strategy_id"])] = (read_json(path), file_sha256(path))
     report = build(contract, states, reference=datetime.now(timezone.utc))
     report["contract_sha256"] = contract_sha

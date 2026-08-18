@@ -5,6 +5,7 @@ Description=Watch active strategy states for opportunity lifecycle board
 PathChanged=/opt/weather-hunt/new-chat/outputs/weather_confirmed_transition_cycle6_v1/state.json
 PathChanged=/opt/weather-hunt/new-chat/outputs/weather_confirmed_rotation_cycle6_v1/state.json
 PathChanged=/opt/weather-hunt/new-chat/outputs/pre_rotation_market_lag_receiver_v1/state.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/pre_rotation_market_lag_receiver_v2/state.json
 PathChanged=/opt/weather-hunt/new-chat/outputs/station_jump_transition_lifecycle_v1/latest.json
 Unit=weather-opportunity-lifecycle-v1.service
 
