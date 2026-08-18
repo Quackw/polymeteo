@@ -1,0 +1,32 @@
+[Unit]
+Description=Build event-driven exact-epoch causal transaction paper cohort v1
+After=weather-fast-causal-heating-v1.service weather-station-max-jump-forward-cohort-v1.service weather-atomic-probability-passport.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/causal_transaction_orchestrator_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/fast_causal_heating_v1/journal.jsonl
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-causal-transaction-orchestrator-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/causal_transaction_orchestrator_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-causal-transaction-orchestrator-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_causal_transaction_orchestrator_v1.py
+TimeoutStartSec=90
+Nice=19
+CPUQuota=5%
+MemoryMax=160M
+MemorySwapMax=32M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core/fast_causal_heating_v1.py /opt/weather-hunt/new-chat/core/paper_execution_engine_v1.py
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_causal_transaction_orchestrator_v1.py /opt/weather-hunt/new-chat/work/build_exact_bucket_boundary_remaining_heat_v1.py /opt/weather-hunt/new-chat/work/build_generic_invalidated_target_reopen_v1.py /opt/weather-hunt/new-chat/work/build_pre_reached_next_degree_flip_shadow_v1.py /opt/weather-hunt/new-chat/work/build_weather_first_adaptive_bridge_v1.py
+ReadOnlyPaths=/opt/weather-hunt/new-chat/config/causal_transaction_orchestrator_v1.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/fast_causal_heating_v1/journal.jsonl /opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1 /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/causal_transaction_orchestrator_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

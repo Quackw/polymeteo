@@ -10988,3 +10988,29 @@ TG/live gates.
   canary and remain a separate operational follow-up.
 - Profitability remains `UNPROVEN`; the layer requires 20 independent official
   closes plus positive official PnL without the largest winner before review.
+
+## 2026-08-18 — causal transaction speed & retry orchestrator v1 (local proof)
+
+- Реализован отдельный forward-only paper-контур
+  `CAUSAL_TRANSACTION_ORCHESTRATOR_V1`. Он не меняет погодную формулу и не
+  добавляет новые фильтры: существующий frozen exact-next selector остаётся
+  единственным выборщиком корзины.
+- Heating assessment теперь ищется по точному station observation epoch, а не
+  только по последнему assessment станции. Временное отсутствие heating или
+  atomic identity создаёт bounded pending до 10 минут / 20 попыток; observation
+  становится terminal только после entry, доказанного постоянного отказа или
+  честного `TIMING_NO_EVIDENCE`.
+- Оба технических sizing-reason (`order_minimum_not_met` и
+  `one_dollar_ask_not_fully_filled`) передаются существующему adaptive executor
+  с прежним cap `$5.25`. Другие причины не ослаблены.
+- Path просыпается на изменениях station-jump, fast-heating journal и atomic
+  passport; пятиминутный timer остаётся safety catch-up. Открытые позиции
+  пересматривают TP25/50/90 при каждой сохранённой atomic generation.
+- Lifecycle события пишутся append-only; official settlement, realized paper
+  TP и open mark остаются раздельными. Station-day legs дедуплицируются как один
+  экономический риск; cross-strategy PnL запрещён.
+- Targeted regression: `25 passed`. Финальный полный локальный suite:
+  `6039 passed, 29 skipped, 0 failed, 180 subtests passed`.
+- Runtime и прибыльность пока `UNPROVEN`: server68 ещё не активирован, свежих
+  forward receipts нет. Live, orders, risk, Telegram и decision influence
+  остаются выключены.

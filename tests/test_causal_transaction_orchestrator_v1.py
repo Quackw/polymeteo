@@ -1,0 +1,79 @@
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+
+from work import build_causal_transaction_orchestrator_v1 as mod
+from tests.test_generic_invalidated_target_reopen_v1 import group, heating, atomic
+
+ROOT = Path(__file__).resolve().parents[1]
+T0 = datetime(2026, 8, 18, 14, 0, tzinfo=timezone.utc)
+
+
+def contract():
+    return mod.load_contract(ROOT / "config/causal_transaction_orchestrator_v1.json")
+
+
+def heat_row(station: str, at: datetime) -> dict:
+    row = heating(station, at, current=29)["latest_assessments"][f"{station}|2026-08-18"]
+    row["computed_at_utc"] = (at + timedelta(seconds=3)).isoformat()
+    return row
+
+
+def test_missing_heating_is_pending_then_recovers_exact_epoch_without_new_filter():
+    cfg, sha = contract(); at = T0 + timedelta(minutes=1)
+    state = mod.initialize_state(sha, set(), reference=T0); rows = group("g1", at, station="LTFM", current=29, target=30)
+    state, latest, events = mod.process_cycle(rows, [], atomic(rows), state, cfg, sha, reference=at + timedelta(seconds=5))
+    assert latest["pending"] == 1
+    assert not state["terminal_observation_ids"]
+    assert events[0]["event"] == "PENDING_DEPENDENCY_CREATED"
+    newer = heat_row("LTFM", at + timedelta(minutes=1))
+    exact = heat_row("LTFM", at)
+    state, latest, events = mod.process_cycle(rows, [exact, newer], atomic(rows), state, cfg, sha, reference=at + timedelta(seconds=9))
+    assert latest["pending"] == 0 and latest["paper_legs"] == 1
+    assert latest["cumulative_diagnostics"]["pending_recovered"] == 1
+    assert any(event["event"] == "ENTRY_FROZEN" for event in events)
+    assert state["opportunities"]["LTFM|2026-08-18|token30"]["ready_to_decision_seconds"] == 5
+
+
+def test_both_sizing_only_reasons_reach_same_adaptive_executor():
+    cfg, sha = contract(); at = T0 + timedelta(minutes=1)
+    state = mod.initialize_state(sha, set(), reference=T0); rows = group("g1", at, station="LTFM", current=29, target=30)
+    rows[1]["entry_reasons"] = ["order_minimum_not_met", "one_dollar_ask_not_fully_filled"]
+    state, latest, _ = mod.process_cycle(rows, [heat_row("LTFM", at)], atomic(rows), state, cfg, sha, reference=at + timedelta(seconds=5))
+    assert latest["paper_legs"] == 1
+    assert state["opportunities"]["LTFM|2026-08-18|token30"]["execution_policies"][mod.POLICY]["fill_mode"] == "EXACT_EXCHANGE_MINIMUM"
+
+
+def test_non_sizing_reason_remains_terminal_and_fail_closed():
+    cfg, sha = contract(); at = T0 + timedelta(minutes=1)
+    state = mod.initialize_state(sha, set(), reference=T0); rows = group("g1", at, station="LTFM", current=29, target=30)
+    rows[1]["entry_reasons"] = ["settlement_authority_not_clean", "order_minimum_not_met"]
+    state, latest, events = mod.process_cycle(rows, [heat_row("LTFM", at)], atomic(rows), state, cfg, sha, reference=at + timedelta(seconds=5))
+    assert latest["paper_legs"] == 0 and latest["pending"] == 0
+    assert set(state["terminal_observation_ids"]) == {row["observation_id"] for row in rows}
+    assert events[0]["event"] == "selected_role_has_non_sizing_rejection"
+
+
+def test_pending_expires_honestly_without_late_backfill():
+    cfg, sha = contract(); at = T0 + timedelta(minutes=1)
+    state = mod.initialize_state(sha, set(), reference=T0); rows = group("g1", at, station="LTFM", current=29, target=30)
+    state, _, _ = mod.process_cycle(rows, [], atomic(rows), state, cfg, sha, reference=at + timedelta(seconds=5))
+    state, latest, events = mod.process_cycle(rows, [], atomic(rows), state, cfg, sha, reference=at + timedelta(minutes=11))
+    assert latest["pending"] == 0 and latest["paper_legs"] == 0
+    assert latest["cumulative_diagnostics"]["timing_no_evidence"] == 1
+    assert events[0]["event"] == "TIMING_NO_EVIDENCE"
+
+
+def test_repeated_wakeup_is_idempotent_and_state_integrity_fails_closed():
+    cfg, sha = contract(); at = T0 + timedelta(minutes=1)
+    state = mod.initialize_state(sha, set(), reference=T0); rows = group("g1", at, station="LTFM", current=29, target=30); heat = [heat_row("LTFM", at)]
+    state, _, _ = mod.process_cycle(rows, heat, atomic(rows), state, cfg, sha, reference=at + timedelta(seconds=5))
+    state, latest, events = mod.process_cycle(rows, heat, atomic(rows), state, cfg, sha, reference=at + timedelta(seconds=6))
+    assert latest["paper_legs"] == 1 and not events
+    broken = deepcopy(state); broken["pending"] = {"x": {}}
+    with pytest.raises(ValueError, match="integrity"):
+        mod.validate_state(broken, sha)

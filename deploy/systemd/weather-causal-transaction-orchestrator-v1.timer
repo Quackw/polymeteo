@@ -1,0 +1,12 @@
+[Unit]
+Description=Safety catch-up for causal transaction orchestrator v1
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=10s
+Persistent=false
+Unit=weather-causal-transaction-orchestrator-v1.service
+
+[Install]
+WantedBy=timers.target
