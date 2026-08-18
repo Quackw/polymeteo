@@ -11009,8 +11009,11 @@ TG/live gates.
 - Lifecycle события пишутся append-only; official settlement, realized paper
   TP и open mark остаются раздельными. Station-day legs дедуплицируются как один
   экономический риск; cross-strategy PnL запрещён.
-- Targeted regression: `25 passed`. Финальный полный локальный suite:
-  `6039 passed, 29 skipped, 0 failed, 180 subtests passed`.
+- Exact heating epochs сохраняются в собственном immutable state-store;
+  heating journal читается инкрементально с byte-offset. Это убирает повторный
+  parse всей истории на каждом path wakeup и не требует повышения CPU лимита.
+- Targeted regression: `26 passed`. Финальный полный локальный suite:
+  `6040 passed, 29 skipped, 0 failed, 180 subtests passed`.
 - Runtime и прибыльность пока `UNPROVEN`: server68 ещё не активирован, свежих
   forward receipts нет. Live, orders, risk, Telegram и decision influence
   остаются выключены.

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
+import json
 from pathlib import Path
 
 import pytest
@@ -77,3 +78,23 @@ def test_repeated_wakeup_is_idempotent_and_state_integrity_fails_closed():
     broken = deepcopy(state); broken["pending"] = {"x": {}}
     with pytest.raises(ValueError, match="integrity"):
         mod.validate_state(broken, sha)
+
+
+def test_heating_journal_reader_is_incremental_and_preserves_partial_tail(tmp_path):
+    path = tmp_path / "journal.jsonl"
+    old = heat_row("LTFM", T0 - timedelta(minutes=1))
+    fresh = heat_row("LTFM", T0 + timedelta(minutes=1))
+    path.write_text(json.dumps(old) + "\n" + json.dumps(fresh) + "\n", encoding="utf-8")
+    rows, offset = mod.read_jsonl_since(path, 0, boundary=T0)
+    assert rows == [fresh]
+    assert offset == path.stat().st_size
+
+    appended = heat_row("LTFM", T0 + timedelta(minutes=2))
+    with path.open("ab") as handle:
+        handle.write(json.dumps(appended).encode("utf-8"))
+    rows, safe_offset = mod.read_jsonl_since(path, offset, boundary=T0)
+    assert rows == [] and safe_offset == offset
+    with path.open("ab") as handle:
+        handle.write(b"\n")
+    rows, final_offset = mod.read_jsonl_since(path, safe_offset, boundary=T0)
+    assert rows == [appended] and final_offset == path.stat().st_size

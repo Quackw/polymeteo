@@ -65,6 +65,7 @@ def initialize_state(contract_sha256: str, baseline_ids: set[str], *, reference:
         "contract_sha256": contract_sha256, "activation_boundary_utc": reference.isoformat(),
         "baseline_observation_ids": sorted(baseline_ids), "terminal_observation_ids": sorted(baseline_ids),
         "pending": {}, "opportunities": {}, "last_atomic_generation_id": None,
+        "heating_epoch_store": {}, "heating_journal_offset_bytes": 0,
         "cumulative_diagnostics": {"entries": 0, "pending_created": 0, "pending_recovered": 0, "terminal_rejections": {}, "timing_no_evidence": 0},
         "last_diagnostics": {"status": "INITIALIZED_FORWARD_ONLY"},
         "updated_at_utc": reference.isoformat(), "safety": dict(SAFETY),
@@ -98,6 +99,34 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def read_jsonl_since(path: Path, offset: int, *, boundary: datetime) -> tuple[list[dict[str, Any]], int]:
+    """Read only newly appended complete JSONL rows and return the safe next offset."""
+    if not path.exists():
+        return [], 0
+    size = path.stat().st_size
+    start = offset if 0 <= offset <= size else 0
+    rows: list[dict[str, Any]] = []
+    with path.open("rb") as handle:
+        handle.seek(start)
+        while True:
+            line_start = handle.tell()
+            line = handle.readline()
+            if not line:
+                return rows, handle.tell()
+            if not line.endswith(b"\n"):
+                return rows, line_start
+            try:
+                value = json.loads(line.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if not isinstance(value, dict):
+                continue
+            epoch = engine.parse_time(value.get("station_observed_at_utc"))
+            computed = engine.parse_time(value.get("computed_at_utc"))
+            if (epoch and epoch > boundary) or (computed and computed > boundary):
+                rows.append(value)
+
+
 def heating_epoch_index(rows: list[Mapping[str, Any]]) -> dict[tuple[str, str, str], Mapping[str, Any]]:
     result = {}
     for row in rows:
@@ -105,6 +134,10 @@ def heating_epoch_index(rows: list[Mapping[str, Any]]) -> dict[tuple[str, str, s
         if all(key):
             result[key] = row
     return result
+
+
+def heating_epoch_store_key(row: Mapping[str, Any]) -> str:
+    return "|".join((str(row.get("station") or "").upper(), str(row.get("local_date") or ""), str(row.get("station_observed_at_utc") or "")))
 
 
 def normalized_sizing_rows(rows: list[Mapping[str, Any]], contract: Mapping[str, Any]) -> list[Mapping[str, Any]]:
@@ -194,7 +227,12 @@ def process_cycle(jump_rows: list[Mapping[str, Any]], heating_rows: list[Mapping
         if high is not None and high >= float(opportunity["target_bucket_market_unit"]) and opportunity.get("target_reached_at_utc") is None:
             opportunity["target_reached_at_utc"] = reference.isoformat(); opportunity["selection_status"] = "TARGET_REACHED_AVAILABLE_FOR_REOPEN"
             events.append({"event": "TARGET_REACHED", "leg_id": leg_id, "at_utc": reference.isoformat(), "cohort_id": COHORT_ID})
-    epoch_index = heating_epoch_index(heating_rows)
+    heating_store = {key: dict(value) for key, value in (current.get("heating_epoch_store") or {}).items() if isinstance(value, Mapping)}
+    for row in heating_rows:
+        key = heating_epoch_store_key(row)
+        if key.count("|") == 2 and not key.startswith("|") and not key.endswith("|"):
+            heating_store[key] = dict(row)
+    epoch_index = heating_epoch_index(list(heating_store.values()))
     transient = set(contract["retry"]["transient_reasons"])
     ttl = timedelta(seconds=int(contract["retry"]["ttl_seconds_from_first_causal_quote"]))
     max_attempts = int(contract["retry"]["maximum_attempts"])
@@ -251,7 +289,7 @@ def process_cycle(jump_rows: list[Mapping[str, Any]], heating_rows: list[Mapping
                 if shares is not None and total is not None:
                     pnl = shares * payout - total; policy["exit_lanes"]["HOLD_OFFICIAL"].update({"status": "CLOSED_OFFICIAL", "closed_at_utc": closed.isoformat(), "winner": payout == 1.0, "official_token_payout": payout, "realized_pnl_usd": round(pnl, 8), "settlement_identity": "EXACT_TARGET_TOKEN"}); opportunity["status"] = "CLOSED_OFFICIAL"
                     events.append({"event": "OFFICIAL_CLOSED", "leg_id": leg_id, "pnl_usd": round(pnl, 8), "at_utc": closed.isoformat(), "cohort_id": COHORT_ID})
-    next_state = seal({**unsigned(current), "terminal_observation_ids": sorted(terminal), "pending": pending, "opportunities": opportunities, "last_atomic_generation_id": atomic.get("capture_generation_id"), "cumulative_diagnostics": cumulative, "last_diagnostics": {"status": "PROCESSED", "candidate_groups": len(groups), "pending": len(pending), "new_events": len(events), "rejection_counts": dict(sorted(rejection_counts.items()))}, "updated_at_utc": reference.isoformat(), "entry_mode": "FORWARD_ENTRIES_ENABLED" if new_entries_allowed else "CLOSEOUT_ONLY", "safety": dict(SAFETY)})
+    next_state = seal({**unsigned(current), "terminal_observation_ids": sorted(terminal), "pending": pending, "opportunities": opportunities, "heating_epoch_store": heating_store, "last_atomic_generation_id": atomic.get("capture_generation_id"), "cumulative_diagnostics": cumulative, "last_diagnostics": {"status": "PROCESSED", "candidate_groups": len(groups), "pending": len(pending), "new_events": len(events), "rejection_counts": dict(sorted(rejection_counts.items()))}, "updated_at_utc": reference.isoformat(), "entry_mode": "FORWARD_ENTRIES_ENABLED" if new_entries_allowed else "CLOSEOUT_ONLY", "safety": dict(SAFETY)})
     return next_state, report(next_state, contract, reference), events
 
 
@@ -275,7 +313,13 @@ def main() -> int:
     if boundary is None: raise ValueError("causal orchestrator activation boundary invalid")
     rows = bridge.load_jump_journal_rows(args.jump_journal_dir, boundary=boundary, processed_ids=set())
     wanted = {str(row.get("target_token_id") or "") for row in (current.get("opportunities") or {}).values() if isinstance(row, Mapping) and row.get("status") != "CLOSED_OFFICIAL"}
-    state, latest, events = process_cycle(rows, read_jsonl(args.heating_journal), engine.read_json(args.atomic), current, contract, digest, reference=now, new_entries_allowed=not args.closeout_only, token_settlements=bridge.load_token_settlements(args.settlement_cache, wanted))
+    heating_rows, heating_offset = read_jsonl_since(
+        args.heating_journal,
+        int(current.get("heating_journal_offset_bytes") or 0),
+        boundary=boundary,
+    )
+    state, latest, events = process_cycle(rows, heating_rows, engine.read_json(args.atomic), current, contract, digest, reference=now, new_entries_allowed=not args.closeout_only, token_settlements=bridge.load_token_settlements(args.settlement_cache, wanted))
+    state = seal({**unsigned(state), "heating_journal_offset_bytes": heating_offset})
     engine.append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events); engine.atomic_json(state_path, state); engine.atomic_json(args.output_dir / "latest.json", latest)
     print(engine.canonical({"journal_events": len(events), "paper_legs": latest["paper_legs"], "pending": latest["pending"], **SAFETY})); return 0
 
