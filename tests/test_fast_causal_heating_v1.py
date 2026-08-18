@@ -2,6 +2,7 @@ from core.fast_causal_heating_v1 import (
     attach_calibrated_remaining_gain,
     bucket_reachability,
     causal_clock_proof,
+    exact_boundary_crossing_assessment,
     freshness_class,
     observed_heating_assessment,
 )
@@ -118,3 +119,57 @@ def test_calibration_only_attaches_to_fresh_heating_epoch() -> None:
         phase="BEFORE_P10", calibration={"phase_calibration": {}},
     )
     assert blocked["remaining_gain"]["status"] == "NO_EVIDENCE"
+
+
+def test_exact_boundary_uses_fractional_distance_not_next_integer() -> None:
+    result = exact_boundary_crossing_assessment(
+        observed_max_c=31.4,
+        current_bucket_interval_c={"low": 30.5, "high": 31.5},
+        next_bucket_interval_c={"low": 31.5, "high": 32.5},
+        remaining_gain={"status": "PROVEN", "low_c": .15, "median_c": .4, "high_c": .8},
+        heating_verdict="HEATING_CONTINUES", causal_clock={"status": "PROVEN"},
+        same_observation_epoch=True,
+    )
+    assert result["exact_boundary_distance_c"] == .1
+    assert result["status"] == "NEXT_BOUNDARY_CROSS_PROVEN"
+    assert result["price_used_for_selection"] is False
+
+
+def test_exact_boundary_fails_closed_on_epoch_mismatch_or_plus_two() -> None:
+    kwargs = {
+        "observed_max_c": 31.0,
+        "current_bucket_interval_c": {"low": 30.5, "high": 31.5},
+        "remaining_gain": {"status": "PROVEN", "low_c": .6, "median_c": .8, "high_c": 1.1},
+        "heating_verdict": "HEATING_CONTINUES", "causal_clock": {"status": "PROVEN"},
+    }
+    epoch = exact_boundary_crossing_assessment(
+        **kwargs, next_bucket_interval_c={"low": 31.5, "high": 32.5},
+        same_observation_epoch=False,
+    )
+    assert epoch["status"] == "UNCERTAIN_NO_TRADE"
+    assert "remaining_gain_epoch_mismatch" in epoch["reasons"]
+    plus_two = exact_boundary_crossing_assessment(
+        **kwargs, next_bucket_interval_c={"low": 32.5, "high": 33.5},
+        same_observation_epoch=True,
+    )
+    assert plus_two["status"] == "UNCERTAIN_NO_TRADE"
+    assert "next_bucket_not_exactly_adjacent" in plus_two["reasons"]
+
+
+def test_exact_boundary_separates_watch_and_current_hold() -> None:
+    common = {
+        "observed_max_c": 31.0,
+        "current_bucket_interval_c": {"low": 30.5, "high": 31.5},
+        "next_bucket_interval_c": {"low": 31.5, "high": 32.5},
+        "causal_clock": {"status": "PROVEN"}, "same_observation_epoch": True,
+    }
+    watch = exact_boundary_crossing_assessment(
+        **common, remaining_gain={"status": "PROVEN", "low_c": .2, "median_c": .6, "high_c": 1.0},
+        heating_verdict="HEATING_CONTINUES",
+    )
+    assert watch["status"] == "REHEAT_WATCH"
+    hold = exact_boundary_crossing_assessment(
+        **common, remaining_gain={"status": "PROVEN", "low_c": .1, "median_c": .2, "high_c": .3},
+        heating_verdict="HEATING_CONTINUES",
+    )
+    assert hold["status"] == "CURRENT_BUCKET_HOLD_PROVEN"

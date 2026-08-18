@@ -305,3 +305,102 @@ def bucket_reachability(
         "price_used_for_selection": False,
         "decision_influence": False,
     }
+
+
+def exact_boundary_crossing_assessment(
+    *,
+    observed_max_c: Any,
+    current_bucket_interval_c: Mapping[str, Any],
+    next_bucket_interval_c: Mapping[str, Any],
+    remaining_gain: Mapping[str, Any] | None,
+    heating_verdict: Any,
+    causal_clock: Mapping[str, Any] | None,
+    same_observation_epoch: bool,
+) -> dict[str, Any]:
+    """Resolve exact-next crossing without consulting market price.
+
+    The three frozen gain quantiles are deliberately treated as evidence
+    bands, not as a fitted probability distribution.  This keeps the first
+    forward cohort conservative and prevents interpolation assumptions from
+    becoming hidden model changes.
+    """
+
+    maximum = number(observed_max_c)
+    current_low = number(current_bucket_interval_c.get("low"))
+    current_high = number(current_bucket_interval_c.get("high"))
+    next_low = number(next_bucket_interval_c.get("low"))
+    next_high = number(next_bucket_interval_c.get("high"))
+    gain = remaining_gain or {}
+    gain_low = number(gain.get("low_c"))
+    gain_median = number(gain.get("median_c"))
+    gain_high = number(gain.get("high_c"))
+    reasons: list[str] = []
+    distance: float | None = None
+
+    if None in {maximum, current_low, current_high, next_low, next_high}:
+        reasons.append("bucket_or_station_identity_missing")
+    else:
+        assert maximum is not None and current_low is not None and current_high is not None
+        assert next_low is not None and next_high is not None
+        if not (current_low <= maximum < current_high):
+            reasons.append("current_bucket_does_not_contain_station_max")
+        if current_low >= current_high or next_low >= next_high:
+            reasons.append("bucket_interval_invalid")
+        if abs(current_high - next_low) > 1e-6:
+            reasons.append("next_bucket_not_exactly_adjacent")
+        distance = next_low - maximum
+        if distance <= 0:
+            reasons.append("next_boundary_already_reached")
+
+    if (causal_clock or {}).get("status") != "PROVEN":
+        reasons.append("causal_clock_not_proven")
+    if not same_observation_epoch:
+        reasons.append("remaining_gain_epoch_mismatch")
+    if gain.get("status") != "PROVEN" or None in {gain_low, gain_median, gain_high}:
+        reasons.append("timestamped_remaining_gain_missing")
+    elif not (0 <= gain_low <= gain_median <= gain_high):
+        reasons.append("remaining_gain_quantiles_invalid")
+
+    verdict = str(heating_verdict or "")
+    if verdict == "COOLING_STARTED" and not reasons:
+        status = "CURRENT_BUCKET_HOLD_PROVEN"
+        probability_band = {"low": 0.0, "central": 0.1, "high": 0.5}
+    elif verdict != "HEATING_CONTINUES":
+        reasons.append("heating_continues_not_proven")
+        status = "UNCERTAIN_NO_TRADE"
+        probability_band = {"low": None, "central": None, "high": None}
+    elif reasons or distance is None:
+        status = "UNCERTAIN_NO_TRADE"
+        probability_band = {"low": None, "central": None, "high": None}
+    else:
+        assert gain_low is not None and gain_median is not None and gain_high is not None
+        if distance <= gain_low:
+            status = "NEXT_BOUNDARY_CROSS_PROVEN"
+            probability_band = {"low": 0.8, "central": 0.9, "high": 1.0}
+        elif distance <= gain_median:
+            status = "REHEAT_WATCH"
+            probability_band = {"low": 0.5, "central": 0.65, "high": 0.8}
+        elif distance <= gain_high:
+            status = "REHEAT_WATCH"
+            probability_band = {"low": 0.1, "central": 0.3, "high": 0.5}
+        else:
+            status = "CURRENT_BUCKET_HOLD_PROVEN"
+            probability_band = {"low": 0.0, "central": 0.05, "high": 0.1}
+
+    return {
+        "schema_version": "exact_bucket_boundary_crossing_assessment_v1",
+        "status": status,
+        "reasons": sorted(set(reasons)),
+        "observed_max_c": maximum,
+        "current_bucket_interval_c": {"low": current_low, "high": current_high},
+        "next_bucket_interval_c": {"low": next_low, "high": next_high},
+        "exact_boundary_distance_c": round(distance, 3) if distance is not None else None,
+        "remaining_gain": dict(gain),
+        "crossing_probability_band": probability_band,
+        "heating_verdict": verdict or None,
+        "same_observation_epoch": bool(same_observation_epoch),
+        "price_used_for_selection": False,
+        "paper_only": True,
+        "shadow_only": True,
+        "decision_influence": False,
+    }

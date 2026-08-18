@@ -2,6 +2,36 @@
   "canonical_base_commit": "f62ff79bdfc56b0f485eebd5bb9fe42b0b8505d3",
   "entries": [
     {
+      "installed_path": "/opt/weather-hunt/new-chat/work/build_exact_bucket_boundary_remaining_heat_v1.py",
+      "path": "work/build_exact_bucket_boundary_remaining_heat_v1.py",
+      "sha256": "6b96690a9e1112771b60625109d72f1d3b2ac09645279eebd71a6d29e4ae7c87"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/config/exact_bucket_boundary_remaining_heat_v1.json",
+      "path": "config/exact_bucket_boundary_remaining_heat_v1.json",
+      "sha256": "24090b38db8cad11903e0b72b5b7c55eff8f71782e58432d2754f82e10a2e8d6"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-exact-bucket-boundary-remaining-heat-v1.service",
+      "path": "deploy/systemd/weather-exact-bucket-boundary-remaining-heat-v1.service",
+      "sha256": "423392be2a2c7521ea6db5a66552c5d27cfc14ac729b1c021f2fe80e5508854b"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-exact-bucket-boundary-remaining-heat-v1.path",
+      "path": "deploy/systemd/weather-exact-bucket-boundary-remaining-heat-v1.path",
+      "sha256": "59ff23d70652fe6837f3ab1605357b040e4a196dd48bb144fd5704effaac0c8b"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-exact-bucket-boundary-remaining-heat-v1.timer",
+      "path": "deploy/systemd/weather-exact-bucket-boundary-remaining-heat-v1.timer",
+      "sha256": "49fa30a54a973ce694a7498dde9d5c5f5efe084b8eea7ac79493dd937379e43e"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-exact-bucket-boundary-remaining-heat-v1.conf",
+      "path": "deploy/tmpfiles/weather-exact-bucket-boundary-remaining-heat-v1.conf",
+      "sha256": "ca3d77c6e63d193140c5130891b17929c25ba548f4adf353f560d363df1f2c79"
+    },
+    {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_hko_transition_replacement_paper_v1.py",
       "path": "work/build_hko_transition_replacement_paper_v1.py",
       "sha256": "e1cbd78da80e26feef537ae04b89a75cc2751eb5b08dab63b603f1391f604e53"
@@ -108,7 +138,7 @@
     },
     {
       "path": "work/build_weather_first_adaptive_bridge_v1.py",
-      "sha256": "3930754b0f6df3a1ad70b0de6793bcbed63255387f5acb5d5b5b1911b80bc462"
+      "sha256": "6d8bca8f2b58e5c57418a2150799b2b4415085013a5ce45227f9a890644b87b3"
     },
     {
       "path": "deploy/systemd/weather-weather-first-adaptive-bridge-v1.service",
@@ -132,7 +162,7 @@
     },
     {
       "path": "core/fast_causal_heating_v1.py",
-      "sha256": "9b46c3d7c0ba602228400e2fe4b392a5b9d4929e061b20d41b246ba489217afb"
+      "sha256": "b81e4f10a72c679fc29209895bf8d06653bfe6113d493d474e5358ff1ed0581d"
     },
     {
       "path": "work/build_fast_causal_heating_v1.py",
@@ -140,7 +170,7 @@
     },
     {
       "path": "work/build_fast_causal_heating_forward_v1.py",
-      "sha256": "c6870cac37a047316e217386da6d2d32b7c44bcfdc4c17b50aac4209bdfadcb6"
+      "sha256": "0194343eead6798539a434425fabf1c6c0a3bef7c3a99a48262592a3133d90e3"
     },
     {
       "path": "config/fast_causal_heating_v1.json",
@@ -224,7 +254,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "50424f56f6e7769cebf44ad9b3fb583c1e6c0fedc1e4db0de2d2678e053c9162"
+      "sha256": "c3a9fc708fdad68ccb093b2e7ccdc012bae5b51cb43e63e428b4a0d256febcb8"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -293,7 +323,7 @@
     },
     {
       "path": "config/weather_strategy_economic_dedup_v1.json",
-      "sha256": "04ed52c43fb9a9d611cdbfa0693a8528f261a30db462ff47e7e4130671c83873"
+      "sha256": "ef8160e6d2ae4df3ebcdc200cbbf6566b7d52cd245832efedb4e41b911db4829"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
@@ -1388,7 +1418,7 @@
     },
     {
       "path": "config/product_component_registry_v1.json",
-      "sha256": "9e4e5952155d85cbed09e53ab4a9dc5e8a4966c7d5101299d696b378e1531e4a"
+      "sha256": "5022c95faf3bb8e71db9e04f7328031af48063aacad76243031f0d6617fc6302"
     },
     {
       "path": "config/pre_rotation_market_lag_receiver_v2.json",

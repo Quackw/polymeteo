@@ -19,9 +19,10 @@
     {"strategy_id": "adaptive_minimum_receiver_paper_v1", "kind": "opportunities", "path": "outputs/adaptive_minimum_receiver_paper_v1/state.json", "optional": true},
     {"strategy_id": "hko_transition_replacement_paper_v1", "kind": "opportunities", "path": "outputs/hko_transition_replacement_paper_v1/state.json", "optional": true},
     {"strategy_id": "weather_first_adaptive_bridge_v1", "kind": "opportunities", "path": "outputs/weather_first_adaptive_bridge_v1/state.json", "optional": true},
-    {"strategy_id": "fast_causal_heating_v1", "kind": "opportunities", "path": "outputs/fast_causal_heating_forward_v1/state.json", "optional": true}
+    {"strategy_id": "fast_causal_heating_v1", "kind": "opportunities", "path": "outputs/fast_causal_heating_forward_v1/state.json", "optional": true},
+    {"strategy_id": "exact_bucket_boundary_remaining_heat_v1", "kind": "opportunities", "path": "outputs/exact_bucket_boundary_remaining_heat_v1/state.json", "optional": true}
   ],
-  "execution_policy_precedence": ["MARKET_TAKER", "FAST_CAUSAL_ADAPTIVE", "WEATHER_FIRST_ADAPTIVE", "ADAPTIVE_MINIMUM_MARKET", "LIMIT_IMPROVE_ONE_TICK"],
+  "execution_policy_precedence": ["MARKET_TAKER", "EXACT_BOUNDARY_ADAPTIVE", "FAST_CAUSAL_ADAPTIVE", "WEATHER_FIRST_ADAPTIVE", "ADAPTIVE_MINIMUM_MARKET", "LIMIT_IMPROVE_ONE_TICK"],
   "reporting": {
     "official_hold_only_for_cross_strategy_pnl": true,
     "realized_paper_tp_and_open_mark_excluded_from_cross_strategy_pnl": true,
