@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch causal weather inputs for fast heating cohort v1
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/fast_causal_heating_v1/state.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+Unit=weather-fast-causal-heating-forward-v1.service
+
+[Install]
+WantedBy=multi-user.target

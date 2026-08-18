@@ -1,0 +1,12 @@
+[Unit]
+Description=Safety refresh for fast causal heating shadow v1
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=10s
+Persistent=false
+Unit=weather-fast-causal-heating-v1.service
+
+[Install]
+WantedBy=timers.target

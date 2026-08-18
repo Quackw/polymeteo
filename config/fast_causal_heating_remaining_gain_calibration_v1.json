@@ -1,0 +1,51 @@
+{
+  "schema_version": "fast_causal_heating_remaining_gain_calibration_v1",
+  "training_cutoff_utc": "2026-08-18T07:20:10.011336+00:00",
+  "source_replay_schema": "fast_causal_heating_replay_v1",
+  "source_sample_count": 99,
+  "source_independent_station_days": 28,
+  "calibration_sha256": "299b5faad776153df71e8d8d60711b82d1a5583ae025ba58fd5164ff6941019e",
+  "purpose": "forward_only_remaining_gain_calibration_not_historical_pnl",
+  "phase_calibration": {
+    "BEFORE_P10": {
+      "status": "PROVEN",
+      "sample_count": 64,
+      "independent_station_days": 21,
+      "low_c": 1.0,
+      "median_c": 3.333,
+      "high_c": 7.0,
+      "probability_gain_ge_0_5": 0.9062,
+      "probability_gain_ge_1_0": 0.9062
+    },
+    "P10_TO_P50": {
+      "status": "PROVEN",
+      "sample_count": 20,
+      "independent_station_days": 11,
+      "low_c": 0.9,
+      "median_c": 2.0,
+      "high_c": 3.044,
+      "probability_gain_ge_0_5": 0.9,
+      "probability_gain_ge_1_0": 0.9
+    },
+    "P50_TO_P90": {
+      "status": "NO_EVIDENCE",
+      "sample_count": 9,
+      "independent_station_days": 9,
+      "low_c": 0.0,
+      "median_c": 0.0,
+      "high_c": 0.756,
+      "probability_gain_ge_0_5": 0.1111,
+      "probability_gain_ge_1_0": 0.1111
+    },
+    "AFTER_P90": {
+      "status": "NO_EVIDENCE",
+      "sample_count": 6,
+      "independent_station_days": 5,
+      "low_c": 0.0,
+      "median_c": 0.0,
+      "high_c": 1.0,
+      "probability_gain_ge_0_5": 0.3333,
+      "probability_gain_ge_1_0": 0.3333
+    }
+  }
+}

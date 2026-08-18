@@ -1,0 +1,11 @@
+[Unit]
+Description=Safety refresh for fast causal heating cohort v1
+
+[Timer]
+OnCalendar=*:13/15
+Persistent=false
+RandomizedDelaySec=5
+Unit=weather-fast-causal-heating-forward-v1.service
+
+[Install]
+WantedBy=timers.target

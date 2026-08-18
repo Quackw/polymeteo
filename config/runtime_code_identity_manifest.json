@@ -106,6 +106,70 @@
       "installed_path": "/etc/tmpfiles.d/weather-weather-first-adaptive-bridge-v1.conf"
     },
     {
+      "path": "core/fast_causal_heating_v1.py",
+      "sha256": "9b46c3d7c0ba602228400e2fe4b392a5b9d4929e061b20d41b246ba489217afb"
+    },
+    {
+      "path": "work/build_fast_causal_heating_v1.py",
+      "sha256": "87905e183b94b0a36d1d58e34a06a1d6c83fc8e93bc02acfe8c49658c1375df7"
+    },
+    {
+      "path": "work/build_fast_causal_heating_forward_v1.py",
+      "sha256": "5b27581e509d0b95cb3a78f7250b09a012f3f48c81d8bf103b3488efd77b743b"
+    },
+    {
+      "path": "config/fast_causal_heating_v1.json",
+      "sha256": "ae4a00874ab3540e00bded8850feb6ccd6cbe2d741d34d16fff5c4c27e0c8ea6"
+    },
+    {
+      "path": "config/fast_causal_heating_remaining_gain_calibration_v1.json",
+      "sha256": "6e2d1b256cf576725bbfee79117a42ba8fcc304e7612fe7bf8e51fb9783c9e92"
+    },
+    {
+      "path": "config/fast_causal_heating_forward_v1.json",
+      "sha256": "9d6087d46c137d27dcecc772f0c37eb8d4a9a90bf78270161f68a0dbefc71be6"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-v1.service",
+      "sha256": "ef35d119dc9277892b584b8dcc983f4c02552ecce387d1d43e2e591505b55846",
+      "installed_path": "/etc/systemd/system/weather-fast-causal-heating-v1.service"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-v1.path",
+      "sha256": "5e992585ad3e40cd2f20fc946337bdf52973608a222da2f076b691b63b216e8f",
+      "installed_path": "/etc/systemd/system/weather-fast-causal-heating-v1.path"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-v1.timer",
+      "sha256": "2546c5a4e14f12c077619f793480ec90fd73e232e107d6871152bf5d52aa138a",
+      "installed_path": "/etc/systemd/system/weather-fast-causal-heating-v1.timer"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-forward-v1.service",
+      "sha256": "31b8d84570ae3c61d6a22c5f754224dcd37b1a44995cc120d146fd89d1372d31",
+      "installed_path": "/etc/systemd/system/weather-fast-causal-heating-forward-v1.service"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-forward-v1.path",
+      "sha256": "45585fcab3486ceb643a2cf325c7d80f37bc046d63af8ae6f67fdec72059303e",
+      "installed_path": "/etc/systemd/system/weather-fast-causal-heating-forward-v1.path"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-forward-v1.timer",
+      "sha256": "6cff4cf27ed38df5ef58523397c8d3acd3e82b3bda26273e3245644be922c0d8",
+      "installed_path": "/etc/systemd/system/weather-fast-causal-heating-forward-v1.timer"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-fast-causal-heating-v1.conf",
+      "sha256": "c940ff3cd2919d0317f0f450b4e4ed1e64e9ba3ff8b4f09edc9bf27e527d8d2b",
+      "installed_path": "/etc/tmpfiles.d/weather-fast-causal-heating-v1.conf"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-fast-causal-heating-forward-v1.conf",
+      "sha256": "90a93d3e6f48da867b79ff4e91ac0b65e7bc70ed9c19fa1466c1acddc37e906b",
+      "installed_path": "/etc/tmpfiles.d/weather-fast-causal-heating-forward-v1.conf"
+    },
+    {
       "path": "core/paper_execution_engine_v1.py",
       "sha256": "2f0769495acf81c206d7de4c83c91f279aeb96ead7d967190fade717c157b6d9"
     },
@@ -135,7 +199,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "26ef2c1738417e099fa6468e3142dfce4fdbeadb1c39f02f01afee34b6456916"
+      "sha256": "24e5f0ad5911cfa87184abb3044618f9cb26002a894da69c1604395c8fa76950"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -204,7 +268,7 @@
     },
     {
       "path": "config/weather_strategy_economic_dedup_v1.json",
-      "sha256": "e1dad39b48794b8046099a79e4b6a76db778cced2f8e09997497c92edcc735b7"
+      "sha256": "7c1b5b5b2124662033eb95dff899279215cab833d165ab8980ee0d8e70b32250"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
@@ -1289,7 +1353,7 @@
     },
     {
       "path": "config/product_component_registry_v1.json",
-      "sha256": "632a764a6c998df9b61e10fce8576093d1836da30501397afa149839d1f96536"
+      "sha256": "71affac0e8dfdab9e0f95230cb94f28bfdf8911079ba297e9728c6e4779f9254"
     },
     {
       "path": "config/pre_rotation_market_lag_receiver_v2.json",

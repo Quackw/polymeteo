@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch direct WU station observations for fast causal heating
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/wu_fast_current_state.json
+Unit=weather-fast-causal-heating-v1.service
+
+[Install]
+WantedBy=multi-user.target

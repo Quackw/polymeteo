@@ -1,0 +1,19 @@
+[Unit]
+Description=Build event-driven fast causal heating shadow v1
+After=weather-wu-fast-current.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-fast-causal-heating-v1
+ExecStart=/usr/bin/flock --wait 10 /run/weather-fast-causal-heating-v1/run.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_fast_causal_heating_v1.py
+Nice=10
+CPUQuota=10%
+MemoryMax=128M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work/build_fast_causal_heating_v1.py /opt/weather-hunt/new-chat/config/fast_causal_heating_v1.json /opt/weather-hunt/new-chat/config/fast_causal_heating_remaining_gain_calibration_v1.json /opt/weather-hunt/new-chat/config/peak_timing_profiles.json /opt/weather-hunt/new-chat/outputs/wu_fast_current_state.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/fast_causal_heating_v1
+InaccessiblePaths=/root/.ssh /root/.config

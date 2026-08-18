@@ -1,0 +1,32 @@
+{
+  "schema_version": "fast_causal_heating_contract_v1",
+  "cohort_id": "FAST_CAUSAL_HEATING_V1",
+  "activation_policy": "initialize_at_eof_forward_only",
+  "freshness": {
+    "max_station_age_minutes": 10.0,
+    "live_minutes": 5.0,
+    "recent_minutes": 10.0,
+    "delayed_minutes": 20.0,
+    "max_epoch_skew_seconds": 1.0
+  },
+  "heating": {
+    "continues_rate_c_per_hour": 0.8,
+    "cooling_rate_c_per_hour": -0.6,
+    "requires_two_distinct_station_observations": true
+  },
+  "reachability": {
+    "paper_authorized_statuses": ["REACHED", "NEXT_REACHABLE"],
+    "median_only_is_observation": true,
+    "upper_speculative_is_observation": true,
+    "price_must_not_select_bucket": true
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}
