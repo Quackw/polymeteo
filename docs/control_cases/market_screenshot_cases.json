@@ -8699,6 +8699,419 @@
         "repair_test_status": "adaptive minimum execution supported; arrival-lag guard and unified TP lifecycle forward_pending"
       },
       "training_question": "Can a frozen arrival-lag guard stop stale reached-bottom entries immediately before the next settlement observation while preserving truly delayed market repricing and proving exits with full-position bid VWAP?"
+    },
+    {
+      "id": "sao-paulo-2026-08-17-missed-29c-early-23c-and-lag-27c-lock",
+      "city": "Сан-Паулу",
+      "market_date": "2026-08-17",
+      "station_icao": "SBGR",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["22°C or below", "23°C", "24°C", "25°C", "26°C", "27°C", "28°C", "29°C", "30°C", "31°C", "32°C or above"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_lower_and_upper_tails",
+        "graph_winner": "29°C displayed at 99.3%; official pending",
+        "settlement_source": "Weather Underground daily history / SBGR"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-17T22:27:23+00:00 from screenshot mtime",
+        "station_local": {"timezone": "America/Sao_Paulo", "value": "23 entry 11:43; 27 lag entry 14:16; settlement-station 29 observation 15:00 local"},
+        "market_graph": {"timezone": "pending", "value": "full-history screenshot without cursor clocks"}
+      },
+      "weather_before_move": {
+        "status": "PROVEN settlement-station heating 19→22→25→27→29C from 14:00Z through18:00Z; exact cheap YES29 causal window not proven",
+        "required": ["official finalized SBGR closeout", "earlier timestamped YES29 books around 25c graph region", "forward unified-lifecycle-v2 upgrade cohort"],
+        "known": {
+          "entry_23_at_utc": "2026-08-17T14:43:37+00:00",
+          "settlement_22_observed_at_utc": "2026-08-17T15:00:00+00:00",
+          "settlement_25_observed_at_utc": "2026-08-17T16:00:00+00:00",
+          "settlement_27_observed_at_utc": "2026-08-17T17:00:00+00:00",
+          "lag_27_signal_at_utc": "2026-08-17T17:16:04+00:00",
+          "settlement_29_observed_at_utc": "2026-08-17T18:00:00+00:00",
+          "intraday_settlement_max_c": 29.0,
+          "daily_summary_open_max_c": 30.0,
+          "source_conflict_status": "provisional 29C intraday versus open daily-summary 30C; official unresolved"
+        }
+      },
+      "market_microstructure": {
+        "bid": 0.27,
+        "ask": 0.55,
+        "depth": {"yes29_at_1715_utc_one_dollar_fully_filled": true, "shares": 1.81818182, "order_min_size": 5.0, "order_min_size_met": false},
+        "fee": {"rate": 0.05, "actual_yes29_entry_fee_usd": "not_applicable_no_entry"},
+        "yes29_at_1715_utc": {"bid": 0.27, "ask": 0.55, "one_dollar_average_ask": 0.55, "shares": 1.81818182, "order_min_size_met": false},
+        "early_23_position": {"entry_average_ask": 0.005, "shares": 200.0, "entry_total_cost_usd": 1.04975, "status": "ACTIVE", "realized_tp_usd": 0.0},
+        "pre_rotation_27_position": {"signal_at_utc": "2026-08-17T17:16:04+00:00", "entry_average_price": 0.1310318481, "shares": 76.31732394, "entry_total_cost_usd": 10.43448408, "open_mark_at_utc": "2026-08-17T17:17:52+00:00", "open_mark_pnl_usd": -8.092795},
+        "research_no30": {"entry_fill": 0.35, "closed_at_utc": "2026-08-17T14:15:48+00:00", "exit_average_bid": 0.64, "realized_pnl_usd": 0.763157},
+        "latest_yes29": {"captured_at_utc": "2026-08-17T20:30:43+00:00", "best_bid": 0.995, "best_ask": null},
+        "screenshot_sha256": "4e93fc22693c7a0f01671c985f5211749906ddf9f99005c1c0f67a31589fd700"
+      },
+      "outcome": {
+        "observed_graph": "29°C spent much of the chart around20-30%, then repriced late through roughly45/65% to99.3%; 31°C declined to below1%",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_paper_position_29c": false,
+        "actual_early_paper_position_23c": true,
+        "actual_pre_rotation_paper_position_27c": true,
+        "realized_paper_tp_29c_usd": 0.0,
+        "realized_research_no30_usd": 0.763157,
+        "open_mark_23c_usd": "pending executable full-position bid",
+        "open_mark_27c_usd": -8.092795,
+        "real_order_sent": false,
+        "opportunity_status": "winner29 not captured; early23 and pre-rotation27 captured; exact executable cheap29 window remains unproven",
+        "deduplication_note": "all SBGR 2026-08-17 YES/NO strategy branches overlap as one station-day economic risk and are not additive",
+        "repair_test_status": "unified lifecycle-v2 upgrade not_tested; pre-rotation lag selection weakened; source-conflict safeguard supported"
+      },
+      "training_question": "Can unified lifecycle v2 replace an early reached/lag receipt with the latest settlement-authorized heating step before rotation, while requiring executable minimum size and quarantining provisional 29-versus30 source conflict?"
+    },
+    {
+      "id": "busan-2026-08-18-missed-31c-step-skip-and-late-wrong-branches",
+      "city": "Пусан",
+      "market_date": "2026-08-18",
+      "station_icao": "RKPK",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["25°C or below", "26°C", "27°C", "28°C", "29°C", "30°C", "31°C", "32°C", "33°C"],
+        "range_semantics": "nearest_integer_exact_degrees_visible_subset",
+        "graph_winner": "31°C displayed at 98.4%; official pending",
+        "settlement_source": "Weather Underground daily history / RKPK"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T06:43:22+00:00 and 11:08:40+00:00 to11:09:18+00:00 from screenshot mtimes",
+        "station_local": {"timezone": "Asia/Seoul", "value": "max29 at14:03; max31 at14:33; screenshot15:43 local"},
+        "market_graph": {"timezone": "pending", "value": "full-history screenshot without cursor timestamps"}
+      },
+      "weather_before_move": {
+        "status": "PROVEN provisional settlement-station step29→31C; early executable YES31 book unavailable",
+        "required": ["official finalized RKPK closeout", "timestamped YES31 book before05:33Z", "forward rapid-step reached-bucket cohort"],
+        "known": {
+          "settlement_29_observed_at_utc": "2026-08-18T05:03:00+00:00",
+          "settlement_31_observed_at_utc": "2026-08-18T05:33:00+00:00",
+          "jump_trigger_observed_at_utc": "2026-08-18T05:41:24+00:00",
+          "causal_books_captured_at_utc": "2026-08-18T05:46:44+00:00 to 05:46:45+00:00",
+          "lag_v2_activation_boundary_utc": "2026-08-18T06:13:15.206673+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "pending for correct YES31; timestamped YES28/30 values below",
+        "ask": "pending for correct YES31; timestamped YES28/30 values below",
+        "depth": {"correct_yes31": "pending", "yes28_entry_ask_depth_usd": 7711.1529, "yes30_observation_ask_depth_usd": 409.0608, "no31_ask_depth_usd": 907.6575, "yes32_ask_depth_usd": 4527.55506, "yes33_ask_depth_usd": 29289.0456, "order_min_size": 5.0},
+        "fee": {"rate": 0.05, "correct_yes31_entry_fee_usd": "not_applicable_no_entry"},
+        "early_yes28": {"best_bid": 0.05, "best_ask": 0.09, "average_ask": 0.0952381, "shares": 10.5, "entry_total_cost_usd": 1.04524, "status": "PAPER_ENTRY", "exit_status": "unproven"},
+        "yes30_observations": [{"captured_at_utc": "2026-08-18T01:03:08+00:00", "best_bid": 0.41, "best_ask": 0.44, "status": "OBSERVATION_ONLY_MINIMUM"}, {"captured_at_utc": "2026-08-18T05:24:52+00:00", "best_bid": 0.39, "best_ask": 0.53, "status": "OBSERVATION_ONLY_MINIMUM"}],
+        "post_print_no31": {"best_bid": 0.15, "best_ask": 0.20, "shares": 5.0, "entry_total_cost_usd": 1.04, "status": "PAPER_ENTRY"},
+        "post_print_yes32": {"best_bid": 0.111, "best_ask": 0.19, "shares": 5.26315789, "entry_total_cost_usd": 1.0405, "status": "PAPER_ENTRY"},
+        "post_print_yes33": {"best_bid": 0.011, "best_ask": 0.038, "average_ask": 0.03897389, "shares": 25.65820513, "entry_total_cost_usd": 1.04805, "status": "PAPER_ENTRY"},
+        "screenshot_sha256": ["1203e728f52a297b6814a144d663147242690587358778f46d83d98baea8f38c", "ce5f1fc0626312a4d70745ae5fd569dac2a2b015542f1e1bd2f5bd17066259c8", "2adaae751aa52481b24dfd68f37803bcb779935d31c932a737470ef7e933204a", "813ab7c18b90453e799351cea0d1bb2121d8ad2ecc36e950e06f12efacb26aa3"]
+      },
+      "outcome": {
+        "observed_graph": "31°C repriced late to99.9%; YES30 rose roughly20-45% with a late spike near50% then0; YES28 rose roughly10-15% to near50% then0",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_paper_position_31c_yes": false,
+        "actual_broad_paper_receipt_28c_yes": true,
+        "actual_paper_position_30c_yes": false,
+        "actual_post_print_paper_position_31c_no": true,
+        "actual_post_print_paper_positions_32c_33c_yes": true,
+        "actual_cycle6_transition_position_31c": false,
+        "actual_rotation_position_31c": false,
+        "actual_lag_v2_position_31c": false,
+        "realized_paper_tp_all_reviewed_branches_usd": 0.0,
+        "open_mark_31c_usd": "not_applicable_no_correct_position",
+        "real_order_sent": false,
+        "opportunity_status": "YES28 executable entry captured but exit unproven; YES30 seen but minimum-blocked without positive executable edge; correct YES31 missed; post-print NO31 and upper-tail alternatives captured",
+        "deduplication_note": "all RKPK18 early and post-print branches overlap as one station-day economic risk and are not additive",
+        "repair_test_status": "lag v2 not_tested due post-event activation; rapid-step exact reached receiver forward_pending; lifecycle coverage weakened"
+      },
+      "training_question": "Can a frozen rapid-step reached-bucket paper receiver capture exact YES31 from a causal pre-reprice book after a29→31 station print without buying post-print NO31 or overlapping YES32/YES33 tails?"
+    },
+    {
+      "id": "manila-2026-08-18-transient-28c-missed-29c-wrong-30c-lock",
+      "city": "Манила",
+      "market_date": "2026-08-18",
+      "station_icao": "RPLL",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["22°C or below", "28°C", "29°C", "30°C", "31°C"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_lower_tail_visible_subset",
+        "graph_winner": "29°C displayed at99%; official pending",
+        "settlement_source": "Weather Underground daily history / RPLL"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T06:51:54+00:00 and 2026-08-18T06:52:13+00:00 from screenshot mtimes",
+        "station_local": {"timezone": "Asia/Manila", "value": "28C retained at12:00; operational 29C jump recorded13:24; screenshots14:51-14:52 local"},
+        "market_graph": {"timezone": "pending", "value": "full-history screenshots without cursor clocks"}
+      },
+      "weather_before_move": {
+        "status": "PROVEN retained RPLL progression25→26→27→28C; operational state later recorded29C but exact source-arrival provenance differs from reviewed retained WU extract",
+        "required": ["official finalized RPLL closeout", "timestamped YES28 and early YES29 books", "explicit provenance for operational29C receipt", "forward reached-vs-next cohort"],
+        "known": {
+          "settlement_28_observed_at_utc": "2026-08-18T04:00:00+00:00",
+          "jump_28_trigger_at_utc": "2026-08-18T04:14:00+00:00 approximate",
+          "jump_28_book_at_utc": "2026-08-18T04:22:41+00:00",
+          "operational_29_trigger_at_utc": "2026-08-18T05:24:17+00:00",
+          "operational_29_book_at_utc": "2026-08-18T05:25:52+00:00",
+          "lag_v2_activation_boundary_utc": "2026-08-18T06:13:15.206673+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "pending for correct YES28 and early YES29",
+        "ask": "pending for correct YES28 and early YES29",
+        "depth": {"correct_yes28": "pending", "correct_yes29": "pending", "yes30_entry_shares": 11.11111111, "order_min_size": 5.0},
+        "fee": {"rate": 0.05, "correct_entry_fee_usd": "not_applicable_no_correct_entry"},
+        "managed_yes30": {"entry_average_ask": 0.09, "shares": 11.11111111, "entry_total_cost_usd": 1.0455, "latest_exit_average_bid": 0.004, "open_mark_pnl_usd": -1.00326555556},
+        "post_29_no29": {"entry_average_ask": 0.10, "shares": 10.0, "entry_total_cost_usd": 1.045, "status": "PAPER_ENTRY"},
+        "post_29_yes31": {"entry_average_ask": 0.02, "shares": 50.0, "entry_total_cost_usd": 1.049, "status": "PAPER_ENTRY"},
+        "screenshot_sha256": ["2e56a5202a1d962d9926349f6fe894ecdfc099e2a5566bbb6c4c36b97b87cef4", "467720d724c2920b841ab65801a4349b20ce45676adf711e971dcaf7ab0c9adf"]
+      },
+      "outcome": {
+        "observed_graph": "29°C repriced late from roughly25-38% to99%; YES28 displayed a late transient near60% then fell to zero",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_paper_position_28c_yes": false,
+        "actual_paper_position_29c_yes": false,
+        "actual_managed_position_30c_yes": true,
+        "actual_post_print_position_29c_no": true,
+        "actual_post_print_position_31c_yes": true,
+        "realized_paper_tp_28c_29c_usd": 0.0,
+        "open_mark_30c_usd": -1.00326555556,
+        "real_order_sent": false,
+        "opportunity_status": "displayed YES28 transient and final YES29 not captured; executable YES30 wrong-basket entry proven",
+        "deduplication_note": "all RPLL18 branches overlap as one station-day economic risk and are not additive",
+        "repair_test_status": "lag v2 not_tested due post-event activation; reached-vs-next selector weakened; lifecycle bridge healthy for wrong30"
+      },
+      "training_question": "Can the frozen reached-vs-next paper comparison retain exact reached/current YES alongside next-degree continuation after a rapid station step, using a causal executable book and clean settlement authority?"
+    },
+    {
+      "id": "hong-kong-2026-08-18-32c-rotation-wrong-29c-lock",
+      "city": "Гонконг",
+      "market_date": "2026-08-18",
+      "station_icao": "HKO",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["26°C or below", "31°C", "32°C", "33°C"],
+        "range_semantics": "one_decimal_floor exact degrees plus lower tail visible subset",
+        "graph_winner": "32°C displayed at99.9%; official pending",
+        "settlement_source": "Hong Kong Observatory Daily Extract / Absolute Daily Max"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T09:30:04+00:00 from screenshot mtime",
+        "station_local": {"timezone": "Asia/Hong_Kong", "value": "max31.5 at13:40;31.8 at14:00;32.0 at14:50;32.2 at15:00"},
+        "market_graph": {"timezone": "pending", "value": "full-history screenshot without cursor timestamps"}
+      },
+      "weather_before_move": {
+        "status": "PROVEN provisional HKO progression30.8→31.5→31.8→32.2; cheap pre31.5 YES32 window only PARTIAL as causal +2C tail",
+        "required": ["official finalized HKO Daily Extract", "forward HKO transition replacement cohort"],
+        "known": {
+          "hko_31_5_observed_at_utc": "2026-08-18T05:40:00+00:00",
+          "hko_31_5_generated_at_utc": "2026-08-18T05:47:15+00:00",
+          "hko_32_0_observed_at_utc": "2026-08-18T06:50:00+00:00",
+          "hko_32_2_observed_at_utc": "2026-08-18T07:00:00+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "timestamped per-window values below",
+        "ask": "timestamped per-window values below",
+        "depth": {"status": "sufficient for reviewed $1 or exact5-share entries", "order_min_size": 5.0},
+        "fee": {"status": "versioned paper execution contract; no actual YES32 receipt"},
+        "early_yes32": {"best_bid": 0.03, "best_ask": 0.04, "captured_at_utc": "2026-08-18T05:05:41+00:00", "fill_1usd": true, "causal_status": "partial_upper_plus_two"},
+        "post_hko31_5_yes32": {"best_bid": 0.56, "best_ask": 0.63, "captured_at_utc": "2026-08-18T05:50:39+00:00", "order_min_size": 5.0, "minimum_principal_usd": 3.15, "causal_status": "proven_exact_next"},
+        "post_hko31_8_yes32": {"best_bid": 0.15, "best_ask": 0.17, "captured_at_utc": "2026-08-18T06:20:42+00:00", "fill_1usd": true, "causal_status": "proven_exact_next"},
+        "later_yes32": {"best_bid": 0.998, "best_ask": 0.999, "captured_at_utc": "2026-08-18T07:30:42+00:00"},
+        "screenshot_sha256": "b36f41297aba0a5f24c93149ff4ff5bbc9c7b0674b83d83d9b7d6c5d06cca9d0"
+      },
+      "outcome": {
+        "observed_graph": "31°C briefly repriced near90%, then collapsed while32°C rose to99.9%",
+        "official_status": "pending",
+        "provisional_hko_max_c": 32.2,
+        "official_winner": "pending",
+        "actual_paper_position_29c_yes": true,
+        "actual_paper_position_32c_yes": false,
+        "actual_29c_entry_total_cost_usd": 1.0466666666666666,
+        "actual_29c_status": "OPEN after target invalidated",
+        "realized_paper_tp_32c_usd": 0.0,
+        "open_mark_32c_usd": "not_applicable_no_position",
+        "real_order_sent": false,
+        "opportunity_status": "causal executable YES32 missed; early YES29 remained station-day lock",
+        "deduplication_note": "YES29 and all hypothetical YES32 branches overlap as one HKO station-day economic risk",
+        "repair_test_status": "HKO source authority supported; adaptive minimum supported; HKO replacement lifecycle weakened; fast WU lane not applicable"
+      },
+      "training_question": "Can a frozen HKO-specific transition lifecycle retire an invalidated early bucket and admit the latest settlement-authorized exact-next bucket with same-generation executable books, without allowing VHHH to influence settlement?"
+    },
+    {
+      "id": "seoul-2026-08-18-31c-winner-late-cooling-32c-entry",
+      "city": "Сеул (Инчхон)",
+      "market_date": "2026-08-18",
+      "station_icao": "RKSI",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["23°C or below", "24°C", "25°C", "29°C", "30°C", "31°C", "32°C"],
+        "range_semantics": "nearest_integer exact degrees plus lower tail visible subset",
+        "graph_winner": "31°C displayed at99.9%; official pending",
+        "settlement_source": "Weather Underground daily history / RKSI"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T10:38:30+00:00 to 10:39:17+00:00 from screenshot mtimes",
+        "station_local": {"timezone": "Asia/Seoul", "value": "29C at12:00;30C at13:00;31C at14:30;30C at15:00/15:30; screenshots19:38-19:39"},
+        "market_graph": {"timezone": "pending", "value": "full-history screenshots without cursor timestamps"}
+      },
+      "weather_before_move": {
+        "status": "PROVEN provisional RKSI progression29→30→31 then sustained cooling; early executable YES31 book unavailable",
+        "required": ["official finalized RKSI closeout", "timestamped YES31 book near first31 print", "receipt-time phase feature trace"],
+        "known": {
+          "settlement_29_observed_at_utc": "2026-08-18T03:00:00+00:00",
+          "settlement_30_observed_at_utc": "2026-08-18T04:00:00+00:00",
+          "settlement_31_observed_at_utc": "2026-08-18T05:30:00+00:00",
+          "post_high_30_observed_at_utc": ["2026-08-18T06:00:00+00:00", "2026-08-18T06:30:00+00:00"],
+          "wrong_32_signal_at_utc": "2026-08-18T06:42:34.873066+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "pending for correct early YES31",
+        "ask": "pending for correct early YES31",
+        "depth": {"correct_yes31": "pending", "wrong_yes32_shares": 98.75, "wrong_yes32_base_cash_fully_filled": true},
+        "fee": {"rate": 0.05, "wrong_yes32_entry_fee_usd": 0.04949367088607595},
+        "actual_wrong_yes32": {"entry_average_ask": 0.010126582278481013, "entry_total_cost_usd": 1.049493670886076, "entry_at_utc": "2026-08-18T06:42:34.873066+00:00", "latest_bid": 0.001, "latest_bid_at_utc": "2026-08-18T07:50:44+00:00", "open_mark_pnl_usd": -0.955676233386076},
+        "screenshot_sha256": ["b1e0823e9f3fea2c3131a4d734da942a5923151ddfd6dba60ea9c02d3422e7db", "015a8005d5e02702662b9a26f10107998494928ecbf6be3ea6cb1bb7869b5e21", "b88d16f7e721821f618f8bfde0b341a949c01ce7ed5dd894c102d626b3861d86"]
+      },
+      "outcome": {
+        "observed_graph": "31°C displayed99.9%;29°C rose roughly to45-48% and30°C twice near70% before both collapsed",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_paper_position_31c_yes": false,
+        "actual_paper_position_32c_yes": true,
+        "realized_paper_tp_31c_usd": 0.0,
+        "realized_paper_tp_32c_usd": 0.0,
+        "open_mark_32c_usd": -0.955676233386076,
+        "real_order_sent": false,
+        "opportunity_status": "displayed YES31 direction captured by station data but execution unproven; executable wrong YES32 captured after cooling",
+        "deduplication_note": "all RKSI18 branches overlap as one station-day economic risk and are not additive",
+        "repair_test_status": "adaptive minimum supported; phase classifier weakened; fast causal heating not_tested because activated after this entry"
+      },
+      "training_question": "Can a frozen post-high cooling conflict shadow stop upper exact-next entries after two fresh lower prints while preserving true reheating opportunities and all settlement/identity guards?"
+    },
+    {
+      "id": "wellington-2026-08-18-missed-12c-minimum-wrong-13c",
+      "city": "Веллингтон",
+      "market_date": "2026-08-18",
+      "station_icao": "NZWN",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["6°C or below", "7°C", "8°C", "11°C", "12°C", "13°C"],
+        "range_semantics": "nearest_integer exact degrees plus lower tail visible subset",
+        "graph_winner": "12°C displayed at99.9%; official pending",
+        "settlement_source": "Weather Underground daily history / NZWN"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T11:07:30+00:00 from screenshot mtime",
+        "station_local": {"timezone": "Pacific/Auckland", "value": "YES12 evaluated06:27; YES13 entered10:54-10:56; screenshot23:07 local"},
+        "market_graph": {"timezone": "pending", "value": "full-history screenshot without cursor timestamps"}
+      },
+      "weather_before_move": {
+        "status": "PROVEN max11 exact-next12 evaluation followed by retained max12 and later wrong exact-next13 paper entry",
+        "required": ["official finalized NZWN closeout", "full causal YES12 ask ladder and fee", "forward weather-first adaptive bridge receipts"],
+        "known": {
+          "yes12_evaluation_at_utc": "2026-08-17T18:27:19.453908+00:00",
+          "yes13_entry_at_utc": "2026-08-17T22:54:40+00:00",
+          "yes13_action_created_at_utc": "2026-08-17T22:56:10.366164+00:00",
+          "running_station_max_c_at_yes13": 12.0
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES12 0.25 at evaluation; YES13 0.116 at entry",
+        "ask": "YES12 0.29 at evaluation; YES13 0.13 at entry",
+        "depth": {"yes12_full_ask_ladder": "pending", "yes12_order_min_size": 5.0, "yes12_minimum_principal_usd": 1.45, "yes13_shares": 7.69230769},
+        "fee": {"yes12": "pending", "yes13_entry_total_cost_usd": 1.0435},
+        "actual_wrong_yes13": {"entry_average_ask": 0.13, "entry_best_bid": 0.116, "entry_total_cost_usd": 1.0435, "status": "ACTIVE", "target_reached": false},
+        "screenshot_sha256": "5c3737c443613095f10e0aa4105f4704686f584c492415a3e11522d9195c5965"
+      },
+      "outcome": {
+        "observed_graph": "12°C held roughly25-35%, briefly fell near10%, then repriced to85-100% and displayed99.9%",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_paper_position_12c_yes": false,
+        "actual_paper_position_13c_yes": true,
+        "realized_paper_tp_12c_usd": 0.0,
+        "realized_paper_tp_13c_usd": 0.0,
+        "open_mark_13c_usd": "pending; latest best bid lacked depth for full position",
+        "real_order_sent": false,
+        "opportunity_status": "correct YES12 seen but rejected with execution partial; executable wrong YES13 captured after12 reached",
+        "deduplication_note": "all NZWN18 branches overlap as one station-day economic risk and are not additive",
+        "repair_test_status": "fixed-$1 blocker supported; adaptive bridge coverage gap found; weather-first runtime not_tested"
+      },
+      "training_question": "Can a forward weather-first adaptive bridge convert clean exact-next candidates blocked only by fixed-$1 into exact-minimum paper fills, then re-evaluate reached/current before admitting an upper neighbour?"
+    },
+    {
+      "id": "guangzhou-2026-08-18-missed-34c-minimum-upper-35c-36c",
+      "city": "Гуанчжоу",
+      "market_date": "2026-08-18",
+      "station_icao": "ZGGG",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["27°C or below", "28°C", "29°C", "33°C", "34°C", "35°C", "36°C"],
+        "range_semantics": "nearest_integer exact degrees plus lower tail visible subset",
+        "graph_winner": "34°C displayed at99.9%; official pending",
+        "settlement_source": "Weather Underground daily history / ZGGG"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T11:15:36+00:00 to 11:15:59+00:00 from screenshot mtimes",
+        "station_local": {
+          "timezone": "Asia/Shanghai",
+          "value": "max32 at YES34 early book02:28Z; max33 by03:52Z; max34 around05:11Z; screenshots19:15 local"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshots without cursor timestamps"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN progression30→31→32→33→34; early YES34 timing and executable minimum book proven, early +2 basket-selection edge partial",
+        "required": ["official finalized ZGGG closeout", "forward weather-first adaptive bridge receipts", "timestamped executable exit book for YES35 spike"],
+        "known": {
+          "yes34_early_book_at_utc": "2026-08-18T02:28:23+00:00",
+          "yes33_first_hit_source_observed_at_utc": "2026-08-18T03:51:25+00:00",
+          "yes33_first_hit_known_at_utc": "2026-08-18T03:52:23+00:00",
+          "yes34_reached_jump_at_utc": "2026-08-18T05:13:50+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES34 0.30 early at max32; later exact-next evaluation0.27; YES33 last full-exit bid0.07",
+        "ask": "YES34 0.35 early with deep liquidity; later evaluation average about0.28; YES33 entry average0.13333333",
+        "depth": {
+          "yes34_early_full_ask": "proven deep; minimum5 shares principal $1.75",
+          "yes34_later_full_ladder": "partial in preserved evaluation",
+          "yes33_shares": 7.5
+        },
+        "fee": {
+          "yes34_counterfactual": "not booked; exact fee pending",
+          "yes33_entry_total_cost_usd": 1.04333,
+          "yes33_hypothetical_exit_fee_usd": 0.02441
+        },
+        "actual_yes33": {
+          "entry_average_ask": 0.13333333,
+          "entry_total_cost_usd": 1.04333,
+          "last_full_exit_average_bid": 0.07,
+          "open_mark_pnl_usd": -0.54274,
+          "target_reached": false,
+          "status": "ACTIVE"
+        },
+        "screenshot_sha256": ["e3821ba8deb2faea33460ceab7707941acfe142034a1126868899dd49f30ebcd", "7776b1aa3708325900d107c4081dbb97ac53fde1841ada7bf88ea5724336b013"]
+      },
+      "outcome": {
+        "observed_graph": "34°C held mostly around25-35%, dipped below20%, then repriced jaggedly to99.9%;35°C rose roughly to55% then collapsed below1%",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_paper_position_34c_yes": false,
+        "actual_paper_position_33c_yes": true,
+        "actual_broad_position_36c_yes": true,
+        "realized_paper_tp_34c_usd": 0.0,
+        "realized_paper_tp_33c_usd": 0.0,
+        "open_mark_33c_usd": -0.54274,
+        "profitable_yes35_exit": "UNPROVEN; causal entry48-50c versus displayed peak about55% and no sell book",
+        "real_order_sent": false,
+        "opportunity_status": "correct YES34 seen and exact-minimum executable but not bridged; adjacent YES33 captured and later upper YES36 captured",
+        "deduplication_note": "all ZGGG18 branches overlap as one station-day economic risk and are not additive",
+        "repair_test_status": "second consecutive ZGGG minimum/bridge recurrence; adaptive weather-first forward test pending; newer activation boundaries not_tested"
+      },
+      "training_question": "Can a forward weather-first adaptive-minimum bridge fund only causally selected exact-next/winner candidates and re-evaluate reached/current before admitting upper 35/36 branches?"
     }
   ]
 }
