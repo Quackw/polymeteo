@@ -1,0 +1,51 @@
+{
+  "schema_version": "weather_first_adaptive_bridge_contract_v1",
+  "cohort_id": "weather_first_adaptive_bridge_v1",
+  "selection": {
+    "heating_continues_role": "higher_step_1_yes",
+    "heating_continues_allowed_phases": ["BEFORE_EXPECTED_WINDOW", "EXPECTED_PEAK_WINDOW"],
+    "heating_limited_role": "current_yes",
+    "heating_limited_allowed_phases": ["EXPECTED_PEAK_WINDOW", "AFTER_EXPECTED_WINDOW"],
+    "cooling_started_role": "current_yes",
+    "cooling_started_allowed_phases": ["EXPECTED_PEAK_WINDOW", "AFTER_EXPECTED_WINDOW"],
+    "forbidden_roles": ["current_no", "higher_step_2_yes"],
+    "one_economic_opportunity_per_station_day": true,
+    "requires_proven_transition_context": true
+  },
+  "execution": {
+    "base_cash_usd": 1.0,
+    "maximum_total_cost_usd": 5.25,
+    "fee_rate": 0.05,
+    "maximum_entry_average_ask_for_tp25_feasibility": 0.8,
+    "requires_complete_causal_ask_ladder": true,
+    "requires_two_sided_book": true
+  },
+  "exit": {
+    "take_profit_returns": [0.25, 0.5, 0.9],
+    "requires_target_reached": true,
+    "requires_full_position_bid_depth": true,
+    "official_hold_fallback": true
+  },
+  "reporting": {
+    "minimum_independent_official_closes_for_review": 20,
+    "require_positive_official_pnl_without_largest_winner": true,
+    "model_promotion_allowed": false,
+    "not_additive_with": [
+      "station_max_jump_forward_cohort_v1",
+      "adaptive_minimum_receiver_paper_v1",
+      "pre_rotation_market_lag_receiver_v2",
+      "weather_confirmed_transition_cycle6_v1",
+      "weather_confirmed_rotation_cycle6_v1"
+    ]
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

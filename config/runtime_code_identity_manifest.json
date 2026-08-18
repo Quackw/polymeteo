@@ -78,6 +78,34 @@
       "sha256": "cd73e4139b7d9a963a02feb75bbd214e969284327fc1e3e0050d1fc586a9d154"
     },
     {
+      "path": "config/weather_first_adaptive_bridge_v1.json",
+      "sha256": "8e90cdfe035022011da237cd25ada1aaddbe7a4561f370355e65680e3a08604d"
+    },
+    {
+      "path": "work/build_weather_first_adaptive_bridge_v1.py",
+      "sha256": "3930754b0f6df3a1ad70b0de6793bcbed63255387f5acb5d5b5b1911b80bc462"
+    },
+    {
+      "path": "deploy/systemd/weather-weather-first-adaptive-bridge-v1.service",
+      "sha256": "62c871af0a0d3da3661de38041b3671a381aafac994d1c44761a8df1307e0dab",
+      "installed_path": "/etc/systemd/system/weather-weather-first-adaptive-bridge-v1.service"
+    },
+    {
+      "path": "deploy/systemd/weather-weather-first-adaptive-bridge-v1.path",
+      "sha256": "6ddee83e4eebafdf6b4697c2e71076e17fcc22c219bfd7bc7ad6b49c3a34d187",
+      "installed_path": "/etc/systemd/system/weather-weather-first-adaptive-bridge-v1.path"
+    },
+    {
+      "path": "deploy/systemd/weather-weather-first-adaptive-bridge-v1.timer",
+      "sha256": "69ff6b20311f05d2247f34b2d817f1f239b87b3a4a78ffb43cba4b4a93141944",
+      "installed_path": "/etc/systemd/system/weather-weather-first-adaptive-bridge-v1.timer"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-weather-first-adaptive-bridge-v1.conf",
+      "sha256": "98094ebd62e7aa7766a775cf77bbf367ecc062e9de90140f23ebb73d1c5a2377",
+      "installed_path": "/etc/tmpfiles.d/weather-weather-first-adaptive-bridge-v1.conf"
+    },
+    {
       "path": "core/paper_execution_engine_v1.py",
       "sha256": "2f0769495acf81c206d7de4c83c91f279aeb96ead7d967190fade717c157b6d9"
     },
@@ -107,7 +135,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "7453ef9296bfa449983d4612b4b09e2fd94395a70a2d00e07353a48b1eef087c"
+      "sha256": "26ef2c1738417e099fa6468e3142dfce4fdbeadb1c39f02f01afee34b6456916"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -176,7 +204,7 @@
     },
     {
       "path": "config/weather_strategy_economic_dedup_v1.json",
-      "sha256": "2c1f196ec0bdbdd919beed1c456209b66e3fa94a6128cb59c5a10827863e8355"
+      "sha256": "e1dad39b48794b8046099a79e4b6a76db778cced2f8e09997497c92edcc735b7"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
@@ -1085,7 +1113,7 @@
     },
     {
       "path": "work/build_station_max_jump_forward_cohort_v1.py",
-      "sha256": "4329be73cb47a6d5e47718704b67602dfe39a64e9b3283ba414b3198a055e465"
+      "sha256": "92a12d620acf06e1b327b1bbcebd325fc1e0436af423b39fb1d9265a7d37e5f8"
     },
     {
       "path": "work/build_strategy_evidence_scorecard.py",
@@ -1261,7 +1289,7 @@
     },
     {
       "path": "config/product_component_registry_v1.json",
-      "sha256": "f1e4f21ad372244a835e2f2672fb0d2b17f763b2716ed1535e9f34762076ddac"
+      "sha256": "632a764a6c998df9b61e10fce8576093d1836da30501397afa149839d1f96536"
     },
     {
       "path": "config/pre_rotation_market_lag_receiver_v2.json",

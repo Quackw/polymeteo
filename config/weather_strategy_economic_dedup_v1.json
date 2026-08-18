@@ -16,9 +16,10 @@
     {"strategy_id": "cycle6_confirmed_rotation_v1", "kind": "opportunities", "path": "outputs/weather_confirmed_rotation_cycle6_v1/state.json", "optional": true},
     {"strategy_id": "pre_rotation_market_lag_receiver_v1", "kind": "lag_receiver", "path": "outputs/pre_rotation_market_lag_receiver_v1/state.json", "optional": true},
     {"strategy_id": "pre_rotation_market_lag_receiver_v2", "kind": "lag_receiver", "path": "outputs/pre_rotation_market_lag_receiver_v2/state.json", "optional": true},
-    {"strategy_id": "adaptive_minimum_receiver_paper_v1", "kind": "opportunities", "path": "outputs/adaptive_minimum_receiver_paper_v1/state.json", "optional": true}
+    {"strategy_id": "adaptive_minimum_receiver_paper_v1", "kind": "opportunities", "path": "outputs/adaptive_minimum_receiver_paper_v1/state.json", "optional": true},
+    {"strategy_id": "weather_first_adaptive_bridge_v1", "kind": "opportunities", "path": "outputs/weather_first_adaptive_bridge_v1/state.json", "optional": true}
   ],
-  "execution_policy_precedence": ["MARKET_TAKER", "ADAPTIVE_MINIMUM_MARKET", "LIMIT_IMPROVE_ONE_TICK"],
+  "execution_policy_precedence": ["MARKET_TAKER", "WEATHER_FIRST_ADAPTIVE", "ADAPTIVE_MINIMUM_MARKET", "LIMIT_IMPROVE_ONE_TICK"],
   "reporting": {
     "official_hold_only_for_cross_strategy_pnl": true,
     "realized_paper_tp_and_open_mark_excluded_from_cross_strategy_pnl": true,

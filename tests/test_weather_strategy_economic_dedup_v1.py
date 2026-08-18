@@ -141,6 +141,18 @@ def test_installed_contract_declares_adaptive_minimum_as_optional_deduplicated_s
     assert "ADAPTIVE_MINIMUM_MARKET" in contract["execution_policy_precedence"]
 
 
+def test_installed_contract_declares_weather_first_bridge_as_optional_deduplicated_source():
+    contract = mod.read_json(ROOT / "config/weather_strategy_economic_dedup_v1.json")
+    source = next(row for row in contract["sources"] if row["strategy_id"] == "weather_first_adaptive_bridge_v1")
+    assert source == {
+        "strategy_id": "weather_first_adaptive_bridge_v1",
+        "kind": "opportunities",
+        "path": "outputs/weather_first_adaptive_bridge_v1/state.json",
+        "optional": True,
+    }
+    assert "WEATHER_FIRST_ADAPTIVE" in contract["execution_policy_precedence"]
+
+
 def test_cycle4_hold_pnl_field_is_recognized():
     contract = mod.read_json(ROOT / "config/weather_strategy_economic_dedup_v1.json")
     contract["sources"] = [{"strategy_id": "cycle4", "kind": "cycle4", "path": "unused"}]

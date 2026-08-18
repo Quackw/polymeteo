@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch station-jump receipts for weather-first adaptive bridge
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+Unit=weather-weather-first-adaptive-bridge-v1.service
+
+[Install]
+WantedBy=multi-user.target

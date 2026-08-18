@@ -1,5 +1,28 @@
 # Current Handoff
 
+## Дополнение 2026-08-18: weather-first adaptive bridge v1
+
+- Реализован отдельный forward-only paper/shadow мост между causal
+  `station_max_jump` receipts и adaptive minimum execution. Порядок теперь
+  заморожен как `weather scenario → basket → sizing`: цена больше не может
+  выбрать дешёвую дальнюю корзину.
+- `HEATING_CONTINUES` выбирает ровно `+1 YES`; `HEATING_LIMITED` и
+  `COOLING_STARTED` выбирают exact `current YES` только в разрешённой фазе.
+  `current NO` и `+2 YES` запрещены контрактом.
+- Размер остаётся `$1`, если проходит minimum order; иначе paper-контур берёт
+  ровно minimum shares с полного причинного ask-ladder. Общий cap `$5.25`;
+  средний вход выше 80¢ запрещён, потому что TP25 выше $1 математически
+  невозможен.
+- Producer будущих station-jump receipts теперь сохраняет полный причинный
+  ask/bid ladder. Старые receipts и Манила 18 августа не backfill-ятся.
+- Контур имеет отдельные state/output/activation boundary, зарегистрирован как
+  optional source в economic dedup и не является product PnL source.
+- Локальный targeted proof: 46 tests passed. Server activation и полный suite
+  должны быть добавлены после отдельного canary; до этого runtime claim
+  `UNPROVEN`, profitability `NO_EVIDENCE`.
+- Live trading, orders, risk, Telegram и automatic model promotion выключены.
+  Контракт: `docs/WEATHER_FIRST_ADAPTIVE_BRIDGE_V1_2026-08-18.md`.
+
 ## Дополнение 2026-08-17: Productization Gate и единый read-only product contract
 
 - На server68 активирован `weather-product-read-model-v1`: единственная

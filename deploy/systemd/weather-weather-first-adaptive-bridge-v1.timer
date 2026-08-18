@@ -1,0 +1,11 @@
+[Unit]
+Description=Safety refresh for weather-first adaptive bridge
+
+[Timer]
+OnCalendar=*:11/15
+Persistent=false
+RandomizedDelaySec=5
+Unit=weather-weather-first-adaptive-bridge-v1.service
+
+[Install]
+WantedBy=timers.target
