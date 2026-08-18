@@ -1,5 +1,35 @@
 # Current Handoff
 
+## Дополнение 2026-08-18: Exact Bucket Boundary Remaining Heat v1
+
+- Реализован новый отдельный forward-only paper/shadow слой
+  `EXACT_BUCKET_BOUNDARY_REMAINING_HEAT_V1`. Действующие Cycle 4/5/6,
+  weather-first и fast-heating когорты не переписывались.
+- Выбор теперь основан на точном расстоянии от settlement-authorized running
+  maximum до соседней bucket boundary. `31.4 -> 31.5` и `31.0 -> 31.5`
+  считаются разными задачами; цена не участвует в выборе корзины.
+- Frozen состояния: `NEXT_BOUNDARY_CROSS_PROVEN`, `REHEAT_WATCH`,
+  `CURRENT_BUCKET_HOLD_PROVEN`, `UNCERTAIN_NO_TRADE`. Вход разрешён только для
+  exact `higher_step_1_yes`; `+2`, current NO, смешанная station epoch,
+  односторонний стакан и недоказанный remaining gain закрываются отказом.
+- Adaptive minimum sizing применяется только после погодного выбора: базово
+  `$1`, иначе ровно exchange minimum shares, общий cap `$5.25`, средний ask
+  выше 80¢ запрещён. Official settlement, realized paper TP и open mark
+  физически разделены; новая линия зарегистрирована в economic dedup как
+  overlapping и не складывается с другими стратегиями.
+- Локальный полный suite перед server canary: `6026 passed, 29 skipped,
+  0 failed`, плюс 180 subtests. Дополнительные manifest/TP targeted проверки:
+  23/23.
+- Server68 activation boundary: `2026-08-18T12:26:32.318130+00:00`.
+  Два последовательных canary: `Result=success`, `ExecMainStatus=0`, второй
+  проход дал 0 новых groups/opportunities и 0 дублей. На старте 0 paper
+  opportunities, 0 official closes и `profit_proven=false`.
+- Runtime identity после закрытия старых manifest-хвостов: `PROVEN 320/320`.
+  Path/timer active+enabled; `systemd-analyze verify` exit 0. Backup:
+  `/opt/weather-hunt/backups/exact-boundary-remaining-heat-20260818T1235Z`.
+- Live trading, orders, risk, Telegram и automatic promotion выключены.
+  Прибыльность `NO_EVIDENCE` до минимум 20 независимых official station-days.
+
 ## Дополнение 2026-08-18: weather-first / fast-heating TP lifecycle repair
 
 - На server68 обнаружен и закрыт общий runtime-дефект двух новых paper-линий:
