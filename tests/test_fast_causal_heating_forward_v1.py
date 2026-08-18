@@ -86,8 +86,10 @@ def test_same_epoch_heating_and_adjacent_reachability_freeze_entry():
     assert opportunity["target_bucket_market_unit"] == 29
     assert opportunity["bucket_reachability"]["status"] == "NEXT_REACHABLE"
     assert opportunity["execution_policies"][mod.POLICY]["fill_mode"] == "EXACT_EXCHANGE_MINIMUM"
+    assert opportunity["execution_policies"][mod.POLICY]["entered_at_utc"] == (at + timedelta(seconds=5)).isoformat()
     assert latest["economic_opportunities"] == 1
     assert events[0]["event"] == "fast_causal_heating_entry_frozen"
+    assert events[0]["at_utc"] == (at + timedelta(seconds=5)).isoformat()
 
 
 def test_mixed_station_epoch_is_rejected_not_refreshed_by_wrapper():

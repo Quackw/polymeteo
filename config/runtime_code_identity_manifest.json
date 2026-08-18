@@ -115,7 +115,7 @@
     },
     {
       "path": "work/build_fast_causal_heating_forward_v1.py",
-      "sha256": "5b27581e509d0b95cb3a78f7250b09a012f3f48c81d8bf103b3488efd77b743b"
+      "sha256": "c6870cac37a047316e217386da6d2d32b7c44bcfdc4c17b50aac4209bdfadcb6"
     },
     {
       "path": "config/fast_causal_heating_v1.json",
@@ -199,7 +199,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "24e5f0ad5911cfa87184abb3044618f9cb26002a894da69c1604395c8fa76950"
+      "sha256": "9a460c39cfe516203add96ea6a6ff2faee96e6ed64ee6c3248192d6099348e76"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",

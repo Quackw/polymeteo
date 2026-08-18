@@ -158,7 +158,7 @@ def candidate_from_group(
 def make_opportunity(candidate: Mapping[str, Any]) -> dict[str, Any]:
     fill = candidate["entry_fill"]
     policy = {
-        "policy": POLICY, "status": "FILLED", "entered_at_utc": candidate["signal_at_utc"],
+        "policy": POLICY, "status": "FILLED", "entered_at_utc": candidate["entry_quote_captured_at_utc"],
         "shares": fill["shares"], "average_price": fill["average_ask"],
         "entry_cash_usd": fill["cost_usd"], "entry_fee_usd": fill["entry_fee_usd"],
         "entry_total_cost_usd": fill["entry_total_cost_usd"], "fill_mode": fill["mode"],
@@ -222,7 +222,7 @@ def process_cycle(
             if oid in opportunities:
                 rejections["station_day_opportunity_already_exists"] += 1; continue
             opportunities[oid] = make_opportunity(candidate); created += 1
-            events.append({"event": "fast_causal_heating_entry_frozen", "economic_opportunity_id": oid, "at_utc": candidate["signal_at_utc"], "cohort_id": COHORT_ID})
+            events.append({"event": "fast_causal_heating_entry_frozen", "economic_opportunity_id": oid, "at_utc": candidate["entry_quote_captured_at_utc"], "signal_at_utc": candidate["signal_at_utc"], "cohort_id": COHORT_ID})
     quotes = engine.all_current_quotes(atomic)
     highs: dict[tuple[str, str], float] = {}
     for row in observations.values():
