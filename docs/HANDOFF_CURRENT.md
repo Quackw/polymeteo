@@ -10972,7 +10972,19 @@ TG/live gates.
   open mark remain separate.
 - Local targeted proof: `32 passed`. Full local suite:
   `6031 passed, 29 skipped, 0 failed, 180 subtests passed`.
-- Server deployment and runtime activation are not yet claimed in this local
-  checkpoint. Profitability remains `UNPROVEN`; the layer starts forward-only
-  with a fresh activation boundary and requires 20 independent official closes
-  plus positive official PnL without the largest winner before review.
+- Server68 canary was activated forward-only at
+  `2026-08-18T13:07:19.588906+00:00`. All 14,051 existing jump observation IDs
+  were captured as baseline/processed, so Istanbul and every other historical
+  case produced zero backfilled legs. The first canary pass exited successfully
+  with zero new groups and zero positions.
+- Local/server SHA-256 matched for the worker, frozen contract, service and
+  timer. The timer is active; safety receipts remain paper/shadow only with
+  decision influence, live, orders, risk and Telegram all false. Backup:
+  `/opt/weather-hunt/backups/generic-reopen-c3dddfbb/`.
+- Server health at activation: root disk 73% used / 22 GB free, about 2.7 GiB
+  RAM available and 76 MiB swap used. Three pre-existing failed units were
+  visible (`polymeteo-b05-narrow-shadow`, `weather-hunt-healthcheck`,
+  `weather-paper-evidence-health`); they were not caused or modified by this
+  canary and remain a separate operational follow-up.
+- Profitability remains `UNPROVEN`; the layer requires 20 independent official
+  closes plus positive official PnL without the largest winner before review.
