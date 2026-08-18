@@ -55,6 +55,10 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
     assert terminal_v12["hot_days"] == 0
     assert targets["temperature_ladder_books"]["hot_days"] == 1
     assert targets["us_temperature_ladder_books"]["hot_days"] == 1
+    assert targets["temperature_ladder_books"]["min_age_hours"] == 0.25
+    assert targets["us_temperature_ladder_books"]["min_age_hours"] == 0.25
+    assert targets["airport_degree_transition_shadow"]["hot_days"] == 1
+    assert targets["airport_degree_transition_shadow"]["min_age_hours"] == 0.25
 
 
 def config(root: Path) -> dict:

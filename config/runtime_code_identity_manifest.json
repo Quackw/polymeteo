@@ -164,7 +164,7 @@
     {
       "installed_path": "/etc/weather-journal-archive.json",
       "path": "config/weather_journal_archive.server68.json",
-      "sha256": "70f02594e28b08339ca4971d22d081d98c0b16333956b30047508473f97b19db"
+      "sha256": "f185ac292c6be475455813926e5643fc15945ac60a89d1ed3df885987b1dc450"
     },
     {
       "path": "config/weather_reprice_selector_v2.json",

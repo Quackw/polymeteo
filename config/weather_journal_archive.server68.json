@@ -20,20 +20,24 @@
       "directory": "outputs/temperature_ladder_books",
       "glob": "books_*.jsonl",
       "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
-      "hot_days": 1
+      "hot_days": 1,
+      "min_age_hours": 0.25
     },
     {
       "name": "us_temperature_ladder_books",
       "directory": "outputs/us_temperature_ladder_books",
       "glob": "books_*.jsonl",
       "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
-      "hot_days": 1
+      "hot_days": 1,
+      "min_age_hours": 0.25
     },
     {
       "name": "airport_degree_transition_shadow",
       "directory": "outputs/airport_degree_transition_shadow_v1/journal",
       "glob": "airport_degree_transition_*.jsonl",
-      "date_regex": "airport_degree_transition_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$"
+      "date_regex": "airport_degree_transition_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
+      "hot_days": 1,
+      "min_age_hours": 0.25
     },
     {
       "name": "source_aligned_v12_terminal_journal",
