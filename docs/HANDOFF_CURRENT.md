@@ -1,5 +1,39 @@
 # Current Handoff
 
+## Дополнение 2026-08-18: weather-first / fast-heating TP lifecycle repair
+
+- На server68 обнаружен и закрыт общий runtime-дефект двух новых paper-линий:
+  `weather_first_adaptive_bridge_v1` и `FAST_CAUSAL_HEATING_V1` хранили fee в
+  `execution.fee_rate`, тогда как общий TP engine ожидал `entry.fee_rate`.
+  Из-за этого entry receipts сохранялись, но повторный проход с reached target
+  падал до обновления executable mark/TP.
+- Добавлен явный адаптер frozen fee contract и восстановлена активация
+  `TP25/50/90` при already-reached и newly-reached target. Basket selection,
+  capital cap, source/identity guards, старые entries и activation boundaries
+  не менялись.
+- Weather-first boundary сохранена:
+  `2026-08-18T07:20:10.011336+00:00`; после ремонта state `VALID`, 7
+  opportunities. Два причинных full-bid TP25 receipts закрылись отдельно:
+  `EFHK|2026-08-18 +$0.531625` и `LLBG|2026-08-18 +$1.489825`, суммарно
+  `+$2.02145`. Это realized paper TP альтернативной линии, не official PnL и
+  не складывается с HOLD/другими стратегиями. Official closes остаются0.
+- Fast-heating boundary сохранена:
+  `2026-08-18T08:34:34.434938+00:00`; state `VALID`, 2 opportunities,0 TP и0
+  official closes. Оба контура прошли два последовательных canary; второй
+  проход каждого дал0 новых observations/groups и0 новых opportunities.
+- Server code SHA: weather-first
+  `6d8bca8f2b58e5c57418a2150799b2b4415085013a5ce45227f9a890644b87b3`,
+  fast-heating
+  `0194343eead6798539a434425fabf1c6c0a3bef7c3a99a48262592a3133d90e3`.
+  Path/timer обоих контуров active/enabled; `systemd-analyze verify` прошёл.
+- Backups:
+  `.repair-backups/weather-first-adaptive-tp-contract-20260818T1138Z` и
+  `.repair-backups/fast-causal-heating-tp-contract-20260818T1142Z`.
+- Полный локальный suite: `6015 passed, 29 skipped, 0 failed`, плюс180
+  subtests. Live trading, orders, risk, Telegram и automatic promotion не
+  менялись. Два старых failed health-report units остаются отдельным
+  operational хвостом и не вызваны этим ремонтом.
+
 ## Дополнение 2026-08-18: HKO transition replacement paper v1
 
 - Закрыт HKO-specific lifecycle-разрыв: прежний adaptive receiver навсегда

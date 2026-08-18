@@ -131,6 +131,34 @@ def test_forward_boundary_prevents_manila_style_backfill_and_one_station_day_ris
     assert state["last_diagnostics"]["rejection_counts"]["station_day_opportunity_already_exists"] == 1
 
 
+def test_second_pass_with_reached_target_uses_bridge_fee_for_tp_mark():
+    cfg, sha = contract()
+    state = mod.initialize_state(sha, {"observations_by_id": {}}, reference=T0)
+    rows = group(current_ask=.20, at=T0 + timedelta(minutes=1))
+    observations = {row["observation_id"]: row for row in rows}
+    state, _, _ = mod.process_cycle(
+        {"observations_by_id": observations}, {"events": []}, state, cfg, sha,
+        reference=T0 + timedelta(minutes=2),
+    )
+    quote = {
+        "token_id": "yes28", "captured_at_utc": (T0 + timedelta(minutes=3)).isoformat(),
+        "best_bid": .30, "bids_top": [{"price": .30, "size": 100}],
+        "best_ask": .31, "asks_top": [{"price": .31, "size": 100}],
+        "book_hash": "later-book",
+    }
+    state, report, events = mod.process_cycle(
+        {"observations_by_id": observations}, {"events": [{"market_ladder": [{**quote, "side": "YES"}]}]},
+        state, cfg, sha, reference=T0 + timedelta(minutes=4),
+    )
+    policy = state["opportunities"]["TEST|2026-08-18"]["execution_policies"]["WEATHER_FIRST_ADAPTIVE"]
+    assert policy["latest_executable_mark"]["exit_fee_usd"] == pytest.approx(
+        mod.execution.fee(policy["shares"], .30, cfg["execution"]["fee_rate"])
+    )
+    assert policy["exit_lanes"]["TP25"]["status"] == "CLOSED_TP_DEPTH_PROVEN"
+    assert report["realized_paper_tp"]["TP25"]["closed"] == 1
+    assert any(event["event"] == "tp25_closed" for event in events)
+
+
 def test_state_integrity_and_frozen_contract_fail_closed():
     cfg, sha = contract()
     state = mod.initialize_state(sha, {"observations_by_id": {}}, reference=T0)

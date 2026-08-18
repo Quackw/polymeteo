@@ -234,11 +234,18 @@ def process_cycle(
         high = highs.get((opportunity["station"], opportunity["local_date"]))
         if high is not None and high >= float(opportunity["target_bucket_market_unit"]) and opportunity.get("target_reached_at_utc") is None:
             opportunity["target_reached_at_utc"] = reference.isoformat()
+            for existing_policy in opportunity.get("execution_policies", {}).values():
+                for lane in existing_policy.get("exit_lanes", {}).values():
+                    if str(lane.get("policy") or "").startswith("TP") and lane.get("status") == "WAITING_TARGET_REACHED":
+                        lane["status"] = "ACTIVE"
             events.append({"event": "fast_causal_heating_target_reached", "economic_opportunity_id": oid, "at_utc": reference.isoformat(), "cohort_id": COHORT_ID})
         policy = opportunity["execution_policies"][POLICY]
         quote = quotes.get(str(opportunity.get("target_token_id") or ""))
         if opportunity.get("target_reached_at_utc"):
-            for event in engine.update_tp_lanes(policy, quote, contract):
+            for lane in policy.get("exit_lanes", {}).values():
+                if str(lane.get("policy") or "").startswith("TP") and lane.get("status") == "WAITING_TARGET_REACHED":
+                    lane["status"] = "ACTIVE"
+            for event in engine.update_tp_lanes(policy, quote, bridge.exit_engine_contract(contract)):
                 events.append({**event, "economic_opportunity_id": oid, "cohort_id": COHORT_ID})
         # Exact-token official closure is shared arithmetic; rename only the
         # emitted event while preserving this cohort's independent policy.

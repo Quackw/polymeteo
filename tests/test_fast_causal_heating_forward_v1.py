@@ -45,11 +45,11 @@ def receipt(role: str, *, at: datetime, ask: float, new_max: int = 28) -> dict:
     }
 
 
-def group(*, at=None, next_ask=0.10):
+def group(*, at=None, next_ask=0.10, new_max=28):
     at = at or T0 + timedelta(minutes=1)
     return [
-        receipt("current_yes", at=at, ask=0.55),
-        receipt("higher_step_1_yes", at=at, ask=next_ask),
+        receipt("current_yes", at=at, ask=0.55, new_max=new_max),
+        receipt("higher_step_1_yes", at=at, ask=next_ask, new_max=new_max),
     ]
 
 
@@ -127,6 +127,45 @@ def test_initialization_baselines_history_and_integrity_fails_closed():
     broken["activation_boundary_utc"] = (T0 - timedelta(days=1)).isoformat()
     with pytest.raises(ValueError, match="integrity"):
         mod.validate_state(broken, sha)
+
+
+def test_reached_second_pass_uses_execution_fee_and_activates_tp_lanes():
+    cfg, sha = contract()
+    first_at = T0 + timedelta(minutes=1)
+    state = mod.initialize_state(sha, set(), reference=T0)
+    first_rows = group(at=first_at, next_ask=.20)
+    state, _, _ = mod.process_cycle(
+        {"observations_by_id": {row["observation_id"]: row for row in first_rows}},
+        {"latest_assessments": {"TEST|2026-08-18": assessment(first_at)}},
+        {"events": []}, state, cfg, sha, reference=first_at + timedelta(minutes=1),
+    )
+    reached_at = T0 + timedelta(minutes=3)
+    reached_rows = group(at=reached_at, new_max=29)
+    observations = {
+        **{row["observation_id"]: row for row in first_rows},
+        **{row["observation_id"]: row for row in reached_rows},
+    }
+    quote = {
+        "side": "YES", "token_id": "yes29",
+        "captured_at_utc": (reached_at + timedelta(seconds=10)).isoformat(),
+        "best_bid": .30, "bids_top": [{"price": .30, "size": 100}],
+        "best_ask": .31, "asks_top": [{"price": .31, "size": 100}],
+        "book_hash": "reached-book",
+    }
+    state, latest, events = mod.process_cycle(
+        {"observations_by_id": observations},
+        {"latest_assessments": {"TEST|2026-08-18": assessment(reached_at)}},
+        {"events": [{"market_ladder": [quote]}]}, state, cfg, sha,
+        reference=reached_at + timedelta(minutes=1),
+    )
+    policy = state["opportunities"]["TEST|2026-08-18"]["execution_policies"][mod.POLICY]
+    assert policy["latest_executable_mark"]["exit_fee_usd"] == pytest.approx(
+        mod.execution.fee(policy["shares"], .30, cfg["execution"]["fee_rate"])
+    )
+    assert policy["exit_lanes"]["TP25"]["status"] == "CLOSED_TP_DEPTH_PROVEN"
+    assert latest["realized_paper_tp"]["TP25"]["closed"] == 1
+    assert any(event["event"] == "fast_causal_heating_target_reached" for event in events)
+    assert any(event["event"] == "tp25_closed" for event in events)
 
 
 def test_exact_token_official_close_is_separate_from_tp_and_open_mark():

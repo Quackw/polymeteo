@@ -342,6 +342,12 @@ def candidate_from_group(rows: list[Mapping[str, Any]], contract: Mapping[str, A
 
 def make_opportunity(candidate: Mapping[str, Any]) -> dict[str, Any]:
     fill = candidate["entry_fill"]
+    target_reached = candidate["selected_role"] == "current_yes"
+    exit_lanes = engine.make_exit_lanes()
+    if target_reached:
+        for lane in exit_lanes.values():
+            if str(lane.get("policy") or "").startswith("TP") and lane.get("status") == "WAITING_TARGET_REACHED":
+                lane["status"] = "ACTIVE"
     policy = {
         "policy": "WEATHER_FIRST_THEN_BASE_1USD_OR_EXACT_MINIMUM",
         "status": "FILLED",
@@ -355,17 +361,26 @@ def make_opportunity(candidate: Mapping[str, Any]) -> dict[str, Any]:
         "fill_mode": fill["mode"],
         "book_hash": candidate["entry_book_hash"],
         "quote_captured_at_utc": candidate["entry_quote_captured_at_utc"],
-        "exit_lanes": engine.make_exit_lanes(),
+        "exit_lanes": exit_lanes,
     }
     return {
         "schema_version": "weather_first_adaptive_opportunity_v1",
         **{key: value for key, value in candidate.items() if key != "entry_fill"},
         "cohort_id": COHORT_ID,
         "status": "OPEN",
-        "target_reached_at_utc": candidate["signal_at_utc"] if candidate["selected_role"] == "current_yes" else None,
+        "target_reached_at_utc": candidate["signal_at_utc"] if target_reached else None,
         "execution_policies": {"WEATHER_FIRST_ADAPTIVE": policy},
         "safety": dict(SAFETY),
     }
+
+
+def exit_engine_contract(contract: Mapping[str, Any]) -> dict[str, Any]:
+    """Adapt this cohort's frozen fee location to the shared exit engine."""
+    execution_cfg = contract.get("execution") or {}
+    fee_rate = engine.number(execution_cfg.get("fee_rate"))
+    if fee_rate is None or fee_rate < 0:
+        raise ValueError("weather-first exit fee contract invalid")
+    return {"entry": {"fee_rate": fee_rate}}
 
 
 def apply_official_token_settlement(
@@ -476,11 +491,18 @@ def process_cycle(jump_state: Mapping[str, Any], atomic: Mapping[str, Any], stat
         high = highs.get((opportunity["station"], opportunity["local_date"]))
         if high is not None and high >= float(opportunity["target_bucket_market_unit"]) and opportunity.get("target_reached_at_utc") is None:
             opportunity["target_reached_at_utc"] = reference.isoformat()
+            for existing_policy in opportunity.get("execution_policies", {}).values():
+                for lane in existing_policy.get("exit_lanes", {}).values():
+                    if str(lane.get("policy") or "").startswith("TP") and lane.get("status") == "WAITING_TARGET_REACHED":
+                        lane["status"] = "ACTIVE"
             events.append({"event": "weather_first_target_reached", "economic_opportunity_id": oid, "at_utc": reference.isoformat(), "cohort_id": COHORT_ID})
         quote = quotes.get(str(opportunity.get("target_token_id") or ""))
         policy = opportunity["execution_policies"]["WEATHER_FIRST_ADAPTIVE"]
         if opportunity.get("target_reached_at_utc"):
-            for event in engine.update_tp_lanes(policy, quote, contract):
+            for lane in policy.get("exit_lanes", {}).values():
+                if str(lane.get("policy") or "").startswith("TP") and lane.get("status") == "WAITING_TARGET_REACHED":
+                    lane["status"] = "ACTIVE"
+            for event in engine.update_tp_lanes(policy, quote, exit_engine_contract(contract)):
                 events.append({**event, "economic_opportunity_id": oid, "cohort_id": COHORT_ID})
         for event in apply_official_token_settlement(
             opportunity, token_settlements or {}, reference=reference
