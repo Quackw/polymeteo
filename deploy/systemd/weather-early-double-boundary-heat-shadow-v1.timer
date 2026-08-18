@@ -1,0 +1,11 @@
+[Unit]
+Description=Safety refresh for early double boundary heat shadow v1
+
+[Timer]
+OnCalendar=*:14/15
+Persistent=false
+RandomizedDelaySec=5
+Unit=weather-early-double-boundary-heat-shadow-v1.service
+
+[Install]
+WantedBy=timers.target

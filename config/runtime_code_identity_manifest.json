@@ -2,6 +2,36 @@
   "canonical_base_commit": "f62ff79bdfc56b0f485eebd5bb9fe42b0b8505d3",
   "entries": [
     {
+      "installed_path": "/opt/weather-hunt/new-chat/work/build_early_double_boundary_heat_shadow_v1.py",
+      "path": "work/build_early_double_boundary_heat_shadow_v1.py",
+      "sha256": "7d104e815802a1db9a038c27ba66f6ff063dfb087d1191473d0f4c4427fab263"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/config/early_double_boundary_heat_shadow_v1.json",
+      "path": "config/early_double_boundary_heat_shadow_v1.json",
+      "sha256": "b5afef060e461512125e8190d5f7cb152fda5cc35e74b83d0105cc433c2dfda3"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-early-double-boundary-heat-shadow-v1.service",
+      "path": "deploy/systemd/weather-early-double-boundary-heat-shadow-v1.service",
+      "sha256": "921fbb255a088e5f5dcd8fd61a63966ae5627e686330e94f2d2e305f33f8eeb4"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-early-double-boundary-heat-shadow-v1.path",
+      "path": "deploy/systemd/weather-early-double-boundary-heat-shadow-v1.path",
+      "sha256": "fc44616705ce1211d955eb41ac0f1f483ab90b24e52c54f94556b276392ffda3"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-early-double-boundary-heat-shadow-v1.timer",
+      "path": "deploy/systemd/weather-early-double-boundary-heat-shadow-v1.timer",
+      "sha256": "01b532759340e0a1a62bad97ba3dc1f18000ddb064bcb34c3e8f8a03763f99c6"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-early-double-boundary-heat-shadow-v1.conf",
+      "path": "deploy/tmpfiles/weather-early-double-boundary-heat-shadow-v1.conf",
+      "sha256": "ca953e5b8f42531db682b53cf92e6d824deb24a2e97accaf64d14477eb89d042"
+    },
+    {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_exact_bucket_boundary_remaining_heat_v1.py",
       "path": "work/build_exact_bucket_boundary_remaining_heat_v1.py",
       "sha256": "6b96690a9e1112771b60625109d72f1d3b2ac09645279eebd71a6d29e4ae7c87"
@@ -162,7 +192,7 @@
     },
     {
       "path": "core/fast_causal_heating_v1.py",
-      "sha256": "b81e4f10a72c679fc29209895bf8d06653bfe6113d493d474e5358ff1ed0581d"
+      "sha256": "3729a1bd5ae75e5517698d1382fd2569e7582a6ea03ddb5d0ba8475ae149dbce"
     },
     {
       "path": "work/build_fast_causal_heating_v1.py",
@@ -254,7 +284,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c3a9fc708fdad68ccb093b2e7ccdc012bae5b51cb43e63e428b4a0d256febcb8"
+      "sha256": "3e03387f7ed5a86a09d7420a2cbb6182a115b27c3410b00d9ee89c3348766e42"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -323,7 +353,7 @@
     },
     {
       "path": "config/weather_strategy_economic_dedup_v1.json",
-      "sha256": "ef8160e6d2ae4df3ebcdc200cbbf6566b7d52cd245832efedb4e41b911db4829"
+      "sha256": "e7238c10efeb7a5ed36f3b8d2aa54c46795e66b6e7f53aa662cbc6e8702c8efd"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
@@ -1418,7 +1448,7 @@
     },
     {
       "path": "config/product_component_registry_v1.json",
-      "sha256": "5022c95faf3bb8e71db9e04f7328031af48063aacad76243031f0d6617fc6302"
+      "sha256": "11cce5b0a5da137bfea1fb82f421e019eda2f709cf0a0526b30c145259706fc5"
     },
     {
       "path": "config/pre_rotation_market_lag_receiver_v2.json",

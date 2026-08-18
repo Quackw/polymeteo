@@ -404,3 +404,98 @@ def exact_boundary_crossing_assessment(
         "shadow_only": True,
         "decision_influence": False,
     }
+
+
+def double_boundary_crossing_assessment(
+    *,
+    observed_max_c: Any,
+    current_bucket_interval_c: Mapping[str, Any],
+    next_bucket_interval_c: Mapping[str, Any],
+    plus_two_bucket_interval_c: Mapping[str, Any],
+    remaining_gain: Mapping[str, Any] | None,
+    heating_verdict: Any,
+    causal_clock: Mapping[str, Any] | None,
+    same_observation_epoch: bool,
+) -> dict[str, Any]:
+    """Prove a price-independent crossing into exactly the +2 bucket.
+
+    This is deliberately stricter than merely seeing a cheap upper tail.  The
+    conservative remaining-heat bound must clear both contiguous boundaries
+    in the same causal station epoch while heating is still proven.
+    """
+
+    maximum = number(observed_max_c)
+    current_low = number(current_bucket_interval_c.get("low"))
+    current_high = number(current_bucket_interval_c.get("high"))
+    next_low = number(next_bucket_interval_c.get("low"))
+    next_high = number(next_bucket_interval_c.get("high"))
+    plus_two_low = number(plus_two_bucket_interval_c.get("low"))
+    plus_two_high = number(plus_two_bucket_interval_c.get("high"))
+    gain = remaining_gain or {}
+    gain_low = number(gain.get("low_c"))
+    gain_median = number(gain.get("median_c"))
+    gain_high = number(gain.get("high_c"))
+    reasons: list[str] = []
+    distance: float | None = None
+
+    values = {maximum, current_low, current_high, next_low, next_high, plus_two_low, plus_two_high}
+    if None in values:
+        reasons.append("bucket_or_station_identity_missing")
+    else:
+        assert maximum is not None and current_low is not None and current_high is not None
+        assert next_low is not None and next_high is not None
+        assert plus_two_low is not None and plus_two_high is not None
+        if not (current_low <= maximum < current_high):
+            reasons.append("current_bucket_does_not_contain_station_max")
+        if current_low >= current_high or next_low >= next_high or plus_two_low >= plus_two_high:
+            reasons.append("bucket_interval_invalid")
+        if abs(current_high - next_low) > 1e-6 or abs(next_high - plus_two_low) > 1e-6:
+            reasons.append("double_boundary_ladder_not_contiguous")
+        distance = plus_two_low - maximum
+        if distance <= 0:
+            reasons.append("plus_two_boundary_already_reached")
+
+    if (causal_clock or {}).get("status") != "PROVEN":
+        reasons.append("causal_clock_not_proven")
+    if not same_observation_epoch:
+        reasons.append("remaining_gain_epoch_mismatch")
+    if gain.get("status") != "PROVEN" or None in {gain_low, gain_median, gain_high}:
+        reasons.append("timestamped_remaining_gain_missing")
+    elif not (0 <= gain_low <= gain_median <= gain_high):
+        reasons.append("remaining_gain_quantiles_invalid")
+    if str(heating_verdict or "") != "HEATING_CONTINUES":
+        reasons.append("heating_continues_not_proven")
+
+    if reasons or distance is None:
+        status = "UNCERTAIN_NO_TRADE"
+        band = {"low": None, "central": None, "high": None}
+    else:
+        assert gain_low is not None and gain_median is not None and gain_high is not None
+        if distance <= gain_low:
+            status = "DOUBLE_BOUNDARY_CROSS_PROVEN"
+            band = {"low": 0.8, "central": 0.9, "high": 1.0}
+        elif distance <= gain_high:
+            status = "DOUBLE_BOUNDARY_WATCH"
+            band = {"low": 0.1, "central": 0.4 if distance <= gain_median else 0.2, "high": 0.8}
+        else:
+            status = "DOUBLE_BOUNDARY_NOT_PROVEN"
+            band = {"low": 0.0, "central": 0.05, "high": 0.1}
+
+    return {
+        "schema_version": "double_bucket_boundary_crossing_assessment_v1",
+        "status": status,
+        "reasons": sorted(set(reasons)),
+        "observed_max_c": maximum,
+        "current_bucket_interval_c": {"low": current_low, "high": current_high},
+        "next_bucket_interval_c": {"low": next_low, "high": next_high},
+        "plus_two_bucket_interval_c": {"low": plus_two_low, "high": plus_two_high},
+        "double_boundary_distance_c": round(distance, 3) if distance is not None else None,
+        "remaining_gain": dict(gain),
+        "crossing_probability_band": band,
+        "heating_verdict": str(heating_verdict or "") or None,
+        "same_observation_epoch": bool(same_observation_epoch),
+        "price_used_for_selection": False,
+        "paper_only": True,
+        "shadow_only": True,
+        "decision_influence": False,
+    }

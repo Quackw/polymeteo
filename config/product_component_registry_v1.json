@@ -92,6 +92,17 @@
       "cross_strategy_pnl_sum_forbidden": true
     },
     {
+      "id": "early_double_boundary_heat_shadow_v1",
+      "class": "FORWARD_PAPER_VALIDATION_SOURCE",
+      "owner": "work/build_early_double_boundary_heat_shadow_v1.py",
+      "weather_owner": "work/build_fast_causal_heating_v1.py",
+      "output": "outputs/early_double_boundary_heat_shadow_v1/latest.json",
+      "new_entries": true,
+      "may_be_consumed_by": ["economic_dedup", "operator_audit"],
+      "may_be_consumed_by_product": false,
+      "cross_strategy_pnl_sum_forbidden": true
+    },
+    {
       "id": "generic_invalidated_target_reopen_v1",
       "class": "FORWARD_PAPER_VALIDATION_SOURCE",
       "owner": "work/build_generic_invalidated_target_reopen_v1.py",

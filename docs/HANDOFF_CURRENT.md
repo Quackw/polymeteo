@@ -1,5 +1,33 @@
 # Current Handoff
 
+## Дополнение 2026-08-18: Early Double Boundary Heat Shadow v1
+
+- Реализована отдельная frozen forward-only paper/shadow когорта
+  `EARLY_DOUBLE_BOUNDARY_HEAT_SHADOW_V1` для редкого раннего `+2`. Она не
+  меняет действующий exact-next orchestrator и не backfill-ит Лондон.
+- Вход разрешён только когда одна timestamped station epoch одновременно
+  доказывает `HEATING_CONTINUES`, causal clock, непрерывную лестницу
+  `current -> +1 -> +2` и консервативный remaining-heat low, достаточный для
+  пересечения нижней границы `+2`. Цена не выбирает корзину.
+- После погодного выбора применяется общий adaptive paper execution: `$1` или
+  ровно exchange minimum shares в пределах `$5.25`, причинный двусторонний
+  стакан и TP25/50/90 только после достижения целевого градуса.
+- Линия зарегистрирована в product component map, economic dedup и frozen
+  runtime identity. Её нельзя складывать с Cycle 6, exact-next или causal
+  orchestrator; official settlement, realized paper TP и open mark разделены.
+- Локальный полный suite: `6049 passed, 29 skipped, 0 failed`, плюс 180
+  subtests. Связанные targeted проверки: 40/40; registry/runtime проверки:
+  25/25.
+- Server68 activation boundary: `2026-08-18T17:01:05.628726+00:00`. Два
+  последовательных canary завершились успешно, второй дал 0 новых groups,
+  0 opportunities и 0 дублей. Path/timer active+enabled, service
+  `Result=success`, `ExecMainStatus=0`, `NRestarts=0`.
+- Runtime identity после установки: `PROVEN 326/326`. Backup:
+  `/opt/weather-hunt/backups/early-double-boundary-heat-20260818T1705Z`.
+  Live trading, orders, risk, Telegram и automatic promotion выключены.
+  Прибыльность `NO_EVIDENCE` до 20 независимых official station-days и
+  положительного результата без крупнейшего winner.
+
 ## Дополнение 2026-08-18: Exact Bucket Boundary Remaining Heat v1
 
 - Реализован новый отдельный forward-only paper/shadow слой
