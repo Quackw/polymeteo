@@ -311,7 +311,7 @@ def main() -> int:
         print(engine.canonical({"initialized": True, "activation_boundary_utc": state["activation_boundary_utc"], **SAFETY})); return 0
     current = engine.read_json(state_path); boundary = engine.parse_time(current.get("activation_boundary_utc"))
     if boundary is None: raise ValueError("causal orchestrator activation boundary invalid")
-    rows = bridge.load_jump_journal_rows(args.jump_journal_dir, boundary=boundary, processed_ids=set())
+    rows = list(bridge.load_jump_journal_rows(args.jump_journal_dir, boundary=boundary, processed_ids=set()).values())
     wanted = {str(row.get("target_token_id") or "") for row in (current.get("opportunities") or {}).values() if isinstance(row, Mapping) and row.get("status") != "CLOSED_OFFICIAL"}
     heating_rows, heating_offset = read_jsonl_since(
         args.heating_journal,

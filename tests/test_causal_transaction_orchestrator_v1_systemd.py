@@ -34,3 +34,9 @@ def test_worker_cli_help_starts_without_argument_conflicts():
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.splitlines()[0].count("--contract") == 1
+
+
+def test_worker_converts_jump_loader_mapping_to_rows_before_processing():
+    source = (ROOT / "work/build_causal_transaction_orchestrator_v1.py").read_text()
+    assert "list(bridge.load_jump_journal_rows" in source
+    assert ").values())" in source
