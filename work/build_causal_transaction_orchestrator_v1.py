@@ -341,14 +341,17 @@ def main() -> int:
     if boundary is None: raise ValueError("causal orchestrator activation boundary invalid")
     rows = list(bridge.load_jump_journal_rows(args.jump_journal_dir, boundary=boundary, processed_ids=set()).values())
     wanted = {str(row.get("target_token_id") or "") for row in (current.get("opportunities") or {}).values() if isinstance(row, Mapping) and row.get("status") != "CLOSED_OFFICIAL"}
+    settlement_mtime = args.settlement_cache.stat().st_mtime_ns if args.settlement_cache.exists() else None
+    settlement_changed = settlement_mtime != current.get("settlement_cache_mtime_ns")
     heating_rows, heating_offset = read_jsonl_since(
         args.heating_journal,
         int(current.get("heating_journal_offset_bytes") or 0),
         boundary=boundary,
     )
     atomic = atomic_input_for_cycle(args.atomic, current.get("opportunities") or {}, rows)
-    state, latest, events = process_cycle(rows, heating_rows, atomic, current, contract, digest, reference=now, new_entries_allowed=not args.closeout_only, token_settlements=bridge.load_token_settlements(args.settlement_cache, wanted))
-    state = seal({**unsigned(state), "heating_journal_offset_bytes": heating_offset})
+    settlements = bridge.load_token_settlements(args.settlement_cache, wanted) if settlement_changed else {}
+    state, latest, events = process_cycle(rows, heating_rows, atomic, current, contract, digest, reference=now, new_entries_allowed=not args.closeout_only, token_settlements=settlements)
+    state = seal({**unsigned(state), "heating_journal_offset_bytes": heating_offset, "settlement_cache_mtime_ns": settlement_mtime})
     engine.append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events); engine.atomic_json(state_path, state); engine.atomic_json(args.output_dir / "latest.json", latest)
     print(engine.canonical({"journal_events": len(events), "paper_legs": latest["paper_legs"], "pending": latest["pending"], **SAFETY})); return 0
 

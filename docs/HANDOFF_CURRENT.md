@@ -11019,6 +11019,9 @@ TG/live gates.
   CPU-секунды. Лимит только нового oneshot обоснованно поднят с 5% до 10%,
   чтобы не растягивать эту короткую работу с 8.6 до 4–5 секунд; memory cap
   160 MB и все прочие сервисы/лимиты не изменены.
+- Settlement cache (около 6.1 MB на canary) теперь читается только при изменении
+  его mtime; сам cache добавлен в event path. Погодные wakeups больше не
+  перечитывают settlement целиком, но official close не задерживается.
 - Первый runtime pass с появившейся post-boundary jump-строкой обнаружил и
   закрыл mapping/list integration mismatch на границе journal loader. До этой
   ошибки не было создано ни одной позиции и state/PnL не изменились.

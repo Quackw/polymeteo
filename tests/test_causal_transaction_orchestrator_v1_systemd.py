@@ -16,6 +16,7 @@ def test_service_path_timer_are_event_driven_paper_only_and_bounded():
     assert "station_max_jump_forward_cohort_v1/observations_2026-08-18.jsonl" not in path
     assert "station_max_jump_forward_cohort_v1/state.json" in path
     assert "atomic_probability_passport/latest.json" in path
+    assert "pair_market_settlement_cache.json" in path
     assert "OnUnitInactiveSec=5min" in timer
 
 
