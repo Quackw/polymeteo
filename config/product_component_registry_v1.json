@@ -71,6 +71,16 @@
       "cross_strategy_pnl_sum_forbidden": true
     },
     {
+      "id": "hko_transition_replacement_paper_v1",
+      "class": "FORWARD_PAPER_VALIDATION_SOURCE",
+      "owner": "work/build_hko_transition_replacement_paper_v1.py",
+      "output": "outputs/hko_transition_replacement_paper_v1/latest.json",
+      "new_entries": true,
+      "may_be_consumed_by": ["economic_dedup", "operator_audit"],
+      "may_be_consumed_by_product": false,
+      "cross_strategy_pnl_sum_forbidden": true
+    },
+    {
       "id": "weatherbuck_and_counterfactual_labs",
       "class": "RESEARCH_FROZEN_OR_ISOLATED",
       "description": "Retained for marginal-value research and reproducibility; never combined with canonical economics.",

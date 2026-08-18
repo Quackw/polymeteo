@@ -1,5 +1,33 @@
 # Current Handoff
 
+## Дополнение 2026-08-18: HKO transition replacement paper v1
+
+- Закрыт HKO-specific lifecycle-разрыв: прежний adaptive receiver навсегда
+  занимал station-day первой корзиной и после её официальной инвалидации не мог
+  открыть новый exact-next leg. Старый контур и его PnL не переписаны.
+- Новый отдельный forward-only paper/shadow контур хранит один экономический
+  риск на `HKO|date`, но разрешает последовательные неизменяемые token legs.
+  Замена возможна только после доказанной инвалидации старой корзины и только
+  на более высокий exact-next bucket при `hko_official_live`, чистой identity,
+  продолжающемся нагреве и причинном исполнимом стакане.
+- Старый leg остаётся в учёте и получает `SUPERSEDED_INVALIDATED`; он не
+  исчезает и не превращается задним числом в успешную сделку. Official
+  settlement, paper TP и open mark разделены; все legs одного HKO station-day
+  считаются одним независимым риском.
+- HKO 18 августа используется только как диагностический контрольный случай:
+  движение YES32 не является backfill-прибылью. Server68 activation boundary:
+  `2026-08-18T10:49:51.387924+00:00`, baseline generation
+  `b1e2b9fc-12ef-48b5-b836-d4564e99b558`; первый canary exit 0, 0 paper legs,
+  0 replacement legs и 0 economic risks. Доказательством могут стать только
+  будущие receipts.
+- Локальный полный suite: `6013 passed, 29 skipped, 0 failed`, плюс 180
+  subtests. Runtime identity `PROVEN 314/314`, timer active/enabled,
+  `systemd-analyze verify` прошёл. Live trading, orders, risk, Telegram и
+  automatic promotion выключены. Backup:
+  `/opt/weather-hunt/backups/hko-transition-replacement-20260818T104737Z`.
+  Подробный контракт:
+  `docs/HKO_TRANSITION_REPLACEMENT_PAPER_V1_2026-08-18.md`.
+
 ## Дополнение 2026-08-18: fast WU coverage speed v1
 
 - Техническая граница нового расписания: `2026-08-18T09:04:36.072465307Z`.

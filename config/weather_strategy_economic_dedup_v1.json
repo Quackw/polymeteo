@@ -17,6 +17,7 @@
     {"strategy_id": "pre_rotation_market_lag_receiver_v1", "kind": "lag_receiver", "path": "outputs/pre_rotation_market_lag_receiver_v1/state.json", "optional": true},
     {"strategy_id": "pre_rotation_market_lag_receiver_v2", "kind": "lag_receiver", "path": "outputs/pre_rotation_market_lag_receiver_v2/state.json", "optional": true},
     {"strategy_id": "adaptive_minimum_receiver_paper_v1", "kind": "opportunities", "path": "outputs/adaptive_minimum_receiver_paper_v1/state.json", "optional": true},
+    {"strategy_id": "hko_transition_replacement_paper_v1", "kind": "opportunities", "path": "outputs/hko_transition_replacement_paper_v1/state.json", "optional": true},
     {"strategy_id": "weather_first_adaptive_bridge_v1", "kind": "opportunities", "path": "outputs/weather_first_adaptive_bridge_v1/state.json", "optional": true},
     {"strategy_id": "fast_causal_heating_v1", "kind": "opportunities", "path": "outputs/fast_causal_heating_forward_v1/state.json", "optional": true}
   ],

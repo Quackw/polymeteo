@@ -1,0 +1,11 @@
+[Unit]
+Description=Safety refresh for HKO exact-next replacement paper cohort
+
+[Timer]
+OnCalendar=*:9/15
+Persistent=false
+RandomizedDelaySec=5
+Unit=weather-hko-transition-replacement-paper-v1.service
+
+[Install]
+WantedBy=timers.target

@@ -1,6 +1,26 @@
 {
   "entries": [
     {
+      "path": "work/build_hko_transition_replacement_paper_v1.py",
+      "sha256": "e1cbd78da80e26feef537ae04b89a75cc2751eb5b08dab63b603f1391f604e53"
+    },
+    {
+      "path": "config/hko_transition_replacement_paper_v1.json",
+      "sha256": "5e93eabcdbb4111150763305e99d041b115119fc49cf3b6e1dc878871671392a"
+    },
+    {
+      "path": "deploy/systemd/weather-hko-transition-replacement-paper-v1.service",
+      "sha256": "8147011b892192210e3d718e68f2828e42665ccd6ed74c8655bfcc9d050d2dc3"
+    },
+    {
+      "path": "deploy/systemd/weather-hko-transition-replacement-paper-v1.timer",
+      "sha256": "0a079bc195ef26efcfb4e1689f7838aa038abcf5c1bfcfa593a356eb3d5484c7"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-hko-transition-replacement-paper-v1.conf",
+      "sha256": "57f38737a307ba721603ef78dfb433c476c861306b6733aff6f20a8f68240618"
+    },
+    {
       "path": "deploy/bin/cloudflare_status_export.py",
       "sha256": "8cd7fa5f76f13ab37d475edb2e469540287b553c51a766674f097aac1e33205f"
     },
@@ -242,7 +262,7 @@
     },
     {
       "path": "config/weather_strategy_economic_dedup_v1.json",
-      "sha256": "7c1b5b5b2124662033eb95dff899279215cab833d165ab8980ee0d8e70b32250"
+      "sha256": "04ed52c43fb9a9d611cdbfa0693a8528f261a30db462ff47e7e4130671c83873"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
@@ -1332,7 +1352,7 @@
     },
     {
       "path": "config/product_component_registry_v1.json",
-      "sha256": "71affac0e8dfdab9e0f95230cb94f28bfdf8911079ba297e9728c6e4779f9254"
+      "sha256": "9e4e5952155d85cbed09e53ab4a9dc5e8a4966c7d5101299d696b378e1531e4a"
     },
     {
       "path": "config/pre_rotation_market_lag_receiver_v2.json",

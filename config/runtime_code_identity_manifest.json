@@ -2,6 +2,31 @@
   "canonical_base_commit": "f62ff79bdfc56b0f485eebd5bb9fe42b0b8505d3",
   "entries": [
     {
+      "installed_path": "/opt/weather-hunt/new-chat/work/build_hko_transition_replacement_paper_v1.py",
+      "path": "work/build_hko_transition_replacement_paper_v1.py",
+      "sha256": "e1cbd78da80e26feef537ae04b89a75cc2751eb5b08dab63b603f1391f604e53"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/config/hko_transition_replacement_paper_v1.json",
+      "path": "config/hko_transition_replacement_paper_v1.json",
+      "sha256": "5e93eabcdbb4111150763305e99d041b115119fc49cf3b6e1dc878871671392a"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-hko-transition-replacement-paper-v1.service",
+      "path": "deploy/systemd/weather-hko-transition-replacement-paper-v1.service",
+      "sha256": "8147011b892192210e3d718e68f2828e42665ccd6ed74c8655bfcc9d050d2dc3"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-hko-transition-replacement-paper-v1.timer",
+      "path": "deploy/systemd/weather-hko-transition-replacement-paper-v1.timer",
+      "sha256": "0a079bc195ef26efcfb4e1689f7838aa038abcf5c1bfcfa593a356eb3d5484c7"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-hko-transition-replacement-paper-v1.conf",
+      "path": "deploy/tmpfiles/weather-hko-transition-replacement-paper-v1.conf",
+      "sha256": "57f38737a307ba721603ef78dfb433c476c861306b6733aff6f20a8f68240618"
+    },
+    {
       "path": "deploy/bin/cloudflare_status_export.py",
       "sha256": "8cd7fa5f76f13ab37d475edb2e469540287b553c51a766674f097aac1e33205f"
     },
@@ -199,7 +224,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "27b6a2c0ce8f5887de4c70552cd34f455c7a04af0c5059886b8a630702e51908"
+      "sha256": "50424f56f6e7769cebf44ad9b3fb583c1e6c0fedc1e4db0de2d2678e053c9162"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -268,7 +293,7 @@
     },
     {
       "path": "config/weather_strategy_economic_dedup_v1.json",
-      "sha256": "7c1b5b5b2124662033eb95dff899279215cab833d165ab8980ee0d8e70b32250"
+      "sha256": "04ed52c43fb9a9d611cdbfa0693a8528f261a30db462ff47e7e4130671c83873"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
@@ -1363,7 +1388,7 @@
     },
     {
       "path": "config/product_component_registry_v1.json",
-      "sha256": "71affac0e8dfdab9e0f95230cb94f28bfdf8911079ba297e9728c6e4779f9254"
+      "sha256": "9e4e5952155d85cbed09e53ab4a9dc5e8a4966c7d5101299d696b378e1531e4a"
     },
     {
       "path": "config/pre_rotation_market_lag_receiver_v2.json",
