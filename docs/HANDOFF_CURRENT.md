@@ -11017,6 +11017,29 @@ TG/live gates.
 - Profitability remains `UNPROVEN`; the layer requires 20 independent official
   closes plus positive official PnL without the largest winner before review.
 
+### 2026-08-18 — generic reopen consumption-state correction
+
+- Commit `10fa698a` removed a contract/implementation ambiguity in
+  `GENERIC_INVALIDATED_TARGET_REOPEN_V1`: target reach and physical target
+  invalidation are now distinct immutable lifecycle facts. A reached exact
+  bucket remains a valid consumed predecessor; physical invalidation is set
+  only after the settlement-authorized maximum crosses the bucket's upper
+  interval boundary, including correct C/F conversion.
+- Consumption never selects a basket by itself. A replacement leg still needs
+  a new post-boundary exact-next observation, matching fast-heating epoch,
+  proven remaining-heat crossing, two-sided causal book and adaptive fill.
+- Full local suite: `6054 passed, 29 skipped, 0 failed, 180 subtests passed`.
+  The previous server state had zero legs and was preserved under
+  `/opt/weather-hunt/backups/generic-reopen-consumption-10fa698a-20260818T180033Z`.
+- Clean server68 activation boundary is
+  `2026-08-18T18:00:34.250499+00:00`. First canary: zero new groups, zero legs,
+  no historical backfill. Local/server worker, base-selector and contract
+  SHA-256 identities matched. Timer is active and all safety flags remain
+  paper/shadow only with no decision, live, orders, risk or Telegram influence.
+- This closes the lifecycle state ambiguity; it does not backfill Warsaw or
+  prove profitability. The next decisive evidence is a fresh post-boundary
+  consumed-target followed by an independently eligible exact-next receipt.
+
 ## 2026-08-18 — causal transaction speed & retry orchestrator v1 (local proof)
 
 - Реализован отдельный forward-only paper-контур
