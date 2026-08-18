@@ -33,8 +33,10 @@ def load_contract(path: Path) -> tuple[dict[str, Any], str]:
     if value.get("safety") != SAFETY:
         raise ValueError("generic reopen safety mismatch")
     selection = value.get("selection") or {}
-    if selection.get("selected_role") != "higher_step_1_yes" or selection.get("replacement_requires_prior_target_invalidation") is not True:
+    if selection.get("selected_role") != "higher_step_1_yes" or selection.get("replacement_requires_prior_target_consumption") is not True:
         raise ValueError("generic reopen selection guards missing")
+    if selection.get("target_consumption_states") != ["TARGET_REACHED", "TARGET_INVALIDATED"]:
+        raise ValueError("generic reopen consumption states missing")
     if selection.get("price_used_for_selection") is not False:
         raise ValueError("price cannot select generic reopen basket")
     if (value.get("reporting") or {}).get("model_promotion_allowed") is not False:
@@ -104,6 +106,27 @@ def replacement_predecessor(rows: list[Mapping[str, Any]], candidate: Mapping[st
     return str(latest["leg_id"]), "replacement_allowed"
 
 
+def update_target_consumption(
+    opportunity: dict[str, Any], high: float, *, reference: datetime,
+) -> str | None:
+    """Record reach and invalidation separately without selecting a new basket."""
+    target = float(opportunity["target_bucket_market_unit"])
+    event: str | None = None
+    if high >= target and opportunity.get("target_reached_at_utc") is None:
+        opportunity["target_reached_at_utc"] = reference.isoformat()
+        opportunity["selection_status"] = "TARGET_REACHED_AVAILABLE_FOR_REOPEN"
+        event = "generic_target_reached"
+    high_c = (high - 32) * 5 / 9 if opportunity.get("market_unit") == "F" else high
+    interval = opportunity.get("target_bucket_interval_c") or {}
+    upper_c = engine.number(interval.get("high"))
+    invalidated = upper_c is not None and high_c >= upper_c
+    if invalidated and opportunity.get("target_invalidated_at_utc") is None:
+        opportunity["target_invalidated_at_utc"] = reference.isoformat()
+        opportunity["selection_status"] = "TARGET_INVALIDATED_AVAILABLE_FOR_REOPEN"
+        event = "generic_target_invalidated"
+    return event
+
+
 def build_report(state: Mapping[str, Any], contract: Mapping[str, Any], reference: datetime) -> dict[str, Any]:
     rows = list((state.get("opportunities") or {}).values())
     line = engine.lane_summary(rows, POLICY)
@@ -147,10 +170,9 @@ def process_cycle(jump_state: Mapping[str, Any], heating_state: Mapping[str, Any
             highs[key] = max(highs.get(key, high), high)
     for leg_id, opportunity in opportunities.items():
         high = highs.get((opportunity["station"], opportunity["local_date"]))
-        if high is not None and high >= float(opportunity["target_bucket_market_unit"]) and opportunity.get("target_reached_at_utc") is None:
-            opportunity["target_reached_at_utc"] = reference.isoformat()
-            opportunity["selection_status"] = "TARGET_REACHED_AVAILABLE_FOR_REOPEN"
-            events.append({"event": "generic_target_consumed", "leg_id": leg_id, "economic_opportunity_id": opportunity["economic_opportunity_id"], "at_utc": reference.isoformat(), "cohort_id": COHORT_ID})
+        consumption_event = update_target_consumption(opportunity, high, reference=reference) if high is not None else None
+        if consumption_event:
+            events.append({"event": consumption_event, "leg_id": leg_id, "economic_opportunity_id": opportunity["economic_opportunity_id"], "at_utc": reference.isoformat(), "cohort_id": COHORT_ID})
     groups: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
     for oid, row in observations.items():
         if oid not in processed and isinstance(row, Mapping):
@@ -171,7 +193,12 @@ def process_cycle(jump_state: Mapping[str, Any], heating_state: Mapping[str, Any
                 rejections[reason] += 1
                 continue
             if predecessor:
-                opportunities[predecessor]["selection_status"] = "SUPERSEDED_INVALIDATED"
+                previous = opportunities[predecessor]
+                previous["selection_status"] = (
+                    "SUPERSEDED_INVALIDATED"
+                    if previous.get("target_invalidated_at_utc")
+                    else "SUPERSEDED_REACHED"
+                )
                 opportunities[predecessor]["superseded_by_leg_id"] = f"{candidate['economic_opportunity_id']}|{candidate['target_token_id']}"
             leg = make_leg(candidate, predecessor)
             opportunities[leg["leg_id"]] = leg

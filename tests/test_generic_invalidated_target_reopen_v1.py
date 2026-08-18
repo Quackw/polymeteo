@@ -45,7 +45,7 @@ def atomic(rows: list[dict]) -> dict:
     return {"events": []}
 
 
-def test_reopens_only_after_prior_target_is_physically_invalidated():
+def test_reopens_after_prior_target_is_reached_and_fresh_signal_reselects():
     cfg, sha = contract()
     state = mod.initialize_state(sha, set(), reference=T0)
     first_at = T0 + timedelta(minutes=1)
@@ -68,9 +68,58 @@ def test_reopens_only_after_prior_target_is_physically_invalidated():
     assert report["replacement_legs"] == 1
     old = state["opportunities"]["LTFM|2026-08-18|token30"]
     new = state["opportunities"]["LTFM|2026-08-18|token31"]
-    assert old["selection_status"] == "SUPERSEDED_INVALIDATED"
+    assert old["selection_status"] == "SUPERSEDED_REACHED"
     assert new["replacement_of_leg_id"] == old["leg_id"]
-    assert any(event["event"] == "generic_target_consumed" for event in events)
+    assert any(event["event"] == "generic_target_reached" for event in events)
+
+
+def test_physical_invalidation_is_recorded_separately_from_reach():
+    cfg, sha = contract()
+    state = mod.initialize_state(sha, set(), reference=T0)
+    first_at = T0 + timedelta(minutes=1)
+    first_rows = group("g1", first_at, station="EPWA", current=19, target=20)
+    state, _, _ = mod.process_cycle(
+        {"observations_by_id": {row["observation_id"]: row for row in first_rows}},
+        heating("EPWA", first_at, current=19), atomic(first_rows), state, cfg, sha,
+        reference=first_at + timedelta(seconds=2),
+    )
+    jump_at = T0 + timedelta(minutes=11)
+    jump_rows = group("g2", jump_at, station="EPWA", current=21, target=22)
+    state, report, events = mod.process_cycle(
+        {"observations_by_id": {row["observation_id"]: row for row in jump_rows}},
+        heating("EPWA", jump_at, current=21), atomic(jump_rows), state, cfg, sha,
+        reference=jump_at + timedelta(seconds=2),
+    )
+    old = state["opportunities"]["EPWA|2026-08-18|token20"]
+    assert old["target_reached_at_utc"] is not None
+    assert old["target_invalidated_at_utc"] is not None
+    assert old["selection_status"] == "SUPERSEDED_INVALIDATED"
+    assert report["replacement_legs"] == 1
+    assert any(event["event"] == "generic_target_invalidated" for event in events)
+
+
+def test_consumed_target_does_not_reopen_without_fresh_eligible_candidate():
+    cfg, sha = contract()
+    state = mod.initialize_state(sha, set(), reference=T0)
+    first_at = T0 + timedelta(minutes=1)
+    first_rows = group("g1", first_at, station="EPWA", current=19, target=20)
+    state, _, _ = mod.process_cycle(
+        {"observations_by_id": {row["observation_id"]: row for row in first_rows}},
+        heating("EPWA", first_at, current=19), atomic(first_rows), state, cfg, sha,
+        reference=first_at + timedelta(seconds=2),
+    )
+    reached_at = T0 + timedelta(minutes=11)
+    reached_rows = group("g2", reached_at, station="EPWA", current=20, target=21)
+    state, report, events = mod.process_cycle(
+        {"observations_by_id": {row["observation_id"]: row for row in reached_rows}},
+        {"latest_assessments": {}}, atomic(reached_rows), state, cfg, sha,
+        reference=reached_at + timedelta(seconds=2),
+    )
+    old = state["opportunities"]["EPWA|2026-08-18|token20"]
+    assert old["selection_status"] == "TARGET_REACHED_AVAILABLE_FOR_REOPEN"
+    assert report["paper_legs"] == 1
+    assert not any(event["event"] == "generic_reopen_entry_frozen" for event in events)
+    assert state["last_diagnostics"]["rejection_counts"]["fast_heating_assessment_missing"] == 1
 
 
 def test_does_not_replace_active_leg_or_select_tail_by_price():

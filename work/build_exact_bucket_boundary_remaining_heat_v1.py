@@ -150,6 +150,8 @@ def candidate_from_group(
         "selected_role": "higher_step_1_yes",
         "target_bucket_market_unit": selected.get("bucket_market_unit"),
         "target_bucket_label": selected.get("bucket_label"),
+        "target_bucket_interval_c": dict(selected.get("bucket_interval_c") or {}),
+        "market_unit": selected.get("market_unit"),
         "target_token_id": selected.get("token_id"),
         "entry_book_hash": selected.get("book_hash"),
         "entry_quote_captured_at_utc": selected.get("quote_captured_at_utc"),

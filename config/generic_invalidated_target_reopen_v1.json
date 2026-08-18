@@ -7,7 +7,8 @@
     "forbidden_roles": ["current_no", "higher_step_2_yes"],
     "requires_exact_station_observation_epoch": true,
     "price_used_for_selection": false,
-    "replacement_requires_prior_target_invalidation": true,
+    "replacement_requires_prior_target_consumption": true,
+    "target_consumption_states": ["TARGET_REACHED", "TARGET_INVALIDATED"],
     "one_active_selection_per_station_day": true
   },
   "execution": {
