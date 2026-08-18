@@ -1,5 +1,27 @@
 # Current Handoff
 
+## Дополнение 2026-08-18: fast WU coverage speed v1
+
+- Техническая граница нового расписания: `2026-08-18T09:04:36.072465307Z`.
+- Минутный WU-контур расширен с 8 до 12 bounded-запросов: четыре самые
+  горячие станции сохраняют минутную частоту, восемь слотов вращаются по
+  остальным активным целям. Для 74 целей расчётный полный sweep сокращён
+  примерно с 18 до 9 минут и теперь укладывается в causal freshness limit
+  10 минут.
+- Формула Fast Causal Heating, выбор корзины, execution и существующие позиции
+  не менялись и не переоценивались. Это technical freshness boundary, а не
+  новая модельная когорта; анализ скорости до/после обязан разделяться по
+  collector SHA и этой границе.
+- Server68 canary: два последовательных прохода `12/12`, около 4 секунд каждый,
+  `Result=success`, без warning/throttling. Downstream heating и forward
+  producers обработали новые данные успешно; защитные погодные отказы остались
+  включены.
+- Runtime unit впервые перенесён в канонический `deploy/systemd`, hash identity
+  обновлена. Backup:
+  `.repair-backups/wu-fast-speed-v1-20260818T090500Z`.
+- Проверка: `6007 passed, 29 skipped, 0 failed`, плюс 180 subtests. Live,
+  orders, risk и Telegram не менялись.
+
 ## Дополнение 2026-08-18: weather-first adaptive bridge v1
 
 - Реализован отдельный forward-only paper/shadow мост между causal
