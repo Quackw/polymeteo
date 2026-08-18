@@ -11012,11 +11012,14 @@ TG/live gates.
 - Exact heating epochs сохраняются в собственном immutable state-store;
   heating journal читается инкрементально с byte-offset. Это убирает повторный
   parse всей истории на каждом path wakeup и не требует повышения CPU лимита.
+- Baseline IDs хранятся как count + SHA-256, а не переписываются полным списком
+  на каждом wakeup. Большой atomic passport декодируется только когда открытый
+  leg уже достиг target и действительно нуждается в TP bid/depth.
 - Первый runtime pass с появившейся post-boundary jump-строкой обнаружил и
   закрыл mapping/list integration mismatch на границе journal loader. До этой
   ошибки не было создано ни одной позиции и state/PnL не изменились.
-- Targeted regression: `27 passed`. Финальный полный локальный suite:
-  `6041 passed, 29 skipped, 0 failed, 180 subtests passed`.
+- Targeted regression: `29 passed`. Финальный полный локальный suite:
+  `6043 passed, 29 skipped, 0 failed, 180 subtests passed`.
 - Runtime и прибыльность пока `UNPROVEN`: server68 ещё не активирован, свежих
   forward receipts нет. Live, orders, risk, Telegram и decision influence
   остаются выключены.

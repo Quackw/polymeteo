@@ -60,10 +60,12 @@ def seal(state: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def initialize_state(contract_sha256: str, baseline_ids: set[str], *, reference: datetime) -> dict[str, Any]:
+    baseline = sorted(baseline_ids)
     return seal({
         "schema_version": STATE_SCHEMA, "cohort_id": COHORT_ID,
         "contract_sha256": contract_sha256, "activation_boundary_utc": reference.isoformat(),
-        "baseline_observation_ids": sorted(baseline_ids), "terminal_observation_ids": sorted(baseline_ids),
+        "baseline_observation_ids": [], "baseline_observation_count": len(baseline),
+        "baseline_observation_ids_sha256": engine.digest(baseline), "terminal_observation_ids": [],
         "pending": {}, "opportunities": {}, "last_atomic_generation_id": None,
         "heating_epoch_store": {}, "heating_journal_offset_bytes": 0,
         "cumulative_diagnostics": {"entries": 0, "pending_created": 0, "pending_recovered": 0, "terminal_rejections": {}, "timing_no_evidence": 0},
@@ -140,6 +142,29 @@ def heating_epoch_store_key(row: Mapping[str, Any]) -> str:
     return "|".join((str(row.get("station") or "").upper(), str(row.get("local_date") or ""), str(row.get("station_observed_at_utc") or "")))
 
 
+def atomic_input_for_cycle(path: Path, opportunities: Mapping[str, Mapping[str, Any]], jump_rows: list[Mapping[str, Any]]) -> dict[str, Any]:
+    """Avoid decoding the multi-megabyte passport until an open leg can use TP quotes."""
+    highs: dict[tuple[str, str], float] = {}
+    for row in jump_rows:
+        key = (str(row.get("station") or "").upper(), str(row.get("local_date") or ""))
+        value = engine.number(row.get("new_max_native"))
+        if all(key) and value is not None:
+            highs[key] = max(highs.get(key, value), value)
+    needs_quotes = any(
+        opportunity.get("status") != "CLOSED_OFFICIAL"
+        and (
+            opportunity.get("target_reached_at_utc")
+            or highs.get((str(opportunity.get("station") or "").upper(), str(opportunity.get("local_date") or "")), float("-inf"))
+            >= float(opportunity.get("target_bucket_market_unit") or float("inf"))
+        )
+        for opportunity in opportunities.values()
+    )
+    if needs_quotes:
+        return engine.read_json(path)
+    stat = path.stat()
+    return {"capture_generation_id": f"metadata-only:{stat.st_mtime_ns}:{stat.st_size}", "events": []}
+
+
 def normalized_sizing_rows(rows: list[Mapping[str, Any]], contract: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     allowed = set(contract["execution"]["allowed_sizing_only_reasons"])
     normalized = []
@@ -203,7 +228,8 @@ def report(state: Mapping[str, Any], contract: Mapping[str, Any], reference: dat
 def process_cycle(jump_rows: list[Mapping[str, Any]], heating_rows: list[Mapping[str, Any]], atomic: Mapping[str, Any], state: Mapping[str, Any], contract: Mapping[str, Any], contract_sha256: str, *, reference: datetime, new_entries_allowed: bool = True, token_settlements: Mapping[str, tuple[float, str | None]] | None = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     current = validate_state(state, contract_sha256)
     boundary = engine.parse_time(current["activation_boundary_utc"]); assert boundary
-    terminal = set(current.get("terminal_observation_ids") or [])
+    baseline_ids = set(current.get("baseline_observation_ids") or [])
+    terminal = set(current.get("terminal_observation_ids") or []) - baseline_ids
     pending = {key: dict(value) for key, value in (current.get("pending") or {}).items()}
     opportunities = {key: dict(value) for key, value in (current.get("opportunities") or {}).items()}
     cumulative = dict(current.get("cumulative_diagnostics") or {})
@@ -289,7 +315,9 @@ def process_cycle(jump_rows: list[Mapping[str, Any]], heating_rows: list[Mapping
                 if shares is not None and total is not None:
                     pnl = shares * payout - total; policy["exit_lanes"]["HOLD_OFFICIAL"].update({"status": "CLOSED_OFFICIAL", "closed_at_utc": closed.isoformat(), "winner": payout == 1.0, "official_token_payout": payout, "realized_pnl_usd": round(pnl, 8), "settlement_identity": "EXACT_TARGET_TOKEN"}); opportunity["status"] = "CLOSED_OFFICIAL"
                     events.append({"event": "OFFICIAL_CLOSED", "leg_id": leg_id, "pnl_usd": round(pnl, 8), "at_utc": closed.isoformat(), "cohort_id": COHORT_ID})
-    next_state = seal({**unsigned(current), "terminal_observation_ids": sorted(terminal), "pending": pending, "opportunities": opportunities, "heating_epoch_store": heating_store, "last_atomic_generation_id": atomic.get("capture_generation_id"), "cumulative_diagnostics": cumulative, "last_diagnostics": {"status": "PROCESSED", "candidate_groups": len(groups), "pending": len(pending), "new_events": len(events), "rejection_counts": dict(sorted(rejection_counts.items()))}, "updated_at_utc": reference.isoformat(), "entry_mode": "FORWARD_ENTRIES_ENABLED" if new_entries_allowed else "CLOSEOUT_ONLY", "safety": dict(SAFETY)})
+    baseline_count = int(current.get("baseline_observation_count") or len(baseline_ids))
+    baseline_sha = current.get("baseline_observation_ids_sha256") or engine.digest(sorted(baseline_ids))
+    next_state = seal({**unsigned(current), "baseline_observation_ids": [], "baseline_observation_count": baseline_count, "baseline_observation_ids_sha256": baseline_sha, "terminal_observation_ids": sorted(terminal), "pending": pending, "opportunities": opportunities, "heating_epoch_store": heating_store, "last_atomic_generation_id": atomic.get("capture_generation_id"), "cumulative_diagnostics": cumulative, "last_diagnostics": {"status": "PROCESSED", "candidate_groups": len(groups), "pending": len(pending), "new_events": len(events), "rejection_counts": dict(sorted(rejection_counts.items()))}, "updated_at_utc": reference.isoformat(), "entry_mode": "FORWARD_ENTRIES_ENABLED" if new_entries_allowed else "CLOSEOUT_ONLY", "safety": dict(SAFETY)})
     return next_state, report(next_state, contract, reference), events
 
 
@@ -318,7 +346,8 @@ def main() -> int:
         int(current.get("heating_journal_offset_bytes") or 0),
         boundary=boundary,
     )
-    state, latest, events = process_cycle(rows, heating_rows, engine.read_json(args.atomic), current, contract, digest, reference=now, new_entries_allowed=not args.closeout_only, token_settlements=bridge.load_token_settlements(args.settlement_cache, wanted))
+    atomic = atomic_input_for_cycle(args.atomic, current.get("opportunities") or {}, rows)
+    state, latest, events = process_cycle(rows, heating_rows, atomic, current, contract, digest, reference=now, new_entries_allowed=not args.closeout_only, token_settlements=bridge.load_token_settlements(args.settlement_cache, wanted))
     state = seal({**unsigned(state), "heating_journal_offset_bytes": heating_offset})
     engine.append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events); engine.atomic_json(state_path, state); engine.atomic_json(args.output_dir / "latest.json", latest)
     print(engine.canonical({"journal_events": len(events), "paper_legs": latest["paper_legs"], "pending": latest["pending"], **SAFETY})); return 0

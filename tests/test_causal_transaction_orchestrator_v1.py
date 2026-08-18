@@ -98,3 +98,31 @@ def test_heating_journal_reader_is_incremental_and_preserves_partial_tail(tmp_pa
         handle.write(b"\n")
     rows, final_offset = mod.read_jsonl_since(path, safe_offset, boundary=T0)
     assert rows == [appended] and final_offset == path.stat().st_size
+
+
+def test_baseline_is_compact_and_old_expanded_state_migrates_without_losing_forward_terminal():
+    cfg, sha = contract()
+    state = mod.initialize_state(sha, {"old-a", "old-b"}, reference=T0)
+    assert state["baseline_observation_ids"] == []
+    assert state["baseline_observation_count"] == 2
+
+    expanded = mod.unsigned(state)
+    expanded.pop("baseline_observation_count")
+    expanded.pop("baseline_observation_ids_sha256")
+    expanded["baseline_observation_ids"] = ["old-a", "old-b"]
+    expanded["terminal_observation_ids"] = ["old-a", "old-b", "fresh-terminal"]
+    migrated, _, _ = mod.process_cycle([], [], {"events": []}, mod.seal(expanded), cfg, sha, reference=T0 + timedelta(seconds=1))
+    assert migrated["baseline_observation_ids"] == []
+    assert migrated["baseline_observation_count"] == 2
+    assert migrated["terminal_observation_ids"] == ["fresh-terminal"]
+
+
+def test_atomic_passport_is_not_decoded_until_a_leg_can_use_tp_quotes(tmp_path):
+    path = tmp_path / "atomic.json"
+    path.write_text("not-json", encoding="utf-8")
+    lightweight = mod.atomic_input_for_cycle(path, {}, [])
+    assert lightweight["capture_generation_id"].startswith("metadata-only:")
+
+    path.write_text(json.dumps({"capture_generation_id": "full-generation", "events": []}), encoding="utf-8")
+    opportunity = {"status": "OPEN", "target_reached_at_utc": T0.isoformat()}
+    assert mod.atomic_input_for_cycle(path, {"leg": opportunity}, [])["capture_generation_id"] == "full-generation"
