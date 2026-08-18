@@ -10804,3 +10804,33 @@ TG/live gates.
 - Техническое внедрение доказано, но торговая прибыль v2 остаётся
   `COLLECTING/NO_EVIDENCE`: независимых v2 entries и official closes пока нет.
   Подробный контракт: `docs/PRE_ROTATION_MARKET_LAG_RECEIVER_V2_2026-08-18.md`.
+# Fast Causal Heating v1 — 2026-08-18
+
+- Implemented in commits `122931f6` and `0f33334b` on
+  `codex/cycle5-evidence-closure`.
+- Full local suite after the final quote-clock correction:
+  `6005 passed, 29 skipped, 0 failed, 180 subtests passed`.
+- The weather producer consumes distinct WU station-observation epochs. A new
+  wrapper timestamp around the same observation does not create a new heating
+  sample. The causal clock fails closed when the station observation is older
+  than 10 minutes or the heating and station epochs differ.
+- Remaining-gain calibration is frozen at
+  `2026-08-18T07:20:10.011336+00:00`. Only `BEFORE_P10` and `P10_TO_P50` have
+  sufficient independent replay evidence. Later phases remain `NO_EVIDENCE`.
+- The separate forward cohort `FAST_CAUSAL_HEATING_V1` selects only the exact
+  adjacent `higher_step_1_yes` bucket when the conservative remaining-gain
+  bound reaches it, requires a two-sided causal book, and uses adaptive
+  exchange-minimum sizing capped at $5.25. It remains paper/shadow only and is
+  not additive with Cycle 4/5/6 or the weather-first bridge.
+- A first server canary exposed a quote-clock bookkeeping defect: EFHK 19C had
+  a station signal at `08:27:55Z` but the executable book was captured at
+  `08:29:28Z`. The code now records the book timestamp as `entered_at_utc`.
+  That pre-fix canary was archived and is not counted as a trade or win.
+- Clean server68 activation boundary:
+  `2026-08-18T08:34:34.434938+00:00`. At verification it had zero opportunities
+  and zero PnL. Runtime identity was `PROVEN` for all 307 frozen entries; both
+  producer and forward path/timer pairs were active. Backup:
+  `.repair-backups/fast-causal-heating-v1-20260818T082626Z`.
+- Profitability is `UNPROVEN`. Promotion remains forbidden until at least 20
+  independent official closes and positive official PnL without the largest
+  winner. Official settlement, realized paper TP, and open mark stay separate.
