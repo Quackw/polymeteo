@@ -199,7 +199,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "9a460c39cfe516203add96ea6a6ff2faee96e6ed64ee6c3248192d6099348e76"
+      "sha256": "27b6a2c0ce8f5887de4c70552cd34f455c7a04af0c5059886b8a630702e51908"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -861,6 +861,16 @@
       "sha256": "aa08d8db8488a1783efe7a6e55fd0d2579c9beec9012411e54aac0bced19d3ef"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-wu-fast-current.service",
+      "path": "deploy/systemd/weather-wu-fast-current.service",
+      "sha256": "7af9092fc7b1f872eac1b3847d1cd57dd52e120cdbc4d5b6267e645b7343cea6"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-wu-fast-current.timer",
+      "path": "deploy/systemd/weather-wu-fast-current.timer",
+      "sha256": "35614f5083a78301f8deab62de89d69eac4017a098e0b581474da101d9e89fd5"
+    },
+    {
       "installed_path": "/etc/tmpfiles.d/weather-architecture-repair-shadow-v1.conf",
       "path": "deploy/tmpfiles/weather-architecture-repair-shadow-v1.conf",
       "sha256": "e70880655b9b9982e294527b001a5bd30e4b68224b40eafc4bd977e7f51ec1d2"
@@ -1305,7 +1315,7 @@
     },
     {
       "path": "work/capture_wu_fast_current.py",
-      "sha256": "6fe9aaf7dae29185037cd0e5a1fbec3508e568571c2ea4c3b34271097b6f248c"
+      "sha256": "dbbc42d2736c313910ee5b9ac89a0e4c6bc6711bd44ea736e5f54600446dd0b5"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",

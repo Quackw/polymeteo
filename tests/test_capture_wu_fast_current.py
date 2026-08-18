@@ -155,6 +155,29 @@ def test_active_source_inventory_expands_rotation_beyond_hot_pult(tmp_path):
     assert first[1]["station"] != second[1]["station"]
 
 
+def test_bounded_twelve_station_lane_keeps_four_hot_and_sweeps_coverage():
+    rows = [
+        {
+            "station": station,
+            "market_timing_status": "source_coverage",
+            "score": 0.0,
+        }
+        for station in sorted(MODULE.WU_META)[:74]
+    ]
+
+    cycles = [
+        MODULE.select_hot_stations(rows, limit=12, cycle_slot=slot)
+        for slot in range(9)
+    ]
+
+    pinned = [row["station"] for row in cycles[0][:4]]
+    assert all([row["station"] for row in cycle[:4]] == pinned for cycle in cycles)
+    assert all(len(cycle) == 12 for cycle in cycles)
+    assert {row["station"] for cycle in cycles for row in cycle} == {
+        row["station"] for row in rows
+    }
+
+
 def test_same_station_day_max_advance_emits_paper_only_atomic_request(monkeypatch, tmp_path):
     observed = datetime(2026, 8, 9, 6, 8, tzinfo=timezone.utc)
     captured = datetime(2026, 8, 9, 6, 9, tzinfo=timezone.utc)

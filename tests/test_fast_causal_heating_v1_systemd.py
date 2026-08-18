@@ -33,3 +33,13 @@ def test_tmpfiles_and_cli_imports():
     for script in ("build_fast_causal_heating_v1.py", "build_fast_causal_heating_forward_v1.py"):
         result = subprocess.run([sys.executable, "-B", str(ROOT / "work" / script), "--help"], cwd=ROOT.parent, capture_output=True, text=True)
         assert result.returncode == 0, result.stderr
+
+
+def test_fast_wu_lane_has_canonical_bounded_twelve_station_unit():
+    service = (ROOT / "deploy/systemd/weather-wu-fast-current.service").read_text()
+    timer = (ROOT / "deploy/systemd/weather-wu-fast-current.timer").read_text()
+
+    assert "capture_wu_fast_current.py --limit 12 --timeout 10" in service
+    assert "MemoryMax=192M" in service
+    assert "CPUQuota=15%" in service
+    assert "OnUnitActiveSec=60s" in timer

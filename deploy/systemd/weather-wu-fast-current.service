@@ -1,0 +1,19 @@
+[Unit]
+Description=Polymeteo fast Wunderground current observer (paper only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/python3 -B work/capture_wu_fast_current.py --limit 12 --timeout 10
+ExecStartPost=/usr/bin/python3 -B work/run_wu_event_lag_shadow.py --stake-usd 1 --cache /opt/polymeteo_executor/data/polymarket_connection_quote_cache.json
+Nice=10
+CPUQuota=15%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs
+InaccessiblePaths=/root/.ssh /root/.config

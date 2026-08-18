@@ -25,7 +25,8 @@ from work.wu_registry import WU_META, observation_url
 
 
 OUT = ROOT / "outputs"
-MAX_HOT_STATIONS = 8
+MAX_HOT_STATIONS = 12
+MAX_PINNED_HOT_STATIONS = 4
 MARKET_FIELDS = (
     "city", "market_date", "market_timing_status", "distance_to_next_bucket",
     "remaining_gain_market", "event_url", "market_unit", "current_bucket",
@@ -224,7 +225,13 @@ def select_hot_stations(
     limit = max(0, limit)
     if len(ranked) <= limit or limit <= 1:
         return ranked[:limit]
-    pinned_count = max(1, limit // 2)
+    # Keep the genuinely hottest stations on the one-minute lane, but do not
+    # let a larger bounded request budget turn into more permanently pinned
+    # stations.  With the production limit of 12 this leaves eight rotating
+    # slots, enough to sweep a 74-station active inventory in about nine
+    # cycles instead of roughly eighteen, while the top four retain their
+    # previous cadence.
+    pinned_count = min(MAX_PINNED_HOT_STATIONS, max(1, limit // 2))
     pinned = ranked[:pinned_count]
     rotating = ranked[pinned_count:]
     rotating_count = limit - pinned_count
