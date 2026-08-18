@@ -11027,6 +11027,24 @@ TG/live gates.
   ошибки не было создано ни одной позиции и state/PnL не изменились.
 - Targeted regression: `29 passed`. Финальный полный локальный suite:
   `6043 passed, 29 skipped, 0 failed, 180 subtests passed`.
-- Runtime и прибыльность пока `UNPROVEN`: server68 ещё не активирован, свежих
-  forward receipts нет. Live, orders, risk, Telegram и decision influence
-  остаются выключены.
+- На локальном этапе runtime и прибыльность были `UNPROVEN`; server closure
+  ниже обновляет runtime verdict. Live, orders, risk, Telegram и decision
+  influence остаются выключены.
+
+### Server68 canary closure
+
+- Активирован forward-only boundary `2026-08-18T13:52:36.997953+00:00`;
+  14,136 старых IDs — baseline-only, исторических entries нет.
+- Первые две post-boundary paper-позиции: `SBGR 27` и `KLGA 78`. Они открыты;
+  это не TP, не official settlement и не доказанная прибыль.
+- Hot path оптимизирован без изменения модели: heating byte-offset/store,
+  compact baseline, conditional atomic decode и settlement mtime gate. Два
+  финальных server passes: `4.198 s` и `3.667 s`.
+- Local/server hashes совпадают для worker/contract/service/path/timer. Path и
+  timer active; service result success, exit 0, restarts 0. Root disk 74%
+  (21 GB free), RAM available около 3.2 GiB, swap used 44 MiB.
+- Dale Proof: код и forward runtime `PROVEN`; end-to-end latency остаётся
+  `PARTIAL`, пока следующий независимый ready-event не даст свежий causal
+  receipt <=15 секунд. Profitability `UNPROVEN`.
+- Proof capsule:
+  `docs/CAUSAL_TRANSACTION_ORCHESTRATOR_V1_DALE_PROOF_2026-08-18.md`.
