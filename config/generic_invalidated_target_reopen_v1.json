@@ -1,0 +1,50 @@
+{
+  "schema_version": "generic_invalidated_target_reopen_contract_v1",
+  "cohort_id": "GENERIC_INVALIDATED_TARGET_REOPEN_V1",
+  "selection": {
+    "required_crossing_status": "NEXT_BOUNDARY_CROSS_PROVEN",
+    "selected_role": "higher_step_1_yes",
+    "forbidden_roles": ["current_no", "higher_step_2_yes"],
+    "requires_exact_station_observation_epoch": true,
+    "price_used_for_selection": false,
+    "replacement_requires_prior_target_invalidation": true,
+    "one_active_selection_per_station_day": true
+  },
+  "execution": {
+    "base_cash_usd": 1.0,
+    "maximum_total_cost_usd": 5.25,
+    "fee_rate": 0.05,
+    "maximum_entry_average_ask_for_tp25_feasibility": 0.8,
+    "requires_complete_causal_ask_ladder": true,
+    "requires_two_sided_book": true
+  },
+  "exit": {
+    "take_profit_returns": [0.25, 0.5, 0.9],
+    "requires_target_reached": true,
+    "requires_full_position_bid_depth": true,
+    "official_hold_fallback": true
+  },
+  "reporting": {
+    "minimum_independent_official_closes_for_review": 20,
+    "require_positive_official_pnl_without_largest_winner": true,
+    "model_promotion_allowed": false,
+    "legs_share_station_day_economic_risk": true,
+    "not_additive_with": [
+      "EXACT_BUCKET_BOUNDARY_REMAINING_HEAT_V1",
+      "hko_transition_replacement_paper_v1",
+      "weather_first_adaptive_bridge_v1",
+      "fast_causal_heating_v1",
+      "weather_confirmed_transition_cycle6_v1",
+      "weather_confirmed_rotation_cycle6_v1"
+    ]
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

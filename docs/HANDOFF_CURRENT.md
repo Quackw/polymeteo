@@ -10948,3 +10948,31 @@ TG/live gates.
 - Profitability is `UNPROVEN`. Promotion remains forbidden until at least 20
   independent official closes and positive official PnL without the largest
   winner. Official settlement, realized paper TP, and open mark stay separate.
+
+## 2026-08-18 — generic invalidated-target reopen v1 (local proof)
+
+- Istanbul PSF and causal receipts confirmed a repeated architecture gap:
+  after an earlier station-day target was reached/consumed, the generic
+  exact-boundary cohort kept the station-day locked and could not create a new
+  exact-next paper leg. This is the same lifecycle class previously repaired
+  only for HKO.
+- Added the independent frozen paper cohort
+  `GENERIC_INVALIDATED_TARGET_REOPEN_V1`. It combines the existing proven
+  exact-boundary/remaining-heat selector with sequential immutable legs. A
+  prior leg is preserved, but once its target is physically reached it becomes
+  available for a higher exact-next replacement. Only one active selection is
+  allowed per station-day.
+- Selection is weather-first: price cannot choose the bucket, `current_no` and
+  `higher_step_2_yes` remain forbidden, and a new leg still requires the same
+  causal station epoch, conservative remaining-heat crossing, two-sided book,
+  adaptive exchange-minimum fill and TP25-feasible entry price.
+- All legs share one station-day economic risk. This cohort is explicitly not
+  additive with the old exact-boundary, HKO replacement, Cycle 6, weather-first
+  bridge, or fast-heating lines. Official settlement, realized paper TP, and
+  open mark remain separate.
+- Local targeted proof: `32 passed`. Full local suite:
+  `6031 passed, 29 skipped, 0 failed, 180 subtests passed`.
+- Server deployment and runtime activation are not yet claimed in this local
+  checkpoint. Profitability remains `UNPROVEN`; the layer starts forward-only
+  with a fresh activation boundary and requires 20 independent official closes
+  plus positive official PnL without the largest winner before review.

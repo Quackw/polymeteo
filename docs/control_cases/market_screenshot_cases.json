@@ -9112,6 +9112,63 @@
         "repair_test_status": "second consecutive ZGGG minimum/bridge recurrence; adaptive weather-first forward test pending; newer activation boundaries not_tested"
       },
       "training_question": "Can a forward weather-first adaptive-minimum bridge fund only causally selected exact-next/winner candidates and re-evaluate reached/current before admitting upper 35/36 branches?"
+    },
+    {
+      "id": "istanbul-2026-08-18-late-30-to-31-reversal",
+      "city": "Стамбул",
+      "market_date": "2026-08-18",
+      "station_icao": "LTFM",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["30°C", "31°C", "32°C", "33°C"],
+        "range_semantics": "nearest_integer exact degrees; visible screenshot subset",
+        "graph_winner": "31°C displayed at86%;32°C 13%; official pending",
+        "settlement_source": "NOAA WRH timeseries / LTFM"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T12:40:58+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "Europe/Istanbul",
+          "value": "max30 observation11:20Z known in11:30Z book; max31 observation12:20Z known in12:40Z book"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "visible10:00-15:30 labels without cursor timestamps"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN authorized max30 before executable YES31 window; later max31 corroborated; official final pending",
+        "required": ["official finalized LTFM closeout", "exact LTFM publish-to-capture trace", "forward generic replacement receipts"],
+        "known": {
+          "max30_observed_at_utc": "2026-08-18T11:20:00+00:00",
+          "max30_first_joint_book_at_utc": "2026-08-18T11:30:48+00:00",
+          "yes31_low_ask_at_utc": "2026-08-18T11:35:42+00:00",
+          "yes31_repriced_at_utc": "2026-08-18T12:20:42+00:00",
+          "max31_observed_at_utc": "2026-08-18T12:20:00+00:00",
+          "boundary_layer_activation_utc": "2026-08-18T12:26:32.318130+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES31 0.11 before move;0.90 at late repricing",
+        "ask": "YES31 0.12 before move;0.93 at late repricing",
+        "depth": {"yes31_ask_depth_usd_at_12c": 551.579, "minimum_shares": 5.0, "minimum_principal_usd": 0.6},
+        "fee": "counterfactual exact fee pending; no paper fill booked",
+        "actual_prior_positions": {"yes28_average_ask": 0.056, "yes29_average_ask": 0.17829518340806003, "yes31_position": false},
+        "screenshot_sha256": "1f405988f94a04d75fb3517c68e17c6dec5c6496a800e71a6996b119f883524a"
+      },
+      "outcome": {
+        "observed_graph": "30°C led near80-90% then collapsed;31°C jumped near100% and displayed86%;32°C displayed13%",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_paper_position_31c_yes": false,
+        "realized_paper_tp_31c_usd": 0.0,
+        "open_mark_31c_usd": "not applicable; no position",
+        "real_order_sent": false,
+        "opportunity_status": "causal exact-next YES31 entry executable but missed after older targets invalidated",
+        "deduplication_note": "YES28,YES29 and missed YES31 are one LTFM18 station-day economic risk and are not additive",
+        "repair_test_status": "adaptive minimum supported; generic target replacement missing; exact boundary layer not_tested because activation followed repricing"
+      },
+      "training_question": "Can a frozen generic invalidated-target reopen select only current/exact-next from fresh authorized max and capture the next executable replacement without duplicating station-day economics?"
     }
   ]
 }

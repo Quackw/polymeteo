@@ -1,0 +1,11 @@
+[Unit]
+Description=Safety refresh for generic invalidated target reopen paper cohort v1
+
+[Timer]
+OnCalendar=*:11/15
+Persistent=false
+RandomizedDelaySec=5
+Unit=weather-generic-invalidated-target-reopen-v1.service
+
+[Install]
+WantedBy=timers.target
