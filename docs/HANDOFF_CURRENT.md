@@ -10766,5 +10766,18 @@ TG/live gates.
   cross-strategy PnL запрещён, official settlement, realized paper TP и open
   mark остаются раздельными.
 - Локальный полный suite перед сервером: `5973 passed, 29 skipped, 180
-  subtests passed`, 0 failed. Runtime activation пока не заявлена; подробный
-  контракт: `docs/PRE_ROTATION_MARKET_LAG_RECEIVER_V2_2026-08-18.md`.
+  subtests passed`, 0 failed. V2 активирован на server68 с boundary
+  `2026-08-18T06:13:15.206673+00:00` и baseline generation
+  `b2f5bc16-1ed3-4225-8e65-3290584569ce`, без backfill и с 0 baseline
+  opportunities. Первый fresh receipt уже зафиксировал один fail-closed отказ
+  `previous_leader_bid_not_weaker`, то есть новый двухсторонний gate реально
+  остановил поздний кандидат.
+- V1 closeout-only canary сохранил все 20 opportunity IDs и создал 0 новых.
+  V1/v2 path и timers active; systemd verify exit 0. Lifecycle и economic
+  dedup canaries exit 0 и читают v2 как отдельный optional source. Итоговый
+  runtime identity: `PROVEN 287/287`, 0 mismatches; failed units 0, root disk
+  68%, около 2.8 GiB RAM available. Backup:
+  `/opt/weather-hunt/backups/pre-rotation-lag-v2-189768d5/`.
+- Техническое внедрение доказано, но торговая прибыль v2 остаётся
+  `COLLECTING/NO_EVIDENCE`: независимых v2 entries и official closes пока нет.
+  Подробный контракт: `docs/PRE_ROTATION_MARKET_LAG_RECEIVER_V2_2026-08-18.md`.
