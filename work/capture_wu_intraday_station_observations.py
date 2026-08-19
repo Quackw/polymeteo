@@ -247,6 +247,41 @@ def _load_priority_target_tiers_one(
             ):
                 tiers[(station, local_date)] = 0
         return tiers, "PROVEN"
+    # The single owner may discover a causal, paper-only exact-next candidate
+    # between two settlement receipts.  While that candidate is inside its
+    # bounded authority wait window, refresh its exact settlement station on
+    # the next collector pass.  This is scheduling only: the board cannot
+    # authorize the weather fact, create a position, or relax freshness.
+    if payload.get("schema_version") == "single_owner_proposal_board_v2":
+        tiers: dict[tuple[str, str], int] = {}
+        for card in payload.get("cards") or []:
+            if not isinstance(card, dict):
+                continue
+            station = str(card.get("station") or "").upper()
+            local_date = str(card.get("local_date") or "")
+            selection = (
+                card.get("selection")
+                if isinstance(card.get("selection"), dict) else {}
+            )
+            policies = (
+                card.get("execution_policies")
+                if isinstance(card.get("execution_policies"), dict) else {}
+            )
+            policy = (
+                policies.get("EXACT_BOUNDARY_ADAPTIVE")
+                if isinstance(policies.get("EXACT_BOUNDARY_ADAPTIVE"), dict)
+                else {}
+            )
+            if (
+                policy.get("status") == "WAITING_SETTLEMENT_AUTHORITY"
+                and card.get("strategy_id") == "causal_transaction_orchestrator_v1"
+                and card.get("side") == "YES"
+                and selection.get("proposal_class") == "EXACT_NEXT_CAUSAL"
+                and selection.get("weather_selected_before_sizing") is True
+                and station in WU_META and station != "HKO" and local_date
+            ):
+                tiers[(station, local_date)] = -2
+        return tiers, "PROVEN"
     events = payload.get("events") if isinstance(payload.get("events"), list) else []
     tiers: dict[tuple[str, str], int] = {}
     portfolio = (

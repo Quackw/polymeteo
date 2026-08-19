@@ -11530,3 +11530,28 @@ TG/live gates.
   `PYTHONPATH`. Старое состояние уже находилось в backup, новое ещё не было
   создано. Повтор с системным `PYTHONPATH` завершился успешно; это не породило
   receipt, position или economic event.
+
+## 2026-08-19 — Urgent settlement receipt scheduling for waiting owner proposals
+
+- Закрыта узкая щель между обнаружением causal exact-next кандидата и
+  settlement-authority: свежая карточка `WAITING_SETTLEMENT_AUTHORITY` теперь
+  получает наивысший приоритет в следующем WU intraday проходе. Истёкшие и уже
+  готовые карточки не приоритизируются.
+- Это только evidence scheduling. Лимит остался `12` запросов, fair rotation
+  сохранён, freshness/identity/source-conflict gates не ослаблены; proposal
+  board не может разрешить деньги, создать позицию или изменить погоду.
+- Локальный связанный suite: `87 passed`; полный suite: `6148 passed, 29
+  skipped, 0 failed`, `180 subtests passed`.
+- Server68 canary success: `12/12` fetches, `priority_overflow=0`,
+  `decision_relevant_coverage=PROVEN`, CPU `2.573s`. Реальный ожидающий
+  кандидат `KBKF|2026-08-19|80` был повторно запрошен в `17:29:37 UTC`; WU
+  вернул observation age `5497s`, то есть на `97s` старше неизменённого
+  freshness ceiling. Вход правильно не был выдуман и не был backfilled.
+- Runtime identity `368/368 PROVEN`; topology `103/103 PROVEN`, canonical
+  entrypoints `113/113`, mismatches `0`. После canary RAM available около
+  `2.69 GiB`, swap used `43 MiB`, disk `79%` / `17 GiB` free.
+- Backup:
+  `/opt/weather-hunt/backups/20260819T172654Z-settlement-wait-priority/`.
+  Live, orders, risk, Telegram, sizing, bucket rules, formulas и activation
+  boundary не менялись. Фактическое улучшение прибыли остаётся `NO_EVIDENCE`
+  до свежего authority receipt и последующего независимого paper closeout.

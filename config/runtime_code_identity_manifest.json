@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "f2f11aadba6ac96ea01b3bc2d82aeedf6aedde8a57fa245613443c10e0a41066"
+      "sha256": "83f2e97bd59bba8dbfd6d5b681f199ecdf8b5ad85590ac116dffbeaa0045385d"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1045,7 +1045,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-wu-intraday-station-observations.service",
       "path": "deploy/systemd/weather-wu-intraday-station-observations.service",
-      "sha256": "889e0b7be78656e0791a696b0a8664810552527d704fcf3079207674c786d2c2"
+      "sha256": "61bbdea8d266573b5c4fdc577aec555827e63e22f3d43239a1ef325a240d29ce"
     },
     {
       "path": "deploy/tmpfiles/weather-adaptive-minimum-receiver-paper-v1.conf",
@@ -1650,7 +1650,7 @@
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",
-      "sha256": "426a3ac36748045fefd2f6b559c2790e83645e4a378494718aa0536c161e7e33"
+      "sha256": "a6253f6d241c6cb1423513646a35c0db8de6cd9d6f4f21a29db03e9e36c82bb1"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",

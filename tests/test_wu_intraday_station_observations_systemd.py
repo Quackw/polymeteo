@@ -30,7 +30,8 @@ def test_service_is_bounded_paper_only_and_loads_dedicated_api_credential() -> N
     assert "--state " in command
     assert "--output " in command
     assert "--journal " in command
-    assert command.count("--priority-events ") == 2
+    assert command.count("--priority-events ") == 3
+    assert "/outputs/single_owner_proposal_board_v2/latest.json" in command
     assert "/outputs/airport_degree_transition_shadow_v1/latest.json" in command
     assert "/outputs/weather_architecture_repair_shadow_v1/latest.json" in command
     assert "--limit 12" in command

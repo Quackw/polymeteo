@@ -698,6 +698,107 @@ def test_operational_reached_diagnostic_prioritizes_receipt_without_authority(
     assert tiers == {("EPWA", "2026-08-09"): 0}
 
 
+def test_waiting_single_owner_candidate_gets_next_receipt_without_relaxing_gate(
+    tmp_path,
+):
+    proposal = tmp_path / "single-owner.json"
+    safety = {
+        "paper_only": True,
+        "shadow_only": True,
+        "decision_influence": False,
+        "orders_sent": False,
+        "telegram_sent": False,
+        "live_changed": False,
+        "risk_changed": False,
+    }
+
+    def card(station, status):
+        return {
+            "station": station,
+            "local_date": "2026-08-09",
+            "strategy_id": "causal_transaction_orchestrator_v1",
+            "side": "YES",
+            "selection": {
+                "proposal_class": "EXACT_NEXT_CAUSAL",
+                "weather_selected_before_sizing": True,
+            },
+            "execution_policies": {
+                "EXACT_BOUNDARY_ADAPTIVE": {"status": status},
+            },
+        }
+
+    proposal.write_text(json.dumps({
+        "schema_version": "single_owner_proposal_board_v2",
+        "generated_at_utc": "2026-08-09T09:59:00+00:00",
+        "cards": [
+            card("EPWA", "WAITING_SETTLEMENT_AUTHORITY"),
+            card("EHAM", "EXPIRED_SETTLEMENT_AUTHORITY"),
+            card("FACT", "OWNER_PROPOSAL_READY"),
+        ],
+        "safety": safety,
+    }), encoding="utf-8")
+
+    tiers, status = MODULE.load_priority_target_tiers(
+        proposal,
+        reference=datetime(2026, 8, 9, 10, 0, tzinfo=UTC),
+    )
+
+    assert status == "PROVEN"
+    assert tiers == {("EPWA", "2026-08-09"): -2}
+
+
+def test_waiting_owner_candidate_wins_bounded_one_request_canary(tmp_path):
+    locations = paths(tmp_path)
+    write_targets(
+        locations["active_targets"],
+        target("EHAM"), target("EPWA"), target("FACT"),
+    )
+    proposal = tmp_path / "single-owner.json"
+    proposal.write_text(json.dumps({
+        "schema_version": "single_owner_proposal_board_v2",
+        "generated_at_utc": "2026-08-09T09:59:00+00:00",
+        "cards": [{
+            "station": "EPWA",
+            "local_date": "2026-08-09",
+            "strategy_id": "causal_transaction_orchestrator_v1",
+            "side": "YES",
+            "selection": {
+                "proposal_class": "EXACT_NEXT_CAUSAL",
+                "weather_selected_before_sizing": True,
+            },
+            "execution_policies": {
+                "EXACT_BOUNDARY_ADAPTIVE": {
+                    "status": "WAITING_SETTLEMENT_AUTHORITY",
+                },
+            },
+        }],
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "decision_influence": False,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        },
+    }), encoding="utf-8")
+    opener = RecordingOpener(payload(observation(
+        observed_at="2026-08-09T09:00:00Z",
+        temp=15,
+        observation_id="EPWA",
+        name="Warsaw",
+    )))
+
+    result = run(tmp_path, opener, limit=1, priority_events=[proposal])
+
+    assert set(result["station_days"]) == {"EPWA|2026-08-09"}
+    assert result["request_limit"] == 1
+    assert result["requests_made"] == 1
+    assert result["priority_target_count"] == 1
+    assert result["priority_overflow_count"] == 0
+    assert result["decision_relevant_coverage_status"] == "PROVEN"
+
+
 @pytest.mark.parametrize(
     ("entry_status", "expected_pnl", "reasons"),
     [
