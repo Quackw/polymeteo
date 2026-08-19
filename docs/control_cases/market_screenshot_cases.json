@@ -10268,6 +10268,89 @@
         "repair_test_status": "weather-first adaptive entry supported mechanically but replacement lifecycle weakened; opposite NO35 safeguard supported; local-day fast-max provenance guard forward_pending"
       },
       "training_question": "Will a forward-only local-day provenance guard reject untimestamped 24-hour max contamination and let one canonical owner replace34 with causally selected35 without stacking duplicate35 or advancing to36/37 on an unfinalized source conflict?"
+    },
+    {
+      "id": "wuhan-2026-08-19-causal-no35-captured-exact36-owner-gap",
+      "city": "Ухань / Tianhe",
+      "market_date": "2026-08-19",
+      "station_icao": "ZHHH",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["29°C or below", "30°C", "31°C", "32°C", "33°C", "34°C", "35°C", "36°C", "37°C", "38°C", "39°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "36°C displayed99.6% at capture; official settlement pending and open WU daily summary still reports35°C",
+        "settlement_source": "Weather Underground daily history / ZHHH Wuhan Tianhe"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T10:57:20+00:00 and 2026-08-19T10:57:33+00:00 from screenshot mtimes",
+        "station_local": {
+          "timezone": "Asia/Shanghai",
+          "value": "operational max36 trigger13:54; NO35 entry14:45; paper exit15:50; exact hourly36 observed16:00 and first received16:25; screenshots18:57"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshots without cursor timestamps; exact prices and decision clocks reconstructed from retained books and states"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN exact intraday max36 later in the day and operational max36 before the final reprice; CONFLICT with unfinalized open daily summary max35",
+        "required": ["finalized ZHHH Weather Underground daily summary", "official Polymarket resolution", "provenance of the early operational36 high-water", "forward canonical replacement receipt"],
+        "known": {
+          "exact_intraday_sequence_local": "29@08:00;31@09:00;33@10:00-11:00;34@12:00;35@13:00-15:00;36@16:00;35@17:00;33@18:00",
+          "operational_max36_observed_at_utc": "2026-08-19T05:54:48+00:00",
+          "exact_max36_observed_at_utc": "2026-08-19T08:00:00+00:00",
+          "exact_max36_first_seen_at_utc": "2026-08-19T08:25:10+00:00",
+          "intraday_identity_status": "PROVEN_ZHHH_19_VALID_ROWS",
+          "open_daily_summary_max_c": 35.0,
+          "open_daily_summary_finalized": false,
+          "official_closeout_status": "NO_EVIDENCE_NOT_DUE_PENDING"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES36 0.31 at00:01;0.24 at05:25;0.14 at06:50;0.66 at06:55;0.25 at07:20;0.81 at08:00;0.995 at11:01",
+        "ask": "YES36 0.33 at00:01;0.35 at05:25;0.23 at06:50;0.86 at06:55;0.28 at07:20;0.88 at08:00;0.97 at08:05;0.999 at11:01",
+        "depth": {
+          "yes36_06_50_best_ask": 0.23,
+          "yes36_06_50_one_dollar_shares": 4.34782609,
+          "yes36_exact_minimum_shares": 5.0,
+          "yes36_exact_minimum_principal_usd": 1.15,
+          "order_min_size": 5.0,
+          "yes36_fixed_one_dollar_entry_status": "OBSERVATION_ONLY_ORDER_MINIMUM_NOT_MET",
+          "no35_entry_average_ask": 0.29,
+          "no35_exit_average_bid": 0.60
+        },
+        "fee": {
+          "paper_fee_rate": 0.05,
+          "no35_entry_fee_usd": 0.0355,
+          "no35_entry_total_cost_usd": 1.0355,
+          "no35_exit_fee_usd": 0.04137931,
+          "no35_realized_paper_pnl_usd": 0.992086,
+          "operator_no32_open_executable_mark_pnl_usd": 0.00276204,
+          "mark_note": "NO35 is realized paper TP; NO32 is a separate open mark; they overlap and must not be summed"
+        },
+        "actual_positions": {
+          "causal_candidate_no35": {"status": "CLOSED_PAPER_TP25_DEPTH_PROVEN_BUT_BLOCKED_FROM_CANONICAL_OWNER", "entered_at_utc": "2026-08-19T06:45:50+00:00", "closed_at_utc": "2026-08-19T07:50:55+00:00", "realized_paper_pnl_usd": 0.992086},
+          "operator_no32_owner": {"status": "OPEN_OVERLAPPING_OWNER", "entry_average_ask": 0.996, "latest_open_mark_pnl_usd": 0.00276204},
+          "weather_first_yes33": {"status": "OPEN_OVERLAPPING", "entry_average_ask": 0.04375517, "latest_saved_mark_pnl_usd": -0.89577419},
+          "station_lifecycle_yes31": {"status": "ACTIVE_OVERLAPPING", "entry_average_ask": 0.00788726},
+          "station_jump_yes36": {"status": "OBSERVATION_ONLY_ORDER_MINIMUM_NOT_MET", "actual_position": false},
+          "station_jump_yes37": {"status": "OPEN_OVERLAPPING_DUPLICATE_RECEIPTS", "entry_average_ask": 0.07272727},
+          "station_jump_yes38": {"status": "OPEN_OVERLAPPING", "entry_average_ask": 0.02}
+        },
+        "screenshot_sha256": ["11e5bc891fb0cfd86dae452e56038b024ec6abdfda58290fde16489da5c09cb4", "2c4d45796a504d6a5596e0b10fe949f56e49b83faffcdd676b4c4822f3d7ec75"]
+      },
+      "outcome": {
+        "observed_graph": "35°C traded roughly40-55%, briefly near70%, then collapsed below1%; 36°C repriced vertically to99.6%; 37/38 ended below1%",
+        "official_status": "pending",
+        "official_winner": "pending; screenshot and exact intraday support36, unfinalized open WU daily summary reports35",
+        "actual_paper_position_36c_yes": false,
+        "actual_realized_paper_no35_usd": 0.992086,
+        "real_order_sent": false,
+        "opportunity_status": "transition above35 causally captured and executable through research NO35 before final reprice; exact YES36 remained fixed-$1 minimum-blocked and was not adopted by the canonical owner",
+        "deduplication_note": "NO35 realized paper TP, NO32 owner, YES31/33 and broad YES37/38 are one ZHHH19 economic opportunity and cannot be summed",
+        "repair_test_status": "single-owner guard supported for dedup but canonical replacement capability weakened; exact adaptive-minimum routing and early max provenance forward_pending"
+      },
+      "training_question": "Will one forward-only canonical owner safely supersede a low-information old leg with a causally stronger exact winner or passed-bucket position, use exact minimum sizing only after clean weather selection, and preserve source-provenance and no-duplicate safeguards?"
     }
   ]
 }
