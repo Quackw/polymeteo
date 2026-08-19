@@ -670,7 +670,7 @@
     },
     {
       "path": "deploy/systemd/weather-single-owner-lifecycle-v2.service",
-      "sha256": "a38c400068fab29772acd193798f36d873cd2d1aa302ae03582bd89a2ed65f8f"
+      "sha256": "6ba4d400dd44994a4bbecdda3baf08ff5cc99ec17e3b5993ad1a98fb92355856"
     },
     {
       "path": "deploy/systemd/weather-single-owner-lifecycle-v2.timer",
@@ -682,7 +682,7 @@
     },
     {
       "path": "deploy/systemd/weather-single-owner-proposal-board-v2.service",
-      "sha256": "42b4b51e93acc275aca35a8c0e199e7997384234109d80262e6d4a539c632f6c"
+      "sha256": "b247d17bc525caec54a79a4fb64376cfa67c43f7fce119d8d8b3dd6349af2b1b"
     },
     {
       "path": "deploy/systemd/weather-source-aligned-v12-forward-score.timer",

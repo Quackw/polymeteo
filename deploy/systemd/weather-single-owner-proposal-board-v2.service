@@ -7,8 +7,9 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2
-ExecStart=/usr/bin/python3 -B -m work.build_single_owner_proposal_board_v2
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_single_owner_proposal_board_v2.py
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true

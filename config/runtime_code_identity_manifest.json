@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "4b7b614e81277463362192d229013cff609022c5900f2eae7f20b6415223cde9"
+      "sha256": "776ca10e03c6edbad2f9f0c74a76eb03532a2a0a5930c8ee308b38207d5e72bb"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -827,7 +827,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-single-owner-lifecycle-v2.service",
       "path": "deploy/systemd/weather-single-owner-lifecycle-v2.service",
-      "sha256": "a38c400068fab29772acd193798f36d873cd2d1aa302ae03582bd89a2ed65f8f"
+      "sha256": "6ba4d400dd44994a4bbecdda3baf08ff5cc99ec17e3b5993ad1a98fb92355856"
     },
     {
       "installed_path": "/etc/systemd/system/weather-single-owner-lifecycle-v2.timer",
@@ -842,7 +842,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-single-owner-proposal-board-v2.service",
       "path": "deploy/systemd/weather-single-owner-proposal-board-v2.service",
-      "sha256": "42b4b51e93acc275aca35a8c0e199e7997384234109d80262e6d4a539c632f6c"
+      "sha256": "b247d17bc525caec54a79a4fb64376cfa67c43f7fce119d8d8b3dd6349af2b1b"
     },
     {
       "installed_path": "/etc/systemd/system/weather-source-aligned-v12-forward-score.service",

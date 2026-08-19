@@ -8,10 +8,11 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
 RuntimeDirectory=weather-single-owner-lifecycle-v2
 RuntimeDirectoryPreserve=yes
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2
-ExecStart=/usr/bin/flock --wait 20 /run/weather-single-owner-lifecycle-v2/owner.lock /usr/bin/python3 -B -m work.build_single_owner_lifecycle_v2 --source-board /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/latest.json
+ExecStart=/usr/bin/flock --wait 20 /run/weather-single-owner-lifecycle-v2/owner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_single_owner_lifecycle_v2.py --source-board /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/latest.json
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
