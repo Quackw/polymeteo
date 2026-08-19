@@ -1364,7 +1364,7 @@
     },
     {
       "path": "work/build_single_owner_proposal_board_v2.py",
-      "sha256": "78f282f4c400ffc56b066c4c51d8496a633af87114e82eaf6ffc70ef76fc1d6e"
+      "sha256": "77cc8db498b9adf6e6c90fca6e11d1be8ce1175dab5feb3fd7604ff97a35ce7d"
     },
     {
       "path": "work/build_source_aligned_v12_shadow.py",
@@ -1464,7 +1464,7 @@
     },
     {
       "path": "work/build_weather_source_authority_audit_v1.py",
-      "sha256": "06e5cd2bdb4e8ac1300d32e88c89745672f6e2a01a14f45052bf8dd62c0ebad9"
+      "sha256": "a7423d3f33e8c554a00dcb099f596c25b4138896ea2d0bb39182622e5afd1869"
     },
     {
       "path": "work/build_weather_strategy_arbiter.py",

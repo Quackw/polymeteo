@@ -43,6 +43,7 @@ OUT_MD = OUT_DIR / "latest.md"
 REPLAY_STATE = OUT_DIR / "replay_state.json"
 REPLAY_STATE_SCHEMA = "weather_source_authority_replay_state_v1"
 REPLAY_RECENT_GENERATION_LIMIT = 288
+AUTHORITY_RECEIPT_GENERATION_LIMIT = 120
 
 # These markets have explicit non-WU settlement adapters in the canonical
 # source contract.  Absence from WU_META is therefore expected, not a registry
@@ -455,6 +456,7 @@ def empty_replay_state(*, generated_at_utc: str) -> dict[str, Any]:
         "warning_counts": {},
         "stations": {},
         "recent_generations": [],
+        "recent_authority_generations": [],
         "safety": {
             "paper_only": True,
             "shadow_only": True,
@@ -594,10 +596,27 @@ def update_replay_state(
         "blocker_counts": dict(sorted(generation_blockers.items())),
         "station_verdicts": dict(sorted(station_verdicts.items())),
     })
+    authority_recent = list(next_state.get("recent_authority_generations") or [])
+    authority_recent.append({
+        "capture_generation_id": generation,
+        "generated_at_utc": generated,
+        "rows": [{
+            "station": normalize_station(row.get("station")),
+            "local_date": str(row.get("local_date") or ""),
+            "event_slug": str(row.get("event_slug") or ""),
+            "capture_generation_id": str(row.get("capture_generation_id") or generation),
+            "verdict": row.get("verdict"),
+            "new_positive_paper_entry_allowed": row.get("new_positive_paper_entry_allowed") is True,
+            "source_authority": dict(row.get("source_authority") or {}),
+            "blockers": list(row.get("blockers") or []),
+            "warnings": list(row.get("warnings") or []),
+        } for row in rows if isinstance(row, Mapping)],
+    })
     seen.add(generation)
     next_state["generation_count"] = int(next_state.get("generation_count") or 0) + 1
     next_state["seen_capture_generation_ids"] = sorted(seen)[-2000:]
     next_state["recent_generations"] = recent[-REPLAY_RECENT_GENERATION_LIMIT:]
+    next_state["recent_authority_generations"] = authority_recent[-AUTHORITY_RECEIPT_GENERATION_LIMIT:]
     next_state["updated_at_utc"] = generated
     return next_state, True
 
@@ -640,6 +659,23 @@ def replay_summary(state: Mapping[str, Any]) -> dict[str, Any]:
         ),
         "station_rows": station_rows,
         "recent_generations": list(state.get("recent_generations") or []),
+        "decision_influence": False,
+        "paper_only": True,
+    }
+
+
+def authority_receipt_replay(state: Mapping[str, Any]) -> dict[str, Any]:
+    """Expose bounded exact rows; aggregate replay alone cannot authorize an entry."""
+    generations = [
+        dict(row) for row in (state.get("recent_authority_generations") or [])
+        if isinstance(row, Mapping)
+    ]
+    return {
+        "schema_version": "weather_source_authority_receipt_replay_v1",
+        "activation_boundary_utc": state.get("activation_boundary_utc"),
+        "updated_at_utc": state.get("updated_at_utc"),
+        "generation_count": len(generations),
+        "generations": generations,
         "decision_influence": False,
         "paper_only": True,
     }
@@ -733,6 +769,7 @@ def main() -> int:
         previous_replay_state, payload,
     )
     payload["history_replay"] = replay_summary(next_replay_state)
+    payload["authority_receipt_replay"] = authority_receipt_replay(next_replay_state)
     payload["summary"]["replay_generation_added"] = replay_generation_added
     if not args.dry_run:
         atomic_write(

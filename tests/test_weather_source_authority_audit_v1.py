@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from work.build_weather_source_authority_audit_v1 import (
+    authority_receipt_replay,
     REPLAY_STATE_SCHEMA,
     build_audit,
     replay_summary,
@@ -266,6 +267,11 @@ def test_generation_replay_is_idempotent_and_exposes_recurring_city_blocker() ->
         "operational_only_source_controls_probability_surface": 2
     }
     assert summary["decision_influence"] is False
+    receipts = authority_receipt_replay(state)
+    assert receipts["generation_count"] == 2
+    assert receipts["generations"][0]["capture_generation_id"] == GEN
+    assert receipts["generations"][0]["rows"][0]["capture_generation_id"] == GEN
+    assert receipts["decision_influence"] is False
 
 
 def test_generation_replay_rejects_corrupt_state_before_counting() -> None:

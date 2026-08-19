@@ -117,6 +117,54 @@ def test_p1_canary_missing_same_generation_authority_cannot_reach_owner():
     assert not owner_state["receipts"] and not owner_state["positions"] and events == []
 
 
+def test_p1_canary_historical_exact_generation_receipt_reaches_owner():
+    causal_cfg, causal_sha = causal_contract(); owner_cfg, owner_sha = owner_contract()
+    causal_state = causal.initialize_state(causal_sha, set(), reference=T0)
+    owner_state = owner.initialize_state(owner_sha, {"schema_version": proposals.SCHEMA, "cards": [], "safety": dict(owner.SAFETY)}, reference=T0)
+    at = T0 + timedelta(minutes=1); rows = causal_rows("g1", at, 29, 30, "generation-1")
+    causal_state, _, _ = causal.process_cycle(
+        rows, [heat(at, 29)], causal_atomic(rows), causal_state, causal_cfg, causal_sha,
+        reference=at+timedelta(seconds=5), owner_proposal_only=True)
+    exact = authority_audit(
+        [{"generation": "generation-1", "maximum": 29.4}], at+timedelta(seconds=4, milliseconds=500))
+    latest = authority_audit(
+        [{"generation": "generation-new", "maximum": 29.4}], at+timedelta(seconds=5, milliseconds=500))
+    latest["authority_receipt_replay"] = {
+        "schema_version": "weather_source_authority_receipt_replay_v1",
+        "generations": [{
+            "capture_generation_id": "generation-1",
+            "generated_at_utc": exact["generated_at_utc"],
+            "rows": exact["rows"],
+        }],
+    }
+    board = proposals.build(causal_state, latest, reference=at+timedelta(seconds=6))
+    policy = next(iter(board["cards"][0]["execution_policies"].values()))
+    assert policy["status"] == proposals.OWNER_READY_STATUS
+    assert board["cards"][0]["selection"]["source_received_at_utc"] == exact["generated_at_utc"]
+    owner_state, events = owner.process_cycle(
+        board, atomic(owner_entry_quote(board["cards"][0])), {}, owner_state, owner_cfg, owner_sha,
+        reference=at+timedelta(seconds=6))
+    assert len(owner_state["positions"]) == 1 and events[0]["event"] == "POSITION_OPENED"
+
+
+def test_p1_canary_missing_authority_expires_without_owner_receipt():
+    causal_cfg, causal_sha = causal_contract(); owner_cfg, owner_sha = owner_contract()
+    causal_state = causal.initialize_state(causal_sha, set(), reference=T0)
+    owner_state = owner.initialize_state(owner_sha, {"schema_version": proposals.SCHEMA, "cards": [], "safety": dict(owner.SAFETY)}, reference=T0)
+    at = T0 + timedelta(minutes=1); rows = causal_rows("g1", at, 29, 30, "generation-1")
+    causal_state, _, _ = causal.process_cycle(
+        rows, [heat(at, 29)], causal_atomic(rows), causal_state, causal_cfg, causal_sha,
+        reference=at+timedelta(seconds=5), owner_proposal_only=True)
+    wrong = authority_audit(
+        [{"generation": "generation-other", "maximum": 29.4}], at+timedelta(seconds=6))
+    board = proposals.build(causal_state, wrong, reference=at+timedelta(minutes=12))
+    policy = next(iter(board["cards"][0]["execution_policies"].values()))
+    assert policy["status"] == proposals.EXPIRED_AUTHORITY_STATUS
+    owner_state, events = owner.process_cycle(board, atomic(), {}, owner_state, owner_cfg, owner_sha,
+                                              reference=at+timedelta(minutes=12))
+    assert not owner_state["receipts"] and not owner_state["positions"] and events == []
+
+
 def test_p1_canary_two_full_exit_then_causal_replacement():
     causal_cfg, causal_sha = causal_contract(); owner_cfg, owner_sha = owner_contract()
     causal_state = causal.initialize_state(causal_sha, set(), reference=T0)

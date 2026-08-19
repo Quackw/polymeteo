@@ -18,6 +18,8 @@ POLICY = "EXACT_BOUNDARY_ADAPTIVE"
 SOURCE_PROPOSAL_STATUS = "OWNER_PROPOSAL_READY"
 OWNER_READY_STATUS = "OWNER_PROPOSAL_READY"
 WAITING_AUTHORITY_STATUS = "WAITING_SETTLEMENT_AUTHORITY"
+EXPIRED_AUTHORITY_STATUS = "EXPIRED_SETTLEMENT_AUTHORITY"
+MAX_AUTHORITY_WAIT_SECONDS = 600
 SAFETY = dict(board.SAFETY)
 
 
@@ -32,15 +34,31 @@ def _time(value: Any) -> datetime | None:
 
 def _authority_index(audit: Mapping[str, Any]) -> dict[tuple[str, str, str, str], Mapping[str, Any]]:
     result: dict[tuple[str, str, str, str], Mapping[str, Any]] = {}
-    for row in audit.get("rows") or []:
+    candidates: list[tuple[Mapping[str, Any], Any]] = [
+        (row, audit.get("generated_at_utc")) for row in (audit.get("rows") or [])
+        if isinstance(row, Mapping)
+    ]
+    replay = audit.get("authority_receipt_replay") if isinstance(audit.get("authority_receipt_replay"), Mapping) else {}
+    for generation in replay.get("generations") or []:
+        if not isinstance(generation, Mapping):
+            continue
+        generated = generation.get("generated_at_utc")
+        candidates.extend(
+            (row, generated) for row in (generation.get("rows") or [])
+            if isinstance(row, Mapping)
+        )
+    for row, generated in candidates:
         if not isinstance(row, Mapping):
             continue
         key = (str(row.get("station") or "").upper(), str(row.get("local_date") or ""),
                str(row.get("event_slug") or ""), str(row.get("capture_generation_id") or ""))
+        value = {**dict(row), "_authority_generated_at_utc": generated}
         if all(key) and key not in result:
-            result[key] = row
+            result[key] = value
         elif key in result:
-            result[key] = {"verdict": "DUPLICATE", "source_authority": {}}
+            if dict(result[key]) != value:
+                result[key] = {"verdict": "DUPLICATE", "source_authority": {},
+                               "_authority_generated_at_utc": generated}
     return result
 
 
@@ -60,7 +78,7 @@ def _normalized_authority(row: Mapping[str, Any] | None, opportunity: Mapping[st
 
 
 def _card(opportunity: Mapping[str, Any], state: Mapping[str, Any], authority: Mapping[str, Any] | None,
-          authority_generated_at: Any) -> dict[str, Any]:
+          *, reference: datetime) -> dict[str, Any]:
     policy = (opportunity.get("execution_policies") or {}).get(POLICY) or {}
     crossing = opportunity.get("crossing_assessment") if isinstance(opportunity.get("crossing_assessment"), Mapping) else {}
     band = crossing.get("crossing_probability_band") if isinstance(crossing.get("crossing_probability_band"), Mapping) else {}
@@ -69,10 +87,14 @@ def _card(opportunity: Mapping[str, Any], state: Mapping[str, Any], authority: M
     generation = opportunity.get("capture_generation_id") or policy.get("capture_generation_id")
     normalized_authority = _normalized_authority(authority, opportunity)
     proposed_at = _time(opportunity.get("decision_at_utc"))
+    authority_generated_at = (authority or {}).get("_authority_generated_at_utc")
     authority_at = _time(authority_generated_at)
     ready_at = max(value for value in (proposed_at, authority_at) if value is not None) if (
         proposed_at is not None or authority_at is not None) else None
-    proposal_status = OWNER_READY_STATUS if authority is not None else WAITING_AUTHORITY_STATUS
+    authority_age = (reference - proposed_at).total_seconds() if proposed_at is not None else None
+    proposal_status = (OWNER_READY_STATUS if authority is not None else
+                       EXPIRED_AUTHORITY_STATUS if authority_age is not None and authority_age > MAX_AUTHORITY_WAIT_SECONDS else
+                       WAITING_AUTHORITY_STATUS)
     return {
         "lifecycle_id": str(opportunity.get("leg_id") or f"{station}|{local_date}|{opportunity.get('target_token_id')}"),
         "strategy_id": SOURCE_ID, "source_contract_version": SOURCE_CONTRACT,
@@ -126,7 +148,6 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
     if {**SAFETY, **dict(authority_audit.get("safety") or {})} != SAFETY:
         raise ValueError("single owner proposal authority safety mismatch")
     index = _authority_index(authority_audit)
-    generated = authority_audit.get("generated_at_utc")
     cards = []
     for opportunity in (state.get("opportunities") or {}).values():
         if not isinstance(opportunity, Mapping):
@@ -137,7 +158,7 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
         generation = str(opportunity.get("capture_generation_id") or policy.get("capture_generation_id") or "")
         key = (str(opportunity.get("station") or "").upper(), str(opportunity.get("local_date") or ""),
                str(opportunity.get("event_slug") or ""), generation)
-        cards.append(_card(opportunity, state, index.get(key), generated))
+        cards.append(_card(opportunity, state, index.get(key), reference=reference))
     cards.sort(key=lambda row: (str((row.get("selection") or {}).get("selected_at_utc") or ""), row["lifecycle_id"]))
     return {
         "schema_version": SCHEMA, "generated_at_utc": reference.isoformat(), "source_strategy_id": SOURCE_ID,
@@ -145,7 +166,8 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
         "summary": {"proposal_cards": len(cards), "complete_authority_receipts": sum(
             bool((card.get("proposal_evidence") or {}).get("authority_row_found")) for card in cards),
             "owner_ready_cards": sum(next(iter(card.get("execution_policies", {}).values()), {}).get("status") == OWNER_READY_STATUS for card in cards),
-            "waiting_authority_cards": sum(next(iter(card.get("execution_policies", {}).values()), {}).get("status") == WAITING_AUTHORITY_STATUS for card in cards)},
+            "waiting_authority_cards": sum(next(iter(card.get("execution_policies", {}).values()), {}).get("status") == WAITING_AUTHORITY_STATUS for card in cards),
+            "expired_authority_cards": sum(next(iter(card.get("execution_policies", {}).values()), {}).get("status") == EXPIRED_AUTHORITY_STATUS for card in cards)},
         "safety": dict(SAFETY),
     }
 
