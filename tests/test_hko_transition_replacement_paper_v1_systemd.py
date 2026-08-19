@@ -14,7 +14,7 @@ def test_hko_replacement_service_is_paper_only_and_resource_bounded():
     assert "MemoryMax=128M" in service
     assert "CPUQuota=4%" in service
     assert "/opt/polymeteo_executor/.env" in service
-    assert "--closeout-only" not in service
+    assert "--closeout-only" in service
 
 
 def test_hko_replacement_timer_and_tmpfiles_are_scoped():

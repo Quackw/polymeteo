@@ -1,0 +1,32 @@
+{
+  "schema_version": "city_dna_forward_triplet_contract_v1",
+  "cohort_id": "city_dna_forward_triplet_v1",
+  "stations": {
+    "LTFM": "CAPTURED_CONTROL",
+    "MPMG": "CONVERSION_LOSS_TARGET",
+    "ZGGG": "NOISY_CONTROL"
+  },
+  "input": {
+    "source_board_schema": "opportunity_lifecycle_report_v1",
+    "economic_owner_state_schema": "unified_opportunity_lifecycle_state_v2",
+    "city_dna_schema": "city_dna_audit_v1"
+  },
+  "evidence": {
+    "minimum_independent_official_station_days": 20,
+    "require_positive_result_without_largest_winner": true,
+    "city_features_are_observation_only": true,
+    "historical_backfill_forbidden": true
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "read_only": true,
+    "decision_influence": false,
+    "new_entries": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}
