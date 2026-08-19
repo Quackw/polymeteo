@@ -27,6 +27,12 @@
       "strategy_id": "station_jump_transition_lifecycle_v1",
       "kind": "station_jump_lifecycle",
       "path": "outputs/station_jump_transition_lifecycle_v1/latest.json"
+    },
+    {
+      "strategy_id": "causal_transaction_orchestrator_v1",
+      "kind": "cycle6_policies",
+      "path": "outputs/causal_transaction_orchestrator_v1/state.json",
+      "optional": true
     }
   ],
   "accounting": {

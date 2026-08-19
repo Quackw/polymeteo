@@ -13,7 +13,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-weather-first-adaptive-bridge-v1
 RuntimeDirectoryPreserve=yes
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/weather_first_adaptive_bridge_v1
-ExecStart=/usr/bin/flock --wait 20 /run/weather-weather-first-adaptive-bridge-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_first_adaptive_bridge_v1.py --contract /opt/weather-hunt/new-chat/config/weather_first_adaptive_bridge_v1.json --jump-state /opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/weather_first_adaptive_bridge_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-weather-first-adaptive-bridge-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_first_adaptive_bridge_v1.py --contract /opt/weather-hunt/new-chat/config/weather_first_adaptive_bridge_v1.json --jump-state /opt/weather-hunt/new-chat/outputs/station_max_jump_forward_cohort_v1/state.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/weather_first_adaptive_bridge_v1 --closeout-only
 TimeoutStartSec=120
 Nice=19
 CPUQuota=4%

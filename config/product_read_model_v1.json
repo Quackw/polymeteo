@@ -2,7 +2,7 @@
   "schema_version": "polymeteo_product_read_model_contract_v1",
   "contract_id": "polymeteo_product_read_model_v1",
   "sources": {
-    "canonical_lifecycle": "outputs/unified_opportunity_lifecycle_v2/latest.json",
+    "canonical_lifecycle": "outputs/single_owner_replacement_v1/latest.json",
     "paper_exposure_conflict_gate": "outputs/paper_exposure_conflict_gate_v1/latest.json",
     "runtime_identity": "outputs/runtime_code_identity/latest.json",
     "runtime_topology": "outputs/runtime_topology_audit/latest.json"
