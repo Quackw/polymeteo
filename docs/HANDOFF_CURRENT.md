@@ -1,5 +1,40 @@
 # Current Handoff
 
+## 2026-08-19 — Shenzhen missing-temperature quarantine activated on Server68
+
+- Local repair package is preserved in commit
+  `d979f70f822d1aaacc39302152e7579bc88ce37f`; full suite before activation:
+  `6104 passed, 29 skipped, 0 failed`, plus `180 subtests passed`.
+- Narrow pre-deploy backup:
+  `/opt/weather-hunt/backups/shenzhen-row-quarantine-20260819T083517Z/`.
+  Only the collector, causal candidate builder, conflict gate builder and two
+  runtime identity manifests were replaced; mutable state and systemd units
+  were not replaced.
+- Technical activation boundary is the first real Shenzhen-only successful
+  promotion at `2026-08-19T08:41:44+00:00`. The WU payload contained two rows
+  without temperature; they were quarantined, 15 valid exact-station rows were
+  retained, and the monotonic high-water advanced from 32C to 35C with this
+  new first-seen timestamp. No backdated admission was created.
+- Two consecutive targeted canaries were successful. Canary 1:
+  `PROVEN_WITH_ROW_QUARANTINE`, 2 quarantined rows, max 35C, advanced true.
+  Canary 2 retained the same first-seen and max with advanced false. Both
+  receipts state `decision_influence=false`, `orders_sent=false`,
+  `live_changed=false`, `risk_changed=false`, `telegram_sent=false`.
+- The existing Shenzhen NO35 causal paper case remains open with its original
+  `opened_at_utc=2026-08-19T06:15:55+00:00`; it was not rewritten or closed
+  retroactively. Direct server-code canaries prove that future exact-NO
+  admissions receive `source_degraded_no_new_opposite_position` when authority
+  is degraded and `reached_bucket_conflicts_with_model_below_no` when the
+  reached bucket conflicts with all model Tmax values.
+- New source-authority refusals are `BLOCKED_PROPOSAL`, create no paper
+  position and are excluded from accounting. Conflict gate remains
+  `ready_for_live=false`; official settlement, realized paper TP and open mark
+  stay separate and overlapping strategies are not summed.
+- Server closure: collector/causal/conflict services exit 0 with 0 restarts;
+  failed units 0; runtime code identity `PROVEN 354/354`; topology `PROVEN`.
+  Root disk 72% used (22 GiB free), RAM available about 3.1 GiB, swap 62 MiB
+  used. Live trading, orders, risk automation and Telegram remain off.
+
 ## 2026-08-19 — City Passport v2 runtime closure
 
 - Реализован обязательный read-only City Passport v2 для всех 50 непустых

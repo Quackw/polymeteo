@@ -78,10 +78,13 @@
 
 - Рабочая директория: `/Users/mac/.codex/worktrees/0145/polymeteo`.
 - Ветка: `codex/cycle5-evidence-closure`.
-- Текущий `HEAD`: `023b9311f5d999ca1548556abf9add56fad5034b`.
-- Worktree **грязный намеренно**: в нём находится большой согласованный пакет
-  ремонтов, документации, systemd units, тестов и PSF control cases за
-  18–19 августа.
+- Runtime repair package baseline: commit
+  `d979f70f822d1aaacc39302152e7579bc88ce37f`. Свежий `HEAD` и
+  `git status --short` всегда перепроверять: после runtime closure может
+  быть отдельный docs-only commit.
+- Большой согласованный пакет ремонтов, документации,
+  systemd units, тестов и PSF control cases за 18–19 августа сохранён в
+  указанном commit; не откатывать его.
 - Не выполнять `reset`, `checkout --`, массовое удаление или механическое
   «очищение» дерева. Сначала `git status --short`, `git diff --check` и
   предметная классификация tracked/untracked файлов.
@@ -286,12 +289,16 @@ causal snapshot. Они не меняют selector, sizing или execution.
    точный data/evidence contract Passport v2 и проверить, какие поля уже есть в
    registry/history, не создавая дублирующую подсистему.
 
-Новый local-only хвост после Shenzhen19: row-level missing-temperature
-quarantine, monotonic promotion35, future-only degraded/reached exact-NO guard
-и `BLOCKED_PROPOSAL` accounting реализованы и покрыты reconstructed replay.
-Server68 **не активирован**. Не повторять repair без свежего противоречия;
-следующий runtime шаг только как отдельный backup + activation boundary + два
-canary. Existing NO35/YES30/NO29 не переписывать и их marks не складывать.
+Shenzhen19 repair **активирован на Server68**. Technical boundary:
+`2026-08-19T08:41:44+00:00`; backup:
+`/opt/weather-hunt/backups/shenzhen-row-quarantine-20260819T083517Z/`.
+Два последовательных real-payload canary доказали row quarantine и monotonic
+35C high-water; causal/conflict services exit 0, runtime identity `354/354
+PROVEN`, topology `PROVEN`, failed units 0. Existing NO35 сохранён с
+исходным входом и не переписан. Future exact-NO guard и
+`BLOCKED_PROPOSAL` accounting доказаны. Не повторять repair без
+свежего противоречащего сигнала. Existing NO35/YES30/NO29 не переписывать;
+official settlement, realized paper TP и open mark не смешивать.
 
 ## 11. Что потребуется для реальной торговли позже
 
