@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "83f2e97bd59bba8dbfd6d5b681f199ecdf8b5ad85590ac116dffbeaa0045385d"
+      "sha256": "055af5d9f775544af7486d280df655dcdc74ab198c07e0e003ffa86aaefa90c8"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1512,7 +1512,7 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_station_jump_transition_lifecycle_v1.py",
       "path": "work/build_station_jump_transition_lifecycle_v1.py",
-      "sha256": "45d079ded3e1a73a63820b0356505f5743b27020e17d18f1d94953db19138183"
+      "sha256": "49118006ce4e4f3862792d82e0657082919de836f9ce51892e55ca17cf4652f9"
     },
     {
       "path": "work/build_station_max_jump_forward_cohort_v1.py",
@@ -1597,7 +1597,7 @@
     },
     {
       "path": "work/build_weather_source_authority_audit_v1.py",
-      "sha256": "3512397b4dabe6874579affc807054ac4ae1783e8fbd7c2bbe517bf706aba8b7"
+      "sha256": "603aad408ad27ef6e07e583edc0e5faf6c9d1a8ed2465edf7df814cf8c3f5ecb"
     },
     {
       "path": "work/build_weather_strategy_arbiter.py",

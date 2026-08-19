@@ -164,6 +164,43 @@ def test_stale_identity_bound_settlement_max_is_diagnostic_not_authority() -> No
     assert row["blockers"] == []
 
 
+def test_london_retained_high_water_survives_temporary_source_regression() -> None:
+    event = atomic_event("EGLC", operational=24.0, settlement=25.0)
+    proof = event["weather"]["wu_intraday_settlement_station_observation"]
+    proof.update({
+        "status": "NO_EVIDENCE",
+        "reason": "source_max_regression_retained",
+        "rejection_reasons": ["source_station_day_max_regressed"],
+        "raw_station_day_max_native": 24.0,
+        "station_day_high_water_evidence": {
+            "schema_version": "wu_intraday_station_day_high_water_evidence_v1",
+            "station": "EGLC",
+            "local_date": "2026-08-12",
+            "native_unit": "C",
+            "query_role": "settlement",
+            "settlement_source_identity_status": "PROVEN",
+            "settlement_query_matches_registry": True,
+            "station_day_max_native": 25.0,
+            "provisional_not_final": True,
+            "decision_influence": False,
+        },
+    })
+    result = payload(
+        event,
+        rows=[book_row("EGLC")],
+        registry={"EGLC": {"settlement_expected_observation_id": "EGLC"}},
+    )
+    row = result["rows"][0]
+    assert row["verdict"] == "GREEN"
+    assert row["new_positive_paper_entry_allowed"] is True
+    assert row["source_authority"]["authorized_max_c"] == 25.0
+    assert row["source_authority"]["basis"] == (
+        "wu_intraday_retained_station_day_high_water"
+    )
+    assert row["source_authority"]["source_conflict"] is False
+    assert "operational_source_lags_settlement_high_water" in row["warnings"]
+
+
 def test_known_physical_settlement_divergence_is_broken_even_when_receipt_stale() -> None:
     event = atomic_event("ZGSZ", operational=34.0, settlement=36.0, observation_ids=["45035"])
     proof = event["weather"]["wu_intraday_settlement_station_observation"]

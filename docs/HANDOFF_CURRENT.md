@@ -1,5 +1,27 @@
 # Current Handoff
 
+## 2026-08-19 — London high-water and Panama shadow lifecycle repair ready
+
+- Лондонский settlement-authorized максимум теперь монотонно сохраняется при
+  временном откате текущего источника. Разрешён только точный ранее доказанный
+  station/day high-water; более высокий operational максимум по-прежнему
+  считается конфликтом и блокируется. Формула модели и freshness guard не
+  менялись.
+- Отвергнутый кандидат с точными event/token/book и исполнимым ask теперь может
+  продолжить жизнь в отдельном `ACTIVE_SHADOW_LEARNING`, включая adaptive
+  размер `max($1, exchange minimum shares)`. Это наблюдение, а не бумажная
+  прибыль: `paper_pnl_eligible=false`, `official_pnl_eligible=false`,
+  `monetary_permission=false`; с canonical owner его экономически не складываем.
+- Старые пропуски не переоцениваются задним числом. Новый shadow lifecycle
+  применяется только к последующим receipts; official settlement, realized
+  paper TP и open mark остаются раздельными.
+- Targeted suite: `39 passed`. Финальный полный локальный suite:
+  `6154 passed, 29 skipped, 0 failed`, плюс `180 subtests passed`.
+- На server68 этот ремонт ещё не установлен; следующий шаг — узкий backup,
+  установка двух runtime builders и identity manifests, затем canary/Dale Proof.
+- Пользовательские PSF control cases сохранены отдельно и в этот кодовый ремонт
+  не включены. Live trading, orders, risk automation и Telegram выключены.
+
 ## 2026-08-19 — reached-bucket owner handoff and adaptive minimum repair ready
 
 - Повторяющийся разрыв локализован не в adaptive execution: единый owner уже

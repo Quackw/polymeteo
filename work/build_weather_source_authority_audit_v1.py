@@ -163,7 +163,37 @@ def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
     elif station == "LTFM" and fnum(aviation.get("retained_station_day_high_water_c")) is not None:
         basis = "noaa_metar_settlement_station"
         authorized_c = fnum(aviation.get("retained_station_day_high_water_c"))
-    elif intraday.get("status") == "PROVEN":
+    retained = (
+        intraday.get("station_day_high_water_evidence")
+        if isinstance(intraday.get("station_day_high_water_evidence"), Mapping)
+        else {}
+    )
+    retained_identity_proven = bool(
+        retained.get("schema_version")
+        == "wu_intraday_station_day_high_water_evidence_v1"
+        and normalize_station(retained.get("station")) == station
+        and str(retained.get("local_date") or "") == str(event.get("local_date") or "")
+        and str(retained.get("native_unit") or "").upper() == market_unit
+        and retained.get("query_role") == "settlement"
+        and retained.get("settlement_source_identity_status") == "PROVEN"
+        and retained.get("settlement_query_matches_registry") is True
+        and retained.get("provisional_not_final") is True
+        and retained.get("decision_influence") is False
+        and fnum(retained.get("station_day_max_native")) is not None
+    )
+    retained_regression = bool(
+        intraday.get("status") == "NO_EVIDENCE"
+        and intraday.get("reason") == "source_max_regression_retained"
+        and "source_station_day_max_regressed"
+        in (intraday.get("rejection_reasons") or [])
+    )
+    if basis == "missing" and retained_regression and retained_identity_proven:
+        basis = "wu_intraday_retained_station_day_high_water"
+        authorized_c = max_native_to_c(
+            retained.get("station_day_max_native"),
+            retained.get("native_unit") or market_unit,
+        )
+    elif basis == "missing" and intraday.get("status") == "PROVEN":
         basis = "wu_intraday_settlement_station"
         authorized_c = max_native_to_c(
             intraday.get("station_day_max_native"),
@@ -186,6 +216,9 @@ def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
         "intraday_identity_status": intraday.get("settlement_source_identity_status"),
         "intraday_positive_yes_candidate": intraday.get("positive_yes_proof_candidate"),
         "intraday_reason": intraday.get("reason"),
+        "retained_high_water_used": basis == "wu_intraday_retained_station_day_high_water",
+        "retained_high_water_identity_proven": retained_identity_proven,
+        "raw_station_day_max_native": fnum(intraday.get("raw_station_day_max_native")),
         "intraday_rejection_reasons": sorted(
             str(value) for value in (intraday.get("rejection_reasons") or []) if value
         ),
@@ -281,6 +314,14 @@ def audit_event(
             evidence["intraday_station_day_max_native"], market_unit,
         )
     delta = abs(operational - authorized) if operational is not None and authorized is not None else None
+    operational_above_authorized = bool(
+        operational is not None and authorized is not None
+        and operational - authorized > MAX_DELTA_EPSILON_C
+    )
+    operational_below_authorized = bool(
+        operational is not None and authorized is not None
+        and authorized - operational > MAX_DELTA_EPSILON_C
+    )
     diagnostic_delta = (
         abs(operational - diagnostic_settlement_c)
         if operational is not None and diagnostic_settlement_c is not None
@@ -297,7 +338,11 @@ def audit_event(
         and potential_stale_conflict
         and evidence["atomic_source"] == "wu_fast_station_day_high_water"
     )
-    source_conflict = bool(delta is not None and delta > MAX_DELTA_EPSILON_C)
+    # A slower operational source may temporarily sit below an identity-bound,
+    # monotonic settlement high-water.  That is source lag, not a contradiction.
+    # The inverse remains fail-closed because an operational-only higher max can
+    # move the probability surface beyond settlement-authorized evidence.
+    source_conflict = operational_above_authorized
     unauthorized_controls_surface = bool(
         source_conflict
         and running is not None
@@ -307,6 +352,8 @@ def audit_event(
     )
     if source_conflict:
         warnings.append("operational_settlement_max_conflict")
+    if operational_below_authorized:
+        warnings.append("operational_source_lags_settlement_high_water")
     if unauthorized_controls_surface:
         blockers.append("operational_only_source_controls_probability_surface")
     if potential_stale_conflict:
@@ -354,6 +401,7 @@ def audit_event(
             "potential_stale_source_conflict": potential_stale_conflict,
             "known_physical_settlement_divergence": known_physical_settlement_divergence,
             "source_conflict": source_conflict,
+            "operational_source_lags_settlement_high_water": operational_below_authorized,
             "operational_only_source_controls_probability_surface": unauthorized_controls_surface,
         },
         "book_coverage": dict(book or {}),

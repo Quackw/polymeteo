@@ -359,6 +359,47 @@ def test_hidden_entry_filters_are_explicit_and_do_not_open(row: dict, reason: st
     assert actions == []
 
 
+def test_panama_incomplete_envelope_is_retained_as_non_pnl_shadow_lifecycle() -> None:
+    row = receipt("panama-shadow")
+    row.update({
+        "station": "MPMG",
+        "city": "Panama City",
+        "entry_status": "OBSERVATION_ONLY",
+        "entry_reasons": [
+            "producer_validation_not_proven",
+            "producer_validation:atomic_event_source_incomplete",
+            "one_dollar_ask_not_fully_filled",
+            "order_minimum_not_met",
+        ],
+        "entry_best_ask": 0.22,
+        "entry_asks_top": [{"price": 0.22, "size": 100.0}],
+        "entry_total_cost_usd": None,
+        "shares": None,
+        "order_min_size": 5.0,
+        "book_hash": "d" * 64,
+    })
+    row["receipt_sha256"] = module.sha256_json({
+        key: value for key, value in row.items() if key != "receipt_sha256"
+    })
+    state, _, _ = initialized()
+    next_state, report, _, actions = run(
+        state, source_state(row), atomic(),
+        datetime(2026, 8, 10, 0, 5, tzinfo=timezone.utc),
+    )
+
+    assert report["summary"]["active_paper_positions"] == 0
+    assert report["summary"]["active_shadow_learning_positions"] == 1
+    assert actions == []
+    shadow = next(iter(next_state["shadow_learning_positions"].values()))
+    assert shadow["adaptive_minimum_order_used"] is True
+    assert shadow["shares"] == pytest.approx(5.0)
+    assert shadow["entry_total_cost_usd"] > 1.0
+    assert shadow["paper_pnl_eligible"] is False
+    assert shadow["official_pnl_eligible"] is False
+    assert shadow["monetary_permission"] is False
+    assert shadow["last_observation"]["status"] == "NO_EVIDENCE"
+
+
 def test_upstream_rejection_reason_is_visible_in_lifecycle() -> None:
     row = receipt()
     row["entry_status"] = "OBSERVATION_ONLY"
