@@ -43,20 +43,40 @@
 
 ## Активация и доказательство
 
-Две границы устанавливаются на Server68 отдельно и только вперёд:
+Две границы установлены на Server68 отдельно и только вперёд:
 
-1. `LOCAL_DAY_MAX_PROVENANCE_GUARD_V1` — collector backup, два WU/jump canary,
-   проверка, что 24h max не участвует;
-2. `SINGLE_OWNER_REPLACEMENT_V1` — отдельный backup, baseline всех прежних
-   receipts без backfill, старые producers closeout-only, два owner canary.
+1. `LOCAL_DAY_MAX_PROVENANCE_GUARD_V1`: backup
+   `/opt/weather-hunt/backups/foundational-provenance-20260819T1135Z/`,
+   boundary `2026-08-19T11:34:10+00:00`. Два WU canary: `12/12` успешных
+   rows, все provenance `PROVEN`, использование 24h max — 0.
+2. `SINGLE_OWNER_REPLACEMENT_V1`: backup
+   `/opt/weather-hunt/backups/single-owner-replacement-20260819T1138Z/`,
+   boundary `2026-08-19T11:39:30.558158+00:00`. 61 прежний receipt заморожен
+   как baseline, backfill отсутствует; два canary и финальный проход дали 0
+   новых receipts/events/positions.
 
-До server canary runtime verdict остаётся `UNPROVEN`. Profitability остаётся
-`NO_EVIDENCE`; для вывода нужны независимые post-boundary official closes и
-положительный net результат без крупнейшего winner.
+После активации закрыты три runtime-contract несовпадения, обнаруженные
+fail-closed проверками: schema read model, legacy-safe отсутствие явного
+`monetary_permission=false` и регистрация роли owner в topology. Causal
+contract и его boundary не менялись. Точное `true` не нормализуется и остаётся
+запрещённым. Пакетные backups:
+`/opt/weather-hunt/backups/runtime-contract-44080fbe-20260819T1149Z/` и
+`/opt/weather-hunt/backups/runtime-contract-d9bd1f73-20260819T1151Z/`.
+
+Финальное серверное доказательство: runtime topology `PROVEN 102/102`, code
+identity `PROVEN 354/354`, failed units 0, 12 прежних entry producers реально
+имеют `--closeout-only`, а causal orchestrator — нет. Product read model
+показывает canonical owner `SINGLE_OWNER_REPLACEMENT_V1`, все live/orders/
+risk/Telegram разрешения выключены.
+
+Runtime repair теперь `PROVEN`. Profitability остаётся `NO_EVIDENCE`: новая
+когорта имеет 0/20 независимых official closes. Для вывода нужны будущие
+post-boundary official closes и положительный net результат без крупнейшего
+winner.
 
 ## Локальная проверка
 
-- целевые контракты: `72 passed`;
-- полный repository suite: `6111 passed, 29 skipped, 0 failed`;
+- целевые контракты после runtime closure: `78 passed`;
+- полный repository suite: `6113 passed, 29 skipped, 0 failed`;
 - `180 subtests passed`;
 - live, orders, risk и Telegram не включены.
