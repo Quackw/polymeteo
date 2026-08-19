@@ -1,6 +1,6 @@
 # Current Handoff
 
-## 2026-08-19 — London high-water and Panama shadow lifecycle repair ready
+## 2026-08-19 — London high-water and Panama shadow lifecycle repair activated
 
 - Лондонский settlement-authorized максимум теперь монотонно сохраняется при
   временном откате текущего источника. Разрешён только точный ранее доказанный
@@ -17,8 +17,15 @@
   paper TP и open mark остаются раздельными.
 - Targeted suite: `39 passed`. Финальный полный локальный suite:
   `6154 passed, 29 skipped, 0 failed`, плюс `180 subtests passed`.
-- На server68 этот ремонт ещё не установлен; следующий шаг — узкий backup,
-  установка двух runtime builders и identity manifests, затем canary/Dale Proof.
+- Server68 backup:
+  `/opt/weather-hunt/backups/london-panama-lifecycle-20260819T185308Z`.
+  Установлены только два runtime builders и два identity manifests; локальные
+  и серверные SHA-256 совпали `4/4`. Оба path снова `active`.
+- Post-deploy authority snapshot успешно сформирован на новом коде. Отдельный
+  lifecycle canary завершился `result=success`, `exit=0`, `restarts=0` и
+  сохранил `25 active / 325 closed`, создав `0` новых actions: старое состояние
+  не сброшено, а старые пропуски не backfill'ятся. Новый shadow count пока `0`,
+  что честно означает ожидание первого подходящего post-deploy receipt.
 - Пользовательские PSF control cases сохранены отдельно и в этот кодовый ремонт
   не включены. Live trading, orders, risk automation и Telegram выключены.
 
