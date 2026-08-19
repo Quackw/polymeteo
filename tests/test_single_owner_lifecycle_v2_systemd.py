@@ -11,6 +11,7 @@ def test_p1_units_are_offline_bounded_and_separately_activated():
     assert "MemoryMax=96M" in proposal and "MemoryMax=128M" in owner
     assert "-m work.build_single_owner_proposal_board_v2" in proposal
     assert "-m work.build_single_owner_lifecycle_v2" in owner
+    assert "--source-board /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/latest.json" in owner
     assert "ConditionPathExists=/opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2/state.json" in owner
     assert "monetary" not in proposal.lower() and "telegram" not in owner.lower()
     retired = (ROOT / "deploy/systemd/weather-single-owner-replacement-v1.service").read_text()

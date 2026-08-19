@@ -670,7 +670,7 @@
     },
     {
       "path": "deploy/systemd/weather-single-owner-lifecycle-v2.service",
-      "sha256": "f476f00003fce4e736e283859a6f8aaf75a66b0c3a8ec517e29cd5f8019072fb"
+      "sha256": "a38c400068fab29772acd193798f36d873cd2d1aa302ae03582bd89a2ed65f8f"
     },
     {
       "path": "deploy/systemd/weather-single-owner-lifecycle-v2.timer",

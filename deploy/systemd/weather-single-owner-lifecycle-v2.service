@@ -11,7 +11,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-single-owner-lifecycle-v2
 RuntimeDirectoryPreserve=yes
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2
-ExecStart=/usr/bin/flock --wait 20 /run/weather-single-owner-lifecycle-v2/owner.lock /usr/bin/python3 -B -m work.build_single_owner_lifecycle_v2
+ExecStart=/usr/bin/flock --wait 20 /run/weather-single-owner-lifecycle-v2/owner.lock /usr/bin/python3 -B -m work.build_single_owner_lifecycle_v2 --source-board /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/latest.json
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
