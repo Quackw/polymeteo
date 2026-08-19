@@ -10550,6 +10550,85 @@
         "repair_test_status": "old ownership defect supported; single-owner boundary occurred after all material entries and remains forward_pending"
       },
       "training_question": "Will a forward-only canonical owner keep uncalibrated plus2 receipts observational, accept or replace only on proven after-cost transition edge, and attach exactly one lifecycle without overlapping station-day buckets?"
+    },
+    {
+      "id": "cape-town-2026-08-19-causal-19c-capture-pre-owner-overlap",
+      "city": "Кейптаун",
+      "market_date": "2026-08-19",
+      "station_icao": "FACT",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["13°C or below", "14°C", "15°C", "16°C", "17°C", "18°C", "19°C", "20°C", "21°C", "22°C", "23°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "19°C displayed99.4% at capture; official settlement pending",
+        "settlement_source": "Weather Underground daily history / FACT Cape Town"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T14:07:23+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "Africa/Johannesburg",
+          "value": "causal reached18 signal12:40; YES19 entry12:43; exact19 observation14:00; screenshot17:07"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps; exact prices reconstructed from retained five-minute books"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN provisional FACT intraday sequence13_to_19 then cooling; official closeout pending",
+        "required": ["official Polymarket resolution", "explicit close receipts for superseded YES14/16/17/18", "first comparable post-v2-boundary owner receipt", "external source that triggered the 11:55Z market jump"],
+        "known": {
+          "exact_intraday_sequence_local": "13@00:00;12@01:00-08:00;14@09:00;15@10:00;16@11:00;17@12:00;18@13:00;19@14:00;18@15:00;17@16:00",
+          "causal_reached18_signal_at_utc": "2026-08-19T10:40:54+00:00",
+          "exact_max19_observed_at_utc": "2026-08-19T12:00:00+00:00",
+          "exact_max19_first_seen_at_utc": "2026-08-19T12:10:08+00:00",
+          "intraday_identity_status": "PROVEN_FACT_17_VALID_ROWS_PROVISIONAL",
+          "official_closeout_status": "PENDING"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES19 0.13 near causal entry;0.25 at11:50Z;0.91 at11:55Z and realized paper exit12:15Z;0.99 at14:10Z",
+        "ask": "YES19 average0.35 entry quote10:43Z;0.29 at11:50Z;0.92 at11:55Z;0.94 at12:10Z;0.998 at14:10Z",
+        "depth": {
+          "yes19_entry_shares": 5.0,
+          "yes19_entry_average_ask": 0.35,
+          "order_min_size": 5.0,
+          "entry_cash_usd": 1.75,
+          "entry_total_cost_usd": 1.806875,
+          "yes19_exit_average_bid": 0.91,
+          "yes19_exit_full_depth_available": true,
+          "yes19_latest_bid": 0.99
+        },
+        "fee": {
+          "paper_fee_rate": 0.05,
+          "entry_fee_usd": 0.056875,
+          "exit_fee_usd": 0.020475,
+          "realized_paper_tp_usd": 2.72265,
+          "latest_open_hold_mark_usd": 3.14065,
+          "mark_note": "TP25/TP50/TP90 and adaptive bridge mirror the same five-share package and cannot be summed; hold mark is not realized or official"
+        },
+        "actual_positions": {
+          "causal_yes19": {"status": "CLOSED_TP_DEPTH_PROVEN_FOR_ALTERNATIVE_EXIT_POLICY", "entered_at_utc": "2026-08-19T10:43:25+00:00", "entry_average_ask": 0.35, "shares": 5.0, "realized_paper_tp_usd": 2.72265},
+          "adaptive_yes14": {"status": "OPEN_SUPERSEDED_WITHOUT_CLOSE_RECEIPT", "entry_average_ask": 0.005206977349648529, "shares": 192.05},
+          "causal_yes16_yes17_yes18": {"status": "SUPERSEDED_INVALIDATED_BUT_STATE_OPEN", "close_receipts": false},
+          "single_owner_v2": {"status": "NOT_FAIRLY_TESTED_POST_EVENT_BOUNDARY", "activation_boundary_utc": "2026-08-19T13:52:41.273262+00:00", "positions": 0}
+        },
+        "screenshot_sha256": ["1a7a2fbb54053c4285c2e07a42cc992137089dbda455db2ff6d1686ada2f4e59"]
+      },
+      "outcome": {
+        "observed_graph": "19°C traded mostly around15-30%, rose sharply to roughly90%, briefly pulled back toward60%, then finished near100%",
+        "official_status": "pending",
+        "official_winner": "pending; screenshot and provisional exact FACT intraday support19°C",
+        "actual_paper_position_19c_yes": true,
+        "actual_realized_paper_tp_19c_usd": 2.72265,
+        "open_hold_mark_19c_usd": 3.14065,
+        "event_level_pnl_status": "NO_EVIDENCE_DUE_TO_OPEN_OVERLAPPING_SUPERSEDED_LEGS",
+        "real_order_sent": false,
+        "opportunity_status": "causal YES19 captured before reprice with exact exchange minimum and depth-proven TP; total station-day economics unresolved",
+        "deduplication_note": "orchestrator TP lanes and adaptive bridge are one YES19 package; YES14/16/17/18/19 are one FACT19 economic opportunity and cannot be summed",
+        "repair_test_status": "exact-next and minimum sizing proven; single-owner v2 activated after entry and TP and remains forward_pending"
+      },
+      "training_question": "Will the post-boundary canonical owner preserve the successful causal exact-next YES selection while issuing explicit replacement close receipts so exactly one FACT station-day risk and one honest PnL remain?"
     }
   ]
 }
