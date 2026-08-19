@@ -27,8 +27,8 @@ def test_p1_path_order_is_causal_producer_then_owner():
 
 
 def test_p1_runtime_directories_are_narrow():
-    text = (ROOT / "deploy/tmpfiles/weather-single-owner-lifecycle-v2.conf").read_text().splitlines()
-    assert text == [
-        "d /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2 0755 root root -",
-        "d /opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2 0755 root root -",
-    ]
+    proposal = (ROOT / "deploy/systemd/weather-single-owner-proposal-board-v2.service").read_text()
+    owner = (ROOT / "deploy/systemd/weather-single-owner-lifecycle-v2.service").read_text()
+    assert "ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2" in proposal
+    assert "ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2" in owner
+    assert not (ROOT / "deploy/tmpfiles/weather-single-owner-lifecycle-v2.conf").exists()

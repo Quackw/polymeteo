@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "5171d2dac0c0c02545ce774069f21b1077c19160d15830afdc0fda3a91b59582"
+      "sha256": "17c742441aed8da860c24ffa038cf37121bccb757b994ab445ab55ec1dd2e0d0"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1174,11 +1174,6 @@
     {
       "path": "deploy/tmpfiles/weather-product-read-model-v1.conf",
       "sha256": "088bc3ec55d30c4713bc0338fc1f58250381d2303edf3f9cc238532fecb5d1c5"
-    },
-    {
-      "installed_path": "/etc/tmpfiles.d/weather-single-owner-lifecycle-v2.conf",
-      "path": "deploy/tmpfiles/weather-single-owner-lifecycle-v2.conf",
-      "sha256": "037d3502d13ff2a5e493ec9d2ba9dbd5e0004279c9dfc261627cf23b64c398d8"
     },
     {
       "installed_path": "/etc/tmpfiles.d/weather-reached-vs-next-calibration-shadow-v1.conf",
