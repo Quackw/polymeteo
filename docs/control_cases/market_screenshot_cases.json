@@ -10009,6 +10009,95 @@
         "repair_test_status": "weather-first execution supported but terminal selection not proven; market-ahead-of-authority stale-current admission guard forward_pending; Shenzhen row-quarantine repair not_tested because activated after this event"
       },
       "training_question": "Will a forward-only shadow flag a market-ahead-of-authority conflict when the adjacent bucket reprices before a fresh settlement receipt, avoid opening a stale current-bucket position, and preserve valid exact-next entries only when weather probability, causal book, minimum shares and after-cost edge are all positive?"
+    },
+    {
+      "id": "singapore-2026-08-19-causal-33c-capture-transient-32c-tp",
+      "city": "Сингапур",
+      "market_date": "2026-08-19",
+      "station_icao": "WSSS",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["27°C or below", "28°C", "29°C", "30°C", "31°C", "32°C", "33°C", "34°C", "35°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "33°C displayed100% at capture; official settlement pending",
+        "settlement_source": "Weather Underground Daily Observations/history for WSSS Changi Arpt"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T09:16:45+00:00 and 2026-08-19T09:16:59+00:00 from screenshot mtimes",
+        "station_local": {
+          "timezone": "Asia/Singapore",
+          "value": "causal33 signal12:37:55; entry12:43:36; max33 observed14:00; first retained14:05; TP14:15:54; screenshots17:16"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshots without cursor timestamps; exact causal clocks from retained books, opportunity state and station receipts"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN causal intraday transition from observed max32 with HEATING_CONTINUES to exact next boundary33; official daily final pending",
+        "required": ["finalized WSSS Weather Underground Daily Observations closeout", "official Polymarket resolution", "two independent forward WSSS canonical-owner days"],
+        "known": {
+          "causal_signal_at_utc": "2026-08-19T04:37:55+00:00",
+          "observed_max_c_at_signal": 32.0,
+          "heating_verdict": "HEATING_CONTINUES",
+          "crossing_status": "NEXT_BOUNDARY_CROSS_PROVEN",
+          "remaining_gain_median_c": 2.0,
+          "remaining_gain_low_c": 0.9,
+          "remaining_gain_high_c": 3.044,
+          "remaining_gain_sample_count": 20,
+          "remaining_gain_independent_station_days": 11,
+          "max33_observed_at_utc": "2026-08-19T06:00:00+00:00",
+          "max33_first_seen_at_utc": "2026-08-19T06:05:10+00:00",
+          "observation_to_collector_lag_minutes": 5,
+          "settlement_observation_identity": "WSSS / Changi Arpt",
+          "official_closeout_status": "NO_EVIDENCE_NOT_DUE_PENDING"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES33 0.03 at04:35;0.11 at04:40;0.13 near entry;0.88 at06:00;0.97 at06:05;0.998 at09:05. YES32 max bid0.87 at05:50 then no bid by06:00",
+        "ask": "YES33 0.05 at04:35 before causal signal;0.24 at04:40; exact-minimum entry average0.25 at04:43:36;0.97 at06:00;0.98 at06:05",
+        "depth": {
+          "yes33_entry_best_ask": 0.25,
+          "yes33_entry_shares": 5.0,
+          "yes33_entry_principal_usd": 1.25,
+          "yes33_entry_status": "FILLED_EXACT_EXCHANGE_MINIMUM",
+          "yes33_entry_book_hash": "b7399d43fd8e4c032be5c279a9e59678e5041de8",
+          "yes33_exit_average_bid": 0.97,
+          "yes33_exit_book_hash": "573a9b7698f0dca859301d34fd7ca8134c77d6cf"
+        },
+        "fee": {
+          "paper_fee_rate": 0.05,
+          "yes33_entry_fee_usd": 0.046875,
+          "yes33_entry_total_cost_usd": 1.296875,
+          "yes33_exit_fee_usd": 0.007275,
+          "yes33_net_proceeds_usd": 4.842725,
+          "yes33_realized_paper_pnl_usd": 3.54585
+        },
+        "actual_positions": {
+          "causal_yes33": {"status": "CLOSED_TP_DEPTH_PROVEN", "signal_at_utc": "2026-08-19T04:37:55+00:00", "entered_at_utc": "2026-08-19T04:43:36+00:00", "closed_at_utc": "2026-08-19T06:15:54+00:00", "entry_average_ask": 0.25, "exit_average_bid": 0.97, "realized_paper_pnl_usd": 3.54585, "latest_alternative_hold_mark_pnl_usd": 3.692626},
+          "causal_yes32": {"status": "TP25_AND_TP50_ALTERNATIVE_RECEIPTS_PROVEN", "entered_at_utc": "2026-08-19T03:30:25+00:00", "entry_average_ask": 0.53, "tp25_pnl_usd": 1.042125, "tp50_pnl_usd": 1.60945, "latest_alternative_hold_mark_pnl_usd": 1.53463},
+          "weather_first_yes32": {"status": "OPEN_AT_LAST_MARK", "entry_average_ask": 0.708, "latest_open_mark_pnl_usd": 0.655222},
+          "adaptive_yes29": {"status": "ALTERNATIVE_TP_RECEIPTS", "best_alternative_tp_pnl_usd": 1.023576, "latest_hold_mark_pnl_usd": -0.678692},
+          "adverse_no33_other_producer": {"status": "OPEN_OVERLAPPING_OPPOSITE_SIDE", "entry_average_ask": 0.03, "latest_open_mark_pnl_usd": -1.016832},
+          "overlapping_yes31_and_yes34": {"status": "OVERLAPPING_PRODUCERS_PRESENT; YES34_UNREACHED_ADVERSE"}
+        },
+        "screenshot_sha256": {
+          "yes32": "0187af6da172d4c138087b082d9da3a6cef9ddcfcd4fde989004d0f6ac659afc",
+          "overview33": "835eb38709553d1e380db381e4e111e1cb1906d3dc223a1ac1d6733a93156625"
+        }
+      },
+      "outcome": {
+        "observed_graph": "33°C stayed mostly near5-20%, then repriced vertically to100%; token32 traded near50-60%, spiked near85%, then collapsed vertically to0",
+        "official_status": "pending",
+        "official_winner": "pending; WU intraday max33 PROVEN and Polymarket displays33°C at100%",
+        "realized_paper_tp_yes33_usd": 3.54585,
+        "realized_paper_tp_yes32_best_alternative_policy_usd": 1.60945,
+        "real_order_sent": false,
+        "opportunity_status": "causal next-boundary YES33 captured before hit and repricing; transient causal YES32 also captured and exited before collapse",
+        "deduplication_note": "YES33 TP25/TP50/TP90 share one exit receipt and count once; YES32 policies are alternatives; all YES29/31/32/33/34 producers overlap WSSS19 and cannot be summed as independent station-day profit",
+        "repair_test_status": "exact-boundary adaptive, exact exchange minimum, immutable replacement and causal book binding supported; unified economic owner/conflict gate weakened and forward_pending; City Passport v2 read-only decision influence not tested"
+      },
+      "training_question": "Will the forward-only causal owner preserve a current-bucket TP and one next-boundary replacement leg while preventing any overlapping WSSS station-day producer from opening further upper exposure without new independent weather evidence?"
     }
   ]
 }
