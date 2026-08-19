@@ -1,0 +1,44 @@
+{
+  "schema_version": "city_passport_v2_contract_v1",
+  "active_city_identity": {
+    "source": "docs/control_cases/city_dna_audit_v1.json",
+    "rule": "unique non-empty station_icao rows",
+    "group_rows_are_not_cities": true
+  },
+  "required_claims": [
+    "settlement_station",
+    "geography",
+    "elevation_m",
+    "terrain_exposure",
+    "timezone",
+    "market_temperature_unit",
+    "bucket_rules",
+    "typical_heating",
+    "peak_window",
+    "weather_regimes",
+    "source_quality_and_lag",
+    "historical_reversals",
+    "historical_reached_next",
+    "station_to_market_lag"
+  ],
+  "evidence_grades": ["PROVEN", "PARTIAL", "NO_EVIDENCE", "CONTRADICTED"],
+  "missing_evidence_policy": "emit_required_claim_with_null_value_and_NO_EVIDENCE; never infer",
+  "causal_snapshot_policy": "record context only; passport fields are not decision inputs",
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "read_only": true,
+    "context_only": true,
+    "decision_influence": false,
+    "bucket_selection_influence": false,
+    "gate_influence": false,
+    "sizing_influence": false,
+    "cohort_influence": false,
+    "pnl_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}
