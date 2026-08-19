@@ -1,5 +1,5 @@
 {
-  "canonical_base_commit": "f62ff79bdfc56b0f485eebd5bb9fe42b0b8505d3",
+  "canonical_base_commit": "a52ad024ef6fa104a1914ac99368fa257213008d",
   "entries": [
     {
       "path": "config/adaptive_minimum_receiver_paper_v1.json",
@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "b3571696ccfee61a7f19f19eafd171d31fe68dd540b9e93d33cba159c7eab110"
+      "sha256": "9bccbe319c10e1f621da00822f085644b2d2e58b55a801b874ba80e2a4c1e987"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -101,6 +101,11 @@
       "installed_path": "/opt/weather-hunt/new-chat/config/single_owner_replacement_v1.json",
       "path": "config/single_owner_replacement_v1.json",
       "sha256": "4c060886670e104b8d3c6f2d6cb3df259fd0dbd01187876bde5a80f67114bd87"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/config/single_owner_lifecycle_v2.json",
+      "path": "config/single_owner_lifecycle_v2.json",
+      "sha256": "bcc0bde38b6fb696b7ec1441577414c3407bcee6733cfdc91b6667b74bc214c3"
     },
     {
       "path": "config/station_jump_transition_lifecycle_v1.json",
@@ -815,6 +820,31 @@
       "sha256": "ae8d63b53d752f1880a17f3020d3143bea8af80700401257be143cb76f4c149d"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-single-owner-lifecycle-v2.path",
+      "path": "deploy/systemd/weather-single-owner-lifecycle-v2.path",
+      "sha256": "9a1e6290a01f4f21cefac9cdd715553693263f95cdcffbf48dcf30677bd59727"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-single-owner-lifecycle-v2.service",
+      "path": "deploy/systemd/weather-single-owner-lifecycle-v2.service",
+      "sha256": "99046cb119c437a779bb658bc8816e43a002ecb80bf921cac29c042b05817b5f"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-single-owner-lifecycle-v2.timer",
+      "path": "deploy/systemd/weather-single-owner-lifecycle-v2.timer",
+      "sha256": "7bfbe8a250c7cfd51e03d2eb1d4ee856cef0d87e30867483149dacf2d7f61ab9"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-single-owner-proposal-board-v2.path",
+      "path": "deploy/systemd/weather-single-owner-proposal-board-v2.path",
+      "sha256": "3c973b589067a456d9762e33a1d45de05b6b0c394bf631268f4e5ffc823a8cce"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-single-owner-proposal-board-v2.service",
+      "path": "deploy/systemd/weather-single-owner-proposal-board-v2.service",
+      "sha256": "cdb5888c35f00f077567e01f388bd1abf56941ea30c5161ad62cf6cfd53c123b"
+    },
+    {
       "installed_path": "/etc/systemd/system/weather-source-aligned-v12-forward-score.service",
       "path": "deploy/systemd/weather-source-aligned-v12-forward-score.service",
       "sha256": "397c9e3bd6a22314e8b6a43f4068ad6dcd4c6579eb8e90da8b4995968590058e"
@@ -1146,6 +1176,11 @@
       "sha256": "088bc3ec55d30c4713bc0338fc1f58250381d2303edf3f9cc238532fecb5d1c5"
     },
     {
+      "installed_path": "/etc/tmpfiles.d/weather-single-owner-lifecycle-v2.conf",
+      "path": "deploy/tmpfiles/weather-single-owner-lifecycle-v2.conf",
+      "sha256": "037d3502d13ff2a5e493ec9d2ba9dbd5e0004279c9dfc261627cf23b64c398d8"
+    },
+    {
       "installed_path": "/etc/tmpfiles.d/weather-reached-vs-next-calibration-shadow-v1.conf",
       "path": "deploy/tmpfiles/weather-reached-vs-next-calibration-shadow-v1.conf",
       "sha256": "9940bf14b0391e6b1f1b087f86cf2d42f9c6c3fb6625fd39c732afd309608c0a"
@@ -1348,7 +1383,7 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_exact_bucket_boundary_remaining_heat_v1.py",
       "path": "work/build_exact_bucket_boundary_remaining_heat_v1.py",
-      "sha256": "82ea4151641aca0f76d28f396589519681894105ac9526c89e0f835f2e796484"
+      "sha256": "5bfebd903f7e625984f5fdaaafcc5cc69795497d3d26d1fab48ce3123d26cafa"
     },
     {
       "path": "work/build_exact_bucket_calibration.py",
@@ -1456,6 +1491,16 @@
       "installed_path": "/opt/weather-hunt/new-chat/work/build_single_owner_replacement_v1.py",
       "path": "work/build_single_owner_replacement_v1.py",
       "sha256": "3c3a2a0552e409eb6f948a86485c2bb9551d9028d6e52082ef3b2f7b432d26d9"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/work/build_single_owner_lifecycle_v2.py",
+      "path": "work/build_single_owner_lifecycle_v2.py",
+      "sha256": "f14c7e876c8fe017a31734ca8859a0eb3519b4c5d9b0d4d79b0e6140b1f90e63"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/work/build_single_owner_proposal_board_v2.py",
+      "path": "work/build_single_owner_proposal_board_v2.py",
+      "sha256": "d6f87ae5f794355ed7438930b89c847a9fee4faedb37ec2479615f5b41b26768"
     },
     {
       "path": "work/build_source_aligned_v12_shadow.py",
