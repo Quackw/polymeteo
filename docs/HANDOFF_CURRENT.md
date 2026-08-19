@@ -1,5 +1,78 @@
 # Current Handoff
 
+## 2026-08-19 — City Passport v2 runtime closure
+
+- Реализован обязательный read-only City Passport v2 для всех 50 непустых
+  station identities из City DNA. Каждая карточка содержит 14 обязательных
+  claims с `value`, `evidence_grade`, `provenance` и `rationale`; неизвестные
+  elevation/terrain/reached-next/lag остаются явным `NO_EVIDENCE`, а не
+  заполняются догадками.
+- Переиспользованы существующие settlement/source contracts, WU/timezone/unit
+  registry, official-clean peak profiles, deep city passports, forecast source
+  passports и City DNA. Новый параллельный decision subsystem не создан.
+- Station-jump atomic capture добавляет паспорт только после построения
+  weather/market snapshot. `validate_atomic()` его не читает; отсутствие
+  отчёта создаёт context-card `NO_EVIDENCE` и не блокирует capture.
+- Frozen safety отдельно запрещает влияние на bucket, gates, sizing, cohort и
+  PnL. Official settlement, realized paper TP и open mark не входят в паспорт
+  и не смешиваются; economic dedup не является consumer паспорта.
+- Добавлен bounded offline runtime shape: oneshot/path/daily backstop,
+  `PrivateNetwork=true`, CPU 2%, RAM 64 MB. Atomic service читает паспорт
+  read-only, но не требует его через `ConditionPathExists`.
+- Первый build: 50/50 passports, 14/14 claims; evidence totals: 300 `PROVEN`,
+  99 `PARTIAL`, 301 `NO_EVIDENCE`, 0 `CONTRADICTED`. Финальный полный suite:
+  `6096 passed, 29 skipped, 0 failed`, плюс `180 subtests passed`.
+- Первый server canary fail-closed обнаружил только symlink-layout defect в
+  provenance label (`new-chat` против resolved release path). Output не был
+  создан. Узкий repair нормализует стабильный repository-relative source label
+  и покрыт отдельным тестом; модельные поля и safety contract не менялись.
+- Повторный canary success: 50/50 cards, service exit 0; path/timer
+  active+enabled. Runtime identity `354/354 PROVEN`; topology `101/101 PROVEN`,
+  0 hash mismatches, 0 failed-last-run units, 0 shared write targets.
+- Два естественных следующих atomic события, `LTAC|2026-08-19` и
+  `OEJN|2026-08-19`, получили `city_passport_v2_context_status=RECORDED` и
+  сохранили прежний atomic verdict `PROVEN` без новых reasons. Это доказывает
+  causal attachment, но не прибыль.
+- Backup deployment:
+  `/opt/weather-hunt/backups/city-passport-v2-20260819T072711Z/`. Локальный
+  pre-change snapshot:
+  `/private/tmp/polymeteo-0145-pre-city-passport-v2-20260819T0715Z.tar.gz`,
+  SHA-256 `711f5ea0f6e5707de03ad2941909598f24d8f8fe6829150ea78bb3eb22f0eee4`.
+  Исходные 22 tracked и 32 untracked files сохранены; test-generated ignored
+  fixtures восстановлены byte-for-byte.
+- Product system остаётся `PROVEN`, но profitability по-прежнему
+  `NO_EVIDENCE`: 2/20 independent official closes. Паспорт не является profit
+  evidence.
+- Контракт: `docs/CITY_PASSPORT_V2_2026-08-19.md`. Любое будущее использование
+  city fields в решении требует отдельного forward-only activation boundary.
+
+> **NEXT CHAT POINTER — 2026-08-19:** перед любыми действиями полностью прочитать
+> [`HANDOFF_NEXT_CHAT_2026-08-19.md`](HANDOFF_NEXT_CHAT_2026-08-19.md). Он
+> фиксирует текущий Git/server/runtime-контекст, стиль общения, закрытые ремонты,
+> правила доказательства и следующий этап City Passport v2. Этот большой файл
+> остаётся подробной историей и источником технических доказательств.
+
+## Дополнение 2026-08-18: City DNA Forward Triplet v1
+
+- На server68 активирован отдельный read-only forward observer для `LTFM`,
+  `MPMG` и `ZGGG`. Все три города проходят один существующий
+  opportunity/execution/canonical-lifecycle контракт; city traits только
+  записываются и не выбирают корзину, не блокируют вход и не меняют размер.
+- Observer не создаёт позиций и не владеет капиталом. Он фиксирует новый card,
+  execution status, решение canonical economic owner, position/TP и official
+  settlement, поэтому показывает точное место потери между сигналом и сделкой.
+- Activation boundary: `2026-08-18T20:34:17.664809+00:00`; 6 старых карточек
+  заморожены в baseline, backfill запрещён. После двух canary: 0 новых
+  observations и 0 дублей, timer active/enabled, service success.
+- Runtime identity `PROVEN 343/343`; новая unit классифицирована topology audit
+  как `OBSERVER / PROVEN`. Общий topology пока остаётся `NO_EVIDENCE` из-за
+  двух прежних независимых хвостов: legacy aviation entrypoint и 24h OOM
+  stability window weather-first. Новый observer их не создал.
+- Контракт: `docs/CITY_DNA_FORWARD_TRIPLET_V1_2026-08-18.md`. Live, orders,
+  risk, Telegram и product boundary не менялись; profitability `NO_EVIDENCE`.
+- Локальный полный suite после реализации: `6070 passed, 29 skipped, 0 failed`,
+  плюс `180 subtests passed`; связанные contract/runtime проверки: `58 passed`.
+
 ## Дополнение 2026-08-18: Early Double Boundary Heat Shadow v1
 
 - Реализована отдельная frozen forward-only paper/shadow когорта
@@ -11099,3 +11172,197 @@ TG/live gates.
   receipt <=15 секунд. Profitability `UNPROVEN`.
 - Proof capsule:
   `docs/CAUSAL_TRANSACTION_ORCHESTRATOR_V1_DALE_PROOF_2026-08-18.md`.
+
+## 2026-08-18 — server68 runtime identity and legacy health cleanup
+
+- Исправлена только контрольная плоскость, без изменения модели или когорт:
+  проверенный commit `10fa698a` добавил interval/unit metadata в
+  `build_exact_bucket_boundary_remaining_heat_v1.py`, но два frozen manifest
+  всё ещё ожидали pre-commit SHA-256. Оба manifest теперь фиксируют реально
+  проверенный hash `82ea4151...e796484`; local/server source совпадают.
+- Runtime identity canary восстановлен с `325/326 BROKEN` до `326/326 PROVEN`;
+  canonical topology имеет `0` hash mismatches и `0` failed-last-run units.
+- Неработающий legacy `polymeteo-b05-narrow-shadow.timer` отключён и формально
+  внесён в retired manifest. Его frozen config отсутствовал и не нашёлся в
+  backup/release; threshold намеренно не изобретался задним числом. История
+  outputs сохранена.
+- Два Finder AppleDouble файла `._*.py`, из-за которых старый preprint syntax
+  check падал на non-UTF-8 metadata, перемещены в recoverable backup. Syntax
+  canary: `222` active Python files valid.
+- Финальные server68 checks: runtime identity `PROVEN 326/326`; topology
+  `NO_EVIDENCE`, но без `BROKEN`, hash mismatches и failed units; paper evidence
+  `NEEDS_EVIDENCE`; freshness guard exit `0`; deadman recovered after two clean
+  cycles. Это честный operational state, не утверждение прибыльности.
+- Локальные targeted tests: `20 passed` для identity/canonical/exact-next и
+  replacement, затем `15 passed` для identity/topology/storage; `git diff
+  --check` clean.
+- Backups:
+  `/opt/weather-hunt/backups/runtime-identity-20260818T185200Z/` и
+  `/opt/weather-hunt/backups/legacy-health-cleanup-20260818T185300Z/`.
+  Live trading, orders, risk, Telegram и decision influence не менялись.
+
+## 2026-08-18 — runtime reproducibility and mutable-state separation
+
+- Закрыт deploy-воспроизводимый хвост HKO replacement: frozen config
+  `config/hko_transition_replacement_paper_v1.json` больше не скрывается общим
+  `*.json` ignore и включён в оба runtime identity manifest.
+- Causal transaction orchestrator и generic invalidated-target reopen получили
+  полные canonical/source deployment entries. Семь новых repair-unit
+  зарегистрированы в topology как paper/shadow observers; новых торговых
+  полномочий не добавлено.
+- Server68 runtime identity после canary: `335/335 PROVEN`. Topology:
+  `95 PROVEN / 2 NO_EVIDENCE`, `0` hash mismatches, `0` failed-last-run,
+  `0` shared write targets. Остаточные NO_EVIDENCE относятся к старому
+  aviation entrypoint и 24-часовому stability window после прежнего OOM
+  adaptive bridge, а не к сегодняшнему ремонту.
+- Активные mutable-каталоги `outputs`, `archive`, `backups`, `inputs`, `logs`
+  перенесены без копирования и удаления из исторически названного rollback в
+  постоянный `/opt/weather-hunt/state/server68/`. Inode каждого каталога
+  сохранён; current release указывает прямо в state, а старые rollback-пути
+  оставлены compatibility symlink для безопасного отката старых ссылок.
+- После переноса доказаны запись/чтение, HKO/generic paper passes, evidence
+  health, deadman и runtime archive; failed units `0`, четыре repair timers
+  active+enabled. Диск не вырос: 78% used, около 18 GB free.
+- Server backup/proof:
+  `/opt/weather-hunt/backups/post-lenses-cleanup-20260818T190925Z/`.
+  Локальный targeted suite: `59 passed`; `git diff --check` clean.
+- Этот ремонт улучшает надёжность входного lifecycle и воспроизводимость
+  deployment, но сам по себе не является доказательством прибыли. Official
+  settlement, realized paper TP и open mark по-прежнему не смешиваются.
+  Live trading, orders, risk и Telegram не включались.
+
+## 2026-08-18 — source pipeline forward repair v1
+
+- Без изменения прогрева и модели WU intraday envelope увеличен `8 -> 12`:
+  сначала обслуживаются decision-relevant station-days, затем фоновая ротация.
+- Добавлен read-only `weather-source-pipeline-health-v1`, который раздельно
+  показывает runtime poll, возраст наблюдения, settlement authority и fallback
+  API. Он не влияет на решения, позиции или PnL.
+- Local proof: targeted `90 passed`, после bootstrap hardening `50 passed`;
+  полный suite до последней unit-only правки: `6058 passed, 29 skipped,
+  0 failed, 180 subtests passed`.
+- Server68 boundary `2026-08-18T19:43:10+00:00`; два WU canary: `12/12`,
+  failures `0`, priority `7/7`, overflow `0`. Health service success/exit 0,
+  restarts 0; timer active+enabled. Все пять deployed SHA-256 совпадают.
+- Health verdict намеренно `DEGRADED`, хотя poll runtime `HEALTHY`: AVWX и
+  CheckWX fallback деградированы, 16 городов имеют stale/missing observation,
+  authority audit содержит 3 BROKEN verdicts. Теперь это видно раздельно и не
+  может молча выдать poll freshness за settlement proof.
+- Backup:
+  `/opt/weather-hunt/backups/source-pipeline-forward-repair-20260818T194228Z/`.
+  Диск 78% (18 GiB free), RAM available около 2.8 GiB. Live, orders, risk,
+  Telegram, formula и существующие когорты не менялись.
+
+### Source health severity correction
+
+- Убрана ложная глобальная авария: основной путь, fallback, возраст
+  наблюдения и authority quarantine теперь имеют отдельные статусы.
+- Server68 сейчас: `CORE_HEALTHY`; fallback redundancy `DEGRADED`;
+  settlement conflicts существуют только как локальные quarantines, а не как
+  поломка всех городов. `OBSERVATION_AGED` не приравнивается к API failure.
+- Full suite `6061 passed, 29 skipped, 0 failed`; runtime identity
+  `338/338 PROVEN`; два health canary success, failed units `0`.
+- Backup:
+  `/opt/weather-hunt/backups/source-health-severity-20260818T195521Z/`.
+  Decision influence, live, orders, risk и Telegram не менялись.
+
+## 2026-08-18 — City DNA audit v1 (read-only)
+
+- Добавлен воспроизводимый read-only аудит `work/build_city_dna_audit_v1.py`.
+  Он соединяет 114 PSF control cases, CITY_LEARNING_BOARD, WeatherBuck city
+  passports, market movement profile и latest source passport по station/city
+  identity. Никаких runtime services или модельных весов не добавлено.
+- Машинная карта: `docs/control_cases/city_dna_audit_v1.json`; человеческий
+  отчёт: `docs/CITY_DNA_AUDIT_V1_2026-08-18.md`.
+- После строгой перепроверки правильности именно выбранной корзины текущий снимок
+  содержит 53 city identities: 1 EDGE, 1 PROBLEM_EDGE_NOT_CONVERTED,
+  10 PROBLEM, 17 NOISY, 20 BASE и 4 NO_EVIDENCE.
+  PROVEN здесь означает повторяемость документированного паттерна, а не
+  прибыльность города.
+- Первый исследовательский триплет: Istanbul как лучший доступный
+  captured-control (не clean и не доказательство прибыли), Panama как
+  повторяемый executable conversion-loss target и Guangzhou как noisy control.
+  Любой следующий вывод только forward-only с общей causal/execution схемой.
+- Dale-перепроверка закрыла важную ошибку первой версии классификатора:
+  наличие любой paper-позиции больше не считается успешным capture. Capture
+  требует, чтобы PSF прямо подтверждал правильную исполнимую корзину; поэтому
+  неверный Wellington YES13 при финальном YES12 не улучшает рейтинг города.
+- Сырой hold PnL из legacy flip-learning намеренно помечен
+  `raw_non_deduplicated` и не участвует в классификации: overlapping
+  station/date/token, official settlement, realized paper TP и open mark не
+  смешиваются.
+- Локальный City DNA contract suite после строгой коррекции: `5 passed`;
+  полный repository suite: `6066 passed, 29 skipped, 0 failed` и
+  `180 subtests passed`. Live, orders, risk, Telegram и текущие когорты не
+  менялись.
+
+## 2026-08-19 — Archive rollover and owner-rejection diagnostics
+
+- Server68 storage alert traced to a rollover timing gap: the `00:10 UTC`
+  archive pass can be earlier than the configured minimum-age guard, while the
+  next legacy pass was only at `04:10 UTC`. Added bounded `00:40` and `01:10`
+  retries; capture frequency and resource limits were not changed.
+- The existing archive completed without interruption. Disk recovered from
+  `83%` used / `14 GiB` free to `69%` used / `25 GiB` free; archive service and
+  runtime deadman both ended with `Result=success`.
+- Guangzhou/ZGGG was not a proven canonical missed entry. The upstream research
+  lifecycle simulated a fill, but its owner receipt lacked settlement-authority
+  receipt, capture generation, entry book hash, and bucket interval. The
+  economic owner correctly remained fail-closed.
+- City DNA forward observation now exposes those immutable identity gaps as
+  `EXPECTED_FAIL_CLOSED_IDENTITY_GAP`; it does not alter the owner decision,
+  create/backfill a position, or influence the model.
+- Server canary success, both timers active, runtime code identity `343/343
+  PROVEN`. Full repository suite: `6071 passed, 29 skipped, 0 failed`, `180
+  subtests passed`.
+- Backup: `/opt/weather-hunt/backups/20260819T0500Z_archive_owner_diag/`.
+  Live, orders, risk, Telegram, formulas, and current cohorts were unchanged.
+
+## 2026-08-19 — Paper exposure conflict gate v1
+
+- Закрыта повторяющаяся архитектурная щель Гуанчжоу/Денвер: независимые
+  paper-линии могли одновременно владеть одним `station|local_date`, включая
+  противоположные YES/NO одной корзины. Погодные сигналы не удаляются, но один
+  station-day теперь имеет одного экономического owner.
+- Добавлен mandatory `paper_exposure_conflict_gate_v1`: duplicate и opposite
+  side остаются shadow; другая корзина требует replacement через
+  `unified_opportunity_lifecycle_v2`. Непонятная открытая строка делает input
+  coverage `PARTIAL` и блокирует обновление product boundary.
+- Server68 activation boundary: `2026-08-19T05:10:07.895189+00:00`.
+  Baseline: 68 открытых строк, 68 нормализованы, 53 station-day owners,
+  15 существующих пересечений сохранены без backfill PnL. Все последующие
+  решения forward-only.
+- `product_read_model_v1` теперь невозможно построить без `PROVEN` conflict
+  gate. Path и timer активны; gate и product canary success, deployed hashes
+  совпадают. Disk 69% used / 24 GiB free; RAM available около 2.5 GiB.
+- Попутно исправлена ложная runtime-ошибка: topology audit раньше считал
+  отменённые `ExecStart` из systemd drop-ins активными. После учёта reset
+  semantics runtime topology `100/100 PROVEN`, code identity `PROVEN`, failed
+  units `0`.
+- Local full suite до последней узкой topology-правки: `6083 passed, 29
+  skipped, 0 failed, 180 subtests passed`; финальный связанный suite после неё:
+  `68 passed`. Backup:
+  `/opt/weather-hunt/backups/paper-exposure-conflict-gate-20260819T0515Z/`.
+  Live, orders, risk, Telegram, formulas и текущие когорты не менялись.
+
+## 2026-08-19 — Shenzhen exact-source row quarantine (local, not deployed)
+
+- PSF case ZGSZ19 установил: Lau Fau Shan35 был сохранён в normalized journal,
+  но sibling row без температуры делал весь receipt `NO_EVIDENCE`, замораживал
+  promoted max32 и позволял model-below research NO35.
+- Collector теперь quarantines только missing-temperature row. Wrong
+  station/name/date/time/unit остаются fatal и fail-closed. Valid exact rows
+  дают `PROVEN_WITH_ROW_QUARANTINE` и продвигают monotonic high-water.
+- `build_causal_candidate_journal.py` блокирует только новые WU exact-NO
+  admissions при degraded settlement receipt; reached-bucket/model-below
+  конфликт имеет отдельную причину. Existing cases не переписываются.
+- Blocked admissions и conflict-gate replacements имеют
+  `BLOCKED_PROPOSAL`, `accounting_eligible=false`; position PnL внутри gate не
+  считается. Historical upstream ledger остаётся неизменным.
+- Shenzhen19 reconstructed replay проходит receipt→book→candidate. Targeted
+  downstream suite: `169 passed`; guard/replay/conflict suite: `14 passed`;
+  runtime-closure suite после hash freeze: `51 passed`; полный repository
+  suite: `6104 passed, 29 skipped, 0 failed`, `180 subtests passed`.
+- Server68 не изменён. До deploy нужны backup, technical activation boundary,
+  два WU/book canary и свежий независимый receipt. Live, orders, risk,
+  Telegram, sizing, bucket formula и active cohort не менялись.

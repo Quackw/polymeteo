@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch paper exposure inputs for conflict gate v1
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/STRATEGY_LEDGER.json
+Unit=weather-paper-exposure-conflict-gate-v1.service
+
+[Install]
+WantedBy=multi-user.target

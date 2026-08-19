@@ -19,6 +19,15 @@
       "may_be_consumed_by": ["product_read_model_v1"]
     },
     {
+      "id": "paper_exposure_conflict_gate_v1",
+      "class": "PAPER_EXPOSURE_CONFLICT_GATE",
+      "owner": "work/build_paper_exposure_conflict_gate_v1.py",
+      "output": "outputs/paper_exposure_conflict_gate_v1/latest.json",
+      "new_entries": false,
+      "may_be_consumed_by": ["unified_opportunity_lifecycle_v2", "operator_audit"],
+      "may_be_consumed_by_product": false
+    },
+    {
       "id": "opportunity_lifecycle_v1",
       "class": "CANONICAL_SIGNAL_AGGREGATOR",
       "owner": "work/build_opportunity_lifecycle_v1.py",
@@ -133,6 +142,32 @@
       "may_be_consumed_by_product": false
     },
     {
+      "id": "city_dna_forward_triplet_v1",
+      "class": "RESEARCH_FROZEN_OR_ISOLATED",
+      "description": "Read-only forward comparison of LTFM, MPMG and ZGGG through the same upstream execution and canonical lifecycle contract; city features are observational only.",
+      "owner": "work/build_city_dna_forward_triplet_v1.py",
+      "output": "outputs/city_dna_forward_triplet_v1/latest.json",
+      "new_entries": false,
+      "may_be_consumed_by": ["research_only", "operator_audit"],
+      "may_be_consumed_by_product": false
+    },
+    {
+      "id": "city_passport_v2",
+      "class": "CAUSAL_CONTEXT_ONLY",
+      "description": "Mandatory per-station explanatory context with claim-level evidence grades and provenance; missing facts remain NO_EVIDENCE and cannot affect decisions.",
+      "owner": "work/build_city_passport_v2.py",
+      "output": "outputs/city_passport_v2/latest.json",
+      "new_entries": false,
+      "may_be_consumed_by": ["station_max_jump_atomic_v1", "operator_audit"],
+      "may_be_consumed_by_product": false,
+      "decision_influence": false,
+      "bucket_selection_influence": false,
+      "gate_influence": false,
+      "sizing_influence": false,
+      "cohort_influence": false,
+      "pnl_influence": false
+    },
+    {
       "id": "cloudflare_status_export",
       "class": "INFRASTRUCTURE_HEALTH_ONLY",
       "owner": "deploy/bin/cloudflare_status_export.py",
@@ -145,6 +180,7 @@
   "global_rules": {
     "one_product_boundary": "product_read_model_v1",
     "one_canonical_economic_owner": "unified_opportunity_lifecycle_v2",
+    "paper_exposure_conflict_gate": "paper_exposure_conflict_gate_v1",
     "official_settlement_paper_tp_and_open_mark_are_separate": true,
     "overlapping_strategy_pnl_sum_forbidden": true,
     "live_trading": false,

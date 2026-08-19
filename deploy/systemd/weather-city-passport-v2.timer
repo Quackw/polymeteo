@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily safety refresh for City Passport v2
+
+[Timer]
+OnCalendar=*-*-* 02:16:00
+RandomizedDelaySec=15
+Persistent=true
+Unit=weather-city-passport-v2.service
+
+[Install]
+WantedBy=timers.target
+

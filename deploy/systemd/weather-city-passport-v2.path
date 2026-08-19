@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh City Passport v2 when its evidence inputs change
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/config/city_passport_v2.json
+PathChanged=/opt/weather-hunt/new-chat/config/peak_timing_profiles.json
+PathChanged=/opt/weather-hunt/new-chat/docs/control_cases/city_dna_audit_v1.json
+Unit=weather-city-passport-v2.service
+
+[Install]
+WantedBy=multi-user.target
+

@@ -1,0 +1,48 @@
+{
+  "schema_version": "hko_transition_replacement_paper_contract_v1",
+  "cohort_id": "hko_transition_replacement_paper_v1",
+  "entry": {
+    "source_family": "CONDITIONAL_OVERSHOOT",
+    "station": "HKO",
+    "base_cash_usd": 1.0,
+    "maximum_total_cost_usd": 5.25,
+    "fee_rate": 0.05,
+    "requires_exact_next_bucket": true,
+    "requires_hko_official_live_basis": true,
+    "requires_causal_heating": true,
+    "requires_clean_settlement_authority": true,
+    "requires_generation_aligned_atomic_book": true,
+    "requires_positive_after_cost_edge": true,
+    "replacement_requires_prior_target_invalidation": true,
+    "vhhh_decision_influence_allowed": false
+  },
+  "exit": {
+    "take_profit_returns": [0.25, 0.5, 0.9],
+    "requires_target_reached": true,
+    "requires_full_position_bid_depth": true,
+    "official_hold_fallback": true
+  },
+  "reporting": {
+    "legs_share_station_day_economic_risk": true,
+    "minimum_independent_official_closes_for_review": 20,
+    "require_positive_official_pnl_without_largest_winner": true,
+    "model_promotion_allowed": false,
+    "not_additive_with": [
+      "adaptive_minimum_receiver_paper_v1",
+      "weather_confirmed_transition_cycle6_v1",
+      "weather_confirmed_rotation_cycle6_v1",
+      "pre_rotation_market_lag_receiver_v2",
+      "fast_causal_heating_v1"
+    ]
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

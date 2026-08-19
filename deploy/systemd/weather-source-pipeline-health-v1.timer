@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh honest Polymeteo source pipeline health v1
+
+[Timer]
+OnCalendar=*-*-* *:02/5:00
+RandomizedDelaySec=5
+Persistent=true
+Unit=weather-source-pipeline-health-v1.service
+
+[Install]
+WantedBy=timers.target

@@ -5,6 +5,7 @@ from work.audit_runtime_topology import (
     EXTERNAL_ENTRYPOINT_CONTRACTS,
     build_report,
     classify,
+    effective_exec_lines,
     inspect_unit,
     load_canonical_entrypoints,
     load_retired_units,
@@ -24,6 +25,18 @@ def row(service: str, command: str, environment: list[str] | None = None) -> dic
         "exec_start": command,
         "environment": environment or [],
     }
+
+
+def test_systemd_execstart_dropin_reset_discards_obsolete_entrypoints() -> None:
+    unit = """[Service]
+ExecStart=/usr/bin/python3 /opt/app/work/old.py
+[Service]
+ExecStart=
+ExecStart=/usr/bin/python3 /opt/app/scripts/current.py
+"""
+    assert effective_exec_lines(unit) == [
+        "/usr/bin/python3 /opt/app/scripts/current.py"
+    ]
 
 
 def test_write_targets_are_explicit_and_deduplicated() -> None:
@@ -113,6 +126,34 @@ def test_current_product_and_infrastructure_observers_are_registered() -> None:
     assert classify("weather-adaptive-minimum-receiver-paper-v1.service") == "OBSERVER"
     assert classify("weather-product-read-model-v1.service") == "OBSERVER"
     assert classify("polymeteo-cloudflare-status-68.service") == "OBSERVER"
+
+
+def test_current_forward_repair_units_are_registered_as_observers() -> None:
+    services = [
+        "weather-causal-transaction-orchestrator-v1.service",
+        "weather-exact-bucket-boundary-remaining-heat-v1.service",
+        "weather-fast-causal-heating-forward-v1.service",
+        "weather-fast-causal-heating-v1.service",
+        "weather-generic-invalidated-target-reopen-v1.service",
+        "weather-hko-transition-replacement-paper-v1.service",
+        "weather-weather-first-adaptive-bridge-v1.service",
+    ]
+
+    assert {service: classify(service) for service in services} == {
+        service: "OBSERVER" for service in services
+    }
+
+
+def test_city_dna_forward_triplet_is_read_only_observer() -> None:
+    assert classify("weather-city-dna-forward-triplet-v1.service") == "OBSERVER"
+
+
+def test_city_passport_v2_is_read_only_observer() -> None:
+    assert classify("weather-city-passport-v2.service") == "OBSERVER"
+
+
+def test_paper_exposure_conflict_gate_is_read_only_observer() -> None:
+    assert classify("weather-paper-exposure-conflict-gate-v1.service") == "OBSERVER"
 
 
 def test_opportunity_lifecycle_is_registered_as_observer() -> None:

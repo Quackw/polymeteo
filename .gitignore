@@ -51,6 +51,7 @@ data/quarantine/ltac_today_staging/
 *.pyd
 *.csv
 *.json
+!docs/control_cases/city_dna_audit_v1.json
 *.jsonl
 !config/runtime_hosts.json
 !config/sniper_windows.json
@@ -140,6 +141,7 @@ var/
 !config/weather_confirmed_rotation_cycle6_v1.json
 !config/weather_confirmed_transition_cycle6_immediate_tp_v1.json
 !config/weather_confirmed_transition_cycle6_v1.json
+!config/hko_transition_replacement_paper_v1.json
 
 # Local/generated operator artifacts. Reproducible evidence belongs in docs/
 # and config/; mutable runtime state must never enter source-control commits.

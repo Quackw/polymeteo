@@ -98,6 +98,14 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "transition-evidence",
             "operator-digest",
             "deadman",
+            "causal-transaction-orchestrator",
+            "exact-bucket-boundary-remaining-heat",
+            "fast-causal-heating",
+            "generic-invalidated-target-reopen",
+            "hko-transition-replacement",
+            "weather-first-adaptive-bridge",
+            "city-dna-forward-triplet",
+            "paper-exposure-conflict-gate",
         ),
     ),
 )
@@ -188,6 +196,18 @@ def run_text(*args: str) -> str:
     ).stdout
 
 
+def effective_exec_lines(unit_text: str) -> list[str]:
+    """Apply systemd ExecStart reset semantics to concatenated unit/drop-in text."""
+    result: list[str] = []
+    for raw in unit_text.splitlines():
+        line = raw.strip()
+        if line == "ExecStart=":
+            result = []
+        elif line.startswith("ExecStart="):
+            result.append(line.split("=", 1)[1])
+    return result
+
+
 def systemd_service_row(
     service: str,
     *,
@@ -196,11 +216,7 @@ def systemd_service_row(
     recent_oom_counts: Counter[str],
 ) -> dict[str, Any]:
     unit_text = run_text("systemctl", "cat", service)
-    exec_lines = [
-        item.strip().split("=", 1)[1]
-        for item in unit_text.splitlines()
-        if item.strip().startswith("ExecStart=") and item.strip() != "ExecStart="
-    ]
+    exec_lines = effective_exec_lines(unit_text)
     environment = [
         item.strip().split("=", 1)[1]
         for item in unit_text.splitlines()

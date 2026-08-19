@@ -1,0 +1,24 @@
+[Unit]
+Description=Observe common forward lifecycle contract for City DNA triplet v1
+After=weather-unified-opportunity-lifecycle-v2.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/opportunity_lifecycle_v1/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/unified_opportunity_lifecycle_v2/state.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/city_dna_forward_triplet_v1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_city_dna_forward_triplet_v1.py --contract /opt/weather-hunt/new-chat/config/city_dna_forward_triplet_v1.json --source-board /opt/weather-hunt/new-chat/outputs/opportunity_lifecycle_v1/latest.json --economic-owner-state /opt/weather-hunt/new-chat/outputs/unified_opportunity_lifecycle_v2/state.json --city-dna /opt/weather-hunt/new-chat/docs/control_cases/city_dna_audit_v1.json --output-dir /opt/weather-hunt/new-chat/outputs/city_dna_forward_triplet_v1
+Nice=19
+CPUQuota=2%
+MemoryMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_city_dna_forward_triplet_v1.py /opt/weather-hunt/new-chat/work/build_opportunity_lifecycle_v1.py /opt/weather-hunt/new-chat/work/build_pre_reached_next_degree_flip_shadow_v1.py /opt/weather-hunt/new-chat/config/city_dna_forward_triplet_v1.json /opt/weather-hunt/new-chat/docs/control_cases/city_dna_audit_v1.json /opt/weather-hunt/new-chat/outputs/opportunity_lifecycle_v1/latest.json /opt/weather-hunt/new-chat/outputs/unified_opportunity_lifecycle_v2/state.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

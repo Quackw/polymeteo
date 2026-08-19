@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_SCHEMA = "polymeteo_product_read_model_contract_v1"
 REPORT_SCHEMA = "polymeteo_product_read_model_v1"
 LIFECYCLE_SCHEMA = "unified_opportunity_lifecycle_report_v2"
+CONFLICT_GATE_SCHEMA = "paper_exposure_conflict_gate_report_v1"
 
 
 def read_object(path: Path) -> dict[str, Any]:
@@ -59,6 +60,12 @@ def load_contract(path: Path) -> tuple[dict[str, Any], str]:
         raise ValueError("product consumers must be read-only")
     if safety.get("orders_sent") is not False or safety.get("live_changed") is not False:
         raise ValueError("unsafe product contract")
+    boundary = contract.get("execution_boundary") or {}
+    if any(boundary.get(key) is not True for key in (
+        "paper_exposure_conflict_gate_required", "one_station_day_owner_required",
+        "replacement_requires_canonical_lifecycle",
+    )):
+        raise ValueError("paper exposure conflict gate must be mandatory")
     return contract, digest(contract)
 
 
@@ -82,12 +89,19 @@ def evidence_status(lifecycle: Mapping[str, Any], contract: Mapping[str, Any]) -
 
 def build_report(
     contract: Mapping[str, Any], contract_sha256: str, lifecycle: Mapping[str, Any],
-    runtime_identity: Mapping[str, Any], runtime_topology: Mapping[str, Any], *, reference: datetime,
+    runtime_identity: Mapping[str, Any], runtime_topology: Mapping[str, Any],
+    conflict_gate: Mapping[str, Any], *, reference: datetime,
 ) -> dict[str, Any]:
     if lifecycle.get("schema_version") != LIFECYCLE_SCHEMA:
         raise ValueError("canonical lifecycle schema mismatch")
     if lifecycle.get("safety") != contract.get("safety"):
         raise ValueError("canonical lifecycle safety mismatch")
+    if conflict_gate.get("schema_version") != CONFLICT_GATE_SCHEMA:
+        raise ValueError("paper exposure conflict gate schema mismatch")
+    if conflict_gate.get("boundary_status") != "PROVEN":
+        raise ValueError("paper exposure conflict gate coverage is not proven")
+    if conflict_gate.get("safety") != contract.get("safety"):
+        raise ValueError("paper exposure conflict gate safety mismatch")
     status, reasons = evidence_status(lifecycle, contract)
     identity_status = str(runtime_identity.get("status") or "NO_EVIDENCE")
     topology_status = str(runtime_topology.get("status") or "NO_EVIDENCE")
@@ -117,6 +131,14 @@ def build_report(
             "accepted_receipts": lifecycle.get("accepted_receipts", 0),
             "positions": list(lifecycle.get("positions") or []),
             "last_diagnostics": lifecycle.get("last_diagnostics")
+        },
+        "execution_boundary": {
+            "paper_exposure_conflict_gate": "PROVEN",
+            "activation_boundary_utc": conflict_gate.get("activation_boundary_utc"),
+            "active_event_owners": conflict_gate.get("active_event_owners", 0),
+            "post_boundary_decision_counts": dict(conflict_gate.get("post_boundary_decision_counts") or {}),
+            "opposite_side_and_duplicate_exposure_blocked": True,
+            "replacement_requires_canonical_lifecycle": True
         },
         "results": {
             "official_settlement": official,
@@ -151,6 +173,7 @@ def main() -> int:
         read_object(args.project_root / sources["canonical_lifecycle"]),
         read_object(args.project_root / sources["runtime_identity"]),
         read_object(args.project_root / sources["runtime_topology"]),
+        read_object(args.project_root / sources["paper_exposure_conflict_gate"]),
         reference=datetime.now(timezone.utc),
     )
     atomic_write(args.output, report)

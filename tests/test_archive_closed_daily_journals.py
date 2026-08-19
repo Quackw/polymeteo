@@ -1591,9 +1591,11 @@ def test_archive_timer_runs_after_rollover_and_retries_through_day() -> None:
         / "deploy/systemd/weather-journal-archive.timer"
     ).read_text(encoding="utf-8")
 
-    # The dated ladder files use a six-hour freshness guard.  The 06:10 pass
-    # reclaims the previous UTC day as soon as that guard permits, instead of
-    # carrying another 10-11 GiB until the 08:10 retry.
+    # The first pass can be inside the configured minimum-age guard.  The
+    # early retries prevent yesterday's multi-GiB file from remaining beside
+    # today's growing journal until the legacy 04:10 pass.
+    for minute in ("00:40", "01:10"):
+        assert f"OnCalendar=*-*-* {minute}:00 UTC" in timer
     for hour in ("00", "04", "06", "08", "12", "16", "20"):
         assert f"OnCalendar=*-*-* {hour}:10:00 UTC" in timer
     assert "RandomizedDelaySec=10m" in timer

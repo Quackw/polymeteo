@@ -1,0 +1,27 @@
+[Unit]
+Description=Build honest read-only Polymeteo source pipeline health v1
+After=weather-source-authority-audit-v1.service
+ConditionPathExists=/opt/polymeteo_executor/runtime/polymeteo_minute_state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/source_pipeline_health_v1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_source_pipeline_health_v1.py --minute /opt/polymeteo_executor/runtime/polymeteo_minute_state.json --authority /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json --output /opt/weather-hunt/new-chat/outputs/source_pipeline_health_v1/latest.json
+Nice=19
+CPUQuota=2%
+MemoryMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_source_pipeline_health_v1.py /opt/polymeteo_executor/runtime/polymeteo_minute_state.json /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json
+# The parent is intentionally writable so ExecStartPre can bootstrap the
+# dedicated child directory on a clean host; the program still writes only
+# source_pipeline_health_v1/latest.json.
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

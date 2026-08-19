@@ -9114,6 +9114,176 @@
       "training_question": "Can a forward weather-first adaptive-minimum bridge fund only causally selected exact-next/winner candidates and re-evaluate reached/current before admitting upper 35/36 branches?"
     },
     {
+      "id": "london-2026-08-18-early-26c-capture-lifecycle-27c-overshoot",
+      "city": "Лондон",
+      "market_date": "2026-08-18",
+      "station_icao": "EGLC",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["24°C", "25°C", "26°C", "27°C", "28°C"],
+        "range_semantics": "nearest-integer exact degrees; visible screenshot subset",
+        "graph_winner": "26°C displayed96%; official pending",
+        "settlement_source": "Weather Underground daily history / EGLC"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T17:49:01+00:00 to 17:49:16+00:00 from screenshot mtimes",
+        "station_local": {
+          "timezone": "Europe/London",
+          "value": "max24 observed12:26:32Z; max25 observed13:26:27Z; max26 observed14:06:23Z"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshots without cursor timestamps"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN causal progression23→24→25→26 and fast heating; official final pending",
+        "required": ["official finalized EGLC closeout", "forward post-boundary orchestrator receipts"],
+        "known": {
+          "yes26_entry_trigger_observed_at_utc": "2026-08-18T12:26:32+00:00",
+          "yes26_entry_quote_captured_at_utc": "2026-08-18T12:28:48+00:00",
+          "max25_observed_at_utc": "2026-08-18T13:26:27+00:00",
+          "max26_observed_at_utc": "2026-08-18T14:06:23+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES26 0.11 at entry; later proven0.96",
+        "ask": "YES26 0.15 average at entry; later0.97",
+        "depth": {"entry_ask_depth_usd": 1023.8056, "late_bid_depth_usd": 282.38, "minimum_shares": 5.0},
+        "fee": {"entry_fee_usd": 0.0425, "entry_total_cost_usd": 1.0425},
+        "actual_yes26": {"shares": 6.66666667, "strategy_id": "JUMP_PLUS_2_YES", "status": "PAPER_ENTRY"},
+        "actual_canonical_yes27": {"entry_average_ask": 0.114, "entry_total_cost_usd": 1.0443, "last_mark_pnl_usd": -0.9144410527},
+        "screenshot_sha256": ["4a6b15d7554e4941d2482693c34693324f4da6a828ad5abb15d4cb1447d5de24", "bab999067e2d05a40389366e1cb3762346d7ed4b8f8516ba5bf6c32228a05859"]
+      },
+      "outcome": {
+        "observed_graph": "25°C climbed roughly toward75% then collapsed;26°C surged late to displayed96%;27°C remained3.4%",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_broad_position_26c_yes": true,
+        "actual_canonical_position_27c_yes": true,
+        "realized_paper_tp_26c_usd": 0.0,
+        "open_executable_mark_26c": "late bid0.96; about +$5.36 before exit fee",
+        "canonical_open_mark_27c_usd": -0.9144410527,
+        "real_order_sent": false,
+        "opportunity_status": "correct early YES26 captured and executable, but not promoted into canonical TP lifecycle; canonical later overshot to YES27",
+        "deduplication_note": "YES26 broad and YES27 canonical overlap as one EGLC18 station-day risk and are not additive",
+        "repair_test_status": "new causal orchestrator not_tested because correct YES26 receipt predates its activation boundary"
+      },
+      "training_question": "Can post-boundary basket arbitration promote the best causal current/reached versus exact-next receipt into one TP lifecycle without automatically overshooting another degree?"
+    },
+    {
+      "id": "warsaw-2026-08-18-adaptive-19c-tp-captured-final-21c",
+      "city": "Варшава",
+      "market_date": "2026-08-18",
+      "station_icao": "EPWA",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["17°C", "18°C", "19°C", "20°C", "21°C"],
+        "range_semantics": "nearest-integer exact degrees; runtime ladder plus visible screenshot subset",
+        "graph_winner": "21°C displayed99.9%; official pending",
+        "settlement_source": "Weather Underground daily history / EPWA"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T17:44:39+00:00 to 17:45:12+00:00 from screenshot mtimes",
+        "station_local": {
+          "timezone": "Europe/Warsaw",
+          "value": "max18 observed09:04:16Z; max19 observed10:04:13Z; max20 observed12:33:55Z; max21 observed12:53:53Z"
+        },
+        "market_graph": {"timezone": "pending", "value": "full-history screenshots without cursor timestamps"}
+      },
+      "weather_before_move": {
+        "status": "PROVEN GREEN settlement-authorized progression through21; official final pending",
+        "required": ["official finalized EPWA closeout", "forward generic replacement cohort"],
+        "known": {
+          "adaptive_yes19_signal_at_utc": "2026-08-18T09:32:38.714643+00:00",
+          "yes21_early_quote_at_utc": "2026-08-18T10:08:05+00:00",
+          "max20_observed_at_utc": "2026-08-18T12:33:55+00:00",
+          "max21_observed_at_utc": "2026-08-18T12:53:53+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "adaptive YES19 exit0.66; early YES21 entry0.07",
+        "ask": "adaptive YES19 entry0.42; early YES21 best ask0.12 and $1 VWAP0.12727273",
+        "adaptive_yes19": {"average_ask": 0.42, "shares": 5.0, "total_cost_usd": 2.1609, "tp_bid": 0.66, "tp_pnl_usd_per_alternative_policy": 1.083},
+        "early_yes21": {"best_bid": 0.07, "best_ask": 0.12, "one_dollar_vwap": 0.12727273, "shares": 7.85714286, "total_cost_usd": 1.04364},
+        "depth": {"minimum_shares": 5.0, "yes21_entry_fully_filled": true},
+        "fee": "versioned paper fee included in stored total costs and TP fills",
+        "screenshot_sha256": ["6499b81e7196f0f4c39056e818847fe8a902f1d506bc88a214b1dfcfb21d5d93", "2d44fca05900290764a2ab8712eb4c449628761d6e2618521392f05edc51eddb", "355c43ca6c99cba6d0f098c8251c3b35587041c4f6c00979ff7fee6d4cdca8c8"]
+      },
+      "outcome": {
+        "observed_graph": "21°C rose late to99.9%;19°C and20°C each spiked then collapsed below1%",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "adaptive_yes19_position": true,
+        "adaptive_yes19_realized_paper_tp_usd": 1.083,
+        "tp_accounting_note": "TP25 and TP50 are alternative policies on the same five shares and are not additive",
+        "early_yes21_paper_observation": true,
+        "canonical_yes21_position": false,
+        "real_order_sent": false,
+        "opportunity_status": "adaptive minimum repair captured19 and TP; executable final21 was captured as observation but not promoted into canonical lifecycle",
+        "deduplication_note": "all Warsaw18 strategies and legs are one EPWA station-day economic risk and are not additive",
+        "repair_test_status": "adaptive minimum supported forward; generic replacement absent; unified legacy bridge weakened"
+      },
+      "training_question": "Can a frozen WU-authority generic replacement line promote a fresh current/exact-next basket after an earlier adaptive target is invalidated without duplicating station-day risk?"
+    },
+    {
+      "id": "munich-2026-08-18-proven-19c-tp-blocked-final-20c",
+      "city": "Мюнхен",
+      "market_date": "2026-08-18",
+      "station_icao": "EDDM",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["18°C", "19°C", "20°C", "21°C", "22°C"],
+        "range_semantics": "nearest-integer exact degrees; runtime ladder plus visible screenshot subset",
+        "graph_winner": "20°C displayed99.8%; official pending",
+        "settlement_source": "Weather Underground daily history / EDDM"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T17:43:07+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "Europe/Berlin",
+          "value": "max18 observed06:12:09Z; max19 observed07:32:05Z; max20 observed07:52:03Z"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN causal18→19→20 station progression; official final pending",
+        "required": ["official finalized EDDM closeout", "forward post-repair unified receipts"],
+        "known": {
+          "max18_observed_at_utc": "2026-08-18T06:12:09+00:00",
+          "yes19_entry_quote_at_utc": "2026-08-18T06:14:04+00:00",
+          "max19_observed_at_utc": "2026-08-18T07:32:05+00:00",
+          "max20_observed_at_utc": "2026-08-18T07:52:03+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES19 0.083 at entry; causal full exit bid0.246",
+        "ask": "YES19 0.097 average at entry; YES20 later exact-next ask0.24",
+        "depth": {"yes19_shares": 10.30927835, "minimum_shares": 5.0, "yes20_minimum_principal_usd_at_24c": 1.2},
+        "fee": {"yes19_entry_total_cost_usd": 1.04515, "yes19_exit_fee_usd": 0.09561},
+        "actual_yes19": {"status": "CLOSED_TP25_AFTER_CAUSAL_HIT", "realized_paper_tp_usd": 1.39532247},
+        "actual_yes20": {"status": "OBSERVATION_ONLY", "reason": "legacy fixed-$1 minimum-order and price-cap path"},
+        "screenshot_sha256": "f21bdf1b3b6f76b9bfd87890498e07fda2682c510d92cdcff10f588803110da7"
+      },
+      "outcome": {
+        "observed_graph": "20°C rose late to99.8%;21°C briefly rose around45% then collapsed",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_paper_position_19c_yes": true,
+        "actual_paper_position_20c_yes": false,
+        "realized_paper_tp_19c_usd": 1.39532247,
+        "open_mark": "not mixed with realized TP; official pending",
+        "real_order_sent": false,
+        "opportunity_status": "causal exact-next movement captured and exited; final displayed winner observed but not entered",
+        "deduplication_note": "YES19 movement TP and missed YES20 are one EDDM18 station-day risk and are not additive",
+        "repair_test_status": "adaptive minimum and new orchestrator not_tested because activation followed early jumps; unified legacy authority bridge weakened"
+      },
+      "training_question": "Can every causal legacy entry carry a complete immutable authority/identity/book envelope into the unified owner while adaptive minimum funds only the selected basket?"
+    },
+    {
       "id": "istanbul-2026-08-18-late-30-to-31-reversal",
       "city": "Стамбул",
       "market_date": "2026-08-18",
@@ -9169,6 +9339,579 @@
         "repair_test_status": "adaptive minimum supported; generic target replacement missing; exact boundary layer not_tested because activation followed repricing"
       },
       "training_question": "Can a frozen generic invalidated-target reopen select only current/exact-next from fresh authorized max and capture the next executable replacement without duplicating station-day economics?"
+    },
+    {
+      "id": "helsinki-2026-08-18-final-20c-minimum-handoff",
+      "city": "Хельсинки",
+      "market_date": "2026-08-18",
+      "station_icao": "EFHK",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["15°C or below", "16°C", "17°C", "18°C", "19°C", "20°C"],
+        "range_semantics": "nearest-integer exact degrees; runtime ladder plus visible screenshot subset",
+        "graph_winner": "20°C displayed99.9%; official pending",
+        "settlement_source": "Weather Underground daily history / EFHK"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T17:57:52Z and 2026-08-18T17:58:12Z from screenshot mtimes",
+        "station_local": {
+          "timezone": "Europe/Helsinki",
+          "value": "max18 observed08:27:55Z; max19 observed09:57:48Z; max20 observed14:57:15Z"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN authorized heating and causal YES20 selection before repricing; official final pending",
+        "required": ["official finalized EFHK closeout", "post-boundary generic consumption receipts"],
+        "known": {
+          "max18_observed_at_utc": "2026-08-18T08:27:55+00:00",
+          "yes20_early_book_at_utc": "2026-08-18T08:29:29+00:00",
+          "max19_observed_at_utc": "2026-08-18T09:57:48+00:00",
+          "yes20_exact_next_book_at_utc": "2026-08-18T09:59:05+00:00",
+          "max20_observed_at_utc": "2026-08-18T14:57:15+00:00",
+          "yes20_exit_book_at_utc": "2026-08-18T14:58:53+00:00",
+          "generic_repair_activation_utc": "2026-08-18T18:00:34.250499+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES20 0.51 early;0.43 exact-next;0.95 after reaching",
+        "ask": "YES20 0.52 early;0.46 exact-next;0.98 after reaching",
+        "depth": {"minimum_shares": 5.0, "early_ask_depth_usd": 4845.9023, "late_bid_depth_usd": 470.8052},
+        "fee": "paper_execution_engine_v1 fee included in adaptive entry and executable exit mark",
+        "adaptive_entry": {"shares": 5.0, "average_ask": 0.52, "principal_usd": 2.6, "fee_usd": 0.0624, "total_cost_usd": 2.6624},
+        "executable_exit_mark": {"average_bid": 0.95, "net_proceeds_usd": 4.738125, "pnl_after_all_costs_usd": 2.075725},
+        "screenshot_sha256": ["ee9c20b1b79823da283a44e0d35cb8ed030f6878535b2711dcff8c78ab911339", "5c3c8130a0339f53e0ea7b862f5599ba1207fb8b0e9a797712f03cbc580e2d19"]
+      },
+      "outcome": {
+        "observed_graph": "20°C displayed99.9%;19°C transiently rose near80-85% then collapsed below1%",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_paper_position_20c_yes": false,
+        "realized_paper_tp_20c_usd": 0.0,
+        "counterfactual_executable_mark_usd": 2.075725,
+        "real_order_sent": false,
+        "opportunity_status": "causal YES20 candidate and executable entry/exit captured, canonical lifecycle position missed",
+        "deduplication_note": "all EFHK18 observer legs and missed YES20 are one station-day economic risk and are not additive",
+        "repair_test_status": "historical case predates exact/generic activation; adaptive arithmetic supported but lifecycle consumption absent"
+      },
+      "training_question": "Will every post-boundary causal current/exact-next/terminal candidate receive adaptive minimum sizing and exactly one canonical lifecycle owner without adding upper-tail lottery entries?"
+    },
+    {
+      "id": "new-york-2026-08-17-official-80f-minimum-false-82f-upper",
+      "city": "Нью-Йорк",
+      "market_date": "2026-08-17",
+      "station_icao": "KLGA",
+      "contract": {
+        "native_unit": "F",
+        "raw_bucket_labels": ["75°F or below", "76–77°F", "78–79°F", "80–81°F", "82–83°F"],
+        "range_semantics": "two-degree Fahrenheit ranges plus lower tail; visible and runtime subset",
+        "graph_winner": "80–81°F displayed100%",
+        "settlement_source": "official KLGA daily maximum passport"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T17:59:21+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "America/New_York",
+          "value": "max78 observed19:29Z/15:29 local; max79 observed19:59Z/15:59 local"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history ended screenshot without cursor timestamps"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN causal exact-next YES80 selection before official resolution; official maximum80F",
+        "required": ["full five-share asks_top at candidate time", "post-boundary forward generic receipts"],
+        "known": {
+          "max78_observed_at_utc": "2026-08-17T19:29:00+00:00",
+          "yes80_exact_next_book_at_utc": "2026-08-17T19:33:06+00:00",
+          "max79_observed_at_utc": "2026-08-17T19:59:00+00:00",
+          "yes80_second_exact_next_book_at_utc": "2026-08-17T20:03:34+00:00",
+          "official_daily_max_f": 80.0,
+          "official_resolved_at_utc": "2026-08-18T04:07:41+00:00",
+          "adaptive_activation_utc": "2026-08-17T11:45:03.884377+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES80 0.48 at max78;0.62 at max79",
+        "ask": "YES80 0.52 at max78;0.63 at max79",
+        "depth": {"aggregate_bid_depth_usd_at_max78": 139.7934, "aggregate_ask_depth_usd_at_max78": 707.6162, "minimum_shares": 5.0, "five_share_exact_ladder": "pending"},
+        "fee": "flat-best counterfactual at0.52: principal2.60, fee0.0624, total2.6624; exact min5 VWAP partial because asks_top missing",
+        "actual_upper_observer_entries": {"yes82_at_max78_average_ask": 0.16, "yes82_at_max79_average_ask": 0.19, "official_result": "loss"},
+        "screenshot_sha256": "f24c6abbc08407e329116b65a59159009f279671e5c4e1091703289beafe1850"
+      },
+      "outcome": {
+        "observed_graph": "80–81°F rose gradually then vertically to100%; visible lower buckets spiked and collapsed",
+        "official_status": "verified",
+        "official_winner": "80–81°F from official KLGA maximum80°F",
+        "actual_paper_position_80_81f": false,
+        "actual_upper_observer_entries": true,
+        "realized_paper_tp_80_81f_usd": 0.0,
+        "open_mark_80_81f_usd": "not applicable; no position",
+        "counterfactual_official_hold_pnl_usd": 2.3376,
+        "counterfactual_execution_status": "partial because historical full five-share ladder is absent",
+        "real_order_sent": false,
+        "opportunity_status": "correct official winner causally selected but fixed-$1 minimum blocked it while cheaper losing upper basket passed",
+        "deduplication_note": "YES80 missed candidate and both YES82 observer entries are one KLGA17 station-day economic risk and are not additive",
+        "repair_test_status": "adaptive sizing arithmetic supported but source coverage weakened; generic repair not_tested because activated next day"
+      },
+      "training_question": "Will every causal exact-next candidate receive full asks_top, adaptive min5 sizing and one canonical owner before any cheaper +2 basket is considered?"
+    },
+    {
+      "id": "lucknow-2026-08-18-causal-31c-captured-32c-owned",
+      "city": "Лакхнау",
+      "market_date": "2026-08-18",
+      "station_icao": "VILK",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["24°C or below", "25°C", "26°C", "27°C", "28°C", "29°C", "30°C", "31°C", "32°C", "33°C"],
+        "range_semantics": "integer Celsius buckets plus lower tail; runtime and screenshot subset",
+        "graph_winner": "31°C displayed99.9%",
+        "settlement_source": "Weather Underground VILK passport; official closeout pending"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-18T18:00:58+00:00 and 2026-08-18T18:01:14+00:00 from screenshot mtimes",
+        "station_local": {
+          "timezone": "Asia/Kolkata",
+          "value": "max30 observed08:58:44Z/14:28 local; max31 observed09:38:40Z/15:08 local"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshots without cursor timestamps"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN causal exact-next YES31 selection before station reached31; official final pending",
+        "required": ["official finalized VILK closeout", "post-boundary generic ownership receipts"],
+        "known": {
+          "max30_observed_at_utc": "2026-08-18T08:58:44+00:00",
+          "yes31_entry_book_captured_at_utc": "2026-08-18T09:04:54+00:00",
+          "max31_observed_at_utc": "2026-08-18T09:38:40+00:00",
+          "yes31_exit_book_captured_at_utc": "2026-08-18T09:40:00+00:00",
+          "weather_first_bridge_activation_utc": "2026-08-18T07:20:10.011336+00:00",
+          "generic_activation_utc": "2026-08-18T18:00:34.250499+00:00"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES31 0.09 before reaching;0.87 after reaching",
+        "ask": "YES31 0.17 before reaching;0.90 after reaching",
+        "depth": {"minimum_shares": 5.0, "entry_ask_depth_usd": 924.5785, "entry_status": "PAPER_ENTRY"},
+        "fee": "entry total cost1.0415 includes fee; derived exit fee5% at bid0.87",
+        "broad_entry": {"shares": 5.88235294, "average_ask": 0.17, "total_cost_usd": 1.0415},
+        "executable_exit_mark": {"bid": 0.87, "gross_proceeds_usd": 5.117647, "net_proceeds_usd": 4.861765, "pnl_after_all_costs_usd": 3.820265},
+        "canonical_position": {"bucket": "32°C", "opened_at_utc": "2026-08-18T09:42:06.874122+00:00", "entry_total_cost_usd": 1.044},
+        "screenshot_sha256": ["b6301530c979173038c908f968e5079fb98c9729084a7c3331094e2e4c2528e9", "69d8380932ee89477bf457cd18e0e259c3ce867b124f6805cee24ec7546c3032"]
+      },
+      "outcome": {
+        "observed_graph": "31°C displayed99.9%;30°C briefly rose near80% then collapsed to0%",
+        "official_status": "pending",
+        "official_winner": "pending",
+        "actual_broad_paper_position_31c": true,
+        "actual_canonical_position_31c": false,
+        "actual_canonical_position_32c": true,
+        "realized_paper_tp_31c_usd": 0.0,
+        "open_executable_mark_31c_usd": 3.820265,
+        "real_order_sent": false,
+        "opportunity_status": "correct YES31 captured and executable but orphaned from canonical lifecycle; YES32 received ownership",
+        "deduplication_note": "all VILK18 observer legs and lifecycle YES32 are one station-day economic risk and are not additive",
+        "repair_test_status": "bridge/adaptive consumption weakened; generic not_tested because activated after the move"
+      },
+      "training_question": "Will every post-boundary causal exact-next candidate receive one shadow lifecycle owner and TP tracking before a cheaper +2 basket, while VILK source gates remain unchanged?"
+    },
+    {
+      "id": "chicago-2026-08-18-78f-winner-80f-false-leader-source-conflict",
+      "city": "Чикаго",
+      "market_date": "2026-08-18",
+      "station_icao": "KORD",
+      "contract": {
+        "native_unit": "F",
+        "raw_bucket_labels": ["71°F or below", "72–73°F", "74–75°F", "76–77°F", "78–79°F", "80–81°F"],
+        "range_semantics": "two-degree Fahrenheit ranges plus lower tail; screenshot and runtime subset",
+        "graph_winner": "78–79°F displayed100% on Polymarket",
+        "settlement_source": "Weather Underground Daily Observations for Chicago O'Hare Intl / KORD"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T04:32:14+00:00 and 2026-08-19T04:32:49+00:00 from screenshot mtimes",
+        "station_local": {
+          "timezone": "America/Chicago",
+          "value": "exact low-entry weather timeline pending; runtime fast source first saw provisional81°F at2026-08-18T17:34:09Z"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshots without cursor timestamps"
+        }
+      },
+      "weather_before_move": {
+        "status": "PARTIAL source conflict; displayed78–79 winner but runtime fast source recorded provisional81°F and official-source snapshot remained unverified",
+        "required": [
+          "exact Wunderground KORD Daily Observations series after next-day datapoint",
+          "causal 78–79°F bid/ask and depth before repricing",
+          "same-generation weather and market receipts"
+        ],
+        "known": {
+          "market_rule_station": "KORD",
+          "market_rule_source": "Weather Underground Daily Observations",
+          "displayed_winner": "78–79°F",
+          "wu_fast_provisional_max_f": 81.0,
+          "wu_fast_status": "provisional_history_missing",
+          "us_official_snapshot_max_c": 27.0,
+          "us_official_verification_ready": false
+        }
+      },
+      "market_microstructure": {
+        "bid": "early 78–79°F pending; late bid not independently captured",
+        "ask": "78–79°F 0.999 at2026-08-18T23:55:57Z; 76–77°F average0.03028238 at2026-08-18T13:54:43Z",
+        "depth": {
+          "late_78_79_depth_usd": 3.80619,
+          "late_78_79_can_fill_1usd": true,
+          "early_78_79_depth": "pending"
+        },
+        "fee": "76–77°F rejected receipt recorded total cost1.04849 for33.0225 shares; no accepted canonical position",
+        "actual_positions": {
+          "pre_hit_next_yes_72_73f": {"opened_at_utc": "2026-08-18T06:16:46.129738+00:00", "total_cost_usd": 0.021, "status": "OPEN_NO_EVIDENCE_MARK"},
+          "station_jump_76_77f": {"accepted_at_utc": "2026-08-18T13:54:43+00:00", "decision": "REJECTED", "average_price": 0.03028238},
+          "winner_78_79f": {"actual_position": false, "first_proven_execution": "late at0.999"}
+        },
+        "screenshot_sha256": ["aa4e001a1f16142831a1fdc7bb163f8c9a3605b65b1d22f9c9d355a471edf508", "b99c9d9cb35710f47c3e03ff6a1493bacfd40746615f2e3bcab2faa31687300d"]
+      },
+      "outcome": {
+        "observed_graph": "78–79°F moved from low/near-zero late region through several steps to100%; 80–81°F traded roughly20–65% before collapsing to0%",
+        "official_status": "pending",
+        "official_winner": "not independently verified; Polymarket displays78–79°F at100%",
+        "actual_paper_position_78_79f": false,
+        "realized_paper_tp_78_79f_usd": 0.0,
+        "open_mark_78_79f_usd": "not applicable; no position",
+        "real_order_sent": false,
+        "opportunity_status": "visible directionally in hindsight; low executable winner entry unproven and not captured by canonical lifecycle",
+        "deduplication_note": "72–73°F shadow, rejected76–77°F receipt and displayed78–79°F winner are one KORD18 station-day risk and are not additive",
+        "repair_test_status": "ambiguous; winner handoff cannot be tested without a causal low-price 78–79°F receipt and verified WU series"
+      },
+      "training_question": "Did KORD Daily Observations causally justify switching from the collapsing80–81°F leader to78–79°F while an executable low ask still existed, and will the canonical lifecycle own that exact replacement rather than a stale lower bucket?"
+    },
+    {
+      "id": "houston-2026-08-18-causal-94f-captured-no96-realized-tp",
+      "city": "Хьюстон",
+      "market_date": "2026-08-18",
+      "station_icao": "KHOU",
+      "contract": {
+        "native_unit": "F",
+        "raw_bucket_labels": ["89°F or below", "90–91°F", "92–93°F", "94–95°F", "96–97°F", "98–99°F"],
+        "range_semantics": "two-degree Fahrenheit ranges plus lower tail; screenshot and runtime subset",
+        "graph_winner": "94–95°F displayed100% on Polymarket",
+        "settlement_source": "Weather Underground Daily Observations for William P. Hobby Airport / KHOU"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T04:33:09+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "America/Chicago",
+          "value": "max90 first seen16:31:58Z/11:31 local;max92 17:18:07Z/12:18;max93 18:21:20Z/13:21;max94 19:03:32Z/14:03;max95 19:29:38Z/14:29"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN causal KHOU heating and executable YES94 capture before displayed repricing; official WU history final pending",
+        "required": ["official finalized KHOU Daily Observations closeout", "canonical lifecycle ownership receipt for exact winner"],
+        "known": {
+          "max90_observed_at_utc": "2026-08-18T16:27:03+00:00",
+          "yes94_first_book_at_utc": "2026-08-18T16:32:13+00:00",
+          "max92_observed_at_utc": "2026-08-18T17:17:02+00:00",
+          "yes94_exact_next_book_at_utc": "2026-08-18T17:18:28+00:00",
+          "max94_observed_at_utc": "2026-08-18T18:56:55+00:00",
+          "max95_observed_at_utc": "2026-08-18T19:26:48+00:00",
+          "wu_fast_final_provisional_max_f": 95.0,
+          "wu_fast_status": "provisional_history_missing",
+          "us_official_snapshot_max_c": 35.0,
+          "us_official_verification_ready": false
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES94 0.13 at max90;0.12 at max92;0.18 after max94",
+        "ask": "YES94 0.14 at max90 and max92;0.32 after max94 and max95",
+        "depth": {
+          "yes94_ask_depth_usd_at_max90": 4223.148,
+          "yes94_bid_depth_usd_at_max90": 98.5586,
+          "yes94_ask_depth_usd_at_max92": 2296.0285,
+          "minimum_shares": 5.0
+        },
+        "fee": "YES94 observer paper entry total1.043 for7.14285714 shares at average ask0.14",
+        "actual_positions": {
+          "yes94_observer": {"entry_status": "PAPER_ENTRY", "canonical_lifecycle_owner": false, "realized_tp_usd": 0.0},
+          "no96_causal_candidate": {"opened_at_utc": "2026-08-18T17:50:38+00:00", "entry_price": 0.29, "entry_cash_usd": 1.0, "closed_at_utc": "2026-08-18T21:50:37+00:00", "status": "closed_tp_25_depth_proven", "realized_paper_tp_usd": 2.196155},
+          "yes98_early_forecast": {"entry_average_ask": 0.23, "entry_total_cost_usd": 1.0385, "status": "OPEN_NO_EVIDENCE_MARK"}
+        },
+        "screenshot_sha256": "7793683e0533b0d8a93e5d9c69409f810128afdaaf3fe8ead4f008f0ede284fd"
+      },
+      "outcome": {
+        "observed_graph": "94–95°F traded roughly5–25% through most of the visible history, then rose in steps to100%",
+        "official_status": "pending",
+        "official_winner": "not independently finalized; Polymarket displays94–95°F at100% and wu_fast provisional maximum is95°F",
+        "actual_observer_paper_position_94_95f": true,
+        "actual_canonical_position_94_95f": false,
+        "realized_paper_tp_yes94_usd": 0.0,
+        "realized_paper_tp_no96_usd": 2.196155,
+        "open_mark_yes98_usd": "NO_EVIDENCE missing bid",
+        "real_order_sent": false,
+        "opportunity_status": "YES94 captured and executable in observer but orphaned from canonical lifecycle; separate NO96 paper TP realized",
+        "deduplication_note": "YES94 observer, NO96 TP and YES98 forecast leg are one KHOU18 station-day economic risk and must not be added as independent strategy profits",
+        "repair_test_status": "supports receiver detection and execution capture; canonical ownership handoff still failed"
+      },
+      "training_question": "Will the post-boundary canonical lifecycle own causal YES94 at the first executable14c receipt while the separate NO96 hedge/rotation remains economically deduplicated and official settlement remains isolated?"
+    },
+    {
+      "id": "denver-2026-08-18-early-yes88-captured-opposite-no88-conflict",
+      "city": "Денвер",
+      "market_date": "2026-08-18",
+      "station_icao": "KBKF",
+      "contract": {
+        "native_unit": "F",
+        "raw_bucket_labels": ["77°F or below", "78–79°F", "80–81°F", "88–89°F"],
+        "range_semantics": "two-degree Fahrenheit ranges plus lower tail; visible screenshot subset",
+        "graph_winner": "88–89°F displayed99.9% on Polymarket",
+        "settlement_source": "Weather Underground Daily Observations for Buckley Space Force Base / KBKF"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T04:33:37+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "America/Denver",
+          "value": "EARLY_FORECAST_VALUE paper entry2026-08-18 02:11:46 local; screenshot2026-08-18 22:33:37 local"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps; 88–89°F stays roughly10–25% before a late stair-step to99.9%"
+        }
+      },
+      "weather_before_move": {
+        "status": "PARTIAL forecast-only early capture; official WU Daily Observations final pending and runtime sources conflict",
+        "required": ["official finalized KBKF Daily Observations closeout", "receipt-timed causal weather basis for the early forecast entry", "canonical lifecycle ownership receipt for88–89°F"],
+        "known": {
+          "early_entry_strategy": "EARLY_FORECAST_VALUE",
+          "wu_fast_provisional_max_f": 87.0,
+          "wu_fast_status": "provisional_history_missing",
+          "us_official_snapshot_max_c": 31.2,
+          "us_official_verification_ready": false,
+          "source_conflict": "WU fast87°F versus US official snapshot31.2°C/about88.2°F and displayed market winner88–89°F"
+        }
+      },
+      "market_microstructure": {
+        "bid": "latest executable YES88–89 bid0.999 at2026-08-19T04:45:45Z",
+        "ask": "entry average ask0.14285714 at2026-08-18T08:11:46Z",
+        "depth": {
+          "latest_bid_depth_usd": 3564.5596,
+          "entry_fill_shares": 7.0,
+          "entry_total_cost_usd": 1.04286
+        },
+        "fee": {
+          "entry_fee_usd": 0.04286,
+          "quick_exit_net_proceeds_usd": 6.99265
+        },
+        "entry": {
+          "opened_at_utc": "2026-08-18T08:11:46.507264+00:00",
+          "average_ask": 0.14285714,
+          "shares": 7.0,
+          "principal_usd": 1.0,
+          "fee_usd": 0.04286,
+          "total_cost_usd": 1.04286,
+          "execution_mode": "REVERSIBLE_TAKER"
+        },
+        "latest_executable_mark": {
+          "captured_at_utc": "2026-08-19T04:45:45+00:00",
+          "best_bid": 0.999,
+          "bid_depth_usd": 3564.5596,
+          "quick_exit_net_proceeds_usd": 6.99265,
+          "unrealized_pnl_usd": 5.94979
+        },
+        "actual_positions": {
+          "yes88_89_early_forecast": {"status": "OPEN", "realized_paper_tp_usd": 0.0, "canonical_lifecycle_owner": false},
+          "no88_89_causal_candidate": {"status": "OPEN", "opened_at_utc": "2026-08-18T22:20:37+00:00", "entry_price": 0.18, "entry_cash_usd": 1.0, "latest_observed_paper_pnl_usd": -1.035722},
+          "canonical_bucket84_lifecycle": {"status": "REJECTED", "quote_at_utc": "2026-08-18T17:12:22+00:00", "average_price": 0.01122625}
+        },
+        "screenshot_sha256": "10bbe0dcadbfbc9cb47911ddb657af9ec38e6789382143c1307301c8eca6b5f6"
+      },
+      "outcome": {
+        "observed_graph": "88–89°F traded roughly10–25% through most of the visible history and then repriced in late steps to99.9%",
+        "official_status": "pending",
+        "official_winner": "not independently finalized; Polymarket displays88–89°F at99.9%",
+        "actual_paper_position_88_89f": true,
+        "actual_canonical_position_88_89f": false,
+        "realized_paper_tp_yes88_89_usd": 0.0,
+        "open_executable_mark_yes88_89_usd": 5.94979,
+        "overlapping_open_mark_no88_89_usd": -1.035722,
+        "real_order_sent": false,
+        "opportunity_status": "captured and executable in early-forecast paper portfolio; canonical lifecycle did not own the winner and a later strategy opened the opposite side",
+        "deduplication_note": "YES88–89 and NO88–89 are opposing claims on one KBKF18 token risk and must never be added as independent profits",
+        "repair_test_status": "supports early receiver capture; weakens unified ownership and exposes a new opposite-side arbitration gap"
+      },
+      "training_question": "Will one station-day-token economic owner preserve the early executable YES88–89 position, reject or explicitly net a later contradictory NO88–89 proposal, and keep official settlement, realized TP and open mark separate?"
+    },
+    {
+      "id": "taipei-2026-08-19-proven-32c-receipt-missed-yes32-adverse-no32",
+      "city": "Тайбэй (Songshan)",
+      "market_date": "2026-08-19",
+      "station_icao": "RCSS",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["26°C or below", "27°C", "28°C", "29°C", "30°C", "31°C", "32°C", "33°C", "34°C", "35°C", "36°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "32°C displayed99% at capture; local day and official settlement still open",
+        "settlement_source": "Weather Underground Daily Observations/history for RCSS Taipei Songshan"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T07:46:15+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "Asia/Taipei",
+          "value": "YES31 entry07:12 and TP09:36; RCSS32 observed10:00 and first seen10:20; NO32 opened11:40; screenshot15:46"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps; exact causal clocks from retained server books"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN same-generation settlement-station max32 plus YES32 book; terminal stop at32 and official final pending",
+        "required": [
+          "finalized RCSS Weather Underground Daily Observations closeout",
+          "official Polymarket resolution",
+          "frozen consumer replay showing selected monotonic max and ownership decision"
+        ],
+        "known": {
+          "station_day_max_native": 32.0,
+          "station_day_max_observed_at_utc": "2026-08-19T02:00:00+00:00",
+          "station_day_max_first_seen_at_utc": "2026-08-19T02:20:10+00:00",
+          "proven_book_capture_at_utc": "2026-08-19T02:20:46+00:00",
+          "settlement_source_identity_status": "PROVEN",
+          "later_no32_operational_max_c": 31.0,
+          "later_no32_aviation_high_water_c": 32.0,
+          "later_no32_physical_bucket_state": "below_bucket from lower operational source"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES32 0.30 at02:20:46Z;0.29 at03:15:46Z;0.996 at07:50:50Z",
+        "ask": "YES32 0.35 at02:20:46Z and03:15:46Z;0.62 at03:25:46Z;0.999 at07:50:50Z",
+        "depth": {
+          "yes32_best_ask_size_shares_at_proven32": 69.83,
+          "yes32_ask_depth_usd_at_proven32": 12238.2648,
+          "minimum_shares": 5.0,
+          "minimum_five_share_principal_usd": 1.75,
+          "minimum_five_share_entry_status": "executable"
+        },
+        "fee": {
+          "paper_fee_rate": 0.05,
+          "counterfactual_entry_fee_usd": 0.056875,
+          "counterfactual_exit_fee_at_bid_0_996_usd": 0.000996,
+          "counterfactual_after_fee_pnl_usd": 3.172129
+        },
+        "actual_positions": {
+          "yes31_transition": {"status": "CLOSED_TP25_AFTER_CAUSAL_HIT", "entry_average_ask": 0.1, "realized_paper_pnl_usd": 0.4878},
+          "yes32": {"actual_position": false, "counterfactual_only": true},
+          "no32_causal_candidate": {"status": "open", "opened_at_utc": "2026-08-19T03:40:47+00:00", "entry_price": 0.35, "latest_open_mark_pnl_usd": -1.027071},
+          "yes30_operator": {"status": "OPEN", "opened_at_utc": "2026-08-18T23:06:38.726138+00:00", "entry_average_ask": 0.017, "latest_mark": "NO_EVIDENCE"}
+        },
+        "screenshot_sha256": "80bfd6f9b681e8345427f39efea7420a2ea178a6a3a521f1e2497ae3e6814e9d"
+      },
+      "outcome": {
+        "observed_graph": "32°C displayed99%;33°C traded roughly35–50% for much of the visible history and collapsed near0%;34°C and ≥36°C ended below1%",
+        "official_status": "pending",
+        "official_winner": "pending; Polymarket displayed leader32°C only",
+        "actual_paper_position_32c": false,
+        "realized_paper_tp_yes31_usd": 0.4878,
+        "realized_paper_tp_yes32_usd": 0.0,
+        "open_mark_no32_usd": -1.027071,
+        "open_mark_yes30_usd": "NO_EVIDENCE",
+        "real_order_sent": false,
+        "opportunity_status": "YES31 captured; YES32 missed by consumer/ownership after causal receipt and executable book; later adverse NO32 captured",
+        "deduplication_note": "YES31 TP, missed YES32 counterfactual, NO32 open mark and YES30 owner are overlapping RCSS19 strategies and must not be added",
+        "repair_test_status": "same-generation receipt/book repair supported; downstream monotonic-source consumer and canonical ownership forward_pending"
+      },
+      "training_question": "Will a PROVEN settlement-station high-water replace any lower operational max in the same consumer generation, create one canonical reached-bucket paper owner when execution is valid, and quarantine model-below NO without weakening source safeguards?"
+    },
+    {
+      "id": "shenzhen-2026-08-19-late-35c-receipt-invalidated-adverse-no35",
+      "city": "Шэньчжэнь / Lau Fau Shan",
+      "market_date": "2026-08-19",
+      "station_icao": "ZGSZ",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["27°C or below", "28°C", "29°C", "30°C", "31°C", "32°C", "33°C", "34°C", "35°C", "36°C", "37°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "35°C displayed97% at capture; local day and official settlement still open",
+        "settlement_source": "Weather Underground Daily Observations/history for ZGSZ; exact intraday observation identity 45035 / Lau Fau Shan"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T08:02:11+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "Asia/Shanghai",
+          "value": "Lau Fau Shan35 observed13:00, first retained by collector14:35; screenshot16:02"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps; exact causal clocks from retained server books"
+        }
+      },
+      "weather_before_move": {
+        "status": "PARTIAL: valid normalized Lau Fau Shan35 rows retained but whole receipt invalidated; official WU history final pending",
+        "required": [
+          "finalized ZGSZ Weather Underground Daily Observations closeout",
+          "official Polymarket resolution",
+          "frozen replay after row-level missing-temperature quarantine"
+        ],
+        "known": {
+          "settlement_observation_id": "45035",
+          "settlement_observation_name": "Lau Fau Shan",
+          "max35_observed_at_utc": "2026-08-19T05:00:00+00:00",
+          "max35_first_journaled_at_utc": "2026-08-19T06:35:09+00:00",
+          "valid_35_rows": ["2026-08-19T13:00:00+08:00", "2026-08-19T14:00:00+08:00", "2026-08-19T15:00:00+08:00"],
+          "collector_status": "NO_EVIDENCE",
+          "collector_rejection": "observation_temperature_missing",
+          "frozen_station_day_max_native": 32.0,
+          "operational_running_daily_max_c": 34.0,
+          "official_history_status": "row_missing/provisional"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES35 0.47 at05:55;0.81 at06:10;0.78 at06:35;0.93 at06:45;0.97 at08:00",
+        "ask": "YES35 fill1usd0.63479468 at05:55;0.86 at06:10;0.87 at06:35;0.94 at06:45;0.98 at08:00",
+        "depth": {
+          "yes35_best_ask_size_shares_at_first_retained35": 14.0,
+          "yes35_ask_depth_usd_at_first_retained35": 675.0584,
+          "minimum_shares": 5.0,
+          "minimum_five_share_principal_usd_at_0_87": 4.35,
+          "minimum_five_share_entry_status": "executable"
+        },
+        "fee": {
+          "paper_fee_rate": 0.05,
+          "counterfactual_entry_fee_usd_at_0_87": 0.028275,
+          "counterfactual_exit_fee_at_bid_0_97_usd": 0.007275,
+          "counterfactual_after_fee_pnl_usd": 0.46445
+        },
+        "actual_positions": {
+          "yes30_transition": {"status": "ACTIVE", "entry_average_ask": 0.04310345, "last_proven_executable_mark_at_utc": "2026-08-19T03:26:04+00:00", "last_proven_executable_open_mark_usd": -0.98171, "realized_paper_tp_usd": 0.0},
+          "yes35": {"actual_position": false, "counterfactual_only": true},
+          "no35_causal_candidate": {"status": "open_shadow_ledger", "opened_at_utc": "2026-08-19T06:15:55+00:00", "entry_price": 0.14, "latest_open_mark_pnl_usd": -0.907143},
+          "no29_operator_owner": {"status": "OPEN", "opened_at_utc": "2026-08-18T16:16:37.648162+00:00", "entry_average_ask": 0.985, "latest_quick_exit_open_mark_usd": 0.0134132}
+        },
+        "screenshot_sha256": "c42e11d4475c2dbecf082b15c87cdf336b26ab4c38a61fc6b739b995882bc38d"
+      },
+      "outcome": {
+        "observed_graph": "35°C rose from a long roughly5–25% region into late steps near50%,85% and97%;36°C ended5.3%; tails ended below1%",
+        "official_status": "pending",
+        "official_winner": "pending; Polymarket displayed leader35°C only",
+        "actual_paper_position_35c": false,
+        "realized_paper_tp_yes35_usd": 0.0,
+        "open_mark_no35_usd": -0.907143,
+        "last_proven_open_mark_yes30_usd": -0.98171,
+        "open_mark_no29_usd": 0.0134132,
+        "real_order_sent": false,
+        "opportunity_status": "pre-hit YES35 not owned; reached35 receipt was retained but invalidated; adverse NO35 opened in research ledger and canonical conflict gate blocked replacement",
+        "deduplication_note": "YES30, counterfactual YES35, NO35 and NO29 are overlapping ZGSZ19 strategies and must not be added; all listed PnL except explicit realized TP is open mark or counterfactual",
+        "repair_test_status": "local row-quarantine and receipt-to-book replay proven; degraded/reached exact-NO admission and blocked-proposal accounting proven locally; server68 activation and independent forward receipts pending"
+      },
+      "training_question": "Will a collector quarantine only malformed observation rows, preserve valid exact-station high-water35, block model-below NO35 once reached evidence exists, and transfer one canonical paper owner without changing the active cohort?"
     }
   ]
 }

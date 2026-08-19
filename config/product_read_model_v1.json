@@ -3,6 +3,7 @@
   "contract_id": "polymeteo_product_read_model_v1",
   "sources": {
     "canonical_lifecycle": "outputs/unified_opportunity_lifecycle_v2/latest.json",
+    "paper_exposure_conflict_gate": "outputs/paper_exposure_conflict_gate_v1/latest.json",
     "runtime_identity": "outputs/runtime_code_identity/latest.json",
     "runtime_topology": "outputs/runtime_topology_audit/latest.json"
   },
@@ -11,6 +12,11 @@
     "require_positive_result_without_largest_winner": true,
     "overlapping_strategy_totals_forbidden": true,
     "official_tp_and_open_mark_must_remain_separate": true
+  },
+  "execution_boundary": {
+    "paper_exposure_conflict_gate_required": true,
+    "one_station_day_owner_required": true,
+    "replacement_requires_canonical_lifecycle": true
   },
   "consumers": {
     "website_read_only": true,

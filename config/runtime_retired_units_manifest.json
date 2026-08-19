@@ -164,6 +164,13 @@
       "reason": "selector consumed the retired closeout-only lab and produced zero new Cycle 6 selections",
       "history_preserved": true,
       "state_sha256": "0623093c89527a99489225ee5e7eace713d5e64e728eb638d3bbe8fcafc2b8f6"
+    },
+    {
+      "timer": "polymeteo-b05-narrow-shadow.timer",
+      "service": "polymeteo-b05-narrow-shadow.service",
+      "retired_at_utc": "2026-08-18T18:53:00+00:00",
+      "reason": "legacy shadow timer had no frozen cohort config or recoverable threshold; inventing a threshold would rewrite the historical cohort",
+      "history_preserved": true
     }
   ],
   "safety": {

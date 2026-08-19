@@ -29,6 +29,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.atomic_probability_passport import build_atomic_probability_passport
+from core.city_passport_v2 import causal_context as city_passport_causal_context
 from forecast.normal_bucket_probabilities import (
     load_normal_error_calibration,
     load_run_matched_normal_error_calibration,
@@ -413,6 +414,7 @@ def process_request(
     workers: int,
     timeout: float,
     timing: Path | None = None,
+    city_passport: Path | None = None,
     ladder_capture: Callable[..., dict[str, Any]] = capture_ladder,
     atomic_builder: Callable[[dict[str, Any], datetime], dict[str, Any]] = build_atomic,
     source_sync_retry_attempts: int = SOURCE_SYNC_RETRY_ATTEMPTS,
@@ -438,6 +440,7 @@ def process_request(
     capture_dir = output_dir / "captures" / request_id
     books_dir = capture_dir / "books"
     try:
+        city_passport_report = read_state(city_passport) if city_passport is not None else {}
         attempts = max(1, min(int(source_sync_retry_attempts), 3))
         retry_delay = max(0.0, min(float(source_sync_retry_delay_seconds), 30.0))
         capture_attempts: list[dict[str, Any]] = []
@@ -447,6 +450,7 @@ def process_request(
         event: dict[str, Any] | None = None
         status = "NO_EVIDENCE"
         reasons: list[str] = []
+        city_context: dict[str, Any] = {}
         for attempt_index in range(attempts):
             attempt_reference = reference if attempt_index == 0 else clock()
             if attempt_reference.tzinfo is None:
@@ -472,6 +476,16 @@ def process_request(
                 (books_dir / "latest.json").read_text(encoding="utf-8")
             )
             atomic = atomic_builder(source, attempt_reference)
+            city_context = city_passport_causal_context(
+                city_passport_report,
+                station=station,
+                captured_at=attempt_reference,
+            )
+            # Explanatory context is attached only after the atomic weather and
+            # market snapshot has been built.  validate_atomic() deliberately
+            # does not read it, so passport knowledge cannot affect roles,
+            # source status, bucket selection, gates, sizing, or cohort state.
+            atomic["city_passport_v2_context"] = city_context
             atomic["event_trigger"] = {
                 "schema_version": REQUEST_SCHEMA_VERSION,
                 "request_id": request_id,
@@ -512,6 +526,7 @@ def process_request(
             "ladder_latest": source,
             "atomic_probability_passport": atomic,
             "peak_timing_snapshot": timing_snapshot,
+            "city_passport_v2_context": city_context,
             "capture_attempts": capture_attempts,
             "validation": {"status": status, "reasons": reasons},
             "safety": dict(SAFETY),
@@ -556,6 +571,8 @@ def process_request(
         "artifact": str(bundle_path),
         "artifact_compression": "gzip",
         "capture_attempt_count": len(capture_attempts),
+        "city_passport_v2_context_status": city_context.get("status"),
+        "city_passport_v2_sha256": city_context.get("passport_sha256"),
         "processed_at_utc": reference.isoformat(),
         "safety": dict(SAFETY),
     }
@@ -571,6 +588,7 @@ def run_cycle(
     workers: int = 8,
     timeout: float = 8.0,
     timing: Path | None = None,
+    city_passport: Path | None = None,
     reference: datetime | None = None,
     ladder_capture: Callable[..., dict[str, Any]] = capture_ladder,
     atomic_builder: Callable[[dict[str, Any], datetime], dict[str, Any]] = build_atomic,
@@ -626,6 +644,7 @@ def run_cycle(
             workers=workers,
             timeout=timeout,
             timing=timing,
+            city_passport=city_passport,
             ladder_capture=ladder_capture,
             atomic_builder=atomic_builder,
             source_sync_retry_attempts=source_sync_retry_attempts,
@@ -704,6 +723,10 @@ def main() -> int:
         "--timing", type=Path,
         default=ROOT / "outputs" / "peak_timing_shadow_v2" / "state.json",
     )
+    parser.add_argument(
+        "--city-passport", type=Path,
+        default=ROOT / "outputs" / "city_passport_v2" / "latest.json",
+    )
     parser.add_argument("--limit", type=int, default=MAX_REQUESTS_PER_RUN)
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--timeout", type=float, default=8.0)
@@ -722,6 +745,7 @@ def main() -> int:
         output_dir=args.output_dir,
         cache=args.cache,
         timing=args.timing,
+        city_passport=args.city_passport,
         limit=args.limit,
         workers=args.workers,
         timeout=args.timeout,

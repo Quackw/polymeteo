@@ -3,6 +3,7 @@ Description=Watch canonical inputs for Polymeteo product read model v1
 
 [Path]
 PathChanged=/opt/weather-hunt/new-chat/outputs/unified_opportunity_lifecycle_v2/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/paper_exposure_conflict_gate_v1/latest.json
 PathChanged=/opt/weather-hunt/new-chat/outputs/runtime_code_identity/latest.json
 PathChanged=/opt/weather-hunt/new-chat/outputs/runtime_topology_audit/latest.json
 Unit=weather-product-read-model-v1.service

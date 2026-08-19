@@ -102,6 +102,30 @@ def run(
     )
 
 
+def test_request_ceiling_accepts_twelve_but_never_more(tmp_path):
+    locations = paths(tmp_path)
+    stations = [
+        station for station, meta in MODULE.WU_META.items()
+        if station != "HKO" and meta.get("units") != "e"
+    ][:13]
+    rows = [target(station, date="2026-08-09") for station in stations]
+    write_targets(locations["active_targets"], *rows)
+    opener = RecordingOpener(*[
+        payload(observation(
+            observed_at="2026-08-09T09:30:00Z",
+            temp=20,
+            observation_id=MODULE.expected_identity(row["station"])[0],
+            name=MODULE.expected_identity(row["station"])[1] or row["station"],
+        ))
+        for row in rows[:12]
+    ])
+
+    result = run(tmp_path, opener, limit=99)
+
+    assert result["request_limit"] == 12
+    assert result["requests_made"] == 12
+
+
 def test_collects_exact_c_station_observations_and_appends_normalized_rows(tmp_path):
     locations = paths(tmp_path)
     write_targets(locations["active_targets"], target())
@@ -218,6 +242,73 @@ def test_zgsz_requires_every_row_to_match_lau_fau_shan(rows, expected_status, tm
         assert retained
         assert all(item["capture_validation_status"] == "NO_EVIDENCE" for item in retained)
         assert all(item["decision_influence"] is False for item in retained)
+
+
+def test_shenzhen_valid_35c_rows_survive_missing_temperature_sibling(tmp_path):
+    locations = paths(tmp_path)
+    write_targets(
+        locations["active_targets"],
+        target("ZGSZ", date="2026-08-19"),
+    )
+    missing_temperature = observation(
+        observed_at="2026-08-19T06:00:00Z",
+        temp=34,
+        observation_id="45035",
+        name="Lau Fau Shan",
+    )
+    missing_temperature["temp"] = None
+    source = payload(
+        observation(
+            observed_at="2026-08-19T05:00:00Z",
+            temp=35,
+            observation_id="45035",
+            name="Lau Fau Shan",
+        ),
+        missing_temperature,
+        observation(
+            observed_at="2026-08-19T07:00:00Z",
+            temp=35,
+            observation_id="45035",
+            name="Lau Fau Shan",
+        ),
+    )
+
+    result = run(
+        tmp_path,
+        RecordingOpener(source),
+        reference="2026-08-19T07:55:10Z",
+    )
+    row = result["station_days"]["ZGSZ|2026-08-19"]
+
+    assert row["status"] == "PROVEN"
+    assert row["payload_quality_status"] == "PROVEN_WITH_ROW_QUARANTINE"
+    assert row["reason"] == (
+        "exact_settlement_station_observations_collected_with_row_quarantine"
+    )
+    assert row["rejection_reasons"] == []
+    assert row["row_rejection_reasons"] == ["observation_temperature_missing"]
+    assert row["quarantined_row_count"] == 1
+    assert row["valid_row_count"] == 2
+    assert row["station_day_max_native"] == 35
+    assert row["station_day_max_observed_at_utc"] == "2026-08-19T05:00:00+00:00"
+    assert row["station_day_max_first_seen_at_utc"] == "2026-08-19T07:55:10+00:00"
+    assert row["settlement_source_identity_status"] == "PROVEN"
+    retained = [
+        json.loads(line)
+        for line in locations["journal_path"].read_text().splitlines()
+    ]
+    assert len(retained) == 2
+    assert all(item["capture_validation_status"] == "PROVEN" for item in retained)
+    assert all(item["capture_rejection_reasons"] == [] for item in retained)
+    assert all(
+        item["capture_payload_quality_status"] == "PROVEN_WITH_ROW_QUARANTINE"
+        for item in retained
+    )
+    assert all(
+        item["capture_row_quarantine_reasons"]
+        == ["observation_temperature_missing"]
+        for item in retained
+    )
 
 
 def test_missing_or_inconsistent_observation_name_fails_identity(tmp_path):
@@ -751,23 +842,26 @@ def test_missing_target_market_unit_fails_closed_without_request(tmp_path):
 
 def test_code_level_request_ceiling_cannot_be_raised_by_cli(tmp_path):
     locations = paths(tmp_path)
-    stations = ["CYYZ", "EDDM", "EFHK", "EGLC", "EHAM", "EPWA", "FACT", "LFPB", "LIMC"]
+    stations = [
+        station for station, meta in MODULE.WU_META.items()
+        if station != "HKO" and meta.get("units") != "e"
+    ][:13]
     write_targets(locations["active_targets"], *(target(station) for station in stations))
     responses = [
         payload(observation(
             observed_at="2026-08-09T09:00:00Z", temp=20,
             observation_id=station, name=f"name-{station}",
         ))
-        for station in sorted(stations)[:8]
+        for station in sorted(stations)[:12]
     ]
     opener = RecordingOpener(*responses)
 
     result = run(tmp_path, opener, limit=100)
 
-    assert result["request_limit"] == 8
-    assert result["hard_request_ceiling"] == 8
-    assert result["requests_made"] == 8
-    assert len(opener.urls) == 8
+    assert result["request_limit"] == 12
+    assert result["hard_request_ceiling"] == 12
+    assert result["requests_made"] == 12
+    assert len(opener.urls) == 12
 
 
 def test_stale_observation_fact_is_retained_but_freshness_is_separate(tmp_path):

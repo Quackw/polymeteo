@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodic refresh for paper exposure conflict gate v1
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=2min
+AccuracySec=10s
+Persistent=true
+Unit=weather-paper-exposure-conflict-gate-v1.service
+
+[Install]
+WantedBy=timers.target

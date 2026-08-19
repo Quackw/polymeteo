@@ -1,0 +1,27 @@
+[Unit]
+Description=Polymeteo paper exposure conflict gate v1
+After=weather-unified-opportunity-lifecycle-v2.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/STRATEGY_LEDGER.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-paper-exposure-conflict-gate-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/paper_exposure_conflict_gate_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-paper-exposure-conflict-gate-v1/builder.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_paper_exposure_conflict_gate_v1.py --contract /opt/weather-hunt/new-chat/config/paper_exposure_conflict_gate_v1.json --operator /opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1/latest.json --strategy-ledger /opt/weather-hunt/new-chat/outputs/STRATEGY_LEDGER.json --output-dir /opt/weather-hunt/new-chat/outputs/paper_exposure_conflict_gate_v1
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/paper_exposure_conflict_gate_v1
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_paper_exposure_conflict_gate_v1.py /opt/weather-hunt/new-chat/config/paper_exposure_conflict_gate_v1.json /opt/weather-hunt/new-chat/outputs/operator_paper_portfolio_v1/latest.json /opt/weather-hunt/new-chat/outputs/STRATEGY_LEDGER.json
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env
+MemoryMax=64M
+MemorySwapMax=8M
+CPUQuota=3%

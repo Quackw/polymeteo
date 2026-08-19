@@ -1,0 +1,25 @@
+[Unit]
+Description=Build mandatory read-only City Passport v2 context
+ConditionPathExists=/opt/weather-hunt/new-chat/config/city_passport_v2.json
+ConditionPathExists=/opt/weather-hunt/new-chat/docs/control_cases/city_dna_audit_v1.json
+ConditionPathExists=/opt/weather-hunt/new-chat/config/peak_timing_profiles.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/city_passport_v2
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_city_passport_v2.py --contract /opt/weather-hunt/new-chat/config/city_passport_v2.json --city-dna /opt/weather-hunt/new-chat/docs/control_cases/city_dna_audit_v1.json --peak-profiles /opt/weather-hunt/new-chat/config/peak_timing_profiles.json --output /opt/weather-hunt/new-chat/outputs/city_passport_v2/latest.json
+Nice=19
+CPUQuota=2%
+MemoryMax=64M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/forecast /opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/config/city_passport_v2.json /opt/weather-hunt/new-chat/config/peak_timing_profiles.json /opt/weather-hunt/new-chat/docs/control_cases/city_dna_audit_v1.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env
+

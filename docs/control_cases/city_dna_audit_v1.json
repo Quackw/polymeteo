@@ -1,0 +1,4500 @@
+{
+  "classification_contract": {
+    "BASE": "enough evidence for study, not proof of profit",
+    "EDGE": "at least two documented executable events and at least one captured case",
+    "NOISY": "repeated false-leader/transient/reversal evidence",
+    "NO_EVIDENCE": "insufficient direct evidence",
+    "PROBLEM_EDGE_NOT_CONVERTED": "repeated executable/lifecycle misses coexist with executable opportunity evidence"
+  },
+  "decision_influence": false,
+  "economic_contract": {
+    "official_settlement": "reported separately",
+    "open_mark": "reported separately",
+    "raw_learning_pnl": "non-deduplicated diagnostic only; never used for classification",
+    "realized_paper_tp": "reported separately"
+  },
+  "generated_at_utc": "2026-08-18T20:24:40+00:00",
+  "paper_only": true,
+  "rows": [
+    {
+      "city": "Хельсинки",
+      "city_aliases": [
+        "helsinki",
+        "хельсинки"
+      ],
+      "city_key": "EFHK",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 1,
+      "learning": {
+        "closed_official_raw": 27,
+        "hold_pnl_usd_raw_non_deduplicated": -6.2052,
+        "learning_ready": 11,
+        "losses_raw": 15,
+        "positions_raw": 104,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4444,
+        "wins_raw": 12
+      },
+      "lifecycle_gap_cases": 2,
+      "live_order_allowed": false,
+      "movement_cases": 3,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 6,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.649,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 4,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 5,
+      "psf_case_ids": [
+        "helsinki-2026-07-24",
+        "helsinki-2026-08-11-reached-18c-market-overshoot-19c",
+        "helsinki-2026-08-13-missed-19c-upper-surface-transient-18c-tp",
+        "helsinki-2026-08-17-captured-22c-low-entry-and-21c-transient",
+        "helsinki-2026-08-18-final-20c-minimum-handoff"
+      ],
+      "psf_dates": [
+        "2026-07-24",
+        "2026-08-11",
+        "2026-08-13",
+        "2026-08-17",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "2_of_2_helsinki_controls_support_settlement_anchored_reached_bucket_priority_forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "broad atomic jump capture supported"
+        },
+        {
+          "count": 1,
+          "label": "Cycle6/lag coverage weakened"
+        },
+        {
+          "count": 1,
+          "label": "TP lifecycle attachment failed or absent"
+        },
+        {
+          "count": 1,
+          "label": "historical case predates exact/generic activation"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "EFHK",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 1,
+        "passport_rows": 123,
+        "top_error_labels": [
+          {
+            "count": 122,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Стамбул",
+      "city_aliases": [
+        "istanbul",
+        "стамбул"
+      ],
+      "city_key": "LTFM",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 1,
+      "executable_miss_cases": 1,
+      "learning": {
+        "closed_official_raw": 28,
+        "hold_pnl_usd_raw_non_deduplicated": -12.4095,
+        "learning_ready": 17,
+        "losses_raw": 17,
+        "positions_raw": 107,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3929,
+        "wins_raw": 11
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.445,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 2,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "EDGE",
+      "psf_case_count": 5,
+      "psf_case_ids": [
+        "istanbul-2026-07-23",
+        "istanbul-2026-08-11-noaa-late-step-27c",
+        "istanbul-2026-08-13-reached-27c-captured-before-whipsaw",
+        "istanbul-2026-08-17-pre-rotation-lag-25c-capture",
+        "istanbul-2026-08-18-late-30-to-31-reversal"
+      ],
+      "psf_dates": [
+        "2026-07-23",
+        "2026-08-11",
+        "2026-08-13",
+        "2026-08-17",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "source-authorized reached receiver and executable price recheck supported"
+        },
+        {
+          "count": 1,
+          "label": "physical exposure dedupe still required for reporting"
+        },
+        {
+          "count": 1,
+          "label": "pre-rotation lag receiver supported by first causal window"
+        },
+        {
+          "count": 1,
+          "label": "profit forward_pending and winner concentration 100%"
+        },
+        {
+          "count": 1,
+          "label": "adaptive minimum supported"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "LTFM",
+      "traits": [
+        "EDGE_CANDIDATE",
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 4,
+        "passport_rows": 106,
+        "top_error_labels": [
+          {
+            "count": 102,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 4,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Гуанчжоу / Baiyun",
+      "city_aliases": [
+        "guangzhou / baiyun",
+        "гуанчжоу / baiyun"
+      ],
+      "city_key": "ZGGG",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 23,
+        "hold_pnl_usd_raw_non_deduplicated": 1.0701,
+        "learning_ready": 10,
+        "losses_raw": 13,
+        "positions_raw": 42,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4348,
+        "wins_raw": 10
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 3,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.744,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 2,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 4,
+      "primary_class": "NOISY",
+      "psf_case_count": 5,
+      "psf_case_ids": [
+        "guangzhou-2026-08-17-34c-positive-edge-min-order-near-miss",
+        "guangzhou-2026-08-14-33c-false-leader-34c-authority-lag",
+        "guangzhou-2026-08-12-early-40c-value-trap-missed-39c",
+        "guangzhou-2026-08-13-run-consensus-35c-capture-and-contradictory-no35",
+        "guangzhou-2026-08-18-missed-34c-minimum-upper-35c-36c"
+      ],
+      "psf_dates": [
+        "2026-08-12",
+        "2026-08-13",
+        "2026-08-14",
+        "2026-08-17",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "execution guard supported"
+        },
+        {
+          "count": 1,
+          "label": "min-order exact-topup diagnostic forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "source-authority guard supported"
+        },
+        {
+          "count": 1,
+          "label": "max-advance candidate refresh and receipt/book pairing forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "same_bucket_opposite_side_coherence_forward_pending"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "ZGGG",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 0,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 0,
+        "passport_rows": 105,
+        "top_error_labels": [
+          {
+            "count": 105,
+            "label": "awaiting_official_result"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Веллингтон",
+      "city_aliases": [
+        "wellington",
+        "веллингтон"
+      ],
+      "city_key": "NZWN",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 1,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 20,
+        "hold_pnl_usd_raw_non_deduplicated": 2.3608,
+        "learning_ready": 5,
+        "losses_raw": 6,
+        "positions_raw": 77,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.7,
+        "wins_raw": 14
+      },
+      "lifecycle_gap_cases": 2,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 6,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.674,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 3,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 4,
+      "psf_case_ids": [
+        "wellington-2026-08-14-reached-13c-paper-capture",
+        "wellington-2026-07-25",
+        "wellington-2026-08-15-false-12c-leader-missed-13c",
+        "wellington-2026-08-18-missed-12c-minimum-wrong-13c"
+      ],
+      "psf_dates": [
+        "2026-07-25",
+        "2026-08-14",
+        "2026-08-15",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "PRICE_RECHECK_REACHED supported on one pre-cycle4 case"
+        },
+        {
+          "count": 1,
+          "label": "independent official forward cohort still required"
+        },
+        {
+          "count": 1,
+          "label": "Cycle5 not fairly testable because activation followed the move"
+        },
+        {
+          "count": 1,
+          "label": "fixed-$1 blocker supported"
+        },
+        {
+          "count": 1,
+          "label": "adaptive bridge coverage gap found"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "NZWN",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "NOISY_REVERSAL_PRONE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 1,
+        "officially_closed_rows": 4,
+        "passport_rows": 102,
+        "top_error_labels": [
+          {
+            "count": 98,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 4,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 1,
+            "label": "latest_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Токио",
+      "city_aliases": [
+        "tokyo",
+        "токио"
+      ],
+      "city_key": "RJTT",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 1,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 36,
+        "hold_pnl_usd_raw_non_deduplicated": -2.3415,
+        "learning_ready": 13,
+        "losses_raw": 18,
+        "positions_raw": 120,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.5,
+        "wins_raw": 18
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 3,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.664,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 2,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 3,
+      "primary_class": "NOISY",
+      "psf_case_count": 4,
+      "psf_case_ids": [
+        "tokyo-2026-08-14-31c-early-capture-and-final-reprice",
+        "tokyo-2026-07-24",
+        "tokyo-2026-08-12-run-consensus-29c-hotter-reentry",
+        "tokyo-2026-08-15-missed-29c-source-lag-transient-30c-tp"
+      ],
+      "psf_dates": [
+        "2026-07-24",
+        "2026-08-12",
+        "2026-08-14",
+        "2026-08-15"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "early capture supported"
+        },
+        {
+          "count": 1,
+          "label": "post-cycle4 and official replication pending"
+        },
+        {
+          "count": 1,
+          "label": "reached receiver supported at observation level"
+        },
+        {
+          "count": 1,
+          "label": "Cycle5 not fairly testable"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "RJTT",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 1,
+        "passport_rows": 96,
+        "top_error_labels": [
+          {
+            "count": 95,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Шэньчжэнь",
+      "city_aliases": [
+        "shenzhen / bao'an",
+        "шэньчжэнь"
+      ],
+      "city_key": "ZGSZ",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 55,
+        "hold_pnl_usd_raw_non_deduplicated": -16.6408,
+        "learning_ready": 15,
+        "losses_raw": 34,
+        "positions_raw": 149,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3818,
+        "wins_raw": 21
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 7,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.859,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "NOISY",
+      "psf_case_count": 4,
+      "psf_case_ids": [
+        "shenzhen-2026-07-24",
+        "shenzhen-2026-08-11-lau-fau-shan-37c-heating-momentum",
+        "shenzhen-2026-08-12-36c-persistent-value-reprice",
+        "shenzhen-2026-08-13-missed-36c-stale-source-35c-trap"
+      ],
+      "psf_dates": [
+        "2026-07-24",
+        "2026-08-11",
+        "2026-08-12",
+        "2026-08-13"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "v3_blocks_but_legacy_writer_not_closed"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "ZGSZ",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 4,
+        "passport_rows": 136,
+        "top_error_labels": [
+          {
+            "count": 132,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 4,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 3,
+            "label": "official_winning_bucket_not_joined"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Лондон",
+      "city_aliases": [
+        "london",
+        "лондон"
+      ],
+      "city_key": "EGLC",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 1,
+      "learning": {
+        "closed_official_raw": 34,
+        "hold_pnl_usd_raw_non_deduplicated": -9.8949,
+        "learning_ready": 14,
+        "losses_raw": 21,
+        "positions_raw": 125,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3824,
+        "wins_raw": 13
+      },
+      "lifecycle_gap_cases": 3,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 3,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.52,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 3,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "london-2026-08-13-missed-34c-top2-36c-source-conflict",
+        "london-2026-08-17-captured-27c-broad-slot-lock-false-28c",
+        "london-2026-08-18-early-26c-capture-lifecycle-27c-overshoot"
+      ],
+      "psf_dates": [
+        "2026-08-13",
+        "2026-08-17",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "central_bucket_value_receiver_and_station_day_netting_forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "unified lifecycle-v2 source-role barrier not_tested"
+        },
+        {
+          "count": 1,
+          "label": "new causal orchestrator not_tested because correct YES26 receipt predates its activation boundary"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "EGLC",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 5,
+        "passport_rows": 132,
+        "top_error_labels": [
+          {
+            "count": 127,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 5,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "official_winning_bucket_not_joined"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Амстердам",
+      "city_aliases": [
+        "amsterdam",
+        "амстердам"
+      ],
+      "city_key": "EHAM",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 27,
+        "hold_pnl_usd_raw_non_deduplicated": -4.9238,
+        "learning_ready": 13,
+        "losses_raw": 15,
+        "positions_raw": 136,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4444,
+        "wins_raw": 12
+      },
+      "lifecycle_gap_cases": 2,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 2,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.335,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "amsterdam-2026-07-24",
+        "amsterdam-2026-08-13-missed-33c-late-settlement-receipt",
+        "amsterdam-2026-08-17-missed-21c-stale-20c-bottom-entry"
+      ],
+      "psf_dates": [
+        "2026-07-24",
+        "2026-08-13",
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "source identity supported"
+        },
+        {
+          "count": 1,
+          "label": "reached detector supported but timing weakened"
+        },
+        {
+          "count": 1,
+          "label": "immediate max-advance capture forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "adaptive minimum execution supported"
+        },
+        {
+          "count": 1,
+          "label": "arrival-lag guard and unified TP lifecycle forward_pending"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "EHAM",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 1,
+        "passport_rows": 107,
+        "top_error_labels": [
+          {
+            "count": 106,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Варшава",
+      "city_aliases": [
+        "warsaw",
+        "варшава"
+      ],
+      "city_key": "EPWA",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 1,
+      "learning": {
+        "closed_official_raw": 41,
+        "hold_pnl_usd_raw_non_deduplicated": -9.1511,
+        "learning_ready": 24,
+        "losses_raw": 26,
+        "positions_raw": 143,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3659,
+        "wins_raw": 15
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 15,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.455,
+          "movement_class": "frequent_leader_flip",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "NOISY",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "warsaw-2026-07-24",
+        "warsaw-2026-08-12-wu-fast-23c-vs-settlement-22c",
+        "warsaw-2026-08-18-adaptive-19c-tp-captured-final-21c"
+      ],
+      "psf_dates": [
+        "2026-07-24",
+        "2026-08-12",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "failed_source_authority_guard"
+        },
+        {
+          "count": 1,
+          "label": "adaptive minimum supported forward"
+        },
+        {
+          "count": 1,
+          "label": "generic replacement absent"
+        },
+        {
+          "count": 1,
+          "label": "unified legacy bridge weakened"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "EPWA",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 5,
+        "passport_rows": 119,
+        "top_error_labels": [
+          {
+            "count": 114,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 5,
+            "label": "intraday:CLOUD_CLEARING"
+          },
+          {
+            "count": 5,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "official_winning_bucket_not_joined"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Гонконг",
+      "city_aliases": [
+        "hong kong",
+        "гонконг"
+      ],
+      "city_key": "HKO",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 1,
+      "learning": {
+        "closed_official_raw": 28,
+        "hold_pnl_usd_raw_non_deduplicated": -8.3541,
+        "learning_ready": 1,
+        "losses_raw": 17,
+        "positions_raw": 145,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3929,
+        "wins_raw": 11
+      },
+      "lifecycle_gap_cases": 3,
+      "live_order_allowed": false,
+      "movement_cases": 3,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 8,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.909,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "hong-kong-2026-08-17-executable-32c-hko-evidence-bridge-gap",
+        "hong-kong-2026-08-14-30c-floor-winner-vs-31c-upper-bias",
+        "hong-kong-2026-08-18-32c-rotation-wrong-29c-lock"
+      ],
+      "psf_dates": [
+        "2026-08-14",
+        "2026-08-17",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "HKO identity and atomic books supported"
+        },
+        {
+          "count": 1,
+          "label": "Cycle5/6 HKO coverage contradicted"
+        },
+        {
+          "count": 1,
+          "label": "source-specific adapter forward-pending"
+        },
+        {
+          "count": 1,
+          "label": "HKO identity safeguard worked"
+        },
+        {
+          "count": 1,
+          "label": "one-decimal floor selection and upper-bias repair forward_pending"
+        }
+      ],
+      "source_gap_cases": 3,
+      "source_passport": {},
+      "station_icao": "HKO",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "NOISY_REVERSAL_PRONE",
+        "SOURCE_FRAGILE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 2,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 3,
+        "passport_rows": 115,
+        "top_error_labels": [
+          {
+            "count": 112,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 3,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 2,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "official_winning_bucket_not_joined"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Нью-Йорк",
+      "city_aliases": [
+        "nyc / laguardia",
+        "нью-йорк"
+      ],
+      "city_key": "KLGA",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 66,
+        "hold_pnl_usd_raw_non_deduplicated": -52.1712,
+        "learning_ready": 23,
+        "losses_raw": 55,
+        "positions_raw": 352,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.1667,
+        "wins_raw": 11
+      },
+      "lifecycle_gap_cases": 2,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 4,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.28,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 3,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "new-york-2026-08-11-early-86f-winner-false-88f-overshoot",
+        "new-york-2026-08-13-missed-86f-false-88f-upper-bias",
+        "new-york-2026-08-17-official-80f-minimum-false-82f-upper"
+      ],
+      "psf_dates": [
+        "2026-08-11",
+        "2026-08-13",
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "upper-bias recurrence supported"
+        },
+        {
+          "count": 1,
+          "label": "reached-vs-next forward paper repair pending"
+        },
+        {
+          "count": 1,
+          "label": "adaptive sizing arithmetic supported but source coverage weakened"
+        },
+        {
+          "count": 1,
+          "label": "generic repair not_tested because activated next day"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "KLGA",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 2,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 2,
+        "passport_rows": 98,
+        "top_error_labels": [
+          {
+            "count": 96,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 2,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 2,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Панама",
+      "city_aliases": [
+        "панама"
+      ],
+      "city_key": "MPMG",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 2,
+      "learning": {},
+      "lifecycle_gap_cases": 2,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "PROBLEM_EDGE_NOT_CONVERTED",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "panama-city-2026-08-14-mpmg-33c-operational-timing-calibration-gap",
+        "panama-city-2026-08-11-mpmg-coverage-omission-33c",
+        "panama-2026-08-16-executable-32c-transient-atomic-source-gap"
+      ],
+      "psf_dates": [
+        "2026-08-11",
+        "2026-08-14",
+        "2026-08-16"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "MPMG coverage and station identity repair supported"
+        },
+        {
+          "count": 1,
+          "label": "model-readiness and same-generation transition closure remain forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "atomic event-source bridge weakened"
+        },
+        {
+          "count": 1,
+          "label": "transient TP lifecycle forward-pending"
+        },
+        {
+          "count": 1,
+          "label": "adaptive minimum not applicable because $1 already met minimum"
+        }
+      ],
+      "source_gap_cases": 2,
+      "source_passport": {},
+      "station_icao": "MPMG",
+      "traits": [
+        "EDGE_CANDIDATE",
+        "LIFECYCLE_PROBLEM",
+        "SOURCE_FRAGILE"
+      ],
+      "weatherbuck": {}
+    },
+    {
+      "city": "Джидда",
+      "city_aliases": [
+        "jeddah",
+        "джидда"
+      ],
+      "city_key": "OEJN",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 34,
+        "hold_pnl_usd_raw_non_deduplicated": -5.8207,
+        "learning_ready": 14,
+        "losses_raw": 21,
+        "positions_raw": 99,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3824,
+        "wins_raw": 13
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 8,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.844,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "NOISY",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "jeddah-2026-08-11-modal-price-dislocation-40c",
+        "jeddah-2026-08-13-39c-early-capture-adjacent-overlap",
+        "jeddah-2026-08-17-captured-41c-lifecycle-superseded"
+      ],
+      "psf_dates": [
+        "2026-08-11",
+        "2026-08-13",
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "capture mechanism supported"
+        },
+        {
+          "count": 1,
+          "label": "same-station-day exposure netting forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "station-jump lifecycle bridge weakened/contradicted for multiple same-token receipts"
+        },
+        {
+          "count": 1,
+          "label": "adaptive minimum cannot test pre-boundary case"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "OEJN",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 1,
+        "passport_rows": 97,
+        "top_error_labels": [
+          {
+            "count": 96,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "intraday:CLOUD_CLEARING"
+          },
+          {
+            "count": 1,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Пусан",
+      "city_aliases": [
+        "busan",
+        "пусан"
+      ],
+      "city_key": "RKPK",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 40,
+        "hold_pnl_usd_raw_non_deduplicated": -10.0927,
+        "learning_ready": 10,
+        "losses_raw": 22,
+        "positions_raw": 106,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.45,
+        "wins_raw": 18
+      },
+      "lifecycle_gap_cases": 2,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 2,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.9285,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "busan-2026-08-17-early-26c-capture-late-settlement-print",
+        "busan-2026-08-11-price-only-dislocation-31c",
+        "busan-2026-08-18-missed-31c-step-skip-and-late-wrong-branches"
+      ],
+      "psf_dates": [
+        "2026-08-11",
+        "2026-08-17",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "atomic execution supported"
+        },
+        {
+          "count": 1,
+          "label": "Cycle6 coverage ambiguous/weakened"
+        },
+        {
+          "count": 1,
+          "label": "unified lifecycle must preserve proven TP before any reached-bucket upgrade"
+        },
+        {
+          "count": 1,
+          "label": "selector distribution forward-pending"
+        },
+        {
+          "count": 1,
+          "label": "lag v2 not_tested due post-event activation"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "RKPK",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 3,
+        "passport_rows": 123,
+        "top_error_labels": [
+          {
+            "count": 120,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 3,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 2,
+            "label": "official_winning_bucket_not_joined"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Сеул (Инчхон)",
+      "city_aliases": [
+        "seoul",
+        "сеул (инчхон)"
+      ],
+      "city_key": "RKSI",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 31,
+        "hold_pnl_usd_raw_non_deduplicated": 5.808,
+        "learning_ready": 14,
+        "losses_raw": 11,
+        "positions_raw": 123,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.6452,
+        "wins_raw": 20
+      },
+      "lifecycle_gap_cases": 2,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 13,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.749,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "seoul-2026-08-14-30c-winner-after-30-31-flips",
+        "seoul-2026-08-11-source-lag-upper-bias-33c",
+        "seoul-2026-08-18-31c-winner-late-cooling-32c-entry"
+      ],
+      "psf_dates": [
+        "2026-08-11",
+        "2026-08-14",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "recurring upper-bias mechanism supported"
+        },
+        {
+          "count": 1,
+          "label": "reached30 execution proof pending"
+        },
+        {
+          "count": 1,
+          "label": "adaptive minimum supported"
+        },
+        {
+          "count": 1,
+          "label": "phase classifier weakened"
+        },
+        {
+          "count": 1,
+          "label": "fast causal heating not_tested because activated after this entry"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "RKSI",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 2,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 2,
+        "passport_rows": 134,
+        "top_error_labels": [
+          {
+            "count": 132,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 2,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 2,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Манила",
+      "city_aliases": [
+        "manila",
+        "манила"
+      ],
+      "city_key": "RPLL",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 40,
+        "hold_pnl_usd_raw_non_deduplicated": -19.5293,
+        "learning_ready": 8,
+        "losses_raw": 26,
+        "positions_raw": 125,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.35,
+        "wins_raw": 14
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 7,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.799,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "NOISY",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "manila-2026-08-14-28c-final-jump-upper-buckets-missed",
+        "manila-2026-08-13-reached-28c-heating-gate-conflict",
+        "manila-2026-08-18-transient-28c-missed-29c-wrong-30c-lock"
+      ],
+      "psf_dates": [
+        "2026-08-13",
+        "2026-08-14",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "Aug13 reached-bucket recurrence suspected but Aug14 causal proof incomplete"
+        },
+        {
+          "count": 1,
+          "label": "forward_pending_reached_bucket_receiver_v3"
+        },
+        {
+          "count": 1,
+          "label": "lag v2 not_tested due post-event activation"
+        },
+        {
+          "count": 1,
+          "label": "reached-vs-next selector weakened"
+        },
+        {
+          "count": 1,
+          "label": "lifecycle bridge healthy for wrong30"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "RPLL",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 2,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 2,
+        "passport_rows": 137,
+        "top_error_labels": [
+          {
+            "count": 135,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 2,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 2,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Сан-Паулу",
+      "city_aliases": [
+        "sao paulo",
+        "сан-паулу"
+      ],
+      "city_key": "SBGR",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 33,
+        "hold_pnl_usd_raw_non_deduplicated": -10.1654,
+        "learning_ready": 14,
+        "losses_raw": 21,
+        "positions_raw": 78,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3636,
+        "wins_raw": 12
+      },
+      "lifecycle_gap_cases": 2,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 2,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.115,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 2,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "sao-paulo-2026-08-14-cycle4-26c-capture-post-lock-27c-reentry",
+        "sao-paulo-2026-08-11-peak-transition-18c-price-recheck",
+        "sao-paulo-2026-08-17-missed-29c-early-23c-and-lag-27c-lock"
+      ],
+      "psf_dates": [
+        "2026-08-11",
+        "2026-08-14",
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "early exact capture and execution supported"
+        },
+        {
+          "count": 1,
+          "label": "post-lock upper re-entry protection weakened"
+        },
+        {
+          "count": 1,
+          "label": "official and independent replication pending"
+        },
+        {
+          "count": 1,
+          "label": "unified lifecycle-v2 upgrade not_tested"
+        },
+        {
+          "count": 1,
+          "label": "pre-rotation lag selection weakened"
+        }
+      ],
+      "source_gap_cases": 2,
+      "source_passport": {},
+      "station_icao": "SBGR",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "NOISY_REVERSAL_PRONE",
+        "SOURCE_FRAGILE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 4,
+        "passport_rows": 124,
+        "top_error_labels": [
+          {
+            "count": 120,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 4,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Москва",
+      "city_aliases": [
+        "moscow",
+        "москва"
+      ],
+      "city_key": "UUWW",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 33,
+        "hold_pnl_usd_raw_non_deduplicated": -11.4052,
+        "learning_ready": 16,
+        "losses_raw": 20,
+        "positions_raw": 90,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3939,
+        "wins_raw": 13
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 4,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.6,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "BASE",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "moscow-2026-07-23",
+        "moscow-2026-08-11-multi-degree-receiver-26c",
+        "moscow-2026-08-13-14c-source-conflict-whipsaw"
+      ],
+      "psf_dates": [
+        "2026-07-23",
+        "2026-08-11",
+        "2026-08-13"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "forward_pending_fail_closed_special_source_authority_and_market_source_divergence"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "UUWW",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 2,
+        "officially_closed_rows": 4,
+        "passport_rows": 133,
+        "top_error_labels": [
+          {
+            "count": 129,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 4,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 2,
+            "label": "latest_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Циндао",
+      "city_aliases": [
+        "qingdao",
+        "циндао"
+      ],
+      "city_key": "ZSQD",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 33,
+        "hold_pnl_usd_raw_non_deduplicated": -1.9607,
+        "learning_ready": 11,
+        "losses_raw": 16,
+        "positions_raw": 113,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.5152,
+        "wins_raw": 17
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 2,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.629,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "BASE",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "qingdao-2026-08-14-captured-32c-tp-shadow-33c-flip",
+        "qingdao-2026-07-24",
+        "qingdao-2026-08-12-missed-32c-stale-timing-cheap-33c"
+      ],
+      "psf_dates": [
+        "2026-07-24",
+        "2026-08-12",
+        "2026-08-14"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "station-jump next-degree detection supported"
+        },
+        {
+          "count": 1,
+          "label": "PRE_REACHED_NEXT_DEGREE_FLIP not tested because activation boundary was later"
+        },
+        {
+          "count": 1,
+          "label": "official pending"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "ZSQD",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 5,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 1,
+        "officially_closed_rows": 9,
+        "passport_rows": 152,
+        "top_error_labels": [
+          {
+            "count": 142,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 10,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 5,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 2,
+            "label": "official_winning_bucket_not_joined"
+          },
+          {
+            "count": 1,
+            "label": "latest_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Чэнду",
+      "city_aliases": [
+        "chengdu / shuangliu",
+        "чэнду"
+      ],
+      "city_key": "ZUUU",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 28,
+        "hold_pnl_usd_raw_non_deduplicated": -2.0703,
+        "learning_ready": 8,
+        "losses_raw": 15,
+        "positions_raw": 117,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4643,
+        "wins_raw": 13
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 7,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.734,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "NOISY",
+      "psf_case_count": 3,
+      "psf_case_ids": [
+        "chengdu-2026-07-24",
+        "chengdu-2026-08-11-min-order-source-conflict-35c",
+        "chengdu-2026-08-12-missed-38c-fast-upper-overshoot-39c"
+      ],
+      "psf_dates": [
+        "2026-07-24",
+        "2026-08-11",
+        "2026-08-12"
+      ],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "ZUUU",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 0,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 2,
+        "passport_rows": 161,
+        "top_error_labels": [
+          {
+            "count": 159,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 2,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 1,
+            "label": "official_winning_bucket_not_joined"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Все отслеживаемые города соответствующей unit cohort",
+      "city_aliases": [
+        "все отслеживаемые города соответствующей unit cohort"
+      ],
+      "city_key": "CITY:все отслеживаемые города соответствующей unit cohort",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {},
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "all-cities-c-2026-08-15-causal-book-psf-sweep",
+        "all-cities-f-2026-08-15-causal-book-psf-sweep"
+      ],
+      "psf_dates": [
+        "2026-08-15"
+      ],
+      "repair_labels": [
+        {
+          "count": 2,
+          "label": "Cycle5 early evidence mixed/negative for final basket"
+        },
+        {
+          "count": 2,
+          "label": "more independent official closes required"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "",
+      "traits": [],
+      "weatherbuck": {}
+    },
+    {
+      "city": "Торонто",
+      "city_aliases": [
+        "toronto",
+        "торонто"
+      ],
+      "city_key": "CYYZ",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 54,
+        "hold_pnl_usd_raw_non_deduplicated": -13.6165,
+        "learning_ready": 27,
+        "losses_raw": 39,
+        "positions_raw": 86,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.2778,
+        "wins_raw": 15
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.185,
+          "movement_class": "quiet_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "BASE",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "toronto-2026-07-23",
+        "toronto-2026-08-11-reached-29c-min-order-receiver-gap"
+      ],
+      "psf_dates": [
+        "2026-07-23",
+        "2026-08-11"
+      ],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "CYYZ",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 2,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 3,
+        "passport_rows": 82,
+        "top_error_labels": [
+          {
+            "count": 79,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 3,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 2,
+            "label": "early_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Мюнхен",
+      "city_aliases": [
+        "munich",
+        "мюнхен"
+      ],
+      "city_key": "EDDM",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PROVEN",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 35,
+        "hold_pnl_usd_raw_non_deduplicated": -7.8467,
+        "learning_ready": 13,
+        "losses_raw": 21,
+        "positions_raw": 145,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4,
+        "wins_raw": 14
+      },
+      "lifecycle_gap_cases": 2,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 6,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.585,
+          "movement_class": "frequent_leader_flip",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 2,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "PROBLEM",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "munich-2026-08-17-missed-27c-step-skip-post-spike-26c",
+        "munich-2026-08-18-proven-19c-tp-blocked-final-20c"
+      ],
+      "psf_dates": [
+        "2026-08-17",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "current/+1/+2 coverage weakened by +3-to+1 sparse step-skip"
+        },
+        {
+          "count": 1,
+          "label": "forward-only terminal bridge pending"
+        },
+        {
+          "count": 1,
+          "label": "adaptive minimum and new orchestrator not_tested because activation followed early jumps"
+        },
+        {
+          "count": 1,
+          "label": "unified legacy authority bridge weakened"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "EDDM",
+      "traits": [
+        "LIFECYCLE_PROBLEM",
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 0,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 0,
+        "passport_rows": 118,
+        "top_error_labels": [
+          {
+            "count": 118,
+            "label": "awaiting_official_result"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Кейптаун",
+      "city_aliases": [
+        "cape town",
+        "кейптаун"
+      ],
+      "city_key": "FACT",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 28,
+        "hold_pnl_usd_raw_non_deduplicated": -9.9602,
+        "learning_ready": 10,
+        "losses_raw": 19,
+        "positions_raw": 96,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3214,
+        "wins_raw": 9
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 9,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.93,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 2,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "NOISY",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "cape-town-2026-08-14-cycle4-16c-tp-missed-17c-final-flip",
+        "cape-town-2026-08-12-receiver-23c-false-22c-flip"
+      ],
+      "psf_dates": [
+        "2026-08-12",
+        "2026-08-14"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "terminal receiver and pre-reached line ambiguous/not fairly tested because activation followed the transition and clean settlement authority arrived after the cheap window"
+        },
+        {
+          "count": 1,
+          "label": "source quarantine supported"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "FACT",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 0,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 0,
+        "passport_rows": 114,
+        "top_error_labels": [
+          {
+            "count": 114,
+            "label": "awaiting_official_result"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Сан-Франциско",
+      "city_aliases": [
+        "san francisco",
+        "сан-франциско"
+      ],
+      "city_key": "KSFO",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 118,
+        "hold_pnl_usd_raw_non_deduplicated": -103.7206,
+        "learning_ready": 28,
+        "losses_raw": 106,
+        "positions_raw": 524,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.1017,
+        "wins_raw": 12
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 1,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.15,
+          "movement_class": "quiet_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "BASE",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "san-francisco-2026-08-11-pre-hit-76f-false-72f-spike",
+        "san-francisco-2026-08-16-reached-68f-capture-wrong-66f-slot-lock"
+      ],
+      "psf_dates": [
+        "2026-08-11",
+        "2026-08-16"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "authorized reached-bucket position upgrade not_tested"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KSFO",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 0,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 0,
+        "passport_rows": 83,
+        "top_error_labels": [
+          {
+            "count": 83,
+            "label": "awaiting_official_result"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Мадрид",
+      "city_aliases": [
+        "madrid",
+        "мадрид"
+      ],
+      "city_key": "LEMD",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 1,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 32,
+        "hold_pnl_usd_raw_non_deduplicated": -9.9714,
+        "learning_ready": 16,
+        "losses_raw": 17,
+        "positions_raw": 115,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4688,
+        "wins_raw": 15
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.265,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 2,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "NOISY",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "madrid-2026-08-14-cycle4-39c-early-capture-and-38c-false-leader",
+        "madrid-2026-08-13-early-40c-capture-before-late-reprice"
+      ],
+      "psf_dates": [
+        "2026-08-13",
+        "2026-08-14"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "minimum-order execution and early exact-bucket preservation supported"
+        },
+        {
+          "count": 1,
+          "label": "official and independent replication pending"
+        },
+        {
+          "count": 1,
+          "label": "early-value mechanism supported"
+        },
+        {
+          "count": 1,
+          "label": "official cohort and minimum-order sizing forward_collecting"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "LEMD",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 1,
+        "passport_rows": 123,
+        "top_error_labels": [
+          {
+            "count": 122,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Милан",
+      "city_aliases": [
+        "milan / malpensa",
+        "милан"
+      ],
+      "city_key": "LIMC",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 1,
+      "learning": {
+        "closed_official_raw": 41,
+        "hold_pnl_usd_raw_non_deduplicated": -11.9166,
+        "learning_ready": 15,
+        "losses_raw": 26,
+        "positions_raw": 119,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3659,
+        "wins_raw": 15
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 2,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.655,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 2,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "NOISY",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "milan-2026-08-12-persistent-value-36c-false-35c",
+        "milan-2026-08-17-multi-stage-28-30-31-capture-unrealized-31"
+      ],
+      "psf_dates": [
+        "2026-08-12",
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "unified lifecycle-v2 not_tested"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "LIMC",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 2,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 2,
+        "passport_rows": 110,
+        "top_error_labels": [
+          {
+            "count": 108,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 2,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 2,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Тель-Авив",
+      "city_aliases": [
+        "tel aviv",
+        "тель-авив"
+      ],
+      "city_key": "LLBG",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 32,
+        "hold_pnl_usd_raw_non_deduplicated": -6.9576,
+        "learning_ready": 18,
+        "losses_raw": 19,
+        "positions_raw": 108,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4062,
+        "wins_raw": 13
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 4,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.6435,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "BASE",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "tel-aviv-2026-08-13-persistent-value-34c-ten-minute-flip",
+        "tel-aviv-2026-08-17-market-31c-fast-source-32c-conflict-30c-slot-lock"
+      ],
+      "psf_dates": [
+        "2026-08-13",
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "captured_by_legacy_experimental_value_line"
+        },
+        {
+          "count": 1,
+          "label": "post-boundary maker/taker/ladder comparison pending"
+        },
+        {
+          "count": 1,
+          "label": "unified lifecycle-v2 source-role barrier and adaptive minimum not_tested"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "LLBG",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 7,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 8,
+        "passport_rows": 118,
+        "top_error_labels": [
+          {
+            "count": 109,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 9,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 7,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "official_winning_bucket_not_joined"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Анкара",
+      "city_aliases": [
+        "ankara",
+        "анкара"
+      ],
+      "city_key": "LTAC",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 26,
+        "hold_pnl_usd_raw_non_deduplicated": 2.6133,
+        "learning_ready": 14,
+        "losses_raw": 9,
+        "positions_raw": 95,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.6538,
+        "wins_raw": 17
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.33,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "ankara-2026-07-23",
+        "ankara-2026-08-11-receiver-32c-price-recheck"
+      ],
+      "psf_dates": [
+        "2026-07-23",
+        "2026-08-11"
+      ],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "LTAC",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 4,
+        "passport_rows": 127,
+        "top_error_labels": [
+          {
+            "count": 123,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 4,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Буэнос-Айрес",
+      "city_aliases": [
+        "buenos aires",
+        "буэнос-айрес"
+      ],
+      "city_key": "SAEZ",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 1,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 37,
+        "hold_pnl_usd_raw_non_deduplicated": -24.9809,
+        "learning_ready": 17,
+        "losses_raw": 29,
+        "positions_raw": 87,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.2162,
+        "wins_raw": 8
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 8,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.23,
+          "movement_class": "frequent_leader_flip",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "NOISY",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "buenos-aires-2026-08-12-market-lead-12c-adverse-no12",
+        "buenos-aires-2026-08-13-early-10c-capture"
+      ],
+      "psf_dates": [
+        "2026-08-12",
+        "2026-08-13"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "desired behavior supported but repair attribution ambiguous because entry preceded new activation boundaries"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "SAEZ",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 6,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 6,
+        "passport_rows": 129,
+        "top_error_labels": [
+          {
+            "count": 123,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 6,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 6,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Лакхнау",
+      "city_aliases": [
+        "lucknow",
+        "лакхнау"
+      ],
+      "city_key": "VILK",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 33,
+        "hold_pnl_usd_raw_non_deduplicated": -8.5503,
+        "learning_ready": 12,
+        "losses_raw": 20,
+        "positions_raw": 125,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3939,
+        "wins_raw": 13
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 16,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.934,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "NOISY",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "lucknow-2026-07-23",
+        "lucknow-2026-08-18-causal-31c-captured-32c-owned"
+      ],
+      "psf_dates": [
+        "2026-07-23",
+        "2026-08-18"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "bridge/adaptive consumption weakened"
+        },
+        {
+          "count": 1,
+          "label": "generic not_tested because activated after the move"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "VILK",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 6,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 1,
+        "officially_closed_rows": 9,
+        "passport_rows": 159,
+        "top_error_labels": [
+          {
+            "count": 149,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 10,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 6,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 3,
+            "label": "official_winning_bucket_not_joined"
+          },
+          {
+            "count": 1,
+            "label": "latest_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Сингапур",
+      "city_aliases": [
+        "singapore",
+        "сингапур"
+      ],
+      "city_key": "WSSS",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 27,
+        "hold_pnl_usd_raw_non_deduplicated": -7.0623,
+        "learning_ready": 11,
+        "losses_raw": 14,
+        "positions_raw": 95,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4815,
+        "wins_raw": 13
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 2,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 1,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.734,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 2,
+      "primary_class": "BASE",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "singapore-2026-08-14-32c-reprice-before-33c-final-flip",
+        "singapore-2026-08-12-reached-32c-source-conflict-and-33c-whipsaw"
+      ],
+      "psf_dates": [
+        "2026-08-12",
+        "2026-08-14"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "reached receiver supported for transient move"
+        },
+        {
+          "count": 1,
+          "label": "final-bucket and source-conflict test remains ambiguous"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "WSSS",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 1,
+        "passport_rows": 129,
+        "top_error_labels": [
+          {
+            "count": 128,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Пекин",
+      "city_aliases": [
+        "beijing",
+        "пекин"
+      ],
+      "city_key": "ZBAA",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 1,
+      "learning": {
+        "closed_official_raw": 42,
+        "hold_pnl_usd_raw_non_deduplicated": -13.4711,
+        "learning_ready": 18,
+        "losses_raw": 26,
+        "positions_raw": 157,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.381,
+        "wins_raw": 16
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 6,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.9705,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "NOISY",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "beijing-2026-08-17-missed-33c-reheat-step-skip-adverse-no33",
+        "beijing-2026-08-12-missed-27c-false-post-rain-hindsight"
+      ],
+      "psf_dates": [
+        "2026-08-12",
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "reheat-terminal bridge forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "reached-current-NO invalidation weakened"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "ZBAA",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 5,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 8,
+        "passport_rows": 156,
+        "top_error_labels": [
+          {
+            "count": 148,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 8,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 5,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 3,
+            "label": "official_winning_bucket_not_joined"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Ухань",
+      "city_aliases": [
+        "wuhan",
+        "ухань"
+      ],
+      "city_key": "ZHHH",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 1,
+      "learning": {
+        "closed_official_raw": 42,
+        "hold_pnl_usd_raw_non_deduplicated": -0.8038,
+        "learning_ready": 8,
+        "losses_raw": 22,
+        "positions_raw": 120,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4762,
+        "wins_raw": 20
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.524,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "wuhan-2026-08-13-reached-26c-upper-surface-bias",
+        "wuhan-2026-08-17-executable-34c-hindsight-reheat"
+      ],
+      "psf_dates": [
+        "2026-08-13",
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "v3_supported_bucket_identity_but_activated_too_late"
+        },
+        {
+          "count": 1,
+          "label": "receipt_book_clock_stability_forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "blind cheap-terminal rule weakened"
+        },
+        {
+          "count": 1,
+          "label": "fresh positive reheat edge remains forward_pending"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "ZHHH",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 5,
+        "passport_rows": 166,
+        "top_error_labels": [
+          {
+            "count": 160,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 6,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "official_winning_bucket_not_joined"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Шанхай",
+      "city_aliases": [
+        "shanghai",
+        "шанхай"
+      ],
+      "city_key": "ZSPD",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 32,
+        "hold_pnl_usd_raw_non_deduplicated": -0.865,
+        "learning_ready": 16,
+        "losses_raw": 14,
+        "positions_raw": 125,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.5625,
+        "wins_raw": 18
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 3,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.699,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "BASE",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "shanghai-2026-08-12-peak-transition-27c-stale-upper-reentry",
+        "shanghai-2026-08-13-reached-29c-late-receiver-upper-losses"
+      ],
+      "psf_dates": [
+        "2026-08-12",
+        "2026-08-13"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "v3_routing_runtime_supported_but_too_late_for_move"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "ZSPD",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 6,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 1,
+        "officially_closed_rows": 6,
+        "passport_rows": 138,
+        "top_error_labels": [
+          {
+            "count": 132,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 6,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 6,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 1,
+            "label": "latest_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Чунцин",
+      "city_aliases": [
+        "chongqing",
+        "чунцин"
+      ],
+      "city_key": "ZUCK",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 35,
+        "hold_pnl_usd_raw_non_deduplicated": -7.7609,
+        "learning_ready": 8,
+        "losses_raw": 20,
+        "positions_raw": 119,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4286,
+        "wins_raw": 15
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 5,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.936,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 2,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "NOISY",
+      "psf_case_count": 2,
+      "psf_case_ids": [
+        "chongqing-2026-08-17-captured-35c-transient-36c-min-order-authority-lag",
+        "chongqing-2026-08-11-price-recheck-source-conflict-35c"
+      ],
+      "psf_dates": [
+        "2026-08-11",
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "min-order and authority safeguards supported"
+        },
+        {
+          "count": 1,
+          "label": "topup-cost distribution and transient TP proof forward_pending"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {
+        "audit_status": "closed",
+        "decision": "STOP_SOURCE",
+        "observed_freshness": "historical_or_closed",
+        "official_source_status": "missing_official_source",
+        "source_quality_grade": "C",
+        "trust_tier": "T4_QUARANTINE"
+      },
+      "station_icao": "ZUCK",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 3,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 5,
+        "passport_rows": 157,
+        "top_error_labels": [
+          {
+            "count": 152,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 5,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 3,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "official_winning_bucket_not_joined"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Все 51 рынка максимальной температуры; forensic subset 23 closing-like",
+      "city_aliases": [
+        "все 51 рынка максимальной температуры; forensic subset 23 closing-like"
+      ],
+      "city_key": "CITY:все 51 рынка максимальной температуры; forensic subset 23 closing-like",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {},
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "NO_EVIDENCE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "all-cities-c-2026-08-16-market-api-cycle6-psf-monitor"
+      ],
+      "psf_dates": [
+        "2026-08-16"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "Cycle6 exact +1 target selection weakened"
+        },
+        {
+          "count": 1,
+          "label": "settlement-step-skip shadow hypothesis forward-pending"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "",
+      "traits": [],
+      "weatherbuck": {}
+    },
+    {
+      "city": "Зрелая азиатская группа — 14 дополнительных рынков",
+      "city_aliases": [
+        "зрелая азиатская группа — 14 дополнительных рынков"
+      ],
+      "city_key": "CITY:зрелая азиатская группа — 14 дополнительных рынков",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {},
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "NO_EVIDENCE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "asia-mature-cohort-2026-08-14-zero-displayed-leader-capture"
+      ],
+      "psf_dates": [
+        "2026-08-14"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "reached-vs-next and final-bucket retention remain forward_pending"
+        },
+        {
+          "count": 1,
+          "label": "source-authority guard supported and must remain"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "",
+      "traits": [],
+      "weatherbuck": {}
+    },
+    {
+      "city": "Атланта",
+      "city_aliases": [
+        "atlanta / hartsfield-jackson",
+        "атланта"
+      ],
+      "city_key": "KATL",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 132,
+        "hold_pnl_usd_raw_non_deduplicated": -83.8716,
+        "learning_ready": 61,
+        "losses_raw": 98,
+        "positions_raw": 478,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.2576,
+        "wins_raw": 34
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.15,
+          "movement_class": "quiet_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "atlanta-2026-08-12-92-93f-receiver-timing-authority-gap"
+      ],
+      "psf_dates": [
+        "2026-08-12"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "forward_pending_settlement_authorized_next_receiver_v1_under_psf_v4"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KATL",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 4,
+        "passport_rows": 105,
+        "top_error_labels": [
+          {
+            "count": 101,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 4,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Денвер",
+      "city_aliases": [
+        "denver",
+        "денвер"
+      ],
+      "city_key": "KBKF",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 64,
+        "hold_pnl_usd_raw_non_deduplicated": -28.1159,
+        "learning_ready": 21,
+        "losses_raw": 39,
+        "positions_raw": 361,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3906,
+        "wins_raw": 25
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.29,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "denver-2026-07-22"
+      ],
+      "psf_dates": [
+        "2026-07-22"
+      ],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KBKF",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 1,
+        "passport_rows": 99,
+        "top_error_labels": [
+          {
+            "count": 98,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Лос-Анджелес",
+      "city_aliases": [
+        "los angeles / lax",
+        "лос-анджелес"
+      ],
+      "city_key": "KLAX",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 64,
+        "hold_pnl_usd_raw_non_deduplicated": -30.6974,
+        "learning_ready": 22,
+        "losses_raw": 41,
+        "positions_raw": 259,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3594,
+        "wins_raw": 23
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 1,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.355,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "BASE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "los-angeles-2026-08-11-source-race-80f-modal-recheck"
+      ],
+      "psf_dates": [
+        "2026-08-11"
+      ],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KLAX",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 7,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 1,
+        "officially_closed_rows": 8,
+        "passport_rows": 114,
+        "top_error_labels": [
+          {
+            "count": 106,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 8,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 7,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "latest_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Майами",
+      "city_aliases": [
+        "miami / international",
+        "майами"
+      ],
+      "city_key": "KMIA",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 1,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 48,
+        "hold_pnl_usd_raw_non_deduplicated": -17.1755,
+        "learning_ready": 21,
+        "losses_raw": 29,
+        "positions_raw": 229,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3958,
+        "wins_raw": 19
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 6,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.135,
+          "movement_class": "frequent_leader_flip",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "NOISY",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "miami-2026-08-13-persistent-value-94f-capture-before-hit"
+      ],
+      "psf_dates": [
+        "2026-08-13"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "persistent-value early capture supported"
+        },
+        {
+          "count": 1,
+          "label": "official independent cohort and trigger dedup forward_pending"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KMIA",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 1,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 1,
+        "passport_rows": 110,
+        "top_error_labels": [
+          {
+            "count": 109,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 1,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Чикаго",
+      "city_aliases": [
+        "chicago / o'hare",
+        "чикаго"
+      ],
+      "city_key": "KORD",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 56,
+        "hold_pnl_usd_raw_non_deduplicated": -32.7143,
+        "learning_ready": 21,
+        "losses_raw": 42,
+        "positions_raw": 293,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.25,
+        "wins_raw": 14
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 6,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.275,
+          "movement_class": "frequent_leader_flip",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "NOISY",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "chicago-2026-08-11-missed-80f-upper-bias"
+      ],
+      "psf_dates": [
+        "2026-08-11"
+      ],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KORD",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 2,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 2,
+        "passport_rows": 98,
+        "top_error_labels": [
+          {
+            "count": 96,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 2,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 2,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Париж",
+      "city_aliases": [
+        "paris",
+        "париж"
+      ],
+      "city_key": "LFPB",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 25,
+        "hold_pnl_usd_raw_non_deduplicated": -10.8023,
+        "learning_ready": 12,
+        "losses_raw": 17,
+        "positions_raw": 129,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.32,
+        "wins_raw": 8
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 6,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.615,
+          "movement_class": "high_reversal_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "NOISY",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "paris-2026-08-13-38c-late-collapse-and-recovery"
+      ],
+      "psf_dates": [
+        "2026-08-13"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "forward_pending_next_degree_whipsaw_receiver_v1"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "LFPB",
+      "traits": [
+        "NOISY_REVERSAL_PRONE",
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 7,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 1,
+        "officially_closed_rows": 7,
+        "passport_rows": 134,
+        "top_error_labels": [
+          {
+            "count": 127,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 7,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 7,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 1,
+            "label": "latest_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Мехико",
+      "city_aliases": [
+        "mexico city",
+        "мехико"
+      ],
+      "city_key": "MMMX",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 20,
+        "hold_pnl_usd_raw_non_deduplicated": -9.5731,
+        "learning_ready": 10,
+        "losses_raw": 14,
+        "positions_raw": 61,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3,
+        "wins_raw": 6
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.19,
+          "movement_class": "quiet_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "mexico-city-2026-08-16-winner-27c-min-order-wrong-23c-slot-lock"
+      ],
+      "psf_dates": [
+        "2026-08-16"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "unified lifecycle-v2 not_tested"
+        },
+        {
+          "count": 1,
+          "label": "adaptive minimum pre-boundary"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "MMMX",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 3,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 4,
+        "passport_rows": 124,
+        "top_error_labels": [
+          {
+            "count": 120,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 4,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 3,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "official_winning_bucket_not_joined"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Карачи",
+      "city_aliases": [
+        "karachi",
+        "карачи"
+      ],
+      "city_key": "OPKC",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 27,
+        "hold_pnl_usd_raw_non_deduplicated": -8.1725,
+        "learning_ready": 6,
+        "losses_raw": 16,
+        "positions_raw": 91,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4074,
+        "wins_raw": 11
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 1,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.784,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "NO_EVIDENCE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "karachi-2026-08-17-reached-31c-min-order-false-32-rebound"
+      ],
+      "psf_dates": [
+        "2026-08-17"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "minimum-order safeguard supported"
+        },
+        {
+          "count": 1,
+          "label": "adaptive sizing forward-pending"
+        },
+        {
+          "count": 1,
+          "label": "Cycle6 coverage weakened"
+        },
+        {
+          "count": 1,
+          "label": "late32 no-entry further supported by follow-up"
+        }
+      ],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "OPKC",
+      "traits": [],
+      "weatherbuck": {
+        "early_wrong_bucket": 2,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 2,
+        "passport_rows": 129,
+        "top_error_labels": [
+          {
+            "count": 127,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 2,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 2,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Тайбэй (Songshan)",
+      "city_aliases": [
+        "taipei / songshan",
+        "тайбэй (songshan)"
+      ],
+      "city_key": "RCSS",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 33,
+        "hold_pnl_usd_raw_non_deduplicated": -3.4428,
+        "learning_ready": 14,
+        "losses_raw": 17,
+        "positions_raw": 75,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4848,
+        "wins_raw": 16
+      },
+      "lifecycle_gap_cases": 1,
+      "live_order_allowed": false,
+      "movement_cases": 1,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.549,
+          "movement_class": "mixed_movement_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 1,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 1,
+      "primary_class": "BASE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "taipei-2026-08-14-37c-executable-window-authority-gap"
+      ],
+      "psf_dates": [
+        "2026-08-14"
+      ],
+      "repair_labels": [
+        {
+          "count": 1,
+          "label": "reached35 receiver weakened as a final-bucket rule during HEATING_CONTINUES"
+        },
+        {
+          "count": 1,
+          "label": "receipt/book pairing repair forward_pending"
+        }
+      ],
+      "source_gap_cases": 1,
+      "source_passport": {},
+      "station_icao": "RCSS",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 0,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 0,
+        "passport_rows": 126,
+        "top_error_labels": [
+          {
+            "count": 126,
+            "label": "awaiting_official_result"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Тайбэй",
+      "city_aliases": [
+        "тайбэй"
+      ],
+      "city_key": "RCTP",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {},
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "NO_EVIDENCE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "taipei-2026-07-23"
+      ],
+      "psf_dates": [
+        "2026-07-23"
+      ],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "RCTP",
+      "traits": [],
+      "weatherbuck": {}
+    },
+    {
+      "city": "Куала-Лумпур",
+      "city_aliases": [
+        "kuala lumpur",
+        "куала-лумпур"
+      ],
+      "city_key": "WMKK",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 29,
+        "hold_pnl_usd_raw_non_deduplicated": -5.7433,
+        "learning_ready": 12,
+        "losses_raw": 16,
+        "positions_raw": 115,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.4483,
+        "wins_raw": 13
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 3,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.654,
+          "movement_class": "large_directional_repricing",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 1,
+      "psf_case_ids": [
+        "kuala-lumpur-2026-07-24"
+      ],
+      "psf_dates": [
+        "2026-07-24"
+      ],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "WMKK",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 4,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 1,
+        "officially_closed_rows": 4,
+        "passport_rows": 150,
+        "top_error_labels": [
+          {
+            "count": 145,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 5,
+            "label": "intraday:RESIDUAL_HEATING"
+          },
+          {
+            "count": 4,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 1,
+            "label": "latest_model_chose_other_bucket"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Austin / Bergstrom",
+      "city_aliases": [
+        "austin / bergstrom"
+      ],
+      "city_key": "KAUS",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "NO_EVIDENCE",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 56,
+        "hold_pnl_usd_raw_non_deduplicated": -39.4215,
+        "learning_ready": 28,
+        "losses_raw": 44,
+        "positions_raw": 309,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.2143,
+        "wins_raw": 12
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.21,
+          "movement_class": "quiet_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 0,
+      "psf_case_ids": [],
+      "psf_dates": [],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KAUS",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 0,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 0,
+        "passport_rows": 69,
+        "top_error_labels": [
+          {
+            "count": 69,
+            "label": "awaiting_official_result"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Dallas / Love Field",
+      "city_aliases": [
+        "dallas / love field"
+      ],
+      "city_key": "KDAL",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 67,
+        "hold_pnl_usd_raw_non_deduplicated": -32.9571,
+        "learning_ready": 21,
+        "losses_raw": 44,
+        "positions_raw": 269,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.3433,
+        "wins_raw": 23
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.12,
+          "movement_class": "quiet_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 0,
+      "psf_case_ids": [],
+      "psf_dates": [],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KDAL",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 9,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 9,
+        "passport_rows": 115,
+        "top_error_labels": [
+          {
+            "count": 106,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 9,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 9,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Houston / Hobby",
+      "city_aliases": [
+        "houston / hobby"
+      ],
+      "city_key": "KHOU",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 95,
+        "hold_pnl_usd_raw_non_deduplicated": -71.109,
+        "learning_ready": 32,
+        "losses_raw": 78,
+        "positions_raw": 214,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.1789,
+        "wins_raw": 17
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.15,
+          "movement_class": "quiet_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 0,
+      "psf_case_ids": [],
+      "psf_dates": [],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KHOU",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 3,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 3,
+        "passport_rows": 96,
+        "top_error_labels": [
+          {
+            "count": 93,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 3,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 3,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    },
+    {
+      "city": "Seattle / Sea-Tac",
+      "city_aliases": [
+        "seattle / sea-tac"
+      ],
+      "city_key": "KSEA",
+      "classification_note": "research triage only; not a city weight, entry filter, or profitability claim",
+      "decision_influence": false,
+      "evidence_grade": "PARTIAL",
+      "executable_capture_cases": 0,
+      "executable_miss_cases": 0,
+      "learning": {
+        "closed_official_raw": 75,
+        "hold_pnl_usd_raw_non_deduplicated": -47.6037,
+        "learning_ready": 28,
+        "losses_raw": 59,
+        "positions_raw": 345,
+        "warning": "portfolio rows may overlap one station/date/token risk; PnL and win rate cannot promote a city",
+        "winner_share_raw": 0.2133,
+        "wins_raw": 16
+      },
+      "lifecycle_gap_cases": 0,
+      "live_order_allowed": false,
+      "movement_cases": 0,
+      "movement_profiles": [
+        {
+          "leader_bucket_switches": 0,
+          "local_date": "2026-08-03",
+          "max_single_bucket_mark_move": 0.19,
+          "movement_class": "quiet_day",
+          "source_schema": "city_market_movement_profile_v1"
+        }
+      ],
+      "noise_cases": 0,
+      "official_psf_cases": 0,
+      "paper_capture_cases": 0,
+      "primary_class": "BASE",
+      "psf_case_count": 0,
+      "psf_case_ids": [],
+      "psf_dates": [],
+      "repair_labels": [],
+      "source_gap_cases": 0,
+      "source_passport": {},
+      "station_icao": "KSEA",
+      "traits": [
+        "BASE_EVIDENCE"
+      ],
+      "weatherbuck": {
+        "early_wrong_bucket": 2,
+        "latest_revision_helped": 0,
+        "latest_wrong_bucket": 0,
+        "officially_closed_rows": 2,
+        "passport_rows": 71,
+        "top_error_labels": [
+          {
+            "count": 69,
+            "label": "awaiting_official_result"
+          },
+          {
+            "count": 2,
+            "label": "early_model_chose_other_bucket"
+          },
+          {
+            "count": 2,
+            "label": "intraday:RESIDUAL_HEATING"
+          }
+        ]
+      }
+    }
+  ],
+  "schema_version": "city_dna_audit_v1",
+  "summary": {
+    "by_evidence_grade": {
+      "NO_EVIDENCE": 1,
+      "PARTIAL": 40,
+      "PROVEN": 12
+    },
+    "by_primary_class": {
+      "BASE": 20,
+      "EDGE": 1,
+      "NOISY": 17,
+      "NO_EVIDENCE": 4,
+      "PROBLEM": 10,
+      "PROBLEM_EDGE_NOT_CONVERTED": 1
+    },
+    "cities": 53,
+    "psf_cases": 114
+  }
+}

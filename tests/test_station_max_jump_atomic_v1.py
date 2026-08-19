@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import work.capture_station_max_jump_atomic_v1 as module
+from core.city_passport_v2 import REPORT_SCHEMA_VERSION, no_evidence_passport
 
 
 NOW = datetime(2026, 8, 9, 6, 10, tzinfo=timezone.utc)
@@ -99,6 +100,11 @@ def test_jump_request_builds_exact_four_role_atomic_artifact(tmp_path: Path) -> 
     requests.write_text(json.dumps(request()) + "\n")
     timing = tmp_path / "timing.json"
     write_timing(timing)
+    passport = tmp_path / "city_passport.json"
+    passport.write_text(json.dumps({
+        "schema_version": REPORT_SCHEMA_VERSION,
+        "passports": [no_evidence_passport("RPLL", reason="test_fixture")],
+    }))
 
     result = module.run_cycle(
         requests=requests,
@@ -106,6 +112,7 @@ def test_jump_request_builds_exact_four_role_atomic_artifact(tmp_path: Path) -> 
         output_dir=tmp_path / "out",
         cache=tmp_path / "cache.json",
         timing=timing,
+        city_passport=passport,
         reference=NOW,
         ladder_capture=fake_ladder,
         atomic_builder=lambda source, reference: atomic_payload(),
@@ -126,6 +133,25 @@ def test_jump_request_builds_exact_four_role_atomic_artifact(tmp_path: Path) -> 
     assert bundle["peak_timing_snapshot"]["status"] == "PROVEN"
     assert bundle["peak_timing_snapshot"]["phase"] == "BEFORE_EXPECTED_WINDOW"
     assert bundle["peak_timing_snapshot"]["decision_influence"] is False
+    assert bundle["city_passport_v2_context"]["status"] == "RECORDED"
+    assert bundle["city_passport_v2_context"]["station_icao"] == "RPLL"
+    assert bundle["city_passport_v2_context"]["safety"]["decision_influence"] is False
+    assert row["city_passport_v2_context_status"] == "RECORDED"
+
+
+def test_passport_context_does_not_change_atomic_validation(tmp_path: Path) -> None:
+    base = atomic_payload()
+    with_context = json.loads(json.dumps(base))
+    with_context["city_passport_v2_context"] = {
+        "schema_version": "city_passport_v2_causal_context_v1",
+        "status": "RECORDED",
+        "station_icao": "RPLL",
+        "decision_influence": False,
+    }
+
+    assert module.validate_atomic(base, request())[:2] == module.validate_atomic(
+        with_context, request(),
+    )[:2]
 
 
 def test_source_sync_lag_gets_bounded_fresh_atomic_retry(tmp_path: Path) -> None:

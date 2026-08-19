@@ -1,0 +1,11 @@
+[Unit]
+Description=Refresh City DNA forward triplet v1
+
+[Timer]
+OnCalendar=*-*-* *:03/5:00
+RandomizedDelaySec=5
+Persistent=true
+Unit=weather-city-dna-forward-triplet-v1.service
+
+[Install]
+WantedBy=timers.target
