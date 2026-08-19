@@ -9,6 +9,13 @@ minimum sizing performed after weather selection.
 """
 from __future__ import annotations
 
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from work import build_unified_opportunity_lifecycle_v2 as owner
 
 load_contract = owner.load_contract

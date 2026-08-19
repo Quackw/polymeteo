@@ -1332,7 +1332,7 @@
     },
     {
       "path": "work/build_single_owner_replacement_v1.py",
-      "sha256": "e1f96b418e8fd41bf64fb7dec9aa325e5e30ba15cb5d0ff07ae807b0e09c3f7b"
+      "sha256": "3c3a2a0552e409eb6f948a86485c2bb9551d9028d6e52082ef3b2f7b432d26d9"
     },
     {
       "path": "work/build_source_aligned_v12_shadow.py",

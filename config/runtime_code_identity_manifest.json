@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "72fe20e92af70ca1901e74f0af32d95632a519edb6a4ca96062bb9d0799d153c"
+      "sha256": "180b58aa6c930c1d011624be0f02bc3147cfcfac2315a60aed08753770e73987"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1455,7 +1455,7 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_single_owner_replacement_v1.py",
       "path": "work/build_single_owner_replacement_v1.py",
-      "sha256": "e1f96b418e8fd41bf64fb7dec9aa325e5e30ba15cb5d0ff07ae807b0e09c3f7b"
+      "sha256": "3c3a2a0552e409eb6f948a86485c2bb9551d9028d6e52082ef3b2f7b432d26d9"
     },
     {
       "path": "work/build_source_aligned_v12_shadow.py",
