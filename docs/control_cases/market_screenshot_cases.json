@@ -10098,6 +10098,93 @@
         "repair_test_status": "exact-boundary adaptive, exact exchange minimum, immutable replacement and causal book binding supported; unified economic owner/conflict gate weakened and forward_pending; City Passport v2 read-only decision influence not tested"
       },
       "training_question": "Will the forward-only causal owner preserve a current-bucket TP and one next-boundary replacement leg while preventing any overlapping WSSS station-day producer from opening further upper exposure without new independent weather evidence?"
+    },
+    {
+      "id": "chengdu-2026-08-19-missed-29c-minimum-late-reheat",
+      "city": "Чэнду",
+      "market_date": "2026-08-19",
+      "station_icao": "ZUUU",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["23°C or below", "24°C", "25°C", "26°C", "27°C", "28°C", "29°C", "30°C", "31°C", "32°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "29°C displayed98% at capture; official settlement pending",
+        "settlement_source": "Weather Underground Daily Observations/history for ZUUU Chengdu"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T10:11:40+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "Asia/Shanghai",
+          "value": "fast max28 trigger12:42:20; phase29 quote12:44:38; exact max29 observed16:00 and first retained16:10:11; screenshot18:11:40"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps; exact decision clocks reconstructed from retained books and station receipts"
+        }
+      },
+      "weather_before_move": {
+        "status": "PARTIAL: same-station operational max28 plus HEATING_CONTINUES and run-matched terminal P29 before exact intraday max29; official daily final pending",
+        "required": ["finalized ZUUU Weather Underground Daily Observations closeout", "official Polymarket resolution", "forward phase-to-adaptive-minimum paper cohort"],
+        "known": {
+          "phase_signal_observed_at_utc": "2026-08-19T04:42:20+00:00",
+          "phase_quote_at_utc": "2026-08-19T04:44:38+00:00",
+          "previous_operational_max_c": 27.0,
+          "new_operational_max_c": 28.0,
+          "phase": "EXPECTED_PEAK_WINDOW",
+          "heating_verdict": "HEATING_CONTINUES",
+          "expected_peak_local_p50": "15:15",
+          "run_matched_terminal_probability_29c": 0.35447347,
+          "transition_probability_status": "NO_EVIDENCE_NOT_YET_SCORED",
+          "exact_intraday_sequence_local": "25@11:00;27@12:00-14:00;28@15:00;29@16:00-17:00;28@18:00",
+          "max29_observed_at_utc": "2026-08-19T08:00:00+00:00",
+          "max29_first_seen_at_utc": "2026-08-19T08:10:11+00:00",
+          "official_closeout_status": "NO_EVIDENCE_NOT_DUE_PENDING"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES29 0.22 at04:44:38;0.71 at07:50;0.86 at08:05;0.82 at08:10;0.96 at09:00",
+        "ask": "YES29 0.33 at04:44:38;0.21 at07:10:56;0.78 at07:50;0.91 at08:05;0.89 at08:10;0.99 at09:00",
+        "depth": {
+          "phase_entry_best_ask": 0.33,
+          "phase_entry_ask_size": 24.0,
+          "minimum_shares": 5.0,
+          "one_dollar_shares": 3.03030303,
+          "minimum_five_share_principal_usd": 1.65,
+          "entry_status": "OBSERVATION_ONLY_ORDER_MINIMUM_NOT_MET",
+          "actual_yes29_position": false
+        },
+        "fee": {
+          "paper_fee_rate": 0.05,
+          "counterfactual_entry_fee_usd": 0.055275,
+          "counterfactual_entry_total_cost_usd": 1.705275,
+          "causal_expected_payout_usd": 1.77236735,
+          "causal_after_entry_fee_expected_edge_usd": 0.06709235,
+          "counterfactual_exit_bid": 0.96,
+          "counterfactual_exit_fee_usd": 0.0096,
+          "counterfactual_after_fee_pnl_usd": 3.085125
+        },
+        "actual_positions": {
+          "yes29": {"actual_position": false, "counterfactual_only": true},
+          "legacy_yes28": {"status": "CLOSED_PAPER_TP_BUT_BELOW_EXCHANGE_MINIMUM", "entry_shares": 3.125, "realized_paper_pnl_usd": 1.057},
+          "legacy_no28": {"status": "CLOSED_PAPER_TP_BUT_BELOW_EXCHANGE_MINIMUM", "entry_shares": 3.125, "realized_paper_pnl_usd": 0.898328},
+          "blocked_no29": {"status": "BLOCKED_SOURCE_DEGRADED_NO_NEW_OPPOSITE_POSITION"},
+          "duplicate_yes24": {"status": "OVERLAPPING_PRODUCERS_PRESENT; DO_NOT_SUM"}
+        },
+        "screenshot_sha256": "a99ead22f146cdfb6a603a87008e667159eb502b2a8c0cc849ee4ae253525bf6"
+      },
+      "outcome": {
+        "observed_graph": "29°C spent most of the chart near10-25% and then repriced vertically to98%; 30°C ended8%; visible tails ended below1%",
+        "official_status": "pending",
+        "official_winner": "pending; ZUUU intraday max29 PROVEN and Polymarket displays29°C at98%",
+        "actual_paper_position_29c": false,
+        "realized_paper_tp_yes29_usd": 0.0,
+        "counterfactual_after_fee_yes29_pnl_usd": 3.085125,
+        "real_order_sent": false,
+        "opportunity_status": "phase layer selected YES29 before hit and main repricing but fixed-$1 failed exchange minimum; exact-minimum execution was available and slightly positive after entry fee",
+        "deduplication_note": "legacy YES28/NO28 receipts are below the exchange minimum and cannot count as executable profit; duplicate YES24 owners and all ZUUU19 exposures overlap and must not be summed",
+        "repair_test_status": "adaptive-minimum mechanism exists but phase-terminal routing and one-owner enforcement are forward_pending; opposite NO29 safeguard supported"
+      },
+      "training_question": "Will a forward-only phase-to-adaptive-minimum paper owner take exactly five shares only when same-generation weather, book, calibration compatibility and after-cost edge are positive, while preventing duplicate or opposite station-day exposure?"
     }
   ]
 }
