@@ -182,6 +182,65 @@
   },
   "cases": [
     {
+      "id": "chongqing-2026-08-19-29c-raw-capture-owner-conflict",
+      "city": "Чунцин",
+      "market_date": "2026-08-19",
+      "station_icao": "ZUCK",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["27°C or below", "28°C", "29°C", "30°C", "31°C", "32°C", "33°C", "34°C", "35°C", "36°C", "37°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "29°C displayed99.8%; official pending",
+        "settlement_source": "Weather Underground daily history / ZUCK Chongqing Jiangbei"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T12:04:45+00:00 (filesystem capture proxy)",
+        "station_local": {
+          "timezone": "Asia/Shanghai",
+          "value": "operational29 about10:49; exact29 at16:00 and17:00; screenshot about20:04"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-market chart without cursor timestamps; exact books use UTC journal clocks"
+        }
+      },
+      "weather_before_move": {
+        "status": "long humid28C plateau and late exact step to29C; operational max led settlement receipt",
+        "required": [
+          "WU fast operational max29 observed02:49:37Z",
+          "exact ZUCK remained28 through07:00Z",
+          "exact29 observed08:00Z and first seen08:25:10Z"
+        ],
+        "forecast_context": "near raw entry proxy P29=0.168435 versus average ask about0.19-0.20; IFS31.205 and AIFS29.628"
+      },
+      "market_microstructure": {
+        "bid": "YES29 0.14 near raw jump receipt; 0.88 at08:05:52Z; 0.99 at10:55:58Z; 0.996 at12:01:06Z",
+        "ask": "YES29 raw jump average0.20; nearest book average0.19; 0.90 at08:05:52Z; 0.999 at12:01:06Z",
+        "depth": {
+          "raw_yes29_entry": "5 shares, minimum met, total cost1.04 USD",
+          "late_exit_counterfactual": "bid0.996 size30 shares; no actual lifecycle exit",
+          "no30_open_mark": "fresh executable mark in operator portfolio"
+        },
+        "fee": {
+          "yes29_entry_fee_usd": 0.04,
+          "yes29_actual_exit": "pending_not_observed",
+          "no30_open_mark_pnl_usd": 0.11691191
+        }
+      },
+      "outcome": {
+        "official_status": "pending",
+        "screenshot_display": "29°C 99.8%; 30°C, <=27°C and28°C below1%",
+        "raw_yes29_paper_entry": "proven at average0.20, 5 shares, total1.04 USD",
+        "realized_paper": "none proven for YES29",
+        "open_mark": "NO30 +0.11691191 executable; YES32 NO_EVIDENCE; classes not combined",
+        "economic_conflict": true,
+        "opportunity_status": "winner captured by raw observer but absent from managed lifecycle; overlapping YES32 and NO30",
+        "repair_test_status": "conflict gate supported; single-owner replacement not_tested because entries pre-boundary",
+        "deduplication_note": "YES29, YES32, NO30 and blocked NO29 are one station-day opportunity and are never summed"
+      },
+      "training_question": "Сможет ли новый единый владелец принять ровно одну причинно подтверждённую позицию ZUCK, оставить raw current-квитанцию наблюдением без положительного after-cost edge и выполнить явную замену вместо перекрывающихся YES32/YES29/NO30?"
+    },
+    {
       "id": "kuala-lumpur-2026-08-19-34c-captured-pre-owner-boundary",
       "city": "Куала-Лумпур",
       "market_date": "2026-08-19",
