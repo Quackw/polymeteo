@@ -18,7 +18,7 @@ def lifecycle(*, closed=0, pnl=0.0, profit=False, without_largest=None):
     cfg, _ = contract()
     return {
         "schema_version": mod.LIFECYCLE_SCHEMA,
-        "cohort_id": "SINGLE_OWNER_REPLACEMENT_V1",
+        "cohort_id": "SINGLE_OWNER_LIFECYCLE_V2",
         "activation_boundary_utc": T0.isoformat(),
         "economic_events": 1,
         "open_positions": 1,
@@ -60,7 +60,7 @@ def test_report_never_combines_official_tp_and_open_mark():
     assert report["results"]["open_mark"]["pnl_usd"] == 7
     assert report["results"]["combined_cross_strategy_pnl"] is None
     assert report["profit_evidence"]["status"] == "NO_EVIDENCE"
-    assert report["strategy"]["canonical_owner"] == "SINGLE_OWNER_REPLACEMENT_V1"
+    assert report["strategy"]["canonical_owner"] == "SINGLE_OWNER_LIFECYCLE_V2"
 
 
 def test_rejects_retired_lifecycle_schema():

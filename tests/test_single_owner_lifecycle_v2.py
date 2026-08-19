@@ -39,14 +39,15 @@ def card(token="t32", bucket=32, *, at=None, observed=None, strategy="causal_tra
         "target_bucket_label": str(bucket), "target_bucket_interval_c": {"low": bucket-.5, "high": bucket+.5},
         "selection": {
             "proposal_class": proposal_class, "weather_observed_at_utc": observed.isoformat(),
-            "source_received_at_utc": (observed + timedelta(seconds=5)).isoformat(),
-            "selected_at_utc": (observed + timedelta(seconds=10)).isoformat(),
+            "source_received_at_utc": (observed + timedelta(seconds=15)).isoformat(),
+            "source_proposed_at_utc": (observed + timedelta(seconds=10)).isoformat(),
+            "selected_at_utc": (observed + timedelta(seconds=20)).isoformat(),
             "causal_state_id": f"state-{token}-{observed.timestamp()}", "formula_version": "frozen-v1",
             "probability": probability, "after_cost_edge": edge, "weather_selected_before_sizing": True,
             "capture_generation_id": generation, "source_authority_receipt": auth or authority(bucket),
         },
-        "execution_policies": {policy: {"status": "FILLED", "entry": {
-            "at_utc": at.isoformat(), "quote_captured_at_utc": (at - timedelta(seconds=5)).isoformat(),
+        "execution_policies": {policy: {"status": "OWNER_PROPOSAL_READY", "entry": {
+            "at_utc": None, "quote_captured_at_utc": (observed + timedelta(seconds=5)).isoformat(),
             "capture_generation_id": generation, "book_hash": book_hash,
             "asks_top": [{"price": price, "size": 100}], "average_price": price,
             "shares": 5, "order_min_size": 5, "fee_usd": .05, "total_cost_usd": 1.05,
@@ -56,13 +57,14 @@ def card(token="t32", bucket=32, *, at=None, observed=None, strategy="causal_tra
 
 def quote_for(row, *, bid=.19, at=None, size=100, exact_entry=False):
     entry = next(iter(row["execution_policies"].values()))["entry"]
-    captured = datetime.fromisoformat(entry["quote_captured_at_utc"]) if exact_entry else (at or T0 + timedelta(minutes=2))
+    selected = datetime.fromisoformat(row["selection"]["selected_at_utc"])
+    captured = selected + timedelta(seconds=1) if exact_entry else (at or T0 + timedelta(minutes=2))
     return {
         "token_id": row["token_id"], "side": row["side"], "captured_at_utc": captured.isoformat(),
-        "capture_generation_id": entry["capture_generation_id"] if exact_entry else f"later-{captured.timestamp()}",
-        "book_hash": entry["book_hash"] if exact_entry else f"later-book-{captured.timestamp()}",
+        "capture_generation_id": f"owner-{captured.timestamp()}",
+        "book_hash": f"owner-book-{captured.timestamp()}",
         "best_bid": bid, "best_ask": bid+.01, "bids_top": [{"price": bid, "size": size}],
-        "asks_top": [{"price": bid+.01, "size": size}],
+        "asks_top": [{"price": bid+.01, "size": size}], "order_min_size": 5,
     }
 
 
@@ -85,8 +87,10 @@ def initialized(board=None):
 
 def open_one(row=None):
     cfg, sha, state = initialized(); row = row or card()
+    selected = datetime.fromisoformat(row["selection"]["selected_at_utc"])
+    reference = max(T0 + timedelta(minutes=2), selected + timedelta(seconds=10))
     state, _ = mod.process_cycle(source(row), atomic(quote_for(row, exact_entry=True)), {}, state, cfg, sha,
-                                 reference=T0 + timedelta(minutes=2))
+                                 reference=reference)
     return cfg, sha, state, row
 
 
@@ -104,7 +108,7 @@ def reason(state):
 
 def test_same_station_date_different_slugs_have_one_owner_and_one_selected_alternative():
     cfg, sha, state = initialized(); a = card(token="t32", slug="a", edge=.05); b = card(token="t33", bucket=33, slug="b", edge=.20)
-    state, _ = mod.process_cycle(source(a, b), atomic(quote_for(a, exact_entry=True), quote_for(b, exact_entry=True)), {}, state, cfg, sha,
+    state, _ = mod.process_cycle(source(a, b), atomic(quote_for(a, bid=.29, exact_entry=True), quote_for(b, bid=.09, exact_entry=True)), {}, state, cfg, sha,
                                  reference=T0 + timedelta(minutes=2))
     assert list(state["positions"]) == ["WSSS|2026-08-19"]
     assert state["positions"]["WSSS|2026-08-19"]["token_id"] == "t33"
@@ -118,12 +122,49 @@ def test_foreign_source_is_persisted_and_rejected_before_position():
     assert not state["positions"] and reason(state) == "unregistered_new_entry_source"
 
 
-@pytest.mark.parametrize("field", ["probability", "after_cost_edge"])
-def test_missing_probability_or_edge_is_rejected_before_sizing(field):
-    cfg, sha, state = initialized(); row = card(); row["selection"][field] = None
+def test_missing_probability_is_rejected_before_owner_sizing():
+    cfg, sha, state = initialized(); row = card(); row["selection"]["probability"] = None
     state, _ = mod.process_cycle(source(row), atomic(quote_for(row, exact_entry=True)), {}, state, cfg, sha,
                                  reference=T0 + timedelta(minutes=2))
-    assert not state["positions"] and reason(state) == "probability_or_after_cost_edge_missing"
+    assert not state["positions"] and reason(state) == "probability_missing"
+
+
+def test_source_edge_is_ignored_and_owner_recomputes_it_from_fresh_book():
+    cfg, sha, state = initialized(); row = card(edge=-99)
+    state, _ = mod.process_cycle(source(row), atomic(quote_for(row, exact_entry=True)), {}, state, cfg, sha,
+                                 reference=T0 + timedelta(minutes=2))
+    receipt = next(iter(state["receipts"].values()))
+    assert receipt["decision"] == "ACCEPTED_NEW_POSITION"
+    assert receipt["after_cost_edge"] > 0
+
+
+def test_owner_waits_for_post_authority_quote_then_fills_same_proposal_once():
+    cfg, sha, state = initialized(); row = card()
+    state, events = mod.process_cycle(source(row), atomic(), {}, state, cfg, sha,
+                                      reference=T0 + timedelta(minutes=2))
+    waiting = next(iter(state["receipts"].values()))
+    assert waiting["decision"] == "WAITING_OWNER_ENTRY"
+    assert waiting["reason"] == "owner_entry_book_missing"
+    assert not state["positions"] and events == []
+
+    state, events = mod.process_cycle(source(row), atomic(quote_for(row, exact_entry=True)), {}, state, cfg, sha,
+                                      reference=T0 + timedelta(minutes=2, seconds=1))
+    receipt = next(iter(state["receipts"].values()))
+    assert receipt["decision"] == "ACCEPTED_NEW_POSITION"
+    assert state["cumulative_diagnostics"]["proposals_seen"] == 1
+    assert events[0]["event"] == "POSITION_OPENED"
+
+
+def test_pre_authority_quote_waits_and_never_becomes_a_fill():
+    cfg, sha, state = initialized(); row = card()
+    proposal_entry = next(iter(row["execution_policies"].values()))["entry"]
+    early = quote_for(row, at=datetime.fromisoformat(proposal_entry["quote_captured_at_utc"]))
+    state, _ = mod.process_cycle(source(row), atomic(early), {}, state, cfg, sha,
+                                 reference=T0 + timedelta(minutes=2))
+    receipt = next(iter(state["receipts"].values()))
+    assert receipt["decision"] == "WAITING_OWNER_ENTRY"
+    assert receipt["reason"] == "owner_entry_not_after_proposal_ready"
+    assert not state["positions"]
 
 
 def test_operational_authority_is_rejected():
@@ -156,7 +197,7 @@ def test_generation_or_book_mismatch_rejected():
     cfg, sha, state = initialized(); row = card()
     next(iter(row["execution_policies"].values()))["entry"]["capture_generation_id"] = "wrong"
     state, _ = mod.process_cycle(source(row), atomic(), {}, state, cfg, sha, reference=T0 + timedelta(minutes=2))
-    assert reason(state) == "generation_aligned_exact_entry_book_missing"
+    assert reason(state) == "generation_aligned_proposal_book_missing"
 
 
 def test_repeated_receipt_is_idempotent_and_alternative_policies_do_not_add_risk():
@@ -174,9 +215,9 @@ def test_repeated_receipt_is_idempotent_and_alternative_policies_do_not_add_risk
 def test_older_receipt_arriving_late_cannot_replace_newer_position():
     newer = card(token="t33", bucket=33, at=T0+timedelta(minutes=3), observed=T0+timedelta(minutes=2))
     cfg, sha, state, _ = open_one(newer)
-    older = card(token="t32", bucket=32, at=T0+timedelta(minutes=4), observed=T0+timedelta(minutes=1))
+    older = card(token="t32", bucket=32, at=T0+timedelta(minutes=3), observed=T0+timedelta(minutes=1, seconds=50))
     state, _ = mod.process_cycle(source(newer, older), atomic(quote_for(older, exact_entry=True), quote_for(newer, at=T0+timedelta(minutes=4))),
-                                 {}, state, cfg, sha, reference=T0+timedelta(minutes=4, seconds=10))
+                                 {}, state, cfg, sha, reference=T0+timedelta(minutes=3, seconds=10))
     assert state["positions"]["WSSS|2026-08-19"]["token_id"] == "t33"
     assert [r for r in state["receipts"].values() if r["receipt_id"] != state["positions"]["WSSS|2026-08-19"]["active_receipt_id"]][0]["reason"] == "replacement_receipt_not_causally_later"
 

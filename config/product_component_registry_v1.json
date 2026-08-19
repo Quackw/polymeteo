@@ -12,11 +12,29 @@
     },
     {
       "id": "single_owner_replacement_v1",
-      "class": "CANONICAL_ECONOMIC_OWNER",
+      "class": "CLOSEOUT_ONLY",
       "owner": "work/build_single_owner_replacement_v1.py",
       "output": "outputs/single_owner_replacement_v1/latest.json",
+      "new_entries": false,
+      "may_be_consumed_by": ["official_closeout", "operator_audit"],
+      "may_be_consumed_by_product": false
+    },
+    {
+      "id": "single_owner_lifecycle_v2",
+      "class": "CANONICAL_ECONOMIC_OWNER",
+      "owner": "work/build_single_owner_lifecycle_v2.py",
+      "output": "outputs/single_owner_lifecycle_v2/latest.json",
       "new_entries": true,
       "may_be_consumed_by": ["product_read_model_v1"]
+    },
+    {
+      "id": "single_owner_proposal_board_v2",
+      "class": "CANONICAL_AUTHORITY_JOIN",
+      "owner": "work/build_single_owner_proposal_board_v2.py",
+      "output": "outputs/single_owner_proposal_board_v2/latest.json",
+      "new_entries": false,
+      "may_be_consumed_by": ["single_owner_lifecycle_v2"],
+      "may_be_consumed_by_product": false
     },
     {
       "id": "paper_exposure_conflict_gate_v1",
@@ -124,12 +142,12 @@
     },
     {
       "id": "causal_transaction_orchestrator_v1",
-      "class": "CANONICAL_FORWARD_ENTRY_SOURCE",
+      "class": "CANONICAL_FORWARD_PROPOSAL_SOURCE",
       "owner": "work/build_causal_transaction_orchestrator_v1.py",
       "weather_owner": "work/build_fast_causal_heating_v1.py",
       "output": "outputs/causal_transaction_orchestrator_v1/latest.json",
-      "new_entries": true,
-      "may_be_consumed_by": ["opportunity_lifecycle_v1", "single_owner_replacement_v1", "operator_audit"],
+      "new_entries": false,
+      "may_be_consumed_by": ["single_owner_proposal_board_v2", "opportunity_lifecycle_v1", "operator_audit"],
       "may_be_consumed_by_product": false,
       "cross_strategy_pnl_sum_forbidden": true
     },
@@ -179,8 +197,8 @@
   ],
   "global_rules": {
     "one_product_boundary": "product_read_model_v1",
-    "one_canonical_economic_owner": "single_owner_replacement_v1",
-    "one_forward_entry_source": "causal_transaction_orchestrator_v1",
+    "one_canonical_economic_owner": "single_owner_lifecycle_v2",
+    "one_forward_proposal_source": "causal_transaction_orchestrator_v1",
     "paper_exposure_conflict_gate": "paper_exposure_conflict_gate_v1",
     "official_settlement_paper_tp_and_open_mark_are_separate": true,
     "overlapping_strategy_pnl_sum_forbidden": true,

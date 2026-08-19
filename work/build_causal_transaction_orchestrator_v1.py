@@ -189,7 +189,8 @@ def exact_assessment(rows: list[Mapping[str, Any]], index: Mapping[tuple[str, st
     return index.get(key)
 
 
-def make_leg(candidate: Mapping[str, Any], predecessor: str | None, *, decision_at: datetime, assessment: Mapping[str, Any]) -> dict[str, Any]:
+def make_leg(candidate: Mapping[str, Any], predecessor: str | None, *, decision_at: datetime,
+             assessment: Mapping[str, Any], owner_proposal_only: bool = False) -> dict[str, Any]:
     row = selector.make_opportunity(candidate)
     leg_id = f"{candidate['economic_opportunity_id']}|{candidate['target_token_id']}"
     dependency_times = [engine.parse_time(candidate.get("entry_quote_captured_at_utc")), engine.parse_time(assessment.get("computed_at_utc"))]
@@ -202,6 +203,11 @@ def make_leg(candidate: Mapping[str, Any], predecessor: str | None, *, decision_
         "last_dependency_ready_at_utc": ready.isoformat(),
         "ready_to_decision_seconds": max(0.0, (decision_at - ready).total_seconds()),
     })
+    if owner_proposal_only:
+        policy = row["execution_policies"][POLICY]
+        policy["status"] = "OWNER_PROPOSAL_READY"
+        row["status"] = "OWNER_PROPOSAL_PENDING"
+        row["selection_status"] = "OWNER_PROPOSAL_READY"
     return row
 
 
@@ -225,7 +231,7 @@ def report(state: Mapping[str, Any], contract: Mapping[str, Any], reference: dat
     }
 
 
-def process_cycle(jump_rows: list[Mapping[str, Any]], heating_rows: list[Mapping[str, Any]], atomic: Mapping[str, Any], state: Mapping[str, Any], contract: Mapping[str, Any], contract_sha256: str, *, reference: datetime, new_entries_allowed: bool = True, token_settlements: Mapping[str, tuple[float, str | None]] | None = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
+def process_cycle(jump_rows: list[Mapping[str, Any]], heating_rows: list[Mapping[str, Any]], atomic: Mapping[str, Any], state: Mapping[str, Any], contract: Mapping[str, Any], contract_sha256: str, *, reference: datetime, new_entries_allowed: bool = True, owner_proposal_only: bool = False, token_settlements: Mapping[str, tuple[float, str | None]] | None = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     current = validate_state(state, contract_sha256)
     boundary = engine.parse_time(current["activation_boundary_utc"]); assert boundary
     baseline_ids = set(current.get("baseline_observation_ids") or [])
@@ -294,14 +300,22 @@ def process_cycle(jump_rows: list[Mapping[str, Any]], heating_rows: list[Mapping
                 continue
             if predecessor:
                 opportunities[predecessor]["selection_status"] = "SUPERSEDED_INVALIDATED"
-            leg = make_leg(candidate, predecessor, decision_at=reference, assessment=assessment or {})
+            leg = make_leg(candidate, predecessor, decision_at=reference, assessment=assessment or {},
+                           owner_proposal_only=owner_proposal_only)
             opportunities[leg["leg_id"]] = leg; terminal |= ids
             if request_id in pending: cumulative["pending_recovered"] = int(cumulative.get("pending_recovered") or 0) + 1
-            pending.pop(request_id, None); cumulative["entries"] = int(cumulative.get("entries") or 0) + 1
-            events.append({"event": "ENTRY_FROZEN", "request_id": request_id, "leg_id": leg["leg_id"], "replacement_of_leg_id": predecessor, "at_utc": reference.isoformat(), "cohort_id": COHORT_ID})
+            pending.pop(request_id, None)
+            counter = "owner_proposals" if owner_proposal_only else "entries"
+            cumulative[counter] = int(cumulative.get(counter) or 0) + 1
+            events.append({"event": "OWNER_PROPOSAL_FROZEN" if owner_proposal_only else "ENTRY_FROZEN",
+                           "request_id": request_id, "leg_id": leg["leg_id"],
+                           "replacement_of_leg_id": predecessor, "at_utc": reference.isoformat(),
+                           "cohort_id": COHORT_ID})
     quotes = engine.all_current_quotes(atomic)
     for leg_id, opportunity in opportunities.items():
         policy = opportunity["execution_policies"][POLICY]
+        if policy.get("status") != "FILLED":
+            continue
         if opportunity.get("target_reached_at_utc"):
             for lane in policy.get("exit_lanes", {}).values():
                 if str(lane.get("policy") or "").startswith("TP") and lane.get("status") == "WAITING_TARGET_REACHED": lane["status"] = "ACTIVE"
@@ -317,7 +331,9 @@ def process_cycle(jump_rows: list[Mapping[str, Any]], heating_rows: list[Mapping
                     events.append({"event": "OFFICIAL_CLOSED", "leg_id": leg_id, "pnl_usd": round(pnl, 8), "at_utc": closed.isoformat(), "cohort_id": COHORT_ID})
     baseline_count = int(current.get("baseline_observation_count") or len(baseline_ids))
     baseline_sha = current.get("baseline_observation_ids_sha256") or engine.digest(sorted(baseline_ids))
-    next_state = seal({**unsigned(current), "baseline_observation_ids": [], "baseline_observation_count": baseline_count, "baseline_observation_ids_sha256": baseline_sha, "terminal_observation_ids": sorted(terminal), "pending": pending, "opportunities": opportunities, "heating_epoch_store": heating_store, "last_atomic_generation_id": atomic.get("capture_generation_id"), "cumulative_diagnostics": cumulative, "last_diagnostics": {"status": "PROCESSED", "candidate_groups": len(groups), "pending": len(pending), "new_events": len(events), "rejection_counts": dict(sorted(rejection_counts.items()))}, "updated_at_utc": reference.isoformat(), "entry_mode": "FORWARD_ENTRIES_ENABLED" if new_entries_allowed else "CLOSEOUT_ONLY", "safety": dict(SAFETY)})
+    entry_mode = "CLOSEOUT_ONLY" if not new_entries_allowed else (
+        "OWNER_PROPOSAL_ONLY" if owner_proposal_only else "FORWARD_ENTRIES_ENABLED")
+    next_state = seal({**unsigned(current), "baseline_observation_ids": [], "baseline_observation_count": baseline_count, "baseline_observation_ids_sha256": baseline_sha, "terminal_observation_ids": sorted(terminal), "pending": pending, "opportunities": opportunities, "heating_epoch_store": heating_store, "last_atomic_generation_id": atomic.get("capture_generation_id"), "cumulative_diagnostics": cumulative, "last_diagnostics": {"status": "PROCESSED", "candidate_groups": len(groups), "pending": len(pending), "new_events": len(events), "rejection_counts": dict(sorted(rejection_counts.items()))}, "updated_at_utc": reference.isoformat(), "entry_mode": entry_mode, "safety": dict(SAFETY)})
     return next_state, report(next_state, contract, reference), events
 
 
@@ -330,6 +346,7 @@ def main() -> int:
     parser.add_argument("--settlement-cache", type=Path, default=ROOT / "outputs/pair_market_settlement_cache.json")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/causal_transaction_orchestrator_v1")
     parser.add_argument("--initialize", action="store_true"); parser.add_argument("--closeout-only", action="store_true")
+    parser.add_argument("--owner-proposal-only", action="store_true")
     args = parser.parse_args(); now = datetime.now(timezone.utc)
     contract, digest = load_contract(args.contract); state_path = args.output_dir / "state.json"
     if args.initialize:
@@ -350,7 +367,11 @@ def main() -> int:
     )
     atomic = atomic_input_for_cycle(args.atomic, current.get("opportunities") or {}, rows)
     settlements = bridge.load_token_settlements(args.settlement_cache, wanted) if settlement_changed else {}
-    state, latest, events = process_cycle(rows, heating_rows, atomic, current, contract, digest, reference=now, new_entries_allowed=not args.closeout_only, token_settlements=settlements)
+    if args.closeout_only and args.owner_proposal_only:
+        raise ValueError("closeout-only and owner-proposal-only are mutually exclusive")
+    state, latest, events = process_cycle(rows, heating_rows, atomic, current, contract, digest,
+        reference=now, new_entries_allowed=not args.closeout_only,
+        owner_proposal_only=args.owner_proposal_only, token_settlements=settlements)
     state = seal({**unsigned(state), "heating_journal_offset_bytes": heating_offset, "settlement_cache_mtime_ns": settlement_mtime})
     engine.append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events); engine.atomic_json(state_path, state); engine.atomic_json(args.output_dir / "latest.json", latest)
     print(engine.canonical({"journal_events": len(events), "paper_legs": latest["paper_legs"], "pending": latest["pending"], **SAFETY})); return 0

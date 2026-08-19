@@ -13,7 +13,7 @@ def test_service_is_bounded_read_only_and_network_isolated():
     assert "PrivateNetwork=true" in unit
     assert "MemoryMax=64M" in unit
     assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs/product_read_model_v1" in unit
-    assert "outputs/single_owner_replacement_v1/latest.json" in unit
+    assert "outputs/single_owner_lifecycle_v2/latest.json" in unit
     assert "outputs/paper_exposure_conflict_gate_v1/latest.json" in unit
     assert "ConditionPathExists=/opt/weather-hunt/new-chat/outputs/paper_exposure_conflict_gate_v1/latest.json" in unit
     assert "notify_weather_ready_telegram" not in unit

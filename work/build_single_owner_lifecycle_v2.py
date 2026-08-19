@@ -18,6 +18,11 @@ STATE_SCHEMA = "single_owner_lifecycle_state_v2"
 REPORT_SCHEMA = "single_owner_lifecycle_report_v2"
 COHORT_ID = "SINGLE_OWNER_LIFECYCLE_V2"
 SAFETY = dict(board.SAFETY)
+OWNER_PROPOSAL_STATUS = "OWNER_PROPOSAL_READY"
+WAITING_OWNER_ENTRY_REASONS = {
+    "owner_entry_book_missing", "owner_entry_side_mismatch", "owner_entry_chronology_missing",
+    "owner_entry_not_after_proposal_ready", "owner_entry_book_stale",
+}
 
 
 def load_contract(path: Path) -> tuple[dict[str, Any], str]:
@@ -52,7 +57,7 @@ def _time(value: Any) -> datetime | None:
 
 
 def _policy_receipts(source_board: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Preserve every filled proposal, including malformed ones, for a reasoned decision."""
+    """Preserve every authority-complete proposal before the owner creates any paper fill."""
     result: list[dict[str, Any]] = []
     for card in source_board.get("cards") or []:
         if not isinstance(card, Mapping):
@@ -60,14 +65,14 @@ def _policy_receipts(source_board: Mapping[str, Any]) -> list[dict[str, Any]]:
         selection = card.get("selection") if isinstance(card.get("selection"), Mapping) else {}
         authority = selection.get("source_authority_receipt") if isinstance(selection.get("source_authority_receipt"), Mapping) else {}
         for policy_id, raw_policy in (card.get("execution_policies") or {}).items():
-            if not isinstance(raw_policy, Mapping) or raw_policy.get("status") != "FILLED":
+            if not isinstance(raw_policy, Mapping) or raw_policy.get("status") != OWNER_PROPOSAL_STATUS:
                 continue
             entry = raw_policy.get("entry") if isinstance(raw_policy.get("entry"), Mapping) else {}
             stable = {
                 "source": card.get("strategy_id"), "contract": card.get("source_contract_version"),
                 "lifecycle": card.get("lifecycle_id"), "policy": policy_id,
                 "station": card.get("station"), "date": card.get("local_date"),
-                "token": card.get("token_id"), "selected": selection.get("selected_at_utc"),
+                "token": card.get("token_id"),
                 "book": entry.get("book_hash"), "generation": selection.get("capture_generation_id"),
             }
             rid = board.digest(stable)
@@ -86,6 +91,7 @@ def _policy_receipts(source_board: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "proposal_class": selection.get("proposal_class"),
                 "weather_observed_at_utc": selection.get("weather_observed_at_utc"),
                 "source_received_at_utc": selection.get("source_received_at_utc"),
+                "source_proposed_at_utc": selection.get("source_proposed_at_utc"),
                 "selected_at_utc": selection.get("selected_at_utc"),
                 "causal_state_id": selection.get("causal_state_id"),
                 "formula_version": selection.get("formula_version"),
@@ -154,23 +160,18 @@ def _required(receipt: Mapping[str, Any], contract: Mapping[str, Any]) -> str | 
     proposal_class = receipt.get("proposal_class")
     if proposal_class not in contract["input"]["allowed_proposal_classes"]:
         return "proposal_class_not_enabled"
-    if board.number(receipt.get("probability")) is None or board.number(receipt.get("after_cost_edge")) is None:
-        return "probability_or_after_cost_edge_missing"
-    if float(receipt["after_cost_edge"]) < float(contract["selection"]["minimum_after_cost_edge"]):
-        return "after_cost_edge_below_policy"
+    if board.number(receipt.get("probability")) is None:
+        return "probability_missing"
     if not receipt.get("formula_version") or not receipt.get("causal_state_id"):
         return "selection_provenance_missing"
     source_boundary = _time(receipt.get("source_activation_boundary_utc"))
-    observed, received, selected = (_time(receipt.get(key)) for key in (
-        "weather_observed_at_utc", "source_received_at_utc", "selected_at_utc"))
-    quote_at, entry_at = (_time((receipt.get("entry") or {}).get(key)) for key in ("quote_captured_at_utc", "at_utc"))
-    if None in {source_boundary, observed, received, selected, quote_at, entry_at}:
+    observed, received, proposed, selected = (_time(receipt.get(key)) for key in (
+        "weather_observed_at_utc", "source_received_at_utc", "source_proposed_at_utc", "selected_at_utc"))
+    quote_at = _time((receipt.get("entry") or {}).get("quote_captured_at_utc"))
+    if None in {source_boundary, observed, received, proposed, selected, quote_at}:
         return "causal_chronology_missing"
-    quote_age = (entry_at - quote_at).total_seconds()
-    if not (source_boundary <= observed <= quote_at <= entry_at and observed <= received <= selected <= entry_at):
+    if not (source_boundary <= observed <= quote_at <= proposed <= selected and source_boundary <= received <= selected):
         return "causal_chronology_invalid"
-    if quote_age < 0 or quote_age > float(contract["execution"]["maximum_quote_age_seconds"]):
-        return "entry_book_stale_at_decision"
     if receipt.get("weather_selected_before_sizing") is not True:
         return "weather_selection_before_sizing_not_proven"
     authority = receipt.get("authority_receipt") or {}
@@ -191,19 +192,60 @@ def _required(receipt: Mapping[str, Any], contract: Mapping[str, Any]) -> str | 
     if proposal_class == "REACHED_EXACT" and not weather.contains(interval, float(authority["authorized_max_c"])):
         return "reached_exact_not_confirmed_by_authority"
     entry = receipt.get("entry") or {}
-    numeric = {key: board.number(entry.get(key)) for key in ("average_price", "shares", "order_min_size", "fee_usd", "total_cost_usd")}
-    if any(value is None for value in numeric.values()) or not entry.get("asks_top"):
-        return "executable_entry_receipt_incomplete"
-    if numeric["shares"] <= 0 or numeric["total_cost_usd"] <= 0 or numeric["total_cost_usd"] > float(contract["execution"]["maximum_total_cost_usd"]):
-        return "entry_size_or_cost_outside_policy"
-    if numeric["shares"] + 1e-9 < numeric["order_min_size"]:
-        return "order_minimum_not_met"
     generation = str(receipt.get("capture_generation_id") or "")
     if not generation or generation != str(entry.get("capture_generation_id") or "") or not entry.get("book_hash"):
-        return "generation_aligned_exact_entry_book_missing"
+        return "generation_aligned_proposal_book_missing"
     if generation != str(authority.get("capture_generation_id") or ""):
         return "settlement_authority_generation_mismatch"
     return None
+
+
+def _owner_entry(receipt: Mapping[str, Any], quote: Mapping[str, Any] | None,
+                 contract: Mapping[str, Any], reference: datetime) -> tuple[dict[str, Any] | None, str | None]:
+    """Create the first economic paper fill only after authority and owner selection."""
+    if not quote:
+        return None, "owner_entry_book_missing"
+    if str(quote.get("token_id") or "") != str(receipt.get("token_id") or ""):
+        return None, "owner_entry_token_mismatch"
+    if str(quote.get("side") or "") != str(receipt.get("side") or ""):
+        return None, "owner_entry_side_mismatch"
+    generation = str(quote.get("capture_generation_id") or "")
+    if not generation or not quote.get("book_hash"):
+        return None, "owner_entry_book_missing"
+    captured = _time(quote.get("captured_at_utc"))
+    observed = _time(receipt.get("weather_observed_at_utc"))
+    selected = _time(receipt.get("selected_at_utc"))
+    if None in {captured, observed, selected}:
+        return None, "owner_entry_chronology_missing"
+    age = (reference - captured).total_seconds()
+    if not (observed <= selected <= captured <= reference):
+        return None, "owner_entry_not_after_proposal_ready"
+    if age < 0 or age > float(contract["execution"]["maximum_quote_age_seconds"]):
+        return None, "owner_entry_book_stale"
+    minimum = board.number(quote.get("order_min_size"))
+    if minimum is None or minimum <= 0:
+        return None, "owner_entry_order_minimum_missing"
+    fill = execution.adaptive_minimum_ask_fill(
+        quote, base_cash_usd=float(contract["execution"]["base_cash_usd"]),
+        order_min_size=minimum, fee_rate=float(contract["execution"]["fee_rate"]),
+        maximum_total_cost_usd=float(contract["execution"]["maximum_total_cost_usd"]),
+    )
+    if fill.get("fully_filled") is not True or fill.get("within_total_cost_cap") is not True:
+        return None, "owner_entry_not_fully_executable_within_cap"
+    shares = board.number(fill.get("shares")); total = board.number(fill.get("entry_total_cost_usd"))
+    probability = board.number(receipt.get("probability"))
+    if shares is None or total is None or probability is None or shares <= 0:
+        return None, "owner_entry_economics_missing"
+    edge = probability - total / shares
+    if edge < float(contract["selection"]["minimum_after_cost_edge"]):
+        return None, "after_cost_edge_below_policy"
+    return {
+        "at_utc": reference.isoformat(), "quote_captured_at_utc": captured.isoformat(),
+        "book_hash": quote.get("book_hash"), "capture_generation_id": generation,
+        "asks_top": list(quote.get("asks_top") or []), "average_price": fill.get("average_ask"),
+        "shares": shares, "order_min_size": minimum, "fee_usd": fill.get("entry_fee_usd"),
+        "total_cost_usd": total, "fill_mode": fill.get("mode"), "after_cost_edge": edge,
+    }, None
 
 
 def _quote_index(atomic: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
@@ -337,10 +379,16 @@ def process_cycle(source_board: Mapping[str, Any], atomic: Mapping[str, Any], cl
     candidates: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for receipt in _policy_receipts(source_board):
         rid = receipt["receipt_id"]
-        if rid in baseline or rid in receipts:
+        if rid in baseline:
             continue
-        receipts[rid] = {**receipt, "recorded_at_utc": reference.isoformat(), "decision": "PENDING"}
-        cumulative["proposals_seen"] = int(cumulative.get("proposals_seen") or 0) + 1
+        existing = receipts.get(rid)
+        if existing and existing.get("decision") != "WAITING_OWNER_ENTRY":
+            continue
+        if existing is None:
+            receipts[rid] = {**receipt, "recorded_at_utc": reference.isoformat(), "decision": "PENDING"}
+            cumulative["proposals_seen"] = int(cumulative.get("proposals_seen") or 0) + 1
+        else:
+            receipts[rid] = {**existing, **receipt, "decision": "PENDING"}
         selected = _time(receipt.get("selected_at_utc"))
         if selected is None or selected <= boundary:
             _record_rejection(receipts, rid, "proposal_not_after_owner_boundary", rejected, cumulative); continue
@@ -349,6 +397,20 @@ def process_cycle(source_board: Mapping[str, Any], atomic: Mapping[str, Any], cl
         reason = _required(receipt, contract)
         if reason:
             _record_rejection(receipts, rid, reason, rejected, cumulative); continue
+        entry, reason = _owner_entry(receipt, quotes.get(str(receipt.get("token_id") or "")), contract, reference)
+        if reason:
+            if reason in WAITING_OWNER_ENTRY_REASONS:
+                receipts[rid]["decision"] = "WAITING_OWNER_ENTRY"
+                receipts[rid]["reason"] = reason
+                continue
+            _record_rejection(receipts, rid, reason, rejected, cumulative); continue
+        assert entry is not None
+        receipts[rid].pop("reason", None)
+        receipts[rid]["proposal_ready_at_utc"] = receipt.get("selected_at_utc")
+        receipts[rid]["selected_at_utc"] = reference.isoformat()
+        receipts[rid]["entry"] = entry
+        receipts[rid]["after_cost_edge"] = entry["after_cost_edge"]
+        receipt = receipts[rid]
         candidates[receipt["economic_event_id"]].append(receipt)
     class_rank = {"REACHED_EXACT": 0, "EXACT_NEXT_CAUSAL": 1}
     for event_id, rows in candidates.items():

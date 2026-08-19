@@ -15,7 +15,19 @@ SOURCE_SCHEMA = "causal_transaction_orchestrator_state_v1"
 SOURCE_CONTRACT = "causal_transaction_orchestrator_opportunity_v1"
 SOURCE_ID = "causal_transaction_orchestrator_v1"
 POLICY = "EXACT_BOUNDARY_ADAPTIVE"
+SOURCE_PROPOSAL_STATUS = "OWNER_PROPOSAL_READY"
+OWNER_READY_STATUS = "OWNER_PROPOSAL_READY"
+WAITING_AUTHORITY_STATUS = "WAITING_SETTLEMENT_AUTHORITY"
 SAFETY = dict(board.SAFETY)
+
+
+def _time(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
 
 
 def _authority_index(audit: Mapping[str, Any]) -> dict[tuple[str, str, str, str], Mapping[str, Any]]:
@@ -53,11 +65,14 @@ def _card(opportunity: Mapping[str, Any], state: Mapping[str, Any], authority: M
     crossing = opportunity.get("crossing_assessment") if isinstance(opportunity.get("crossing_assessment"), Mapping) else {}
     band = crossing.get("crossing_probability_band") if isinstance(crossing.get("crossing_probability_band"), Mapping) else {}
     probability = board.number(band.get("low"))
-    shares = board.number(policy.get("shares")); total = board.number(policy.get("entry_total_cost_usd"))
-    edge = probability - total / shares if probability is not None and shares and total is not None else None
     station = str(opportunity.get("station") or "").upper(); local_date = str(opportunity.get("local_date") or "")
     generation = opportunity.get("capture_generation_id") or policy.get("capture_generation_id")
     normalized_authority = _normalized_authority(authority, opportunity)
+    proposed_at = _time(opportunity.get("decision_at_utc"))
+    authority_at = _time(authority_generated_at)
+    ready_at = max(value for value in (proposed_at, authority_at) if value is not None) if (
+        proposed_at is not None or authority_at is not None) else None
+    proposal_status = OWNER_READY_STATUS if authority is not None else WAITING_AUTHORITY_STATUS
     return {
         "lifecycle_id": str(opportunity.get("leg_id") or f"{station}|{local_date}|{opportunity.get('target_token_id')}"),
         "strategy_id": SOURCE_ID, "source_contract_version": SOURCE_CONTRACT,
@@ -70,24 +85,25 @@ def _card(opportunity: Mapping[str, Any], state: Mapping[str, Any], authority: M
             "proposal_class": "EXACT_NEXT_CAUSAL",
             "weather_observed_at_utc": opportunity.get("signal_at_utc"),
             "source_received_at_utc": authority_generated_at,
-            "selected_at_utc": opportunity.get("decision_at_utc"),
+            "source_proposed_at_utc": opportunity.get("decision_at_utc"),
+            "selected_at_utc": ready_at.isoformat() if ready_at else None,
             "causal_state_id": opportunity.get("heating_observation_id"),
             "formula_version": "exact_boundary_crossing_assessment_v1:lower_bound_after_cost_v1",
             "probability": probability, "probability_semantics": "conservative_transition_probability_lower_bound",
-            "after_cost_edge": round(edge, 10) if edge is not None else None,
-            "after_cost_edge_semantics": "probability_lower_bound_minus_total_cost_per_share",
+            "after_cost_edge": None,
+            "after_cost_edge_semantics": "computed_by_owner_from_fresh_post_authority_entry_book",
             "weather_selected_before_sizing": crossing.get("price_used_for_selection") is False,
             "capture_generation_id": generation, "source_authority_receipt": normalized_authority,
         },
         "execution_policies": {POLICY: {
-            "status": policy.get("status"),
+            "status": proposal_status,
             "entry": {
-                "at_utc": opportunity.get("decision_at_utc"), "quote_captured_at_utc": policy.get("quote_captured_at_utc"),
+                "at_utc": None, "quote_captured_at_utc": policy.get("quote_captured_at_utc"),
                 "capture_generation_id": policy.get("capture_generation_id") or generation,
                 "book_hash": policy.get("book_hash"), "asks_top": list(policy.get("asks_top") or []),
-                "bids_top": list(policy.get("bids_top") or []), "average_price": policy.get("average_price"),
-                "shares": policy.get("shares"), "order_min_size": policy.get("order_min_size"),
-                "fee_usd": policy.get("entry_fee_usd"), "total_cost_usd": policy.get("entry_total_cost_usd"),
+                "bids_top": list(policy.get("bids_top") or []), "average_price": None,
+                "shares": None, "order_min_size": policy.get("order_min_size"),
+                "fee_usd": None, "total_cost_usd": None,
             },
         }},
         "proposal_evidence": {
@@ -116,7 +132,7 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
         if not isinstance(opportunity, Mapping):
             continue
         policy = (opportunity.get("execution_policies") or {}).get(POLICY) or {}
-        if policy.get("status") != "FILLED":
+        if policy.get("status") != SOURCE_PROPOSAL_STATUS:
             continue
         generation = str(opportunity.get("capture_generation_id") or policy.get("capture_generation_id") or "")
         key = (str(opportunity.get("station") or "").upper(), str(opportunity.get("local_date") or ""),
@@ -127,7 +143,9 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
         "schema_version": SCHEMA, "generated_at_utc": reference.isoformat(), "source_strategy_id": SOURCE_ID,
         "source_state_integrity_sha256": state.get("state_integrity_sha256"), "cards": cards,
         "summary": {"proposal_cards": len(cards), "complete_authority_receipts": sum(
-            bool((card.get("proposal_evidence") or {}).get("authority_row_found")) for card in cards)},
+            bool((card.get("proposal_evidence") or {}).get("authority_row_found")) for card in cards),
+            "owner_ready_cards": sum(next(iter(card.get("execution_policies", {}).values()), {}).get("status") == OWNER_READY_STATUS for card in cards),
+            "waiting_authority_cards": sum(next(iter(card.get("execution_policies", {}).values()), {}).get("status") == WAITING_AUTHORITY_STATUS for card in cards)},
         "safety": dict(SAFETY),
     }
 

@@ -5,7 +5,7 @@
     "source_board_schema": "single_owner_proposal_board_v2",
     "canonical_new_entry_source": "causal_transaction_orchestrator_v1",
     "canonical_source_contract_version": "causal_transaction_orchestrator_opportunity_v1",
-    "accepted_policy_status": "FILLED",
+    "accepted_policy_status": "OWNER_PROPOSAL_READY",
     "allowed_sides": ["YES"],
     "allowed_proposal_classes": ["REACHED_EXACT", "EXACT_NEXT_CAUSAL"],
     "requires_post_boundary_immutable_entry_receipt": true

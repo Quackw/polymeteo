@@ -12,8 +12,9 @@ def registry():
 def test_single_product_and_economic_owner():
     value = registry(); components = value["components"]
     assert [c["id"] for c in components if c["class"] == "PRODUCT_BOUNDARY"] == ["product_read_model_v1"]
-    assert [c["id"] for c in components if c["class"] == "CANONICAL_ECONOMIC_OWNER"] == ["single_owner_replacement_v1"]
-    assert [c["id"] for c in components if c["class"] == "CANONICAL_FORWARD_ENTRY_SOURCE"] == ["causal_transaction_orchestrator_v1"]
+    assert [c["id"] for c in components if c["class"] == "CANONICAL_ECONOMIC_OWNER"] == ["single_owner_lifecycle_v2"]
+    assert [c["id"] for c in components if c["class"] == "CANONICAL_FORWARD_PROPOSAL_SOURCE"] == ["causal_transaction_orchestrator_v1"]
+    assert value["global_rules"]["one_forward_proposal_source"] == "causal_transaction_orchestrator_v1"
 
 
 def test_legacy_and_research_cannot_feed_product():
