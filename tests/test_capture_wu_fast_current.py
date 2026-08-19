@@ -101,6 +101,42 @@ def test_station_day_state_keeps_dates_separate():
     updated, is_new = MODULE.update_station_state(previous, observation)
     assert is_new is True
     assert updated["local_day_max_native"] == 27
+    assert updated["local_day_max_provenance"]["status"] == "PROVEN"
+    assert updated["local_day_max_provenance"]["temp_max_24h_used"] is False
+
+
+def test_24h_max_is_diagnostic_only_and_cannot_raise_local_day_maximum():
+    observation = MODULE.parse_current(
+        "OEJN",
+        _payload(int(datetime(2026, 8, 19, 5, 0, tzinfo=timezone.utc).timestamp()), 31.0),
+        datetime(2026, 8, 19, 5, 1, tzinfo=timezone.utc),
+    )
+    assert observation is not None
+    observation["temp_max_24h_native"] = 38.0
+    updated, _ = MODULE.update_station_state({}, observation)
+
+    assert updated["local_day_max_native"] == 31.0
+    assert updated["temp_max_24h_native"] == 38.0
+    assert updated["local_day_max_provenance"]["temp_max_24h_used"] is False
+
+
+def test_wrong_day_history_cannot_raise_effective_local_day_maximum():
+    observation = {
+        "station": "OEJN",
+        "observed_local_date": "2026-08-19",
+        "observed_at_utc": "2026-08-19T05:00:00+00:00",
+        "captured_at_utc": "2026-08-19T05:01:00+00:00",
+        "temp_native": 31.0,
+    }
+    updated, _ = MODULE.update_station_state({}, observation)
+    fields, _ = MODULE.merge_confirmed_daily_max(
+        {}, updated,
+        {"station": "OEJN", "local_date": "2026-08-18", "wu_max": 38.0},
+    )
+
+    assert fields["effective_local_day_max_native"] == 31.0
+    assert fields["effective_local_day_max_source"] == "wu_fast_current"
+    assert fields["effective_local_day_max_provenance"]["history_scope_status"] == "NO_EVIDENCE"
 
 
 def test_same_day_retention_does_not_pin_out_rotating_selection():
@@ -241,6 +277,14 @@ def test_first_seen_or_wrong_market_day_does_not_emit_jump_request() -> None:
         "captured_at_utc": "2026-08-09T06:09:00+00:00",
         "native_unit": "C",
         "market_unit": "C",
+        "local_day_max_provenance": {
+            "status": "PROVEN",
+            "guard_version": MODULE.LOCAL_DAY_MAX_PROVENANCE_GUARD_VERSION,
+            "station": "RPLL",
+            "local_date": "2026-08-09",
+            "scope": "SETTLEMENT_STATION_LOCAL_CALENDAR_DAY",
+            "temp_max_24h_used": False,
+        },
     }
 
     assert MODULE.station_max_jump_request(
@@ -249,3 +293,15 @@ def test_first_seen_or_wrong_market_day_does_not_emit_jump_request() -> None:
     assert MODULE.station_max_jump_request(
         {**common, "market_date": "2026-08-10"}, previous_max_native=30.0,
     ) is None
+
+
+def test_jump_request_requires_local_day_scope_provenance():
+    row = {
+        "station": "RPLL", "observed_local_date": "2026-08-09",
+        "market_date": "2026-08-09", "local_day_max_native": 31.0,
+        "observed_at_utc": "2026-08-09T06:08:00+00:00",
+        "captured_at_utc": "2026-08-09T06:09:00+00:00",
+        "native_unit": "C", "market_unit": "C",
+        "temp_max_24h_native": 35.0,
+    }
+    assert MODULE.station_max_jump_request(row, previous_max_native=30.0) is None

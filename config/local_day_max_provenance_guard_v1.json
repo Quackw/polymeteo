@@ -1,0 +1,29 @@
+{
+  "schema_version": "local_day_max_provenance_guard_contract_v1",
+  "cohort_id": "LOCAL_DAY_MAX_PROVENANCE_GUARD_V1",
+  "activation": {
+    "mode": "FORWARD_ONLY_AT_SERVER_CANARY",
+    "backfill_forbidden": true,
+    "existing_positions_unchanged": true
+  },
+  "scope": {
+    "identity": "settlement_station|local_date|native_unit",
+    "allowed_operational_max_sources": [
+      "monotonic_same_local_day_current_observations",
+      "same_station_same_local_day_wu_history"
+    ],
+    "temp_max_24h_role": "DIAGNOSTIC_ONLY_CROSS_DAY_WINDOW",
+    "temp_max_24h_may_select_or_raise_bucket": false
+  },
+  "safety": {
+    "paper_only": true,
+    "decision_scope": "station_max_jump_admission_only",
+    "formula_changed": false,
+    "bucket_selection_changed": false,
+    "sizing_changed": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

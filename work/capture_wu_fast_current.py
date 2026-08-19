@@ -33,6 +33,7 @@ MARKET_FIELDS = (
     "next_bucket", "current_yes_price", "current_no_price", "next_yes_price",
     "next_no_price", "paired_cost", "quote_timestamp_utc", "score",
 )
+LOCAL_DAY_MAX_PROVENANCE_GUARD_VERSION = "LOCAL_DAY_MAX_PROVENANCE_GUARD_V1"
 
 
 def active_source_rows(path: Path) -> list[dict[str, Any]]:
@@ -115,6 +116,16 @@ def station_max_jump_request(
     new_max = fnum(row.get("local_day_max_native"))
     observed_at = str(row.get("observed_at_utc") or "")
     captured_at = str(row.get("captured_at_utc") or "")
+    provenance = row.get("local_day_max_provenance")
+    provenance_proven = bool(
+        isinstance(provenance, dict)
+        and provenance.get("status") == "PROVEN"
+        and provenance.get("guard_version") == LOCAL_DAY_MAX_PROVENANCE_GUARD_VERSION
+        and provenance.get("station") == station
+        and provenance.get("local_date") == local_date
+        and provenance.get("scope") == "SETTLEMENT_STATION_LOCAL_CALENDAR_DAY"
+        and provenance.get("temp_max_24h_used") is False
+    )
     if (
         station not in WU_META
         or not local_date
@@ -124,6 +135,7 @@ def station_max_jump_request(
         or new_max <= previous_max_native
         or not observed_at
         or not captured_at
+        or not provenance_proven
     ):
         return None
     identity = {
@@ -149,6 +161,7 @@ def station_max_jump_request(
         "trigger_source": "wu_fast_current",
         "trigger_source_role": "observation_only",
         "reason": "station_day_max_advanced",
+        "local_day_max_provenance": dict(provenance),
         "decision_influence": False,
         "paper_only": True,
         "shadow_only": True,
@@ -388,6 +401,18 @@ def update_station_state(previous: dict[str, Any], observation: dict[str, Any]) 
             "local_day_max_native": maximum,
             "local_day_max_first_seen_utc": first_seen,
             "is_new_local_day_max": new_high,
+            "local_day_max_provenance": {
+                "status": "PROVEN",
+                "guard_version": LOCAL_DAY_MAX_PROVENANCE_GUARD_VERSION,
+                "station": observation.get("station"),
+                "local_date": observation.get("observed_local_date"),
+                "scope": "SETTLEMENT_STATION_LOCAL_CALENDAR_DAY",
+                "accumulation": "MONOTONIC_CURRENT_OBSERVATIONS_ONLY",
+                "source_field": "temp_native",
+                "temp_max_24h_used": False,
+                "temp_max_24h_role": "DIAGNOSTIC_ONLY_CROSS_DAY_WINDOW",
+                "first_market_usable_at_utc": first_seen,
+            },
         }
     )
     return merged, new_high
@@ -405,7 +430,16 @@ def merge_confirmed_daily_max(
     same_day = previous.get("observed_local_date") == observation.get("observed_local_date")
     previous_effective = fnum(previous.get("effective_local_day_max_native")) if same_day else None
     fast_max = fnum(observation.get("local_day_max_native"))
-    historical_max = fnum(historical.get("wu_max"))
+    station = str(observation.get("station") or "").upper()
+    local_date = str(observation.get("observed_local_date") or "")
+    historical_station = str(historical.get("station") or station).upper()
+    historical_date = str(historical.get("local_date") or historical.get("date") or "")
+    history_scope_proven = bool(
+        historical
+        and historical_station == station
+        and historical_date == local_date
+    )
+    historical_max = fnum(historical.get("wu_max")) if history_scope_proven else None
     candidates = [value for value in (fast_max, historical_max) if value is not None]
     effective = max(candidates) if candidates else None
     is_new = effective is not None and (previous_effective is None or effective > previous_effective)
@@ -437,6 +471,23 @@ def merge_confirmed_daily_max(
         "effective_local_day_max_confirmation_status": confirmation_status,
         "settlement_confirmed_local_day_max_native": historical_max,
         "settlement_confirmation_source": "wu_history" if historical_max is not None else None,
+        "effective_local_day_max_provenance": {
+            "status": "PROVEN" if effective is not None else "NO_EVIDENCE",
+            "guard_version": LOCAL_DAY_MAX_PROVENANCE_GUARD_VERSION,
+            "station": station,
+            "local_date": local_date,
+            "scope": "SETTLEMENT_STATION_LOCAL_CALENDAR_DAY",
+            "selected_source": source,
+            "fast_provenance_status": (
+                (observation.get("local_day_max_provenance") or {}).get("status")
+                if isinstance(observation.get("local_day_max_provenance"), dict)
+                else "NO_EVIDENCE"
+            ),
+            "history_scope_status": "PROVEN" if history_scope_proven else "NO_EVIDENCE",
+            "temp_max_24h_used": False,
+            "temp_max_24h_role": "DIAGNOSTIC_ONLY_CROSS_DAY_WINDOW",
+            "first_market_usable_at_utc": first_seen,
+        },
     }, is_new
 
 
