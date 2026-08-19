@@ -1464,7 +1464,7 @@
     },
     {
       "path": "work/build_weather_source_authority_audit_v1.py",
-      "sha256": "a7423d3f33e8c554a00dcb099f596c25b4138896ea2d0bb39182622e5afd1869"
+      "sha256": "3512397b4dabe6874579affc807054ac4ae1783e8fbd7c2bbe517bf706aba8b7"
     },
     {
       "path": "work/build_weather_strategy_arbiter.py",

@@ -251,6 +251,14 @@ def test_generation_replay_is_idempotent_and_exposes_recurring_city_blocker() ->
     duplicate, added = update_replay_state(state, broken)
     assert added is False
     assert duplicate["generation_count"] == 1
+    assert len(duplicate["recent_authority_generations"]) == 1
+
+    legacy_state = dict(state)
+    legacy_state.pop("recent_authority_generations")
+    migrated, added = update_replay_state(legacy_state, broken)
+    assert added is False
+    assert migrated["generation_count"] == 1
+    assert migrated["recent_authority_generations"][0]["capture_generation_id"] == GEN
 
     second = payload(atomic_event(operational=23.0, settlement=22.0))
     second["capture_generation_id"] = "22222222-2222-2222-2222-222222222222"

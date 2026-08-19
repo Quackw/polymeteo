@@ -485,6 +485,25 @@ _REPLAY_VERDICT_PRIORITY = {
 }
 
 
+def _authority_generation_receipt(generation: str, generated: str,
+                                  rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    return {
+        "capture_generation_id": generation,
+        "generated_at_utc": generated,
+        "rows": [{
+            "station": normalize_station(row.get("station")),
+            "local_date": str(row.get("local_date") or ""),
+            "event_slug": str(row.get("event_slug") or ""),
+            "capture_generation_id": str(row.get("capture_generation_id") or generation),
+            "verdict": row.get("verdict"),
+            "new_positive_paper_entry_allowed": row.get("new_positive_paper_entry_allowed") is True,
+            "source_authority": dict(row.get("source_authority") or {}),
+            "blockers": list(row.get("blockers") or []),
+            "warnings": list(row.get("warnings") or []),
+        } for row in rows if isinstance(row, Mapping)],
+    }
+
+
 def update_replay_state(
     state: Mapping[str, Any] | None,
     audit: Mapping[str, Any],
@@ -506,11 +525,16 @@ def update_replay_state(
         str(value) for value in next_state.get("seen_capture_generation_ids") or []
         if str(value)
     }
+    rows = audit.get("rows") if isinstance(audit.get("rows"), list) else []
     if generation in seen:
+        authority_recent = list(next_state.get("recent_authority_generations") or [])
+        if not any(str(row.get("capture_generation_id") or "") == generation
+                   for row in authority_recent if isinstance(row, Mapping)):
+            authority_recent.append(_authority_generation_receipt(generation, generated, rows))
+            next_state["recent_authority_generations"] = authority_recent[-AUTHORITY_RECEIPT_GENERATION_LIMIT:]
         next_state["updated_at_utc"] = generated
         return next_state, False
 
-    rows = audit.get("rows") if isinstance(audit.get("rows"), list) else []
     generation_verdicts: Counter[str] = Counter()
     generation_blockers: Counter[str] = Counter()
     station_verdicts: dict[str, str] = {}
@@ -597,21 +621,7 @@ def update_replay_state(
         "station_verdicts": dict(sorted(station_verdicts.items())),
     })
     authority_recent = list(next_state.get("recent_authority_generations") or [])
-    authority_recent.append({
-        "capture_generation_id": generation,
-        "generated_at_utc": generated,
-        "rows": [{
-            "station": normalize_station(row.get("station")),
-            "local_date": str(row.get("local_date") or ""),
-            "event_slug": str(row.get("event_slug") or ""),
-            "capture_generation_id": str(row.get("capture_generation_id") or generation),
-            "verdict": row.get("verdict"),
-            "new_positive_paper_entry_allowed": row.get("new_positive_paper_entry_allowed") is True,
-            "source_authority": dict(row.get("source_authority") or {}),
-            "blockers": list(row.get("blockers") or []),
-            "warnings": list(row.get("warnings") or []),
-        } for row in rows if isinstance(row, Mapping)],
-    })
+    authority_recent.append(_authority_generation_receipt(generation, generated, rows))
     seen.add(generation)
     next_state["generation_count"] = int(next_state.get("generation_count") or 0) + 1
     next_state["seen_capture_generation_ids"] = sorted(seen)[-2000:]

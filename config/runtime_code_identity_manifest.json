@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "b18c578dc728e87df268db0204d095eba93a4a07a4ff007ce76f446f966f8a70"
+      "sha256": "732fcd6efa656afee654eb84ec7610924a2cdb70174427483a394721b4357df4"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1597,7 +1597,7 @@
     },
     {
       "path": "work/build_weather_source_authority_audit_v1.py",
-      "sha256": "a7423d3f33e8c554a00dcb099f596c25b4138896ea2d0bb39182622e5afd1869"
+      "sha256": "3512397b4dabe6874579affc807054ac4ae1783e8fbd7c2bbe517bf706aba8b7"
     },
     {
       "path": "work/build_weather_strategy_arbiter.py",
