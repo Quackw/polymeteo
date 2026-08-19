@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "9bccbe319c10e1f621da00822f085644b2d2e58b55a801b874ba80e2a4c1e987"
+      "sha256": "5171d2dac0c0c02545ce774069f21b1077c19160d15830afdc0fda3a91b59582"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -812,7 +812,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-single-owner-replacement-v1.service",
       "path": "deploy/systemd/weather-single-owner-replacement-v1.service",
-      "sha256": "5df178281f876a4ef04b7985c013e630daefb754cab3ac23d6ac66b3f652ca5a"
+      "sha256": "6edcd0adb235e765f6e28d19646cad5e755034473707cf77f133d993b437da69"
     },
     {
       "installed_path": "/etc/systemd/system/weather-single-owner-replacement-v1.timer",

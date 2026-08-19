@@ -10,7 +10,7 @@ WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-single-owner-replacement-v1
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/single_owner_replacement_v1
-ExecStart=/usr/bin/flock --wait 20 /run/weather-single-owner-replacement-v1/owner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_single_owner_replacement_v1.py --contract /opt/weather-hunt/new-chat/config/single_owner_replacement_v1.json --source-board /opt/weather-hunt/new-chat/outputs/opportunity_lifecycle_v1/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/single_owner_replacement_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-single-owner-replacement-v1/owner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_single_owner_replacement_v1.py --contract /opt/weather-hunt/new-chat/config/single_owner_replacement_v1.json --source-board /opt/weather-hunt/new-chat/outputs/opportunity_lifecycle_v1/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/single_owner_replacement_v1 --closeout-only
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true

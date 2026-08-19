@@ -13,6 +13,8 @@ def test_p1_units_are_offline_bounded_and_separately_activated():
     assert "build_single_owner_lifecycle_v2.py" in owner
     assert "ConditionPathExists=/opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2/state.json" in owner
     assert "monetary" not in proposal.lower() and "telegram" not in owner.lower()
+    retired = (ROOT / "deploy/systemd/weather-single-owner-replacement-v1.service").read_text()
+    assert "--closeout-only" in retired
 
 
 def test_p1_path_order_is_causal_producer_then_owner():
