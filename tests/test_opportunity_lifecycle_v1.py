@@ -127,6 +127,26 @@ def test_source_safety_mismatch_fails_closed():
         raise AssertionError("unsafe source must fail closed")
 
 
+def test_missing_false_monetary_permission_is_normalized_but_true_is_rejected():
+    contract, _ = mod.load_contract(ROOT / "config/opportunity_lifecycle_v1.json")
+    legacy, sha = base("transition", {})
+    legacy["safety"].pop("monetary_permission")
+    states = {
+        "weather_confirmed_transition_cycle6_v1": (legacy, sha),
+        "weather_confirmed_rotation_cycle6_v1": base("rotation", {}),
+        "pre_rotation_market_lag_receiver_v1": base("lag", {}),
+        "station_jump_transition_lifecycle_v1": station_lifecycle(),
+    }
+    assert mod.build(contract, states, reference=NOW)["safety"]["monetary_permission"] is False
+    legacy["safety"]["monetary_permission"] = True
+    try:
+        mod.build(contract, states, reference=NOW)
+    except ValueError as exc:
+        assert "safety mismatch" in str(exc)
+    else:
+        raise AssertionError("explicit monetary permission must fail closed")
+
+
 def test_latest_rejections_remain_visible_when_there_are_no_cards():
     contract, _ = mod.load_contract(ROOT / "config/opportunity_lifecycle_v1.json")
     states = {

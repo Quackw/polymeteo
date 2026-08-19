@@ -42,7 +42,6 @@
     "paper_only": true,
     "shadow_only": true,
     "decision_influence": false,
-    "monetary_permission": false,
     "orders_sent": false,
     "telegram_sent": false,
     "live_changed": false,
