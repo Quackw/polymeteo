@@ -23,10 +23,19 @@
   Wrong authorized bucket, missing probability и stale timing остаются без
   proposal. Экономический owner остаётся один; replacement и TP25/50/90 не
   раздваиваются.
-- Targeted suite: `63 passed`. Полный локальный suite: `6151 passed, 29
-  skipped, 0 failed`, плюс `180 subtests passed`. Серверная активация на этом
-  этапе ещё не заявлена; требуется backup, установка, новая forward-only owner
-  boundary и canary без backfill.
+- Финальный targeted suite: `37 passed`; связанный расширенный suite до
+  boundary-guard: `63 passed`. Полный локальный suite после окончательного
+  кода: `6152 passed, 29 skipped, 0 failed`, плюс `180 subtests passed`.
+- Server68 backup:
+  `/opt/weather-hunt/backups/reached-owner-handoff-20260819T181100Z`.
+  Отдельная activation boundary только для нового `REACHED_EXACT` handoff:
+  `2026-08-19T18:11:00.854496+00:00`. Действующий owner-state не сброшен:
+  сохранены 7 receipts, 2 позиции и 2 ledger events.
+- Первый server68 canary завершился успешно: board/lifecycle result=success,
+  exit=0, restarts=0; paths active+enabled. Board сохранил 25 прежних карточек
+  и создал 0 reached-карточек, потому что свежих observation строго после новой
+  boundary ещё не было. Это ожидаемый no-backfill результат, не отсутствие
+  подключения. Локальные/server hashes трёх установленных файлов совпали.
 - Live trading, orders, risk automation и Telegram остаются выключены.
 
 ## 2026-08-19 — single-owner dual-generation lineage repair activated
