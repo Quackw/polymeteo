@@ -14,7 +14,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-confirmed-rotation-cycle6-v1
 RuntimeDirectoryPreserve=yes
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/weather_confirmed_rotation_cycle6_v1
-ExecStart=/usr/bin/flock --wait 20 /run/weather-confirmed-rotation-cycle6-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_confirmed_rotation_cycle6_v1.py --contract /opt/weather-hunt/new-chat/config/weather_confirmed_rotation_cycle6_v1.json --architecture /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/weather_confirmed_rotation_cycle6_v1
+ExecStart=/usr/bin/flock --wait 20 /run/weather-confirmed-rotation-cycle6-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_weather_confirmed_rotation_cycle6_v1.py --contract /opt/weather-hunt/new-chat/config/weather_confirmed_rotation_cycle6_v1.json --architecture /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json --atomic /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output-dir /opt/weather-hunt/new-chat/outputs/weather_confirmed_rotation_cycle6_v1 --closeout-only
 TimeoutStartSec=120
 Nice=19
 CPUQuota=4%

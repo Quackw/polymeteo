@@ -26,12 +26,18 @@ SAFETY = dict(board.SAFETY)
 
 def load_contract(path: Path) -> tuple[dict[str, Any], str]:
     value = board.read_json(path)
-    if value.get("schema_version") != CONTRACT_SCHEMA or value.get("cohort_id") != COHORT_ID:
+    supported = {
+        CONTRACT_SCHEMA: COHORT_ID,
+        "single_owner_replacement_contract_v1": "SINGLE_OWNER_REPLACEMENT_V1",
+    }
+    if supported.get(str(value.get("schema_version") or "")) != value.get("cohort_id"):
         raise ValueError("unified lifecycle v2 identity mismatch")
     if value.get("safety") != SAFETY:
         raise ValueError("unified lifecycle v2 safety mismatch")
     accounting = value.get("accounting") or {}
-    if accounting.get("economic_event_identity") != "station|local_date|event_slug":
+    if accounting.get("economic_event_identity") not in {
+        "station|local_date|event_slug", "station|local_date",
+    }:
         raise ValueError("unified lifecycle v2 economic identity mismatch")
     tranches = (value.get("exit") or {}).get("tranches") or {}
     if set(tranches) != {"TP25", "TP50", "TP90", "HOLD_OFFICIAL"}:
@@ -52,7 +58,10 @@ def seal(state: Mapping[str, Any]) -> dict[str, Any]:
     return {**value, "state_integrity_sha256": board.digest(value)}
 
 
-def policy_receipts(source_board: Mapping[str, Any]) -> list[dict[str, Any]]:
+def policy_receipts(
+    source_board: Mapping[str, Any],
+    economic_event_identity: str = "station|local_date|event_slug",
+) -> list[dict[str, Any]]:
     result = []
     for card in source_board.get("cards") or []:
         if not isinstance(card, Mapping):
@@ -68,7 +77,9 @@ def policy_receipts(source_board: Mapping[str, Any]) -> list[dict[str, Any]]:
             if at is None or shares is None or total is None or price is None or not token:
                 continue
             event_slug = str(card.get("event_slug") or "")
-            event_id = f"{card.get('station')}|{card.get('local_date')}|{event_slug}"
+            event_id = f"{card.get('station')}|{card.get('local_date')}"
+            if economic_event_identity == "station|local_date|event_slug":
+                event_id = f"{event_id}|{event_slug}"
             receipt_id = board.digest({
                 "source": card.get("strategy_id"), "lifecycle": card.get("lifecycle_id"),
                 "policy": policy_id, "token": token, "at": at.isoformat(),
@@ -89,10 +100,21 @@ def policy_receipts(source_board: Mapping[str, Any]) -> list[dict[str, Any]]:
     return sorted(result, key=lambda row: (row["accepted_at_utc"], row["receipt_id"]))
 
 
-def initialize_state(contract_sha256: str, source_board: Mapping[str, Any], *, reference: datetime) -> dict[str, Any]:
-    baseline = [row["receipt_id"] for row in policy_receipts(source_board)]
+def _runtime_identity(contract: Mapping[str, Any] | None) -> tuple[str, str, str]:
+    if (contract or {}).get("cohort_id") == "SINGLE_OWNER_REPLACEMENT_V1":
+        return "single_owner_replacement_state_v1", "single_owner_replacement_report_v1", "SINGLE_OWNER_REPLACEMENT_V1"
+    return STATE_SCHEMA, REPORT_SCHEMA, COHORT_ID
+
+
+def initialize_state(
+    contract_sha256: str, source_board: Mapping[str, Any], *, reference: datetime,
+    contract: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    state_schema, _, cohort_id = _runtime_identity(contract)
+    identity = str(((contract or {}).get("accounting") or {}).get("economic_event_identity") or "station|local_date|event_slug")
+    baseline = [row["receipt_id"] for row in policy_receipts(source_board, identity)]
     return seal({
-        "schema_version": STATE_SCHEMA, "cohort_id": COHORT_ID,
+        "schema_version": state_schema, "cohort_id": cohort_id,
         "contract_sha256": contract_sha256, "activation_boundary_utc": reference.isoformat(),
         "baseline_receipt_ids": baseline, "receipts": {}, "events": {}, "capital_ledger": [],
         "last_diagnostics": {"status": "BASELINED_NO_BACKFILL", "baseline_receipts": len(baseline)},
@@ -100,8 +122,12 @@ def initialize_state(contract_sha256: str, source_board: Mapping[str, Any], *, r
     })
 
 
-def validate_state(state: Mapping[str, Any], contract_sha256: str) -> dict[str, Any]:
-    if state.get("schema_version") != STATE_SCHEMA or state.get("cohort_id") != COHORT_ID:
+def validate_state(
+    state: Mapping[str, Any], contract_sha256: str,
+    contract: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    state_schema, _, cohort_id = _runtime_identity(contract)
+    if state.get("schema_version") != state_schema or state.get("cohort_id") != cohort_id:
         raise ValueError("unified lifecycle v2 state identity mismatch")
     if state.get("contract_sha256") != contract_sha256:
         raise ValueError("unified lifecycle v2 frozen contract changed")
@@ -231,8 +257,8 @@ def official_close(position: dict[str, Any], passport: Mapping[str, Any], contra
 
 def process_cycle(source_board: Mapping[str, Any], atomic: Mapping[str, Any], closeouts: Mapping[str, Any],
                   state: Mapping[str, Any], contract: Mapping[str, Any], contract_sha256: str,
-                  *, reference: datetime) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    current = validate_state(state, contract_sha256)
+                  *, reference: datetime, new_entries_allowed: bool = True) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    current = validate_state(state, contract_sha256, contract)
     if source_board.get("schema_version") != contract["input"]["source_board_schema"]:
         raise ValueError("unified lifecycle v2 source board schema mismatch")
     if source_board.get("safety") != SAFETY:
@@ -243,10 +269,13 @@ def process_cycle(source_board: Mapping[str, Any], atomic: Mapping[str, Any], cl
     ledger = list(current.get("capital_ledger") or [])
     baseline = set(current.get("baseline_receipt_ids") or [])
     quotes = quote_index(atomic); emitted = []; rejected: Counter[str] = Counter()
-    for receipt in policy_receipts(source_board):
+    identity = str((contract.get("accounting") or {}).get("economic_event_identity") or "station|local_date|event_slug")
+    for receipt in policy_receipts(source_board, identity):
         rid = receipt["receipt_id"]
         accepted = weather.parse_time(receipt["accepted_at_utc"])
         if rid in baseline or rid in receipts or accepted is None or accepted <= boundary:
+            continue
+        if not new_entries_allowed:
             continue
         receipts[rid] = {**receipt, "recorded_at_utc": reference.isoformat(), "decision": "REJECTED"}
         if not authority_clean(receipt["authority_receipt"]):
@@ -313,7 +342,8 @@ def build_report(state: Mapping[str, Any], *, reference: datetime) -> dict[str, 
     positions = list((state.get("events") or {}).values())
     official = [p.get("official_settlement") for p in positions if p.get("official_settlement")]
     tp = sum(float(p.get("realized_paper_tp_usd") or 0.0) for p in positions)
-    return {"schema_version": REPORT_SCHEMA, "cohort_id": COHORT_ID,
+    report_schema = "single_owner_replacement_report_v1" if state.get("cohort_id") == "SINGLE_OWNER_REPLACEMENT_V1" else REPORT_SCHEMA
+    return {"schema_version": report_schema, "cohort_id": state.get("cohort_id") or COHORT_ID,
             "activation_boundary_utc": state["activation_boundary_utc"], "generated_at_utc": reference.isoformat(),
             "economic_events": len(positions), "open_positions": sum(p.get("status") == "OPEN" for p in positions),
             "accepted_receipts": sum(str(r.get("decision") or "").startswith("ACCEPTED") for r in (state.get("receipts") or {}).values()),
@@ -332,15 +362,17 @@ def main() -> int:
     parser.add_argument("--official-closeouts", type=Path, default=ROOT / "outputs/official_weather_closeouts/latest.json")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/unified_opportunity_lifecycle_v2")
     parser.add_argument("--initialize", action="store_true")
+    parser.add_argument("--closeout-only", action="store_true")
     args = parser.parse_args(); now = datetime.now(timezone.utc)
     contract, sha = load_contract(args.contract); source = board.read_json(args.source_board)
     state_path = args.output_dir / "state.json"
     if args.initialize:
         if state_path.exists(): raise ValueError("refusing to overwrite unified lifecycle v2 state")
-        state = initialize_state(sha, source, reference=now); events = []
+        state = initialize_state(sha, source, reference=now, contract=contract); events = []
     else:
         state, events = process_cycle(source, board.read_json(args.atomic), board.read_json(args.official_closeouts),
-                                      board.read_json(state_path), contract, sha, reference=now)
+                                      board.read_json(state_path), contract, sha, reference=now,
+                                      new_entries_allowed=not args.closeout_only)
     board.atomic_json(state_path, state); board.atomic_json(args.output_dir / "latest.json", build_report(state, reference=now))
     print(board.canonical({"events": len(events), "economic_events": len(state["events"]), **SAFETY}))
     return 0

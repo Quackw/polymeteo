@@ -817,6 +817,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
 def process_cycle(
     *, source_state: Mapping[str, Any], atomic: Mapping[str, Any], state: dict[str, Any],
     contract: Mapping[str, Any], contract_sha256: str, reference: datetime,
+    new_entries_allowed: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     if state.get("schema_version") != STATE_SCHEMA:
         raise ValueError("transition lifecycle must be explicitly initialized")
@@ -877,6 +878,12 @@ def process_cycle(
             quarantined_preboundary.add(str(observation_id))
             continue
         evaluation = _entry_evaluation(receipt, contract, scoring_boundary)
+        if not new_entries_allowed and evaluation["status"] == "PAPER_ENTRY":
+            evaluation = {
+                **evaluation,
+                "status": "OBSERVATION_ONLY",
+                "reasons": ["single_owner_forward_cutoff"],
+            }
         evaluations[str(observation_id)] = evaluation
         exposure = f"{receipt.get('station')}|{receipt.get('local_date')}"
         if evaluation["status"] != "PAPER_ENTRY":
@@ -998,6 +1005,7 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/station_jump_transition_lifecycle_v1")
     parser.add_argument("--initialize", action="store_true")
     parser.add_argument("--migrate-contract", action="store_true")
+    parser.add_argument("--closeout-only", action="store_true")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     contract, digest = read_contract(args.config)
@@ -1042,6 +1050,7 @@ def main() -> int:
     next_state, report, observations, actions = process_cycle(
         source_state=source, atomic=atomic, state=state, contract=contract,
         contract_sha256=digest, reference=now,
+        new_entries_allowed=not args.closeout_only,
     )
     append_jsonl(args.output_dir / f"market_observations_{now.date().isoformat()}.jsonl", observations)
     append_jsonl(args.output_dir / "actions.jsonl", actions)

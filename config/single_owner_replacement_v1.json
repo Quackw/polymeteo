@@ -1,0 +1,64 @@
+{
+  "schema_version": "single_owner_replacement_contract_v1",
+  "cohort_id": "SINGLE_OWNER_REPLACEMENT_V1",
+  "input": {
+    "source_board_schema": "opportunity_lifecycle_report_v1",
+    "accepted_policy_status": "FILLED",
+    "canonical_new_entry_source": "causal_transaction_orchestrator_v1",
+    "other_sources_after_activation": "CLOSEOUT_OR_OBSERVATION_ONLY",
+    "requires_post_boundary_immutable_entry_receipt": true,
+    "requires_clean_settlement_authority": true
+  },
+  "accounting": {
+    "economic_event_identity": "station|local_date",
+    "one_active_position_per_station_day": true,
+    "cross_strategy_pnl_total_forbidden": true,
+    "official_settlement_realized_paper_tp_and_open_mark_are_separate": true
+  },
+  "sizing": {
+    "source_receipt_must_prove_weather_selection_before_sizing": true,
+    "base_cash_usd": 1.0,
+    "adaptive_minimum_shares_allowed": true,
+    "maximum_total_cost_usd": 5.25,
+    "price_may_not_select_bucket": true
+  },
+  "upgrade": {
+    "enabled": true,
+    "requires_exact_settlement_authorized_reached_bucket": true,
+    "requires_later_causal_receipt": true,
+    "requires_generation_aligned_exact_book": true,
+    "requires_full_old_position_bid_exit": true,
+    "double_exposure_forbidden": true
+  },
+  "arrival_lag_guard": {
+    "enabled": true,
+    "applies_at_or_below_entry_price": 0.10,
+    "maximum_authority_arrival_lag_seconds": 90
+  },
+  "exit": {
+    "fee_rate": 0.05,
+    "tranches": {
+      "TP25": {"return": 0.25, "fraction_of_entry_shares": 0.25},
+      "TP50": {"return": 0.50, "fraction_of_entry_shares": 0.25},
+      "TP90": {"return": 0.90, "fraction_of_entry_shares": 0.25},
+      "HOLD_OFFICIAL": {"fraction_of_entry_shares": 0.25}
+    },
+    "single_exit_owner": true,
+    "shares_must_decrement_after_each_exit": true
+  },
+  "reporting": {
+    "minimum_independent_official_closes_for_review": 20,
+    "require_positive_result_without_largest_winner": true,
+    "model_promotion_allowed": false
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "monetary_permission": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

@@ -13,7 +13,7 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-early-double-boundary-heat-shadow-v1
 RuntimeDirectoryPreserve=yes
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/early_double_boundary_heat_shadow_v1
-ExecStart=/usr/bin/flock --wait 20 /run/weather-early-double-boundary-heat-shadow-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_early_double_boundary_heat_shadow_v1.py
+ExecStart=/usr/bin/flock --wait 20 /run/weather-early-double-boundary-heat-shadow-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_early_double_boundary_heat_shadow_v1.py --closeout-only
 TimeoutStartSec=120
 Nice=19
 CPUQuota=4%
