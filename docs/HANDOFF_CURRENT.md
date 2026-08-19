@@ -1,5 +1,25 @@
 # Current Handoff
 
+## 2026-08-19 — foundational provenance and single-owner repairs (local)
+
+- Два общих ремонта реализованы отдельными forward-only контрактами; это не
+  новые правила под отдельный скрин. `LOCAL_DAY_MAX_PROVENANCE_GUARD_V1`
+  запрещает использовать 24h max как максимум локального дня и требует
+  station/date provenance в каждом новом jump. `SINGLE_OWNER_REPLACEMENT_V1`
+  оставляет один forward-entry source (`causal_transaction_orchestrator_v1`)
+  и одного экономического owner на `station|local_date`.
+- Старые paper producers переводятся в closeout/observation-only; их история и
+  закрытия сохраняются. Replacement закрывает старую позицию по полному
+  причинному bid до открытия новой и использует adaptive minimum только после
+  погодного выбора корзины.
+- Коммиты разработки: `c5e552ef`, `58e1d651`, `674d59f5`; отдельный docs
+  commit следует после этого handoff. Полный suite: `6111 passed, 29 skipped,
+  0 failed`, плюс `180 subtests passed`.
+- Server68 ещё не активирован на момент этой записи. Нужны две отдельные
+  backup/activation boundary и два canary на каждую. Profitability остаётся
+  `NO_EVIDENCE`. Подробности: `docs/FOUNDATIONAL_REPAIRS_2026-08-19.md`.
+- Live trading, orders, risk automation и Telegram остаются выключены.
+
 ## 2026-08-19 — Shenzhen missing-temperature quarantine activated on Server68
 
 - Local repair package is preserved in commit
