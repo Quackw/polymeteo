@@ -69,6 +69,12 @@ identity `PROVEN 354/354`, failed units 0, 12 прежних entry producers р�
 показывает canonical owner `SINGLE_OWNER_REPLACEMENT_V1`, все live/orders/
 risk/Telegram разрешения выключены.
 
+После tar deploy удалены ровно 20 AppleDouble `._*`, ошибочно попавших из
+macOS как metadata. Синтаксическая проверка после очистки: 227 Python-файлов
+без ошибок. Итоговый `blocked_integrity` общего preprint loop относится к
+ожидаемому hardening block (`money_allowed=false`, 1 `WATCH_FAST` без денежного
+разрешения), а не к runtime corruption; failed systemd units остаются 0.
+
 Runtime repair теперь `PROVEN`. Profitability остаётся `NO_EVIDENCE`: новая
 когорта имеет 0/20 независимых official closes. Для вывода нужны будущие
 post-boundary official closes и положительный net результат без крупнейшего

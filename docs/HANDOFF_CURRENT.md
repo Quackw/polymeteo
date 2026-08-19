@@ -36,6 +36,12 @@
   causal orchestrator остаётся единственным forward-entry source, product
   canonical owner=`SINGLE_OWNER_REPLACEMENT_V1`. Failed units 0, OOM 0,
   disk 74% (20 GiB free), RAM available около 2.9 GiB, swap 260 MiB.
+- macOS tar создал 20 служебных AppleDouble `._*` рядом с runtime-файлами;
+  удалены только эти metadata-файлы. После очистки active-code syntax check
+  успешно прочитал 227 Python-файлов. Live preprint затем завершился
+  `blocked_integrity` только потому, что hardening guard намеренно имеет
+  `money_allowed=false` и 1 `WATCH_FAST` без денежного разрешения. Это
+  ожидаемая safety-блокировка, не corruption и не основание включать деньги.
 - Финальный полный suite: `6113 passed, 29 skipped, 0 failed`, плюс
   `180 subtests passed`. Канонические commits от ремонта: `5a010827`,
   `88e220fe`, `d378da11`, `852634e8`, `9625439d`, `44080fbe`, `d9bd1f73`.
