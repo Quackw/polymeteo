@@ -1,6 +1,6 @@
 # Current Handoff
 
-## 2026-08-19 — foundational provenance and single-owner repairs (local)
+## 2026-08-19 — foundational provenance and single-owner repairs activated
 
 - Два общих ремонта реализованы отдельными forward-only контрактами; это не
   новые правила под отдельный скрин. `LOCAL_DAY_MAX_PROVENANCE_GUARD_V1`
@@ -12,12 +12,38 @@
   закрытия сохраняются. Replacement закрывает старую позицию по полному
   причинному bid до открытия новой и использует adaptive minimum только после
   погодного выбора корзины.
-- Коммиты разработки: `c5e552ef`, `58e1d651`, `674d59f5`; отдельный docs
-  commit следует после этого handoff. Полный suite: `6111 passed, 29 skipped,
-  0 failed`, плюс `180 subtests passed`.
-- Server68 ещё не активирован на момент этой записи. Нужны две отдельные
-  backup/activation boundary и два canary на каждую. Profitability остаётся
-  `NO_EVIDENCE`. Подробности: `docs/FOUNDATIONAL_REPAIRS_2026-08-19.md`.
+- Provenance guard активирован отдельно. Backup:
+  `/opt/weather-hunt/backups/foundational-provenance-20260819T1135Z/`;
+  техническая boundary — первый успешный canary
+  `2026-08-19T11:34:10+00:00`. Два прохода дали `12/12` успешных WU rows,
+  `12/12 PROVEN` local-day provenance и `24h_used=0`; новые jump receipts
+  несут station/local-date scope и не используют 24h max.
+- Single owner имеет отдельный backup
+  `/opt/weather-hunt/backups/single-owner-replacement-20260819T1138Z/` и
+  boundary `2026-08-19T11:39:30.558158+00:00`. Baseline: 61 прежний receipt,
+  backfill=0. Два owner canary и финальный проход успешны: 0 accepted receipts,
+  0 economic events, 0 open positions; path/timer active+enabled, service exit
+  0, restarts 0.
+- Во время canary найдены и закрыты только runtime-contract хвосты: read model
+  ожидал имя старой схемы, lifecycle требовал отсутствующее явное false-поле,
+  topology ещё не знала роль нового owner. Проверки не ослаблены: явное
+  `monetary_permission=true` по-прежнему fail-closed; causal cohort и её
+  activation boundary не сбрасывались. Backups:
+  `/opt/weather-hunt/backups/runtime-contract-44080fbe-20260819T1149Z/` и
+  `/opt/weather-hunt/backups/runtime-contract-d9bd1f73-20260819T1151Z/`.
+- Финальный Server68 proof: topology `PROVEN 102/102`, identity
+  `PROVEN 354/354`, 12 старых producers подтверждены `--closeout-only`,
+  causal orchestrator остаётся единственным forward-entry source, product
+  canonical owner=`SINGLE_OWNER_REPLACEMENT_V1`. Failed units 0, OOM 0,
+  disk 74% (20 GiB free), RAM available около 2.9 GiB, swap 260 MiB.
+- Финальный полный suite: `6113 passed, 29 skipped, 0 failed`, плюс
+  `180 subtests passed`. Канонические commits от ремонта: `5a010827`,
+  `88e220fe`, `d378da11`, `852634e8`, `9625439d`, `44080fbe`, `d9bd1f73`.
+  Ветка отправлена в GitHub.
+- Новая product cohort пока имеет 0/20 independent official closes, поэтому
+  profitability честно `NO_EVIDENCE`. Official settlement=0, realized paper
+  TP=0, open mark=null; эти линии не складываются. Подробности:
+  `docs/FOUNDATIONAL_REPAIRS_2026-08-19.md`.
 - Live trading, orders, risk automation и Telegram остаются выключены.
 
 ## 2026-08-19 — Shenzhen missing-temperature quarantine activated on Server68
