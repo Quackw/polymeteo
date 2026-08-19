@@ -182,6 +182,63 @@
   },
   "cases": [
     {
+      "id": "kuala-lumpur-2026-08-19-34c-captured-pre-owner-boundary",
+      "city": "Куала-Лумпур",
+      "market_date": "2026-08-19",
+      "station_icao": "WMKK",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["26°C or below", "27°C", "28°C", "29°C", "30°C", "31°C", "32°C", "33°C", "34°C", "35°C", "36°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "34°C displayed99.9%; official pending",
+        "settlement_source": "Weather Underground daily history / WMKK Kuala Lumpur International"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T12:03:57+00:00 and 2026-08-19T12:04:13+00:00 (filesystem capture proxy)",
+        "station_local": {
+          "timezone": "Asia/Kuala_Lumpur",
+          "value": "32°C 13:00; 33°C 15:30; 34°C 16:00; screenshots about20:04"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-market and YES33 charts without cursor timestamps; exact books use UTC journal clocks"
+        }
+      },
+      "weather_before_move": {
+        "status": "late stepwise tropical heating; early global guidance undercalled the maximum",
+        "required": [
+          "WMKK 32°C observed05:00Z",
+          "WMKK 33°C observed07:30Z and first processed07:47Z",
+          "WMKK 34°C observed08:00Z and first seen08:10Z"
+        ],
+        "forecast_context": "at00:01Z available model maxima were about30.2-31.7°C and exact34 proxy probability0.002726"
+      },
+      "market_microstructure": {
+        "bid": "YES34 0.07 at07:47:16Z; first saved bid>=0.90 was0.95 at08:05:49Z",
+        "ask": "YES34 0.11 at07:47:16Z; 0.96 at08:05:49Z; 0.99 at08:10:54Z",
+        "depth": {
+          "entry": "9.09090909 shares fully paper-filled at average0.11",
+          "entry_total_cost_usd": 1.0445,
+          "exit": "station_jump_transition_lifecycle_v1 TP25 depth-proven"
+        },
+        "fee": {
+          "status": "included by versioned paper execution contract",
+          "realized_paper_tp_pnl_usd": 7.76045182
+        }
+      },
+      "outcome": {
+        "official_status": "pending",
+        "screenshot_display": "34°C 99.9%; 33°C below1%",
+        "realized_paper": "station_jump_transition_lifecycle_v1 YES34 TP +7.76045182 USD",
+        "open_mark": "not used for this verdict",
+        "economic_conflict": true,
+        "opportunity_status": "captured and executable by legacy transition lifecycle; causal successor34 absent",
+        "repair_test_status": "causal exact-next continuation weakened; single-owner repair not_tested because activation followed the move",
+        "deduplication_note": "raw duplicate and opposite legs, alternative exits, and other producers are not added"
+      },
+      "training_question": "Почему причинная цепочка дошла31→32→33, но не создала исполнимый YES34 после reached33, тогда как старый переходный контур взял34; сможет ли новый единый владелец принять ровно одного exact-next кандидата с сохранённой причиной решения?"
+    },
+    {
       "id": "chongqing-2026-08-17-captured-35c-transient-36c-min-order-authority-lag",
       "city": "Чунцин",
       "market_date": "2026-08-17",
