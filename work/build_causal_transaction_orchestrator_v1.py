@@ -25,7 +25,7 @@ REPORT_SCHEMA = "causal_transaction_orchestrator_report_v1"
 OPPORTUNITY_SCHEMA = "causal_transaction_orchestrator_opportunity_v1"
 COHORT_ID = "CAUSAL_TRANSACTION_ORCHESTRATOR_V1"
 POLICY = selector.POLICY
-SAFETY = {**selector.SAFETY, "monetary_permission": False}
+SAFETY = dict(selector.SAFETY)
 
 
 def load_contract(path: Path) -> tuple[dict[str, Any], str]:

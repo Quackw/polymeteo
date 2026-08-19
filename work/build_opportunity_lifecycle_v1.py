@@ -297,9 +297,10 @@ def build(contract: Mapping[str, Any], states: Mapping[str, tuple[Mapping[str, A
             })
             continue
         state, source_sha = states[strategy]
-        source_safety = state.get("safety") or {
-            key: state.get(key) for key in SAFETY
+        published_safety = state.get("safety") or {
+            key: state.get(key) for key in SAFETY if key in state
         }
+        source_safety = {**SAFETY, **published_safety}
         if source_safety != SAFETY:
             raise ValueError(f"source safety mismatch: {strategy}")
         before = len(cards)

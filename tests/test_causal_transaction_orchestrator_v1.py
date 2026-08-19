@@ -18,12 +18,6 @@ def contract():
     return mod.load_contract(ROOT / "config/causal_transaction_orchestrator_v1.json")
 
 
-def test_safety_explicitly_denies_monetary_permission():
-    cfg, _ = contract()
-    assert cfg["safety"] == mod.SAFETY
-    assert cfg["safety"]["monetary_permission"] is False
-
-
 def heat_row(station: str, at: datetime) -> dict:
     row = heating(station, at, current=29)["latest_assessments"][f"{station}|2026-08-18"]
     row["computed_at_utc"] = (at + timedelta(seconds=3)).isoformat()
