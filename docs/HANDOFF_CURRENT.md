@@ -11453,3 +11453,48 @@ TG/live gates.
 - Server68 не изменён. До deploy нужны backup, technical activation boundary,
   два WU/book canary и свежий независимый receipt. Live, orders, risk,
   Telegram, sizing, bucket formula и active cohort не менялись.
+
+## 2026-08-19 — Authority-first single owner v2 activated on server68
+
+- Новый `single_owner_lifecycle_v2` стал единственным владельцем будущих
+  paper-входов: causal orchestrator теперь формирует только предложения, а
+  владелец принимает не более одной стороны на `station|local_date`, управляет
+  replacement и сопровождает позицию до одного результата. Старый owner v1
+  оставлен только для закрытия уже существовавших позиций.
+- Обязательный порядок нового входа: точная settlement-authority квитанция того
+  же `capture_generation_id` -> решение владельца -> свежая post-authority
+  котировка -> paper fill. Нет точного поколения — нет входа. Квитанции
+  источника сохраняются bounded replay на 120 поколений; ожидание старше 600
+  секунд получает `EXPIRED_SETTLEMENT_AUTHORITY`, а не поздний backfill.
+- Локальный полный suite после финальной migration-правки: `6143 passed, 29
+  skipped, 0 failed`, `180 subtests passed`. Коммиты опубликованы в
+  `codex/foundational-owner-repairs` до `c9858524` включительно.
+- Первый server68 canary: точная квитанция поколения
+  `230241c9-f544-46ac-ab9f-dc81d777c0f5` сохранена; семь старых карточек
+  истекли, одна осталась ждать, `owner_ready=0`. Новая activation boundary
+  владельца: `2026-08-19T16:14:20.005357+00:00`; baseline receipts `0`,
+  accepted receipts `0`, positions `0`, economic events `0`.
+- Второй изолированный canary на копии production-входов дважды обработал то же
+  поколение: `generation_count=1997`, exact receipts `1`,
+  `replay_generation_added=false` в обоих проходах. Двойного учёта нет;
+  runtime-state canary не изменял.
+- Deployed SHA-256: authority audit
+  `3512397b4dabe6874579affc807054ac4ae1783e8fbd7c2bbe517bf706aba8b7`,
+  proposal board
+  `77cc8db498b9adf6e6c90fca6e11d1be8ce1175dab5feb3fd7604ff97a35ce7d`.
+  Runtime identity `368/368 PROVEN`; topology `103/103 PROVEN`, canonical
+  entrypoints `113/113`, mismatches `0`, failed units `0`.
+- Backup и rollback source:
+  `/opt/weather-hunt/backups/authority-receipt-replay-20260819T161218Z`.
+  RAM available около `3.0 GiB`, swap used `220 MiB`, disk `78%` used / `18
+  GiB` free после активации.
+- Product read model не смешивает результаты: official settlement `0`, realized
+  paper TP `0`, open mark `{}`, combined cross-strategy PnL запрещён. Profit
+  evidence остаётся `NO_EVIDENCE`: пока нет 20 независимых официальных
+  закрытий. Live trading, orders, risk mutation, Telegram, sizing, bucket
+  rules и действующая cohort не менялись.
+- Один ручной initialize-вызов до записи состояния остановился с
+  `ModuleNotFoundError: core`, потому что вне systemd не был передан
+  `PYTHONPATH`. Старое состояние уже находилось в backup, новое ещё не было
+  создано. Повтор с системным `PYTHONPATH` завершился успешно; это не породило
+  receipt, position или economic event.
