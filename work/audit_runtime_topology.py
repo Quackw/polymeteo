@@ -106,6 +106,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "weather-first-adaptive-bridge",
             "city-dna-forward-triplet",
             "paper-exposure-conflict-gate",
+            "single-owner-replacement",
         ),
     ),
 )

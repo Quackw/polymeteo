@@ -13,7 +13,7 @@ from typing import Any, Mapping
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_SCHEMA = "polymeteo_product_read_model_contract_v1"
 REPORT_SCHEMA = "polymeteo_product_read_model_v1"
-LIFECYCLE_SCHEMA = "unified_opportunity_lifecycle_report_v2"
+LIFECYCLE_SCHEMA = "single_owner_replacement_report_v1"
 CONFLICT_GATE_SCHEMA = "paper_exposure_conflict_gate_report_v1"
 
 
