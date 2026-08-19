@@ -117,6 +117,7 @@ def test_reached_receiver_reaches_owner_and_adapts_one_dollar_to_five_shares():
     board = proposals.build(
         causal_state, audit, reference=at + timedelta(seconds=6),
         reached_report=reached_report(at, probability=.70, ask=.30),
+        reached_activation_boundary_utc=T0.isoformat(),
     )
     assert len(board["cards"]) == 1
     card = board["cards"][0]
@@ -143,10 +144,12 @@ def test_reached_receiver_accepts_only_fixed_one_dollar_minimum_as_execution_onl
     allowed = proposals.build(
         causal_state, audit, reference=at + timedelta(seconds=6),
         reached_report=reached_report(at, reasons=["fixed_one_dollar_order_minimum_not_met"]),
+        reached_activation_boundary_utc=T0.isoformat(),
     )
     blocked = proposals.build(
         causal_state, audit, reference=at + timedelta(seconds=6),
         reached_report=reached_report(at, reasons=["timing_snapshot_stale"]),
+        reached_activation_boundary_utc=T0.isoformat(),
     )
     assert len(allowed["cards"]) == 1
     assert blocked["cards"] == []
@@ -163,6 +166,7 @@ def test_reached_receiver_does_not_promote_wrong_authorized_bucket_or_missing_pr
     assert proposals.build(
         causal_state, wrong, reference=at + timedelta(seconds=6),
         reached_report=reached_report(at),
+        reached_activation_boundary_utc=T0.isoformat(),
     )["cards"] == []
     clean = authority_audit(
         [{"generation": "authority-generation", "maximum": 30.1}],
@@ -171,7 +175,25 @@ def test_reached_receiver_does_not_promote_wrong_authorized_bucket_or_missing_pr
     assert proposals.build(
         causal_state, clean, reference=at + timedelta(seconds=6),
         reached_report=reached_report(at, probability=None),
+        reached_activation_boundary_utc=T0.isoformat(),
     )["cards"] == []
+
+
+def test_reached_receiver_has_separate_no_backfill_boundary():
+    _, causal_sha = causal_contract()
+    causal_state = causal.initialize_state(causal_sha, set(), reference=T0)
+    at = T0 + timedelta(minutes=1)
+    audit = authority_audit(
+        [{"generation": "authority-generation", "maximum": 30.1}],
+        at + timedelta(seconds=4),
+    )
+    board = proposals.build(
+        causal_state, audit, reference=at + timedelta(seconds=6),
+        reached_report=reached_report(at),
+        reached_activation_boundary_utc=at.isoformat(),
+    )
+    assert board["cards"] == []
+    assert board["reached_activation_boundary_utc"] == at.isoformat()
 
 
 def test_p1_canary_one_causal_orchestrator_to_one_owner():

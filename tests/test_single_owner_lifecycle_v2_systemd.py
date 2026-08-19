@@ -12,6 +12,7 @@ def test_p1_units_are_offline_bounded_and_separately_activated():
     assert "PYTHONPATH=/opt/weather-hunt/new-chat" in proposal and "PYTHONPATH=/opt/weather-hunt/new-chat" in owner
     assert "/opt/weather-hunt/new-chat/work/build_single_owner_proposal_board_v2.py" in proposal
     assert "--reached-report /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json" in proposal
+    assert "--reached-boundary /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/reached_activation_boundary.json" in proposal
     assert "/opt/weather-hunt/new-chat/work/build_single_owner_lifecycle_v2.py" in owner
     assert "--source-board /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/latest.json" in owner
     assert "ConditionPathExists=/opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2/state.json" in owner
