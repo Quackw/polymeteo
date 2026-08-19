@@ -10467,6 +10467,89 @@
         "repair_test_status": "single-owner guard supported for dedup but canonical replacement capability weakened; exact adaptive-minimum routing and early max provenance forward_pending"
       },
       "training_question": "Will one forward-only canonical owner safely supersede a low-information old leg with a causally stronger exact winner or passed-bucket position, use exact minimum sizing only after clean weather selection, and preserve source-provenance and no-duplicate safeguards?"
+    },
+    {
+      "id": "qingdao-2026-08-19-33c-raw-plus2-capture-owner-gap",
+      "city": "Циндао / Liuting",
+      "market_date": "2026-08-19",
+      "station_icao": "ZSQD",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["26°C or below", "27°C", "28°C", "29°C", "30°C", "31°C", "32°C", "33°C", "34°C", "35°C", "36°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "33°C displayed100.0% at capture; official settlement pending and open WU daily summary still reports32°C",
+        "settlement_source": "Weather Underground daily history / ZSQD Qingdao Liuting"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T12:24:44+00:00, 12:28:54+00:00 and12:29:09+00:00 from screenshot mtimes",
+        "station_local": {
+          "timezone": "Asia/Shanghai",
+          "value": "operational31 trigger10:20; raw YES33 entry10:28; exact31/32/33 at11:00/12:00/13:00; screenshots20:25-20:29"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshots without cursor timestamps; exact prices and decision clocks reconstructed from retained books and states"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN exact intraday and aviation max33 with repeated33; CONFLICT with unfinalized open daily summary max32",
+        "required": ["finalized ZSQD Weather Underground daily summary", "official Polymarket resolution", "first post-boundary single-owner replacement receipt", "forward calibrated plus2 transition probability"],
+        "known": {
+          "exact_intraday_sequence_local": "28@08:00;29@09:00;30@10:00;31@11:00;32@12:00;33@13:00-14:00;32@15:00;30@16:00;29@17:00;27@18:00;26@19:00",
+          "operational_31_trigger_observed_at_utc": "2026-08-19T02:20:19+00:00",
+          "exact_max33_observed_at_utc": "2026-08-19T05:00:00+00:00",
+          "exact_max33_first_seen_at_utc": "2026-08-19T05:10:09+00:00",
+          "intraday_identity_status": "PROVEN_ZSQD_20_VALID_ROWS",
+          "open_daily_summary_max_c": 32.0,
+          "open_daily_summary_finalized": false,
+          "official_closeout_status": "NO_EVIDENCE_NOT_DUE_PENDING"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES33 0.08 at00:01;0.09 at02:30; executable average0.298 for6.25 shares at03:40;0.61 at05:40;0.80 at06:00;0.90 at06:10;0.999 at12:30",
+        "ask": "YES33 0.09 at00:01; raw entry average0.16 at02:28;0.34 at03:40;0.46 at04:13 and05:14;0.86 at06:00;0.91 at06:10",
+        "depth": {
+          "raw_yes33_entry_shares": 6.25,
+          "raw_yes33_entry_average_ask": 0.16,
+          "order_min_size": 5.0,
+          "yes33_exit_03_40_average_bid": 0.298,
+          "yes33_exit_03_40_full_depth_available": true,
+          "yes33_latest_bid": 0.999,
+          "yes33_latest_bid_size": 4443.16,
+          "yes33_reached32_one_dollar_shares": 2.17391304,
+          "yes33_reached32_entry_status": "OBSERVATION_ONLY_ORDER_MINIMUM_NOT_MET"
+        },
+        "fee": {
+          "paper_fee_rate": 0.05,
+          "yes33_entry_fee_usd": 0.042,
+          "yes33_entry_total_cost_usd": 1.042,
+          "counterfactual_exit_03_40_fee_usd": 0.06537375,
+          "counterfactual_exit_03_40_pnl_usd": 0.75512625,
+          "latest_open_executable_mark_pnl_usd": 5.2014378125,
+          "mark_note": "03:40 exit is counterfactual and latest value is an open executable mark; neither is realized TP or official PnL"
+        },
+        "actual_positions": {
+          "station_jump_raw_yes33": {"status": "OPEN_RAW_PAPER_WITHOUT_CANONICAL_LIFECYCLE", "entered_at_utc": "2026-08-19T02:28:15+00:00", "entry_average_ask": 0.16, "shares": 6.25},
+          "operator_yes29_owner": {"status": "OPEN_OVERLAPPING_OWNER", "entry_average_ask": 0.08, "shares": 12.5},
+          "cycle6_yes30": {"status": "OPEN_ALTERNATIVE_EXECUTION_POLICIES", "market_taker_average_ask": 0.15, "limit_average_ask": 0.12},
+          "station_lifecycle_yes34": {"status": "ACTIVE_OVERLAPPING", "entry_average_ask": 0.01, "shares": 100.0},
+          "blocked_yes31": {"status": "BLOCKED_EVENT_ALREADY_OWNED"}
+        },
+        "screenshot_sha256": ["e4437aa59d990c417843c5725e476a71ad7392c566d0a1037fd24afb063c4bcb", "15bfaa49d5161f46cc20378331ec0a38a828a25eb78f7065bfaf0e9240fb550f", "b6e24d06b7cf9eb85ff1693bd0c3ebe7f2affb5c00749ade994b02d595c460e2"]
+      },
+      "outcome": {
+        "observed_graph": "31°C traded roughly25-45% then collapsed;32°C rose toward55% then collapsed;33°C rose from single digits through45% and finally100%",
+        "official_status": "pending",
+        "official_winner": "pending; screenshot and exact intraday/aviation support33, unfinalized open WU daily summary reports32",
+        "actual_paper_position_33c_yes": true,
+        "actual_realized_paper_tp_33c_usd": 0.0,
+        "open_executable_mark_33c_usd": 5.2014378125,
+        "real_order_sent": false,
+        "opportunity_status": "raw plus2 YES33 captured early and minimum-executable but without calibrated transition edge or canonical lifecycle; later strict33 failed price/edge/minimum and owner remained split across29_30_34",
+        "deduplication_note": "YES29, YES30, raw YES33 and YES34 are one ZSQD19 economic opportunity and cannot be summed",
+        "repair_test_status": "old ownership defect supported; single-owner boundary occurred after all material entries and remains forward_pending"
+      },
+      "training_question": "Will a forward-only canonical owner keep uncalibrated plus2 receipts observational, accept or replace only on proven after-cost transition edge, and attach exactly one lifecycle without overlapping station-day buckets?"
     }
   ]
 }
