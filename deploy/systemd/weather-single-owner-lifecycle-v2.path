@@ -1,0 +1,11 @@
+[Unit]
+Description=Watch strict proposal, mark and closeout inputs for single owner v2
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+Unit=weather-single-owner-lifecycle-v2.service
+
+[Install]
+WantedBy=multi-user.target

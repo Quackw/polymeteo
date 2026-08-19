@@ -1,0 +1,12 @@
+[Unit]
+Description=Periodic catch-up for strict single owner v2
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=5min
+AccuracySec=15s
+Persistent=true
+Unit=weather-single-owner-lifecycle-v2.service
+
+[Install]
+WantedBy=timers.target

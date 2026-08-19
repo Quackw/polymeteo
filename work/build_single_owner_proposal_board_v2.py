@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Map causal-orchestrator receipts into the strict single-owner v2 proposal board."""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping
+
+from work import build_opportunity_lifecycle_v1 as board
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = "single_owner_proposal_board_v2"
+SOURCE_SCHEMA = "causal_transaction_orchestrator_state_v1"
+SOURCE_CONTRACT = "causal_transaction_orchestrator_opportunity_v1"
+SOURCE_ID = "causal_transaction_orchestrator_v1"
+POLICY = "EXACT_BOUNDARY_ADAPTIVE"
+SAFETY = dict(board.SAFETY)
+
+
+def _authority_index(audit: Mapping[str, Any]) -> dict[tuple[str, str, str, str], Mapping[str, Any]]:
+    result: dict[tuple[str, str, str, str], Mapping[str, Any]] = {}
+    for row in audit.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        key = (str(row.get("station") or "").upper(), str(row.get("local_date") or ""),
+               str(row.get("event_slug") or ""), str(row.get("capture_generation_id") or ""))
+        if all(key) and key not in result:
+            result[key] = row
+        elif key in result:
+            result[key] = {"verdict": "DUPLICATE", "source_authority": {}}
+    return result
+
+
+def _normalized_authority(row: Mapping[str, Any] | None, opportunity: Mapping[str, Any]) -> dict[str, Any]:
+    row = row or {}
+    source = row.get("source_authority") if isinstance(row.get("source_authority"), Mapping) else {}
+    return {
+        "audit_verdict": row.get("verdict"), "source_role": "SETTLEMENT",
+        "source_conflict": source.get("source_conflict") is True,
+        "potential_stale_source_conflict": source.get("potential_stale_source_conflict") is True,
+        "station": str(opportunity.get("station") or "").upper(),
+        "local_date": opportunity.get("local_date"), "unit": "C",
+        "authorized_max_c": source.get("authorized_max_c"), "basis": source.get("basis"),
+        "new_positive_paper_entry_allowed": row.get("new_positive_paper_entry_allowed") is True,
+        "capture_generation_id": row.get("capture_generation_id"),
+    }
+
+
+def _card(opportunity: Mapping[str, Any], state: Mapping[str, Any], authority: Mapping[str, Any] | None,
+          authority_generated_at: Any) -> dict[str, Any]:
+    policy = (opportunity.get("execution_policies") or {}).get(POLICY) or {}
+    crossing = opportunity.get("crossing_assessment") if isinstance(opportunity.get("crossing_assessment"), Mapping) else {}
+    band = crossing.get("crossing_probability_band") if isinstance(crossing.get("crossing_probability_band"), Mapping) else {}
+    probability = board.number(band.get("low"))
+    shares = board.number(policy.get("shares")); total = board.number(policy.get("entry_total_cost_usd"))
+    edge = probability - total / shares if probability is not None and shares and total is not None else None
+    station = str(opportunity.get("station") or "").upper(); local_date = str(opportunity.get("local_date") or "")
+    generation = opportunity.get("capture_generation_id") or policy.get("capture_generation_id")
+    normalized_authority = _normalized_authority(authority, opportunity)
+    return {
+        "lifecycle_id": str(opportunity.get("leg_id") or f"{station}|{local_date}|{opportunity.get('target_token_id')}"),
+        "strategy_id": SOURCE_ID, "source_contract_version": SOURCE_CONTRACT,
+        "source_activation_boundary_utc": state.get("activation_boundary_utc"),
+        "station": station, "local_date": local_date, "event_slug": opportunity.get("event_slug"),
+        "token_id": opportunity.get("target_token_id"), "side": opportunity.get("target_side"),
+        "target_bucket_label": opportunity.get("target_bucket_label"),
+        "target_bucket_interval_c": dict(opportunity.get("target_bucket_interval_c") or {}),
+        "selection": {
+            "proposal_class": "EXACT_NEXT_CAUSAL",
+            "weather_observed_at_utc": opportunity.get("signal_at_utc"),
+            "source_received_at_utc": authority_generated_at,
+            "selected_at_utc": opportunity.get("decision_at_utc"),
+            "causal_state_id": opportunity.get("heating_observation_id"),
+            "formula_version": "exact_boundary_crossing_assessment_v1:lower_bound_after_cost_v1",
+            "probability": probability, "probability_semantics": "conservative_transition_probability_lower_bound",
+            "after_cost_edge": round(edge, 10) if edge is not None else None,
+            "after_cost_edge_semantics": "probability_lower_bound_minus_total_cost_per_share",
+            "weather_selected_before_sizing": crossing.get("price_used_for_selection") is False,
+            "capture_generation_id": generation, "source_authority_receipt": normalized_authority,
+        },
+        "execution_policies": {POLICY: {
+            "status": policy.get("status"),
+            "entry": {
+                "at_utc": opportunity.get("decision_at_utc"), "quote_captured_at_utc": policy.get("quote_captured_at_utc"),
+                "capture_generation_id": policy.get("capture_generation_id") or generation,
+                "book_hash": policy.get("book_hash"), "asks_top": list(policy.get("asks_top") or []),
+                "bids_top": list(policy.get("bids_top") or []), "average_price": policy.get("average_price"),
+                "shares": policy.get("shares"), "order_min_size": policy.get("order_min_size"),
+                "fee_usd": policy.get("entry_fee_usd"), "total_cost_usd": policy.get("entry_total_cost_usd"),
+            },
+        }},
+        "proposal_evidence": {
+            "crossing_assessment": dict(crossing),
+            "authority_row_found": authority is not None,
+            "authority_positive_entry_allowed": normalized_authority["new_positive_paper_entry_allowed"],
+            "source_state_integrity_sha256": state.get("state_integrity_sha256"),
+        },
+        "safety": dict(SAFETY),
+    }
+
+
+def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, reference: datetime) -> dict[str, Any]:
+    if state.get("schema_version") != SOURCE_SCHEMA:
+        raise ValueError("single owner proposal source schema mismatch")
+    if state.get("safety") and {**SAFETY, **dict(state.get("safety") or {})} != SAFETY:
+        raise ValueError("single owner proposal source safety mismatch")
+    if authority_audit.get("schema_version") != "weather_source_authority_audit_v1":
+        raise ValueError("single owner proposal authority schema mismatch")
+    if {**SAFETY, **dict(authority_audit.get("safety") or {})} != SAFETY:
+        raise ValueError("single owner proposal authority safety mismatch")
+    index = _authority_index(authority_audit)
+    generated = authority_audit.get("generated_at_utc")
+    cards = []
+    for opportunity in (state.get("opportunities") or {}).values():
+        if not isinstance(opportunity, Mapping):
+            continue
+        policy = (opportunity.get("execution_policies") or {}).get(POLICY) or {}
+        if policy.get("status") != "FILLED":
+            continue
+        generation = str(opportunity.get("capture_generation_id") or policy.get("capture_generation_id") or "")
+        key = (str(opportunity.get("station") or "").upper(), str(opportunity.get("local_date") or ""),
+               str(opportunity.get("event_slug") or ""), generation)
+        cards.append(_card(opportunity, state, index.get(key), generated))
+    cards.sort(key=lambda row: (str((row.get("selection") or {}).get("selected_at_utc") or ""), row["lifecycle_id"]))
+    return {
+        "schema_version": SCHEMA, "generated_at_utc": reference.isoformat(), "source_strategy_id": SOURCE_ID,
+        "source_state_integrity_sha256": state.get("state_integrity_sha256"), "cards": cards,
+        "summary": {"proposal_cards": len(cards), "complete_authority_receipts": sum(
+            bool((card.get("proposal_evidence") or {}).get("authority_row_found")) for card in cards)},
+        "safety": dict(SAFETY),
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--causal-state", type=Path, default=ROOT / "outputs/causal_transaction_orchestrator_v1/state.json")
+    parser.add_argument("--source-authority", type=Path, default=ROOT / "outputs/weather_source_authority_audit_v1/latest.json")
+    parser.add_argument("--output", type=Path, default=ROOT / "outputs/single_owner_proposal_board_v2/latest.json")
+    args = parser.parse_args()
+    report = build(board.read_json(args.causal_state), board.read_json(args.source_authority), reference=datetime.now(timezone.utc))
+    board.atomic_json(args.output, report)
+    print(board.canonical({"proposal_cards": report["summary"]["proposal_cards"], **SAFETY}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

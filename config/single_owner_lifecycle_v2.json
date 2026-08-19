@@ -2,7 +2,7 @@
   "schema_version": "single_owner_lifecycle_contract_v2",
   "cohort_id": "SINGLE_OWNER_LIFECYCLE_V2",
   "input": {
-    "source_board_schema": "opportunity_lifecycle_report_v1",
+    "source_board_schema": "single_owner_proposal_board_v2",
     "canonical_new_entry_source": "causal_transaction_orchestrator_v1",
     "canonical_source_contract_version": "causal_transaction_orchestrator_opportunity_v1",
     "accepted_policy_status": "FILLED",

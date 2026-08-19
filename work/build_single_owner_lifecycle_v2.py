@@ -166,13 +166,18 @@ def _required(receipt: Mapping[str, Any], contract: Mapping[str, Any]) -> str | 
     quote_at, entry_at = (_time((receipt.get("entry") or {}).get(key)) for key in ("quote_captured_at_utc", "at_utc"))
     if None in {source_boundary, observed, received, selected, quote_at, entry_at}:
         return "causal_chronology_missing"
-    if not (source_boundary <= observed <= received <= selected <= quote_at <= entry_at):
+    quote_age = (entry_at - quote_at).total_seconds()
+    if not (source_boundary <= observed <= quote_at <= entry_at and observed <= received <= selected <= entry_at):
         return "causal_chronology_invalid"
+    if quote_age < 0 or quote_age > float(contract["execution"]["maximum_quote_age_seconds"]):
+        return "entry_book_stale_at_decision"
     if receipt.get("weather_selected_before_sizing") is not True:
         return "weather_selection_before_sizing_not_proven"
     authority = receipt.get("authority_receipt") or {}
     if authority.get("audit_verdict") not in {"GREEN", "PROVEN"}:
         return "settlement_authority_not_clean"
+    if authority.get("new_positive_paper_entry_allowed") is not True:
+        return "settlement_authority_positive_entry_not_allowed"
     if str(authority.get("source_role") or "").upper() != "SETTLEMENT":
         return "operational_source_cannot_settle"
     if authority.get("source_conflict", False) is not False or authority.get("potential_stale_source_conflict", False) is not False:
@@ -196,18 +201,13 @@ def _required(receipt: Mapping[str, Any], contract: Mapping[str, Any]) -> str | 
     generation = str(receipt.get("capture_generation_id") or "")
     if not generation or generation != str(entry.get("capture_generation_id") or "") or not entry.get("book_hash"):
         return "generation_aligned_exact_entry_book_missing"
+    if generation != str(authority.get("capture_generation_id") or ""):
+        return "settlement_authority_generation_mismatch"
     return None
 
 
 def _quote_index(atomic: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
     return weather.all_current_quotes(atomic)
-
-
-def _entry_book_current(receipt: Mapping[str, Any], quotes: Mapping[str, Mapping[str, Any]]) -> bool:
-    quote = quotes.get(str(receipt.get("token_id") or ""))
-    entry = receipt.get("entry") or {}
-    return bool(quote and str(quote.get("book_hash") or "") == str(entry.get("book_hash") or "")
-                and str(quote.get("capture_generation_id") or "") == str(receipt.get("capture_generation_id") or ""))
 
 
 def _position(receipt: Mapping[str, Any], contract: Mapping[str, Any], history: Mapping[str, Any] | None = None) -> dict[str, Any]:
@@ -349,8 +349,6 @@ def process_cycle(source_board: Mapping[str, Any], atomic: Mapping[str, Any], cl
         reason = _required(receipt, contract)
         if reason:
             _record_rejection(receipts, rid, reason, rejected, cumulative); continue
-        if not _entry_book_current(receipt, quotes):
-            _record_rejection(receipts, rid, "generation_aligned_exact_entry_book_missing", rejected, cumulative); continue
         candidates[receipt["economic_event_id"]].append(receipt)
     class_rank = {"REACHED_EXACT": 0, "EXACT_NEXT_CAUSAL": 1}
     for event_id, rows in candidates.items():

@@ -1,0 +1,114 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from tests.test_generic_invalidated_target_reopen_v1 import group, heating, atomic as causal_atomic
+from work import build_causal_transaction_orchestrator_v1 as causal
+from work import build_single_owner_lifecycle_v2 as owner
+from work import build_single_owner_proposal_board_v2 as proposals
+
+ROOT = Path(__file__).resolve().parents[1]
+T0 = datetime(2026, 8, 19, 6, tzinfo=timezone.utc)
+
+
+def causal_contract():
+    return causal.load_contract(ROOT / "config/causal_transaction_orchestrator_v1.json")
+
+
+def owner_contract():
+    return owner.load_contract(ROOT / "config/single_owner_lifecycle_v2.json")
+
+
+def causal_rows(request: str, at: datetime, current: int, target: int, generation: str):
+    rows = group(request, at, station="WSSS", current=current, target=target)
+    for row in rows:
+        row["capture_generation_id"] = generation
+    return rows
+
+
+def heat(at: datetime, current: int):
+    row = heating("WSSS", at, current=current)["latest_assessments"]["WSSS|2026-08-18"]
+    row["local_date"] = "2026-08-18"
+    row["computed_at_utc"] = (at + timedelta(seconds=3)).isoformat()
+    return row
+
+
+def authority_audit(rows, generated_at):
+    values = []
+    for row in rows:
+        values.append({
+            "station": "WSSS", "local_date": "2026-08-18", "event_slug": "event",
+            "capture_generation_id": row["generation"], "verdict": "GREEN",
+            "new_positive_paper_entry_allowed": True,
+            "source_authority": {
+                "authorized_max_c": row["maximum"], "basis": "settlement_station_test_receipt",
+                "source_conflict": False, "potential_stale_source_conflict": False,
+            },
+        })
+    return {
+        "schema_version": "weather_source_authority_audit_v1", "generated_at_utc": generated_at.isoformat(),
+        "capture_generation_id": rows[-1]["generation"], "rows": values,
+        "safety": {key: value for key, value in owner.SAFETY.items() if key != "monetary_permission"},
+    }
+
+
+def market_quote(token: str, at: datetime, *, bid=.10, size=100):
+    return {
+        "token_id": token, "side": "YES", "captured_at_utc": at.isoformat(),
+        "capture_generation_id": f"exit-{at.timestamp()}", "book_hash": f"exit-book-{at.timestamp()}",
+        "best_bid": bid, "best_ask": bid+.01, "bids_top": [{"price": bid, "size": size}],
+        "asks_top": [{"price": bid+.01, "size": size}],
+    }
+
+
+def atomic(*quotes):
+    return {"events": [{"market_ladder": list(quotes)}]}
+
+
+def test_p1_canary_one_causal_orchestrator_to_one_owner():
+    causal_cfg, causal_sha = causal_contract(); owner_cfg, owner_sha = owner_contract()
+    causal_state = causal.initialize_state(causal_sha, set(), reference=T0)
+    owner_state = owner.initialize_state(owner_sha, {"schema_version": proposals.SCHEMA, "cards": [], "safety": dict(owner.SAFETY)}, reference=T0)
+    at = T0 + timedelta(minutes=1); rows = causal_rows("g1", at, 29, 30, "generation-1")
+    causal_state, _, _ = causal.process_cycle(rows, [heat(at, 29)], causal_atomic(rows), causal_state,
+                                              causal_cfg, causal_sha, reference=at+timedelta(seconds=5))
+    audit = authority_audit([{"generation": "generation-1", "maximum": 29.4}], at+timedelta(seconds=4, milliseconds=500))
+    board = proposals.build(causal_state, audit, reference=at+timedelta(seconds=6))
+    owner_state, events = owner.process_cycle(board, atomic(), {}, owner_state, owner_cfg, owner_sha,
+                                              reference=at+timedelta(seconds=6))
+    assert len(board["cards"]) == 1
+    assert list(owner_state["positions"]) == ["WSSS|2026-08-18"]
+    assert owner_state["positions"]["WSSS|2026-08-18"]["token_id"] == "token30"
+    assert events[0]["event"] == "POSITION_OPENED"
+
+
+def test_p1_canary_two_full_exit_then_causal_replacement():
+    causal_cfg, causal_sha = causal_contract(); owner_cfg, owner_sha = owner_contract()
+    causal_state = causal.initialize_state(causal_sha, set(), reference=T0)
+    empty = {"schema_version": proposals.SCHEMA, "cards": [], "safety": dict(owner.SAFETY)}
+    owner_state = owner.initialize_state(owner_sha, empty, reference=T0)
+    first_at = T0 + timedelta(minutes=1); first = causal_rows("g1", first_at, 29, 30, "generation-1")
+    causal_state, _, _ = causal.process_cycle(first, [heat(first_at, 29)], causal_atomic(first), causal_state,
+                                              causal_cfg, causal_sha, reference=first_at+timedelta(seconds=5))
+    audit1 = authority_audit([{"generation": "generation-1", "maximum": 29.4}], first_at+timedelta(seconds=4, milliseconds=500))
+    board1 = proposals.build(causal_state, audit1, reference=first_at+timedelta(seconds=6))
+    owner_state, _ = owner.process_cycle(board1, atomic(), {}, owner_state, owner_cfg, owner_sha,
+                                         reference=first_at+timedelta(seconds=6))
+
+    second_at = T0 + timedelta(minutes=11); second = causal_rows("g2", second_at, 30, 31, "generation-2")
+    causal_state, _, _ = causal.process_cycle(second, [heat(second_at, 30)], causal_atomic(second), causal_state,
+                                              causal_cfg, causal_sha, reference=second_at+timedelta(seconds=5))
+    audit2 = authority_audit([
+        {"generation": "generation-1", "maximum": 29.4},
+        {"generation": "generation-2", "maximum": 30.4},
+    ], second_at+timedelta(seconds=4, milliseconds=500))
+    board2 = proposals.build(causal_state, audit2, reference=second_at+timedelta(seconds=6))
+    old_exit = market_quote("token30", second_at+timedelta(seconds=5, milliseconds=500), bid=.10)
+    owner_state, events = owner.process_cycle(board2, atomic(old_exit), {}, owner_state, owner_cfg, owner_sha,
+                                              reference=second_at+timedelta(seconds=6))
+    position = owner_state["positions"]["WSSS|2026-08-18"]
+    assert position["token_id"] == "token31" and len(position["upgrade_history"]) == 1
+    assert [row["event"] for row in owner_state["capital_ledger"]][-2:] == [
+        "CAPITAL_CLOSED_FOR_REPLACEMENT", "CAPITAL_OPENED_AFTER_REPLACEMENT"]
+    assert events[-1]["event"] == "POSITION_REPLACED"

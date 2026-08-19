@@ -152,9 +152,14 @@ def candidate_from_group(
         "target_bucket_label": selected.get("bucket_label"),
         "target_bucket_interval_c": dict(selected.get("bucket_interval_c") or {}),
         "market_unit": selected.get("market_unit"),
+        "target_side": selected.get("side"),
         "target_token_id": selected.get("token_id"),
+        "capture_generation_id": selected.get("capture_generation_id"),
         "entry_book_hash": selected.get("book_hash"),
         "entry_quote_captured_at_utc": selected.get("quote_captured_at_utc"),
+        "entry_asks_top": list(selected.get("entry_asks_top") or []),
+        "entry_bids_top": list(selected.get("entry_bids_top") or []),
+        "entry_order_min_size": selected.get("order_min_size"),
         "entry_fill": fill,
     }, "eligible"
 
@@ -167,7 +172,11 @@ def make_opportunity(candidate: Mapping[str, Any]) -> dict[str, Any]:
         "entry_cash_usd": fill["cost_usd"], "entry_fee_usd": fill["entry_fee_usd"],
         "entry_total_cost_usd": fill["entry_total_cost_usd"], "fill_mode": fill["mode"],
         "book_hash": candidate["entry_book_hash"],
+        "capture_generation_id": candidate.get("capture_generation_id"),
         "quote_captured_at_utc": candidate["entry_quote_captured_at_utc"],
+        "asks_top": list(candidate.get("entry_asks_top") or []),
+        "bids_top": list(candidate.get("entry_bids_top") or []),
+        "order_min_size": candidate.get("entry_order_min_size"),
         "exit_lanes": engine.make_exit_lanes(),
     }
     return {

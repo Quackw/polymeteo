@@ -21,6 +21,7 @@ def authority(maximum=32, *, station="WSSS", local_date="2026-08-19", role="SETT
         "audit_verdict": "GREEN", "source_role": role, "source_conflict": False,
         "potential_stale_source_conflict": False, "station": station,
         "local_date": local_date, "unit": unit, "authorized_max_c": maximum,
+        "new_positive_paper_entry_allowed": True,
     }
 
 
@@ -70,7 +71,11 @@ def atomic(*quotes):
 
 
 def source(*cards):
-    return {"schema_version": "opportunity_lifecycle_report_v1", "cards": list(cards), "safety": dict(mod.SAFETY)}
+    value = {"schema_version": "single_owner_proposal_board_v2", "cards": list(cards), "safety": dict(mod.SAFETY)}
+    for row in value["cards"]:
+        auth = row["selection"]["source_authority_receipt"]
+        auth.setdefault("capture_generation_id", row["selection"]["capture_generation_id"])
+    return value
 
 
 def initialized(board=None):
@@ -148,8 +153,9 @@ def test_authority_identity_conflicts_are_exact(auth, expected):
 
 
 def test_generation_or_book_mismatch_rejected():
-    cfg, sha, state = initialized(); row = card(); wrong = quote_for(row, exact_entry=True); wrong["book_hash"] = "wrong"
-    state, _ = mod.process_cycle(source(row), atomic(wrong), {}, state, cfg, sha, reference=T0 + timedelta(minutes=2))
+    cfg, sha, state = initialized(); row = card()
+    next(iter(row["execution_policies"].values()))["entry"]["capture_generation_id"] = "wrong"
+    state, _ = mod.process_cycle(source(row), atomic(), {}, state, cfg, sha, reference=T0 + timedelta(minutes=2))
     assert reason(state) == "generation_aligned_exact_entry_book_missing"
 
 
