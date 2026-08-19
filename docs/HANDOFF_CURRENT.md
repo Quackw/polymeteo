@@ -1,5 +1,34 @@
 # Current Handoff
 
+## 2026-08-19 — reached-bucket owner handoff and adaptive minimum repair ready
+
+- Повторяющийся разрыв локализован не в adaptive execution: единый owner уже
+  умел выбирать `max($1, exchange minimum shares)` с общим paper-cap `$5.25`.
+  Разрыв был раньше: `REACHED_BUCKET_RECEIVER` видел достигнутую
+  settlement-authorized корзину и её atomic model probability, но proposal
+  board принимал только `EXACT_NEXT_CAUSAL` из transition-orchestrator.
+- Proposal board теперь принимает второй класс внутри того же канонического
+  owner: `REACHED_EXACT`. Корзину по-прежнему выбирает погода, а не цена;
+  обязательны точные station/local_date/event/token, чистый settlement receipt,
+  попадание authorized max внутрь exact interval и существующая model
+  probability. Owner затем требует новый свежий exact book и заново считает
+  after-cost edge.
+- Единственное допускаемое исключение из старого shadow-статуса
+  `NO_EVIDENCE` — когда единственным blocker был
+  `fixed_one_dollar_order_minimum_not_met`. Свежесть, конфликт authority,
+  отсутствие вероятности, неправильная корзина, generation/identity и
+  исполнимость не ослаблены.
+- Интеграционный тест доказал вход при ask `30¢`: `$1` даёт меньше минимума,
+  поэтому owner создаёт paper fill ровно на `5 shares` стоимостью больше `$1`.
+  Wrong authorized bucket, missing probability и stale timing остаются без
+  proposal. Экономический owner остаётся один; replacement и TP25/50/90 не
+  раздваиваются.
+- Targeted suite: `63 passed`. Полный локальный suite: `6151 passed, 29
+  skipped, 0 failed`, плюс `180 subtests passed`. Серверная активация на этом
+  этапе ещё не заявлена; требуется backup, установка, новая forward-only owner
+  boundary и canary без backfill.
+- Live trading, orders, risk automation и Telegram остаются выключены.
+
 ## 2026-08-19 — single-owner dual-generation lineage repair activated
 
 - Проверка живого owner v2 обнаружила архитектурный зажим: causal proposal и

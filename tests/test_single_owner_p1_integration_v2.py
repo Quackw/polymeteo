@@ -80,6 +80,100 @@ def owner_entry_quote(card):
     }
 
 
+def reached_report(at: datetime, *, probability=.70, reasons=None, ask=.30):
+    return {
+        "schema_version": proposals.REACHED_SOURCE_SCHEMA,
+        "generated_at_utc": (at + timedelta(seconds=5)).isoformat(),
+        "capture_generation_id": "reached-generation",
+        "observations": [{
+            "family": "REACHED_BUCKET_RECEIVER", "status": "PROVEN" if not reasons else "NO_EVIDENCE",
+            "reasons": list(reasons or []), "station": "WSSS", "local_date": "2026-08-18",
+            "event_slug": "event", "capture_generation_id": "reached-generation",
+            "captured_at_utc": at.isoformat(), "observation_id": "reached-observation-30",
+            "candidate": {
+                "bucket_label": "30C", "bucket_interval_c": {"low": 29.5, "high": 30.5},
+                "weather_probability": probability, "side": "YES",
+            },
+            "execution_receipt": {
+                "token_id": "token30", "side": "YES", "quote_captured_at_utc": at.isoformat(),
+                "book_hash": "reached-book", "order_min_size": 5,
+                "asks_top": [{"price": ask, "size": 100}], "bids_top": [{"price": ask-.01, "size": 100}],
+            },
+        }],
+        "safety": dict(owner.SAFETY),
+    }
+
+
+def test_reached_receiver_reaches_owner_and_adapts_one_dollar_to_five_shares():
+    causal_cfg, causal_sha = causal_contract(); owner_cfg, owner_sha = owner_contract()
+    causal_state = causal.initialize_state(causal_sha, set(), reference=T0)
+    empty = {"schema_version": proposals.SCHEMA, "cards": [], "safety": dict(owner.SAFETY)}
+    owner_state = owner.initialize_state(owner_sha, empty, reference=T0)
+    at = T0 + timedelta(minutes=1)
+    audit = authority_audit(
+        [{"generation": "authority-generation", "maximum": 30.1}],
+        at + timedelta(seconds=4),
+    )
+    board = proposals.build(
+        causal_state, audit, reference=at + timedelta(seconds=6),
+        reached_report=reached_report(at, probability=.70, ask=.30),
+    )
+    assert len(board["cards"]) == 1
+    card = board["cards"][0]
+    assert card["selection"]["proposal_class"] == "REACHED_EXACT"
+    quote = owner_entry_quote(card)
+    owner_state, events = owner.process_cycle(
+        board, atomic(quote), {}, owner_state, owner_cfg, owner_sha,
+        reference=datetime.fromisoformat(quote["captured_at_utc"]) + timedelta(milliseconds=100),
+    )
+    position = owner_state["positions"]["WSSS|2026-08-18"]
+    assert position["entry_shares"] == 5
+    assert position["entry_total_cost_usd"] > 1
+    assert events[0]["event"] == "POSITION_OPENED"
+
+
+def test_reached_receiver_accepts_only_fixed_one_dollar_minimum_as_execution_only_blocker():
+    _, causal_sha = causal_contract()
+    causal_state = causal.initialize_state(causal_sha, set(), reference=T0)
+    at = T0 + timedelta(minutes=1)
+    audit = authority_audit(
+        [{"generation": "authority-generation", "maximum": 30.1}],
+        at + timedelta(seconds=4),
+    )
+    allowed = proposals.build(
+        causal_state, audit, reference=at + timedelta(seconds=6),
+        reached_report=reached_report(at, reasons=["fixed_one_dollar_order_minimum_not_met"]),
+    )
+    blocked = proposals.build(
+        causal_state, audit, reference=at + timedelta(seconds=6),
+        reached_report=reached_report(at, reasons=["timing_snapshot_stale"]),
+    )
+    assert len(allowed["cards"]) == 1
+    assert blocked["cards"] == []
+
+
+def test_reached_receiver_does_not_promote_wrong_authorized_bucket_or_missing_probability():
+    _, causal_sha = causal_contract()
+    causal_state = causal.initialize_state(causal_sha, set(), reference=T0)
+    at = T0 + timedelta(minutes=1)
+    wrong = authority_audit(
+        [{"generation": "authority-generation", "maximum": 29.1}],
+        at + timedelta(seconds=4),
+    )
+    assert proposals.build(
+        causal_state, wrong, reference=at + timedelta(seconds=6),
+        reached_report=reached_report(at),
+    )["cards"] == []
+    clean = authority_audit(
+        [{"generation": "authority-generation", "maximum": 30.1}],
+        at + timedelta(seconds=4),
+    )
+    assert proposals.build(
+        causal_state, clean, reference=at + timedelta(seconds=6),
+        reached_report=reached_report(at, probability=None),
+    )["cards"] == []
+
+
 def test_p1_canary_one_causal_orchestrator_to_one_owner():
     causal_cfg, causal_sha = causal_contract(); owner_cfg, owner_sha = owner_contract()
     causal_state = causal.initialize_state(causal_sha, set(), reference=T0)

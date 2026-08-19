@@ -14,6 +14,7 @@ SCHEMA = "single_owner_proposal_board_v2"
 SOURCE_SCHEMA = "causal_transaction_orchestrator_state_v1"
 SOURCE_CONTRACT = "causal_transaction_orchestrator_opportunity_v1"
 SOURCE_ID = "causal_transaction_orchestrator_v1"
+REACHED_SOURCE_SCHEMA = "weather_architecture_repair_shadow_report_v4"
 POLICY = "EXACT_BOUNDARY_ADAPTIVE"
 SOURCE_PROPOSAL_STATUS = "OWNER_PROPOSAL_READY"
 OWNER_READY_STATUS = "OWNER_PROPOSAL_READY"
@@ -168,7 +169,98 @@ def _card(opportunity: Mapping[str, Any], state: Mapping[str, Any], authority: M
     }
 
 
-def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, reference: datetime) -> dict[str, Any]:
+def _reached_card(observation: Mapping[str, Any], report: Mapping[str, Any],
+                  authority: Mapping[str, Any], *, reference: datetime,
+                  source_activation_boundary_utc: Any) -> dict[str, Any] | None:
+    """Promote a weather-selected, settlement-reached basket to the one owner.
+
+    The reached receiver is allowed to propose a basket even when the earlier
+    next-degree transition band was unavailable.  Price still cannot select the
+    basket: identity and probability come from the atomic weather surface, the
+    settlement receipt proves that the interval was physically reached, and the
+    owner later obtains a new exact book and applies adaptive minimum sizing.
+    """
+    if observation.get("family") != "REACHED_BUCKET_RECEIVER":
+        return None
+    reasons = set(observation.get("reasons") or [])
+    allowed_execution_only = {"fixed_one_dollar_order_minimum_not_met"}
+    if observation.get("status") != "PROVEN" and not reasons.issubset(allowed_execution_only):
+        return None
+    candidate = observation.get("candidate") if isinstance(observation.get("candidate"), Mapping) else {}
+    receipt = observation.get("execution_receipt") if isinstance(observation.get("execution_receipt"), Mapping) else {}
+    interval = candidate.get("bucket_interval_c") if isinstance(candidate.get("bucket_interval_c"), Mapping) else {}
+    probability = board.number(candidate.get("weather_probability"))
+    authorized = board.number(((authority.get("source_authority") or {}).get("authorized_max_c")))
+    if probability is None or authorized is None or not interval:
+        return None
+    low, high = board.number(interval.get("low")), board.number(interval.get("high"))
+    if low is None or high is None or not (low <= authorized < high):
+        return None
+    station = str(observation.get("station") or "").upper()
+    local_date = str(observation.get("local_date") or "")
+    token = str(receipt.get("token_id") or "")
+    generation = str(observation.get("capture_generation_id") or "")
+    captured_at = _time(observation.get("captured_at_utc"))
+    authority_at = _time(authority.get("_authority_generated_at_utc"))
+    if not station or not local_date or not token or not generation or captured_at is None or authority_at is None:
+        return None
+    selected_at = max(captured_at, authority_at)
+    normalized_authority = _normalized_authority(authority, observation)
+    lifecycle_id = f"reached|{station}|{local_date}|{token}|{generation}"
+    return {
+        "lifecycle_id": lifecycle_id,
+        "strategy_id": SOURCE_ID,
+        "source_contract_version": SOURCE_CONTRACT,
+        "source_activation_boundary_utc": source_activation_boundary_utc,
+        "station": station, "local_date": local_date, "event_slug": observation.get("event_slug"),
+        "token_id": token, "side": receipt.get("side") or candidate.get("side"),
+        "target_bucket_label": candidate.get("bucket_label"),
+        "target_bucket_interval_c": dict(interval),
+        "selection": {
+            "proposal_class": "REACHED_EXACT",
+            "weather_observed_at_utc": captured_at.isoformat(),
+            "source_received_at_utc": authority_at.isoformat(),
+            "source_proposed_at_utc": selected_at.isoformat(),
+            "selected_at_utc": selected_at.isoformat(),
+            "causal_state_id": observation.get("observation_id"),
+            "formula_version": "atomic_reached_bucket_probability_v1:owner_handoff_v1",
+            "probability": probability,
+            "probability_semantics": "atomic_surface_probability_conditioned_on_settlement_running_max",
+            "after_cost_edge": None,
+            "after_cost_edge_semantics": "computed_by_owner_from_fresh_post_authority_entry_book",
+            "weather_selected_before_sizing": True,
+            "capture_generation_id": generation,
+            "source_authority_receipt": normalized_authority,
+        },
+        "execution_policies": {POLICY: {
+            "status": OWNER_READY_STATUS,
+            "entry": {
+                "at_utc": None,
+                "quote_captured_at_utc": receipt.get("quote_captured_at_utc"),
+                "capture_generation_id": generation,
+                "book_hash": receipt.get("book_hash"),
+                "asks_top": list(receipt.get("asks_top") or []),
+                "bids_top": list(receipt.get("bids_top") or []),
+                "average_price": None, "shares": None,
+                "order_min_size": receipt.get("order_min_size"),
+                "fee_usd": None, "total_cost_usd": None,
+            },
+        }},
+        "proposal_evidence": {
+            "source_family": "REACHED_BUCKET_RECEIVER",
+            "source_observation_status": observation.get("status"),
+            "source_observation_reasons": sorted(reasons),
+            "fixed_one_dollar_minimum_was_only_blocker": reasons == allowed_execution_only,
+            "authority_row_found": True,
+            "authority_positive_entry_allowed": normalized_authority["new_positive_paper_entry_allowed"],
+            "source_report_generation": report.get("capture_generation_id"),
+        },
+        "safety": dict(SAFETY),
+    }
+
+
+def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, reference: datetime,
+          reached_report: Mapping[str, Any] | None = None) -> dict[str, Any]:
     if state.get("schema_version") != SOURCE_SCHEMA:
         raise ValueError("single owner proposal source schema mismatch")
     if state.get("safety") and {**SAFETY, **dict(state.get("safety") or {})} != SAFETY:
@@ -190,6 +282,32 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
         authority = _first_clean_post_observation_authority(
             index.get(key, []), _time(opportunity.get("signal_at_utc")), reference)
         cards.append(_card(opportunity, state, authority, reference=reference))
+    if reached_report is not None:
+        if reached_report.get("schema_version") != REACHED_SOURCE_SCHEMA:
+            raise ValueError("single owner reached proposal source schema mismatch")
+        if {**SAFETY, **dict(reached_report.get("safety") or {})} != SAFETY:
+            raise ValueError("single owner reached proposal safety mismatch")
+        for observation in reached_report.get("observations") or []:
+            if not isinstance(observation, Mapping):
+                continue
+            key = (str(observation.get("station") or "").upper(), str(observation.get("local_date") or ""),
+                   str(observation.get("event_slug") or ""))
+            authority = _first_clean_post_observation_authority(
+                index.get(key, []), _time(observation.get("captured_at_utc")), reference)
+            if authority is None:
+                continue
+            card = _reached_card(
+                observation, reached_report, authority, reference=reference,
+                source_activation_boundary_utc=state.get("activation_boundary_utc"),
+            )
+            if card is not None:
+                cards.append(card)
+    unique = {}
+    for card in cards:
+        identity = (card["station"], card["local_date"], card["token_id"],
+                    (card.get("selection") or {}).get("proposal_class"))
+        unique.setdefault(identity, card)
+    cards = list(unique.values())
     cards.sort(key=lambda row: (str((row.get("selection") or {}).get("selected_at_utc") or ""), row["lifecycle_id"]))
     return {
         "schema_version": SCHEMA, "generated_at_utc": reference.isoformat(), "source_strategy_id": SOURCE_ID,
@@ -207,9 +325,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--causal-state", type=Path, default=ROOT / "outputs/causal_transaction_orchestrator_v1/state.json")
     parser.add_argument("--source-authority", type=Path, default=ROOT / "outputs/weather_source_authority_audit_v1/latest.json")
+    parser.add_argument("--reached-report", type=Path, default=ROOT / "outputs/weather_architecture_repair_shadow_v1/latest.json")
     parser.add_argument("--output", type=Path, default=ROOT / "outputs/single_owner_proposal_board_v2/latest.json")
     args = parser.parse_args()
-    report = build(board.read_json(args.causal_state), board.read_json(args.source_authority), reference=datetime.now(timezone.utc))
+    reached = board.read_json(args.reached_report) if args.reached_report.exists() else None
+    report = build(board.read_json(args.causal_state), board.read_json(args.source_authority),
+                   reference=datetime.now(timezone.utc), reached_report=reached)
     board.atomic_json(args.output, report)
     print(board.canonical({"proposal_cards": report["summary"]["proposal_cards"], **SAFETY}))
     return 0

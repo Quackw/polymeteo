@@ -4,6 +4,7 @@ Description=Watch causal and authority receipts for single owner proposal board 
 [Path]
 PathChanged=/opt/weather-hunt/new-chat/outputs/causal_transaction_orchestrator_v1/state.json
 PathChanged=/opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json
 Unit=weather-single-owner-proposal-board-v2.service
 
 [Install]
