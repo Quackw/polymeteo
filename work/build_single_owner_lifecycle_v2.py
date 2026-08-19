@@ -99,6 +99,8 @@ def _policy_receipts(source_board: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "after_cost_edge": selection.get("after_cost_edge"),
                 "weather_selected_before_sizing": selection.get("weather_selected_before_sizing"),
                 "capture_generation_id": selection.get("capture_generation_id"),
+                "proposal_capture_generation_id": selection.get("capture_generation_id"),
+                "authority_capture_generation_id": authority.get("capture_generation_id"),
                 "authority_receipt": dict(authority),
                 "entry": {
                     "at_utc": entry.get("at_utc"), "quote_captured_at_utc": entry.get("quote_captured_at_utc"),
@@ -170,7 +172,7 @@ def _required(receipt: Mapping[str, Any], contract: Mapping[str, Any]) -> str | 
     quote_at = _time((receipt.get("entry") or {}).get("quote_captured_at_utc"))
     if None in {source_boundary, observed, received, proposed, selected, quote_at}:
         return "causal_chronology_missing"
-    if not (source_boundary <= observed <= quote_at <= proposed <= selected and source_boundary <= received <= selected):
+    if not (source_boundary <= observed <= quote_at <= proposed <= selected and observed <= received <= selected):
         return "causal_chronology_invalid"
     if receipt.get("weather_selected_before_sizing") is not True:
         return "weather_selection_before_sizing_not_proven"
@@ -185,6 +187,8 @@ def _required(receipt: Mapping[str, Any], contract: Mapping[str, Any]) -> str | 
         return "settlement_authority_conflict"
     if str(authority.get("station") or "").upper() != station or str(authority.get("local_date") or "") != local_date:
         return "settlement_station_or_date_mismatch"
+    if str(authority.get("event_slug") or "") != str(receipt.get("event_slug") or ""):
+        return "settlement_event_mismatch"
     if str(authority.get("unit") or "").upper() != "C":
         return "settlement_unit_mismatch"
     if board.number(authority.get("authorized_max_c")) is None:
@@ -192,11 +196,12 @@ def _required(receipt: Mapping[str, Any], contract: Mapping[str, Any]) -> str | 
     if proposal_class == "REACHED_EXACT" and not weather.contains(interval, float(authority["authorized_max_c"])):
         return "reached_exact_not_confirmed_by_authority"
     entry = receipt.get("entry") or {}
-    generation = str(receipt.get("capture_generation_id") or "")
+    generation = str(receipt.get("proposal_capture_generation_id") or receipt.get("capture_generation_id") or "")
     if not generation or generation != str(entry.get("capture_generation_id") or "") or not entry.get("book_hash"):
         return "generation_aligned_proposal_book_missing"
-    if generation != str(authority.get("capture_generation_id") or ""):
-        return "settlement_authority_generation_mismatch"
+    authority_generation = str(receipt.get("authority_capture_generation_id") or authority.get("capture_generation_id") or "")
+    if not authority_generation or authority_generation != str(authority.get("capture_generation_id") or ""):
+        return "settlement_authority_generation_missing"
     return None
 
 
@@ -392,6 +397,9 @@ def process_cycle(source_board: Mapping[str, Any], atomic: Mapping[str, Any], cl
         selected = _time(receipt.get("selected_at_utc"))
         if selected is None or selected <= boundary:
             _record_rejection(receipts, rid, "proposal_not_after_owner_boundary", rejected, cumulative); continue
+        observed = _time(receipt.get("weather_observed_at_utc"))
+        if observed is None or observed <= boundary:
+            _record_rejection(receipts, rid, "proposal_weather_observation_not_after_owner_boundary", rejected, cumulative); continue
         if not new_entries_allowed:
             _record_rejection(receipts, rid, "owner_closeout_only", rejected, cumulative); continue
         reason = _required(receipt, contract)

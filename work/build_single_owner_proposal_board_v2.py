@@ -32,8 +32,15 @@ def _time(value: Any) -> datetime | None:
         return None
 
 
-def _authority_index(audit: Mapping[str, Any]) -> dict[tuple[str, str, str, str], Mapping[str, Any]]:
-    result: dict[tuple[str, str, str, str], Mapping[str, Any]] = {}
+def _authority_index(audit: Mapping[str, Any]) -> dict[tuple[str, str, str], list[Mapping[str, Any]]]:
+    """Index immutable authority receipts by economic market identity.
+
+    Proposal and authority producers intentionally have independent capture
+    generations.  Causal lineage is therefore station/date/event plus time:
+    the first clean authority receipt captured after the weather observation is
+    the only receipt that may release it to the owner.
+    """
+    by_generation: dict[tuple[str, str, str, str], Mapping[str, Any]] = {}
     candidates: list[tuple[Mapping[str, Any], Any]] = [
         (row, audit.get("generated_at_utc")) for row in (audit.get("rows") or [])
         if isinstance(row, Mapping)
@@ -53,13 +60,35 @@ def _authority_index(audit: Mapping[str, Any]) -> dict[tuple[str, str, str, str]
         key = (str(row.get("station") or "").upper(), str(row.get("local_date") or ""),
                str(row.get("event_slug") or ""), str(row.get("capture_generation_id") or ""))
         value = {**dict(row), "_authority_generated_at_utc": generated}
-        if all(key) and key not in result:
-            result[key] = value
-        elif key in result:
-            if dict(result[key]) != value:
-                result[key] = {"verdict": "DUPLICATE", "source_authority": {},
-                               "_authority_generated_at_utc": generated}
+        if all(key) and key not in by_generation:
+            by_generation[key] = value
+        elif key in by_generation and dict(by_generation[key]) != value:
+            by_generation[key] = {**value, "verdict": "DUPLICATE", "source_authority": {}}
+    result: dict[tuple[str, str, str], list[Mapping[str, Any]]] = {}
+    for key, value in by_generation.items():
+        result.setdefault(key[:3], []).append(value)
+    for values in result.values():
+        values.sort(key=lambda row: str(row.get("_authority_generated_at_utc") or ""))
     return result
+
+
+def _first_clean_post_observation_authority(
+    rows: list[Mapping[str, Any]], observed_at: datetime | None, reference: datetime,
+) -> Mapping[str, Any] | None:
+    if observed_at is None:
+        return None
+    for row in rows:
+        captured = _time(row.get("_authority_generated_at_utc"))
+        source = row.get("source_authority") if isinstance(row.get("source_authority"), Mapping) else {}
+        clean = (
+            row.get("verdict") in {"GREEN", "PROVEN"}
+            and row.get("new_positive_paper_entry_allowed") is True
+            and source.get("source_conflict") is not True
+            and source.get("potential_stale_source_conflict") is not True
+        )
+        if clean and captured is not None and observed_at <= captured <= reference:
+            return row
+    return None
 
 
 def _normalized_authority(row: Mapping[str, Any] | None, opportunity: Mapping[str, Any]) -> dict[str, Any]:
@@ -70,7 +99,8 @@ def _normalized_authority(row: Mapping[str, Any] | None, opportunity: Mapping[st
         "source_conflict": source.get("source_conflict") is True,
         "potential_stale_source_conflict": source.get("potential_stale_source_conflict") is True,
         "station": str(opportunity.get("station") or "").upper(),
-        "local_date": opportunity.get("local_date"), "unit": "C",
+        "local_date": opportunity.get("local_date"),
+        "event_slug": row.get("event_slug"), "unit": "C",
         "authorized_max_c": source.get("authorized_max_c"), "basis": source.get("basis"),
         "new_positive_paper_entry_allowed": row.get("new_positive_paper_entry_allowed") is True,
         "capture_generation_id": row.get("capture_generation_id"),
@@ -155,10 +185,11 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
         policy = (opportunity.get("execution_policies") or {}).get(POLICY) or {}
         if policy.get("status") != SOURCE_PROPOSAL_STATUS:
             continue
-        generation = str(opportunity.get("capture_generation_id") or policy.get("capture_generation_id") or "")
         key = (str(opportunity.get("station") or "").upper(), str(opportunity.get("local_date") or ""),
-               str(opportunity.get("event_slug") or ""), generation)
-        cards.append(_card(opportunity, state, index.get(key), reference=reference))
+               str(opportunity.get("event_slug") or ""))
+        authority = _first_clean_post_observation_authority(
+            index.get(key, []), _time(opportunity.get("signal_at_utc")), reference)
+        cards.append(_card(opportunity, state, authority, reference=reference))
     cards.sort(key=lambda row: (str((row.get("selection") or {}).get("selected_at_utc") or ""), row["lifecycle_id"]))
     return {
         "schema_version": SCHEMA, "generated_at_utc": reference.isoformat(), "source_strategy_id": SOURCE_ID,

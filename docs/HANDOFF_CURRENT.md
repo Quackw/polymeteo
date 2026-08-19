@@ -1,5 +1,37 @@
 # Current Handoff
 
+## 2026-08-19 — single-owner dual-generation lineage repair activated
+
+- Проверка живого owner v2 обнаружила архитектурный зажим: causal proposal и
+  settlement-authority создают независимые UUID поколений, а proposal board
+  ошибочно требовал их буквального равенства. На server68 из-за этого 14
+  предложений дали 0 `OWNER_PROPOSAL_READY` (11 expired, 3 waiting на момент
+  первичного доказательства), а owner не увидел ни одного proposal.
+- Ремонт не ослабляет settlement-защиту. Теперь отдельно сохраняются
+  `proposal_capture_generation_id` и `authority_capture_generation_id`; связь
+  разрешена только для точных station/local_date/event_slug и первой чистой
+  positive-entry authority-квитанции не раньше погодного наблюдения. После неё
+  owner всё равно требует свежий точный стакан и исполнимый adaptive fill.
+- Изолированный replay на свежих копиях production input изменил board с 0/14
+  на 14/14 `OWNER_PROPOSAL_READY`. На живом server68 после установки строгий
+  board пропустил 8/16 карточек: ещё 6 были просрочены и 2 ожидали чистую
+  authority-квитанцию. Ничего из этого не стало сделкой задним числом.
+- Server68 backup:
+  `/opt/weather-hunt/backups/single-owner-dual-generation-20260819T165742Z`.
+  Новая owner activation boundary: `2026-08-19T17:03:14.236757+00:00`;
+  8 уже готовых receipts вошли в baseline. Два owner canary после
+  инициализации сохранили `receipts=0`, `positions=0`, `ledger=0`; оба path
+  active+enabled, оба service result=success, exit=0, restarts=0.
+- Отдельный no-backfill guard требует, чтобы само погодное наблюдение было
+  строго после owner boundary. Поэтому старая waiting-карточка не сможет
+  превратиться в новую paper-сделку только из-за поздней authority-квитанции.
+- Targeted suite: `46 passed`. Финальный полный suite: `6146 passed, 29
+  skipped, 0 failed`, плюс `180 subtests passed`. Первый настоящий свежий
+  post-boundary paper receipt ещё ожидается; до него runtime-результат
+  прибыльности остаётся `NO_EVIDENCE`. Подробности:
+  `docs/SINGLE_OWNER_DUAL_GENERATION_LINEAGE_2026-08-19.md`.
+- Live trading, orders, risk automation и Telegram остаются выключены.
+
 ## 2026-08-19 — foundational provenance and single-owner repairs activated
 
 - Два общих ремонта реализованы отдельными forward-only контрактами; это не

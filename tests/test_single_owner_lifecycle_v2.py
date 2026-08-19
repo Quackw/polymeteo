@@ -16,11 +16,12 @@ def contract():
     return mod.load_contract(ROOT / "config/single_owner_lifecycle_v2.json")
 
 
-def authority(maximum=32, *, station="WSSS", local_date="2026-08-19", role="SETTLEMENT", unit="C"):
+def authority(maximum=32, *, station="WSSS", local_date="2026-08-19", event_slug="event-a",
+              role="SETTLEMENT", unit="C"):
     return {
         "audit_verdict": "GREEN", "source_role": role, "source_conflict": False,
         "potential_stale_source_conflict": False, "station": station,
-        "local_date": local_date, "unit": unit, "authorized_max_c": maximum,
+        "local_date": local_date, "event_slug": event_slug, "unit": unit, "authorized_max_c": maximum,
         "new_positive_paper_entry_allowed": True,
     }
 
@@ -44,7 +45,7 @@ def card(token="t32", bucket=32, *, at=None, observed=None, strategy="causal_tra
             "selected_at_utc": (observed + timedelta(seconds=20)).isoformat(),
             "causal_state_id": f"state-{token}-{observed.timestamp()}", "formula_version": "frozen-v1",
             "probability": probability, "after_cost_edge": edge, "weather_selected_before_sizing": True,
-            "capture_generation_id": generation, "source_authority_receipt": auth or authority(bucket),
+            "capture_generation_id": generation, "source_authority_receipt": auth or authority(bucket, event_slug=slug),
         },
         "execution_policies": {policy: {"status": "OWNER_PROPOSAL_READY", "entry": {
             "at_utc": None, "quote_captured_at_utc": (observed + timedelta(seconds=5)).isoformat(),
@@ -76,7 +77,7 @@ def source(*cards):
     value = {"schema_version": "single_owner_proposal_board_v2", "cards": list(cards), "safety": dict(mod.SAFETY)}
     for row in value["cards"]:
         auth = row["selection"]["source_authority_receipt"]
-        auth.setdefault("capture_generation_id", row["selection"]["capture_generation_id"])
+        auth.setdefault("capture_generation_id", f"authority-{row['selection']['capture_generation_id']}")
     return value
 
 
@@ -120,6 +121,16 @@ def test_foreign_source_is_persisted_and_rejected_before_position():
     state, _ = mod.process_cycle(source(row), atomic(quote_for(row, exact_entry=True)), {}, state, cfg, sha,
                                  reference=T0 + timedelta(minutes=2))
     assert not state["positions"] and reason(state) == "unregistered_new_entry_source"
+
+
+def test_old_weather_observation_cannot_enter_after_new_authority_boundary():
+    cfg, sha, state = initialized()
+    row = card(at=T0 + timedelta(minutes=2), observed=T0 - timedelta(seconds=1))
+    state, _ = mod.process_cycle(
+        source(row), atomic(quote_for(row, exact_entry=True)), {}, state, cfg, sha,
+        reference=T0 + timedelta(minutes=3))
+    assert reason(state) == "proposal_weather_observation_not_after_owner_boundary"
+    assert not state["positions"]
 
 
 def test_missing_probability_is_rejected_before_owner_sizing():

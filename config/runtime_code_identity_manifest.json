@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "732fcd6efa656afee654eb84ec7610924a2cdb70174427483a394721b4357df4"
+      "sha256": "f2f11aadba6ac96ea01b3bc2d82aeedf6aedde8a57fa245613443c10e0a41066"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -105,7 +105,7 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/config/single_owner_lifecycle_v2.json",
       "path": "config/single_owner_lifecycle_v2.json",
-      "sha256": "7d592b97365d0e9f1c92c706a6faa95ad1efe7137df13a93bcce7cfb464dec97"
+      "sha256": "e3022060c165d8dd61a759cc13faf8d69303e51645a026e9941f0acb4375fbc6"
     },
     {
       "path": "config/station_jump_transition_lifecycle_v1.json",
@@ -1490,12 +1490,12 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_single_owner_lifecycle_v2.py",
       "path": "work/build_single_owner_lifecycle_v2.py",
-      "sha256": "9c608d4036214a6fc4145b31b6ced1fcbc2e0a9d271a69e9918506e7f77aa476"
+      "sha256": "c2b64b6bf8ba8ba9035b959960ff63a1b669fb5d40fd802f2ea00af570455a2e"
     },
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_single_owner_proposal_board_v2.py",
       "path": "work/build_single_owner_proposal_board_v2.py",
-      "sha256": "77cc8db498b9adf6e6c90fca6e11d1be8ce1175dab5feb3fd7604ff97a35ce7d"
+      "sha256": "4215124cac2327ca5af34f19cf360c5632c8d9c989f70f03ba3f74f2378c80df"
     },
     {
       "path": "work/build_source_aligned_v12_shadow.py",

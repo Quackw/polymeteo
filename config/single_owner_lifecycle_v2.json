@@ -27,7 +27,9 @@
     "adaptive_minimum_shares_allowed": true,
     "maximum_total_cost_usd": 5.25,
     "maximum_quote_age_seconds": 90,
-    "requires_generation_aligned_exact_book": true
+    "requires_generation_aligned_exact_book": true,
+    "requires_distinct_proposal_and_authority_generation_lineage": true,
+    "authority_must_be_captured_after_weather_observation": true
   },
   "upgrade": {
     "enabled": true,
