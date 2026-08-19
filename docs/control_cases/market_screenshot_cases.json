@@ -9912,6 +9912,103 @@
         "repair_test_status": "local row-quarantine and receipt-to-book replay proven; degraded/reached exact-NO admission and blocked-proposal accounting proven locally; server68 activation and independent forward receipts pending"
       },
       "training_question": "Will a collector quarantine only malformed observation rows, preserve valid exact-station high-water35, block model-below NO35 once reached evidence exists, and transfer one canonical paper owner without changing the active cohort?"
+    },
+    {
+      "id": "wellington-2026-08-19-market-led-11c-lagged-authority-adverse-10c",
+      "city": "Веллингтон",
+      "market_date": "2026-08-19",
+      "station_icao": "NZWN",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["5°C or below", "6°C", "7°C", "8°C", "9°C", "10°C", "11°C", "12°C", "13°C", "14°C", "15°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_lower_and_upper_tails",
+        "graph_winner": "11°C displayed99.7% at capture; official settlement pending",
+        "settlement_source": "Weather Underground Daily Observations/history for NZWN Wellington"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T12:02:53+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "Pacific/Auckland",
+          "value": "market repriced15:25; NZWN11 observed15:30; aviation11 available16:00; settlement receipt first-seen16:25; screenshot00:02 next local date"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps; exact causal clocks from retained books and station receipts"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN max10 before move; terminal11 observed five minutes after market jump and first retained by settlement collector55 minutes later; official final pending",
+        "required": [
+          "finalized NZWN Weather Underground Daily Observations closeout",
+          "official Polymarket resolution",
+          "forward market-ahead-of-authority shadow receipts"
+        ],
+        "known": {
+          "pre_move_settlement_station_max_c": 10.0,
+          "yes11_model_probability_at_minimum_ask": 0.215001,
+          "yes11_model_probability_before_final_jump": 0.234115,
+          "max11_observed_at_utc": "2026-08-19T03:30:00+00:00",
+          "max11_first_seen_at_utc": "2026-08-19T04:25:10+00:00",
+          "station_to_market_first_seen_lag_minutes": 60,
+          "observation_to_collector_lag_minutes": 55,
+          "settlement_source_identity_status": "PROVEN"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES11 0.22 at01:20;0.25 at03:20;0.76 at03:25;0.93 at03:30;0.997 at09:05",
+        "ask": "YES11 0.25 at01:20;0.28 at03:20;0.78 at03:25;0.96 at03:30;0.998 at09:05",
+        "depth": {
+          "one_dollar_fill_at_0_25": "4 shares; below exchange minimum5",
+          "minimum_shares": 5.0,
+          "minimum_five_share_principal_usd_at_0_25": 1.25,
+          "minimum_five_share_entry_status": "executable but model probability below price before fees"
+        },
+        "fee": {
+          "paper_fee_rate": 0.05,
+          "counterfactual_entry_fee_usd_at_0_25_for_five_shares": 0.046875,
+          "counterfactual_exit_fee_usd_at_bid_0_997_for_five_shares": 0.00074775,
+          "hindsight_counterfactual_after_fee_pnl_usd": 3.68737725
+        },
+        "actual_positions": {
+          "weather_first_yes10": {
+            "entry_average_ask": 0.17,
+            "entered_at_utc": "2026-08-18T22:28:22+00:00",
+            "paper_tp25_pnl_usd": 0.43132352941176455,
+            "paper_tp50_or_tp90_alternative_pnl_usd": 1.008382352941176,
+            "latest_hold_open_mark_pnl_usd": -1.0359114705882353
+          },
+          "adaptive_minimum_yes10": {
+            "entry_average_ask": 0.008849557522123895,
+            "entered_at_utc": "2026-08-19T03:32:39.827193+00:00",
+            "shares": 112.99999999999999,
+            "status": "OPEN",
+            "latest_executable_mark": "pending"
+          },
+          "experimental_yes9_owner": {
+            "entry_average_ask": 0.00545207,
+            "opened_at_utc": "2026-08-18T21:31:47.403620+00:00",
+            "status": "OPEN"
+          },
+          "yes11": {"actual_position": false, "counterfactual_only": true}
+        },
+        "screenshot_sha256": "bb2d30222b9ba0ebc94adae22cdcedb3cc45b77a7f7b1eb9ec03be21e246ec25"
+      },
+      "outcome": {
+        "observed_graph": "11°C spent much of the chart near60–75%, fell through several sharp reversals toward25%, then repriced to roughly95–99.7%; 12°C and visible tails ended below1%",
+        "official_status": "pending",
+        "official_winner": "pending; WU intraday max11 PROVEN and Polymarket displays11°C at99.7%",
+        "actual_paper_position_11c": false,
+        "realized_paper_tp_yes11_usd": 0.0,
+        "realized_paper_tp_yes10_best_alternative_policy_usd": 1.008382352941176,
+        "open_mark_weather_first_hold_yes10_usd": -1.0359114705882353,
+        "open_mark_adaptive_yes10_usd": "pending",
+        "open_mark_experimental_yes9_usd": "pending",
+        "real_order_sent": false,
+        "opportunity_status": "YES11 directionally visible and executable but positive decision edge contradicted; winner not captured; a lagged-authority adaptive paper line opened adverse reached YES10 after the market had repriced",
+        "deduplication_note": "weather-first YES10 TP/HOLD lanes are alternative exits, while adaptive YES10 and experimental YES9 overlap the same NZWN19 station-day; none may be summed as independent event profit",
+        "repair_test_status": "weather-first execution supported but terminal selection not proven; market-ahead-of-authority stale-current admission guard forward_pending; Shenzhen row-quarantine repair not_tested because activated after this event"
+      },
+      "training_question": "Will a forward-only shadow flag a market-ahead-of-authority conflict when the adjacent bucket reprices before a fresh settlement receipt, avoid opening a stale current-bucket position, and preserve valid exact-next entries only when weather probability, causal book, minimum shares and after-cost edge are all positive?"
     }
   ]
 }
