@@ -10185,6 +10185,89 @@
         "repair_test_status": "adaptive-minimum mechanism exists but phase-terminal routing and one-owner enforcement are forward_pending; opposite NO29 safeguard supported"
       },
       "training_question": "Will a forward-only phase-to-adaptive-minimum paper owner take exactly five shares only when same-generation weather, book, calibration compatibility and after-cost edge are positive, while preventing duplicate or opposite station-day exposure?"
+    },
+    {
+      "id": "guangzhou-2026-08-19-captured-35c-fast36-source-conflict",
+      "city": "Гуанчжоу / Baiyun",
+      "market_date": "2026-08-19",
+      "station_icao": "ZGGG",
+      "contract": {
+        "native_unit": "C",
+        "raw_bucket_labels": ["30°C or below", "31°C", "32°C", "33°C", "34°C", "35°C", "36°C", "37°C", "38°C", "39°C", "40°C or higher"],
+        "range_semantics": "nearest_integer_exact_degrees_plus_tails",
+        "graph_winner": "35°C displayed98.8% at capture; official settlement pending and open source summary conflicts at36°C",
+        "settlement_source": "Weather Underground daily history / ZGGG Guangzhou Baiyun"
+      },
+      "time_axes": {
+        "captured_utc": "2026-08-19T10:23:55+00:00 from screenshot mtime",
+        "station_local": {
+          "timezone": "Asia/Shanghai",
+          "value": "35 first observed12:30; fast35 trigger12:39; broad current35 entry12:44; exact35 first retained13:10; market bid95c at16:20; screenshot18:23"
+        },
+        "market_graph": {
+          "timezone": "pending",
+          "value": "full-history screenshot without cursor timestamps; exact prices and decision clocks reconstructed from retained books and state"
+        }
+      },
+      "weather_before_move": {
+        "status": "PROVEN exact intraday and METAR max35 with repeated35 after a temporary34 dip; CONFLICT with unfinalized fast/open daily summary max36",
+        "required": ["finalized ZGGG Weather Underground daily summary", "official Polymarket resolution", "forward local-day provenance guard and single-owner replacement receipts"],
+        "known": {
+          "exact_intraday_sequence_local": "30@08:00;32@09:00;33@10:30;34@11:00;35@12:30;34@13:00-13:30;35@14:00-16:00;34 after16:30",
+          "max35_observed_at_utc": "2026-08-19T04:30:00+00:00",
+          "max35_first_seen_at_utc": "2026-08-19T05:10:09+00:00",
+          "intraday_identity_status": "PROVEN_ZGGG_37_VALID_ROWS",
+          "metar_high_water_c": 35.0,
+          "fast_24h_high_water_c": 36.0,
+          "open_daily_summary_max_c": 36.0,
+          "open_daily_summary_finalized": false,
+          "official_closeout_status": "NO_EVIDENCE_NOT_DUE_PENDING"
+        }
+      },
+      "market_microstructure": {
+        "bid": "YES35 0.07 at00:01;0.06 at01:25;0.10 at01:36;0.06 at03:14 and04:44;0.95 at08:20;0.981 at10:31",
+        "ask": "YES35 0.09 at00:01;0.07 at01:25; entry average0.13043478 at01:36;0.07 at03:14 and04:44;0.97 at08:20;0.994 at10:31",
+        "depth": {
+          "early_01_25_best_ask_size": 69.99,
+          "early_01_25_one_dollar_shares": 14.28571429,
+          "order_min_size": 5.0,
+          "late_bid_0_981_size": 30.84,
+          "next_bid_0_98_size": 43.92,
+          "all_three_yes35_entries_full_exit_depth_available": true
+        },
+        "fee": {
+          "paper_fee_rate": 0.05,
+          "yes35_entry_one_total_cost_usd": 1.04348,
+          "yes35_entry_two_total_cost_usd": 1.0465,
+          "yes35_entry_three_total_cost_usd": 1.0465,
+          "individual_open_executable_mark_pnl_usd": [6.47037505, 12.95447215, 12.95447215],
+          "mark_note": "open executable marks for overlapping entries; not realized, not official and not additive as independent opportunities"
+        },
+        "actual_positions": {
+          "station_jump_yes35_one": {"status": "OPEN_PAPER", "entered_at_utc": "2026-08-19T01:36:02+00:00", "entry_average_ask": 0.13043478, "shares": 7.66666667},
+          "station_jump_yes35_two": {"status": "OPEN_PAPER", "entered_at_utc": "2026-08-19T03:14:57+00:00", "entry_average_ask": 0.07, "shares": 14.28571429},
+          "station_jump_yes35_three": {"status": "OPEN_PAPER", "entered_at_utc": "2026-08-19T04:44:35+00:00", "entry_average_ask": 0.07, "shares": 14.28571429},
+          "weather_first_yes34": {"status": "OPEN_OVERLAPPING", "entry_average_ask": 0.03, "latest_saved_mark_pnl_usd": -0.677137736},
+          "causal_candidate_yes34": {"status": "OPEN_OVERLAPPING", "entry_average_ask": 0.03, "latest_saved_mark_pnl_usd": -0.671431},
+          "operator_yes37": {"status": "OPEN_BELOW_EXCHANGE_MINIMUM", "entry_average_ask": 0.36, "shares": 2.77777778, "latest_mark": "NO_EVIDENCE"},
+          "blocked_no35": {"status": "BLOCKED_SOURCE_DEGRADED_NO_NEW_OPPOSITE_POSITION"}
+        },
+        "screenshot_sha256": "5e1c825796803fbeab4ad6b5e4c4b19b6603e7c868b56cb766f519a271f74fdd"
+      },
+      "outcome": {
+        "observed_graph": "35°C spent much of the chart near5-20%, while36 and37 traded roughly25-50%; late35 repriced vertically to98.8% and36/37 collapsed",
+        "official_status": "pending",
+        "official_winner": "pending; screenshot and exact intraday/METAR support35, unfinalized fast/open daily summary reports36",
+        "actual_paper_position_35c_yes": true,
+        "actual_paper_position_35c_count": 3,
+        "realized_paper_tp_35c_usd": 0.0,
+        "open_executable_marks_available": true,
+        "real_order_sent": false,
+        "opportunity_status": "YES35 causally captured and minimum-executable by broad producer before reprice; canonical adaptive owner stayed in34 and later causal selection advanced35_to_36_to_37 on conflicting fast max36",
+        "deduplication_note": "three YES35 entries are one ZGGG19 economic opportunity; duplicate YES34 owners and operator37 overlap; no marks may be summed as independent profit",
+        "repair_test_status": "weather-first adaptive entry supported mechanically but replacement lifecycle weakened; opposite NO35 safeguard supported; local-day fast-max provenance guard forward_pending"
+      },
+      "training_question": "Will a forward-only local-day provenance guard reject untimestamped 24-hour max contamination and let one canonical owner replace34 with causally selected35 without stacking duplicate35 or advancing to36/37 on an unfinalized source conflict?"
     }
   ]
 }
