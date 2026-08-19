@@ -18,7 +18,7 @@ def lifecycle(*, closed=0, pnl=0.0, profit=False, without_largest=None):
     cfg, _ = contract()
     return {
         "schema_version": mod.LIFECYCLE_SCHEMA,
-        "cohort_id": "unified_opportunity_lifecycle_v2",
+        "cohort_id": "SINGLE_OWNER_REPLACEMENT_V1",
         "activation_boundary_utc": T0.isoformat(),
         "economic_events": 1,
         "open_positions": 1,
@@ -60,6 +60,18 @@ def test_report_never_combines_official_tp_and_open_mark():
     assert report["results"]["open_mark"]["pnl_usd"] == 7
     assert report["results"]["combined_cross_strategy_pnl"] is None
     assert report["profit_evidence"]["status"] == "NO_EVIDENCE"
+    assert report["strategy"]["canonical_owner"] == "SINGLE_OWNER_REPLACEMENT_V1"
+
+
+def test_rejects_retired_lifecycle_schema():
+    cfg, sha = contract()
+    value = lifecycle()
+    value["schema_version"] = "unified_opportunity_lifecycle_report_v2"
+    with pytest.raises(ValueError, match="schema"):
+        mod.build_report(
+            cfg, sha, value, {"status": "PROVEN"}, {"status": "PROVEN"},
+            conflict_gate(), reference=T0,
+        )
 
 
 def test_profit_needs_independent_closes_and_positive_without_largest():

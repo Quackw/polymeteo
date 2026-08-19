@@ -125,6 +125,7 @@ def test_deadman_is_registered_as_notification_only_observer() -> None:
 def test_current_product_and_infrastructure_observers_are_registered() -> None:
     assert classify("weather-adaptive-minimum-receiver-paper-v1.service") == "OBSERVER"
     assert classify("weather-product-read-model-v1.service") == "OBSERVER"
+    assert classify("weather-single-owner-replacement-v1.service") == "OBSERVER"
     assert classify("polymeteo-cloudflare-status-68.service") == "OBSERVER"
 
 

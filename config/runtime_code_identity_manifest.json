@@ -6,6 +6,11 @@
       "sha256": "bb711e81a2f255a1fbefdb7596d9b7102803343943e2a26b11f119883e381ea0"
     },
     {
+      "installed_path": "/opt/weather-hunt/new-chat/config/causal_transaction_orchestrator_v1.json",
+      "path": "config/causal_transaction_orchestrator_v1.json",
+      "sha256": "ffe6f2ba2edd89657000c03f0cd0139e269a55f181d00edb772df0ec228cb93c"
+    },
+    {
       "installed_path": "/opt/weather-hunt/new-chat/config/city_dna_forward_triplet_v1.json",
       "path": "config/city_dna_forward_triplet_v1.json",
       "sha256": "3cfad51b63ccfd0c543298cfd370aec3db39cab9e782e54869e60a7bbfccd61e"
@@ -91,7 +96,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "180b58aa6c930c1d011624be0f02bc3147cfcfac2315a60aed08753770e73987"
+      "sha256": "ec1db7248f1e14c9c1c4ca3eebafa2abb25be90f8ba941cad939df6290dffe62"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1264,7 +1269,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "56c58a9efc6a9a56e5013e7d377dacee08e4da404ea80ea3dfe90013d6543db4"
+      "sha256": "48f3cf0cb7c8d26d03b243897e0efdd03a19378dbd6a7831f20421da14636484"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -1301,7 +1306,7 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_causal_transaction_orchestrator_v1.py",
       "path": "work/build_causal_transaction_orchestrator_v1.py",
-      "sha256": "594c2e7d8e2bcbb63764abb01e2dbb402e95104928ddc4d9c8dbeebc81145d24"
+      "sha256": "8aad69682623c17c3aaeac50afa22b6d7484428b970d79bd0e814b5a56c9e7e4"
     },
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_city_dna_forward_triplet_v1.py",
@@ -1446,7 +1451,7 @@
     },
     {
       "path": "work/build_product_read_model_v1.py",
-      "sha256": "1d510e71dfcd2e01b9b7afd3742d472cbdf17f7b5923daca1000b6bb46d88a18"
+      "sha256": "e52415059417c25a1eb69b9f005f1b3d8a316ac89a87415fccd479f7e1efee6e"
     },
     {
       "path": "work/build_reached_vs_next_calibration_shadow_v1.py",
