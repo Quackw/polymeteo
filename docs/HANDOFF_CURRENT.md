@@ -1,5 +1,35 @@
 # Current Handoff
 
+## 2026-08-20 — all-city operational-source archive audit
+
+- Read-only PSF audit проверил 46 станций, 478 station-day с оперативными
+  повышениями и 406 уже закрытых official outcomes за 10–20 августа.
+- Последний сохранённый operational maximum совпал с winning exact token в
+  320/406 дней (78.8%), но качество резко зависит от города. ZHHH и WSSS 9/9;
+  низкая группа: EGLC2/9, KLAX3/11, KORD3/10, ZGSZ3/9, MMMX3/8, KSFO4/10,
+  NZWN3/7, EPWA5/9.
+- Найдено 13 положительных exact-YES cases не дороже25¢, где operational final
+  совпал с official winner (12 historical PAPER_ENTRY и один adaptive-minimum
+  counterfactual EDDM). Но среди исполнимых старых exact YES до25¢ было 12 wins
+  против39 losses; до10¢ — 4 wins против26 losses. Operational reached truth
+  сам по себе не доказывает terminal truth и не имеет права выбирать YES.
+- Сильные похожие положительные случаи: RJTT16 (1.99¢), RPLL13 (5.13¢),
+  ZHHH15 (5.51¢), OEJN13 (10¢), EHAM15 (10.19¢), KBKF17 (14.25¢), EFHK12
+  (16.04¢), FACT17 (16.19¢), OEJN19 (17¢), EPWA18/LLBG14 (18¢), ZUCK19
+  (20¢), EDDM18 adaptive minimum5 at25¢.
+- Historical official hold не равен доказанному TP: strict-history receipt time
+  и первый subsequent executable bid/depth сохранены не для всех старых дней.
+  Старую station-max lab нельзя складывать с canonical owner/operator.
+- Решение: не менять формулу/selector/filters. Следующая отдельная техническая
+  гипотеза — расширить operational-high Edge Receipt с ZHHH на все активные
+  stations как read-only measurement с per-city source identity, three market
+  roles, strict confirmation, reprice and official outcome. Требуется новая
+  boundary и только forward validation.
+- Полный отчёт:
+  `reports/analysis/OPERATIONAL_SOURCE_ALL_CITY_ARCHIVE_AUDIT_2026-08-10_20.md`.
+- Registry validation: 134 cases valid; focused tests 5 passed. Live/orders/
+  risk/Telegram не менялись.
+
 ## 2026-08-20 — Wuhan operational-high Edge Receipt v1 activated
 
 - Оперативный high-water ZHHH подключён к существующему Edge Receipt как
