@@ -1,0 +1,32 @@
+{
+  "schema_version": "technical_activation_boundary_v1",
+  "boundary_id": "causal_hotpath_p0_20260820T071052Z",
+  "activated_at_utc": "2026-08-20T07:10:52Z",
+  "component": "weather-causal-transaction-orchestrator-v1",
+  "change_class": "P0_DATA_DELIVERY_REPAIR",
+  "scope": [
+    "skip terminal observation ids during jump-journal loading",
+    "raise measured cgroup memory headroom from 160M to 192M"
+  ],
+  "frozen_model_guards": {
+    "heating_formula_changed": false,
+    "remaining_heat_changed": false,
+    "exact_next_selector_changed": false,
+    "bucket_selection_changed": false,
+    "price_filter_added": false,
+    "probability_filter_added": false,
+    "sizing_changed": false,
+    "tp_changed": false,
+    "owner_changed": false
+  },
+  "runtime_safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  },
+  "rollback_backup": "/opt/weather-hunt/backups/causal-hotpath-p0-20260820T071052Z"
+}

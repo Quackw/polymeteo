@@ -10,7 +10,7 @@ def test_service_path_timer_are_event_driven_paper_only_and_bounded():
     path = (ROOT / "deploy/systemd/weather-causal-transaction-orchestrator-v1.path").read_text()
     timer = (ROOT / "deploy/systemd/weather-causal-transaction-orchestrator-v1.timer").read_text()
     assert "build_causal_transaction_orchestrator_v1.py" in service
-    assert "PrivateNetwork=true" in service and "MemoryMax=160M" in service and "CPUQuota=10%" in service
+    assert "PrivateNetwork=true" in service and "MemoryMax=192M" in service and "CPUQuota=10%" in service
     assert "/opt/polymeteo_executor/.env" in service
     assert "fast_causal_heating_v1/journal.jsonl" in path
     assert "station_max_jump_forward_cohort_v1/observations_2026-08-18.jsonl" not in path
@@ -39,5 +39,6 @@ def test_worker_cli_help_starts_without_argument_conflicts():
 
 def test_worker_converts_jump_loader_mapping_to_rows_before_processing():
     source = (ROOT / "work/build_causal_transaction_orchestrator_v1.py").read_text()
-    assert "list(bridge.load_jump_journal_rows" in source
-    assert ").values())" in source
+    assert "def load_actionable_jump_rows" in source
+    assert "processed_ids=terminal_ids" in source
+    assert "rows = load_actionable_jump_rows" in source

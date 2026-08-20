@@ -100,6 +100,37 @@ def test_heating_journal_reader_is_incremental_and_preserves_partial_tail(tmp_pa
     assert rows == [appended] and final_offset == path.stat().st_size
 
 
+def test_jump_reader_skips_terminal_but_keeps_pending_retry(monkeypatch, tmp_path):
+    captured = {}
+    terminal = {"terminal-a", "terminal-b"}
+    pending_row = {"observation_id": "pending-c"}
+
+    def fake_loader(journal_dir, *, boundary, processed_ids):
+        captured.update({
+            "journal_dir": journal_dir,
+            "boundary": boundary,
+            "processed_ids": processed_ids,
+        })
+        return {"pending-c": pending_row}
+
+    monkeypatch.setattr(mod.bridge, "load_jump_journal_rows", fake_loader)
+    rows = mod.load_actionable_jump_rows(
+        tmp_path,
+        boundary=T0,
+        state={
+            "terminal_observation_ids": sorted(terminal),
+            "pending": {"pending-c": {"status": "PENDING_DEPENDENCY"}},
+        },
+    )
+
+    assert captured == {
+        "journal_dir": tmp_path,
+        "boundary": T0,
+        "processed_ids": terminal,
+    }
+    assert rows == [pending_row]
+
+
 def test_baseline_is_compact_and_old_expanded_state_migrates_without_losing_forward_terminal():
     cfg, sha = contract()
     state = mod.initialize_state(sha, {"old-a", "old-b"}, reference=T0)

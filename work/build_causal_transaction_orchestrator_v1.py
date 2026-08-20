@@ -101,6 +101,27 @@ def read_jsonl(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def load_actionable_jump_rows(
+    journal_dir: Path,
+    *,
+    boundary: datetime,
+    state: Mapping[str, Any],
+) -> list[dict[str, Any]]:
+    """Load every non-terminal forward observation, including pending retries."""
+    terminal_ids = {
+        str(value)
+        for value in (state.get("terminal_observation_ids") or [])
+        if value
+    }
+    return list(
+        bridge.load_jump_journal_rows(
+            journal_dir,
+            boundary=boundary,
+            processed_ids=terminal_ids,
+        ).values()
+    )
+
+
 def read_jsonl_since(path: Path, offset: int, *, boundary: datetime) -> tuple[list[dict[str, Any]], int]:
     """Read only newly appended complete JSONL rows and return the safe next offset."""
     if not path.exists():
@@ -380,7 +401,11 @@ def main() -> int:
         print(engine.canonical({"initialized": True, "activation_boundary_utc": state["activation_boundary_utc"], **SAFETY})); return 0
     current = engine.read_json(state_path); boundary = engine.parse_time(current.get("activation_boundary_utc"))
     if boundary is None: raise ValueError("causal orchestrator activation boundary invalid")
-    rows = list(bridge.load_jump_journal_rows(args.jump_journal_dir, boundary=boundary, processed_ids=set()).values())
+    rows = load_actionable_jump_rows(
+        args.jump_journal_dir,
+        boundary=boundary,
+        state=current,
+    )
     wanted = {str(row.get("target_token_id") or "") for row in (current.get("opportunities") or {}).values() if isinstance(row, Mapping) and row.get("status") != "CLOSED_OFFICIAL"}
     settlement_mtime = args.settlement_cache.stat().st_mtime_ns if args.settlement_cache.exists() else None
     settlement_changed = settlement_mtime != current.get("settlement_cache_mtime_ns")
