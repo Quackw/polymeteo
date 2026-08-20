@@ -293,3 +293,74 @@ def test_wuhan_operational_high_is_idempotent_and_bundle_error_is_fail_open(tmp_
     assert receipt["paper_entry_blocked"] is False
     assert receipt["safety"]["fail_open_for_paper_entry"] is True
     assert errors[0]["event"] == "OPERATIONAL_HIGH_OBSERVED"
+
+
+def hko_snapshot(*, current=29.7, running_max=29.7, observed="2026-08-20T05:40:00+00:00"):
+    return {
+        "schema_version": "hko_official_temperature_v5", "station": "HKO",
+        "date": "2026-08-20", "bucket_rule": "one_decimal_floor",
+        "hko_current_temp_c": current, "hko_running_daily_max_c": running_max,
+        "observed_at_utc": observed,
+        "observed_at_local": datetime.fromisoformat(observed).astimezone(
+            timezone(timedelta(hours=8))).isoformat(),
+        "generated_at_utc": (datetime.fromisoformat(observed) + timedelta(minutes=2)).isoformat(),
+        "hko_source_day_epoch_confirmed": True,
+        "hko_source_day_epoch_status": "confirmed_after_reported_max_changed",
+        "collector_sha256": "hko-collector", "final_source_payload_sha256": "hko-final-source",
+        "final_published": False, "hko_final_daily_max_c": None,
+    }
+
+
+def hko_atomic():
+    def quote(bucket, side):
+        return {"bucket_normalized_c": float(bucket), "bucket_label": str(bucket), "side": side,
+                "token_id": f"hko-{side.lower()}-{bucket}", "captured_at_utc": T0.isoformat(),
+                "capture_generation_id": "hko-book", "best_bid": .10, "best_ask": .12,
+                "bids_top": [{"price": .10, "size": 20}], "asks_top": [{"price": .12, "size": 20}],
+                "order_min_size": 5, "fill_1usd": {"fully_filled": True, "shares": 8.333333},
+                "book_hash": f"hko-{side}-{bucket}"}
+    return {"events": [{"icao": "HKO", "local_date": "2026-08-20",
+                         "event_slug": "highest-temperature-in-hong-kong-on-august-20-2026",
+                         "capture_generation_id": "hko-book",
+                         "market_ladder": [quote(bucket, side) for bucket in (29, 30) for side in ("YES", "NO")]}]}
+
+
+def test_hko_decimal_phase_freezes_floor_distance_phase_and_both_sides():
+    cfg, sha = contract(); state = mod.initialize_state(sha, proposal(), reference=T0)
+    state = mod.seal({**mod._unsigned(state), "hko_decimal_phase_activation_boundary_utc": T0.isoformat()})
+    owner = {"positions": {"HKO|2026-08-20": {"token_id": "old"}}}
+    before = hashlib.sha256(json.dumps(owner, sort_keys=True).encode()).hexdigest()
+    state, events = mod.process_hko_decimal_snapshots(
+        [hko_snapshot()], state, cfg, sha, reference=T0 + timedelta(minutes=4), atomic=hko_atomic())
+    receipt = next(iter(state["receipts"].values())); weather = receipt["weather"]
+    assert weather["running_decimal_max_c"] == 29.7
+    assert weather["reached_bucket"] == 29 and weather["exact_next_bucket"] == 30
+    assert weather["distance_to_next_boundary_c"] == .3 and weather["local_phase"] == "12_TO_14"
+    assert weather["motion"] == "NEW_DECIMAL_HIGH"
+    assert set(receipt["market_roles"]) == {
+        "YES_REACHED_EXACT", "NO_REACHED_EXACT", "YES_EXACT_NEXT", "NO_EXACT_NEXT"}
+    assert all(role["price_used_for_selection"] is False for role in receipt["market_roles"].values())
+    assert receipt["decision"] == {"status": "OBSERVATION_ONLY", "reason": "hko_decimal_phase_measurement_only"}
+    assert receipt["economic_ownership"]["station_day_claimed"] is False
+    assert hashlib.sha256(json.dumps(owner, sort_keys=True).encode()).hexdigest() == before
+    assert events[0]["event"] == "HKO_DECIMAL_PHASE_OBSERVED"
+
+
+def test_hko_motion_reheat_cooling_idempotence_and_fail_open():
+    cfg, sha = contract(); state = mod.initialize_state(sha, proposal(), reference=T0)
+    rows = [hko_snapshot(current=29.7, running_max=29.7),
+            hko_snapshot(current=28.8, running_max=29.7, observed="2026-08-20T06:00:00+00:00"),
+            hko_snapshot(current=29.1, running_max=29.7, observed="2026-08-20T06:20:00+00:00")]
+    state, first = mod.process_hko_decimal_snapshots(rows, state, cfg, sha,
+                                                     reference=T0 + timedelta(minutes=5), atomic={})
+    motions = [(event["receipt"].get("weather") or {}).get("motion") for event in first]
+    assert motions == ["NEW_DECIMAL_HIGH", "COOLING_FROM_HIGH", "REHEATING_BELOW_HIGH"]
+    state, duplicate = mod.process_hko_decimal_snapshots(rows[-1:], state, cfg, sha,
+                                                         reference=T0 + timedelta(minutes=6), atomic={})
+    assert duplicate == []
+    broken = {**hko_snapshot(observed="2026-08-20T06:30:00+00:00"),
+              "hko_source_day_epoch_confirmed": False}
+    state, errors = mod.process_hko_decimal_snapshots([broken], state, cfg, sha,
+                                                      reference=T0 + timedelta(minutes=7), atomic={})
+    assert errors[0]["receipt"]["decision"]["status"] == "RECEIPT_ERROR"
+    assert errors[0]["receipt"]["paper_entry_blocked"] is False

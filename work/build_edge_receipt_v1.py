@@ -32,6 +32,7 @@ SAFETY = {
 }
 OPERATIONAL_HIGH_SCHEMA = "operational_high_edge_receipt_v1"
 OPERATIONAL_HIGH_STATIONS = {"ZHHH"}
+HKO_DECIMAL_PHASE_SCHEMA = "hko_decimal_phase_edge_receipt_v1"
 
 
 def canonical(value: Any) -> str:
@@ -293,6 +294,99 @@ def _role_receipt(name: str, quote: Mapping[str, Any] | None) -> dict[str, Any]:
         "adaptive_size_required": bool(min_cost is not None and min_cost > 1.0),
         "adaptive_size_within_frozen_cap": bool(min_cost is not None and min_cost <= 5.25),
         "book_hash": quote.get("book_hash"), "price_used_for_selection": False,
+    }
+
+
+def _hko_phase(observed_at_local: Any) -> str:
+    observed = parse_time(observed_at_local)
+    if observed is None:
+        return "UNKNOWN"
+    if observed.hour < 12:
+        return "BEFORE_12"
+    if observed.hour < 14:
+        return "12_TO_14"
+    return "AFTER_14"
+
+
+def build_hko_decimal_phase_receipt(
+    snapshot: Mapping[str, Any], previous: Mapping[str, Any] | None,
+    atomic: Mapping[str, Any], *, boundary: datetime, captured_at: datetime,
+) -> dict[str, Any]:
+    """Freeze HKO decimal/phase evidence without selecting or owning a trade."""
+    station = str(snapshot.get("station") or "").upper()
+    local_date = str(snapshot.get("date") or "")
+    observed = parse_time(snapshot.get("observed_at_utc"))
+    observed_local = parse_time(snapshot.get("observed_at_local"))
+    running_max = _number(snapshot.get("hko_running_daily_max_c"))
+    current = _number(snapshot.get("hko_current_temp_c"))
+    if station != "HKO" or not local_date or observed is None or observed_local is None:
+        raise ValueError("HKO snapshot identity incomplete")
+    if snapshot.get("bucket_rule") != "one_decimal_floor" or running_max is None or current is None:
+        raise ValueError("HKO decimal source contract incomplete")
+    if snapshot.get("hko_source_day_epoch_confirmed") is not True:
+        raise ValueError("HKO source-day epoch is not confirmed")
+    reached = float(int(running_max // 1)); exact_next = reached + 1.0
+    previous_current = _number((previous or {}).get("hko_current_temp_c"))
+    previous_max = _number((previous or {}).get("hko_running_daily_max_c"))
+    current_delta = None if previous_current is None else round(current - previous_current, 3)
+    if previous_max is None or running_max > previous_max:
+        motion = "NEW_DECIMAL_HIGH"
+    elif current_delta is not None and current_delta > 0:
+        motion = "REHEATING_BELOW_HIGH"
+    elif current_delta is not None and current_delta < 0:
+        motion = "COOLING_FROM_HIGH"
+    else:
+        motion = "PLATEAU"
+    events = [row for row in atomic.get("events") or [] if isinstance(row, Mapping)
+              and str(row.get("icao") or "").upper() == "HKO"
+              and str(row.get("local_date") or "") == local_date]
+    event = events[0] if len(events) == 1 else {}
+    roles = {
+        "YES_REACHED_EXACT": _role_receipt("YES_REACHED_EXACT", _market_role(event, reached, "YES")),
+        "NO_REACHED_EXACT": _role_receipt("NO_REACHED_EXACT", _market_role(event, reached, "NO")),
+        "YES_EXACT_NEXT": _role_receipt("YES_EXACT_NEXT", _market_role(event, exact_next, "YES")),
+        "NO_EXACT_NEXT": _role_receipt("NO_EXACT_NEXT", _market_role(event, exact_next, "NO")),
+    }
+    generation = str(event.get("capture_generation_id") or "") or None
+    rid = digest({"schema": HKO_DECIMAL_PHASE_SCHEMA, "date": local_date,
+                  "observed_at_utc": observed.isoformat(),
+                  "generated_at_utc": snapshot.get("generated_at_utc")})
+    return {
+        "schema_version": RECEIPT_SCHEMA, "receipt_subtype": HKO_DECIMAL_PHASE_SCHEMA,
+        "receipt_id": rid,
+        "economic_event_id": economic_event_id({"station": "HKO", "local_date": local_date,
+                                                   "event_slug": event.get("event_slug")}),
+        "cohort_type": "FORWARD" if observed > boundary else "HISTORICAL_DIAGNOSTIC",
+        "eligible_for_profit_proof": False, "captured_at_utc": captured_at.isoformat(),
+        "identity": {"station": "HKO", "local_date": local_date,
+                     "event_slug": event.get("event_slug"), "signal_observed_at_utc": observed.isoformat(),
+                     "signal_received_at_utc": snapshot.get("generated_at_utc"),
+                     "signal_generation_id": snapshot.get("collector_sha256"),
+                     "authority_generation_id": snapshot.get("final_source_payload_sha256"),
+                     "book_generation_id": generation, "target_token_id": None},
+        "weather": {"settlement_station": "HKO", "support_station": "VHHH",
+            "support_station_decision_influence": False, "bucket_rule": "one_decimal_floor",
+            "current_temp_c": current, "previous_current_temp_c": previous_current,
+            "current_delta_c": current_delta, "running_decimal_max_c": running_max,
+            "previous_running_decimal_max_c": previous_max, "reached_bucket": int(reached),
+            "exact_next_bucket": int(exact_next),
+            "distance_to_next_boundary_c": round(exact_next - running_max, 3),
+            "decimal_fraction_c": round(running_max - reached, 3),
+            "local_phase": _hko_phase(snapshot.get("observed_at_local")), "motion": motion,
+            "reached_truth_status": "PROVISIONAL_REACHED_OBSERVED",
+            "terminal_truth_status": "PROVEN" if snapshot.get("final_published") is True else "UNPROVEN",
+            "official_daily_max_c": snapshot.get("hko_final_daily_max_c"),
+            "source_day_epoch_status": snapshot.get("hko_source_day_epoch_status"),
+            "evidence_grade": {"source_identity": "PROVEN", "decimal_max": "PROVEN",
+                "day_phase": "PROVEN", "terminal_max": (
+                    "PROVEN" if snapshot.get("final_published") is True else "NO_EVIDENCE")}},
+        "market_roles": roles,
+        "decision": {"status": "OBSERVATION_ONLY", "reason": "hko_decimal_phase_measurement_only"},
+        "economic_ownership": {"owner_created": False, "position_created": False,
+            "station_day_claimed": False, "may_observe_yes_or_no": True, "pnl_combined": False},
+        "outcome": {"first_market_reprice_timestamp_utc": None,
+            "official_settlement": snapshot.get("hko_final_daily_max_c"),
+            "realized_paper_tp_pnl_after_costs_usd": None}, "safety": dict(SAFETY),
     }
 
 
@@ -712,6 +806,58 @@ def process_operational_high_results(
     return next_state, events
 
 
+def process_hko_decimal_snapshots(
+    rows: list[Mapping[str, Any]], state: Mapping[str, Any], contract: Mapping[str, Any],
+    contract_sha256: str, *, reference: datetime, atomic: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    current = validate_state(state, contract_sha256)
+    boundary = parse_time(current.get("hko_decimal_phase_activation_boundary_utc")
+                          or current["activation_boundary_utc"]); assert boundary
+    receipts = dict(current.get("receipts") or {}); seen = list(current.get("seen_event_ids") or [])
+    seen_set = set(seen); errors = list(current.get("recent_errors") or [])
+    cumulative = dict(current.get("cumulative") or {}); statuses = Counter(cumulative.get("status_counts") or {})
+    last = dict(current.get("hko_last_observation_by_date") or {}); events: list[dict[str, Any]] = []
+    for row in sorted(rows, key=lambda value: str(value.get("observed_at_utc") or "")):
+        if str(row.get("station") or "").upper() != "HKO":
+            continue
+        local_date = str(row.get("date") or ""); previous = last.get(local_date)
+        fingerprint = (row.get("observed_at_utc"), row.get("hko_current_temp_c"), row.get("hko_running_daily_max_c"))
+        prior_fingerprint = ((previous or {}).get("observed_at_utc"), (previous or {}).get("hko_current_temp_c"),
+                             (previous or {}).get("hko_running_daily_max_c"))
+        if fingerprint == prior_fingerprint:
+            continue
+        try:
+            receipt = build_hko_decimal_phase_receipt(row, previous, atomic or {}, boundary=boundary,
+                                                       captured_at=reference)
+        except Exception as error:
+            identity = {key: row.get(key) for key in ("station", "date", "observed_at_utc")}
+            receipt = {"schema_version": RECEIPT_SCHEMA, "receipt_subtype": HKO_DECIMAL_PHASE_SCHEMA,
+                "receipt_id": digest({"hko_decimal_error": identity}), "economic_event_id": f"HKO|{local_date}|",
+                "cohort_type": "FORWARD", "eligible_for_profit_proof": False,
+                "captured_at_utc": reference.isoformat(), "identity": identity,
+                "decision": {"status": "RECEIPT_ERROR", "reason": f"{type(error).__name__}: {error}"},
+                "paper_entry_blocked": False, "safety": dict(SAFETY)}
+            errors.append(receipt); cumulative["receipt_errors"] = int(cumulative.get("receipt_errors") or 0) + 1
+        rid = receipt["receipt_id"]
+        if rid not in receipts:
+            receipts[rid] = receipt; event_id = digest({"hko_decimal_phase_receipt_id": rid})
+            if event_id not in seen_set:
+                seen.append(event_id); seen_set.add(event_id)
+                events.append({"event_id": event_id, "event": "HKO_DECIMAL_PHASE_OBSERVED",
+                               "recorded_at_utc": reference.isoformat(), "receipt": receipt})
+            cumulative["hko_decimal_phase_seen"] = int(cumulative.get("hko_decimal_phase_seen") or 0) + 1
+            statuses[(receipt.get("decision") or {}).get("status") or "RECEIPT_ERROR"] += 1
+        last[local_date] = dict(row)
+    limits = contract["state_limits"]; compact_last = dict(sorted(last.items())[-7:])
+    ordered = sorted(receipts.values(), key=lambda value: str(value.get("captured_at_utc") or ""))[-int(limits["recent_receipts"]):]
+    next_state = seal({**_unsigned(current), "receipts": {row["receipt_id"]: row for row in ordered},
+        "seen_event_ids": seen[-int(limits["seen_event_ids"]):], "recent_errors": errors[-int(limits["recent_errors"]):],
+        "hko_last_observation_by_date": compact_last,
+        "cumulative": {**cumulative, "status_counts": dict(sorted(statuses.items()))},
+        "updated_at_utc": reference.isoformat(), "safety": dict(SAFETY)})
+    return next_state, events
+
+
 def report(state: Mapping[str, Any], *, reference: datetime) -> dict[str, Any]:
     receipts = list((state.get("receipts") or {}).values())
     forward = [row for row in receipts if row.get("cohort_type") == "FORWARD"]
@@ -771,6 +917,8 @@ def main() -> int:
     parser.add_argument("--atomic", type=Path, default=ROOT / "outputs/atomic_probability_passport/latest.json")
     parser.add_argument("--operational-high-results", type=Path,
                         default=ROOT / "outputs/station_max_jump_atomic_v1/results.jsonl")
+    parser.add_argument("--hko-snapshot-dir", type=Path,
+                        default=ROOT / "outputs/hko_official_temperature_archive")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/edge_receipt_v1")
     parser.add_argument("--initialize", action="store_true")
     args = parser.parse_args(); now = datetime.now(timezone.utc)
@@ -797,6 +945,11 @@ def main() -> int:
                               args.operational_high_results.stat().st_size
                               if args.operational_high_results.exists() else 0),
                           "operational_high_activation_boundary_utc": now.isoformat()})
+        if "hko_snapshot_offsets" not in state:
+            existing_hko = {path.name: path.stat().st_size for path in args.hko_snapshot_dir.glob("snapshots_*.jsonl")}
+            state = seal({**_unsigned(validate_state(state, contract_sha)),
+                          "hko_snapshot_offsets": existing_hko,
+                          "hko_decimal_phase_activation_boundary_utc": now.isoformat()})
         state, events = process_cycle(proposal, owner, authority, state, contract, contract_sha,
                                       reference=now, atomic=atomic)
         operational_rows, operational_offset = read_jsonl_tail(
@@ -805,6 +958,14 @@ def main() -> int:
             operational_rows, state, contract, contract_sha, reference=now)
         state = seal({**_unsigned(state), "operational_high_results_offset": operational_offset})
         events.extend(operational_events)
+        hko_rows: list[dict[str, Any]] = []; hko_offsets = dict(state.get("hko_snapshot_offsets") or {})
+        for path in sorted(args.hko_snapshot_dir.glob("snapshots_*.jsonl")):
+            new_rows, new_offset = read_jsonl_tail(path, int(hko_offsets.get(path.name) or 0))
+            hko_rows.extend(new_rows); hko_offsets[path.name] = new_offset
+        state, hko_events = process_hko_decimal_snapshots(
+            hko_rows, state, contract, contract_sha, reference=now, atomic=atomic)
+        state = seal({**_unsigned(state), "hko_snapshot_offsets": hko_offsets})
+        events.extend(hko_events)
         latest = report(state, reference=now)
         append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events)
         atomic_json(state_path, state); atomic_json(args.output_dir / "latest.json", latest)

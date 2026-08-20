@@ -1600,7 +1600,7 @@
     },
     {
       "path": "deploy/systemd/weather-edge-receipt-v1.service",
-      "sha256": "1827aa9ee74c1b94e8795b003d8144279bdbea026cb3165bcd75f0a10865e29c"
+      "sha256": "43bf0cf66767b112c6ed2c9ae9039f2578b8f303ac935946edcd9b3283ca6660"
     },
     {
       "path": "deploy/systemd/weather-edge-receipt-v1.timer",
@@ -1612,7 +1612,7 @@
     },
     {
       "path": "work/build_edge_receipt_v1.py",
-      "sha256": "2ef1a25556ee9832481f8cc8e58b56e36981510242aacd538cb1b08c70d732f4"
+      "sha256": "6f48a2302e9a3b6067c74348bf1e30bddddd004567de6f56576a7f1d90ad40ae"
     },
     {
       "path": "config/canonical_core_contracts_v1.json",

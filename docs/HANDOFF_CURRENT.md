@@ -1,5 +1,24 @@
 # Current Handoff
 
+## 2026-08-20 — HKO decimal-phase Edge Receipt v1 activated
+
+- Существующий Edge Receipt расширен read-only HKO measurement: сохраняет
+  точный decimal maximum, `one_decimal_floor` reached bucket, distance-to-next,
+  local phase и движение new-high/cooling/reheating/plateau.
+- Одной карточкой наблюдаются YES/NO достигнутой и следующей корзин; сторона не
+  выбирается, station-day не занимается, position/owner не создаются.
+- Boundary `2026-08-20T13:02:15.970082+00:00`; старые HKO offsets приняты с EOF,
+  backfill не создавался. Первые две natural строки имели observation time до
+  boundary и честно остались historical diagnostic; ждём первый natural FORWARD.
+- Два canary прошли: `29.7 -> 29 / next30 / 0.3C`; broken epoch дал видимый
+  `RECEIPT_ERROR` и `paper_entry_blocked=false`.
+- Tests: targeted83; full6205 passed,29 skipped,180 subtests. Runtime identity
+  `PROVEN 386/386`; backup
+  `/opt/weather-hunt/backups/hko-decimal-phase-edge-v1-20260820T1305Z`.
+- Формула/selector/filters/sizing/owner/positions/TP/cohort не менялись;
+  live/orders/risk/Telegram выключены. Proof:
+  `docs/HKO_DECIMAL_PHASE_EDGE_RECEIPT_V1_DALE_PROOF_2026-08-20.md`.
+
 ## 2026-08-20 — Server68 health identity tails closed
 
 - Три старых Edge Receipt hash mismatch оказались stale manifest declarations:
