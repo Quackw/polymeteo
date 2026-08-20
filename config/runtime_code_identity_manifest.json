@@ -7,7 +7,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "564bf1096f1df88e820f3737871654d2f4b9206c8c66171e50ee169db3667503"
+      "sha256": "d5945f60404d825008b76e4d4f478d94a2c4793e25d8384bdc5cb11ce6e4594b"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -628,7 +628,7 @@
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",
-      "sha256": "a99da8a29d03dcd27df27f12b8b4c4757563130d8e91968e7156f09c57ba7262"
+      "sha256": "82862ef1c3fdc882cd34f00ea3844ffd730548dfa311396890e73cb04e274b01"
     },
     {
       "path": "work/build_multi_degree_choice_shadow.py",

@@ -126,6 +126,31 @@ def _row_storage_identity(row: Mapping[str, Any]) -> str:
     return hashlib.sha256(encoded).hexdigest()
 
 
+def _daily_evaluation_projection(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Fields used by daily counters before full path support rows are joined."""
+    fields = (
+        "station",
+        "market_date",
+        "event_slug",
+        "strategy",
+        "token_id",
+        "side",
+        "bucket_label",
+        "candidate_path_id",
+        "evaluation_fingerprint",
+        "decision_at_utc",
+        "capture_generation_id",
+        "exact_entry_executability",
+        "reason_classes",
+        "classification",
+        "official_token_outcome",
+        "token_payout",
+    )
+    value = {field: row.get(field) for field in fields}
+    value["_projection_daily_evaluation_only"] = True
+    return value
+
+
 def retain_material_transitions_from_projection(
     new_rows: Iterable[Mapping[str, Any]],
     *,
@@ -155,7 +180,7 @@ def retain_material_transitions_from_projection(
 class LedgerProjectionStore:
     """Disk-backed bounded projection for the research-only hot path."""
 
-    SCHEMA_VERSION = "missed_opportunity_ledger_projection_sqlite_v1"
+    SCHEMA_VERSION = "missed_opportunity_ledger_projection_sqlite_v2"
 
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -181,7 +206,8 @@ class LedgerProjectionStore:
                 value TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS candidate_paths (
-                path_id TEXT PRIMARY KEY,
+                path_key TEXT PRIMARY KEY,
+                candidate_path_id TEXT NOT NULL,
                 path_order INTEGER NOT NULL UNIQUE,
                 latest_fingerprint TEXT NOT NULL,
                 representative_decision_at TEXT NOT NULL,
@@ -233,6 +259,11 @@ class LedgerProjectionStore:
         ).fetchone()["value"])
         for source in rows:
             row = dict(source)
+            path_key = json.dumps(
+                _candidate_path_identity(row),
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
             path_id = str(row.get("candidate_path_id") or _candidate_path_id(row))
             fingerprint = str(
                 row.get("evaluation_fingerprint")
@@ -245,7 +276,7 @@ class LedgerProjectionStore:
                 row, ensure_ascii=False, sort_keys=True, separators=(",", ":")
             )
             current = self.connection.execute(
-                "SELECT * FROM candidate_paths WHERE path_id=?", (path_id,)
+                "SELECT * FROM candidate_paths WHERE path_key=?", (path_key,)
             ).fetchone()
             if current is None:
                 executable_decision = (
@@ -254,9 +285,9 @@ class LedgerProjectionStore:
                 )
                 executable_json = encoded if executable_decision is not None else None
                 self.connection.execute(
-                    "INSERT INTO candidate_paths VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO candidate_paths VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
-                        path_id, next_order, fingerprint, decision_at, encoded,
+                        path_key, path_id, next_order, fingerprint, decision_at, encoded,
                         executable_decision, executable_json,
                         str(row.get("official_token_outcome") or "NO_EVIDENCE"),
                     ),
@@ -280,23 +311,30 @@ class LedgerProjectionStore:
                     executable_json = encoded
                 self.connection.execute(
                     "UPDATE candidate_paths SET latest_fingerprint=?, "
+                    "candidate_path_id=?, "
                     "representative_decision_at=?, representative_json=?, "
                     "first_executable_decision_at=?, first_executable_json=? "
                     ", latest_official_outcome=? "
-                    "WHERE path_id=?",
+                    "WHERE path_key=?",
                     (
-                        fingerprint, representative_decision, representative_json,
+                        fingerprint, path_id, representative_decision, representative_json,
                         executable_decision, executable_json,
                         str(row.get("official_token_outcome") or "NO_EVIDENCE"),
-                        path_id,
+                        path_key,
                     ),
                 )
             report_date = decision_at[:10]
             if report_date in retained_report_dates:
+                daily_encoded = json.dumps(
+                    _daily_evaluation_projection(row),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
                 self.connection.execute(
                     "INSERT INTO daily_rows(report_date, row_identity, row_json) "
                     "VALUES(?, ?, ?)",
-                    (report_date, _row_storage_identity(row), encoded),
+                    (report_date, _row_storage_identity(row), daily_encoded),
                 )
             count += 1
         self.set_metadata(
@@ -322,7 +360,8 @@ class LedgerProjectionStore:
         return {
             str(row["path_id"]): str(row["latest_fingerprint"])
             for row in self.connection.execute(
-                "SELECT path_id, latest_fingerprint FROM candidate_paths"
+                "SELECT candidate_path_id AS path_id, latest_fingerprint "
+                "FROM candidate_paths"
             )
         }
 
@@ -354,13 +393,11 @@ class LedgerProjectionStore:
                 yield executable
 
     def report_rows(self, *, report_date: str) -> Iterable[dict[str, Any]]:
-        emitted: set[str] = set()
         for row in self.connection.execute(
             "SELECT row_identity, row_json FROM daily_rows "
             "WHERE report_date=? ORDER BY sequence",
             (report_date,),
         ):
-            emitted.add(str(row["row_identity"]))
             yield json.loads(row["row_json"])
         for row in self.connection.execute(
             "SELECT representative_json, first_executable_json "
@@ -372,10 +409,8 @@ class LedgerProjectionStore:
                 if encoded is None:
                     continue
                 value = json.loads(encoded)
-                identity = _row_storage_identity(value)
-                if identity not in emitted:
-                    emitted.add(identity)
-                    yield value
+                value["_projection_support_only"] = True
+                yield value
 
     def stats(self) -> dict[str, int]:
         return {
@@ -956,17 +991,20 @@ def daily_report(
     for row in rows:
         path = _candidate_path_identity(row)
         decision_at = str(row.get("decision_at_utc") or "")
-        global_representative = global_representative_by_path.get(path)
-        if global_representative is None or decision_at < str(
-            global_representative.get("decision_at_utc") or ""
-        ):
-            global_representative_by_path[path] = row
-        if row.get("exact_entry_executability") == "PROVEN":
-            global_executable = global_first_executable_by_path.get(path)
-            if global_executable is None or decision_at < str(
-                global_executable.get("decision_at_utc") or ""
+        if row.get("_projection_daily_evaluation_only") is not True:
+            global_representative = global_representative_by_path.get(path)
+            if global_representative is None or decision_at < str(
+                global_representative.get("decision_at_utc") or ""
             ):
-                global_first_executable_by_path[path] = row
+                global_representative_by_path[path] = row
+            if row.get("exact_entry_executability") == "PROVEN":
+                global_executable = global_first_executable_by_path.get(path)
+                if global_executable is None or decision_at < str(
+                    global_executable.get("decision_at_utc") or ""
+                ):
+                    global_first_executable_by_path[path] = row
+        if row.get("_projection_support_only") is True:
+            continue
         if report_date and str(row.get("decision_at_utc") or "")[:10] != report_date:
             continue
         selected_count += 1
