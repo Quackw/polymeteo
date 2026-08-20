@@ -13,6 +13,7 @@ import argparse
 import hashlib
 import json
 import math
+import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -41,6 +42,35 @@ def _jsonl(paths: Iterable[Path]) -> Iterable[dict[str, Any]]:
                     yield row
 
 
+def _jsonl_from_offset(path: Path, *, offset: int) -> tuple[list[dict[str, Any]], int]:
+    """Read complete active-ledger records after a committed byte offset."""
+    if not path.exists():
+        if offset:
+            raise ValueError("active ledger disappeared behind committed offset")
+        return [], 0
+    size = path.stat().st_size
+    if offset < 0 or offset > size:
+        raise ValueError("active ledger is shorter than committed projection offset")
+    rows: list[dict[str, Any]] = []
+    with path.open("rb") as stream:
+        stream.seek(offset)
+        while True:
+            line_start = stream.tell()
+            raw = stream.readline()
+            if not raw:
+                break
+            if not raw.endswith(b"\n"):
+                stream.seek(line_start)
+                break
+            try:
+                value = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if isinstance(value, dict):
+                rows.append(value)
+        return rows, stream.tell()
+
+
 def _append_jsonl(path: Path, row: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as stream:
@@ -60,6 +90,17 @@ def _append_jsonl_rows(path: Path, rows: Iterable[Mapping[str, Any]]) -> int:
     return written
 
 
+def _write_json_atomic(path: Path, value: Mapping[str, Any]) -> None:
+    """Replace a JSON state file without exposing a partially written value."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(
+        json.dumps(dict(value), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    temporary.replace(path)
+
+
 def _candidate_path_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
     """One candidate path, independent of repeated decision snapshots."""
     return tuple(str(row.get(field) or "") for field in (
@@ -75,6 +116,277 @@ def _candidate_path_identity(row: Mapping[str, Any]) -> tuple[str, ...]:
 
 def _candidate_path_id(row: Mapping[str, Any]) -> str:
     return hashlib.sha256("|".join(_candidate_path_identity(row)).encode()).hexdigest()
+
+
+def _row_storage_identity(row: Mapping[str, Any]) -> str:
+    """Stable identity used only to avoid duplicating projection replay rows."""
+    encoded = json.dumps(
+        dict(row), ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def retain_material_transitions_from_projection(
+    new_rows: Iterable[Mapping[str, Any]],
+    *,
+    projection: Mapping[str, Any],
+) -> tuple[list[dict[str, Any]], int]:
+    """Projection-backed equivalent of retain_material_transitions."""
+    latest = dict(projection.get("latest_fingerprint_by_path") or {})
+    retained: list[dict[str, Any]] = []
+    suppressed = 0
+    for source in new_rows:
+        row = dict(source)
+        path_id = str(row.get("candidate_path_id") or _candidate_path_id(row))
+        fingerprint = str(
+            row.get("evaluation_fingerprint")
+            or _material_evaluation_fingerprint(row)
+        )
+        row["candidate_path_id"] = path_id
+        row["evaluation_fingerprint"] = fingerprint
+        if latest.get(path_id) == fingerprint:
+            suppressed += 1
+            continue
+        latest[path_id] = fingerprint
+        retained.append(row)
+    return retained, suppressed
+
+
+class LedgerProjectionStore:
+    """Disk-backed bounded projection for the research-only hot path."""
+
+    SCHEMA_VERSION = "missed_opportunity_ledger_projection_sqlite_v1"
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self.connection = sqlite3.connect(path)
+        self.connection.row_factory = sqlite3.Row
+
+    def close(self) -> None:
+        self.connection.close()
+
+    def __enter__(self) -> "LedgerProjectionStore":
+        return self
+
+    def __exit__(self, *_args: Any) -> None:
+        self.close()
+
+    def initialize_schema(self) -> None:
+        self.connection.executescript(
+            """
+            PRAGMA journal_mode=DELETE;
+            PRAGMA synchronous=FULL;
+            CREATE TABLE IF NOT EXISTS metadata (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS candidate_paths (
+                path_id TEXT PRIMARY KEY,
+                path_order INTEGER NOT NULL UNIQUE,
+                latest_fingerprint TEXT NOT NULL,
+                representative_decision_at TEXT NOT NULL,
+                representative_json TEXT NOT NULL,
+                first_executable_decision_at TEXT,
+                first_executable_json TEXT,
+                latest_official_outcome TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS daily_rows (
+                sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+                report_date TEXT NOT NULL,
+                row_identity TEXT NOT NULL,
+                row_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS daily_rows_report_date
+                ON daily_rows(report_date, sequence);
+            """
+        )
+        self.set_metadata("schema_version", self.SCHEMA_VERSION)
+        self.set_metadata("decision_influence", False)
+        self.set_metadata("paper_only", True)
+        self.set_metadata("shadow_only", True)
+        self.set_metadata("active_ledger_offset", 0)
+        self.set_metadata("source_row_count", 0)
+        self.connection.commit()
+
+    def set_metadata(self, key: str, value: Any) -> None:
+        self.connection.execute(
+            "INSERT INTO metadata(key, value) VALUES(?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (key, json.dumps(value, ensure_ascii=False, sort_keys=True)),
+        )
+
+    def metadata(self, key: str, default: Any = None) -> Any:
+        row = self.connection.execute(
+            "SELECT value FROM metadata WHERE key=?", (key,)
+        ).fetchone()
+        return json.loads(row["value"]) if row is not None else default
+
+    def merge_rows(
+        self,
+        rows: Iterable[Mapping[str, Any]],
+        *,
+        retained_report_dates: set[str],
+    ) -> int:
+        count = 0
+        next_order = int(self.connection.execute(
+            "SELECT COALESCE(MAX(path_order), -1) + 1 AS value FROM candidate_paths"
+        ).fetchone()["value"])
+        for source in rows:
+            row = dict(source)
+            path_id = str(row.get("candidate_path_id") or _candidate_path_id(row))
+            fingerprint = str(
+                row.get("evaluation_fingerprint")
+                or _material_evaluation_fingerprint(row)
+            )
+            row["candidate_path_id"] = path_id
+            row["evaluation_fingerprint"] = fingerprint
+            decision_at = str(row.get("decision_at_utc") or "")
+            encoded = json.dumps(
+                row, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+            )
+            current = self.connection.execute(
+                "SELECT * FROM candidate_paths WHERE path_id=?", (path_id,)
+            ).fetchone()
+            if current is None:
+                executable_decision = (
+                    decision_at
+                    if row.get("exact_entry_executability") == "PROVEN" else None
+                )
+                executable_json = encoded if executable_decision is not None else None
+                self.connection.execute(
+                    "INSERT INTO candidate_paths VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        path_id, next_order, fingerprint, decision_at, encoded,
+                        executable_decision, executable_json,
+                        str(row.get("official_token_outcome") or "NO_EVIDENCE"),
+                    ),
+                )
+                next_order += 1
+            else:
+                representative_decision = str(
+                    current["representative_decision_at"] or ""
+                )
+                representative_json = str(current["representative_json"])
+                if decision_at < representative_decision:
+                    representative_decision = decision_at
+                    representative_json = encoded
+                executable_decision = current["first_executable_decision_at"]
+                executable_json = current["first_executable_json"]
+                if row.get("exact_entry_executability") == "PROVEN" and (
+                    executable_decision is None
+                    or decision_at < str(executable_decision)
+                ):
+                    executable_decision = decision_at
+                    executable_json = encoded
+                self.connection.execute(
+                    "UPDATE candidate_paths SET latest_fingerprint=?, "
+                    "representative_decision_at=?, representative_json=?, "
+                    "first_executable_decision_at=?, first_executable_json=? "
+                    ", latest_official_outcome=? "
+                    "WHERE path_id=?",
+                    (
+                        fingerprint, representative_decision, representative_json,
+                        executable_decision, executable_json,
+                        str(row.get("official_token_outcome") or "NO_EVIDENCE"),
+                        path_id,
+                    ),
+                )
+            report_date = decision_at[:10]
+            if report_date in retained_report_dates:
+                self.connection.execute(
+                    "INSERT INTO daily_rows(report_date, row_identity, row_json) "
+                    "VALUES(?, ?, ?)",
+                    (report_date, _row_storage_identity(row), encoded),
+                )
+            count += 1
+        self.set_metadata(
+            "source_row_count", int(self.metadata("source_row_count", 0)) + count
+        )
+        self.set_metadata(
+            "updated_at_utc",
+            datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        )
+        self.connection.commit()
+        return count
+
+    def rotate_report_date(self, report_date: str) -> None:
+        current = str(self.metadata("report_date_utc", ""))
+        if current != report_date:
+            self.connection.execute(
+                "DELETE FROM daily_rows WHERE report_date != ?", (report_date,)
+            )
+            self.set_metadata("report_date_utc", report_date)
+            self.connection.commit()
+
+    def latest_fingerprints(self) -> dict[str, str]:
+        return {
+            str(row["path_id"]): str(row["latest_fingerprint"])
+            for row in self.connection.execute(
+                "SELECT path_id, latest_fingerprint FROM candidate_paths"
+            )
+        }
+
+    def global_rows(self) -> Iterable[dict[str, Any]]:
+        for row in self.connection.execute(
+            "SELECT representative_json, first_executable_json "
+            "FROM candidate_paths ORDER BY path_order"
+        ):
+            yield json.loads(row["representative_json"])
+            if row["first_executable_json"] is not None:
+                executable = json.loads(row["first_executable_json"])
+                if _row_storage_identity(executable) != _row_storage_identity(
+                    json.loads(row["representative_json"])
+                ):
+                    yield executable
+
+    def unsettled_global_rows(self) -> Iterable[dict[str, Any]]:
+        """Yield only paths that can still gain a settlement transition."""
+        for row in self.connection.execute(
+            "SELECT representative_json, first_executable_json "
+            "FROM candidate_paths WHERE first_executable_json IS NOT NULL "
+            "AND latest_official_outcome != 'PROVEN' ORDER BY path_order"
+        ):
+            yield json.loads(row["representative_json"])
+            executable = json.loads(row["first_executable_json"])
+            if _row_storage_identity(executable) != _row_storage_identity(
+                json.loads(row["representative_json"])
+            ):
+                yield executable
+
+    def report_rows(self, *, report_date: str) -> Iterable[dict[str, Any]]:
+        emitted: set[str] = set()
+        for row in self.connection.execute(
+            "SELECT row_identity, row_json FROM daily_rows "
+            "WHERE report_date=? ORDER BY sequence",
+            (report_date,),
+        ):
+            emitted.add(str(row["row_identity"]))
+            yield json.loads(row["row_json"])
+        for row in self.connection.execute(
+            "SELECT representative_json, first_executable_json "
+            "FROM candidate_paths ORDER BY path_order"
+        ):
+            for encoded in (
+                row["representative_json"], row["first_executable_json"]
+            ):
+                if encoded is None:
+                    continue
+                value = json.loads(encoded)
+                identity = _row_storage_identity(value)
+                if identity not in emitted:
+                    emitted.add(identity)
+                    yield value
+
+    def stats(self) -> dict[str, int]:
+        return {
+            "candidate_paths": int(self.connection.execute(
+                "SELECT COUNT(*) AS value FROM candidate_paths"
+            ).fetchone()["value"]),
+            "daily_rows": int(self.connection.execute(
+                "SELECT COUNT(*) AS value FROM daily_rows"
+            ).fetchone()["value"]),
+            "source_rows": int(self.metadata("source_row_count", 0)),
+        }
 
 
 def _causal_miss_assessment(
@@ -1123,37 +1435,111 @@ def main() -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--ledger", type=Path, required=True)
+    parser.add_argument(
+        "--projection",
+        type=Path,
+        help=(
+            "bounded technical projection; when present, the active ledger is "
+            "read only from its committed tail"
+        ),
+    )
     parser.add_argument("--report-date")
     parser.add_argument("--backfill", action="store_true")
     args = parser.parse_args()
     cache = json.loads(args.settlement_cache.read_text(encoding="utf-8"))
     state = json.loads(args.state.read_text(encoding="utf-8")) if args.state.exists() else {}
+    report_date = args.report_date or datetime.now(timezone.utc).date().isoformat()
+    projection_store: LedgerProjectionStore | None = None
+    recovered_active_rows: list[dict[str, Any]] = []
+    recovered_active_offset = 0
+    if args.projection is not None:
+        if not args.projection.exists():
+            raise FileNotFoundError(
+                "projection must be initialized offline before bounded mode"
+            )
+        projection_store = LedgerProjectionStore(args.projection)
+        if projection_store.metadata("schema_version") != (
+            LedgerProjectionStore.SCHEMA_VERSION
+        ):
+            raise ValueError("unsupported or uninitialized projection database")
+        projection_store.rotate_report_date(report_date)
+        recovered_active_rows, recovered_active_offset = _jsonl_from_offset(
+            args.ledger,
+            offset=int(projection_store.metadata("active_ledger_offset", 0)),
+        )
+        if recovered_active_rows:
+            projection_store.merge_rows(
+                recovered_active_rows,
+                retained_report_dates={report_date},
+            )
+
     candidate_evaluation_rows, next_state = incremental_candidate_rows(
         sorted(args.journal_dir.glob("airport_degree_transition_*.jsonl")),
         state=state,
         settlement_cache=cache,
         backfill=args.backfill,
     )
+    existing_rows: Iterable[Mapping[str, Any]]
+    if projection_store is not None:
+        existing_rows = projection_store.unsettled_global_rows()
+    else:
+        existing_rows = _jsonl([args.ledger]) if args.ledger.exists() else ()
     settlement_transition_rows = build_settlement_transition_rows(
-        _jsonl([args.ledger]) if args.ledger.exists() else (),
-        settlement_cache=cache,
+        existing_rows, settlement_cache=cache
     )
-    rows, suppressed_unchanged = retain_material_transitions(
-        [*candidate_evaluation_rows, *settlement_transition_rows],
-        existing_rows=_jsonl([args.ledger]) if args.ledger.exists() else (),
-    )
+    if projection_store is not None:
+        rows, suppressed_unchanged = retain_material_transitions_from_projection(
+            [*candidate_evaluation_rows, *settlement_transition_rows],
+            projection={
+                "latest_fingerprint_by_path": (
+                    projection_store.latest_fingerprints()
+                )
+            },
+        )
+    else:
+        rows, suppressed_unchanged = retain_material_transitions(
+            [*candidate_evaluation_rows, *settlement_transition_rows],
+            existing_rows=_jsonl([args.ledger]) if args.ledger.exists() else (),
+        )
     _append_jsonl_rows(args.ledger, rows)
-    report_date = args.report_date or datetime.now(timezone.utc).date().isoformat()
+    new_row_count = len(rows)
+    candidate_row_count = len(candidate_evaluation_rows)
+    settlement_transition_count = len(settlement_transition_rows)
+    if projection_store is not None:
+        projection_store.merge_rows(
+            rows, retained_report_dates={report_date}
+        )
+        projection_store.set_metadata(
+            "active_ledger_offset", args.ledger.stat().st_size
+        )
+        projection_store.set_metadata(
+            "last_recovered_active_rows", len(recovered_active_rows)
+        )
+        projection_store.set_metadata(
+            "last_recovered_active_offset", recovered_active_offset
+        )
+        projection_store.connection.commit()
+        report_rows = projection_store.report_rows(report_date=report_date)
+    else:
+        report_rows = _jsonl([args.ledger]) if args.ledger.exists() else ()
+    # The report is the largest in-memory phase.  New source and transition
+    # batches are already durable in the active ledger/projection and must not
+    # remain referenced while that phase runs under the bounded cgroup limit.
+    del candidate_evaluation_rows
+    del settlement_transition_rows
+    del rows
     payload = {
         "schema_version": "missed_opportunity_shadow_v1",
         "generated_at_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "new_rows": len(rows),
-        "new_candidate_evaluation_rows": len(candidate_evaluation_rows),
-        "settlement_transition_candidates": len(settlement_transition_rows),
-        "new_material_transition_rows": len(rows),
+        "new_rows": new_row_count,
+        "new_candidate_evaluation_rows": candidate_row_count,
+        "settlement_transition_candidates": settlement_transition_count,
+        "new_material_transition_rows": new_row_count,
         "suppressed_unchanged_evaluations": suppressed_unchanged,
+        "bounded_projection_mode": projection_store is not None,
+        "recovered_active_ledger_rows": len(recovered_active_rows),
         "daily_report": daily_report(
-            _jsonl([args.ledger]) if args.ledger.exists() else (),
+            report_rows,
             report_date=report_date,
             settlement_cache=cache,
         ),
@@ -1171,15 +1557,15 @@ def main() -> int:
             "risk_changed": False,
         },
     }
-    args.state.parent.mkdir(parents=True, exist_ok=True)
-    args.state.write_text(json.dumps(next_state, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    _write_json_atomic(args.state, next_state)
+    _write_json_atomic(args.output, payload)
+    if projection_store is not None:
+        projection_store.close()
     report = payload["daily_report"]
     print(json.dumps({
-        "new_rows": len(rows),
-        "new_candidate_evaluation_rows": len(candidate_evaluation_rows),
-        "settlement_transition_candidates": len(settlement_transition_rows),
+        "new_rows": new_row_count,
+        "new_candidate_evaluation_rows": candidate_row_count,
+        "settlement_transition_candidates": settlement_transition_count,
         "suppressed_unchanged_evaluations": suppressed_unchanged,
         "daily_report_summary": {
             "schema_version": report["schema_version"],

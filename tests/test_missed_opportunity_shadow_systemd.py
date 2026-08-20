@@ -11,9 +11,9 @@ def test_missed_opportunity_service_is_bounded_paper_shadow_only() -> None:
     assert "POLYMETEO_LIVE_TRADING_ENABLED=false" in text
     assert "POLYMETEO_AUTO_BOT_ENABLED=false" in text
     assert "POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false" in text
-    assert "MemoryMax=192M" in text
+    assert "MemoryMax=256M" in text
     assert "build_missed_opportunity_shadow_v1.py" in text
-    assert "--ledger" in text and "--state" in text
+    assert "--ledger" in text and "--state" in text and "--projection" in text
     assert (
         "ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_missed_opportunity_shadow_v1.py "
         "/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/journal "

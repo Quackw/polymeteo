@@ -7,7 +7,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "e44340446735cc046549437246c9ea643b8b9c09395a2aeb50d0e22ce396f340"
+      "sha256": "e110f6253dd61c9607a14534825738d137087e11aeb861874e53937a6c9de7be"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -204,7 +204,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-missed-opportunity-shadow.service",
       "path": "deploy/systemd/weather-missed-opportunity-shadow.service",
-      "sha256": "276faf3bdb14b4c04796d4a84c6f1b210f5e919de6ca77de1c591ad8938b2d5e"
+      "sha256": "f944fe922a5792058670309da345f53ec92356b57f531909b5095bd5025be629"
     },
     {
       "installed_path": "/etc/systemd/system/weather-missed-opportunity-shadow.timer",
@@ -628,7 +628,7 @@
     },
     {
       "path": "work/build_missed_opportunity_shadow_v1.py",
-      "sha256": "dae9c3a65d5a5973cade482e17e8bb7f4db88e9360068a64b9183d24d62a28f2"
+      "sha256": "3d4c81e0cc481711ea78781c7cf65be9c8007ca503e17ae7d2e1a3a554bf7353"
     },
     {
       "path": "work/build_multi_degree_choice_shadow.py",
