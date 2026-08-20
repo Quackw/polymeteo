@@ -1,5 +1,26 @@
 # Current Handoff
 
+## 2026-08-20 — WU operational/final reconciliation v1 activated
+
+- Оперативный источник доведён до полного read-only measurement loop: all-poll
+  journal + exact intraday observations + D+1/D+2 final history + official
+  outcome теперь сходятся в одной карточке station-day.
+- Причины различаются явно: `MISSED_POLL`, `SOURCE_CORRECTION`,
+  `IDENTITY_MISMATCH`, `HISTORY_OFFICIAL_DIVERGENCE`, ожидание финала и
+  отсутствие старого all-poll покрытия. Никакой новый фильтр не добавлен.
+- Boundary `2026-08-20T11:40:45.196741+00:00`; backup
+  `/opt/weather-hunt/backups/wu-source-reconciliation-v1-20260820T1139Z`.
+  Два canary: 136 одинаковых station-day, 46 ждут natural D+1/D+2, 90 честно
+  помечены pre-all-poll, contradictions0. Owner/proposal SHA не изменились.
+- Timer active/enabled; service success/exit0/restarts0. Archive dry-run
+  error0. Новые runtime identity entries PROVEN; общий identity 383/386 из-за
+  трёх старых unrelated Edge Receipt mismatch.
+- Tests: related141 passed; full6203 passed,29 skipped,180 subtests. Подробный
+  proof: `docs/WU_SOURCE_RECONCILIATION_V1_DALE_PROOF_2026-08-20.md`.
+- Следующая решающая проверка — не новый ремонт, а первая естественная D+1/D+2
+  сверка сегодняшних 46 дней. Formula/selector/sizing/owner/TP/cohort не
+  менялись; live/orders/risk/Telegram выключены.
+
 ## 2026-08-20 — all-poll journal + D+1/D+2 history closure activated
 
 - Каждый успешный WU current poll теперь сохраняется append-only, включая

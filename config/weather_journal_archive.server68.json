@@ -8,6 +8,14 @@
   "min_age_hours": 6,
   "targets": [
     {
+      "name": "wu_fast_current_polls",
+      "directory": "outputs/wu_fast_current_polls",
+      "glob": "*.jsonl",
+      "date_regex": "(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
+      "hot_days": 1,
+      "min_age_hours": 0.25
+    },
+    {
       "name": "atomic_probability_passport_generations",
       "directory": "outputs/atomic_probability_passport/archive",
       "glob": "*.json",

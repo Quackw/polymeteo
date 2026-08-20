@@ -138,7 +138,7 @@
     },
     {
       "path": "config/weather_journal_archive.server68.json",
-      "sha256": "f185ac292c6be475455813926e5643fc15945ac60a89d1ed3df885987b1dc450"
+      "sha256": "e45655e7c85c084ac55fabe47bff88e7a9f281e9994880064f8edcd6eccaa711"
     },
     {
       "path": "config/weather_reprice_selector_v2.json",
@@ -1649,6 +1649,22 @@
     {
       "path": "work/wu_registry.py",
       "sha256": "de33c595fe72eff29d36fa52f279d73e89a898481c00028b7a8f219f5b10eec0"
+    },
+    {
+      "path": "work/build_wu_source_reconciliation_v1.py",
+      "sha256": "4fb9ec68ca14e0c6c1318beede70b613048adfa1f82c9591f06c21a4ffe5aeca"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-source-reconciliation-v1.service",
+      "sha256": "c9fc06f17382e26eb2984bfdc6ca924113abca777177ee8d0cddd270bbe943dc"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-source-reconciliation-v1.timer",
+      "sha256": "607d6e8f73daa8912dbea0ab9a5ecc17cb1f7ec11bcb1929c6f6119b018c8fa0"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-wu-source-reconciliation-v1.conf",
+      "sha256": "b13edc2d55b31993de990b5e4e8318605075f64cfa23f7e7acaece2466929053"
     }
   ],
   "manifest_id": "polymeteo-portfolio-repair-shadow-v1-20260814",

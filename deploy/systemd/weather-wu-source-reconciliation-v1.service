@@ -1,0 +1,20 @@
+[Unit]
+Description=Polymeteo read-only WU operational/final reconciliation v1
+After=local-fs.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/releases/20260817T2022Z
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/releases/20260817T2022Z/work/build_wu_source_reconciliation_v1.py --poll-dir /opt/weather-hunt/state/server68/outputs/wu_fast_current_polls --intraday-state /opt/weather-hunt/state/server68/outputs/wu_intraday_station_observations/state.json --closing-state /opt/weather-hunt/state/server68/outputs/wu_history_source/closing_state.json --official-closeouts /opt/weather-hunt/state/server68/outputs/official_weather_closeouts/latest.json --output /opt/weather-hunt/state/server68/outputs/wu_source_reconciliation_v1/latest.json --report /opt/weather-hunt/state/server68/outputs/wu_source_reconciliation_v1/latest.md
+Nice=19
+CPUQuota=5%
+MemoryMax=96M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/releases/20260817T2022Z/work/build_wu_source_reconciliation_v1.py /opt/weather-hunt/state/server68/outputs/wu_fast_current_polls /opt/weather-hunt/state/server68/outputs/wu_intraday_station_observations/state.json /opt/weather-hunt/state/server68/outputs/wu_history_source/closing_state.json /opt/weather-hunt/state/server68/outputs/official_weather_closeouts/latest.json
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/wu_source_reconciliation_v1
