@@ -35,6 +35,9 @@
 5. Legacy station-max cohort временно остановлена без удаления state или
    evidence. Её источники продолжают сбор, поэтому после отдельного компактного
    ремонта возможен catch-up.
+6. Runtime health больше не требует выдуманных `+1/+2` books, когда текущая
+   рыночная корзина уже является терминальной `≥N`. Отсутствие обычной
+   нетерминальной книги по-прежнему остаётся ошибкой.
 
 ## Что намеренно не менялось
 
@@ -61,6 +64,9 @@
   18 positions, 33 proposals, appended 0 на повторном idempotent запуске.
 - Runtime code identity server68: `PROVEN`.
 - Server68 healthcheck: success.
+- Terminal-tail health tests: 192 passed; два server canary сохранили
+  `intraday_settlement_station_positive_yes_chain=PROVEN`, topology hash
+  mismatch 0 и paper evidence `NEEDS_EVIDENCE`, а не `BROKEN`.
 - Server174 executor: active/running; `POLYMETEO_LIVE_TRADING_ENABLED=false`,
   auto bot и все Telegram-направления false, safe mode `collector`.
 
@@ -124,6 +130,8 @@
   `/opt/weather-hunt/backups/canonical-event-ledger-stable-input-v1-20260820T2040Z`.
 - Legacy cohort pause record:
   `/opt/weather-hunt/backups/station-max-forward-cohort-runtime-pause-20260820T2038Z`.
+- Terminal-tail health contract backup:
+  `/opt/weather-hunt/backups/terminal-tail-health-contract-v1-20260820T2048Z`.
 
 ## Rollback
 

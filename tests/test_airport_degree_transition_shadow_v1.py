@@ -2557,6 +2557,42 @@ def test_health_accepts_explicit_terminal_tail_without_fabricating_plus_two() ->
     assert "WMKK|2026-08-03" in invariant["reason"]
 
 
+def test_health_accepts_current_terminal_tail_without_fabricating_higher_books() -> None:
+    source = event()
+    source["capture_generation_id"] = "g-airport-v1"
+    source["captured_at_utc"] = "2026-08-03T14:00:00+00:00"
+    source["weather"]["wu_intraday_settlement_station_observation"] = (
+        intraday_settlement_proof()
+    )
+    source["intraday_source_row_consistency"] = {
+        "status": "PROVEN",
+        "decision_row_count": 8,
+        "distinct_proof_fingerprint_count": 1,
+    }
+    result = build_airport_transition_event(
+        source,
+        peak_timing=timing(
+            phase="AFTER_EXPECTED_WINDOW", verdict="COOLING_STARTED",
+        ),
+        transition_exit_policy=PROVEN_TRANSITION_EXIT_POLICY,
+    )
+    result["ladder_roles"]["current_yes"]["bucket_label"] = "≥31"
+    result["ladder_roles"]["current_no"]["bucket_label"] = "≥31"
+    for role in ("higher_step_1_yes", "higher_step_1_no", "higher_step_2_yes"):
+        result["ladder_roles"][role] = {
+            "present": False,
+            "status": "market_bucket_not_listed",
+        }
+
+    health = BUILDER.build_health({"events": [result]}, {})
+    invariant = {
+        row["invariant"]: row for row in health["invariants"]
+    }["intraday_settlement_station_positive_yes_chain"]
+
+    assert invariant["status"] == "PROVEN"
+    assert "WMKK|2026-08-03" in invariant["reason"]
+
+
 def test_health_rejects_missing_plus_two_when_next_bucket_is_not_terminal() -> None:
     source = event()
     source["capture_generation_id"] = "g-airport-v1"

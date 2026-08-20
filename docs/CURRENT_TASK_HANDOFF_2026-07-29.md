@@ -24,6 +24,11 @@
   Ложная ошибка `source state mutated` при конкурентном обновлении устранена;
   два canary дали `PROVEN`, 169 evidence, 42 owner decisions, 18 positions,
   без дубликатов и без блокировки paper-entry.
+- Исправлена ложная runtime-тревога для конечной верхней корзины: если текущая
+  корзина уже `≥N`, рынков `+1/+2` по контракту не существует. Health теперь
+  отличает `market_bucket_not_listed` от потерянного causal book; обычная
+  незавершённая лестница по-прежнему считается `BROKEN`. На естественном canary
+  `EPWA|2026-08-20` invariant стал `PROVEN` без создания торгового действия.
 - Старый отдельный `station-max-jump-forward-cohort-v1` временно остановлен на
   уровне path/timer: его 335 MB state вызывал timeout и swap, а downstream
   consumers у него не найдено. Atomic station-max evidence продолжает
@@ -35,7 +40,7 @@
   к следующей UTC-полуночи, ниже критического порога 92%. Архиватор включён и
   запланирован на `2026-08-21 00:10 UTC`; закрытые дневные journals должны быть
   сжаты и проверены.
-- Узкие наборы тестов: 145 passed и 109 passed. Полный старый suite не объявлен
+- Узкие наборы тестов: 145 passed, 109 passed и 192 passed. Полный старый suite не объявлен
   зелёным: в dirty worktree уже известен не связанный с этим ремонтом baseline
   с отсутствующими runtime-config fixtures.
 - Формула прогрева, remaining heat, exact-next selector, basket rules, owner
