@@ -1,5 +1,34 @@
 # Current Handoff
 
+## 2026-08-20 — green/red operational-source identity audit
+
+- Проверена гипотеза, что green/red split вызван разными «глазами» оперативного
+  источника. Для большинства stations это один collector и exact ICAO
+  `location_id`, correct timezone/native unit; общей registry mapping ошибки не
+  найдено.
+- `wu_fast_current` не читает готовый daily max: он polls WU/Weather.com
+  `observations/current`, берёт только current `temp` и сам накапливает
+  monotonic local-calendar-day maximum. `temp_max_24hour` намеренно diagnostic
+  only из-за cross-day contamination. Active stations опрашиваются bounded
+  selected/rotating subset, поэтому short peaks могут быть missed.
+- Green group mismatches: 8 total = operational higher6/lower2. Red group:
+  47 = higher27/lower20. Значит, нет одного bias: одновременно возможны missed
+  later peaks и current values, не вошедшие в official outcome.
+- Прямо доказанное разные глаза исключение — ZGSZ: operational physical Bao'an
+  geocode против market-linked backend observation45035 Lau Fau Shan. Для
+  EGLC/KLAX/KORD/MMMX/KSFO/NZWN/EPWA wrong station mapping не доказан.
+- Imperial/US group match76/112=67.9%, metric244/294=83.0%, но unit causality
+  не доказана: KSEA11/11 и KDAL10/10 — imperial counterexamples.
+- Strict WU history CSV за audit period содержат schema, но no station rows, так
+  что post-hoc нельзя разделить correction/backend-history/rounding. Следующая
+  technical measurement hypothesis: all-city Edge Receipt должен сохранять
+  backend observation id/name, poll cadence/current samples, later exact daily
+  history and three market roles. Никакого влияния на model/entry до новой
+  boundary и forward proof.
+- Полный отчёт:
+  `reports/analysis/OPERATIONAL_SOURCE_GREEN_RED_IDENTITY_AUDIT_2026-08-20.md`.
+- Live/orders/risk/Telegram/formula/selector/owner/cohort не менялись.
+
 ## 2026-08-20 — all-city operational-source archive audit
 
 - Read-only PSF audit проверил 46 станций, 478 station-day с оперативными
