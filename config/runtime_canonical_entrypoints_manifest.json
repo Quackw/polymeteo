@@ -1528,7 +1528,7 @@
     },
     {
       "path": "work/capture_wu_fast_current.py",
-      "sha256": "625f0d1d2100d4b3cc8e1061a5d0053baf4ff32aae94c17c878b2ce06e4bbb17"
+      "sha256": "64481fc85daaff5f3a960164549f842d470d3426b3ff70ece6e1eb6ff6cee955"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",
@@ -1568,7 +1568,7 @@
     },
     {
       "path": "work/refresh_wu_history_source_snapshot.py",
-      "sha256": "217dbb201ae27ee44e012018eb66d851018c383a0dd20b13f5d8c241b803c12d"
+      "sha256": "42427dec39bdbb14ce21432d28ee5d17cb89afa7abf5817601ad6af8cd1c7b99"
     },
     {
       "path": "work/run_compact_portfolio_execution_shadow.py",

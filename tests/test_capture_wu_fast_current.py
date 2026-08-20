@@ -170,6 +170,16 @@ def test_wrong_market_date_is_detached_but_weather_continues(monkeypatch, tmp_pa
     assert row["weather_collection_status"] == "continued_without_aligned_market"
     assert row["local_day_max_native"] == 36
     assert report["station_days"]["LIMC|2026-08-03"]["local_day_max_native"] == 36
+    polls = [
+        json.loads(line)
+        for line in (tmp_path / "wu_fast_current_polls" / "2026-08-03.jsonl")
+        .read_text().splitlines()
+    ]
+    assert len(polls) == 2
+    assert polls[0]["schema_version"] == "wu_fast_current_poll_v1"
+    assert polls[0]["decision_influence"] is False
+    assert polls[1]["temp_native"] == 36
+    assert polls[1]["poll_interval_seconds"] == 13800
 
 
 def test_station_day_state_keeps_dates_separate():

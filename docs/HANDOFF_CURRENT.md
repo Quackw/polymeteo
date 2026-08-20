@@ -1,5 +1,23 @@
 # Current Handoff
 
+## 2026-08-20 — all-poll journal + D+1/D+2 history closure activated
+
+- Каждый успешный WU current poll теперь сохраняется append-only, включая
+  неизменившиеся температуры, endpoint identity и фактический poll interval.
+- Отдельный WU-only closer получает и сохраняет final history для предыдущего
+  и позапрошлого локального дня; finalized station-day не запрашивается снова.
+- Separate boundaries: poll journal `2026-08-20T11:19:19Z`; closing history
+  `2026-08-20T11:19:31Z`.
+- Server68 proof: 12 all-poll rows в первом canary; closing state дошёл до 90
+  finalized station-days, unresolved=0, final failures=0. Первый HKO HTTP error
+  был видим и устранён сужением inventory до WU-only stations.
+- Tests: targeted `72 passed`; full `6194 passed`, `29 skipped`, `180 subtests`.
+- Backup:
+  `/opt/weather-hunt/backups/source_measurement_closure_v1_20260820T110000Z`.
+- Decision/paper influence=false. Formula/selector/filters/sizing/owner/TP не
+  менялись; live/orders/risk/Telegram выключены.
+- Dale Proof: `docs/WU_SOURCE_MEASUREMENT_CLOSURE_V1_DALE_PROOF_2026-08-20.md`.
+
 ## 2026-08-20 — ZGSZ settlement-current identity repair activated
 
 - Для Shenzhen доказано смешивание ролей: быстрый рыночный максимум шёл через

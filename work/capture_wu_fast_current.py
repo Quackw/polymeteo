@@ -620,6 +620,7 @@ def run(
     api_key = load_api_key()
     history = historical_map(date)
     results = []
+    poll_rows: list[dict[str, Any]] = []
     max_jump_requests: list[dict[str, Any]] = []
     journal_rows = reconcile_history_for_state(
         stations, history, captured.replace(microsecond=0).isoformat()
@@ -704,6 +705,45 @@ def run(
             ),
             "collector_sha256": collector_sha256(),
         }
+        previous_poll_at = previous.get("captured_at_utc")
+        poll_interval_seconds = None
+        if previous_poll_at:
+            try:
+                before = datetime.fromisoformat(str(previous_poll_at).replace("Z", "+00:00"))
+                after = datetime.fromisoformat(str(row["captured_at_utc"]).replace("Z", "+00:00"))
+                poll_interval_seconds = max(0, int((after - before).total_seconds()))
+            except ValueError:
+                poll_interval_seconds = None
+        poll_identity = {
+            "station": station,
+            "local_date": observed_date,
+            "observed_at_utc": row.get("observed_at_utc"),
+            "captured_at_utc": row.get("captured_at_utc"),
+            "source_identity_generation": row.get("source_identity_generation"),
+        }
+        poll_rows.append({
+            "schema_version": "wu_fast_current_poll_v1",
+            "poll_id": hashlib.sha256(
+                json.dumps(poll_identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+            ).hexdigest(),
+            **poll_identity,
+            "temp_native": row.get("temp_native"),
+            "native_unit": row.get("native_unit"),
+            "local_day_max_native": row.get("local_day_max_native"),
+            "observation_age_sec": row.get("observation_age_sec"),
+            "poll_interval_seconds": poll_interval_seconds,
+            "source_role": row.get("source_role"),
+            "source_query_location_id": row.get("source_query_location_id"),
+            "endpoint_identity": current_url(station, "REDACTED").split("?", 1)[0],
+            "fetch_status": "ok",
+            "is_new_local_day_max": row.get("is_new_local_day_max"),
+            "decision_influence": False,
+            "paper_only": True,
+            "orders_sent": False,
+            "telegram_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+        })
         stations[station] = row
         station_days[station_day_key] = row
         results.append(row)
@@ -735,6 +775,7 @@ def run(
     atomic_json(state_path, state_payload)
     journal = OUT / f"wu_fast_current_snapshots_{date}.jsonl"
     append_jsonl(journal, journal_rows)
+    append_jsonl(OUT / "wu_fast_current_polls" / f"{date}.jsonl", poll_rows)
     append_jsonl(
         max_jump_request_journal or OUT / "station_max_jump_atomic_v1" / "requests.jsonl",
         max_jump_requests,

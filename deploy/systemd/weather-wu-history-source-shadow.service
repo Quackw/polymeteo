@@ -10,7 +10,7 @@ WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-wu-history-source
 RuntimeDirectoryPreserve=yes
-ExecStart=/usr/bin/flock --wait 60 /run/weather-wu-history-source/refresh.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/refresh_wu_history_source_snapshot.py --executor-root /opt/polymeteo_executor --output /opt/weather-hunt/new-chat/outputs/wu_history_source/wu_daily_history_confirm.json
+ExecStart=/usr/bin/flock --wait 60 /run/weather-wu-history-source/refresh.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/refresh_wu_history_source_snapshot.py --executor-root /opt/polymeteo_executor --output /opt/weather-hunt/new-chat/outputs/wu_history_source/wu_daily_history_confirm.json --closure-state /opt/weather-hunt/new-chat/outputs/wu_history_source/closing_state.json --closure-journal /opt/weather-hunt/new-chat/outputs/wu_history_source/closing_journal.jsonl --closure-limit 12
 Nice=19
 CPUQuota=15%
 MemoryMax=256M

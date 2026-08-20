@@ -1,0 +1,15 @@
+{
+  "schema_version": "technical_activation_boundary_v1",
+  "boundary_id": "wu_all_poll_journal_v1_20260820T111919Z",
+  "activated_at_utc": "2026-08-20T11:19:19+00:00",
+  "scope": "all_successful_wu_current_polls_append_only",
+  "decision_influence": false,
+  "paper_entry_influence": false,
+  "model_formula_changed": false,
+  "filter_added": false,
+  "orders_sent": false,
+  "live_changed": false,
+  "risk_changed": false,
+  "telegram_sent": false,
+  "rollback_backup": "/opt/weather-hunt/backups/source_measurement_closure_v1_20260820T110000Z"
+}

@@ -150,3 +150,66 @@ def test_native_fetch_failure_keeps_metric_observation_but_denies_false_final(
     assert row["finalized"] is False
     assert row["confirm_status"] == "native_market_unit_fetch_failed"
     assert row["native_market_unit_preserved"] is False
+
+
+def test_closing_history_captures_d1_d2_and_skips_finalized_station(monkeypatch, tmp_path):
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b"{}"
+
+    class Source:
+        WU_HISTORY_API_KEY = "secret"
+        WU_HISTORY_API_URL = "https://example.test/history"
+
+        @staticmethod
+        def build_wu_history_confirm_entry(
+            station, config, payload, *, target_local_date, now_utc
+        ):
+            return {
+                "icao": station,
+                "target_local_date": target_local_date,
+                "source_summary_max_c": 21.0,
+                "source_summary_min_c": 12.0,
+                "source_summary_bucket": 21,
+                "confirm_status": "finalized_confirmed",
+                "source_confirmed_intraday": True,
+                "finalized": True,
+            }
+
+    monkeypatch.setattr(MODULE.urllib.request, "urlopen", lambda *a, **k: Response())
+    state = tmp_path / "closing_state.json"
+    journal = tmp_path / "closing_journal.jsonl"
+    now = datetime(2026, 8, 20, 12, 0, tzinfo=timezone.utc)
+
+    result = MODULE.refresh_closing_history(
+        stations={"EGLC": {"tz": "Europe/London"}},
+        source=Source(),
+        state_path=state,
+        journal_path=journal,
+        limit=12,
+        now_utc=now,
+    )
+
+    assert result["failure_count"] == 0
+    assert result["selected_station_count"] == 1
+    assert result["station_days"]["EGLC|2026-08-19"]["finalized"] is True
+    assert result["station_days"]["EGLC|2026-08-18"]["finalized"] is True
+    assert result["station_days"]["EGLC|2026-08-19"]["decision_influence"] is False
+    assert len(journal.read_text().splitlines()) == 2
+
+    second = MODULE.refresh_closing_history(
+        stations={"EGLC": {"tz": "Europe/London"}},
+        source=Source(),
+        state_path=state,
+        journal_path=journal,
+        limit=12,
+        now_utc=now,
+    )
+    assert second["selected_station_count"] == 0
+    assert len(journal.read_text().splitlines()) == 2
