@@ -261,7 +261,8 @@ def _reached_card(observation: Mapping[str, Any], report: Mapping[str, Any],
 
 def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, reference: datetime,
           reached_report: Mapping[str, Any] | None = None,
-          reached_activation_boundary_utc: Any = None) -> dict[str, Any]:
+          reached_activation_boundary_utc: Any = None,
+          proposal_activation_boundary_utc: Any = None) -> dict[str, Any]:
     if state.get("schema_version") != SOURCE_SCHEMA:
         raise ValueError("single owner proposal source schema mismatch")
     if state.get("safety") and {**SAFETY, **dict(state.get("safety") or {})} != SAFETY:
@@ -271,12 +272,18 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
     if {**SAFETY, **dict(authority_audit.get("safety") or {})} != SAFETY:
         raise ValueError("single owner proposal authority safety mismatch")
     index = _authority_index(authority_audit)
+    proposal_boundary = _time(proposal_activation_boundary_utc)
     cards = []
     for opportunity in (state.get("opportunities") or {}).values():
         if not isinstance(opportunity, Mapping):
             continue
         policy = (opportunity.get("execution_policies") or {}).get(POLICY) or {}
         if policy.get("status") != SOURCE_PROPOSAL_STATUS:
+            continue
+        proposed_at = _time(opportunity.get("decision_at_utc"))
+        if proposal_boundary is not None and (
+            proposed_at is None or proposed_at <= proposal_boundary
+        ):
             continue
         key = (str(opportunity.get("station") or "").upper(), str(opportunity.get("local_date") or ""),
                str(opportunity.get("event_slug") or ""))
@@ -321,6 +328,9 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
             _time(reached_activation_boundary_utc).isoformat()
             if _time(reached_activation_boundary_utc) is not None else None
         ),
+        "proposal_activation_boundary_utc": (
+            proposal_boundary.isoformat() if proposal_boundary is not None else None
+        ),
         "summary": {"proposal_cards": len(cards), "complete_authority_receipts": sum(
             bool((card.get("proposal_evidence") or {}).get("authority_row_found")) for card in cards),
             "owner_ready_cards": sum(next(iter(card.get("execution_policies", {}).values()), {}).get("status") == OWNER_READY_STATUS for card in cards),
@@ -332,17 +342,20 @@ def build(state: Mapping[str, Any], authority_audit: Mapping[str, Any], *, refer
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--causal-state", type=Path, default=ROOT / "outputs/causal_transaction_orchestrator_v1/state.json")
+    parser.add_argument("--causal-state", type=Path, default=ROOT / "outputs/causal_transaction_orchestrator_v1/proposal_hot_state.json")
     parser.add_argument("--source-authority", type=Path, default=ROOT / "outputs/weather_source_authority_audit_v1/latest.json")
     parser.add_argument("--reached-report", type=Path, default=ROOT / "outputs/weather_architecture_repair_shadow_v1/latest.json")
     parser.add_argument("--reached-boundary", type=Path, default=ROOT / "outputs/single_owner_proposal_board_v2/reached_activation_boundary.json")
+    parser.add_argument("--proposal-boundary", type=Path, default=ROOT / "outputs/single_owner_proposal_board_v2/proposal_activation_boundary.json")
     parser.add_argument("--output", type=Path, default=ROOT / "outputs/single_owner_proposal_board_v2/latest.json")
     args = parser.parse_args()
     reached = board.read_json(args.reached_report) if args.reached_report.exists() else None
     reached_boundary = board.read_json(args.reached_boundary).get("activation_boundary_utc") if args.reached_boundary.exists() else None
+    proposal_boundary = board.read_json(args.proposal_boundary).get("activation_boundary_utc") if args.proposal_boundary.exists() else None
     report = build(board.read_json(args.causal_state), board.read_json(args.source_authority),
                    reference=datetime.now(timezone.utc), reached_report=reached,
-                   reached_activation_boundary_utc=reached_boundary)
+                   reached_activation_boundary_utc=reached_boundary,
+                   proposal_activation_boundary_utc=proposal_boundary)
     board.atomic_json(args.output, report)
     print(board.canonical({"proposal_cards": report["summary"]["proposal_cards"], **SAFETY}))
     return 0

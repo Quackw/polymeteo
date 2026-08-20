@@ -231,6 +231,30 @@ def report(state: Mapping[str, Any], contract: Mapping[str, Any], reference: dat
     }
 
 
+def proposal_hot_state(state: Mapping[str, Any]) -> dict[str, Any]:
+    """Publish only active owner proposals for the downstream hot path.
+
+    The sealed full state remains the evidence/history source of truth.  The
+    proposal board does not need historical heating epochs, terminal IDs, or
+    filled/closed positions on every run.
+    """
+    opportunities = {
+        key: dict(value)
+        for key, value in (state.get("opportunities") or {}).items()
+        if isinstance(value, Mapping)
+        and ((value.get("execution_policies") or {}).get(POLICY) or {}).get("status")
+        == "OWNER_PROPOSAL_READY"
+    }
+    return {
+        "schema_version": "causal_transaction_orchestrator_state_v1",
+        "activation_boundary_utc": state.get("activation_boundary_utc"),
+        "state_integrity_sha256": state.get("state_integrity_sha256"),
+        "opportunities": opportunities,
+        "summary": {"owner_proposal_ready": len(opportunities)},
+        "safety": dict(SAFETY),
+    }
+
+
 def process_cycle(jump_rows: list[Mapping[str, Any]], heating_rows: list[Mapping[str, Any]], atomic: Mapping[str, Any], state: Mapping[str, Any], contract: Mapping[str, Any], contract_sha256: str, *, reference: datetime, new_entries_allowed: bool = True, owner_proposal_only: bool = False, token_settlements: Mapping[str, tuple[float, str | None]] | None = None) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
     current = validate_state(state, contract_sha256)
     boundary = engine.parse_time(current["activation_boundary_utc"]); assert boundary
@@ -352,7 +376,7 @@ def main() -> int:
     if args.initialize:
         if state_path.exists(): raise ValueError("refusing to overwrite causal orchestrator state")
         state = initialize_state(digest, bridge.load_all_jump_journal_ids(args.jump_journal_dir), reference=now)
-        engine.atomic_json(state_path, state); engine.atomic_json(args.output_dir / "latest.json", report(state, contract, now))
+        engine.atomic_json(args.output_dir / "proposal_hot_state.json", proposal_hot_state(state)); engine.atomic_json(state_path, state); engine.atomic_json(args.output_dir / "latest.json", report(state, contract, now))
         print(engine.canonical({"initialized": True, "activation_boundary_utc": state["activation_boundary_utc"], **SAFETY})); return 0
     current = engine.read_json(state_path); boundary = engine.parse_time(current.get("activation_boundary_utc"))
     if boundary is None: raise ValueError("causal orchestrator activation boundary invalid")
@@ -373,7 +397,7 @@ def main() -> int:
         reference=now, new_entries_allowed=not args.closeout_only,
         owner_proposal_only=args.owner_proposal_only, token_settlements=settlements)
     state = seal({**unsigned(state), "heating_journal_offset_bytes": heating_offset, "settlement_cache_mtime_ns": settlement_mtime})
-    engine.append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events); engine.atomic_json(state_path, state); engine.atomic_json(args.output_dir / "latest.json", latest)
+    engine.append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events); engine.atomic_json(args.output_dir / "proposal_hot_state.json", proposal_hot_state(state)); engine.atomic_json(state_path, state); engine.atomic_json(args.output_dir / "latest.json", latest)
     print(engine.canonical({"journal_events": len(events), "paper_legs": latest["paper_legs"], "pending": latest["pending"], **SAFETY})); return 0
 
 

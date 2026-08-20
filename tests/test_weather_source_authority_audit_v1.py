@@ -4,9 +4,28 @@ from work.build_weather_source_authority_audit_v1 import (
     authority_receipt_replay,
     REPLAY_STATE_SCHEMA,
     build_audit,
+    empty_replay_state,
     replay_summary,
     update_replay_state,
 )
+
+
+def test_oversized_legacy_hot_replay_is_compacted_without_losing_aggregates() -> None:
+    result = payload(atomic_event())
+    state = empty_replay_state(generated_at_utc="2026-08-12T00:00:00+00:00")
+    state["generation_count"] = 500
+    state["verdict_counts"] = {"GREEN": 500}
+    state["recent_generations"] = [{"n": value} for value in range(400)]
+    state["recent_authority_generations"] = [
+        {"capture_generation_id": f"g-{value}", "rows": []}
+        for value in range(200)
+    ]
+    compacted, added = update_replay_state(state, result)
+    assert added is True
+    assert compacted["generation_count"] == 501
+    assert compacted["verdict_counts"]["GREEN"] == 501
+    assert len(compacted["recent_generations"]) <= 24
+    assert len(compacted["recent_authority_generations"]) <= 12
 
 
 GEN = "11111111-1111-1111-1111-111111111111"

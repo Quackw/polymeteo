@@ -42,8 +42,8 @@ OUT_JSON = OUT_DIR / "latest.json"
 OUT_MD = OUT_DIR / "latest.md"
 REPLAY_STATE = OUT_DIR / "replay_state.json"
 REPLAY_STATE_SCHEMA = "weather_source_authority_replay_state_v1"
-REPLAY_RECENT_GENERATION_LIMIT = 288
-AUTHORITY_RECEIPT_GENERATION_LIMIT = 120
+REPLAY_RECENT_GENERATION_LIMIT = 24
+AUTHORITY_RECEIPT_GENERATION_LIMIT = 12
 
 # These markets have explicit non-WU settlement adapters in the canonical
 # source contract.  Absence from WU_META is therefore expected, not a registry
@@ -562,7 +562,21 @@ def update_replay_state(
     if state:
         if state.get("schema_version") != REPLAY_STATE_SCHEMA:
             raise ValueError("source authority replay state schema mismatch")
-        next_state = json.loads(json.dumps(state))
+        # Copy the compact aggregate fields first and never serialize the
+        # oversized exact-generation arrays a second time.  The previous
+        # json.dumps/json.loads deepcopy briefly held two expanded 17-MB state
+        # trees and crossed the service's 160-MB memory budget during migration.
+        next_state = {
+            key: json.loads(json.dumps(value))
+            for key, value in state.items()
+            if key not in {"recent_generations", "recent_authority_generations"}
+        }
+        next_state["recent_generations"] = json.loads(json.dumps(list(
+            state.get("recent_generations") or []
+        )[-REPLAY_RECENT_GENERATION_LIMIT:]))
+        next_state["recent_authority_generations"] = json.loads(json.dumps(list(
+            state.get("recent_authority_generations") or []
+        )[-AUTHORITY_RECEIPT_GENERATION_LIMIT:]))
     else:
         next_state = empty_replay_state(generated_at_utc=generated)
 

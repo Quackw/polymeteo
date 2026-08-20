@@ -11622,3 +11622,32 @@ TG/live gates.
   Live, orders, risk, Telegram, sizing, bucket rules, formulas и activation
   boundary не менялись. Фактическое улучшение прибыли остаётся `NO_EVIDENCE`
   до свежего authority receipt и последующего независимого paper closeout.
+
+## 2026-08-20 — Bounded authority replay and compact proposal hot path
+
+- Устранён инфраструктурный зажим, не меняя модель: authority audit больше не
+  держит сотни точных поколений в оперативном JSON (`24` recent audit и `12`
+  exact authority generations), а causal orchestrator публикует отдельный
+  `proposal_hot_state.json` только с активными `OWNER_PROPOSAL_READY`.
+  Полная sealed causal history остаётся источником доказательств и не удалена.
+- 38 предремонтных кандидатов сохранены как baseline-наблюдения и не превращены
+  задним числом в сделки. Новая техническая proposal boundary:
+  `2026-08-20T05:56:46.757058+00:00`.
+- До ремонта authority audit получал timeout/OOM на файлах `17M/11M`, а proposal
+  board падал при чтении полного `28M` causal state. После ремонта authority
+  canary завершился с `Result=success`, peak около `56.4M`; replay/latest стали
+  около `2.5M/2.7M`. Compact hot state занимает около `596K`.
+- Два последовательных proposal canary завершились успешно, CPU около
+  `0.31–0.37s`, без OOM и без размножения карточек. Первые две новые
+  post-boundary карточки дали `WAITING_AUTHORITY` и честный expiry; старые 38
+  не были допущены. После возврата штатных триггеров появился третий кандидат:
+  `WSSS|2026-08-20|34`, прошёл fresh authority -> `OWNER_READY` -> owner receipt
+  -> новая paper-позиция. Вход: `$1.04305`, `7.1942446` shares; live/orders не
+  использовались. Таким образом новый end-to-end paper admission `PROVEN`.
+- Все временно остановленные canary-триггеры возвращены; authority,
+  architecture, causal и compact proposal paths/timers снова активны. Backup:
+  `/opt/weather-hunt/backups/hot-state-repair-20260820T055646Z/`.
+- Runtime identity после deploy: `368/368 PROVEN`. Live, orders, risk,
+  Telegram, sizing, bucket formula, settlement freshness и active model cohort
+  не менялись. Profit evidence не изменилось: технический ремонт вернул paper
+  admission, но прибыль не объявляется до независимых закрытий.

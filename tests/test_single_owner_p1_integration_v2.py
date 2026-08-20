@@ -12,6 +12,44 @@ ROOT = Path(__file__).resolve().parents[1]
 T0 = datetime(2026, 8, 19, 6, tzinfo=timezone.utc)
 
 
+def test_proposal_boundary_keeps_pre_repair_candidate_as_baseline_only():
+    causal_cfg, causal_sha = causal_contract()
+    causal_state = causal.initialize_state(causal_sha, set(), reference=T0)
+    at = T0 + timedelta(minutes=1)
+    rows = causal_rows("g1", at, 29, 30, "generation-1")
+    causal_state, _, _ = causal.process_cycle(
+        rows, [heat(at, 29)], causal_atomic(rows), causal_state, causal_cfg, causal_sha,
+        reference=at + timedelta(seconds=5), owner_proposal_only=True,
+    )
+    authority = authority_audit(
+        [{"generation": "authority-clean", "maximum": 29.4}],
+        at + timedelta(seconds=4),
+    )
+    before = proposals.build(
+        causal_state, authority, reference=at + timedelta(seconds=6),
+        proposal_activation_boundary_utc=at + timedelta(seconds=5),
+    )
+    assert before["cards"] == []
+
+    later_at = at + timedelta(minutes=1)
+    later_rows = causal_rows("g2", later_at, 30, 31, "generation-2")
+    causal_state, _, _ = causal.process_cycle(
+        later_rows, [heat(later_at, 30)], causal_atomic(later_rows), causal_state,
+        causal_cfg, causal_sha, reference=later_at + timedelta(seconds=5),
+        owner_proposal_only=True,
+    )
+    later_authority = authority_audit(
+        [{"generation": "authority-later", "maximum": 30.4}],
+        later_at + timedelta(seconds=4),
+    )
+    after = proposals.build(
+        causal_state, later_authority, reference=later_at + timedelta(seconds=6),
+        proposal_activation_boundary_utc=at + timedelta(seconds=5),
+    )
+    assert len(after["cards"]) == 1
+    assert after["cards"][0]["selection"]["capture_generation_id"] == "generation-2"
+
+
 def causal_contract():
     return causal.load_contract(ROOT / "config/causal_transaction_orchestrator_v1.json")
 

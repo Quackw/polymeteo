@@ -9,7 +9,7 @@ WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
 Environment=PYTHONPATH=/opt/weather-hunt/new-chat
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2
-ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_single_owner_proposal_board_v2.py --reached-report /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json --reached-boundary /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/reached_activation_boundary.json
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_single_owner_proposal_board_v2.py --causal-state /opt/weather-hunt/new-chat/outputs/causal_transaction_orchestrator_v1/proposal_hot_state.json --reached-report /opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json --reached-boundary /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/reached_activation_boundary.json --proposal-boundary /opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/proposal_activation_boundary.json
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
@@ -18,7 +18,8 @@ ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2
 ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_single_owner_proposal_board_v2.py /opt/weather-hunt/new-chat/work/build_opportunity_lifecycle_v1.py
-ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/causal_transaction_orchestrator_v1/state.json /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/causal_transaction_orchestrator_v1/proposal_hot_state.json /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/proposal_activation_boundary.json
 ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/weather_architecture_repair_shadow_v1/latest.json
 InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env
 MemoryMax=96M
