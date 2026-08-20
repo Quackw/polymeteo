@@ -1,0 +1,24 @@
+{
+  "schema_version": "technical_activation_boundary_v1",
+  "boundary_id": "edge_receipt_v1_20260820T072135Z",
+  "activated_at_utc": "2026-08-20T07:25:54.632622+00:00",
+  "component": "weather-edge-receipt-v1",
+  "change_class": "PASSIVE_EDGE_MEASUREMENT",
+  "cohort_rules": {
+    "before_boundary": "HISTORICAL_DIAGNOSTIC",
+    "after_boundary": "FORWARD",
+    "negative_control": "NO_SIGNAL_CONTROL"
+  },
+  "invariants": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "fail_open_for_paper_entry": true,
+    "price_used_for_selection": false,
+    "new_filter_added": false,
+    "owner_changed": false,
+    "sizing_changed": false,
+    "tp_changed": false
+  },
+  "rollback_backup": "/opt/weather-hunt/backups/edge-receipt-v1-20260820T072135Z"
+}

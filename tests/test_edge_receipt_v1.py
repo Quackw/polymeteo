@@ -187,3 +187,32 @@ def test_report_keeps_paper_tp_and_official_result_separate():
     assert outcome["realized_paper_tp_pnl_after_costs_usd"] == .25
     assert outcome["official_hold_result_usd"] == -.80
     assert "combined_pnl" not in outcome
+
+
+def test_reprice_requires_full_executable_bid_depth_and_tracks_excursions():
+    cfg, sha = contract(); row = forward_card(); owner = owner_for(row)
+    state = mod.initialize_state(sha, proposal(), reference=T0)
+    shallow = {"events": [{"market_ladder": [{
+        "token_id": row["token_id"], "captured_at_utc": (T0 + timedelta(minutes=3)).isoformat(),
+        "bids_top": [{"price": .40, "size": 4}], "book_hash": "shallow",
+    }]}]}
+    state, _ = mod.process_cycle(proposal(row), owner, {"rows": []}, state, cfg, sha,
+                                 reference=T0 + timedelta(minutes=4), atomic=shallow)
+    receipt = next(iter(state["receipts"].values()))
+    assert receipt["outcome"]["first_market_reprice_timestamp_utc"] is None
+    assert receipt["outcome"]["maximum_executable_tp"] is None
+
+    deep = {"events": [{"market_ladder": [{
+        "token_id": row["token_id"], "captured_at_utc": (T0 + timedelta(minutes=5)).isoformat(),
+        "bids_top": [{"price": .40, "size": 3}, {"price": .30, "size": 10}], "book_hash": "deep",
+    }]}]}
+    state, events = mod.process_cycle(proposal(row), owner, {"rows": []}, state, cfg, sha,
+                                      reference=T0 + timedelta(minutes=6), atomic=deep)
+    receipt = next(iter(state["receipts"].values()))
+    assert receipt["outcome"]["first_market_reprice_timestamp_utc"] == (T0 + timedelta(minutes=5)).isoformat()
+    assert receipt["outcome"]["price_at_first_reprice"] == .36
+    assert receipt["outcome"]["maximum_executable_bid"] == .36
+    assert receipt["outcome"]["maximum_favorable_excursion"] == .8
+    assert receipt["outcome"]["maximum_adverse_excursion"] == .8
+    assert receipt["outcome"]["executable_reprice_evidence"] == "PROVEN_BID_DEPTH"
+    assert len(events) == 1

@@ -13,6 +13,7 @@ def test_edge_service_is_passive_bounded_and_fail_open():
     assert "PrivateNetwork=true" in service and "MemoryMax=96M" in service
     assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs/edge_receipt_v1" in service
     assert "single_owner_lifecycle_v2/state.json" in path
+    assert "atomic_probability_passport/latest.json" in path
     assert "edge_receipt_v1" not in owner_service
     assert "edge_receipt_v1" not in owner_code
 

@@ -174,6 +174,86 @@ def _best(rows: Any, *, bid: bool) -> float | None:
     return max(values) if bid else min(values)
 
 
+def _quote_index(atomic: Mapping[str, Any]) -> dict[str, Mapping[str, Any]]:
+    result: dict[str, Mapping[str, Any]] = {}
+    for event in atomic.get("events") or []:
+        if not isinstance(event, Mapping):
+            continue
+        for row in event.get("market_ladder") or []:
+            if not isinstance(row, Mapping) or not row.get("token_id"):
+                continue
+            token = str(row["token_id"])
+            if parse_time(row.get("captured_at_utc")) is not None:
+                result[token] = row
+    return result
+
+
+def _executable_bid_vwap(quote: Mapping[str, Any], shares: float) -> tuple[float, float] | None:
+    if shares <= 0:
+        return None
+    remaining, proceeds, depth = shares, 0.0, 0.0
+    bids = sorted(
+        (row for row in quote.get("bids_top") or [] if isinstance(row, Mapping)),
+        key=lambda row: float(row.get("price") or 0), reverse=True,
+    )
+    for row in bids:
+        price, size = float(row.get("price") or 0), float(row.get("size") or 0)
+        if price <= 0 or size <= 0:
+            continue
+        depth += size
+        take = min(remaining, size); proceeds += take * price; remaining -= take
+        if remaining <= 1e-9:
+            return round(proceeds / shares, 8), round(depth, 8)
+    return None
+
+
+def update_market_outcome(
+    receipt: dict[str, Any], previous: Mapping[str, Any] | None,
+    quote: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    outcome = dict(receipt.get("outcome") or {})
+    prior = (previous or {}).get("outcome") or {}
+    for key, value in prior.items():
+        if outcome.get(key) is None and value is not None:
+            outcome[key] = value
+    if not quote:
+        receipt["outcome"] = outcome
+        return receipt
+    quote_at = parse_time(quote.get("captured_at_utc"))
+    observed_at = parse_time((receipt.get("identity") or {}).get("signal_observed_at_utc"))
+    if quote_at is None or observed_at is None or quote_at <= observed_at:
+        receipt["outcome"] = outcome
+        return receipt
+    shares = (receipt.get("causal_book") or {}).get("shares")
+    entry_vwap = (receipt.get("causal_book") or {}).get("average_ask_vwap")
+    if shares is None or entry_vwap is None:
+        receipt["outcome"] = outcome
+        return receipt
+    fill = _executable_bid_vwap(quote, float(shares))
+    if fill is None:
+        receipt["outcome"] = outcome
+        return receipt
+    bid_vwap, depth = fill
+    if outcome.get("first_market_reprice_timestamp_utc") is None:
+        outcome["first_market_reprice_timestamp_utc"] = quote_at.isoformat()
+        outcome["lead_time_seconds"] = round((quote_at - observed_at).total_seconds(), 3)
+        outcome["price_at_first_reprice"] = bid_vwap
+        outcome["first_reprice_book_hash"] = quote.get("book_hash")
+    previous_max = outcome.get("maximum_executable_bid")
+    outcome["maximum_executable_bid"] = max(float(previous_max), bid_vwap) if previous_max is not None else bid_vwap
+    return_ratio = round(bid_vwap / float(entry_vwap) - 1.0, 8)
+    previous_tp = outcome.get("maximum_executable_tp")
+    outcome["maximum_executable_tp"] = max(float(previous_tp), return_ratio) if previous_tp is not None else return_ratio
+    outcome["exit_depth"] = depth
+    previous_mfe = outcome.get("maximum_favorable_excursion")
+    previous_mae = outcome.get("maximum_adverse_excursion")
+    outcome["maximum_favorable_excursion"] = max(float(previous_mfe), return_ratio) if previous_mfe is not None else return_ratio
+    outcome["maximum_adverse_excursion"] = min(float(previous_mae), return_ratio) if previous_mae is not None else return_ratio
+    outcome["executable_reprice_evidence"] = "PROVEN_BID_DEPTH"
+    receipt["outcome"] = outcome
+    return receipt
+
+
 def build_receipt(
     card: Mapping[str, Any], owner: Mapping[str, Any], *, boundary: datetime,
     baseline_signal_ids: set[str], captured_at: datetime,
@@ -367,6 +447,7 @@ def initialize_state(contract_sha256: str, proposal_board: Mapping[str, Any], *,
 def process_cycle(
     proposal_board: Mapping[str, Any], owner: Mapping[str, Any], authority: Mapping[str, Any],
     state: Mapping[str, Any], contract: Mapping[str, Any], contract_sha256: str, *, reference: datetime,
+    atomic: Mapping[str, Any] | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     current = validate_state(state, contract_sha256)
     boundary = parse_time(current["activation_boundary_utc"]); assert boundary
@@ -380,6 +461,7 @@ def process_cycle(
     journal: list[dict[str, Any]] = []
     signal_events = set()
     candidates = [card for card in proposal_board.get("cards") or [] if isinstance(card, Mapping)]
+    quotes = _quote_index(atomic or {})
     for card in candidates:
         signal_events.add(economic_event_id(card))
         try:
@@ -390,6 +472,7 @@ def process_cycle(
             cumulative["receipt_errors"] = int(cumulative.get("receipt_errors") or 0) + 1
         rid = receipt["receipt_id"]
         previous = receipts.get(rid)
+        receipt = update_market_outcome(receipt, previous, quotes.get(str(card.get("token_id") or "")))
         if previous is not None:
             receipt["captured_at_utc"] = previous.get("captured_at_utc") or receipt["captured_at_utc"]
         receipts[rid] = receipt
@@ -483,6 +566,7 @@ def main() -> int:
     parser.add_argument("--proposal-board", type=Path, default=ROOT / "outputs/single_owner_proposal_board_v2/latest.json")
     parser.add_argument("--owner-state", type=Path, default=ROOT / "outputs/single_owner_lifecycle_v2/state.json")
     parser.add_argument("--authority", type=Path, default=ROOT / "outputs/weather_source_authority_audit_v1/latest.json")
+    parser.add_argument("--atomic", type=Path, default=ROOT / "outputs/atomic_probability_passport/latest.json")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/edge_receipt_v1")
     parser.add_argument("--initialize", action="store_true")
     args = parser.parse_args(); now = datetime.now(timezone.utc)
@@ -491,6 +575,7 @@ def main() -> int:
         proposal = read_json(args.proposal_board, {"cards": []})
         owner = read_json(args.owner_state, {"receipts": {}, "positions": {}})
         authority = read_json(args.authority, {"rows": []})
+        atomic = read_json(args.atomic, {"events": []})
         state_path = args.output_dir / "state.json"
         if args.initialize:
             if state_path.exists():
@@ -500,7 +585,8 @@ def main() -> int:
             state = read_json(state_path)
             if not isinstance(state, Mapping):
                 raise ValueError("edge receipt state missing; initialize first")
-        state, events = process_cycle(proposal, owner, authority, state, contract, contract_sha, reference=now)
+        state, events = process_cycle(proposal, owner, authority, state, contract, contract_sha,
+                                      reference=now, atomic=atomic)
         latest = report(state, reference=now)
         append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events)
         atomic_json(state_path, state); atomic_json(args.output_dir / "latest.json", latest)
