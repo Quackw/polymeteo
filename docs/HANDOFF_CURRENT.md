@@ -10222,3 +10222,24 @@ TG/live gates.
 - Runtime-manifest and server-closure tests were part of the green full suite.
 - This checkpoint does not prove strategy profitability. It proves repository
   consistency for the tested revision and preserves paper/shadow-only safety.
+
+## 2026-08-20 — Missed Opportunity Ledger Projection v1 activated
+
+- Research-only `missed_opportunity_shadow_v1` больше не перечитывает полный
+  ledger три раза на каждом запуске. Исходные `825622619` байт / `427562`
+  строки запечатаны с SHA-256 `c44457...b8bd`; новый hot path использует
+  SQLite projection v2 и отдельный append-only active ledger.
+- Frozen archive replay дал одинаковый semantic report SHA для legacy и
+  projection: `529899...ebfc`.
+- Activation boundary: `2026-08-20T16:57:00Z`. Backup:
+  `/opt/weather-hunt/backups/missed-opportunity-projection-v1-20260820T1635Z`.
+- Isolated recovery/hot canary: `89.139s` и `42.628s`. Два production canary
+  success внутри timeout и обработали по одной свежей source-записи без
+  повторного построения старых settlement transitions.
+- Runtime identity: `387/387 PROVEN`. Общий topology остаётся BROKEN только из-за
+  прежних OOM/timeout/exit статусов других служб в 24-hour окне.
+- Полный proof:
+  `docs/MISSED_OPPORTUNITY_LEDGER_PROJECTION_V1_DALE_PROOF_2026-08-20.md`.
+- Formula, remaining heat, exact-next, bucket, sizing, owner, TP, positions,
+  cohorts, live/orders/risk/Telegram не менялись. Observer остаётся
+  `paper_only=true`, `shadow_only=true`, `decision_influence=false`.
