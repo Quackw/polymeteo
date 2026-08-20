@@ -1,5 +1,22 @@
 # Polymeteo: актуальная передача задачи
 
+## Дополнение 2026-08-20: дальний прогрев v1 (локально, не активирован)
+
+- Добавлен чистый read-only слой `core/far_heating_observation_v1.py`.
+- Он сохраняет каждую дальнюю YES-корзину на расстоянии не менее +2°C вместе с
+  причинной лестницей прогрева и стаканом того же поколения.
+- Он не выбирает canonical bucket, не создаёт proposal/position/owner и имеет
+  `decision_influence=false`, `fail_open_for_paper_entry=true`.
+- Исторический пример Токио 30→33 остаётся `HISTORICAL_DIAGNOSTIC` и не является
+  доказательством прибыли.
+- Runtime/server не менялись; activation status — `NOT_ACTIVATED`.
+- Контракт и дальнейший gate: `docs/FAR_HEATING_OBSERVATION_V1_2026-08-20.md`.
+- Узкая проверка нового слоя и соседних контрактов: 153 passed.
+- Полный suite текущего worktree не является зелёным baseline: 5643 passed,
+  29 skipped, 126 failed из-за отсутствующих ранее ignored runtime-config JSON и
+  зависящих от общего состояния старых тестов. Эти отказы не вызваны импортом
+  нового слоя; runtime-подключение запрещено до чистой baseline-сверки.
+
 ## Дополнение 2026-08-03: единая бумажная бухгалтерия v1
 
 Winner-only Telegram headline reconciled against frozen Polymarket
