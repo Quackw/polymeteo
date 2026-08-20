@@ -1,5 +1,34 @@
 # Current Handoff
 
+## 2026-08-20 — Wuhan operational-high Edge Receipt v1 activated
+
+- Оперативный high-water ZHHH подключён к существующему Edge Receipt как
+  read-only измерение. Каждый новый post-boundary maximum сохраняет одной
+  atomic generation три роли: `YES_REACHED_EXACT`, `NO_PREVIOUS_EXACT`,
+  `YES_EXACT_NEXT`. Это отвечает и на YES, и на NO гипотезы, не выбирая сторону.
+- Reached truth отделён от terminal truth:
+  `PROVISIONAL_REACHED_OBSERVED` не означает финальный максимум. Receipt имеет
+  только `OBSERVATION_ONLY`, `eligible_for_profit_proof=false`, не создаёт owner
+  или position и не смешивает PnL.
+- Формула, remaining heat, exact-next, authority, pricing gates, $1/minimum5,
+  adaptive cap, owner, replacement, TP и действующая cohort не менялись.
+- Git commit `52eba96b`. Targeted Edge tests `14 passed`; связанный scope
+  `68 passed`; полный suite `6191 passed, 29 skipped`, плюс `180 subtests`.
+- Server68 backup:
+  `/opt/weather-hunt/backups/wuhan-operational-edge-20260820T1030Z`.
+  Activation boundary: `2026-08-20T10:10:38.075216+00:00`; старый results
+  journal принят до offset `11268057`, backfill не создавался.
+- Canary1 на реальном ZHHH20 35→36 bundle сохранил YES36 ask19¢, NO35 ask24¢,
+  YES37 ask4¢ одной generation и не создал позицию. Canary2 с отсутствующим
+  bundle создал fail-open RECEIPT_ERROR; owner SHA не изменился.
+- Edge service success/exit0/restarts0; path/timer active; disk76% (20GiB free),
+  RAM available2.7GiB, swap61MiB. Старый upstream atomic collector периодически
+  достигает TimeoutStartSec=120. Requests не удаляются, но мгновенная доставка
+  каждого будущего maximum пока PARTIAL до естественного post-boundary canary.
+- Полный Dale Proof и rollback:
+  `docs/WUHAN_OPERATIONAL_HIGH_EDGE_RECEIPT_V1_DALE_PROOF_2026-08-20.md`.
+- Live trading, real orders, risk automation и Telegram остаются выключены.
+
 ## 2026-08-20 — settlement conditioning-floor identity repair activated
 
 - Свежий Shenzhen20 case доказал новый узкий identity defect: точная
