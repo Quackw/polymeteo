@@ -639,6 +639,10 @@
       "sha256": "6017cb15e19e38744a65e3419a82fb87c03e9691832cbda3df9cbd9a9ae91b69"
     },
     {
+      "path": "work/build_single_owner_lifecycle_v2.py",
+      "sha256": "400ce62293a9c2767a80c37bc5339610ca2c7262f57629b33a74f03e69152665"
+    },
+    {
       "path": "work/build_source_aligned_v12_shadow.py",
       "sha256": "28d310f9ca407bae16054708785ee320c45bf3cb89f0ae90fb42bd96850ef03e"
     },
@@ -748,7 +752,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "2d18ac8572cec9728441148ebc7ebaad4a71cbcae438d9b0acb2bcb874e50b31"
+      "sha256": "a505e2fcd799478104163df7a96d1d141d66c75cf74d0cafa8eefb29dc7b26a3"
     },
     {
       "path": "work/capture_us_official_sources.py",
@@ -831,7 +835,7 @@
       "sha256": "de33c595fe72eff29d36fa52f279d73e89a898481c00028b7a8f219f5b10eec0"
     }
   ],
-  "manifest_id": "polymeteo-portfolio-repair-shadow-v1-20260814",
+  "manifest_id": "server68-owner-retry-ladder-causal-signature-v1-20260820T2042Z",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

@@ -1,5 +1,101 @@
 # Polymeteo: актуальная передача задачи
 
+## Дополнение 2026-08-20: готовность канонического paper-контура к 21 августа
+
+- Оперативный источник не отключался и не получил торговых полномочий. На
+  server68 свежий atomic ladder содержит 1 738 строк без ошибок; station,
+  temperature/maximum, source hash и причинный стакан продолжают сохраняться.
+  На server174 WU collector активен, работает в `collector` safe mode; live,
+  orders, risk и Telegram выключены.
+- Исправлен lifecycle замены владельца: если честного свежего exit bid/depth
+  пока нет, старая корзина получает видимый `WAITING_OWNER_REPLACEMENT` и
+  проверяется повторно. Замена происходит только после появления исполнимого
+  стакана и ровно один раз. Это не новый погодный или ценовой фильтр.
+- Уменьшено давление hot-журнала: служебные изменения возраста/generation
+  receipt больше не считаются новым рыночным событием; реальные изменения
+  температуры, максимума, station/source identity и стакана сохраняются.
+  Включён heartbeat через 72 цикла. Дневной файл всё ещё большой, потому что
+  причинная погода хранится рядом с каждым token-book; дальнейшее разделение
+  требует отдельного consumer/schema audit.
+- Аналитический opportunity lifecycle больше не загружает 15 005 ненужных
+  heating epochs: он получает компактную проекцию обязательных полей. Два
+  естественных canary прошли при пике около 89 MB без swap.
+- Canonical Event Ledger получает стабильные атомарные снимки трёх входов.
+  Ложная ошибка `source state mutated` при конкурентном обновлении устранена;
+  два canary дали `PROVEN`, 169 evidence, 42 owner decisions, 18 positions,
+  без дубликатов и без блокировки paper-entry.
+- Старый отдельный `station-max-jump-forward-cohort-v1` временно остановлен на
+  уровне path/timer: его 335 MB state вызывал timeout и swap, а downstream
+  consumers у него не найдено. Atomic station-max evidence продолжает
+  накапливаться; новые канонические позиции и operational source от него не
+  зависят. Следующий отдельный ремонт — компактная state/settlement projection,
+  catch-up и повторное включение.
+- Runtime code identity server68: `PROVEN`. Основной healthcheck зелёный.
+  Deadman оставляет честное предупреждение по диску: 87.7% сейчас и около 90%
+  к следующей UTC-полуночи, ниже критического порога 92%. Архиватор включён и
+  запланирован на `2026-08-21 00:10 UTC`; закрытые дневные journals должны быть
+  сжаты и проверены.
+- Узкие наборы тестов: 145 passed и 109 passed. Полный старый suite не объявлен
+  зелёным: в dirty worktree уже известен не связанный с этим ремонтом baseline
+  с отсутствующими runtime-config fixtures.
+- Формула прогрева, remaining heat, exact-next selector, basket rules, owner
+  semantics, sizing, TP25/50/90 и действующая forward cohort не менялись.
+- Подробное доказательство и rollback:
+  `docs/AUGUST_20_RUNTIME_READINESS_DALE_PROOF_2026-08-20.md`.
+
+## Дополнение 2026-08-20: обязательный минимум 5 долей в operator portfolio
+
+- Доказано, что экспериментальный `operator_paper_portfolio_v1` создавал
+  бумажные позиции меньше биржевого минимума: на server68 остаются 38 таких
+  старых открытых записей. Они не удалены и не переписаны.
+- Контракт повышен до `operator_experimental_paper_contract_v3`: новая
+  квитанция меньше 5 долей получает видимый
+  `entry_minimum_shares_not_met` и не создаёт позицию.
+- Это техническая проверка исполнения, не погодный/ценовой фильтр. Формула,
+  selector, owner, TP и существующая когорта не менялись. Адаптивный размер
+  остаётся отдельным будущим этапом; текущий путь честно отказывает.
+- Server68 boundary: `2026-08-20T19:03:06+00:00`; backup:
+  `/opt/weather-hunt/backups/operator-minimum-shares-v1-20260820T1900Z`.
+- Два canary: success, 96 видимых minimum-size отказов, 0 новых действий,
+  позиции 88/449 и cash `$18.92798922` не изменились.
+- Полное доказательство:
+  `docs/OPERATOR_MINIMUM_SHARES_V1_DALE_PROOF_2026-08-20.md`.
+- Live, orders, risk и Telegram остались выключены.
+
+## Дополнение 2026-08-20: расширенная история прогрева с 18 июля
+
+- Старые `wu_fast_current_snapshots` подключены только как
+  `HISTORICAL_DIAGNOSTIC`: 46 станций, 1 347 station-days, 10 707 ступеней.
+- Evidence grade: A=777, B=398, C=172. Старый и атомарный архивы совпали по
+  последнему operational maximum в 476/484 общих station-days (98.3%); это не
+  официальный settlement score.
+- Исправлено определение позднего прогрева: ночной интервал от полуночи до
+  утра не считается плато; учитываются только две ступени внутри 08:00–20:00
+  local. Предварительные завышенные доли superseded.
+- Расширенный результат: WSSS 21/28 дневных повторных прогревов после ≥2ч,
+  ZHHH 16/26, WMKK 16/27, ZBAA 14/26, OEJN 13/27.
+- Builder: `scripts/build_city_heating_history_extended.py`; подробности:
+  `docs/CITY_HEATING_HISTORY_EXTENDED_V1_2026-08-20.md`.
+- Слой остаётся read-only и не меняет formula/selector/owner/sizing/TP.
+
+## Дополнение 2026-08-20: архив времени прогрева городов v1
+
+- Из read-only station-jump журналов за 9–20 августа построены профили всех
+  доступных городов: 46 станций, 484 station-days и 3 555 уникальных новых
+  максимумов.
+- Добавлен воспроизводимый builder
+  `scripts/build_city_heating_timing_archive.py`; его результат описывает
+  локальное время ступеней, интервалы и позднее продолжение после плато ≥2ч.
+- Самые частые дневные продолжения после ≥2ч в доступной строгой выборке:
+  WSSS 10/11, OPKC и WMKK по 8/11, ZHHH 6/9. Ночной интервал от полуночи до
+  утра исключён. Это контекст City Passport, не новый фильтр.
+- Контракт строго read-only: `paper_only=true`, `shadow_only=true`,
+  `decision_influence=false`; formula, exact-next, owner, sizing и TP не
+  менялись.
+- Подробности: `docs/CITY_HEATING_TIMING_ARCHIVE_V1_2026-08-20.md`.
+- Targeted tests: 2 passed; control-case validator: 69 cases / 0 errors;
+  registry tests: 2 passed. Runtime/server не переключались.
+
 ## Дополнение 2026-08-20: дальний прогрев v1 (локально, не активирован)
 
 - Добавлен чистый read-only слой `core/far_heating_observation_v1.py`.

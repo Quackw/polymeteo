@@ -10,6 +10,78 @@ SPEC = importlib.util.spec_from_file_location("ladder_books", PATH)
 MODULE = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(MODULE)
 
 
+def test_journal_heartbeat_cycles_is_bounded_and_configurable(monkeypatch):
+    monkeypatch.delenv("WEATHER_LADDER_HEARTBEAT_CYCLES", raising=False)
+    assert MODULE.journal_heartbeat_cycles() == 12
+    monkeypatch.setenv("WEATHER_LADDER_HEARTBEAT_CYCLES", "72")
+    assert MODULE.journal_heartbeat_cycles() == 72
+    monkeypatch.setenv("WEATHER_LADDER_HEARTBEAT_CYCLES", "1")
+    assert MODULE.journal_heartbeat_cycles() == 12
+    monkeypatch.setenv("WEATHER_LADDER_HEARTBEAT_CYCLES", "999")
+    assert MODULE.journal_heartbeat_cycles() == 288
+
+
+def _signature_row() -> dict:
+    return {
+        "fetch_status": "ok",
+        "best_ask": 0.1,
+        "best_bid": 0.09,
+        "fill_1usd": {"fully_filled": True, "avg_price": 0.1},
+        "weather_facts": {
+            "current_temp_c": 30.0,
+            "observed_max_c": 30.0,
+            "wu_age_minutes": 5.0,
+            "wu_fast_current": {
+                "station": "ZHHH",
+                "local_date": "2026-08-20",
+                "observed_at_utc": "2026-08-20T10:00:00+00:00",
+                "temp_c": 30.0,
+                "running_daily_max_c": 30.0,
+                "capture_generation_id": "g1",
+            },
+            "wu_intraday_settlement_station_observation": {
+                "status": "PROVEN",
+                "station": "ZHHH",
+                "local_date": "2026-08-20",
+                "station_day_max_native": 30.0,
+                "source_payload_sha256": "a" * 64,
+                "fetched_at_utc": "2026-08-20T10:01:00+00:00",
+                "receipt_age_minutes_at_book_capture": 1.0,
+                "capture_generation_id": "g1",
+            },
+        },
+    }
+
+
+def test_compact_signature_ignores_receipt_refresh_without_causal_change():
+    row = _signature_row()
+    refreshed = json.loads(json.dumps(row))
+    refreshed["weather_facts"]["wu_age_minutes"] = 10.0
+    refreshed["weather_facts"]["wu_fast_current"]["capture_generation_id"] = "g2"
+    receipt = refreshed["weather_facts"]["wu_intraday_settlement_station_observation"]
+    receipt["fetched_at_utc"] = "2026-08-20T10:06:00+00:00"
+    receipt["receipt_age_minutes_at_book_capture"] = 0.5
+    receipt["capture_generation_id"] = "g2"
+
+    assert MODULE.compact_signature(refreshed) == MODULE.compact_signature(row)
+
+
+def test_compact_signature_keeps_temperature_and_source_payload_changes():
+    row = _signature_row()
+    advanced = json.loads(json.dumps(row))
+    advanced["weather_facts"]["current_temp_c"] = 31.0
+    advanced["weather_facts"]["observed_max_c"] = 31.0
+    advanced["weather_facts"]["wu_fast_current"]["temp_c"] = 31.0
+    advanced["weather_facts"]["wu_fast_current"]["running_daily_max_c"] = 31.0
+    source_changed = json.loads(json.dumps(row))
+    source_changed["weather_facts"]["wu_intraday_settlement_station_observation"][
+        "source_payload_sha256"
+    ] = "b" * 64
+
+    assert MODULE.compact_signature(advanced) != MODULE.compact_signature(row)
+    assert MODULE.compact_signature(source_changed) != MODULE.compact_signature(row)
+
+
 def test_target_map_deduplicates_token_and_keeps_both_real_sides(tmp_path):
     rows = [
         {"active": True, "closed": False, "accepting_orders": True, "local_date": "2026-07-10", "icao": "VHHH", "side": "YES", "token_id": "yes", "bucket_label": "33"},

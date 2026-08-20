@@ -1610,6 +1610,16 @@ def append_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
             )
 
 
+def journal_heartbeat_cycles() -> int:
+    """Bound full-journal resync cadence without changing five-minute latest snapshots."""
+    raw = os.getenv("WEATHER_LADDER_HEARTBEAT_CYCLES", "12")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = 12
+    return max(12, min(value, 288))
+
+
 INTRADAY_JOURNAL_PROOF_PATH = (
     "weather_facts.market_source_contract_v10."
     "wu_intraday_settlement_station_observation"
@@ -2249,6 +2259,64 @@ def enforce_monotonic_aviation_max(
     return updated
 
 
+def operational_weather_journal_signal(weather: dict[str, Any]) -> dict[str, Any]:
+    """Keep causal source changes while ignoring receipt-refresh bookkeeping."""
+
+    wu_fast = weather.get("wu_fast_current")
+    if not isinstance(wu_fast, dict):
+        wu_fast = {}
+    wu_intraday = weather.get("wu_intraday_settlement_station_observation")
+    if not isinstance(wu_intraday, dict):
+        wu_intraday = {}
+    contract = weather.get("market_source_contract_v10")
+    if not isinstance(contract, dict):
+        contract = {}
+    physical = contract.get("physical_bucket_state")
+    if not isinstance(physical, dict):
+        physical = {}
+    return {
+        "wu_fast": {
+            key: wu_fast.get(key)
+            for key in (
+                "source_status", "station", "local_date", "observed_at_utc",
+                "temp_native", "temp_c", "running_daily_max_native",
+                "running_daily_max_c", "effective_running_daily_max_native",
+                "effective_running_daily_max_c", "market_alignment_status",
+                "collector_sha256",
+            )
+        },
+        "wu_intraday": {
+            key: wu_intraday.get(key)
+            for key in (
+                "status", "station", "local_date", "native_unit", "query_role",
+                "settlement_source_identity_status",
+                "settlement_query_matches_registry", "observation_ids",
+                "observation_names", "latest_observation_at_utc",
+                "station_day_max_native", "station_day_max_observed_at_utc",
+                "station_day_max_first_seen_at_utc", "source_payload_sha256",
+                "station_day_max_source_payload_sha256", "rejection_reasons",
+            )
+        },
+        "source_contract": {
+            key: contract.get(key)
+            for key in (
+                "source_status", "market_station", "settlement_station",
+                "bucket_rule", "market_temperature_unit", "authorized_max_c",
+                "operational_max_c", "market_running_daily_max_c",
+                "market_current_temp_c", "source_conflict",
+                "new_money_authorized",
+            )
+        },
+        "physical_bucket_state": {
+            key: physical.get(key)
+            for key in (
+                "state", "reached_bucket_c", "exact_next_bucket_c",
+                "crossing_status",
+            )
+        },
+    }
+
+
 def compact_signature(row: dict[str, Any]) -> str:
     fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
     features = row.get("model_features") if isinstance(row.get("model_features"), dict) else {}
@@ -2258,7 +2326,8 @@ def compact_signature(row: dict[str, Any]) -> str:
         model_signal.extend([item.get("relation"), item.get("adjusted_tmax_c") if model == "herbie" else item.get("tmax_c"), item.get("cycle_utc")])
     model_signal.append(features.get("exact_bucket_probability"))
     weather = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
-    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow", "wu_fast_current", "wu_intraday_settlement_station_observation", "market_source_contract_v10")]
+    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow")]
+    weather_signal.append(operational_weather_journal_signal(weather))
     # Level sizes fluctuate constantly. Price/model changes trigger an immediate
     # snapshot; the hourly heartbeat preserves unchanged full depth.
     values = [row.get("fetch_status"), row.get("best_ask"), row.get("best_bid"), fill.get("fully_filled"), fill.get("avg_price"), model_signal, weather_signal]
@@ -2313,7 +2382,7 @@ def capture(
     date = datetime.now(timezone.utc).date().isoformat()
     previous = state.get("signatures", {}) if isinstance(state.get("signatures"), dict) else {}
     cycle = int(state.get("cycle", 0)) + 1
-    heartbeat = cycle % 12 == 0
+    heartbeat = cycle % journal_heartbeat_cycles() == 0
     captured_at = now_utc()
     generation_id = str(uuid.uuid4())
     builder_sha256 = code_sha256()
