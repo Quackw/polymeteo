@@ -11651,3 +11651,15 @@ TG/live gates.
   Telegram, sizing, bucket formula, settlement freshness и active model cohort
   не менялись. Profit evidence не изменилось: технический ремонт вернул paper
   admission, но прибыль не объявляется до независимых закрытий.
+
+## 2026-08-20 — Frozen model-change governance
+
+- Действующая basket formula и canonical single-owner заморожены контрактом
+  `config/paper_model_change_governance_v1.json`.
+- Основной путь принимает только P0/P1 integrity/runtime repairs без новых
+  модельных фильтров, смены корзины, sizing или backfill сделок. Новые идеи идут
+  в отдельные forward-only shadow cohorts.
+- Архитектурный closure требует 7 последовательных дней без критического
+  разрыва и видимый `ENTRY/WAITING/REJECTED/EXPIRED` для каждого proposal.
+- Предварительный profit review: минимум 20 independent official closes,
+  предпочтительно 50, положительно после costs и без крупнейшего winner.

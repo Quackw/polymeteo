@@ -1,0 +1,53 @@
+{
+  "schema_version": "paper_model_change_governance_v1",
+  "effective_from_utc": "2026-08-20T06:30:00+00:00",
+  "active_model_policy": "FROZEN",
+  "single_owner_policy": "FROZEN",
+  "allowed_mainline_repairs": [
+    "P0_DATA_LOSS",
+    "P0_WRONG_IDENTITY",
+    "P0_SILENT_CANDIDATE_DROP",
+    "P0_EXECUTION_ARITHMETIC_ERROR",
+    "P1_RUNTIME_AVAILABILITY",
+    "P1_REPORTING_INTEGRITY"
+  ],
+  "mainline_repair_constraints": {
+    "may_add_model_filter": false,
+    "may_change_bucket_formula": false,
+    "may_change_sizing_policy": false,
+    "may_backfill_trades": false,
+    "requires_tests": true,
+    "requires_runtime_identity": true,
+    "requires_new_technical_boundary_when_admission_changes": true
+  },
+  "new_model_ideas": {
+    "destination": "ISOLATED_SHADOW_FORWARD_ONLY",
+    "requires_own_activation_boundary": true,
+    "may_share_economic_pnl_with_active_model": false
+  },
+  "architecture_closure_gate": {
+    "consecutive_days_without_critical_chain_gap": 7,
+    "every_fresh_proposal_has_terminal_visible_status": true,
+    "allowed_visible_statuses": ["ENTRY", "WAITING", "REJECTED", "EXPIRED"],
+    "silent_candidate_drop_count": 0,
+    "economic_owner_per_station_day": 1,
+    "replacement_uses_same_lifecycle": true,
+    "runtime_identity_required": "PROVEN",
+    "full_suite_required": true
+  },
+  "preliminary_trading_evidence_gate": {
+    "minimum_independent_official_closes": 20,
+    "preferred_independent_official_closes": 50,
+    "positive_after_fees_and_slippage": true,
+    "positive_without_largest_winner": true,
+    "report_winner_concentration": true,
+    "report_drawdown": true
+  },
+  "safety": {
+    "paper_only": true,
+    "live_changed": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  }
+}
