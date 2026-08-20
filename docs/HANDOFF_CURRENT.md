@@ -11663,3 +11663,64 @@ TG/live gates.
   разрыва и видимый `ENTRY/WAITING/REJECTED/EXPIRED` для каждого proposal.
 - Предварительный profit review: минимум 20 independent official closes,
   предпочтительно 50, положительно после costs и без крупнейшего winner.
+
+## 2026-08-20 — Canonical Core Stage 0 / causal P0 memory repair
+
+- Полная Stage 0 сверка зафиксирована в
+  `docs/CANONICAL_CORE_STAGE0_BASELINE_2026-08-20.md`.
+- Актуальная работа велась в `/private/tmp/polymeteo-foundational-owner-repairs`,
+  ветка `codex/foundational-owner-repairs`, исходный HEAD `5d99b26d`. Чужие
+  dirty screenshot/control-case артефакты сохранены и не включены в commits.
+- Найдена свежая P0 потеря данных: causal orchestrator был убит OOM в
+  `06:23:52`, `07:04:58`, `07:06:02 UTC`, потому что перечитывал terminal
+  observations и работал почти у лимита 160M.
+- Узкий repair `285831ee`: loader исключает только
+  `terminal_observation_ids`, pending retries сохраняются; измеренный cgroup
+  headroom поднят до 192M. Heating, remaining heat, selector, filters, sizing,
+  owner и TP не менялись.
+- P0 boundary: `2026-08-20T07:10:52Z`. Backup:
+  `/opt/weather-hunt/backups/causal-hotpath-p0-20260820T071052Z`.
+- Два isolated canary и последующие штатные запуски успешны; новых kernel OOM
+  после boundary нет. Старые OOM остаются в 24-hour topology window, поэтому
+  общий topology честно `NO_EVIDENCE`, а не `PROVEN`.
+
+## 2026-08-20 — Edge Receipt v1 accepted; stop before Stage 2
+
+- Пассивный Edge Receipt v1 реализован commits `ba5dfe9c`, `2ebc164b` и
+  зарегистрирован в runtime identity commit `1fcd69df`.
+- Boundary: `2026-08-20T07:25:54.632622+00:00`. Backup:
+  `/opt/weather-hunt/backups/edge-receipt-v1-20260820T072135Z`.
+- Edge читает proposal board, canonical owner, authority и atomic book, но
+  пишет только в `outputs/edge_receipt_v1`. Owner/service/code не читают Edge;
+  reverse dependency отсутствует. Safety:
+  `paper_only=true`, `shadow_only=true`, `decision_influence=false`,
+  `fail_open_for_paper_entry=true`.
+- Storage: append-only `journal_YYYY-MM-DD.jsonl`, compact `state.json`,
+  reproducible `latest.json/latest.md`, отдельный `health.json`.
+- 83 исходных строки были импортированы только как historical diagnostics;
+  они не стали forward proof. Два natural no-signal controls записаны для
+  KMIA и MPMG без позиции.
+- Два natural signal canary после boundary прошли:
+  `OEJN|2026-08-20|38 YES` (`07:26:26 UTC`) и
+  `FACT|2026-08-20|16 YES` (`07:29:07 UTC`). Оба получили видимый
+  `WAITING_SETTLEMENT_AUTHORITY`, совпадающий с proposal board; Edge не добавил
+  rejection и не создал позицию. Два повторных запуска оставили по одному
+  journal event на receipt (`1 -> 1`).
+- Fail-open server canary со сломанным owner JSON создал видимый
+  `RECEIPT_ERROR`, `paper_entry_blocked=false`; canonical owner SHA-256 до и
+  после одинаковый:
+  `c7c5865632158c3fb8268d50bb43a5caf8a6a7775e8bd96344ca671853c693f0`.
+- Edge учитывает reprice/TP только при полном bid depth; графическая цена без
+  depth не считается исполнением. Realized paper TP, open mark и official
+  settlement остаются отдельными полями.
+- Targeted Edge suite: `12 passed`; runtime identity/topology targeted:
+  `52 passed`; полный suite: `6171 passed, 29 skipped, 180 subtests`.
+- Runtime code identity: `374/374 PROVEN`; canonical mismatch=0,
+  not registered=0, failed last run=0. RAM available около 2.5 GiB, swap около
+  70 MiB/2 GiB, disk 74% / 21 GiB free. Edge/causal path+timer active.
+- Полный Dale Proof:
+  `docs/EDGE_RECEIPT_V1_DALE_PROOF_2026-08-20.md`.
+- Stage 2 не начинался. Следующая сессия должна сначала перечитать этот handoff
+  и proof, проверить свежие forward receipts/health, и только отдельной
+  boundary начинать Stage 2 contracts. Live/orders/risk/Telegram остаются
+  выключенными.
