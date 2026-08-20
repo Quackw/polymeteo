@@ -1,0 +1,518 @@
+#!/usr/bin/env python3
+"""Passive, fail-open evidence receipts for the canonical paper lifecycle."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from datetime import datetime, timezone
+import hashlib
+import json
+from pathlib import Path
+import sys
+from typing import Any, Mapping
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+CONTRACT_SCHEMA = "edge_receipt_contract_v1"
+STATE_SCHEMA = "edge_receipt_state_v1"
+REPORT_SCHEMA = "edge_receipt_report_v1"
+RECEIPT_SCHEMA = "edge_receipt_v1"
+SAFETY = {
+    "paper_only": True,
+    "shadow_only": True,
+    "decision_influence": False,
+    "fail_open_for_paper_entry": True,
+    "live_changed": False,
+    "orders_sent": False,
+    "risk_changed": False,
+    "telegram_sent": False,
+}
+
+
+def canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def digest(value: Any) -> str:
+    return hashlib.sha256(canonical(value).encode()).hexdigest()
+
+
+def read_json(path: Path, default: Any = None) -> Any:
+    if not path.exists():
+        return default
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def atomic_json(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary.replace(path)
+
+
+def append_jsonl(path: Path, rows: list[Mapping[str, Any]]) -> None:
+    if not rows:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(canonical(row) + "\n")
+
+
+def parse_time(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError):
+        return None
+
+
+def load_contract(path: Path) -> tuple[dict[str, Any], str]:
+    value = read_json(path)
+    if not isinstance(value, dict) or value.get("schema_version") != CONTRACT_SCHEMA:
+        raise ValueError("edge receipt contract identity mismatch")
+    if value.get("safety") != SAFETY:
+        raise ValueError("edge receipt fail-open safety mismatch")
+    expected = {"ENTRY", "WAITING", "REJECTED", "EXPIRED", "OBSERVATION_ONLY", "RECEIPT_ERROR"}
+    if set(value.get("allowed_statuses") or []) != expected:
+        raise ValueError("edge receipt visible statuses mismatch")
+    return value, digest(value)
+
+
+def _unsigned(state: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in state.items() if key != "state_integrity_sha256"}
+
+
+def seal(state: Mapping[str, Any]) -> dict[str, Any]:
+    value = _unsigned(state)
+    return {**value, "state_integrity_sha256": digest(value)}
+
+
+def validate_state(state: Mapping[str, Any], contract_sha256: str) -> dict[str, Any]:
+    if state.get("schema_version") != STATE_SCHEMA or state.get("contract_sha256") != contract_sha256:
+        raise ValueError("edge receipt state identity mismatch")
+    if state.get("safety") != SAFETY or parse_time(state.get("activation_boundary_utc")) is None:
+        raise ValueError("edge receipt state safety or boundary mismatch")
+    if state.get("state_integrity_sha256") != digest(_unsigned(state)):
+        raise ValueError("edge receipt state integrity mismatch")
+    return dict(state)
+
+
+def _policy(card: Mapping[str, Any]) -> tuple[str | None, Mapping[str, Any]]:
+    policies = card.get("execution_policies") or {}
+    if not isinstance(policies, Mapping) or not policies:
+        return None, {}
+    name = sorted(policies)[0]
+    value = policies.get(name)
+    return name, value if isinstance(value, Mapping) else {}
+
+
+def signal_id(card: Mapping[str, Any]) -> str:
+    selection = card.get("selection") or {}
+    return digest({
+        "station": str(card.get("station") or "").upper(),
+        "local_date": str(card.get("local_date") or ""),
+        "event_slug": str(card.get("event_slug") or ""),
+        "signal_generation_id": selection.get("capture_generation_id"),
+        "target_token_id": card.get("token_id"),
+        "side": card.get("side"),
+    })
+
+
+def economic_event_id(row: Mapping[str, Any]) -> str:
+    return "|".join((
+        str(row.get("station") or "").upper(),
+        str(row.get("local_date") or ""),
+        str(row.get("event_slug") or ""),
+    ))
+
+
+def _owner_receipt_index(owner: Mapping[str, Any]) -> dict[tuple[str, str, str, str], Mapping[str, Any]]:
+    result = {}
+    for row in (owner.get("receipts") or {}).values():
+        if not isinstance(row, Mapping):
+            continue
+        key = (
+            str(row.get("station") or "").upper(), str(row.get("local_date") or ""),
+            str(row.get("event_slug") or ""), str(row.get("token_id") or ""),
+        )
+        result[key] = row
+    return result
+
+
+def _status(card: Mapping[str, Any], owner_receipt: Mapping[str, Any] | None) -> tuple[str, str]:
+    if owner_receipt:
+        decision = str(owner_receipt.get("decision") or "")
+        if decision in {"ACCEPTED_NEW_POSITION", "ACCEPTED_REPLACEMENT"}:
+            return "ENTRY", decision
+        if decision == "WAITING_OWNER_ENTRY":
+            return "WAITING", str(owner_receipt.get("reason") or decision)
+        if decision == "REJECTED":
+            return "REJECTED", str(owner_receipt.get("reason") or decision)
+    _, policy = _policy(card)
+    source = str(policy.get("status") or "")
+    if "EXPIRED" in source:
+        return "EXPIRED", source
+    if "WAITING" in source or source == "OWNER_PROPOSAL_READY":
+        return "WAITING", source or "owner_decision_not_observed"
+    return "OBSERVATION_ONLY", source or "no_owner_candidate_status"
+
+
+def _depth(rows: Any) -> float | None:
+    values = [float(row.get("size")) for row in (rows or []) if isinstance(row, Mapping) and row.get("size") is not None]
+    return round(sum(values), 8) if values else None
+
+
+def _best(rows: Any, *, bid: bool) -> float | None:
+    values = [float(row.get("price")) for row in (rows or []) if isinstance(row, Mapping) and row.get("price") is not None]
+    if not values:
+        return None
+    return max(values) if bid else min(values)
+
+
+def build_receipt(
+    card: Mapping[str, Any], owner: Mapping[str, Any], *, boundary: datetime,
+    baseline_signal_ids: set[str], captured_at: datetime,
+) -> dict[str, Any]:
+    required = ("station", "local_date", "event_slug", "token_id")
+    if any(not card.get(key) for key in required):
+        raise ValueError("signal identity incomplete")
+    selection = card.get("selection") or {}
+    authority = selection.get("source_authority_receipt") or {}
+    evidence = card.get("proposal_evidence") or {}
+    crossing = evidence.get("crossing_assessment") or {}
+    remaining = crossing.get("remaining_gain") or {}
+    policy_name, policy = _policy(card)
+    proposal_entry = policy.get("entry") or {}
+    key = (
+        str(card.get("station") or "").upper(), str(card.get("local_date") or ""),
+        str(card.get("event_slug") or ""), str(card.get("token_id") or ""),
+    )
+    owner_receipt = _owner_receipt_index(owner).get(key)
+    status, reason = _status(card, owner_receipt)
+    entry = (owner_receipt or {}).get("entry") or proposal_entry
+    observed_at = parse_time(selection.get("weather_observed_at_utc"))
+    sid = signal_id(card)
+    forward = sid not in baseline_signal_ids and observed_at is not None and observed_at > boundary
+    cohort = "FORWARD" if forward else "HISTORICAL_DIAGNOSTIC"
+    asks = list(entry.get("asks_top") or proposal_entry.get("asks_top") or [])
+    bids = list(entry.get("bids_top") or proposal_entry.get("bids_top") or [])
+    best_ask, best_bid = _best(asks, bid=False), _best(bids, bid=True)
+    shares = entry.get("shares")
+    minimum = entry.get("order_min_size") or proposal_entry.get("order_min_size")
+    total = entry.get("total_cost_usd")
+    positions = owner.get("positions") or {}
+    position = positions.get(f"{key[0]}|{key[1]}") or {}
+    if position and str(position.get("token_id") or "") != key[3]:
+        position = {}
+    tranches = position.get("tranches") or {}
+    official = position.get("official_settlement")
+    return {
+        "schema_version": RECEIPT_SCHEMA,
+        "receipt_id": sid,
+        "economic_event_id": economic_event_id(card),
+        "cohort_type": cohort,
+        "eligible_for_profit_proof": forward,
+        "captured_at_utc": captured_at.isoformat(),
+        "identity": {
+            "station": key[0], "local_date": key[1], "event_slug": key[2],
+            "signal_observed_at_utc": selection.get("weather_observed_at_utc"),
+            "signal_received_at_utc": selection.get("source_received_at_utc"),
+            "signal_generation_id": selection.get("capture_generation_id"),
+            "authority_generation_id": authority.get("capture_generation_id"),
+            "book_generation_id": entry.get("capture_generation_id") or proposal_entry.get("capture_generation_id"),
+            "target_token_id": key[3],
+        },
+        "weather": {
+            "authorized_maximum_c": authority.get("authorized_max_c"),
+            "authorized_maximum_basis": authority.get("basis"),
+            "current_temperature_c": crossing.get("observed_max_c"),
+            "previous_temperature_c": None,
+            "elapsed_seconds": None,
+            "temperature_delta_c": None,
+            "heating_rate_c_per_hour": None,
+            "heating_verdict": crossing.get("heating_verdict"),
+            "running_maximum_c": crossing.get("observed_max_c"),
+            "remaining_heat_low_c": remaining.get("low_c"),
+            "remaining_heat_median_c": remaining.get("median_c"),
+            "remaining_heat_high_c": remaining.get("high_c"),
+            "remaining_heat_source_timestamp_utc": remaining.get("source_observed_at_utc"),
+            "causal_clock_utc": remaining.get("computed_at_utc") or selection.get("selected_at_utc"),
+            "local_day_phase": remaining.get("phase_band"),
+            "evidence_grade": {
+                "authorized_maximum": "PROVEN" if authority.get("authorized_max_c") is not None else "NO_EVIDENCE",
+                "heating_verdict": "PROVEN" if crossing.get("heating_verdict") else "NO_EVIDENCE",
+                "previous_temperature_and_rate": "NO_EVIDENCE",
+                "remaining_heat": remaining.get("status") or "NO_EVIDENCE",
+            },
+        },
+        "selection": {
+            "current_reached_bucket_interval_c": crossing.get("current_bucket_interval_c"),
+            "exact_next_bucket": card.get("target_bucket_label"),
+            "exact_next_bucket_interval_c": crossing.get("next_bucket_interval_c") or card.get("target_bucket_interval_c"),
+            "distance_to_next_boundary_c": crossing.get("exact_boundary_distance_c"),
+            "target_token_id": key[3], "side": card.get("side"),
+            "crossing_status": crossing.get("status"),
+            "selection_reasons": list(crossing.get("reasons") or []),
+            "price_used_for_selection": False,
+            "proposal_class": selection.get("proposal_class"),
+            "formula_version": selection.get("formula_version"),
+        },
+        "causal_book": {
+            "quote_timestamp_utc": entry.get("quote_captured_at_utc") or proposal_entry.get("quote_captured_at_utc"),
+            "best_bid": best_bid, "best_ask": best_ask,
+            "top_bid_ladder": bids, "top_ask_ladder": asks,
+            "bid_depth_shares": _depth(bids), "ask_depth_shares": _depth(asks),
+            "spread": round(best_ask - best_bid, 8) if best_ask is not None and best_bid is not None else None,
+            "minimum_shares": minimum,
+            "adaptive_size_used": bool(total is not None and float(total) > 1.0 and shares is not None and minimum is not None and float(shares) >= float(minimum)),
+            "shares": shares, "average_ask_vwap": entry.get("average_price"),
+            "fee_usd": entry.get("fee_usd"), "slippage_usd": entry.get("slippage_usd"),
+            "total_paper_cost_usd": total, "book_hash": entry.get("book_hash") or proposal_entry.get("book_hash"),
+            "execution_policy": policy_name,
+        },
+        "decision": {"status": status, "reason": reason, "owner_receipt_id": (owner_receipt or {}).get("receipt_id")},
+        "outcome": {
+            "first_market_reprice_timestamp_utc": position.get("first_market_reprice_timestamp_utc"),
+            "lead_time_seconds": position.get("lead_time_seconds"),
+            "price_at_first_reprice": position.get("price_at_first_reprice"),
+            "maximum_executable_bid": position.get("maximum_executable_bid"),
+            "maximum_executable_tp": position.get("maximum_executable_tp"),
+            "exit_depth": position.get("exit_depth"),
+            "tp25_timestamp_utc": (tranches.get("TP25") or {}).get("closed_at_utc"),
+            "tp50_timestamp_utc": (tranches.get("TP50") or {}).get("closed_at_utc"),
+            "tp90_timestamp_utc": (tranches.get("TP90") or {}).get("closed_at_utc"),
+            "paper_exit": position.get("upgrade_history"),
+            "realized_paper_tp_pnl_after_costs_usd": position.get("realized_paper_tp_usd"),
+            "maximum_favorable_excursion": position.get("maximum_favorable_excursion"),
+            "maximum_adverse_excursion": position.get("maximum_adverse_excursion"),
+            "official_settlement": official,
+            "winning_bucket": (official or {}).get("official_daily_max_c") if isinstance(official, Mapping) else None,
+            "official_hold_result_usd": (official or {}).get("realized_pnl_usd") if isinstance(official, Mapping) else None,
+            "executable_tp_requires_bid_depth": True,
+        },
+        "safety": dict(SAFETY),
+    }
+
+
+def _receipt_error(card: Mapping[str, Any], error: Exception, captured_at: datetime) -> dict[str, Any]:
+    identity = {key: card.get(key) for key in ("station", "local_date", "event_slug", "token_id")}
+    return {
+        "schema_version": RECEIPT_SCHEMA,
+        "receipt_id": digest({"error": identity, "at": captured_at.isoformat()}),
+        "economic_event_id": economic_event_id(card),
+        "cohort_type": "FORWARD",
+        "eligible_for_profit_proof": False,
+        "captured_at_utc": captured_at.isoformat(),
+        "identity": identity,
+        "decision": {"status": "RECEIPT_ERROR", "reason": f"{type(error).__name__}: {error}"},
+        "safety": dict(SAFETY),
+    }
+
+
+def _authority_controls(authority: Mapping[str, Any], signal_events: set[str], *, boundary: datetime) -> list[dict[str, Any]]:
+    generated = parse_time(authority.get("generated_at_utc"))
+    forward = generated is not None and generated > boundary
+    controls = []
+    for row in authority.get("rows") or []:
+        if not isinstance(row, Mapping):
+            continue
+        event_id = economic_event_id(row)
+        if not all(event_id.split("|")) or event_id in signal_events:
+            continue
+        source = row.get("source_authority") or {}
+        controls.append({
+            "schema_version": RECEIPT_SCHEMA,
+            "receipt_id": digest({"control": event_id, "boundary": boundary.isoformat()}),
+            "economic_event_id": event_id,
+            "cohort_type": "NO_SIGNAL_CONTROL" if forward else "HISTORICAL_DIAGNOSTIC",
+            "eligible_for_profit_proof": forward,
+            "captured_at_utc": authority.get("generated_at_utc"),
+            "identity": {
+                "station": row.get("station"), "local_date": row.get("local_date"),
+                "event_slug": row.get("event_slug"), "signal_observed_at_utc": None,
+                "signal_generation_id": None, "authority_generation_id": row.get("capture_generation_id"),
+                "book_generation_id": (row.get("book_coverage") or {}).get("capture_generation_id"),
+                "target_token_id": None,
+            },
+            "weather": {
+                "authorized_maximum_c": source.get("authorized_max_c"),
+                "authorized_maximum_basis": source.get("basis"),
+                "running_maximum_c": source.get("running_max_c"),
+                "evidence_grade": row.get("verdict") or "NO_EVIDENCE",
+            },
+            "selection": None, "causal_book": None,
+            "decision": {"status": "OBSERVATION_ONLY", "reason": "no_canonical_signal_observed"},
+            "outcome": {"official_settlement": None, "realized_paper_tp_pnl_after_costs_usd": None},
+            "safety": dict(SAFETY),
+        })
+    return controls
+
+
+def initialize_state(contract_sha256: str, proposal_board: Mapping[str, Any], *, reference: datetime) -> dict[str, Any]:
+    baseline = sorted(signal_id(card) for card in proposal_board.get("cards") or [] if isinstance(card, Mapping))
+    return seal({
+        "schema_version": STATE_SCHEMA, "contract_sha256": contract_sha256,
+        "activation_boundary_utc": reference.isoformat(), "baseline_signal_ids": baseline,
+        "receipts": {}, "seen_event_ids": [], "recent_errors": [],
+        "cumulative": {"signals_seen": 0, "controls_seen": 0, "receipt_errors": 0, "status_counts": {}},
+        "updated_at_utc": reference.isoformat(), "safety": dict(SAFETY),
+    })
+
+
+def process_cycle(
+    proposal_board: Mapping[str, Any], owner: Mapping[str, Any], authority: Mapping[str, Any],
+    state: Mapping[str, Any], contract: Mapping[str, Any], contract_sha256: str, *, reference: datetime,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    current = validate_state(state, contract_sha256)
+    boundary = parse_time(current["activation_boundary_utc"]); assert boundary
+    baseline = set(current.get("baseline_signal_ids") or [])
+    receipts = dict(current.get("receipts") or {})
+    seen = list(current.get("seen_event_ids") or [])
+    seen_set = set(seen)
+    errors = list(current.get("recent_errors") or [])
+    cumulative = dict(current.get("cumulative") or {})
+    statuses = Counter(cumulative.get("status_counts") or {})
+    journal: list[dict[str, Any]] = []
+    signal_events = set()
+    candidates = [card for card in proposal_board.get("cards") or [] if isinstance(card, Mapping)]
+    for card in candidates:
+        signal_events.add(economic_event_id(card))
+        try:
+            receipt = build_receipt(card, owner, boundary=boundary, baseline_signal_ids=baseline, captured_at=reference)
+        except Exception as error:
+            receipt = _receipt_error(card, error, reference)
+            errors.append(receipt)
+            cumulative["receipt_errors"] = int(cumulative.get("receipt_errors") or 0) + 1
+        rid = receipt["receipt_id"]
+        previous = receipts.get(rid)
+        if previous is not None:
+            receipt["captured_at_utc"] = previous.get("captured_at_utc") or receipt["captured_at_utc"]
+        receipts[rid] = receipt
+        fingerprint_receipt = {key: value for key, value in receipt.items() if key != "captured_at_utc"}
+        fingerprint = digest(fingerprint_receipt)
+        event_id = digest({"receipt_id": rid, "fingerprint": fingerprint})
+        if event_id not in seen_set:
+            seen.append(event_id); seen_set.add(event_id)
+            event_name = "CONTROL_CAPTURED" if receipt.get("cohort_type") == "NO_SIGNAL_CONTROL" else (
+                "ENTRY_FILLED" if (receipt.get("decision") or {}).get("status") == "ENTRY" else "PROPOSAL_CREATED")
+            journal.append({"event_id": event_id, "event": event_name, "recorded_at_utc": reference.isoformat(), "receipt": receipt})
+            if previous is None:
+                cumulative["signals_seen"] = int(cumulative.get("signals_seen") or 0) + 1
+                statuses[(receipt.get("decision") or {}).get("status") or "RECEIPT_ERROR"] += 1
+    for receipt in _authority_controls(authority, signal_events, boundary=boundary):
+        rid = receipt["receipt_id"]
+        if rid in receipts:
+            continue
+        receipts[rid] = receipt
+        event_id = digest({"receipt_id": rid, "cohort": receipt["cohort_type"]})
+        if event_id not in seen_set:
+            seen.append(event_id); seen_set.add(event_id)
+            journal.append({"event_id": event_id, "event": "CONTROL_CAPTURED", "recorded_at_utc": reference.isoformat(), "receipt": receipt})
+        cumulative["controls_seen"] = int(cumulative.get("controls_seen") or 0) + 1
+        statuses["OBSERVATION_ONLY"] += 1
+    limits = contract["state_limits"]
+    ordered = sorted(receipts.values(), key=lambda row: str(row.get("captured_at_utc") or ""))[-int(limits["recent_receipts"]):]
+    next_state = seal({
+        **_unsigned(current), "receipts": {row["receipt_id"]: row for row in ordered},
+        "seen_event_ids": seen[-int(limits["seen_event_ids"]):],
+        "recent_errors": errors[-int(limits["recent_errors"]):],
+        "cumulative": {**cumulative, "status_counts": dict(sorted(statuses.items()))},
+        "updated_at_utc": reference.isoformat(), "safety": dict(SAFETY),
+    })
+    return next_state, journal
+
+
+def report(state: Mapping[str, Any], *, reference: datetime) -> dict[str, Any]:
+    receipts = list((state.get("receipts") or {}).values())
+    forward = [row for row in receipts if row.get("cohort_type") == "FORWARD"]
+    controls = [row for row in receipts if row.get("cohort_type") == "NO_SIGNAL_CONTROL"]
+    historical = [row for row in receipts if row.get("cohort_type") == "HISTORICAL_DIAGNOSTIC"]
+    statuses = Counter((row.get("decision") or {}).get("status") for row in receipts)
+    return {
+        "schema_version": REPORT_SCHEMA, "generated_at_utc": reference.isoformat(),
+        "activation_boundary_utc": state.get("activation_boundary_utc"),
+        "summary": {
+            "recent_receipts": len(receipts), "forward": len(forward),
+            "no_signal_controls": len(controls), "historical_diagnostics": len(historical),
+            "status_counts": dict(sorted(statuses.items())),
+            "receipt_errors": statuses.get("RECEIPT_ERROR", 0),
+        },
+        "forward_receipts": forward, "no_signal_controls": controls,
+        "historical_diagnostics": historical, "health": {
+            "status": "PROVEN" if not statuses.get("RECEIPT_ERROR") else "NO_EVIDENCE",
+            "fail_open_for_paper_entry": True,
+            "decision_influence": False,
+            "recent_errors": state.get("recent_errors") or [],
+        }, "safety": dict(SAFETY),
+    }
+
+
+def markdown(value: Mapping[str, Any]) -> str:
+    summary = value["summary"]
+    lines = [
+        "# Edge Receipt v1", "",
+        f"Граница активации: `{value.get('activation_boundary_utc')}`", "",
+        f"Новых forward-карточек: **{summary['forward']}**", 
+        f"Контрольных дней без сигнала: **{summary['no_signal_controls']}**",
+        f"Исторических диагностик: **{summary['historical_diagnostics']}**",
+        f"Ошибок записи: **{summary['receipt_errors']}**", "",
+        "Карточка только измеряет уже принятое решение. Она не выбирает корзину, не меняет размер и не блокирует paper-вход.",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def record_global_error(output_dir: Path, error: Exception, *, reference: datetime) -> None:
+    row = {
+        "event_id": digest({"global_error": str(error), "at": reference.isoformat()}),
+        "event": "RECEIPT_ERROR", "recorded_at_utc": reference.isoformat(),
+        "status": "RECEIPT_ERROR", "reason": f"{type(error).__name__}: {error}",
+        "paper_entry_blocked": False, "safety": dict(SAFETY),
+    }
+    append_jsonl(output_dir / f"errors_{reference.date().isoformat()}.jsonl", [row])
+    atomic_json(output_dir / "health.json", row)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--contract", type=Path, default=ROOT / "config/edge_receipt_v1.json")
+    parser.add_argument("--proposal-board", type=Path, default=ROOT / "outputs/single_owner_proposal_board_v2/latest.json")
+    parser.add_argument("--owner-state", type=Path, default=ROOT / "outputs/single_owner_lifecycle_v2/state.json")
+    parser.add_argument("--authority", type=Path, default=ROOT / "outputs/weather_source_authority_audit_v1/latest.json")
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/edge_receipt_v1")
+    parser.add_argument("--initialize", action="store_true")
+    args = parser.parse_args(); now = datetime.now(timezone.utc)
+    try:
+        contract, contract_sha = load_contract(args.contract)
+        proposal = read_json(args.proposal_board, {"cards": []})
+        owner = read_json(args.owner_state, {"receipts": {}, "positions": {}})
+        authority = read_json(args.authority, {"rows": []})
+        state_path = args.output_dir / "state.json"
+        if args.initialize:
+            if state_path.exists():
+                raise ValueError("refusing to overwrite edge receipt state")
+            state = initialize_state(contract_sha, proposal, reference=now)
+        else:
+            state = read_json(state_path)
+            if not isinstance(state, Mapping):
+                raise ValueError("edge receipt state missing; initialize first")
+        state, events = process_cycle(proposal, owner, authority, state, contract, contract_sha, reference=now)
+        latest = report(state, reference=now)
+        append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events)
+        atomic_json(state_path, state); atomic_json(args.output_dir / "latest.json", latest)
+        (args.output_dir / "latest.md").write_text(markdown(latest), encoding="utf-8")
+        atomic_json(args.output_dir / "health.json", latest["health"])
+        print(canonical({"events": len(events), **latest["summary"], **SAFETY}))
+        return 0
+    except Exception as error:
+        record_global_error(args.output_dir, error, reference=now)
+        print(canonical({"status": "RECEIPT_ERROR", "paper_entry_blocked": False, "reason": str(error), **SAFETY}))
+        return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

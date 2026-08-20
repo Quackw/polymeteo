@@ -1,0 +1,11 @@
+[Unit]
+Description=Bounded fallback refresh for Edge Receipt v1
+
+[Timer]
+OnBootSec=4min
+OnUnitInactiveSec=5min
+AccuracySec=20s
+Unit=weather-edge-receipt-v1.service
+
+[Install]
+WantedBy=timers.target

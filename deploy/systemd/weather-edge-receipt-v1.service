@@ -1,0 +1,28 @@
+[Unit]
+Description=Build passive fail-open Edge Receipt v1
+After=weather-single-owner-lifecycle-v2.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/edge_receipt_v1/state.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/edge_receipt_v1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_edge_receipt_v1.py
+TimeoutStartSec=45
+Nice=19
+CPUQuota=5%
+MemoryMax=96M
+MemorySwapMax=16M
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_edge_receipt_v1.py /opt/weather-hunt/new-chat/config/edge_receipt_v1.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/latest.json /opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2/state.json /opt/weather-hunt/new-chat/outputs/weather_source_authority_audit_v1/latest.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/edge_receipt_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

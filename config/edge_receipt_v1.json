@@ -1,0 +1,27 @@
+{
+  "schema_version": "edge_receipt_contract_v1",
+  "contract_id": "EDGE_RECEIPT_V1",
+  "state_limits": {
+    "recent_receipts": 500,
+    "seen_event_ids": 5000,
+    "recent_errors": 100
+  },
+  "allowed_statuses": [
+    "ENTRY",
+    "WAITING",
+    "REJECTED",
+    "EXPIRED",
+    "OBSERVATION_ONLY",
+    "RECEIPT_ERROR"
+  ],
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "fail_open_for_paper_entry": true,
+    "live_changed": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  }
+}
