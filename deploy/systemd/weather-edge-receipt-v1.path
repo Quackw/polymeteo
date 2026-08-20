@@ -5,6 +5,7 @@ Description=Watch canonical owner inputs for Edge Receipt v1
 PathChanged=/opt/weather-hunt/new-chat/outputs/single_owner_proposal_board_v2/latest.json
 PathChanged=/opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2/state.json
 PathChanged=/opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/results.jsonl
 Unit=weather-edge-receipt-v1.service
 
 [Install]

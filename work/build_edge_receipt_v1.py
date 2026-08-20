@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from datetime import datetime, timezone
+import gzip
 import hashlib
 import json
 from pathlib import Path
@@ -29,6 +30,8 @@ SAFETY = {
     "risk_changed": False,
     "telegram_sent": False,
 }
+OPERATIONAL_HIGH_SCHEMA = "operational_high_edge_receipt_v1"
+OPERATIONAL_HIGH_STATIONS = {"ZHHH"}
 
 
 def canonical(value: Any) -> str:
@@ -59,6 +62,36 @@ def append_jsonl(path: Path, rows: list[Mapping[str, Any]]) -> None:
     with path.open("a", encoding="utf-8") as handle:
         for row in rows:
             handle.write(canonical(row) + "\n")
+
+
+def read_jsonl_tail(path: Path, offset: int) -> tuple[list[dict[str, Any]], int]:
+    """Read only complete new rows; an incomplete EOF row is retried next cycle."""
+    if not path.exists():
+        return [], 0
+    size = path.stat().st_size
+    if offset < 0 or offset > size:
+        offset = size
+    rows: list[dict[str, Any]] = []
+    cursor = offset
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        while True:
+            start = handle.tell()
+            raw = handle.readline()
+            if not raw:
+                cursor = handle.tell()
+                break
+            if not raw.endswith(b"\n"):
+                cursor = start
+                break
+            cursor = handle.tell()
+            try:
+                value = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if isinstance(value, dict):
+                rows.append(value)
+    return rows, cursor
 
 
 def parse_time(value: Any) -> datetime | None:
@@ -205,6 +238,122 @@ def _executable_bid_vwap(quote: Mapping[str, Any], shares: float) -> tuple[float
         if remaining <= 1e-9:
             return round(proceeds / shares, 8), round(depth, 8)
     return None
+
+
+def _ask_cost(quote: Mapping[str, Any], shares: float) -> dict[str, Any]:
+    remaining, cost = shares, 0.0
+    asks = sorted(
+        (row for row in quote.get("asks_top") or [] if isinstance(row, Mapping)),
+        key=lambda row: float(row.get("price") or 0),
+    )
+    for row in asks:
+        price, size = float(row.get("price") or 0), float(row.get("size") or 0)
+        if price <= 0 or size <= 0:
+            continue
+        take = min(remaining, size); cost += take * price; remaining -= take
+        if remaining <= 1e-9:
+            return {"fully_filled": True, "shares": shares, "average_ask_vwap": round(cost / shares, 8),
+                    "gross_cost_usd": round(cost, 8)}
+    return {"fully_filled": False, "shares": round(shares - remaining, 8),
+            "average_ask_vwap": None, "gross_cost_usd": round(cost, 8)}
+
+
+def _market_role(event: Mapping[str, Any], bucket: float, side: str) -> Mapping[str, Any] | None:
+    matches = [row for row in event.get("market_ladder") or [] if isinstance(row, Mapping)
+               and _number(row.get("bucket_normalized_c")) == bucket and str(row.get("side")) == side]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _role_receipt(name: str, quote: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not quote:
+        return {"role": name, "status": "NO_EVIDENCE", "reason": "exact_bucket_side_missing"}
+    minimum = _number(quote.get("order_min_size"))
+    one_dollar = dict(quote.get("fill_1usd") or {})
+    min_fill = _ask_cost(quote, minimum) if minimum and minimum > 0 else None
+    min_cost = (min_fill or {}).get("gross_cost_usd")
+    return {
+        "role": name, "status": "PROVEN_CAUSAL_BOOK", "bucket_label": quote.get("bucket_label"),
+        "bucket_interval_c": quote.get("bucket_interval_c"), "side": quote.get("side"),
+        "token_id": quote.get("token_id"), "quote_timestamp_utc": quote.get("captured_at_utc"),
+        "capture_generation_id": quote.get("capture_generation_id"), "best_bid": quote.get("best_bid"),
+        "best_ask": quote.get("best_ask"), "top_bid_ladder": quote.get("bids_top") or [],
+        "top_ask_ladder": quote.get("asks_top") or [], "bid_depth_usd": quote.get("bid_depth_usd"),
+        "ask_depth_usd": quote.get("ask_depth_usd"), "spread": quote.get("spread"),
+        "minimum_shares": minimum, "one_dollar_fill": one_dollar,
+        "minimum_shares_fill": min_fill,
+        "adaptive_size_required": bool(min_cost is not None and min_cost > 1.0),
+        "adaptive_size_within_frozen_cap": bool(min_cost is not None and min_cost <= 5.25),
+        "book_hash": quote.get("book_hash"), "price_used_for_selection": False,
+    }
+
+
+def build_operational_high_receipt(result: Mapping[str, Any], *, boundary: datetime,
+                                   captured_at: datetime) -> dict[str, Any]:
+    if result.get("status") != "PROVEN" or not result.get("artifact"):
+        raise ValueError("operational high atomic evidence is not proven")
+    artifact = Path(str(result["artifact"]))
+    with gzip.open(artifact, "rt", encoding="utf-8") as handle:
+        bundle = json.load(handle)
+    request = bundle.get("request") or {}
+    station = str(request.get("station") or "").upper()
+    if station not in OPERATIONAL_HIGH_STATIONS:
+        raise ValueError("station is outside operational-high receipt scope")
+    events = [row for row in (bundle.get("atomic_probability_passport") or {}).get("events") or []
+              if isinstance(row, Mapping) and str(row.get("icao") or "").upper() == station
+              and str(row.get("local_date") or "") == str(request.get("local_date") or "")]
+    if len(events) != 1:
+        raise ValueError("exact station-date atomic event missing or duplicate")
+    event = events[0]
+    generation = str(event.get("capture_generation_id") or "")
+    new_max = _number(request.get("new_max_native")); previous_max = _number(request.get("previous_max_native"))
+    observed = parse_time(request.get("observed_at_utc"))
+    if new_max is None or previous_max is None or observed is None or not generation:
+        raise ValueError("operational high identity incomplete")
+    roles = {
+        "YES_REACHED_EXACT": _role_receipt("YES_REACHED_EXACT", _market_role(event, new_max, "YES")),
+        "NO_PREVIOUS_EXACT": _role_receipt("NO_PREVIOUS_EXACT", _market_role(event, previous_max, "NO")),
+        "YES_EXACT_NEXT": _role_receipt("YES_EXACT_NEXT", _market_role(event, new_max + 1.0, "YES")),
+    }
+    role_generations = {row.get("capture_generation_id") for row in roles.values() if row.get("status") == "PROVEN_CAUSAL_BOOK"}
+    if role_generations != {generation}:
+        raise ValueError("operational high role generation mismatch")
+    forward = observed > boundary
+    rid = digest({"schema": OPERATIONAL_HIGH_SCHEMA, "request_id": request.get("request_id"),
+                  "capture_generation_id": generation})
+    return {
+        "schema_version": RECEIPT_SCHEMA, "receipt_subtype": OPERATIONAL_HIGH_SCHEMA,
+        "receipt_id": rid, "economic_event_id": economic_event_id({**request, "event_slug": event.get("event_slug")}),
+        "cohort_type": "FORWARD" if forward else "HISTORICAL_DIAGNOSTIC",
+        "eligible_for_profit_proof": False, "captured_at_utc": captured_at.isoformat(),
+        "identity": {"station": station, "local_date": request.get("local_date"),
+                     "event_slug": event.get("event_slug"), "signal_observed_at_utc": request.get("observed_at_utc"),
+                     "signal_received_at_utc": request.get("captured_at_utc"),
+                     "signal_generation_id": request.get("request_id"), "authority_generation_id": None,
+                     "book_generation_id": generation, "target_token_id": None},
+        "weather": {"operational_source": request.get("trigger_source"),
+                    "operational_source_role": "observation_only",
+                    "previous_operational_max_c": previous_max, "reached_operational_max_c": new_max,
+                    "reached_truth_status": "PROVISIONAL_REACHED_OBSERVED",
+                    "terminal_truth_status": "UNPROVEN", "official_daily_max_c": None,
+                    "local_day_max_provenance": request.get("local_day_max_provenance"),
+                    "strict_authority_confirmed_at_utc": None},
+        "market_roles": roles,
+        "decision": {"status": "OBSERVATION_ONLY", "reason": "operational_high_measurement_only"},
+        "economic_ownership": {"owner_created": False, "position_created": False,
+                               "may_observe_yes_or_no": True, "pnl_combined": False},
+        "outcome": {"first_market_reprice_timestamp_utc": None, "official_settlement": None,
+                    "realized_paper_tp_pnl_after_costs_usd": None},
+        "safety": dict(SAFETY),
+    }
 
 
 def update_market_outcome(
@@ -510,6 +659,59 @@ def process_cycle(
     return next_state, journal
 
 
+def process_operational_high_results(
+    rows: list[Mapping[str, Any]], state: Mapping[str, Any], contract: Mapping[str, Any],
+    contract_sha256: str, *, reference: datetime,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    current = validate_state(state, contract_sha256)
+    boundary = parse_time(current.get("operational_high_activation_boundary_utc")
+                          or current["activation_boundary_utc"]); assert boundary
+    receipts = dict(current.get("receipts") or {})
+    seen = list(current.get("seen_event_ids") or []); seen_set = set(seen)
+    errors = list(current.get("recent_errors") or [])
+    cumulative = dict(current.get("cumulative") or {})
+    statuses = Counter(cumulative.get("status_counts") or {})
+    events: list[dict[str, Any]] = []
+    for row in rows:
+        if str(row.get("station") or "").upper() not in OPERATIONAL_HIGH_STATIONS:
+            continue
+        try:
+            receipt = build_operational_high_receipt(row, boundary=boundary, captured_at=reference)
+        except Exception as error:
+            identity = {key: row.get(key) for key in ("station", "local_date", "request_id", "artifact")}
+            receipt = {
+                "schema_version": RECEIPT_SCHEMA, "receipt_subtype": OPERATIONAL_HIGH_SCHEMA,
+                "receipt_id": digest({"operational_high_error": identity}),
+                "economic_event_id": "|".join((str(row.get("station") or "").upper(),
+                                                str(row.get("local_date") or ""), "")),
+                "cohort_type": "FORWARD", "eligible_for_profit_proof": False,
+                "captured_at_utc": reference.isoformat(), "identity": identity,
+                "decision": {"status": "RECEIPT_ERROR", "reason": f"{type(error).__name__}: {error}"},
+                "paper_entry_blocked": False, "safety": dict(SAFETY),
+            }
+            errors.append(receipt)
+            cumulative["receipt_errors"] = int(cumulative.get("receipt_errors") or 0) + 1
+        rid = receipt["receipt_id"]
+        if rid in receipts:
+            continue
+        receipts[rid] = receipt
+        event_id = digest({"operational_high_receipt_id": rid})
+        if event_id not in seen_set:
+            seen.append(event_id); seen_set.add(event_id)
+            events.append({"event_id": event_id, "event": "OPERATIONAL_HIGH_OBSERVED",
+                           "recorded_at_utc": reference.isoformat(), "receipt": receipt})
+        cumulative["operational_highs_seen"] = int(cumulative.get("operational_highs_seen") or 0) + 1
+        statuses[(receipt.get("decision") or {}).get("status") or "RECEIPT_ERROR"] += 1
+    limits = contract["state_limits"]
+    ordered = sorted(receipts.values(), key=lambda value: str(value.get("captured_at_utc") or ""))[-int(limits["recent_receipts"]):]
+    next_state = seal({**_unsigned(current), "receipts": {row["receipt_id"]: row for row in ordered},
+                       "seen_event_ids": seen[-int(limits["seen_event_ids"]):],
+                       "recent_errors": errors[-int(limits["recent_errors"]):],
+                       "cumulative": {**cumulative, "status_counts": dict(sorted(statuses.items()))},
+                       "updated_at_utc": reference.isoformat(), "safety": dict(SAFETY)})
+    return next_state, events
+
+
 def report(state: Mapping[str, Any], *, reference: datetime) -> dict[str, Any]:
     receipts = list((state.get("receipts") or {}).values())
     forward = [row for row in receipts if row.get("cohort_type") == "FORWARD"]
@@ -567,6 +769,8 @@ def main() -> int:
     parser.add_argument("--owner-state", type=Path, default=ROOT / "outputs/single_owner_lifecycle_v2/state.json")
     parser.add_argument("--authority", type=Path, default=ROOT / "outputs/weather_source_authority_audit_v1/latest.json")
     parser.add_argument("--atomic", type=Path, default=ROOT / "outputs/atomic_probability_passport/latest.json")
+    parser.add_argument("--operational-high-results", type=Path,
+                        default=ROOT / "outputs/station_max_jump_atomic_v1/results.jsonl")
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/edge_receipt_v1")
     parser.add_argument("--initialize", action="store_true")
     args = parser.parse_args(); now = datetime.now(timezone.utc)
@@ -585,8 +789,22 @@ def main() -> int:
             state = read_json(state_path)
             if not isinstance(state, Mapping):
                 raise ValueError("edge receipt state missing; initialize first")
+        # Upgrading an existing runtime starts at EOF. Historical bundles stay
+        # diagnostics and are never silently relabelled as forward evidence.
+        if "operational_high_results_offset" not in state:
+            state = seal({**_unsigned(validate_state(state, contract_sha)),
+                          "operational_high_results_offset": (
+                              args.operational_high_results.stat().st_size
+                              if args.operational_high_results.exists() else 0),
+                          "operational_high_activation_boundary_utc": now.isoformat()})
         state, events = process_cycle(proposal, owner, authority, state, contract, contract_sha,
                                       reference=now, atomic=atomic)
+        operational_rows, operational_offset = read_jsonl_tail(
+            args.operational_high_results, int(state.get("operational_high_results_offset") or 0))
+        state, operational_events = process_operational_high_results(
+            operational_rows, state, contract, contract_sha, reference=now)
+        state = seal({**_unsigned(state), "operational_high_results_offset": operational_offset})
+        events.extend(operational_events)
         latest = report(state, reference=now)
         append_jsonl(args.output_dir / f"journal_{now.date().isoformat()}.jsonl", events)
         atomic_json(state_path, state); atomic_json(args.output_dir / "latest.json", latest)

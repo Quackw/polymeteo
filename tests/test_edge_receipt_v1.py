@@ -3,6 +3,7 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import hashlib
+import gzip
 import json
 from pathlib import Path
 import subprocess
@@ -216,3 +217,79 @@ def test_reprice_requires_full_executable_bid_depth_and_tracks_excursions():
     assert receipt["outcome"]["maximum_adverse_excursion"] == .8
     assert receipt["outcome"]["executable_reprice_evidence"] == "PROVEN_BID_DEPTH"
     assert len(events) == 1
+
+
+def operational_bundle(path, *, generation="g-wuhan-36"):
+    def quote(bucket, side, ask):
+        return {"bucket_normalized_c": float(bucket), "bucket_label": str(bucket),
+                "bucket_interval_c": {"low": bucket - .5, "high": bucket + .5},
+                "side": side, "token_id": f"{side.lower()}-{bucket}",
+                "captured_at_utc": (T0 + timedelta(minutes=2)).isoformat(),
+                "capture_generation_id": generation, "best_bid": max(0.01, ask - .02),
+                "best_ask": ask, "bids_top": [{"price": max(0.01, ask - .02), "size": 20}],
+                "asks_top": [{"price": ask, "size": 20}], "bid_depth_usd": 1,
+                "ask_depth_usd": 1, "spread": .02, "order_min_size": 5,
+                "fill_1usd": {"fully_filled": True, "shares": round(1 / ask, 8),
+                               "cost_usd": 1, "avg_price": ask}, "book_hash": f"book-{side}-{bucket}"}
+    request = {"station": "ZHHH", "local_date": "2026-08-20",
+               "request_id": "r-wuhan-36", "previous_max_native": 35,
+               "new_max_native": 36, "observed_at_utc": (T0 + timedelta(minutes=1)).isoformat(),
+               "captured_at_utc": (T0 + timedelta(minutes=1, seconds=10)).isoformat(),
+               "trigger_source": "wu_fast_current", "event_slug": None,
+               "local_day_max_provenance": {"status": "PROVEN"}}
+    ladder = [quote(35, "NO", .99), quote(36, "YES", .19), quote(37, "YES", .04)]
+    event = {"icao": "ZHHH", "local_date": "2026-08-20",
+             "event_slug": "highest-temperature-in-wuhan-on-august-20-2026",
+             "capture_generation_id": generation, "market_ladder": ladder}
+    payload = {"request": request, "validation": {"status": "PROVEN"},
+               "atomic_probability_passport": {"events": [event]}}
+    with gzip.open(path, "wt", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+
+
+def test_wuhan_operational_high_receipt_freezes_three_roles_without_trade(tmp_path):
+    cfg, sha = contract(); state = mod.initialize_state(sha, proposal(), reference=T0)
+    state = mod.seal({**mod._unsigned(state),
+                      "operational_high_activation_boundary_utc": T0.isoformat()})
+    artifact = tmp_path / "bundle.json.gz"; operational_bundle(artifact)
+    owner = {"positions": {"ZHHH|2026-08-20": {"side": "NO", "bucket": "32"}}}
+    before = hashlib.sha256(json.dumps(owner, sort_keys=True).encode()).hexdigest()
+    row = {"station": "ZHHH", "local_date": "2026-08-20", "status": "PROVEN",
+           "request_id": "r-wuhan-36", "artifact": str(artifact)}
+    state, events = mod.process_operational_high_results([row], state, cfg, sha,
+                                                         reference=T0 + timedelta(minutes=3))
+    receipt = next(iter(state["receipts"].values()))
+    assert receipt["cohort_type"] == "FORWARD" and receipt["eligible_for_profit_proof"] is False
+    assert receipt["weather"]["reached_truth_status"] == "PROVISIONAL_REACHED_OBSERVED"
+    assert receipt["weather"]["terminal_truth_status"] == "UNPROVEN"
+    assert set(receipt["market_roles"]) == {"YES_REACHED_EXACT", "NO_PREVIOUS_EXACT", "YES_EXACT_NEXT"}
+    assert receipt["market_roles"]["YES_REACHED_EXACT"]["token_id"] == "yes-36"
+    assert receipt["market_roles"]["NO_PREVIOUS_EXACT"]["token_id"] == "no-35"
+    assert receipt["market_roles"]["YES_EXACT_NEXT"]["token_id"] == "yes-37"
+    assert all(value["price_used_for_selection"] is False for value in receipt["market_roles"].values())
+    assert receipt["decision"] == {"status": "OBSERVATION_ONLY", "reason": "operational_high_measurement_only"}
+    assert receipt["economic_ownership"]["position_created"] is False
+    assert hashlib.sha256(json.dumps(owner, sort_keys=True).encode()).hexdigest() == before
+    assert events[0]["event"] == "OPERATIONAL_HIGH_OBSERVED"
+
+
+def test_wuhan_operational_high_is_idempotent_and_bundle_error_is_fail_open(tmp_path):
+    cfg, sha = contract(); state = mod.initialize_state(sha, proposal(), reference=T0)
+    artifact = tmp_path / "bundle.json.gz"; operational_bundle(artifact)
+    row = {"station": "ZHHH", "local_date": "2026-08-20", "status": "PROVEN",
+           "request_id": "r-wuhan-36", "artifact": str(artifact)}
+    state, first = mod.process_operational_high_results([row], state, cfg, sha,
+                                                        reference=T0 + timedelta(minutes=3))
+    state, second = mod.process_operational_high_results([row], state, cfg, sha,
+                                                         reference=T0 + timedelta(minutes=4))
+    assert len(first) == 1 and second == [] and len(state["receipts"]) == 1
+    broken = tmp_path / "broken.gz"; broken.write_text("broken")
+    error_row = {"station": "ZHHH", "local_date": "2026-08-20", "status": "PROVEN",
+                 "request_id": "r-broken", "artifact": str(broken)}
+    state, errors = mod.process_operational_high_results([error_row], state, cfg, sha,
+                                                         reference=T0 + timedelta(minutes=5))
+    receipt = [value for value in state["receipts"].values()
+               if (value.get("decision") or {}).get("status") == "RECEIPT_ERROR"][0]
+    assert receipt["paper_entry_blocked"] is False
+    assert receipt["safety"]["fail_open_for_paper_entry"] is True
+    assert errors[0]["event"] == "OPERATIONAL_HIGH_OBSERVED"
