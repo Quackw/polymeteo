@@ -1,0 +1,27 @@
+{
+  "schema_version": "canonical_core_contracts_activation_boundary_v1",
+  "boundary_id": "CANONICAL_CORE_CONTRACTS_V1_20260820T082905Z",
+  "activated_at_utc": "2026-08-20T08:29:05Z",
+  "stage": 2,
+  "mode": "READ_ONLY_ADAPTER_REPLAY",
+  "runtime_switched": false,
+  "forward_cohort_changed": false,
+  "model_changed": false,
+  "filters_added": false,
+  "owner_changed": false,
+  "execution_changed": false,
+  "sizing_changed": false,
+  "tp_changed": false,
+  "stage_3_started": false,
+  "reference_git_head_before_stage": "bb7deb70828bfaed31ff75f495111764d7bcd4b5",
+  "production_input_snapshot": "/private/tmp/polymeteo-stage2-20260820T0900Z/input",
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  }
+}

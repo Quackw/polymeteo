@@ -11724,3 +11724,34 @@ TG/live gates.
   и proof, проверить свежие forward receipts/health, и только отдельной
   boundary начинать Stage 2 contracts. Live/orders/risk/Telegram остаются
   выключенными.
+
+## 2026-08-20 — Stage 2 Canonical Core Contracts v1 accepted; stop before Stage 3
+
+- Stage 2 реализован только как read-only adapter/replay, без нового runtime
+  producer: восемь контрактов для source, authority, heating, selector,
+  proposal, execution, position и evidence.
+- Техническая boundary:
+  `CANONICAL_CORE_CONTRACTS_V1_20260820T082905Z`; `runtime_switched=false`.
+- Frozen-инварианты сохранены: формула, remaining heat, exact-next, bucket
+  rules, price/probability filters, sizing, TP и owner не менялись.
+- Selector копирует frozen bucket/token и фиксирует
+  `price_used_for_selection=false`; execution не выбирает градус.
+- Production replay на свежих копиях Server68: `16/16` карточек валидны,
+  `0` contract errors. Исходные proposal/owner/Edge SHA-256 до и после
+  одинаковы.
+- Два canary: FACT `2/2`, OEJN `5/5`. Корзины и исходные статусы сохранены.
+- Выявленный пробел старых данных — у `5/16` карточек нет
+  `source_received_at_utc` — стал видимым
+  `PARTIAL_MISSING_RECEIVED_AT`, но не новым rejection/filter.
+- Targeted suite: `40 passed`; полный suite:
+  `6179 passed, 29 skipped, 180 subtests passed`.
+- Runtime orientation сохранён: server68 `/opt/weather-hunt/new-chat`;
+  runtime identity остаётся `374/374 PROVEN`, прежние Edge/causal/proposal/
+  owner path/timer units active, disk 74% / 21G free.
+- Узкий snapshot/backup входов и replay:
+  `/private/tmp/polymeteo-stage2-20260820T0900Z`.
+- Полный Dale Proof:
+  `docs/CANONICAL_CORE_CONTRACTS_V1_DALE_PROOF_2026-08-20.md`.
+- Stage 3 не начат. Следующая работа — отдельный immutable ledger dual-write,
+  только после новой полной сверки, backup и отдельной boundary.
+- Live trading, real orders, risk и Telegram остаются выключенными.
