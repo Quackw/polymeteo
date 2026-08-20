@@ -51,6 +51,54 @@ def _num(value: Any) -> float | None:
     return parsed if math.isfinite(parsed) else None
 
 
+def _native_temperature_to_c(value: Any, unit: Any) -> float | None:
+    parsed = _num(value)
+    if parsed is None:
+        return None
+    return (parsed - 32.0) * 5.0 / 9.0 if str(unit or "").upper() == "F" else parsed
+
+
+def _settlement_conditioning_floor_c(
+    source_contract: Mapping[str, Any],
+    *,
+    station: str,
+    local_date: str,
+) -> tuple[float | None, str | None]:
+    """Return an identity-proven settlement high-water for measurement only.
+
+    A retained station-day maximum remains a true physical lower bound even
+    when the latest hourly observation has become stale.  Freshness and source
+    authority continue to decide whether new paper exposure is allowed; this
+    helper only prevents a nearby/operational maximum from silently changing
+    the probability support and current bucket.
+    """
+
+    raw = source_contract.get("wu_intraday_settlement_station_observation")
+    proof = raw if isinstance(raw, Mapping) else {}
+    retained_raw = proof.get("station_day_high_water_evidence")
+    retained = retained_raw if isinstance(retained_raw, Mapping) else {}
+    evidence = retained or proof
+    if evidence.get("settlement_source_identity_status") != "PROVEN":
+        return None, None
+    if evidence.get("settlement_query_matches_registry") is not True:
+        return None, None
+    if str(evidence.get("station") or proof.get("station") or "") != station:
+        return None, None
+    if str(evidence.get("local_date") or proof.get("local_date") or "") != local_date:
+        return None, None
+    value_c = _native_temperature_to_c(
+        evidence.get("station_day_max_native"),
+        evidence.get("native_unit") or proof.get("native_unit"),
+    )
+    if value_c is None:
+        return None, None
+    source = (
+        "wu_intraday_retained_settlement_high_water"
+        if retained else "wu_intraday_settlement_high_water"
+    )
+    return value_c, source
+
+
 def _dt(value: Any) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(str(value or "").replace("Z", "+00:00"))
@@ -439,9 +487,26 @@ def build_atomic_probability_passport(
         )
         source_status = str(source_contract.get("source_status") or "source_missing")
         source_aligned = source_contract.get("date_aligned") is True
-        observed_c = (
+        operational_reference_c = (
             _num(source_contract.get("market_reference_max_c"))
             if source_aligned else None
+        )
+        settlement_floor_c, settlement_floor_source = (
+            _settlement_conditioning_floor_c(
+                source_contract,
+                station=icao,
+                local_date=local_date,
+            )
+            if source_aligned else (None, None)
+        )
+        observed_c = (
+            settlement_floor_c
+            if settlement_floor_c is not None else operational_reference_c
+        )
+        conditioning_floor_source = (
+            settlement_floor_source
+            if settlement_floor_c is not None else
+            "market_reference_max_c" if operational_reference_c is not None else None
         )
         values, forecast_models = _model_values(first)
         forecast_run_provenance = _model_run_provenance(
@@ -767,6 +832,9 @@ def build_atomic_probability_passport(
                     "max_observation_age_minutes": max_weather_age_minutes,
                     "current_temp_c": source_contract.get("market_current_temp_c"),
                     "running_daily_max_c": observed_c,
+                    "probability_conditioning_floor_c": observed_c,
+                    "probability_conditioning_floor_source": conditioning_floor_source,
+                    "operational_reference_max_c": operational_reference_c,
                     "operational_running_daily_max_c": source_contract.get("operational_running_daily_max_c"),
                     "official_history_running_daily_max_c": source_contract.get("official_history_running_daily_max_c"),
                     "official_history_finalized": source_contract.get("official_history_finalized"),
@@ -830,6 +898,7 @@ def build_atomic_probability_passport(
                     "total_probability_mass": round(mass, 8),
                     "conditioning": "final_tmax_at_or_above_observed_running_max",
                     "conditioning_floor_c": observed_c,
+                    "conditioning_floor_source": conditioning_floor_source,
                     "rows": surface_rows,
                 },
                 "ladder_roles": roles,

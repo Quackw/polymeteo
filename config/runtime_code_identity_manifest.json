@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "d0ce2ea5ffce3f988aea45b76c34225ea8863ac42f8a1016e5ca7fd035802aab"
+      "sha256": "dca4ef80d75de08655c5889e1f47b2c64d8a8c7f1f8dfb3d919df88ddbf39175"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -182,7 +182,7 @@
     },
     {
       "path": "core/atomic_probability_passport.py",
-      "sha256": "5043038a83e4974523cd43fc4b43f00b77ddcfbe63803c09c9f36a9e1143e6bf"
+      "sha256": "93e9f84a5c4d00f4b773c7d0ef89fb4324924fe6ec7247374de7ed32a0d1580c"
     },
     {
       "path": "core/city_passport_v2.py",

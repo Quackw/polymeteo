@@ -1,5 +1,45 @@
 # Current Handoff
 
+## 2026-08-20 — settlement conditioning-floor identity repair activated
+
+- Свежий Shenzhen20 case доказал новый узкий identity defect: точная
+  settlement identity `45035 / Lau Fau Shan` сохранила station-day max30C,
+  тогда как operational reference достиг31C. Authority правильно вернул
+  `BROKEN` и не разрешил новый paper-entry, но atomic probability surface всё
+  ещё условилась на operational31 и тем самым обнулила корзину30.
+- `core/atomic_probability_passport.py` теперь выбирает conditioning floor и
+  current bucket из identity-proven settlement station-day high-water. Быстрый
+  operational maximum сохраняется отдельно как
+  `operational_reference_max_c`; он больше не может молча изменить поддержку
+  вероятностей. Если identity/date/unit не доказаны, старое fail-closed
+  поведение сохраняется и settlement proof ничего не заменяет.
+- Формула распределения, heating, exact-next selector, ценовые правила,
+  minimum5/adaptive sizing, owner, TP25/50/90 и cohort не менялись. Freshness и
+  source-authority остаются отдельным денежным gate: stale Shenzhen20 после
+  ремонта по-прежнему `BROKEN`, `new_positive_paper_entry_allowed=false`.
+- Targeted integration suite: `129 passed`. Полный suite после обновления
+  frozen runtime manifests: `6189 passed, 29 skipped, 0 failed`, плюс `180
+  subtests passed`; `git diff --check` clean.
+- Server68 backup:
+  `/opt/weather-hunt/backups/settlement-conditioning-floor-20260820T091601Z`.
+  Technical activation boundary — первый новый atomic capture
+  `2026-08-20T09:16:08+00:00`, generation
+  `fa6cced1-7be9-4ccf-93fc-21c7e044623e`.
+- Первый natural canary сохранил ZGSZ20 как settlement floor30,
+  operational31, current role30 и одновременно authority
+  `BROKEN/allowed=false`. Второй idempotence canary на той же book generation
+  сохранил тот же результат. Single-owner state до/после: 27 receipts, 12
+  positions, 0 ledger rows; ZGSZ20 receipts `0 -> 0`. Новых позиций и backfill
+  не создано.
+- Runtime identity после установки `PROVEN 382/382`; atomic, authority и owner
+  services success/exit0/restarts0. Topology остаётся `NO_EVIDENCE` из-за
+  ранее накопленных 24h OOM warnings двух сервисов и трёх больших legacy
+  journals; текущий canary не создал failed-last-run unit. Disk75% (20GiB
+  free), RAM available около2.5GiB, swap около304MiB.
+- Rollback: вернуть три сохранённых файла из backup и заново запустить только
+  atomic canary; mutable owner/source state не заменять. Live trading, real
+  orders, risk automation и Telegram остаются выключены.
+
 ## 2026-08-19 — London high-water and Panama shadow lifecycle repair activated
 
 - Лондонский settlement-authorized максимум теперь монотонно сохраняется при

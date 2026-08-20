@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 from core.atomic_probability_passport import build_atomic_probability_passport
 from scripts.build_atomic_probability_passport import atomic_gzip_json
+from work.build_weather_source_authority_audit_v1 import build_audit
 from work.capture_temperature_ladder_books import compact_journal_row
 
 
@@ -1047,3 +1048,106 @@ def test_settlement_source_max_selects_amsterdam_31_not_legacy_32() -> None:
     assert probabilities["30"] == 0.0
     assert abs(sum(probabilities.values()) - 1.0) < 1e-6
     assert event["probability_surface"]["conditioning_floor_c"] == 31.0
+
+
+def test_identity_proven_settlement_high_water_not_operational_max_conditions_surface() -> None:
+    source = payload(captured="2026-08-20T08:56:13+00:00")
+    for item in source["rows"]:
+        item["icao"] = "ZGSZ"
+        item["city"] = "Shenzhen"
+        item["local_date"] = "2026-08-20"
+        item["event_slug"] = "highest-temperature-in-shenzhen-on-august-20-2026"
+        item["market_unit"] = "C"
+        contract = item["weather_facts"]["market_source_contract_v10"]
+        contract.update({
+            "date_aligned": True,
+            "market_station": "ZGSZ",
+            "settlement_station": "ZGSZ",
+            "market_reference_max_c": 31.0,
+            "market_running_daily_max_c": 31.0,
+            "operational_running_daily_max_c": 31.0,
+            "official_history_running_daily_max_c": 31.0,
+            "wu_intraday_settlement_station_observation": {
+                "status": "NO_EVIDENCE",
+                "station": "ZGSZ",
+                "local_date": "2026-08-20",
+                "native_unit": "C",
+                "settlement_source_identity_status": "PROVEN",
+                "settlement_query_matches_registry": True,
+                "observation_ids": ["45035"],
+                "positive_yes_proof_candidate": False,
+                "rejection_reasons": ["intraday_latest_observation_outside_cadence"],
+                "station_day_high_water_evidence": {
+                    "station": "ZGSZ",
+                    "local_date": "2026-08-20",
+                    "native_unit": "C",
+                    "settlement_source_identity_status": "PROVEN",
+                    "settlement_query_matches_registry": True,
+                    "observation_ids": ["45035"],
+                    "positive_yes_proof_candidate": False,
+                    "station_day_max_native": 30.0,
+                },
+            },
+        })
+
+    result = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW,
+    )
+    event = result["events"][0]
+
+    assert event["weather"]["operational_reference_max_c"] == 31.0
+    assert event["weather"]["running_daily_max_c"] == 30.0
+    assert event["weather"]["probability_conditioning_floor_c"] == 30.0
+    assert event["probability_surface"]["conditioning_floor_c"] == 30.0
+    assert event["probability_surface"]["conditioning_floor_source"] == (
+        "wu_intraday_retained_settlement_high_water"
+    )
+    assert event["ladder_roles"]["current_yes"]["bucket_label"] == "≥30"
+    assert event["decision_influence"] is False
+
+    authority = build_audit(
+        book_rows=source["rows"],
+        atomic=result,
+        registry={
+            "ZGSZ": {
+                "units": "m",
+                "settlement_expected_observation_id": "45035",
+                "physical_settlement_role_divergence": "true",
+            }
+        },
+        generated_at_utc="2026-08-20T08:56:14+00:00",
+    )["rows"][0]
+    assert authority["verdict"] in {"BROKEN", "NO_EVIDENCE"}
+    assert authority["new_positive_paper_entry_allowed"] is False
+
+
+def test_unproven_settlement_identity_cannot_replace_operational_conditioning_floor() -> None:
+    source = payload()
+    for item in source["rows"]:
+        contract = item["weather_facts"]["market_source_contract_v10"]
+        contract["market_reference_max_c"] = 29.0
+        contract["wu_intraday_settlement_station_observation"] = {
+            "status": "NO_EVIDENCE",
+            "station": "HKO",
+            "local_date": "2026-08-03",
+            "native_unit": "C",
+            "settlement_source_identity_status": "NO_EVIDENCE",
+            "settlement_query_matches_registry": True,
+            "station_day_high_water_evidence": {
+                "station": "HKO",
+                "local_date": "2026-08-03",
+                "native_unit": "C",
+                "settlement_source_identity_status": "NO_EVIDENCE",
+                "settlement_query_matches_registry": True,
+                "station_day_max_native": 28.0,
+            },
+        }
+
+    event = build_atomic_probability_passport(
+        source, calibration_loader=calibration, reference_utc=NOW,
+    )["events"][0]
+
+    assert event["probability_surface"]["conditioning_floor_c"] == 29.0
+    assert event["probability_surface"]["conditioning_floor_source"] == (
+        "market_reference_max_c"
+    )
