@@ -11755,3 +11755,34 @@ TG/live gates.
 - Stage 3 не начат. Следующая работа — отдельный immutable ledger dual-write,
   только после новой полной сверки, backup и отдельной boundary.
 - Live trading, real orders, risk и Telegram остаются выключенными.
+
+## 2026-08-20 — Stage 3 Canonical Event Ledger v1 activated; stop before Stage 4
+
+- Stage 3 включён на Server68 как отдельный fail-open observer после owner и
+  Edge. Он не является economic owner и не участвует в paper-entry.
+- Boundary: `2026-08-20T08:44:02.763627+00:00`. Backup:
+  `/opt/weather-hunt/backups/canonical-event-ledger-v1-20260820T085000Z`.
+- Append-only daily journal хранит раздельные события proposal, owner decision,
+  position и evidence; compact state хранит только текущие projections/hashes.
+- Baseline: 150 `HISTORICAL_BASELINE` events, profit proof=false:
+  17 proposals, 27 owner decisions, 12 positions, 94 evidence.
+- Второй server canary добавил 0 событий. Replay: 150 unique, 0 duplicates,
+  compact-state match=true. Proposal/owner/Edge hashes до и после ledger
+  service canary совпали.
+- Targeted suite: `103 passed`; полный suite:
+  `6187 passed, 29 skipped, 180 subtests passed`.
+- Runtime identity `382/382 PROVEN`; ledger path/timer, owner path и Edge path
+  active. RAM available около 2.6 GiB, swap 243 MiB, disk 74%/20 GiB free,
+  новых OOM после boundary 0.
+- Topology честно остаётся `NO_EVIDENCE` из-за старого 24-hour OOM/resource
+  окна; mismatch=0, unregistered=0, failed-last-run=0, shared writes=0.
+- Первый tmpfiles canary остановился до кода на существующем symlink owner
+  layout; каталог создан узким service-equivalent `install -d`, оба code
+  canary затем success. Это зафиксировано как PARTIAL portability evidence.
+- Полный Dale Proof:
+  `docs/CANONICAL_EVENT_LEDGER_V1_DALE_PROOF_2026-08-20.md`.
+- Первый естественный post-boundary FORWARD ledger event ещё ожидается. До него
+  не начинать Stage 4 и не объявлять natural delivery доказанной.
+- Rollback: выключить только ledger path/timer и вернуть manifests из backup;
+  owner/Edge/positions не откатывать.
+- Live trading, real orders, risk и Telegram остаются выключенными.

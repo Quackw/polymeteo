@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "d79bd542444ab98413f87f68cd63d21e589c2afeffac95aaec91f823ea043579"
+      "sha256": "d0ce2ea5ffce3f988aea45b76c34225ea8863ac42f8a1016e5ca7fd035802aab"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1717,6 +1717,46 @@
       "installed_path": "/opt/weather-hunt/new-chat/work/build_edge_receipt_v1.py",
       "path": "work/build_edge_receipt_v1.py",
       "sha256": "5623dff4a8863a81974fcdbb3943573c863b9d9f0a86e57c996584304fcf750a"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/config/canonical_core_contracts_v1.json",
+      "path": "config/canonical_core_contracts_v1.json",
+      "sha256": "33ecbca0a2cce1cc6d06d218fd1fceca50996356a6a21ff5184ea2ae390fedce"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/work/canonical_core_contracts_v1.py",
+      "path": "work/canonical_core_contracts_v1.py",
+      "sha256": "13ebafc978ff4d1075e0a9163e671601684f3722249153ae84cc4c8c8a782446"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/config/canonical_event_ledger_v1.json",
+      "path": "config/canonical_event_ledger_v1.json",
+      "sha256": "dad0f3ea84e37f49827664c6927218ec4c48eec0a7551e702dc555469cd67034"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/work/build_canonical_event_ledger_v1.py",
+      "path": "work/build_canonical_event_ledger_v1.py",
+      "sha256": "56406596c1f1bf63d313902ac808348480de81ef5ec526f2f869ee963901ad30"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-canonical-event-ledger-v1.path",
+      "path": "deploy/systemd/weather-canonical-event-ledger-v1.path",
+      "sha256": "4635a983d05727cdfb3e9097487538a7885cfbbd66b69d8a873e69749c405828"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-canonical-event-ledger-v1.service",
+      "path": "deploy/systemd/weather-canonical-event-ledger-v1.service",
+      "sha256": "a21526e0a1673cb8ec4423ce608ae67fc4347671acf90bef107da33480e504de"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-canonical-event-ledger-v1.timer",
+      "path": "deploy/systemd/weather-canonical-event-ledger-v1.timer",
+      "sha256": "66c5ffa0adef229a2b77ccb82879db43c0af088b99810d92ffa41e3521bcbc4d"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-canonical-event-ledger-v1.conf",
+      "path": "deploy/tmpfiles/weather-canonical-event-ledger-v1.conf",
+      "sha256": "10bd6be01487bad486ca60d0a51196fafb248decce1531da80aae74062e3c9cc"
     },
     {
       "path": "work/wu_registry.py",

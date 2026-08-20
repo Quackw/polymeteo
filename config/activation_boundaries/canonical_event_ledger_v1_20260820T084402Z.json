@@ -1,0 +1,29 @@
+{
+  "schema_version": "canonical_event_ledger_activation_boundary_v1",
+  "boundary_id": "CANONICAL_EVENT_LEDGER_V1_20260820T084402Z",
+  "activated_at_utc": "2026-08-20T08:44:02.763627+00:00",
+  "stage": 3,
+  "runtime_switched": true,
+  "switched_component": "canonical_event_ledger_v1_observer_only",
+  "canonical_owner_switched": false,
+  "paper_entry_dependency_added": false,
+  "model_changed": false,
+  "filters_added": false,
+  "sizing_changed": false,
+  "tp_changed": false,
+  "stage_4_started": false,
+  "baseline_events": 150,
+  "baseline_cohort": "HISTORICAL_BASELINE",
+  "baseline_eligible_for_profit_proof": false,
+  "backup": "/opt/weather-hunt/backups/canonical-event-ledger-v1-20260820T085000Z",
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "fail_open_for_paper_entry": true,
+    "live_changed": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  }
+}

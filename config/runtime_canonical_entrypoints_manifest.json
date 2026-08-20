@@ -1615,6 +1615,38 @@
       "sha256": "5623dff4a8863a81974fcdbb3943573c863b9d9f0a86e57c996584304fcf750a"
     },
     {
+      "path": "config/canonical_core_contracts_v1.json",
+      "sha256": "33ecbca0a2cce1cc6d06d218fd1fceca50996356a6a21ff5184ea2ae390fedce"
+    },
+    {
+      "path": "work/canonical_core_contracts_v1.py",
+      "sha256": "13ebafc978ff4d1075e0a9163e671601684f3722249153ae84cc4c8c8a782446"
+    },
+    {
+      "path": "config/canonical_event_ledger_v1.json",
+      "sha256": "dad0f3ea84e37f49827664c6927218ec4c48eec0a7551e702dc555469cd67034"
+    },
+    {
+      "path": "work/build_canonical_event_ledger_v1.py",
+      "sha256": "56406596c1f1bf63d313902ac808348480de81ef5ec526f2f869ee963901ad30"
+    },
+    {
+      "path": "deploy/systemd/weather-canonical-event-ledger-v1.path",
+      "sha256": "4635a983d05727cdfb3e9097487538a7885cfbbd66b69d8a873e69749c405828"
+    },
+    {
+      "path": "deploy/systemd/weather-canonical-event-ledger-v1.service",
+      "sha256": "a21526e0a1673cb8ec4423ce608ae67fc4347671acf90bef107da33480e504de"
+    },
+    {
+      "path": "deploy/systemd/weather-canonical-event-ledger-v1.timer",
+      "sha256": "66c5ffa0adef229a2b77ccb82879db43c0af088b99810d92ffa41e3521bcbc4d"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-canonical-event-ledger-v1.conf",
+      "sha256": "10bd6be01487bad486ca60d0a51196fafb248decce1531da80aae74062e3c9cc"
+    },
+    {
       "path": "work/wu_registry.py",
       "sha256": "de33c595fe72eff29d36fa52f279d73e89a898481c00028b7a8f219f5b10eec0"
     }

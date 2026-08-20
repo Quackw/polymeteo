@@ -1,0 +1,10 @@
+[Unit]
+Description=Watch committed canonical state for event ledger v1
+
+[Path]
+PathChanged=/opt/weather-hunt/new-chat/outputs/single_owner_lifecycle_v2/state.json
+PathChanged=/opt/weather-hunt/new-chat/outputs/edge_receipt_v1/latest.json
+Unit=weather-canonical-event-ledger-v1.service
+
+[Install]
+WantedBy=multi-user.target

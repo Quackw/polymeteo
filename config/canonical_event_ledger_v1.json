@@ -1,0 +1,30 @@
+{
+  "schema_version": "canonical_event_ledger_contract_v1",
+  "contract_id": "CANONICAL_EVENT_LEDGER_V1",
+  "input_contract_registry": "canonical_core_contract_registry_v1",
+  "projection_names": ["proposals", "owner_decisions", "positions", "evidence"],
+  "event_types": {
+    "proposals": "PROPOSAL_STATE_RECORDED",
+    "owner_decisions": "OWNER_DECISION_RECORDED",
+    "positions": "POSITION_STATE_RECORDED",
+    "evidence": "EVIDENCE_STATE_RECORDED"
+  },
+  "cohorts": ["HISTORICAL_BASELINE", "FORWARD"],
+  "limits": {
+    "recent_event_ids": 20000,
+    "recent_events_report": 100,
+    "max_daily_journal_bytes": 67108864
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "fail_open_for_paper_entry": true,
+    "canonical_owner": false,
+    "source_state_rewrite": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  }
+}

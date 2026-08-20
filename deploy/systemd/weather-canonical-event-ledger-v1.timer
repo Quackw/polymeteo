@@ -1,0 +1,11 @@
+[Unit]
+Description=Bounded fallback refresh for canonical event ledger v1
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+AccuracySec=20s
+Unit=weather-canonical-event-ledger-v1.service
+
+[Install]
+WantedBy=timers.target
