@@ -1,5 +1,23 @@
 # Current Handoff
 
+## 2026-08-20 — Server68 health identity tails closed
+
+- Три старых Edge Receipt hash mismatch оказались stale manifest declarations:
+  release source и installed runtime уже совпадали. Обновлены только ожидаемые
+  SHA в canonical/code identity manifests; Edge code, units и model не
+  менялись.
+- Backup `/opt/weather-hunt/backups/health-identity-tail-20260820T1201Z`.
+  Два canary: paper-evidence health, freshness healthcheck и dead-man —
+  success/exit0/restarts0; failed units0.
+- Runtime identity `PROVEN 386/386`; topology `NO_EVIDENCE` с canonical
+  mismatch0 вместо прежнего `BROKEN`. Fresh `PAPER_EVIDENCE_HEALTH` снова
+  публикуется.
+- Single-owner state SHA не изменился; health repair не имеет доступа к
+  proposal/owner writes. Targeted tests24 passed. Подробности:
+  `docs/SERVER68_HEALTH_IDENTITY_TAIL_CLOSURE_2026-08-20.md`.
+- Formula/selector/filters/sizing/positions/TP/cohort не менялись;
+  live/orders/risk/Telegram выключены.
+
 ## 2026-08-20 — WU operational/final reconciliation v1 activated
 
 - Оперативный источник доведён до полного read-only measurement loop: all-poll

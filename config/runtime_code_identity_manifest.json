@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "6e72616d6fb6389387c8e5b0814e00c07542b4e6471c9089f884ba5ead089d84"
+      "sha256": "f36413ba0f4a2526854f665e7f580bcc787b741dfd2860bcc1faf78dfbea8491"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1696,12 +1696,12 @@
     {
       "installed_path": "/etc/systemd/system/weather-edge-receipt-v1.path",
       "path": "deploy/systemd/weather-edge-receipt-v1.path",
-      "sha256": "5beec927b25cd71fc6455326b23a09931e94e340a16ad9b8a1fad74c87dec7e9"
+      "sha256": "2a772a88adbc13bcfc303f53ab43f9bbb224bfefaaa233cf9562c539867749c3"
     },
     {
       "installed_path": "/etc/systemd/system/weather-edge-receipt-v1.service",
       "path": "deploy/systemd/weather-edge-receipt-v1.service",
-      "sha256": "de02792d597ceade98436beb033e3b3e5b680ed65aa08500f6ce0c8c7e132fb9"
+      "sha256": "1827aa9ee74c1b94e8795b003d8144279bdbea026cb3165bcd75f0a10865e29c"
     },
     {
       "installed_path": "/etc/systemd/system/weather-edge-receipt-v1.timer",
@@ -1716,7 +1716,7 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/build_edge_receipt_v1.py",
       "path": "work/build_edge_receipt_v1.py",
-      "sha256": "5623dff4a8863a81974fcdbb3943573c863b9d9f0a86e57c996584304fcf750a"
+      "sha256": "2ef1a25556ee9832481f8cc8e58b56e36981510242aacd538cb1b08c70d732f4"
     },
     {
       "installed_path": "/opt/weather-hunt/new-chat/config/canonical_core_contracts_v1.json",
