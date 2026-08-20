@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from work.wu_registry import WU_META, observation_url
+from work.wu_registry import WU_META, observation_url, settlement_observation_url
 
 
 OUT = ROOT / "outputs"
@@ -34,6 +34,7 @@ MARKET_FIELDS = (
     "next_no_price", "paired_cost", "quote_timestamp_utc", "score",
 )
 LOCAL_DAY_MAX_PROVENANCE_GUARD_VERSION = "LOCAL_DAY_MAX_PROVENANCE_GUARD_V1"
+SETTLEMENT_CURRENT_IDENTITY_GENERATION = "SETTLEMENT_CURRENT_IDENTITY_V1"
 
 
 def active_source_rows(path: Path) -> list[dict[str, Any]]:
@@ -315,11 +316,21 @@ def retain_same_day_stations(
 
 
 def current_url(station: str, api_key: str) -> str:
+    """Return the current endpoint tied to the market settlement series."""
+    meta = WU_META[station]
+    return (
+        settlement_observation_url(meta, "current")
+        +
+        f"?apiKey={api_key}&units={meta['units']}&language=en-US"
+    )
+
+
+def physical_context_current_url(station: str, api_key: str) -> str:
+    """Return the physical-station context endpoint, never market authority."""
     meta = WU_META[station]
     return (
         observation_url(meta, "current")
-        +
-        f"?apiKey={api_key}&units={meta['units']}&language=en-US"
+        + f"?apiKey={api_key}&units={meta['units']}&language=en-US"
     )
 
 
@@ -381,11 +392,46 @@ def parse_current(station: str, payload: dict[str, Any], captured: datetime) -> 
         "received_at_utc": captured.replace(microsecond=0).isoformat(),
         "observation_age_sec": max(0, int((captured - obs_dt).total_seconds())),
         "obs_name": observation.get("obs_name"),
+        "obs_id": observation.get("obs_id"),
         "source": "weather.com/Wunderground current API",
+        "source_role": "market_settlement_operational_current",
+        "source_identity_generation": SETTLEMENT_CURRENT_IDENTITY_GENERATION,
+        "source_query_location_id": meta.get("settlement_location_id") or meta["location_id"],
+        "source_expected_observation_id": meta.get("settlement_expected_observation_id"),
+        "source_expected_observation_name": meta.get("settlement_expected_observation_name"),
+        "physical_context_is_separate": meta.get("physical_settlement_role_divergence") == "true",
+        "decision_influence": False,
         "paper_only": True,
         "telegram_enabled": False,
         "orders_enabled": False,
     }
+
+
+def settlement_identity_transition(
+    previous: dict[str, Any], observation: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Keep legacy Bao'an high-water as context; start a clean ZGSZ series."""
+    station = str(observation.get("station") or "").upper()
+    meta = WU_META.get(station) or {}
+    if meta.get("physical_settlement_role_divergence") != "true":
+        return previous, None
+    if previous.get("source_identity_generation") == SETTLEMENT_CURRENT_IDENTITY_GENERATION:
+        return previous, None
+    if not previous:
+        return previous, None
+    legacy = {
+        "status": "SUPERSEDED_CONTEXT_ONLY",
+        "reason": "physical_airport_and_market_settlement_series_were_mixed",
+        "station": station,
+        "observed_local_date": previous.get("observed_local_date"),
+        "local_day_max_native": previous.get("local_day_max_native"),
+        "effective_local_day_max_native": previous.get("effective_local_day_max_native"),
+        "observed_at_utc": previous.get("observed_at_utc"),
+        "captured_at_utc": previous.get("captured_at_utc"),
+        "legacy_role": "physical_airport_weather_context",
+        "new_role": "market_settlement_operational_current",
+    }
+    return {}, legacy
 
 
 def update_station_state(previous: dict[str, Any], observation: dict[str, Any]) -> tuple[dict[str, Any], bool]:
@@ -601,6 +647,7 @@ def run(
                 and latest.get("observed_local_date") == observed_date
                 else {}
             )
+        previous, superseded_context = settlement_identity_transition(previous, parsed)
         previous_local_max = fnum(previous.get("local_day_max_native"))
         updated, new_high = update_station_state(previous, parsed)
         official = history.get(station) or {}
@@ -611,6 +658,16 @@ def run(
         updated["historical_wu_status"] = official.get("wu_status")
         updated["historical_wu_max_native"] = fnum(official.get("wu_max"))
         updated["historical_wu_first_max_utc"] = official.get("wu_first_max_utc")
+        updated["superseded_physical_context"] = (
+            superseded_context
+            if superseded_context is not None
+            else previous.get("superseded_physical_context")
+        )
+        updated["source_identity_activation_boundary_utc"] = (
+            updated.get("captured_at_utc")
+            if superseded_context is not None
+            else previous.get("source_identity_activation_boundary_utc")
+        )
         historical_max = updated["historical_wu_max_native"]
         if historical_max is None:
             updated["historical_confirmation_status"] = "history_missing"

@@ -91,7 +91,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "dca4ef80d75de08655c5889e1f47b2c64d8a8c7f1f8dfb3d919df88ddbf39175"
+      "sha256": "2603191ad34a8eda9c843c3704710340a89e0f0329f1c5bbb258eb24ec44d2c6"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1646,7 +1646,7 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/capture_wu_fast_current.py",
       "path": "work/capture_wu_fast_current.py",
-      "sha256": "c3e6b0582edc79d3f4410128a81f1aa88eabd657d7261936e820ffa1f6c4402f"
+      "sha256": "625f0d1d2100d4b3cc8e1061a5d0053baf4ff32aae94c17c878b2ce06e4bbb17"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",

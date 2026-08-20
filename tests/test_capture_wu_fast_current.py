@@ -34,6 +34,90 @@ def _write_pult(path: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
+def test_shenzhen_market_current_uses_settlement_series_not_baoan_geocode():
+    market_url = MODULE.current_url("ZGSZ", "test-key")
+    physical_url = MODULE.physical_context_current_url("ZGSZ", "test-key")
+
+    assert "/location/ZGSZ:9:CN/observations/current.json" in market_url
+    assert "/geocode/22.639/113.811/observations/current.json" in physical_url
+    assert market_url != physical_url
+
+    # Canary: stations without a proved role divergence keep the exact same
+    # operational endpoint after this repair.
+    assert MODULE.current_url("ZHHH", "test-key") == MODULE.physical_context_current_url(
+        "ZHHH", "test-key"
+    )
+
+
+def test_shenzhen_identity_boundary_does_not_carry_baoan_max_or_emit_jump(
+    monkeypatch, tmp_path,
+):
+    observed = datetime(2026, 8, 20, 7, 0, tzinfo=timezone.utc)
+    captured = datetime(2026, 8, 20, 7, 1, tzinfo=timezone.utc)
+    pult = tmp_path / "pult.csv"
+    state = tmp_path / "state.json"
+    requests = tmp_path / "requests.jsonl"
+    _write_pult(pult, [{
+        "station": "ZGSZ",
+        "city": "Shenzhen",
+        "date": "2026-08-20",
+        "market_timing_status": "open_window",
+        "distance_to_next_bucket": "1",
+        "remaining_gain_market": "0.5",
+        "event_url": "https://polymarket.test/shenzhen-august-20",
+        "market_unit": "C",
+    }])
+    state.write_text(json.dumps({
+        "stations": {},
+        "station_days": {
+            "ZGSZ|2026-08-20": {
+                "station": "ZGSZ",
+                "observed_local_date": "2026-08-20",
+                "local_day_max_native": 31.0,
+                "effective_local_day_max_native": 31.0,
+                "captured_at_utc": "2026-08-20T06:50:00+00:00",
+            }
+        },
+    }))
+    monkeypatch.setattr(MODULE, "OUT", tmp_path)
+    monkeypatch.setattr(MODULE, "now_utc", lambda: captured)
+    monkeypatch.setattr(MODULE, "load_api_key", lambda: "test")
+    monkeypatch.setattr(
+        MODULE,
+        "fetch_current",
+        lambda station, api_key, timeout=10: (
+            _payload(int(observed.timestamp()), 30.0), "ok"
+        ),
+    )
+
+    report = MODULE.run(
+        "2026-08-20", pult, state, limit=1, timeout=1,
+        max_jump_request_journal=requests,
+    )
+    row = report["last_cycle"][0]
+
+    assert row["local_day_max_native"] == 30.0
+    assert row["effective_local_day_max_native"] == 30.0
+    assert row["source_role"] == "market_settlement_operational_current"
+    assert row["source_query_location_id"] == "ZGSZ:9:CN"
+    assert row["superseded_physical_context"]["local_day_max_native"] == 31.0
+    assert row["superseded_physical_context"]["legacy_role"] == "physical_airport_weather_context"
+    assert report["station_max_jump_request_count"] == 0
+    assert not requests.exists()
+
+    # The second canary must retain the audit snapshot without reusing it as
+    # market high-water or emitting a synthetic transition.
+    report = MODULE.run(
+        "2026-08-20", pult, state, limit=1, timeout=1,
+        max_jump_request_journal=requests,
+    )
+    row = report["last_cycle"][0]
+    assert row["local_day_max_native"] == 30.0
+    assert row["superseded_physical_context"]["local_day_max_native"] == 31.0
+    assert report["station_max_jump_request_count"] == 0
+    assert not requests.exists()
+
+
 def test_wrong_market_date_is_detached_but_weather_continues(monkeypatch, tmp_path):
     observed = datetime(2026, 8, 3, 10, 58, tzinfo=timezone.utc)
     captured = datetime(2026, 8, 3, 11, 0, tzinfo=timezone.utc)

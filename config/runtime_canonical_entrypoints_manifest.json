@@ -1528,7 +1528,7 @@
     },
     {
       "path": "work/capture_wu_fast_current.py",
-      "sha256": "c3e6b0582edc79d3f4410128a81f1aa88eabd657d7261936e820ffa1f6c4402f"
+      "sha256": "625f0d1d2100d4b3cc8e1061a5d0053baf4ff32aae94c17c878b2ce06e4bbb17"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",

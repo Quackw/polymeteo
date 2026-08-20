@@ -1,5 +1,25 @@
 # Current Handoff
 
+## 2026-08-20 — ZGSZ settlement-current identity repair activated
+
+- Для Shenzhen доказано смешивание ролей: быстрый рыночный максимум шёл через
+  физический geocode Bao'an, тогда как связанная с рынком WU history series
+  идёт через `location/ZGSZ:9:CN` / Lau Fau Shan.
+- `work/capture_wu_fast_current.py` теперь использует settlement endpoint для
+  рыночного оперативного максимума. Bao'an остаётся отдельным физическим
+  контекстом без рыночных полномочий.
+- Forward boundary: `2026-08-20T10:45:25+00:00`. Старые `31°C` сохранены как
+  `superseded_physical_context`; первая новая settlement-строка дала `29°C` и
+  `0` ложных jump requests.
+- Два canary прошли. Узкий набор после manifest refresh: `77 passed`.
+  Полный набор дал `6192 passed`, `29 skipped` и единственную ожидаемую hash
+  ошибку до обновления manifests; closure перепроверен зелёным узким набором.
+- Server68 backup:
+  `/opt/weather-hunt/backups/shenzhen_settlement_current_v1_20260820T104100Z`.
+- Формула, selector, filters, sizing, TP, owner и другие города не менялись.
+  Live/orders/risk/Telegram выключены.
+- Dale Proof: `docs/SHENZHEN_SETTLEMENT_CURRENT_V1_DALE_PROOF_2026-08-20.md`.
+
 ## 2026-08-20 — green/red operational-source identity audit
 
 - Проверена гипотеза, что green/red split вызван разными «глазами» оперативного

@@ -1,0 +1,21 @@
+{
+  "schema_version": "technical_activation_boundary_v1",
+  "boundary_id": "shenzhen_settlement_current_v1_20260820T104525Z",
+  "activated_at_utc": "2026-08-20T10:45:25+00:00",
+  "station": "ZGSZ",
+  "scope": "forward_operational_market_max_only",
+  "old_source_role": "physical_airport_weather_context",
+  "old_source_identity": "geocode/22.639/113.811 -> Shenzhen/Bao'An",
+  "new_source_role": "market_settlement_operational_current",
+  "new_source_identity": "location/ZGSZ:9:CN -> market-linked Lau Fau Shan series",
+  "historical_rewrite": false,
+  "model_formula_changed": false,
+  "bucket_selector_changed": false,
+  "price_filter_added": false,
+  "paper_sizing_changed": false,
+  "live_changed": false,
+  "orders_sent": false,
+  "risk_changed": false,
+  "telegram_sent": false,
+  "rollback_backup": "/opt/weather-hunt/backups/shenzhen_settlement_current_v1_20260820T104100Z"
+}
