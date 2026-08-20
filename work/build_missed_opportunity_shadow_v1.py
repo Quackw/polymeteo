@@ -1522,6 +1522,11 @@ def main() -> int:
         report_rows = projection_store.report_rows(report_date=report_date)
     else:
         report_rows = _jsonl([args.ledger]) if args.ledger.exists() else ()
+    # The source offset may advance once the same rows are durable in both the
+    # append-only active ledger and its committed projection.  Publishing the
+    # human-facing report is deliberately later: a report timeout must not
+    # force the next run to reparse and reproject the same giant source rows.
+    _write_json_atomic(args.state, next_state)
     # The report is the largest in-memory phase.  New source and transition
     # batches are already durable in the active ledger/projection and must not
     # remain referenced while that phase runs under the bounded cgroup limit.
@@ -1557,7 +1562,6 @@ def main() -> int:
             "risk_changed": False,
         },
     }
-    _write_json_atomic(args.state, next_state)
     _write_json_atomic(args.output, payload)
     if projection_store is not None:
         projection_store.close()
