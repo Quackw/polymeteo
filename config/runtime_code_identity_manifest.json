@@ -144,7 +144,7 @@
     },
     {
       "path": "core/weather_market_source_contract.py",
-      "sha256": "098a791cb6a032a403d5592e5c96fd5907fac8c1437b57fcb87f2e18ed82dc07"
+      "sha256": "73f27735bdb5e575cafcdbac3ccccdb434774f5a9ff2158c463fa644d3e18896"
     },
     {
       "path": "deploy/bin/publish_compute_worker_manifest.py",
@@ -866,10 +866,6 @@
       "sha256": "50575659d26e261ce590b43f6b3df103e0ce0a2687262d5086d7f3007f834b85"
     },
     {
-      "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "9183f8324f758a857680a11d9ffccf43562bce20862c69dec4461c0e4fb88008"
-    },
-    {
       "path": "work/capture_station_max_jump_atomic_v1.py",
       "sha256": "4398a315420c1e2544dd1f23f2b0970c3e49f385491495ad1db4e4b3fee8b0c4"
     },
@@ -896,6 +892,10 @@
     {
       "path": "work/capture_wu_intraday_station_observations.py",
       "sha256": "a6253f6d241c6cb1423513646a35c0db8de6cd9d6f4f21a29db03e9e36c82bb1"
+    },
+    {
+      "path": "work/check_source_first_seen_reached_trigger_v1.py",
+      "sha256": "9183f8324f758a857680a11d9ffccf43562bce20862c69dec4461c0e4fb88008"
     },
     {
       "path": "work/fetch_hko_official_temperature.py",

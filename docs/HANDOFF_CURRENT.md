@@ -1,5 +1,33 @@
 # Current Handoff
 
+## 2026-08-24 — Server68 health RED closure v1
+
+- Два заданных RED закрыты причинно. `core/weather_market_source_contract.py`
+  был одинаков в Git, Server68 и реально используемом runtime
+  (`73f277...e18896`), но runtime manifest содержал старый hash.
+- Перед repair создан узкий backup
+  `/opt/weather-hunt/backups/server68-health-red-closure-v1-20260824T0940Z/`;
+  штатный reconciler обновил только доказанный registry drift. Local/server
+  manifests byte-identical, manifest SHA256 `659afd...ffee1`.
+- Несвежий `PAPER_EVIDENCE_HEALTH.json` был вторичным следствием: systemd timer
+  работал, но service останавливался на failed identity stage и не доходил до
+  builder. Timestamp вручную не менялся; свежий report естественно сформирован
+  штатной службой в `2026-08-24T09:43:23.399190+00:00`.
+- После ремонта: runtime identity `215/215 PROVEN`, оба профильных services
+  exit `0`, `systemctl --failed` пуст, report содержит `21 PROVEN`,
+  `16 NO_EVIDENCE`, `0 BROKEN/RED`.
+- Общий report остаётся честным `NEEDS_EVIDENCE` из-за исследовательских
+  пробелов/storage warning; это не незакрытый целевой RED.
+- Tests: targeted `73 passed`; full `6091 passed`, `29 skipped`,
+  `180 subtests`, failures `0`.
+- `source_first_seen_at` acceptance остаётся `0/2`, а atomic dedup между
+  refresh generations требует отдельного аудита; эти surfaces не менялись.
+- Trading mutations `0`; formula, Transition V2, FULL/SIMPLIFIED, bucket,
+  sizing, TP, owner, positions, cohort и PnL неизменны;
+  live/orders/risk/Telegram off. Activation boundary не создавалась.
+- Proof:
+  `docs/SERVER68_HEALTH_RED_CLOSURE_V1_DALE_PROOF_2026-08-24.md`.
+
 ## 2026-08-24 — Repo governance repair v1
 
 - Свежий обязательный audit нашёл `29` реальных hygiene issues: `27`
