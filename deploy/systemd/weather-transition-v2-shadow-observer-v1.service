@@ -1,0 +1,17 @@
+[Unit]
+Description=Polymeteo Transition V2 paired shadow observer (read-only economics)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-transition-v2-shadow-observer-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-transition-v2-shadow-observer-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_transition_shadow_observer_v1.py --bundle-root /opt/weather-hunt/state/server68/outputs/station_max_jump_atomic_v1/captures --registry /opt/weather-hunt/new-chat/config/transition_trading_v2_shadow_model_registry_v1.json --profiles /opt/weather-hunt/new-chat/config/transition_trading_v2_frozen_history_profiles_v1.json --journal /opt/weather-hunt/state/server68/outputs/transition_v2_shadow_observer_v1/journal.jsonl --report /opt/weather-hunt/state/server68/outputs/transition_v2_shadow_observer_v1/latest.json
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=25%
+MemoryMax=256M
+NoNewPrivileges=true
+

@@ -8,6 +8,14 @@
   "min_age_hours": 6,
   "targets": [
     {
+      "name": "wu_fast_current_polls",
+      "directory": "outputs/wu_fast_current_polls",
+      "glob": "*.jsonl",
+      "date_regex": "(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
+      "hot_days": 1,
+      "min_age_hours": 0.25
+    },
+    {
       "name": "atomic_probability_passport_generations",
       "directory": "outputs/atomic_probability_passport/archive",
       "glob": "*.json",
@@ -16,23 +24,91 @@
       "min_age_hours": 0.25
     },
     {
+      "name": "missed_opportunity_sealed_ledgers",
+      "directory": "outputs/missed_opportunity_shadow_v1",
+      "glob": "ledger.sealed.*.jsonl",
+      "mode": "gzip_in_place",
+      "preserve_conflicting_source": true,
+      "min_age_hours": 0.25
+    },
+    {
       "name": "temperature_ladder_books",
       "directory": "outputs/temperature_ladder_books",
       "glob": "books_*.jsonl",
-      "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$"
+      "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
+      "hot_days": 1,
+      "min_age_hours": 0.25
     },
     {
       "name": "us_temperature_ladder_books",
       "directory": "outputs/us_temperature_ladder_books",
       "glob": "books_*.jsonl",
       "date_regex": "books_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
-      "hot_days": 1
+      "hot_days": 1,
+      "min_age_hours": 0.25
     },
     {
       "name": "airport_degree_transition_shadow",
       "directory": "outputs/airport_degree_transition_shadow_v1/journal",
       "glob": "airport_degree_transition_*.jsonl",
-      "date_regex": "airport_degree_transition_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$"
+      "date_regex": "airport_degree_transition_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
+      "hot_days": 1,
+      "min_age_hours": 0.25
+    },
+    {
+      "name": "weather_architecture_repair_observations",
+      "directory": "outputs/weather_architecture_repair_shadow_v1",
+      "glob": "observations_*.jsonl",
+      "date_regex": "observations_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
+      "hot_days": 1,
+      "min_age_hours": 0.25
+    },
+    {
+      "name": "source_aligned_v12_terminal_journal",
+      "directory": "outputs/source_aligned_v12_shadow/journal",
+      "glob": "decisions_*.jsonl",
+      "date_regex": "decisions_(\\d{4}-\\d{2}-\\d{2})\\.jsonl$",
+      "hot_days": 0
+    },
+    {
+      "name": "legacy_degree_transition_fee_v7_prefilter",
+      "directory": "outputs/degree_transition_fee_v7",
+      "glob": "prefilter_signals.jsonl",
+      "mode": "gzip_in_place",
+      "preserve_conflicting_source": true,
+      "min_age_hours": 0.25
+    },
+    {
+      "name": "legacy_degree_transition_accounting_v5_census",
+      "directory": "outputs/degree_transition_accounting_shadow_v5/census_snapshot",
+      "glob": "prefilter_signals.jsonl",
+      "mode": "gzip_in_place",
+      "preserve_conflicting_source": true,
+      "min_age_hours": 0.25
+    },
+    {
+      "name": "legacy_degree_transition_fee_v4_prefilter",
+      "directory": "outputs/degree_transition_fee_v4",
+      "glob": "prefilter_signals.jsonl",
+      "mode": "gzip_in_place",
+      "preserve_conflicting_source": true,
+      "min_age_hours": 0.25
+    },
+    {
+      "name": "legacy_degree_transition_accounting_v2_census",
+      "directory": "outputs/degree_transition_accounting_shadow_v2/census_snapshot",
+      "glob": "prefilter_signals.jsonl",
+      "mode": "gzip_in_place",
+      "preserve_conflicting_source": true,
+      "min_age_hours": 0.25
+    },
+    {
+      "name": "flip_paper_20260727_corrupt_state_archive",
+      "directory": "outputs/archive/flip_paper_20260727_corrupt_state",
+      "glob": "*.json*",
+      "mode": "gzip_in_place",
+      "preserve_conflicting_source": true,
+      "min_age_hours": 0.25
     },
     {
       "name": "degree_transition_census_archive",

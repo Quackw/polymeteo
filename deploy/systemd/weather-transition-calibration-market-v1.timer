@@ -1,0 +1,11 @@
+[Unit]
+Description=Retry incomplete post-decision market capture every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+AccuracySec=5s
+Unit=weather-transition-calibration-market-v1.service
+
+[Install]
+WantedBy=timers.target

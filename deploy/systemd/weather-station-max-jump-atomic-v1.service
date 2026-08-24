@@ -1,6 +1,6 @@
 [Unit]
 Description=Polymeteo event-driven one-city atomic capture (paper/shadow only)
-After=network-online.target weather-wu-fast-current.service weather-peak-timing-shadow.service
+After=network-online.target weather-wu-fast-current.service weather-peak-timing-shadow.service weather-city-passport-v2.service
 Wants=network-online.target
 ConditionPathExists=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl
 ConditionPathExists=/opt/polymeteo_executor/data/polymarket_connection_quote_cache.json
@@ -10,7 +10,7 @@ ConditionPathExists=/opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/sta
 Type=oneshot
 WorkingDirectory=/opt/weather-hunt/new-chat
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1
-ExecStart=/usr/bin/flock --wait 5 /run/weather-station-max-jump-atomic-v1/run.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/capture_station_max_jump_atomic_v1.py --requests /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl --state /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/state.json --output-dir /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1 --cache /opt/polymeteo_executor/data/polymarket_connection_quote_cache.json --timing /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json --limit 4 --workers 8 --timeout 8 --source-sync-retry-attempts 3 --source-sync-retry-delay-seconds 8
+ExecStart=/usr/bin/flock --wait 5 /run/weather-station-max-jump-atomic-v1/run.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/capture_station_max_jump_atomic_v1.py --requests /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl --state /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/state.json --output-dir /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1 --cache /opt/polymeteo_executor/data/polymarket_connection_quote_cache.json --timing /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json --city-passport /opt/weather-hunt/new-chat/outputs/city_passport_v2/latest.json --limit 4 --ingest-limit 2048 --workers 8 --timeout 8 --source-sync-retry-attempts 3 --source-sync-retry-delay-seconds 8
 TimeoutStartSec=120
 MemoryMax=384M
 CPUQuota=30%
@@ -21,7 +21,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/forecast /opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/project_paths.py /opt/polymeteo_executor/data/polymarket_connection_quote_cache.json /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/forecast /opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/project_paths.py /opt/polymeteo_executor/data/polymarket_connection_quote_cache.json /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json /opt/weather-hunt/new-chat/outputs/city_passport_v2/latest.json
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1
 
 [Install]

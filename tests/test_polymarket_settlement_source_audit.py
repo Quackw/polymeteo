@@ -1,6 +1,12 @@
 from __future__ import annotations
 
-from scripts.polymarket_settlement_source_audit import build_row, infer_family, infer_unit
+from scripts.polymarket_settlement_source_audit import (
+    build_row,
+    first_sentence_with_resolution,
+    infer_family,
+    infer_unit,
+    publication_rejection_reason,
+)
 
 
 def event(description: str) -> dict:
@@ -59,3 +65,37 @@ def test_unit_mismatch_is_not_green() -> None:
     row = build_row("KLAX", cfg, __import__("datetime").date(2026, 8, 3), event(rules))
     assert row["source_match_status"] == "mismatch"
     assert "unit_mismatch:F!=C" in row["issues"]
+
+
+def test_rule_excerpt_does_not_split_station_name_at_initial() -> None:
+    rules = (
+        "This market resolves from Daily Observations. This market will resolve to the "
+        "highest temperature recorded at the William P. Hobby Airport Station in degrees "
+        "Fahrenheit."
+    )
+    excerpt = first_sentence_with_resolution(rules)
+    assert "William P. Hobby Airport Station" in excerpt
+
+
+def test_all_missing_network_candidate_cannot_be_published() -> None:
+    payload = {
+        "summary": {
+            "rows": 49,
+            "matches": 0,
+            "mismatches": 0,
+            "event_missing": 49,
+        }
+    }
+    assert publication_rejection_reason(payload) == "ALL_EVENTS_MISSING"
+
+
+def test_partial_truthful_audit_is_publishable() -> None:
+    payload = {
+        "summary": {
+            "rows": 49,
+            "matches": 48,
+            "mismatches": 0,
+            "event_missing": 1,
+        }
+    }
+    assert publication_rejection_reason(payload) == ""

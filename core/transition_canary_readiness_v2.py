@@ -1,0 +1,570 @@
+"""Read-only Canary 1 and activation-readiness evidence for Transition V2.
+
+The module deliberately stops before owner assignment or paper execution.  It
+turns an already frozen atomic bundle and its paired shadow receipt into a
+visible stage-by-stage card, then evaluates the Master Spec prerequisites
+without granting activation authority.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from datetime import datetime, timezone
+from typing import Any, Iterable, Mapping
+
+from core.degree_transition_shadow_contract import taker_fee
+
+
+CARD_SCHEMA = "transition_v2_canary1_card_v2"
+READINESS_SCHEMA = "transition_v2_activation_readiness_v1"
+REQUIRED_CANARY1_STAGES = (
+    "source", "heating", "reached", "p_next", "exact_next", "book",
+    "execution", "fee", "value", "candidate_journal", "operator_card",
+)
+SAFETY = {
+    "paper_only": True,
+    "shadow_only": True,
+    "decision_influence": False,
+    "economic_eligible": False,
+    "owner_creation_allowed": False,
+    "paper_entry_allowed": False,
+    "activation_allowed_by_this_report": False,
+    "live_trading_enabled": False,
+    "real_orders_enabled": False,
+    "production_risk_enabled": False,
+    "telegram_decision_influence": False,
+}
+
+
+def _mapping(value: Any) -> Mapping[str, Any]:
+    return value if isinstance(value, Mapping) else {}
+
+
+def _finite(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _canonical(value: Any) -> str:
+    # Must match the observer's immutable bundle identity byte-for-byte.
+    # City labels can contain Unicode (for example, flag emoji), so ASCII
+    # escaping would create a different digest for the same parsed bundle.
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _digest(value: Any) -> str:
+    return hashlib.sha256(_canonical(value).encode("utf-8")).hexdigest()
+
+
+def _time(value: Any) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _stage(status: str, reason_code: str, **evidence: Any) -> dict[str, Any]:
+    return {"status": status, "reason_code": reason_code, "evidence": evidence}
+
+
+def _book_stage(role: Mapping[str, Any], generation: str) -> dict[str, Any]:
+    asks = role.get("asks_top") if isinstance(role.get("asks_top"), list) else []
+    bid = _finite(role.get("best_bid"))
+    ask = _finite(role.get("best_ask"))
+    errors: list[str] = []
+    if role.get("present") is not True or role.get("fetch_status") != "ok":
+        errors.append("BOOK_NOT_PRESENT")
+    if str(role.get("capture_generation_id") or "") != generation:
+        errors.append("BOOK_GENERATION_MISMATCH")
+    if not role.get("book_hash"):
+        errors.append("BOOK_HASH_MISSING")
+    if ask is None or not 0 < ask <= 1 or not asks:
+        errors.append("ASK_LADDER_MISSING_OR_INVALID")
+    if bid is not None and (not 0 <= bid <= 1 or (ask is not None and bid > ask)):
+        errors.append("BID_INVALID_OR_CROSSED")
+    if errors:
+        return _stage("NO_EVIDENCE", errors[0], errors=sorted(set(errors)))
+    return _stage(
+        "PROVEN", "CAUSAL_EXACT_NEXT_BOOK_PROVEN",
+        capture_generation_id=generation, captured_at_utc=role.get("captured_at_utc"),
+        book_hash=role.get("book_hash"), best_bid=bid, best_ask=ask,
+        spread=_finite(role.get("spread")), ask_levels=len(asks),
+        bid_levels=len(role.get("bids_top") or []),
+    )
+
+
+def _execution_stage(role: Mapping[str, Any], book: Mapping[str, Any]) -> dict[str, Any]:
+    if book.get("status") != "PROVEN":
+        return _stage("NO_EVIDENCE", "EXECUTION_BOOK_NOT_PROVEN")
+    fill = _mapping(role.get("fill_1usd"))
+    shares = _finite(fill.get("shares"))
+    cost = _finite(fill.get("cost_usd"))
+    minimum = _finite(role.get("order_min_size"))
+    if fill.get("fully_filled") is not True or shares is None or cost is None:
+        return _stage("NO_EVIDENCE", "EXECUTION_ONE_DOLLAR_FILL_NOT_PROVEN")
+    if minimum is None or minimum <= 0:
+        return _stage("NO_EVIDENCE", "EXECUTION_VENUE_MINIMUM_MISSING")
+    original_shares = shares
+    normalized = False
+    if shares + 1e-9 < minimum or not (
+        cost >= 1.0 - 1e-9 or shares >= 6.0 - 1e-9
+    ):
+        asks = role.get("asks_top") if isinstance(role.get("asks_top"), list) else []
+        minimum_integer = max(1, math.ceil(minimum - 1e-9))
+        selected: tuple[float, float, float] | None = None
+        for target in range(minimum_integer, max(minimum_integer, 6) + 1):
+            remaining = float(target)
+            normalized_cost = 0.0
+            for level in asks:
+                price = _finite(_mapping(level).get("price"))
+                size = _finite(_mapping(level).get("size"))
+                if price is None or size is None or price <= 0 or size <= 0:
+                    continue
+                take = min(remaining, size)
+                normalized_cost += take * price
+                remaining -= take
+                if remaining <= 1e-9:
+                    break
+            if remaining > 1e-9:
+                continue
+            if normalized_cost >= 1.0 - 1e-9 or target >= 6:
+                selected = (
+                    float(target), normalized_cost,
+                    normalized_cost / float(target),
+                )
+                break
+        if selected is None:
+            return _stage("NO_EVIDENCE", "EXECUTION_MINIMUM_NORMALIZATION_NOT_EXECUTABLE")
+        shares, cost, average = selected
+        normalized = True
+    else:
+        average = _finite(fill.get("avg_price"))
+    if shares + 1e-9 < minimum:
+        return _stage("NO_EVIDENCE", "EXECUTION_VENUE_MINIMUM_NOT_MET")
+    return _stage(
+        "PROVEN", (
+            "EXECUTABLE_NORMALIZED_FILL_PROVEN"
+            if normalized else "EXECUTABLE_ONE_DOLLAR_FILL_PROVEN"
+        ),
+        shares=shares, gross_book_cost_usd=cost,
+        average_ask=average, venue_minimum_shares=minimum,
+        normalized=normalized, original_fill_1usd_shares=original_shares,
+        safe_minimum_contract="VENUE_MINIMUM_AND_$1_OR_6_SHARES",
+    )
+
+
+def _heating_stage(
+    receipt: Mapping[str, Any], generation: str,
+    weather_decisions: Iterable[Mapping[str, Any]],
+) -> dict[str, Any]:
+    output_ids = {
+        str(row.get("probability_output_id") or "")
+        for row in receipt.get("probability_outputs") or []
+        if isinstance(row, Mapping)
+    }
+    matches = []
+    for raw in weather_decisions:
+        row = _mapping(raw)
+        heating_receipt = _mapping(row.get("heating_evidence_receipt"))
+        if (
+            row.get("schema_version") == "transition_weather_decision_v2_v1"
+            and row.get("status") == "SHADOW_WEATHER_DECISION_ONLY"
+            and row.get("heating_state") == "HEATING_CONFIRMED"
+            and row.get("dataset_row_id") == receipt.get("dataset_row_id")
+            and row.get("station") == receipt.get("station")
+            and row.get("market_date") == receipt.get("market_date")
+            and row.get("reached") == receipt.get("reached_value")
+            and row.get("exact_next") == receipt.get("exact_next")
+            and str(row.get("generation_id") or "") == generation
+            and str(row.get("probability_output_id") or "") in output_ids
+            and heating_receipt.get("status") == "PROVEN"
+            and heating_receipt.get("heating_state") == "HEATING_CONFIRMED"
+            and heating_receipt.get("generation_id") == row.get("generation_id")
+            and heating_receipt.get("reached_event_id") == row.get("reached_event_id")
+            and heating_receipt.get("dataset_row_id") == row.get("dataset_row_id")
+            and heating_receipt.get("derived_from_clock_or_forecast_only") is False
+            and heating_receipt.get("decision_influence") is False
+            and _mapping(row.get("safety")).get("decision_influence") is False
+            and _mapping(row.get("safety")).get("paper_entry_allowed") is False
+        ):
+            matches.append(row)
+    if not matches:
+        return _stage(
+            "NO_EVIDENCE", "HEATING_CONFIRMED_RECEIPT_NOT_FOUND",
+            observed_heating_state=None,
+        )
+    return _stage(
+        "PROVEN", "HEATING_CONFIRMED_RECEIPT_PROVEN",
+        weather_decision_ids=sorted({str(row.get("weather_decision_id")) for row in matches}),
+        probability_output_ids=sorted({str(row.get("probability_output_id")) for row in matches}),
+        generation_id=generation, heating_state="HEATING_CONFIRMED",
+    )
+
+
+def _fee_stage(
+    role: Mapping[str, Any], execution: Mapping[str, Any],
+    execution_contract: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    if execution.get("status") != "PROVEN":
+        return _stage("NO_EVIDENCE", "FEE_EXECUTION_NOT_PROVEN")
+    contract = _mapping(execution_contract)
+    if (
+        contract.get("schema_version") != "transition_v2_execution_observation_contract_v1"
+        or contract.get("status") != "FROZEN_FORWARD_OBSERVATION_ONLY"
+        or _mapping(contract.get("safety")).get("decision_influence") is not False
+        or _mapping(contract.get("safety")).get("paper_entry_allowed") is not False
+    ):
+        return _stage("NO_EVIDENCE", "FEE_CONTRACT_NOT_FROZEN")
+    frozen = _time(contract.get("frozen_at_utc"))
+    captured = _time(role.get("captured_at_utc"))
+    if frozen is None or captured is None:
+        return _stage("NO_EVIDENCE", "FEE_CAUSAL_CLOCK_MISSING")
+    if captured < frozen:
+        return _stage(
+            "NO_EVIDENCE", "FEE_CONTRACT_POSTDATES_BOOK",
+            frozen_at_utc=frozen.isoformat(), captured_at_utc=captured.isoformat(),
+        )
+    fee_rate = _finite(contract.get("fee_rate"))
+    evidence = _mapping(execution.get("evidence"))
+    shares = _finite(evidence.get("shares"))
+    average = _finite(evidence.get("average_ask"))
+    if fee_rate is None or fee_rate < 0 or shares is None or average is None:
+        return _stage("NO_EVIDENCE", "FEE_INPUTS_INCOMPLETE")
+    fee = taker_fee(shares, average, fee_rate)
+    return _stage(
+        "PROVEN", "VERSIONED_FORWARD_FEE_OBSERVATION_PROVEN",
+        fee_contract_id=contract.get("contract_id"),
+        fee_contract_sha256=_digest(contract), frozen_at_utc=frozen.isoformat(),
+        captured_at_utc=captured.isoformat(), fee_rate=fee_rate,
+        shares=shares, average_ask=average, fee_usd=fee,
+        total_cost_after_fee_usd=round(float(evidence.get("gross_book_cost_usd")) + fee, 10),
+    )
+
+
+def _value_policy_reason(policy: Mapping[str, Any]) -> str | None:
+    safety = _mapping(policy.get("safety"))
+    if policy.get("schema_version") != "transition_v2_value_policy_contract_v1":
+        return "VALUE_POLICY_SCHEMA_INVALID"
+    if policy.get("status") != "FROZEN_FORWARD_OBSERVATION_ONLY":
+        return "VALUE_POLICY_NOT_FROZEN"
+    if _time(policy.get("frozen_at_utc")) is None:
+        return "VALUE_POLICY_CLOCK_INVALID"
+    if (
+        policy.get("formula")
+        != "calibrated_p_next - executable_vwap - fee_per_share"
+        or policy.get("comparison_operator") != ">"
+        or _finite(policy.get("threshold")) != 0.0
+        or policy.get("models_summed") is not False
+        or set(policy.get("model_roles_evaluated_separately") or [])
+        != {"FULL_CONTROL", "SIMPLIFIED_SHADOW"}
+    ):
+        return "VALUE_POLICY_FORMULA_INVALID"
+    if (
+        safety.get("decision_influence") is not False
+        or safety.get("economic_eligible") is not False
+        or safety.get("paper_entry_allowed") is not False
+        or safety.get("owner_creation_allowed") is not False
+        or safety.get("activation_allowed") is not False
+    ):
+        return "VALUE_POLICY_SAFETY_INVALID"
+    return None
+
+
+def _value_stage(
+    receipt: Mapping[str, Any], registry: Mapping[str, Any],
+    execution: Mapping[str, Any], fee_stage: Mapping[str, Any],
+    role: Mapping[str, Any], value_policy: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    if execution.get("status") != "PROVEN":
+        return _stage("NO_EVIDENCE", "VALUE_EXECUTION_NOT_PROVEN")
+    policy = _mapping(value_policy)
+    policy_error = _value_policy_reason(policy)
+    if policy_error:
+        return _stage("NO_EVIDENCE", policy_error)
+    frozen = _time(policy.get("frozen_at_utc"))
+    captured = _time(role.get("captured_at_utc"))
+    if frozen is None or captured is None:
+        return _stage("NO_EVIDENCE", "VALUE_POLICY_CAUSAL_CLOCK_MISSING")
+    if captured < frozen:
+        return _stage(
+            "NO_EVIDENCE", "VALUE_POLICY_POSTDATES_BOOK",
+            frozen_at_utc=frozen.isoformat(), captured_at_utc=captured.isoformat(),
+        )
+    outputs = receipt.get("probability_outputs") or []
+    avg = _finite((execution.get("evidence") or {}).get("average_ask"))
+    fee_evidence = _mapping(fee_stage.get("evidence"))
+    fee = _finite(fee_evidence.get("fee_usd"))
+    shares = _finite(fee_evidence.get("shares"))
+    if fee is None or shares is None or shares <= 0:
+        return _stage("NO_EVIDENCE", "VALUE_FEE_NOT_FROZEN_IN_CAUSAL_CARD")
+    fee_per_share = fee / shares
+    observations = []
+    for output in outputs:
+        probability = _finite(_mapping(output).get("calibrated_p_next"))
+        if probability is not None and avg is not None:
+            net_value = probability - avg - fee_per_share
+            observations.append({
+                "model_role": output.get("model_role"),
+                "calibrated_p_next": probability,
+                "executable_vwap": avg,
+                "fee_per_share": fee_per_share,
+                "net_value_per_share": net_value,
+                "value_status": "VALUE_PASS" if net_value > 0 else "REJECTED_PRICE_NO_EDGE",
+            })
+    if (
+        len(observations) != 2
+        or {row["model_role"] for row in observations}
+        != {"FULL_CONTROL", "SIMPLIFIED_SHADOW"}
+    ):
+        return _stage("NO_EVIDENCE", "VALUE_MODEL_OUTPUTS_INCOMPLETE")
+    comparison = _mapping(registry.get("comparison_contract"))
+    if (
+        comparison.get("thresholds_defined") is not True
+        or comparison.get("value_policy_contract_id") != policy.get("contract_id")
+    ):
+        return _stage("NO_EVIDENCE", "VALUE_POLICY_REGISTRY_MISMATCH")
+    return _stage(
+        "PROVEN", "FROZEN_NET_VALUE_POLICY_APPLIED",
+        value_policy_contract_id=policy.get("contract_id"),
+        value_policy_sha256=_digest(policy), frozen_at_utc=frozen.isoformat(),
+        captured_at_utc=captured.isoformat(), observations=observations,
+        economic_action="NONE",
+    )
+
+
+def build_canary1_card(
+    bundle: Mapping[str, Any], receipt: Mapping[str, Any], registry: Mapping[str, Any],
+    *, weather_decisions: Iterable[Mapping[str, Any]] = (),
+    execution_contract: Mapping[str, Any] | None = None,
+    value_policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build one non-economic card from one immutable source/receipt pair."""
+    request = _mapping(bundle.get("request"))
+    passport = _mapping(bundle.get("atomic_probability_passport"))
+    events = passport.get("events") if isinstance(passport.get("events"), list) else []
+    event = _mapping(events[0]) if len(events) == 1 else {}
+    generation = str(passport.get("capture_generation_id") or "")
+    role = _mapping(_mapping(event.get("ladder_roles")).get("higher_step_1_yes"))
+    exact_next = _mapping(receipt.get("exact_next"))
+    stages: dict[str, dict[str, Any]] = {}
+
+    bundle_hash = _digest(bundle)
+    source_ok = (
+        bundle.get("schema_version") == "station_max_jump_atomic_evidence_bundle_v1"
+        and _mapping(bundle.get("validation")).get("status") == "PROVEN"
+        and not _mapping(bundle.get("validation")).get("reasons")
+        and receipt.get("source_bundle_sha256") == bundle_hash
+    )
+    stages["source"] = _stage(
+        "PROVEN" if source_ok else "NO_EVIDENCE",
+        "CAUSAL_SOURCE_BUNDLE_PROVEN" if source_ok else "SOURCE_BUNDLE_IDENTITY_NOT_PROVEN",
+        source_request_id=request.get("request_id"), source_bundle_sha256=bundle_hash,
+    )
+
+    stages["heating"] = _heating_stage(receipt, generation, weather_decisions)
+
+    reached_ok = (
+        source_ok and request.get("request_id") == receipt.get("source_request_id")
+        and request.get("new_max_native") == receipt.get("reached_value")
+        and str(request.get("station") or "").upper() == str(receipt.get("station") or "").upper()
+        and request.get("local_date") == receipt.get("market_date")
+    )
+    stages["reached"] = _stage(
+        "PROVEN" if reached_ok else "NO_EVIDENCE",
+        "REACHED_IDENTITY_PROVEN" if reached_ok else "REACHED_IDENTITY_MISMATCH",
+        reached_event_id=request.get("request_id"), reached_value=request.get("new_max_native"),
+    )
+
+    pnext_ok = (
+        receipt.get("status") == "SCORED"
+        and receipt.get("probability_output_count") == 2
+        and receipt.get("same_immutable_snapshot") is True
+        and set(receipt.get("model_roles") or []) == {"FULL_CONTROL", "SIMPLIFIED_SHADOW"}
+    )
+    stages["p_next"] = _stage(
+        "PROVEN" if pnext_ok else "NO_EVIDENCE",
+        "PAIRED_PNEXT_OUTPUTS_PROVEN" if pnext_ok else "PAIRED_PNEXT_OUTPUTS_NOT_PROVEN",
+        probability_output_ids=[row.get("probability_output_id") for row in receipt.get("probability_outputs") or []],
+    )
+
+    exact_ok = (
+        reached_ok and role.get("present") is True and role.get("side") == "YES"
+        and str(role.get("capture_generation_id") or "") == generation
+        and str(role.get("token_id") or "") == str(exact_next.get("token_id") or "")
+        and str(role.get("bucket_label") or "") == str(exact_next.get("bucket_label") or "")
+    )
+    stages["exact_next"] = _stage(
+        "PROVEN" if exact_ok else "NO_EVIDENCE",
+        "EXACT_NEXT_IDENTITY_PROVEN" if exact_ok else "EXACT_NEXT_IDENTITY_NOT_PROVEN",
+        token_id=role.get("token_id"), bucket_label=role.get("bucket_label"),
+        capture_generation_id=generation, price_used_for_selection=False,
+    )
+    stages["book"] = _book_stage(role, generation) if exact_ok else _stage(
+        "NO_EVIDENCE", "BOOK_EXACT_NEXT_NOT_PROVEN"
+    )
+    stages["execution"] = _execution_stage(role, stages["book"])
+    stages["fee"] = _fee_stage(role, stages["execution"], execution_contract)
+    stages["value"] = _value_stage(
+        receipt, registry, stages["execution"], stages["fee"], role, value_policy,
+    )
+    stages["candidate_journal"] = _stage(
+        "PROVEN", "VISIBLE_CANARY_CARD_CREATED",
+        shadow_observation_id=receipt.get("shadow_observation_id"),
+    )
+    stages["operator_card"] = _stage(
+        "PROVEN", "READ_ONLY_OPERATOR_CARD_CREATED",
+        station=receipt.get("station"), market_date=receipt.get("market_date"),
+    )
+    failed = [name for name in REQUIRED_CANARY1_STAGES if stages[name]["status"] != "PROVEN"]
+    card_id = _digest({
+        "source_bundle_sha256": bundle_hash,
+        "shadow_observation_id": receipt.get("shadow_observation_id"),
+        "schema": CARD_SCHEMA,
+    })
+    return {
+        "schema_version": CARD_SCHEMA,
+        "canary_card_id": card_id,
+        "station": receipt.get("station"),
+        "market_date": receipt.get("market_date"),
+        "source_request_id": receipt.get("source_request_id"),
+        "shadow_observation_id": receipt.get("shadow_observation_id"),
+        "status": "PROVEN" if not failed else "PARTIAL",
+        "reason_code": "CANARY1_ALL_STAGES_PROVEN" if not failed else f"CANARY1_STAGE_NOT_PROVEN:{failed[0]}",
+        "failed_stages": failed,
+        "stages": stages,
+        "economic_action": "NONE",
+        "safety": dict(SAFETY),
+    }
+
+
+def build_activation_readiness(
+    observer: Mapping[str, Any], outcomes: Mapping[str, Any],
+    registry: Mapping[str, Any], contract: Mapping[str, Any],
+    canary1_cards: Iterable[Mapping[str, Any]] = (),
+    canary2_receipt: Mapping[str, Any] | None = None,
+    value_policy: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Evaluate prerequisites without authorizing or performing activation."""
+    cards = [dict(card) for card in canary1_cards]
+    current_cycle_accounted = (
+        int(observer.get("source_bundle_count") or 0)
+        == int(observer.get("preidentified_duplicate_receipt_count") or 0)
+        + int(observer.get("new_receipt_count") or 0)
+    )
+    paired = int(observer.get("paired_scored_count") or 0)
+    outputs = int(observer.get("probability_output_count") or 0)
+    models = registry.get("models") if isinstance(registry.get("models"), list) else []
+    pnext_versioned = (
+        {row.get("role") for row in models} == {"FULL_CONTROL", "SIMPLIFIED_SHADOW"}
+        and all(
+            row.get("model_version")
+            and _mapping(row.get("calibration")).get("calibration_version")
+            for row in models
+        )
+    )
+    independent = int(outcomes.get("independent_station_day_count") or 0)
+    canary1_proven = any(card.get("status") == "PROVEN" for card in cards)
+    canary2 = _mapping(canary2_receipt)
+    canary2_proven = (
+        canary2.get("schema_version") == "transition_v2_canary2_receipt_v1"
+        and canary2.get("status") == "PROVEN"
+        and canary2.get("economic_action") == "ISOLATED_PAPER_ONLY"
+    )
+    policy = _mapping(value_policy)
+    policy_error = _value_policy_reason(policy)
+    comparison = _mapping(registry.get("comparison_contract"))
+    value_policy_frozen = (
+        policy_error is None
+        and comparison.get("thresholds_defined") is True
+        and comparison.get("value_policy_contract_id") == policy.get("contract_id")
+    )
+    gates = {
+        "no_silent_candidate_loss_current_cycle": _stage(
+            "PROVEN" if current_cycle_accounted else "CONTRADICTED",
+            "CURRENT_CYCLE_ALL_BUNDLES_ACCOUNTED" if current_cycle_accounted else "CURRENT_CYCLE_BUNDLE_LOSS_DETECTED",
+        ),
+        "causal_generation_intact": _stage(
+            "PROVEN" if paired > 0 and outputs == paired * 2 else "CONTRADICTED",
+            "PAIRED_GENERATION_OUTPUT_COUNT_PROVEN" if paired > 0 and outputs == paired * 2 else "PAIRED_GENERATION_OUTPUT_COUNT_MISMATCH",
+            paired_scored_count=paired, probability_output_count=outputs,
+        ),
+        "p_next_versioned": _stage(
+            "PROVEN" if pnext_versioned else "NO_EVIDENCE",
+            "BOTH_PNEXT_MODELS_VERSIONED" if pnext_versioned else "PNEXT_VERSIONING_INCOMPLETE",
+        ),
+        "minimum_independent_outcomes": _stage(
+            "PROVEN" if independent >= 20 else "WAITING",
+            "MINIMUM_20_INDEPENDENT_OUTCOMES_REACHED" if independent >= 20 else "WAITING_FOR_20_INDEPENDENT_OUTCOMES",
+            current=independent, required=20,
+        ),
+        "canary1": _stage(
+            "PROVEN" if canary1_proven else ("PARTIAL" if cards else "NO_EVIDENCE"),
+            "CANARY1_PROVEN" if canary1_proven else ("CANARY1_INCOMPLETE" if cards else "CANARY1_MISSING"),
+            card_count=len(cards),
+        ),
+        "canary2": _stage(
+            "PROVEN" if canary2_proven else "NO_EVIDENCE",
+            "CANARY2_PROVEN" if canary2_proven else "CANARY2_MISSING",
+        ),
+        "value_policy_frozen": _stage(
+            "PROVEN" if value_policy_frozen else "NO_EVIDENCE",
+            "VALUE_POLICY_FROZEN" if value_policy_frozen else (
+                policy_error or "VALUE_POLICY_REGISTRY_MISMATCH"
+            ),
+            value_policy_contract_id=policy.get("contract_id"),
+        ),
+        "single_owner_lifecycle": _stage(
+            "PROVEN" if canary2_proven else "NO_EVIDENCE",
+            "CANARY2_SINGLE_OWNER_PROVEN" if canary2_proven else "TRANSITION_V2_OWNER_NOT_EXERCISED",
+        ),
+        "paper_lifecycle_tp_replacement_closeout": _stage(
+            "PROVEN" if canary2_proven else "NO_EVIDENCE",
+            "CANARY2_LIFECYCLE_PROVEN" if canary2_proven else "TRANSITION_V2_LIFECYCLE_NOT_EXERCISED",
+        ),
+        "early_forecast_disabled": _stage(
+            "PROVEN" if all(_mapping(contract.get("early_forecast_value")).get(field) is False for field in (
+                "economic_entry", "owner_creation", "position_creation",
+            )) else "CONTRADICTED",
+            "EARLY_FORECAST_DISABLED_BY_CONTRACT",
+        ),
+        "legacy_preservation_declared": _stage(
+            "PROVEN" if (
+                _mapping(contract.get("legacy")).get("positions_rewritten") is False
+                and _mapping(contract.get("legacy")).get("pnl_rewritten") is False
+            ) else "CONTRADICTED",
+            "LEGACY_REWRITE_FORBIDDEN_BY_CONTRACT",
+        ),
+    }
+    blocking = [name for name, gate in gates.items() if gate["status"] != "PROVEN"]
+    return {
+        "schema_version": READINESS_SCHEMA,
+        "status": "READY_FOR_ACTIVATION_REVIEW" if not blocking else "BLOCKED",
+        "reason_code": "ALL_PREREQUISITES_PROVEN" if not blocking else f"PREREQUISITE_NOT_PROVEN:{blocking[0]}",
+        "blocking_gates": blocking,
+        "gates": gates,
+        "observer_snapshot": {
+            "journal_receipt_count": observer.get("journal_receipt_count"),
+            "paired_scored_count": paired,
+            "probability_output_count": outputs,
+        },
+        "outcome_snapshot": {
+            "labelled_transition_count": outcomes.get("labelled_transition_count"),
+            "independent_station_day_count": independent,
+            "waiting_official_outcome_count": outcomes.get("waiting_official_outcome_count"),
+        },
+        "prerequisites_satisfied": not blocking,
+        "activation_allowed_by_this_report": False,
+        "safety": dict(SAFETY),
+    }

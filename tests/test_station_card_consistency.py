@@ -153,6 +153,11 @@ class StationCardConsistencyTests(unittest.TestCase):
                         "≥21": 0.24,
                         "≥27": 0.01,
                     },
+                    # A previous test module may leave a fresh runtime quote
+                    # timestamp behind while correctly restoring the quote
+                    # dictionary.  These fixtures use a synthetic ladder, so
+                    # its freshness must be explicit and deterministic.
+                    "odds_updated_at": None,
                     "wu_temp": None,
                     "pws_temp": None,
                     "stats_log": [],

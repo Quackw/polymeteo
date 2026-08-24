@@ -21,4 +21,9 @@ def test_graph_price_is_not_marked_as_official_resolution() -> None:
     payload = json.loads(REGISTRY.read_text())
     for case in payload["cases"]:
         outcome = case["outcome"]
-        assert outcome["official_status"] in {"pending", "awaiting_official_resolution", "verified"}
+        assert outcome["official_status"] in {
+            "pending",
+            "awaiting_official_resolution",
+            "proposed_not_closed",
+            "verified",
+        }

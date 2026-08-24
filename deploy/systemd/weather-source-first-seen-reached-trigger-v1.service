@@ -1,0 +1,22 @@
+[Unit]
+Description=Trigger the existing causal ladder for a newly proven NOAA maximum
+After=weather-executor-state-pull.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=weather-source-first-seen-reached-trigger-v1
+StateDirectoryMode=0750
+ExecCondition=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/check_source_first_seen_reached_trigger_v1.py --claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json
+ExecStart=/usr/bin/systemctl --no-block start weather-temperature-ladder-books.service
+Nice=15
+CPUQuota=20%
+MemoryMax=64M
+TimeoutStartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/polymeteo_executor/data/day_state.json /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/state.json

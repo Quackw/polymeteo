@@ -1,0 +1,9 @@
+[Unit]
+Description=Capture market after new Transition V2 probability receipt
+
+[Path]
+PathChanged=/opt/weather-hunt/state/server68/outputs/transition_v2_shadow_observer_v1/journal.jsonl
+Unit=weather-transition-calibration-market-v1.service
+
+[Install]
+WantedBy=multi-user.target

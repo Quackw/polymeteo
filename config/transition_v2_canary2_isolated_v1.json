@@ -1,0 +1,23 @@
+{
+  "schema_version": "transition_v2_canary2_contract_v1",
+  "contract_id": "TRANSITION_V2_CANARY2_ISOLATED_V1",
+  "status": "ISOLATED_TEST_ONLY",
+  "fee_rate": 0.05,
+  "maximum_total_cost_usd": 5.0,
+  "tp25_return_fraction": 0.25,
+  "tp_policy_provenance": "FIRST_CAUSAL_HIT_TP25_ELSE_OFFICIAL_V1",
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "isolated_fixture_only": true,
+    "decision_influence": false,
+    "economic_eligible": false,
+    "owner_creation_allowed": false,
+    "paper_entry_allowed": false,
+    "activation_allowed": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_decision_influence": false
+  }
+}

@@ -1,0 +1,350 @@
+#!/usr/bin/env python3
+"""Request the existing causal ladder only for a newly proven NOAA maximum.
+
+This is a scheduling gate, not a weather or trading model.  It compares the
+fresh executor state with the health-guarded server68 state and the high-water
+already captured by the canonical ladder.  A zero exit status means that the
+existing full ladder should run now; a non-zero status means that the normal
+five-minute timer remains sufficient.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+import math
+import os
+from pathlib import Path
+import sys
+from typing import Any
+from zoneinfo import ZoneInfo
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.market_source_passports import (  # noqa: E402
+    NOAA_WRH_SETTLEMENT_STATIONS,
+    market_source_passport,
+)
+from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
+
+
+SCHEMA_VERSION = "source_first_seen_reached_trigger_v1"
+DEFAULT_EXECUTOR_STATE = Path("/opt/polymeteo_executor/data/day_state.json")
+DEFAULT_HEALTH_STATE = ROOT / "outputs" / "weather_day_state_full_shadow.json"
+DEFAULT_LADDER_STATE = (
+    ROOT / "outputs" / "temperature_ladder_books" / "state.json"
+)
+DEFAULT_CLAIM_LIMIT = 512
+
+
+def _read(path: Path) -> dict[str, Any]:
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
+
+
+def _write_atomic(path: Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    try:
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temporary, path)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+
+
+def claim_new_candidates(
+    candidates: list[dict[str, Any]],
+    *,
+    claim_state: dict[str, Any],
+    claimed_at_utc: datetime,
+    limit: int = DEFAULT_CLAIM_LIMIT,
+    retry_claimed_pending: bool = False,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    """Claim each source observation once before the long ladder starts.
+
+    The source observation id is immutable and station/date scoped.  Claiming
+    it in ExecCondition prevents a second executor pull from scheduling the
+    same heavy ladder while the first run is still updating canonical state.
+    """
+
+    prior = claim_state.get("claims")
+    prior = prior if isinstance(prior, dict) else {}
+    claims = dict(prior)
+    fresh: list[dict[str, Any]] = []
+    duplicates: list[dict[str, Any]] = []
+    for candidate in candidates:
+        observation_id = str(candidate.get("source_observation_id") or "")
+        station = str(candidate.get("station") or "").upper()
+        local_date = str(candidate.get("local_date") or "")
+        identity = f"{station}|{local_date}|{observation_id}"
+        if not observation_id:
+            duplicate = dict(candidate)
+            duplicate["reason"] = "source_observation_id_missing"
+            duplicates.append(duplicate)
+            continue
+        if identity in claims:
+            existing = claims[identity]
+            immutable_fields = (
+                "station",
+                "local_date",
+                "source_observation_id",
+                "source_first_seen_at_utc",
+                "source_observed_at_utc",
+                "source_high_water_c",
+                "canonical_ladder_high_water_c",
+            )
+            identity_unchanged = all(
+                str(existing.get(field) or "")
+                == str(candidate.get(field) or "")
+                for field in immutable_fields
+            )
+            duplicate = dict(candidate)
+            duplicate["reason"] = (
+                "source_observation_already_claimed"
+                if identity_unchanged
+                else "source_observation_claim_identity_changed"
+            )
+            duplicate["claimed_at_utc"] = claims[identity].get("claimed_at_utc")
+            duplicates.append(duplicate)
+            # A start request issued while the ladder unit is already active
+            # is intentionally a no-op in systemd.  Keep requesting the exact
+            # immutable claim on later executor pulls until the canonical
+            # ladder high-water catches up.  No second concurrent collector is
+            # possible and a changed claim always fails closed above.
+            if retry_claimed_pending and identity_unchanged:
+                retry = dict(candidate)
+                retry["reason"] = "pending_exact_claim_retry"
+                fresh.append(retry)
+            continue
+        # Preserve the complete pre-ladder causal comparison.  The ladder
+        # run updates its own high-water before the downstream source bridge
+        # executes, so identity alone is insufficient to prove the transition
+        # which scheduled that run.  These fields are copied from the exact
+        # trigger candidate before any canonical state is changed.
+        claims[identity] = {
+            **candidate,
+            "station": station,
+            "local_date": local_date,
+            "source_observation_id": observation_id,
+            "claimed_at_utc": claimed_at_utc.isoformat(),
+        }
+        fresh.append(candidate)
+    if len(claims) > limit:
+        ordered = sorted(
+            claims.items(), key=lambda item: str(item[1].get("claimed_at_utc") or "")
+        )
+        claims = dict(ordered[-limit:])
+    return fresh, duplicates, {
+        "schema_version": "source_first_seen_reached_trigger_claim_state_v2",
+        "updated_at_utc": claimed_at_utc.isoformat(),
+        "claims": claims,
+    }
+
+
+def _number(value: Any) -> float | None:
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _time(value: Any) -> datetime | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
+def _station_row(state: dict[str, Any], station: str) -> dict[str, Any]:
+    row = state.get(station)
+    return row if isinstance(row, dict) else {}
+
+
+def _identity(row: dict[str, Any]) -> dict[str, Any]:
+    metar = row.get("last_good_metar")
+    metar = metar if isinstance(metar, dict) else {}
+    observation_id = str(row.get("last_good_metar_observation_id") or "")
+    first_seen_by_id = row.get("last_good_metar_first_seen_by_id")
+    first_seen_by_id = (
+        first_seen_by_id if isinstance(first_seen_by_id, dict) else {}
+    )
+    first_seen = first_seen_by_id.get(observation_id)
+    if not first_seen:
+        first_seen = row.get("last_good_metar_first_seen_at")
+    return {
+        "local_date": str(row.get("date") or ""),
+        "day_max_c": _number(row.get("day_max")),
+        "current_temp_c": _number(metar.get("temp_c")),
+        "observed_at_utc": _time(metar.get("obs_dt")),
+        "source_observation_id": observation_id,
+        "source_first_seen_at_utc": _time(first_seen),
+        "source_first_seen_status": str(
+            row.get("last_good_metar_first_seen_status") or ""
+        ),
+        "source_station": str(metar.get("icao") or "").upper(),
+    }
+
+
+def find_trigger_candidates(
+    *,
+    executor_state: dict[str, Any],
+    health_state: dict[str, Any],
+    ladder_state: dict[str, Any],
+    now_utc: datetime,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Return exact proven advances and bounded diagnostic rejections."""
+
+    ladder_highs = ladder_state.get("aviation_max_by_case")
+    ladder_highs = ladder_highs if isinstance(ladder_highs, dict) else {}
+    candidates: list[dict[str, Any]] = []
+    diagnostics: list[dict[str, Any]] = []
+    for station in sorted(NOAA_WRH_SETTLEMENT_STATIONS):
+        direct_row = _station_row(executor_state, station)
+        guarded_row = _station_row(health_state, station)
+        if not direct_row and not guarded_row:
+            continue
+        direct = _identity(direct_row)
+        guarded = _identity(guarded_row)
+        reason = ""
+        passport = market_source_passport(station)
+        if not (
+            passport.market_station == station
+            and passport.settlement_station == station
+            and passport.live_temperature_station == station
+        ):
+            reason = "source_passport_identity_mismatch"
+        elif not direct["local_date"]:
+            reason = "executor_local_date_missing"
+        # Server174 is the canonical owner of the source observation and its
+        # first-seen clock.  The server68 health shadow is a whole-fleet
+        # observation snapshot; it may remain old because an unrelated city
+        # is stale.  Such fleet staleness must not suppress an otherwise exact
+        # station observation.  We retain only the safe station-day parity
+        # check when the contextual row is present.
+        elif guarded["local_date"] and guarded["local_date"] != direct["local_date"]:
+            reason = "executor_health_local_date_mismatch"
+        elif direct["source_station"] != station:
+            reason = "source_station_mismatch"
+        elif direct["source_first_seen_status"] != "PROVEN":
+            reason = "source_first_seen_unproven"
+        elif not direct["source_observation_id"]:
+            reason = "source_observation_id_missing"
+        elif (
+            direct["day_max_c"] is None
+            or direct["current_temp_c"] is None
+            or direct["current_temp_c"] != direct["day_max_c"]
+        ):
+            reason = "latest_observation_not_high_water"
+        elif (
+            direct["observed_at_utc"] is None
+            or direct["source_first_seen_at_utc"] is None
+            or not direct["observed_at_utc"]
+            <= direct["source_first_seen_at_utc"]
+            <= now_utc
+        ):
+            reason = "source_first_seen_clock_invalid"
+        else:
+            timezone_name = str(ICAO_TIMEZONES.get(station) or "")
+            if not timezone_name:
+                reason = "station_timezone_missing"
+            elif (
+                direct["observed_at_utc"]
+                .astimezone(ZoneInfo(timezone_name))
+                .date()
+                .isoformat()
+                != direct["local_date"]
+            ):
+                reason = "observation_local_date_mismatch"
+
+        case_key = f"{station}|{direct['local_date']}"
+        prior = ladder_highs.get(case_key)
+        prior = prior if isinstance(prior, dict) else {}
+        prior_max = _number(prior.get("retained_station_day_high_water_c"))
+        if not reason and prior_max is None:
+            reason = "canonical_ladder_high_water_missing"
+        if not reason and direct["day_max_c"] <= prior_max:
+            reason = "canonical_ladder_already_current"
+        diagnostic = {
+            "station": station,
+            "local_date": direct["local_date"],
+            "source_observation_id": direct["source_observation_id"],
+            "source_first_seen_at_utc": (
+                direct["source_first_seen_at_utc"].isoformat()
+                if direct["source_first_seen_at_utc"] else None
+            ),
+            "source_observed_at_utc": (
+                direct["observed_at_utc"].isoformat()
+                if direct["observed_at_utc"] else None
+            ),
+            "source_high_water_c": direct["day_max_c"],
+            "canonical_ladder_high_water_c": prior_max,
+            "reason": reason or "new_proven_high_water",
+            "decision_influence": False,
+        }
+        (candidates if not reason else diagnostics).append(diagnostic)
+    return candidates, diagnostics
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--executor-state", type=Path, default=DEFAULT_EXECUTOR_STATE)
+    parser.add_argument("--health-state", type=Path, default=DEFAULT_HEALTH_STATE)
+    parser.add_argument("--ladder-state", type=Path, default=DEFAULT_LADDER_STATE)
+    parser.add_argument("--claim-state", type=Path)
+    args = parser.parse_args()
+    now = datetime.now(timezone.utc)
+    candidates, diagnostics = find_trigger_candidates(
+        executor_state=_read(args.executor_state),
+        health_state=_read(args.health_state),
+        ladder_state=_read(args.ladder_state),
+        now_utc=now,
+    )
+    if args.claim_state is not None and candidates:
+        candidates, duplicate_diagnostics, claim_state = claim_new_candidates(
+            candidates,
+            claim_state=_read(args.claim_state),
+            claimed_at_utc=now,
+            retry_claimed_pending=True,
+        )
+        diagnostics.extend(duplicate_diagnostics)
+        _write_atomic(args.claim_state, claim_state)
+    print(json.dumps({
+        "schema_version": SCHEMA_VERSION,
+        "checked_at_utc": now.isoformat(),
+        "trigger": bool(candidates),
+        "candidates": candidates,
+        "diagnostics": diagnostics,
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "decision_influence": False,
+            "orders_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+            "telegram_sent": False,
+        },
+    }, ensure_ascii=False, sort_keys=True))
+    return 0 if candidates else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

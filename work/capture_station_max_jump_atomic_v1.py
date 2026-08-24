@@ -29,6 +29,20 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.atomic_probability_passport import build_atomic_probability_passport
+try:
+    from core.city_passport_v2 import causal_context as city_passport_causal_context
+except ImportError:  # fail open for evidence capture on older research checkouts
+    def city_passport_causal_context(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        return {
+            "status": "NO_EVIDENCE",
+            "reason": "city_passport_module_unavailable",
+            "decision_influence": False,
+        }
+from core.market_source_passports import (
+    NOAA_WRH_SETTLEMENT_STATIONS,
+    market_source_passport,
+)
+from core.peak_timing_advisory import ICAO_TIMEZONES
 from forecast.normal_bucket_probabilities import (
     load_normal_error_calibration,
     load_run_matched_normal_error_calibration,
@@ -40,6 +54,8 @@ from work.wu_registry import WU_META
 SCHEMA_VERSION = "station_max_jump_atomic_v1"
 REQUEST_SCHEMA_VERSION = "station_max_jump_atomic_request_v1"
 MAX_REQUESTS_PER_RUN = 4
+MAX_REQUESTS_INGEST_PER_RUN = 2048
+CAPTURE_START_SLA_SECONDS = 5 * 60
 SOURCE_SYNC_RETRY_ATTEMPTS = 3
 SOURCE_SYNC_RETRY_DELAY_SECONDS = 8.0
 SOURCE_SYNC_RETRY_REASONS = {"atomic_weather_does_not_include_trigger_max"}
@@ -48,8 +64,11 @@ PENDING_RETRY_REASONS = {
     "atomic_weather_does_not_include_trigger_max",
     "exact_station_date_event_missing_or_duplicate",
 }
-MAX_PENDING_RETRY_ATTEMPTS = 12
-MAX_PENDING_RETRY_AGE_SECONDS = 30 * 60
+# Source/event identity can lag the initial station jump for longer than one
+# half-hour capture window. Keep the candidate quarantined for a bounded
+# intraday window and, if it recovers, use the new causal book.
+MAX_PENDING_RETRY_ATTEMPTS = 72
+MAX_PENDING_RETRY_AGE_SECONDS = 6 * 60 * 60
 MAX_TEMPERATURE_ROUNDING_EPSILON_C = 0.001
 REQUIRED_ROLES = (
     "current_yes", "current_no", "higher_step_1_yes", "higher_step_2_yes",
@@ -217,7 +236,18 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
     captured = _time(request.get("captured_at_utc"))
     if request.get("schema_version") != REQUEST_SCHEMA_VERSION:
         errors.append("request_schema_mismatch")
-    if station not in WU_META or station == "HKO":
+    source_passport = market_source_passport(station)
+    supported_source = bool(
+        station != "HKO"
+        and source_passport.market_station == station
+        and source_passport.settlement_station == station
+        and source_passport.live_temperature_station == station
+        and (
+            station in WU_META
+            or station in NOAA_WRH_SETTLEMENT_STATIONS
+        )
+    )
+    if not supported_source:
         errors.append("station_not_supported")
     if not local_date:
         errors.append("local_date_missing")
@@ -228,9 +258,7 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
             errors.append("local_date_invalid")
     if previous_max is None or new_max is None or new_max <= previous_max:
         errors.append("station_max_did_not_advance")
-    expected_unit = (
-        "F" if station in WU_META and WU_META[station]["units"] == "e" else "C"
-    )
+    expected_unit = "F" if station in WU_META and WU_META[station]["units"] == "e" else "C"
     if str(request.get("native_unit") or "") != expected_unit:
         errors.append("native_unit_mismatch")
     if str(request.get("market_unit") or "") != expected_unit:
@@ -242,15 +270,39 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
             errors.append("observation_after_trigger_capture")
         if captured > reference:
             errors.append("trigger_capture_in_future")
-        if station in WU_META and (
-            observed.astimezone(ZoneInfo(WU_META[station]["timezone"]))
-            .date().isoformat() != local_date
-        ):
+        expected_timezone = (
+            str(WU_META[station]["timezone"])
+            if station in WU_META else str(ICAO_TIMEZONES.get(station) or "")
+        )
+        if not expected_timezone:
+            errors.append("station_timezone_missing")
+        elif observed.astimezone(ZoneInfo(expected_timezone)).date().isoformat() != local_date:
             errors.append("observation_local_date_mismatch")
+        request_timezone = str(request.get("station_timezone") or "")
+        if request_timezone and request_timezone != expected_timezone:
+            errors.append("station_timezone_mismatch")
     if request.get("decision_influence") is not False:
         errors.append("trigger_decision_influence_not_false")
     if request.get("paper_only") is not True:
         errors.append("trigger_not_paper_only")
+    meta = WU_META.get(station) or {}
+    configured_block = str(meta.get("causal_reached_block_reason") or "")
+    configured_expected_id = str(
+        meta.get("settlement_expected_observation_id") or ""
+    ).upper()
+    request_identity_status = str(
+        request.get("causal_reached_source_identity_status") or ""
+    )
+    request_observation_id = str(
+        request.get("observed_observation_id") or ""
+    ).upper()
+    if configured_block:
+        errors.append("source_identity_conflict")
+    elif configured_expected_id and (
+        request_identity_status != "PROVEN"
+        or request_observation_id != configured_expected_id
+    ):
+        errors.append("source_identity_not_proven")
     request_id = str(request.get("request_id") or "")
     if len(request_id) != 64:
         errors.append("request_id_invalid")
@@ -387,14 +439,21 @@ def validate_atomic(
         "higher_step_1_yes": "YES",
         "higher_step_2_yes": "YES",
     }
+    structurally_unavailable = set(event.get("market_unavailable_roles") or [])
     for role in REQUIRED_ROLES:
         quote = roles.get(role) if isinstance(roles.get(role), dict) else {}
         if quote.get("present") is not True:
-            reasons.append(f"required_role_missing:{role}")
+            structural_absence = bool(
+                role in structurally_unavailable
+                and quote.get("status") == "market_bucket_not_listed"
+                and role in {"higher_step_1_yes", "higher_step_2_yes"}
+            )
+            if not structural_absence:
+                reasons.append(f"required_role_missing:{role}")
         elif str(quote.get("capture_generation_id") or "") != generation:
             reasons.append(f"required_role_generation_mismatch:{role}")
         expected_side = expected_sides[role]
-        if str(quote.get("side") or "") != expected_side:
+        if quote.get("present") is True and str(quote.get("side") or "") != expected_side:
             reasons.append(f"required_role_side_mismatch:{role}")
     status = "PROVEN" if not reasons else "NO_EVIDENCE"
     return status, sorted(set(reasons)), event
@@ -409,12 +468,15 @@ def process_request(
     workers: int,
     timeout: float,
     timing: Path | None = None,
+    city_passport: Path | None = None,
     ladder_capture: Callable[..., dict[str, Any]] = capture_ladder,
     atomic_builder: Callable[[dict[str, Any], datetime], dict[str, Any]] = build_atomic,
     source_sync_retry_attempts: int = SOURCE_SYNC_RETRY_ATTEMPTS,
     source_sync_retry_delay_seconds: float = SOURCE_SYNC_RETRY_DELAY_SECONDS,
     sleep_fn: Callable[[float], None] = time.sleep,
     clock: Callable[[], datetime] = utc_now,
+    request_attempt_count: int = 1,
+    prior_request_attempt_history: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     errors = request_errors(request, reference)
     request_id = str(request.get("request_id") or "missing")
@@ -434,6 +496,7 @@ def process_request(
     capture_dir = output_dir / "captures" / request_id
     books_dir = capture_dir / "books"
     try:
+        city_passport_report = read_state(city_passport) if city_passport is not None else {}
         attempts = max(1, min(int(source_sync_retry_attempts), 3))
         retry_delay = max(0.0, min(float(source_sync_retry_delay_seconds), 30.0))
         capture_attempts: list[dict[str, Any]] = []
@@ -443,6 +506,7 @@ def process_request(
         event: dict[str, Any] | None = None
         status = "NO_EVIDENCE"
         reasons: list[str] = []
+        city_context: dict[str, Any] = {}
         for attempt_index in range(attempts):
             attempt_reference = reference if attempt_index == 0 else clock()
             if attempt_reference.tzinfo is None:
@@ -468,6 +532,14 @@ def process_request(
                 (books_dir / "latest.json").read_text(encoding="utf-8")
             )
             atomic = atomic_builder(source, attempt_reference)
+            city_context = city_passport_causal_context(
+                city_passport_report,
+                station=station,
+                captured_at=attempt_reference,
+            )
+            # Read-only explanatory context is attached after weather and book
+            # construction. validate_atomic() does not read it.
+            atomic["city_passport_v2_context"] = city_context
             atomic["event_trigger"] = {
                 "schema_version": REQUEST_SCHEMA_VERSION,
                 "request_id": request_id,
@@ -500,6 +572,28 @@ def process_request(
             # generation, then rebuild both weather and all four books.
             shutil.rmtree(books_dir, ignore_errors=True)
             sleep_fn(retry_delay)
+        outer_attempt_count = max(1, int(request_attempt_count))
+        prior_history = [
+            dict(value) for value in (prior_request_attempt_history or [])
+            if isinstance(value, dict)
+        ]
+        lineage_complete = (
+            len(prior_history) == outer_attempt_count - 1
+            and [value.get("attempt") for value in prior_history]
+            == list(range(1, outer_attempt_count))
+        )
+        request_attempt_history = prior_history + [{
+            "attempt": outer_attempt_count,
+            "status": status,
+            "reasons": list(reasons),
+            "capture_attempts": capture_attempts,
+            "decision_influence": False,
+        }]
+        first_valid_request_attempt = bool(
+            status == "PROVEN"
+            and lineage_complete
+            and all(value.get("status") != "PROVEN" for value in prior_history)
+        )
         bundle_path = capture_dir / "evidence_bundle.json.gz"
         atomic_gzip_json(bundle_path, {
             "schema_version": "station_max_jump_atomic_evidence_bundle_v1",
@@ -508,7 +602,12 @@ def process_request(
             "ladder_latest": source,
             "atomic_probability_passport": atomic,
             "peak_timing_snapshot": timing_snapshot,
+            "city_passport_v2_context": city_context,
             "capture_attempts": capture_attempts,
+            "request_attempt_count": outer_attempt_count,
+            "request_attempt_history": request_attempt_history,
+            "request_attempt_lineage_complete": lineage_complete,
+            "first_valid_request_attempt": first_valid_request_attempt,
             "validation": {"status": status, "reasons": reasons},
             "safety": dict(SAFETY),
         })
@@ -552,6 +651,11 @@ def process_request(
         "artifact": str(bundle_path),
         "artifact_compression": "gzip",
         "capture_attempt_count": len(capture_attempts),
+        "request_attempt_history": request_attempt_history,
+        "request_attempt_lineage_complete": lineage_complete,
+        "first_valid_request_attempt": first_valid_request_attempt,
+        "city_passport_v2_context_status": city_context.get("status"),
+        "city_passport_v2_sha256": city_context.get("passport_sha256"),
         "processed_at_utc": reference.isoformat(),
         "safety": dict(SAFETY),
     }
@@ -564,9 +668,11 @@ def run_cycle(
     output_dir: Path,
     cache: Path,
     limit: int = MAX_REQUESTS_PER_RUN,
+    ingest_limit: int = MAX_REQUESTS_INGEST_PER_RUN,
     workers: int = 8,
     timeout: float = 8.0,
     timing: Path | None = None,
+    city_passport: Path | None = None,
     reference: datetime | None = None,
     ladder_capture: Callable[..., dict[str, Any]] = capture_ladder,
     atomic_builder: Callable[[dict[str, Any], datetime], dict[str, Any]] = build_atomic,
@@ -581,29 +687,66 @@ def run_cycle(
     processed_ids = {
         str(value) for value in previous.get("processed_request_ids") or [] if value
     }
+    queued_rows = [
+        value for value in previous.get("queued_requests") or []
+        if isinstance(value, dict) and isinstance(value.get("request"), dict)
+    ]
     pending_rows = [
         value for value in previous.get("pending_requests") or []
         if isinstance(value, dict) and isinstance(value.get("request"), dict)
     ]
     run_limit = min(max(0, limit), MAX_REQUESTS_PER_RUN)
-    pending_now = pending_rows[:run_limit]
-    pending_later = pending_rows[run_limit:]
+    bounded_ingest_limit = min(max(0, ingest_limit), MAX_REQUESTS_INGEST_PER_RUN)
     rows, next_offset, failures = read_request_tail(
-        requests, offset, max(0, run_limit - len(pending_now)),
+        requests, offset, bounded_ingest_limit,
     )
     results = list(failures)
-    next_pending = list(pending_later)
+    fresh_candidates = list(queued_rows)
+    fresh_candidates.extend({
+        "request": request,
+        "queued_at_utc": now.isoformat(),
+    } for request in rows)
+
+    # A station maximum is perishable evidence.  Newly ingested, never-tried
+    # requests therefore take precedence over retrying an older incomplete
+    # source generation.  Every unselected row remains explicit in state; no
+    # event is skipped or silently consumed when the journal cursor advances.
+    fresh_candidates.sort(
+        key=lambda value: (
+            _time(value["request"].get("captured_at_utc"))
+            or datetime.min.replace(tzinfo=timezone.utc),
+            str(value["request"].get("request_id") or ""),
+        ),
+        reverse=True,
+    )
+    fresh_now = fresh_candidates[:run_limit]
+    fresh_later = fresh_candidates[run_limit:]
+    remaining_slots = max(0, run_limit - len(fresh_now))
+    pending_now = pending_rows[:remaining_slots]
+    next_pending = list(pending_rows[remaining_slots:])
     queue = [
+        (value["request"], 0, now.isoformat(), "FRESH_UNATTEMPTED", [])
+        for value in fresh_now
+    ]
+    queue.extend(
         (
             value["request"],
             int(value.get("attempt_count") or 0),
             str(value.get("first_pending_at_utc") or now.isoformat()),
+            "PENDING_RETRY",
+            value.get("attempt_history") or [],
         )
         for value in pending_now
-    ]
-    queue.extend((request, 0, now.isoformat()) for request in rows)
-    for request, prior_attempts, first_pending_at in queue:
+    )
+    fresh_processed = 0
+    pending_retries_processed = 0
+    for request, prior_attempts, first_pending_at, queue_class, prior_history in queue:
         request_id = str(request.get("request_id") or "")
+        captured_at = _time(request.get("captured_at_utc"))
+        queue_delay_seconds = (
+            max(0.0, (now - captured_at).total_seconds())
+            if captured_at is not None else None
+        )
         if request_id in processed_ids:
             results.append({
                 "schema_version": SCHEMA_VERSION,
@@ -611,6 +754,13 @@ def run_cycle(
                 "status": "DUPLICATE_SUPPRESSED",
                 "reasons": ["request_already_processed"],
                 "processed_at_utc": now.isoformat(),
+                "queue_class": queue_class,
+                "capture_start_sla_seconds": CAPTURE_START_SLA_SECONDS,
+                "source_to_capture_start_seconds": queue_delay_seconds,
+                "capture_start_sla_met": (
+                    queue_delay_seconds is not None
+                    and queue_delay_seconds <= CAPTURE_START_SLA_SECONDS
+                ),
                 "safety": dict(SAFETY),
             })
             continue
@@ -622,14 +772,28 @@ def run_cycle(
             workers=workers,
             timeout=timeout,
             timing=timing,
+            city_passport=city_passport,
             ladder_capture=ladder_capture,
             atomic_builder=atomic_builder,
             source_sync_retry_attempts=source_sync_retry_attempts,
             source_sync_retry_delay_seconds=source_sync_retry_delay_seconds,
             sleep_fn=sleep_fn,
             clock=clock,
+            request_attempt_count=prior_attempts + 1,
+            prior_request_attempt_history=prior_history,
         )
         attempt_count = prior_attempts + 1
+        result["queue_class"] = queue_class
+        result["capture_start_sla_seconds"] = CAPTURE_START_SLA_SECONDS
+        result["source_to_capture_start_seconds"] = queue_delay_seconds
+        result["capture_start_sla_met"] = (
+            queue_delay_seconds is not None
+            and queue_delay_seconds <= CAPTURE_START_SLA_SECONDS
+        )
+        if queue_class == "FRESH_UNATTEMPTED":
+            fresh_processed += 1
+        else:
+            pending_retries_processed += 1
         result["request_attempt_count"] = attempt_count
         reason_set = set(result.get("reasons") or [])
         retryable = bool(reason_set) and reason_set <= PENDING_RETRY_REASONS
@@ -648,6 +812,7 @@ def run_cycle(
             next_pending.append({
                 "request": request,
                 "attempt_count": attempt_count,
+                "attempt_history": result.get("request_attempt_history") or [],
                 "first_pending_at_utc": first_pending_at,
                 "last_attempt_at_utc": now.isoformat(),
             })
@@ -666,6 +831,8 @@ def run_cycle(
         "request_journal": str(requests),
         "request_journal_offset": next_offset,
         "processed_request_ids": sorted(processed_ids)[-5000:],
+        "queued_requests": fresh_later,
+        "queued_request_count": len(fresh_later),
         "pending_requests": next_pending,
         "pending_request_count": len(next_pending),
         "last_results": results,
@@ -673,11 +840,40 @@ def run_cycle(
             status: sum(row.get("status") == status for row in results)
             for status in ("PROVEN", "NO_EVIDENCE", "BROKEN", "DUPLICATE_SUPPRESSED")
         },
+        "queue_health": {
+            "policy": "fresh_unattempted_newest_first_then_pending_retry",
+            "capture_start_sla_seconds": CAPTURE_START_SLA_SECONDS,
+            "fresh_requests_ingested": len(rows),
+            "fresh_requests_processed": fresh_processed,
+            "pending_retries_processed": pending_retries_processed,
+            "queued_request_count": len(fresh_later),
+            "pending_retry_count": len(next_pending),
+        },
         "safety": dict(SAFETY),
     }
     atomic_json(state_path, state)
     atomic_json(output_dir / "latest.json", state)
     append_jsonl(output_dir / "results.jsonl", results)
+    completed_bundles = [
+        {
+            "request_id": row.get("request_id"),
+            "artifact": row.get("artifact"),
+            "status": row.get("status"),
+        }
+        for row in results
+        if row.get("request_id") and row.get("artifact")
+    ]
+    if completed_bundles:
+        # This is deliberately separate from latest.json.  Empty quote-cache
+        # cycles must not wake the Transition V2 observer; only a durably
+        # completed evidence bundle is an actionable observation event.
+        atomic_json(output_dir / "observer_trigger.json", {
+            "schema_version": "station_max_jump_atomic_observer_trigger_v1",
+            "generated_at_utc": now.isoformat(),
+            "completed_bundles": completed_bundles,
+            "decision_influence": False,
+            "safety": dict(SAFETY),
+        })
     return state
 
 
@@ -700,7 +896,14 @@ def main() -> int:
         "--timing", type=Path,
         default=ROOT / "outputs" / "peak_timing_shadow_v2" / "state.json",
     )
+    parser.add_argument(
+        "--city-passport", type=Path,
+        default=ROOT / "outputs" / "city_passport_v2" / "latest.json",
+    )
     parser.add_argument("--limit", type=int, default=MAX_REQUESTS_PER_RUN)
+    parser.add_argument(
+        "--ingest-limit", type=int, default=MAX_REQUESTS_INGEST_PER_RUN,
+    )
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--timeout", type=float, default=8.0)
     parser.add_argument(
@@ -718,7 +921,9 @@ def main() -> int:
         output_dir=args.output_dir,
         cache=args.cache,
         timing=args.timing,
+        city_passport=args.city_passport,
         limit=args.limit,
+        ingest_limit=args.ingest_limit,
         workers=args.workers,
         timeout=args.timeout,
         source_sync_retry_attempts=args.source_sync_retry_attempts,

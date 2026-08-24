@@ -87,6 +87,7 @@ from project_config import (
     get_env,
     get_env_bool,
 )
+from core.source_first_seen_clock_v1 import advance_first_seen_clock
 from project_paths import BASE_DIR, data_file, runtime_file
 from project_runtime import (
     fetch_text,
@@ -2817,6 +2818,18 @@ def save_day_state():
                         "last_good_metar_raw": state[icao].get("last_good_metar_raw"),
                         "last_good_metar_source": state[icao].get("last_good_metar_source"),
                         "last_good_metar_at": state[icao].get("last_good_metar_at"),
+                        "last_good_metar_observation_id": state[icao].get(
+                            "last_good_metar_observation_id"
+                        ),
+                        "last_good_metar_first_seen_at": state[icao].get(
+                            "last_good_metar_first_seen_at"
+                        ),
+                        "last_good_metar_first_seen_status": state[icao].get(
+                            "last_good_metar_first_seen_status"
+                        ),
+                        "last_good_metar_first_seen_by_id": state[icao].get(
+                            "last_good_metar_first_seen_by_id"
+                        ) or {},
                         "last_day_state_info": state[icao].get("last_day_state_info"),
                         "last_time_of_day_info": state[icao].get("last_time_of_day_info"),
                         "last_source_qc_info": source_qc_info,
@@ -4755,6 +4768,10 @@ state = {icao: {
     "last_good_metar":  None,
     "last_good_metar_source": None,
     "last_good_metar_at": None,
+    "last_good_metar_observation_id": None,
+    "last_good_metar_first_seen_at": None,
+    "last_good_metar_first_seen_status": "NO_EVIDENCE",
+    "last_good_metar_first_seen_by_id": {},
     "last_taf_raw":     "",
     "last_taf_info":    None,
     "taf_updated_at":   None,
@@ -8593,10 +8610,28 @@ def _remember_last_good_metar(icao, metar_payload, source_name):
     if not metar_payload:
         return
     st = state[icao]
+    received_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    first_seen = advance_first_seen_clock(
+        previous_observation_id=st.get("last_good_metar_observation_id"),
+        previous_first_seen_at_utc=st.get("last_good_metar_first_seen_at"),
+        previous_first_seen_by_id=st.get("last_good_metar_first_seen_by_id"),
+        payload=metar_payload,
+        received_at_utc=received_at,
+    )
     st["last_good_metar"] = copy.deepcopy(metar_payload)
     st["last_good_metar_raw"] = (metar_payload.get("raw") or st.get("last_good_metar_raw") or "").strip()
     st["last_good_metar_source"] = source_name
-    st["last_good_metar_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    st["last_good_metar_at"] = received_at
+    st["last_good_metar_observation_id"] = first_seen.get(
+        "source_observation_id"
+    )
+    st["last_good_metar_first_seen_at"] = first_seen.get(
+        "source_first_seen_at_utc"
+    )
+    st["last_good_metar_first_seen_status"] = first_seen.get("status")
+    st["last_good_metar_first_seen_by_id"] = first_seen.get(
+        "source_first_seen_by_id"
+    ) or st.get("last_good_metar_first_seen_by_id") or {}
 
 
 def _get_cached_metar_fallback(icao):
@@ -8726,6 +8761,18 @@ def init_day_max(icao):
             state[icao]["last_good_metar_raw"] = saved.get("last_good_metar_raw") or state[icao].get("last_good_metar_raw") or ""
             state[icao]["last_good_metar_source"] = saved.get("last_good_metar_source") or state[icao].get("last_good_metar_source")
             state[icao]["last_good_metar_at"] = saved.get("last_good_metar_at") or state[icao].get("last_good_metar_at")
+            state[icao]["last_good_metar_observation_id"] = saved.get(
+                "last_good_metar_observation_id"
+            ) or state[icao].get("last_good_metar_observation_id")
+            state[icao]["last_good_metar_first_seen_at"] = saved.get(
+                "last_good_metar_first_seen_at"
+            ) or state[icao].get("last_good_metar_first_seen_at")
+            state[icao]["last_good_metar_first_seen_status"] = saved.get(
+                "last_good_metar_first_seen_status"
+            ) or state[icao].get("last_good_metar_first_seen_status")
+            state[icao]["last_good_metar_first_seen_by_id"] = saved.get(
+                "last_good_metar_first_seen_by_id"
+            ) or state[icao].get("last_good_metar_first_seen_by_id") or {}
             state[icao]["last_source_qc_info"] = saved.get("last_source_qc_info")
             state[icao]["last_source_reliability_info"] = saved.get("last_source_reliability_info")
             state[icao]["verification_counters"] = saved.get("verification_counters") or state[icao].get("verification_counters") or {}

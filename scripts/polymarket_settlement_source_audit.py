@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import io
 import json
 import re
 import sys
@@ -26,6 +27,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from market.project_polymarket_client import GAMMA_API_BASE, make_weather_slug  # noqa: E402
 from core.market_source_passports import market_source_passport  # noqa: E402
+from core.settlement_source_identity_v1 import build_event_settlement_contract  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
 from project_runtime import fetch_text  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
@@ -62,6 +64,17 @@ CSV_FIELDS = [
     "hard_override_required",
     "rule_excerpt",
     "configured_source_url",
+    "resolution_source_url",
+    "declared_station_code",
+    "declared_station_name",
+    "resolution_table_or_field",
+    "source_precision",
+    "finalization_rule",
+    "contract_fetched_at_utc",
+    "contract_hash",
+    "settlement_identity_status",
+    "settlement_identity_ready",
+    "settlement_identity_reasons",
     "event_url",
     "issues",
 ]
@@ -190,14 +203,10 @@ def station_hint(text: str, fallback: str = "") -> str:
 def first_sentence_with_resolution(text: str) -> str:
     if not text:
         return ""
-    sentences = re.split(r"(?<=[.!?])\s+", text)
-    wanted = [
-        s
-        for s in sentences
-        if any(token in s.lower() for token in ("resolution source", "resolve", "recorded by", "weather underground", "noaa", "weather.gov"))
-    ]
-    excerpt = " ".join(wanted[:2]) if wanted else text
-    return excerpt[:700]
+    # Preserve the complete normalized rule block.  Sentence splitting is not
+    # safe evidence handling here: periods in names such as ``William P.`` and
+    # ``Marcos A.`` previously truncated KHOU/MPMG before the station identity.
+    return normalize_text(text)[:4000]
 
 
 def _safe_bool(value: Any) -> Optional[bool]:
@@ -287,6 +296,12 @@ def build_row(icao: str, cfg: Mapping[str, Any], local_date: date, event: Option
         }
 
     rules = event_rule_text(event)
+    identity_contract = build_event_settlement_contract(
+        market_station=icao,
+        market_date=local_date.isoformat(),
+        event=event,
+        fetched_at_utc=now_utc(),
+    )
     poly_family = infer_family(rules)
     poly_station = station_hint(rules, "")
     if poly_family == "HKO":
@@ -337,25 +352,59 @@ def build_row(icao: str, cfg: Mapping[str, Any], local_date: date, event: Option
         "hard_override_required": poly_family in {"NOAA_WRH", "WU", "HKO"},
         "rule_excerpt": first_sentence_with_resolution(rules),
         "configured_source_url": source_url,
+        "resolution_source_url": identity_contract.get("resolution_source_url"),
+        "declared_station_code": identity_contract.get("declared_station_code"),
+        "declared_station_name": identity_contract.get("declared_station_name"),
+        "resolution_table_or_field": identity_contract.get("resolution_table_or_field"),
+        "source_precision": identity_contract.get("source_precision"),
+        "finalization_rule": identity_contract.get("finalization_rule"),
+        "contract_fetched_at_utc": identity_contract.get("contract_fetched_at_utc"),
+        "contract_hash": identity_contract.get("contract_hash"),
+        "settlement_identity_status": identity_contract.get("identity_status"),
+        "settlement_identity_ready": identity_contract.get("settlement_identity_ready"),
+        "settlement_identity_reasons": identity_contract.get("identity_reasons"),
         "event_url": f"https://polymarket.com/event/{slug}",
         "issues": issues,
     }
 
 
 def write_json(path: Path, payload: Mapping[str, Any]) -> None:
+    _atomic_write_text(
+        path,
+        json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+
+
+def _atomic_write_text(path: Path, content: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary = path.with_name(f".{path.name}.tmp")
+    temporary.write_text(content, encoding="utf-8")
+    temporary.replace(path)
 
 
 def write_csv(path: Path, rows: Sequence[Mapping[str, Any]]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
-        writer.writeheader()
-        for row in rows:
-            payload = dict(row)
-            payload["issues"] = ";".join(str(x) for x in row.get("issues") or [])
-            writer.writerow(payload)
+    handle = io.StringIO(newline="")
+    writer = csv.DictWriter(handle, fieldnames=CSV_FIELDS, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        payload = dict(row)
+        payload["issues"] = ";".join(str(x) for x in row.get("issues") or [])
+        payload["settlement_identity_reasons"] = ";".join(
+            str(x) for x in row.get("settlement_identity_reasons") or []
+        )
+        writer.writerow(payload)
+    _atomic_write_text(path, handle.getvalue())
+
+
+def publication_rejection_reason(payload: Mapping[str, Any]) -> str:
+    summary = payload.get("summary") if isinstance(payload.get("summary"), Mapping) else {}
+    rows = int(summary.get("rows") or 0)
+    missing = int(summary.get("event_missing") or 0)
+    if rows <= 0:
+        return "EMPTY_AUDIT"
+    if missing == rows:
+        return "ALL_EVENTS_MISSING"
+    return ""
 
 
 def render_markdown(payload: Mapping[str, Any]) -> str:
@@ -451,13 +500,24 @@ def run_polymarket_settlement_source_audit(
     output_json: Path = OUTPUT_JSON,
     output_md: Path = OUTPUT_MD,
     output_csv: Path = OUTPUT_CSV,
+    fetcher: Callable[[str], Optional[str]] = default_fetcher,
 ) -> dict[str, Any]:
     dates = list(target_dates or [date.today(), date.today() + timedelta(days=1)])
-    payload = build_audit(target_dates=dates)
+    payload = build_audit(target_dates=dates, fetcher=fetcher)
+    rejection = publication_rejection_reason(payload)
+    if rejection:
+        payload["publication_status"] = "REJECTED"
+        payload["publication_rejection_reason"] = rejection
+        rejected_path = output_json.with_name(f"{output_json.stem}.rejected.json")
+        write_json(rejected_path, payload)
+        return payload
+    payload["publication_status"] = "PUBLISHED"
+    if output_json.exists():
+        previous_path = output_json.with_name(f"{output_json.stem}.previous.json")
+        _atomic_write_text(previous_path, output_json.read_text(encoding="utf-8"))
     write_json(output_json, payload)
     write_csv(output_csv, payload["rows"])
-    output_md.parent.mkdir(parents=True, exist_ok=True)
-    output_md.write_text(render_markdown(payload), encoding="utf-8")
+    _atomic_write_text(output_md, render_markdown(payload))
     return payload
 
 
@@ -478,7 +538,8 @@ def main() -> None:
     print(
         "polymarket_settlement_source_audit "
         f"rows={summary['rows']} matches={summary['matches']} mismatches={summary['mismatches']} "
-        f"needs_review={summary['needs_manual_review']} missing={summary['event_missing']}"
+        f"needs_review={summary['needs_manual_review']} missing={summary['event_missing']} "
+        f"publication={payload.get('publication_status')}"
     )
 
 

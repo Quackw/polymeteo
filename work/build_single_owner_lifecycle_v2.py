@@ -456,6 +456,13 @@ def process_cycle(source_board: Mapping[str, Any], atomic: Mapping[str, Any], cl
         if old_causal is None or new_causal is None or new_causal <= old_causal:
             _record_rejection(receipts, rid, "replacement_receipt_not_causally_later", rejected, cumulative); continue
         old_quote = quotes.get(str(active.get("token_id") or ""))
+        receipts[rid]["atomic_replacement_receipt"] = replacement_retry.atomic_replacement_receipt(
+            active,
+            winner,
+            old_quote=dict(old_quote) if old_quote else None,
+            new_quote=dict(quotes.get(str(winner.get("token_id") or "")) or {}),
+            reference=reference,
+        )
         freshness = _fresh_exit_quote(old_quote, winner, reference, contract)
         if freshness:
             cumulative["correct_candidate_blocked_by_owner"] = int(cumulative.get("correct_candidate_blocked_by_owner") or 0) + 1

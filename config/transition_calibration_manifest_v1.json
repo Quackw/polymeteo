@@ -1,0 +1,45 @@
+{
+  "schema_version": "transition_calibration_manifest_v1",
+  "manifest_version": "transition_probability_calibration_v1_20260822",
+  "target": "EXACT_NEXT_YES_REACHED_BEFORE_OFFICIAL_DAY_CLOSE",
+  "independence_unit": "STATION_LOCAL_DATE",
+  "weighting_contract": "EQUAL_TOTAL_WEIGHT_PER_STATION_DAY_ROWS_SPLIT_WITHIN_DAY",
+  "split_policy": "EXPANDING_WALK_FORWARD_BY_COMPLETE_STATION_DAY_LABEL_KNOWN_BEFORE_VALIDATION_START",
+  "minimum_evidence": {
+    "training_station_days": 20,
+    "station_days_with_positive_outcome": 5,
+    "station_days_with_negative_outcome": 5,
+    "fallback": "RAW_AS_IDENTITY_FALLBACK"
+  },
+  "calibration_method": {
+    "name": "STATION_DAY_WEIGHTED_PLATT_LOGIT",
+    "iterations": 800,
+    "learning_rate": 0.05,
+    "l2": 0.01,
+    "initial_slope": 1.0,
+    "initial_intercept": 0.0,
+    "probability_clip": 1e-9
+  },
+  "headline_binning": {
+    "name": "FIXED_TEN_BINS",
+    "edges": [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
+  },
+  "decision_rule": {
+    "threshold": 0.5,
+    "tie": "YES"
+  },
+  "baseline": "PRIOR_TRAINING_STATION_DAY_WEIGHTED_BASE_RATE",
+  "market_line": "FIRST_CAUSAL_VALID_TWO_SIDED_BOOK_MIDPOINT",
+  "uncertainty": {
+    "method": "CLUSTER_BOOTSTRAP_STATION_DAY",
+    "bootstrap_replicates": 1000,
+    "bootstrap_seed": 20260822,
+    "confidence": 0.95
+  },
+  "safety": {
+    "shadow_only": true,
+    "economic_authority": false,
+    "decision_influence": false,
+    "paper_entry_allowed": false
+  }
+}

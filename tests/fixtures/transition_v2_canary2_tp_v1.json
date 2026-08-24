@@ -1,0 +1,41 @@
+{
+  "schema_version": "transition_v2_canary2_scenario_v1",
+  "scenario_id": "isolated-tp25-path-v1",
+  "fixture_only": true,
+  "path": "TP25",
+  "station": "TST1",
+  "market_date": "2026-08-23",
+  "proposal": {
+    "status": "ISOLATED_VALUE_AUTHORIZED_FIXTURE_ONLY",
+    "at_utc": "2026-08-23T10:00:00Z",
+    "token_id": "canary2-tp-token",
+    "capture_generation_id": "canary2-tp-entry-generation"
+  },
+  "entry_book": {
+    "token_id": "canary2-tp-token",
+    "captured_at_utc": "2026-08-23T10:01:00Z",
+    "capture_generation_id": "canary2-tp-entry-generation",
+    "book_hash": "canary2-tp-entry-book",
+    "order_min_size": 5,
+    "asks_top": [{"price": 0.2, "size": 100}],
+    "bids_top": [{"price": 0.19, "size": 100}]
+  },
+  "mark_book": {
+    "token_id": "canary2-tp-token",
+    "captured_at_utc": "2026-08-23T10:05:00Z",
+    "capture_generation_id": "canary2-tp-mark-generation",
+    "book_hash": "canary2-tp-mark-book",
+    "order_min_size": 5,
+    "asks_top": [{"price": 0.22, "size": 100}],
+    "bids_top": [{"price": 0.21, "size": 100}]
+  },
+  "tp_book": {
+    "token_id": "canary2-tp-token",
+    "captured_at_utc": "2026-08-23T10:10:00Z",
+    "capture_generation_id": "canary2-tp-close-generation",
+    "book_hash": "canary2-tp-close-book",
+    "order_min_size": 5,
+    "asks_top": [{"price": 0.29, "size": 100}],
+    "bids_top": [{"price": 0.28, "size": 100}]
+  }
+}

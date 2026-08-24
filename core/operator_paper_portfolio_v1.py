@@ -19,20 +19,51 @@ from typing import Any, Mapping
 
 from core.airport_degree_transition_shadow_v1 import sell_to_bids
 from core.degree_transition_shadow_contract import taker_fee
+from core.paper_entry_normalization_v1 import (
+    DEFAULT_ADAPTIVE_TOTAL_COST_CAP_USD,
+    DEFAULT_VENUE_MIN_SHARES,
+    normalize_paper_entry,
+)
 
 
 SCHEMA_VERSION = "operator_paper_portfolio_v1"
 STATE_SCHEMA_VERSION = "operator_paper_portfolio_state_v2"
 LEGACY_STATE_SCHEMA_VERSION = "operator_paper_portfolio_state_v1"
-EXPERIMENTAL_CONTRACT_VERSION = "operator_experimental_paper_contract_v2"
+EXPERIMENTAL_CONTRACT_VERSION = "operator_experimental_paper_contract_v3"
 REVERSIBLE_TAKER = "REVERSIBLE_TAKER"
 HOLD_TO_SETTLEMENT = "HOLD_TO_SETTLEMENT"
 MAKER_LIMIT_SHADOW = "MAKER_LIMIT_SHADOW"
 DEFAULT_INITIAL_CASH_USD = 100.0
 DEFAULT_FEE_RATE = 0.05
+DEFAULT_ORDER_MIN_SIZE = DEFAULT_VENUE_MIN_SHARES
 MAX_QUOTE_AGE_SECONDS = 300.0
 EXPERIMENTAL_PRE_HIT_NEXT_YES = "EXPERIMENTAL_PRE_HIT_NEXT_YES"
 PRE_HIT_NEXT_BUCKET_NO = "PRE_HIT_NEXT_BUCKET_NO"
+REHEAT_REVERSAL_YES = "REHEAT_REVERSAL_YES"
+EARLY_FORECAST_VALUE = "EARLY_FORECAST_VALUE"
+EARLY_FORECAST_VALUE_ECONOMIC_DISABLED = frozenset({
+    EARLY_FORECAST_VALUE,
+    EXPERIMENTAL_PRE_HIT_NEXT_YES,
+    PRE_HIT_NEXT_BUCKET_NO,
+})
+EARLY_FORECAST_VALUE_DISABLED_REASON = (
+    "early_forecast_value_economic_entry_disabled"
+)
+REHEAT_REVERSAL_ECONOMIC_DISABLED = frozenset({REHEAT_REVERSAL_YES})
+REHEAT_REVERSAL_DISABLED_REASON = (
+    "reheat_reversal_economic_entry_disabled_pending_forward_proof"
+)
+ECONOMICALLY_DISABLED_EARLY_STRATEGIES = frozenset({
+    *EARLY_FORECAST_VALUE_ECONOMIC_DISABLED,
+    *REHEAT_REVERSAL_ECONOMIC_DISABLED,
+})
+ECONOMIC_DISABLED_REASON_BY_STRATEGY = {
+    **{
+        strategy: EARLY_FORECAST_VALUE_DISABLED_REASON
+        for strategy in EARLY_FORECAST_VALUE_ECONOMIC_DISABLED
+    },
+    REHEAT_REVERSAL_YES: REHEAT_REVERSAL_DISABLED_REASON,
+}
 
 # These reasons mean the physical/source/execution evidence exists, while the
 # strategy itself still needs forward proof.  Anything else stays rejected.
@@ -294,6 +325,17 @@ def experimental_candidate_gate(
     ):
         reasons.append("experimental_no_candidate_already_reached")
 
+    # Transition Trading V2 freezes every unvalidated early economic shortcut.
+    # Keep the complete candidate, causal weather and executable book visible,
+    # but never let the literal legacy forecast, its derived early lanes, or
+    # reheating-reversal lanes create a new paper position before their own
+    # forward activation boundary.
+    # Existing positions are intentionally handled later by the normal
+    # settlement/mark path and are not rewritten or removed here.
+    disabled_reason = ECONOMIC_DISABLED_REASON_BY_STRATEGY.get(strategy)
+    if disabled_reason:
+        reasons.append(disabled_reason)
+
     pre_execution_contract_clear = not reasons
 
     generation = str(event.get("capture_generation_id") or "")
@@ -323,7 +365,76 @@ def experimental_candidate_gate(
     fill_cost = _number(fill.get("cost_usd"))
     best_bid = _number(immediate_exit.get("average_bid"))
     min_tick = _number(quote.get("min_tick"))
-    order_min_size = _number(quote.get("order_min_size"))
+    quoted_order_min_size = _number(quote.get("order_min_size"))
+    order_min_size = (
+        quoted_order_min_size
+        if quoted_order_min_size is not None and quoted_order_min_size > 0.0
+        else DEFAULT_ORDER_MIN_SIZE
+    )
+    hard_total_cost_cap = _number(economics.get("maximum_total_cost_usd"))
+    hard_total_cost_cap = (
+        hard_total_cost_cap
+        if hard_total_cost_cap is not None and hard_total_cost_cap > 0.0
+        else DEFAULT_ADAPTIVE_TOTAL_COST_CAP_USD
+    )
+    normalization: dict[str, Any] = {
+        "status": "NOT_APPLICABLE",
+        "normalized": False,
+        "reason": "entry_economics_incomplete",
+    }
+    normalized_exit_fully_filled = immediate_exit.get("fully_filled") is True
+    if shares is not None and shares > 0.0 and average_ask is not None:
+        normalization = normalize_paper_entry(
+            price=average_ask,
+            shares=shares,
+            venue_min_shares=order_min_size,
+            fee_rate=DEFAULT_FEE_RATE,
+            maximum_total_cost_usd=hard_total_cost_cap,
+        )
+        if normalization.get("status") == "REJECTED":
+            reasons.append(str(normalization.get("reason")))
+        elif normalization.get("normalized") is True:
+            normalized_shares = _number(normalization.get("final_shares"))
+            normalized_notional = _number(normalization.get("final_notional_usd"))
+            normalized_fee = _number(normalization.get("entry_fee_usd"))
+            ask_depth = _number(quote.get("ask_depth_usd"))
+            if ask_depth is None:
+                reasons.append("entry_normalization_ask_depth_missing")
+            elif (
+                normalized_notional is None
+                or ask_depth + 1e-12 < normalized_notional
+            ):
+                reasons.append("entry_normalization_ask_depth_insufficient")
+            elif (
+                normalized_shares is None
+                or normalized_notional is None
+                or normalized_fee is None
+            ):
+                reasons.append("entry_normalization_receipt_incomplete")
+            else:
+                shares = normalized_shares
+                principal = normalized_notional
+                fill_cost = normalized_notional
+                entry_fee = normalized_fee
+                probability = _number(candidate.get("weather_probability"))
+                expected_pnl = (
+                    probability * shares - principal - entry_fee
+                    if probability is not None else None
+                )
+                bid_depth = _number(quote.get("bid_depth_usd"))
+                normalized_exit_fully_filled = bool(
+                    best_bid is not None
+                    and bid_depth is not None
+                    and bid_depth + 1e-12 >= shares * best_bid
+                )
+                if normalized_exit_fully_filled and best_bid is not None:
+                    exit_fee = taker_fee(shares, best_bid, DEFAULT_FEE_RATE)
+                    immediate_pnl = (
+                        shares * best_bid - exit_fee - principal - entry_fee
+                    )
+                else:
+                    exit_fee = None
+                    immediate_pnl = None
     if expected_pnl is None or expected_pnl <= 0.0:
         reasons.append("hold_expected_pnl_not_positive")
     if principal is None or principal <= 0.0:
@@ -407,7 +518,7 @@ def experimental_candidate_gate(
     reversible_evidence = bool(
         quote.get("status") == "two_sided"
         and economics.get("exit_status") == "executable"
-        and immediate_exit.get("fully_filled") is True
+        and normalized_exit_fully_filled
         and best_bid is not None
         and 0.0 < best_bid <= 1.0
     )
@@ -507,6 +618,9 @@ def experimental_candidate_gate(
         "capture_generation_id": generation,
     }
     candidate_id = _hash(identity)
+    weather = (
+        event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
+    )
     return {
         "candidate_id": candidate_id,
         **identity,
@@ -556,6 +670,8 @@ def experimental_candidate_gate(
             "principal_usd": principal,
             "entry_fee_usd": entry_fee,
             "shares": shares,
+            "normalization": normalization,
+            "hard_total_cost_cap_usd": hard_total_cost_cap,
             "average_ask": average_ask,
             "best_bid": best_bid,
             "ask_depth_usd": quote.get("ask_depth_usd"),
@@ -563,6 +679,12 @@ def experimental_candidate_gate(
             "spread": spread,
             "min_tick": min_tick,
             "order_min_size": order_min_size,
+            "order_min_size_source": (
+                "quote" if quoted_order_min_size is not None
+                else "default_exchange_contract"
+            ),
+            "normalization": normalization,
+            "hard_total_cost_cap_usd": hard_total_cost_cap,
             "quote_status": quote.get("status"),
             "book_hash": quote.get("book_hash"),
         },
@@ -575,6 +697,17 @@ def experimental_candidate_gate(
             "status": timing.get("status"),
             "phase": timing.get("phase"),
             "verdict": timing.get("fifth_layer_verdict"),
+        },
+        # Read-only receipt: it makes a fast/strict reached divergence visible
+        # beside the exact target token and same-generation book without giving
+        # the operational source any decision authority.
+        "weather_context": {
+            "current_temp_c": weather.get("current_temp_c"),
+            "operational_running_daily_max_c": weather.get(
+                "operational_running_daily_max_c"
+            ),
+            "strict_running_daily_max_c": weather.get("running_daily_max_c"),
+            "fast_source_decision_influence": False,
         },
         "contract_version": EXPERIMENTAL_CONTRACT_VERSION,
         "all_observations_retained": True,
@@ -1214,11 +1347,16 @@ def build_operator_paper_portfolio(
             "entry_capture_generation_id": candidate.get("capture_generation_id"),
             "principal_usd": principal,
             "entry_fee_usd": entry_fee,
+            "entry_normalization_status": (
+                (entry.get("normalization") or {}).get("status")
+                if isinstance(entry.get("normalization"), Mapping) else None
+            ),
             "entry_total_cost_usd": round(total_cost, 8),
             "entry_average_ask": entry.get("average_ask"),
             "entry_best_bid": entry.get("best_bid"),
             "entry_spread": entry.get("spread"),
             "shares": shares,
+            "entry_normalization": entry.get("normalization"),
             "weather_probability": candidate.get("weather_probability"),
             "execution_mode": candidate.get("execution_mode"),
             "eligible_execution_modes": candidate.get("eligible_execution_modes") or [],
@@ -1245,6 +1383,7 @@ def build_operator_paper_portfolio(
             "token_id": position["token_id"],
             "principal_usd": principal,
             "entry_fee_usd": entry_fee,
+            "entry_normalization_status": position.get("entry_normalization_status"),
             "execution_mode": position.get("execution_mode"),
             "at_utc": position["opened_at_utc"],
             "safety": dict(SAFETY),
@@ -1419,6 +1558,12 @@ def build_operator_paper_portfolio(
             "strict_and_experimental_pnl_are_non_additive": True,
             "one_experimental_position_per_station_date": True,
             "duplicate_token_hypotheses_grouped": True,
+            "early_forecast_value_economic_entry_disabled": True,
+            "reheat_reversal_economic_entry_disabled": True,
+            "existing_early_positions_closeout_only": True,
+            "economically_disabled_early_strategies": sorted(
+                ECONOMICALLY_DISABLED_EARLY_STRATEGIES
+            ),
             "official_pnl_requires_resolved_token_payout": True,
             "execution_modes_are_explicit": [
                 REVERSIBLE_TAKER,

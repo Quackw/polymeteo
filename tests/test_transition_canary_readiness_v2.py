@@ -1,0 +1,299 @@
+from __future__ import annotations
+
+from copy import deepcopy
+
+from core.transition_canary_readiness_v2 import (
+    build_activation_readiness,
+    build_canary1_card,
+)
+from tests.test_transition_shadow_observer_v1 import complete_bundle, profiles
+from tests.test_transition_shadow_probability_v1 import registry
+from core.transition_shadow_observer_v1 import observe_bundle
+
+
+def contract() -> dict:
+    return {
+        "early_forecast_value": {
+            "economic_entry": False,
+            "owner_creation": False,
+            "position_creation": False,
+        },
+        "legacy": {"positions_rewritten": False, "pnl_rewritten": False},
+    }
+
+
+def executable_bundle(*, fee: float | None = None) -> dict:
+    value = complete_bundle()
+    role = value["atomic_probability_passport"]["events"][0]["ladder_roles"]["higher_step_1_yes"]
+    role.update({
+        "fetch_status": "ok",
+        "best_bid": 0.19,
+        "best_ask": 0.20,
+        "spread": 0.01,
+        "book_hash": "book-1",
+        "order_min_size": 5.0,
+        "asks_top": [{"price": 0.20, "size": 10.0}],
+        "bids_top": [{"price": 0.19, "size": 10.0}],
+        "fill_1usd": {
+            "fully_filled": True,
+            "cost_usd": 1.0,
+            "shares": 5.0,
+            "avg_price": 0.20,
+        },
+        "execution_cost_observation": {"fee_usd": fee},
+    })
+    return value
+
+
+def receipt(value: dict) -> dict:
+    return observe_bundle(
+        registry(), profiles(), value,
+        recorded_at_utc="2026-08-21T10:11:00Z",
+    )
+
+
+def execution_contract(*, frozen_at: str = "2026-08-21T00:00:00Z") -> dict:
+    return {
+        "schema_version": "transition_v2_execution_observation_contract_v1",
+        "contract_id": "TEST_FORWARD_FEE_V1",
+        "status": "FROZEN_FORWARD_OBSERVATION_ONLY",
+        "frozen_at_utc": frozen_at,
+        "fee_rate": 0.05,
+        "safety": {"decision_influence": False, "paper_entry_allowed": False},
+    }
+
+
+def value_policy(*, frozen_at: str = "2026-08-21T00:00:00Z") -> dict:
+    return {
+        "schema_version": "transition_v2_value_policy_contract_v1",
+        "contract_id": "TEST_STRICT_POSITIVE_NET_VALUE_V1",
+        "status": "FROZEN_FORWARD_OBSERVATION_ONLY",
+        "frozen_at_utc": frozen_at,
+        "formula": "calibrated_p_next - executable_vwap - fee_per_share",
+        "comparison_operator": ">", "threshold": 0.0,
+        "model_roles_evaluated_separately": [
+            "FULL_CONTROL", "SIMPLIFIED_SHADOW",
+        ],
+        "models_summed": False,
+        "safety": {
+            "decision_influence": False, "economic_eligible": False,
+            "paper_entry_allowed": False, "owner_creation_allowed": False,
+            "activation_allowed": False,
+        },
+    }
+
+
+def registry_with_value_policy() -> dict:
+    value = deepcopy(registry())
+    value["comparison_contract"].update({
+        "thresholds_defined": True,
+        "value_policy_contract_id": "TEST_STRICT_POSITIVE_NET_VALUE_V1",
+    })
+    return value
+
+
+def heating_decision(value: dict, scored: dict) -> dict:
+    probability = scored["probability_outputs"][0]
+    return {
+        "schema_version": "transition_weather_decision_v2_v1",
+        "weather_decision_id": "weather-decision-1",
+        "probability_output_id": probability["probability_output_id"],
+        "generation_id": value["atomic_probability_passport"]["capture_generation_id"],
+        "dataset_row_id": scored["dataset_row_id"],
+        "station": scored["station"],
+        "market_date": scored["market_date"],
+        "reached": scored["reached_value"],
+        "exact_next": scored["exact_next"],
+        "heating_state": "HEATING_CONFIRMED",
+        "reached_event_id": value["request"]["request_id"],
+        "heating_evidence_receipt": {
+            "status": "PROVEN", "heating_state": "HEATING_CONFIRMED",
+            "generation_id": value["atomic_probability_passport"]["capture_generation_id"],
+            "reached_event_id": value["request"]["request_id"],
+            "dataset_row_id": scored["dataset_row_id"],
+            "derived_from_clock_or_forecast_only": False,
+            "decision_influence": False,
+        },
+        "status": "SHADOW_WEATHER_DECISION_ONLY",
+        "safety": {"decision_influence": False, "paper_entry_allowed": False},
+    }
+
+
+def observer_report() -> dict:
+    return {
+        "source_bundle_count": 10,
+        "preidentified_duplicate_receipt_count": 9,
+        "new_receipt_count": 1,
+        "journal_receipt_count": 20,
+        "paired_scored_count": 8,
+        "probability_output_count": 16,
+    }
+
+
+def outcomes(count: int = 17) -> dict:
+    return {
+        "labelled_transition_count": 56,
+        "independent_station_day_count": count,
+        "waiting_official_outcome_count": 121,
+    }
+
+
+def test_canary_card_proves_source_reached_book_and_execution_but_not_value_policy() -> None:
+    value = executable_bundle()
+    scored = receipt(value)
+    card = build_canary1_card(
+        value, scored, registry(), weather_decisions=[heating_decision(value, scored)],
+        execution_contract=execution_contract(),
+    )
+    assert card["status"] == "PARTIAL"
+    for stage in ("source", "heating", "reached", "p_next", "exact_next", "book", "execution", "fee"):
+        assert card["stages"][stage]["status"] == "PROVEN"
+    assert card["stages"]["value"]["status"] == "NO_EVIDENCE"
+    assert card["stages"]["value"]["reason_code"] == "VALUE_POLICY_SCHEMA_INVALID"
+    assert card["economic_action"] == "NONE"
+    assert card["safety"]["paper_entry_allowed"] is False
+
+
+def test_unicode_city_preserves_observer_bundle_identity() -> None:
+    value = executable_bundle()
+    value["request"]["city"] = "Munich 🇩🇪"
+    card = build_canary1_card(value, receipt(value), registry())
+    assert card["stages"]["source"]["status"] == "PROVEN"
+    assert card["stages"]["reached"]["status"] == "PROVEN"
+
+
+def test_missing_explicit_heating_is_visible_and_does_not_block_card_creation() -> None:
+    value = executable_bundle()
+    card = build_canary1_card(value, receipt(value), registry())
+    assert card["stages"]["heating"]["status"] == "NO_EVIDENCE"
+    assert card["stages"]["heating"]["reason_code"] == "HEATING_CONFIRMED_RECEIPT_NOT_FOUND"
+    assert card["stages"]["candidate_journal"]["status"] == "PROVEN"
+
+
+def test_fee_contract_never_backfills_an_older_book() -> None:
+    value = executable_bundle()
+    card = build_canary1_card(
+        value, receipt(value), registry(),
+        execution_contract=execution_contract(frozen_at="2026-08-22T09:00:00Z"),
+    )
+    assert card["stages"]["fee"]["status"] == "NO_EVIDENCE"
+    assert card["stages"]["fee"]["reason_code"] == "FEE_CONTRACT_POSTDATES_BOOK"
+
+
+def test_value_policy_is_applied_separately_without_economic_action() -> None:
+    value = executable_bundle()
+    scored = receipt(value)
+    card = build_canary1_card(
+        value, scored, registry_with_value_policy(),
+        weather_decisions=[heating_decision(value, scored)],
+        execution_contract=execution_contract(), value_policy=value_policy(),
+    )
+    assert card["status"] == "PROVEN"
+    stage = card["stages"]["value"]
+    assert stage["status"] == "PROVEN"
+    observations = stage["evidence"]["observations"]
+    assert {row["model_role"] for row in observations} == {
+        "FULL_CONTROL", "SIMPLIFIED_SHADOW",
+    }
+    assert all(
+        row["value_status"] in {"VALUE_PASS", "REJECTED_PRICE_NO_EDGE"}
+        for row in observations
+    )
+    assert stage["evidence"]["economic_action"] == "NONE"
+    assert card["economic_action"] == "NONE"
+
+
+def test_value_policy_never_backfills_an_older_book() -> None:
+    value = executable_bundle()
+    scored = receipt(value)
+    card = build_canary1_card(
+        value, scored, registry_with_value_policy(),
+        weather_decisions=[heating_decision(value, scored)],
+        execution_contract=execution_contract(),
+        value_policy=value_policy(frozen_at="2026-08-22T09:00:00Z"),
+    )
+    assert card["stages"]["value"]["status"] == "NO_EVIDENCE"
+    assert card["stages"]["value"]["reason_code"] == "VALUE_POLICY_POSTDATES_BOOK"
+
+
+def test_one_dollar_below_venue_minimum_is_normalized_before_execution_proof() -> None:
+    value = executable_bundle()
+    role = value["atomic_probability_passport"]["events"][0]["ladder_roles"][
+        "higher_step_1_yes"
+    ]
+    role["best_ask"] = 0.29
+    role["asks_top"] = [{"price": 0.29, "size": 10.0}]
+    role["fill_1usd"] = {
+        "fully_filled": True, "cost_usd": 1.0,
+        "shares": 3.44827586, "avg_price": 0.29,
+    }
+    card = build_canary1_card(value, receipt(value), registry())
+    execution = card["stages"]["execution"]
+    assert execution["status"] == "PROVEN"
+    assert execution["reason_code"] == "EXECUTABLE_NORMALIZED_FILL_PROVEN"
+    assert execution["evidence"]["shares"] == 5.0
+    assert execution["evidence"]["gross_book_cost_usd"] == 1.45
+    assert execution["evidence"]["venue_minimum_shares"] == 5.0
+    assert execution["evidence"]["normalized"] is True
+
+
+def test_book_generation_mismatch_never_becomes_executable() -> None:
+    value = executable_bundle()
+    scored = receipt(value)
+    value["atomic_probability_passport"]["events"][0]["ladder_roles"]["higher_step_1_yes"][
+        "capture_generation_id"
+    ] = "other"
+    # Keep the receipt tied to the now changed bundle to isolate book-generation validation.
+    scored["source_bundle_sha256"] = __import__(
+        "core.transition_canary_readiness_v2", fromlist=["_digest"]
+    )._digest(value)
+    card = build_canary1_card(value, scored, registry())
+    assert card["stages"]["exact_next"]["status"] == "NO_EVIDENCE"
+    assert card["stages"]["execution"]["status"] == "NO_EVIDENCE"
+
+
+def test_current_readiness_is_blocked_without_20_canary2_and_value_policy() -> None:
+    value = executable_bundle()
+    card = build_canary1_card(value, receipt(value), registry())
+    report = build_activation_readiness(
+        observer_report(), outcomes(), registry(), contract(), [card], None, None,
+    )
+    assert report["status"] == "BLOCKED"
+    assert report["gates"]["minimum_independent_outcomes"]["status"] == "WAITING"
+    assert report["gates"]["canary1"]["status"] == "PARTIAL"
+    assert report["gates"]["canary2"]["status"] == "NO_EVIDENCE"
+    assert report["gates"]["value_policy_frozen"]["status"] == "NO_EVIDENCE"
+    assert report["activation_allowed_by_this_report"] is False
+
+
+def test_current_cycle_loss_is_contradicted_not_silently_ignored() -> None:
+    observer = observer_report()
+    observer["source_bundle_count"] = 11
+    report = build_activation_readiness(
+        observer, outcomes(), registry(), contract(), [], None, None,
+    )
+    assert report["gates"]["no_silent_candidate_loss_current_cycle"]["status"] == "CONTRADICTED"
+
+
+def test_even_all_proven_evidence_never_activates_by_itself() -> None:
+    value = executable_bundle(fee=0.01)
+    changed_registry = registry_with_value_policy()
+    scored = receipt(value)
+    card = build_canary1_card(
+        value, scored, changed_registry,
+        weather_decisions=[heating_decision(value, scored)],
+        execution_contract=execution_contract(),
+        value_policy=value_policy(),
+    )
+    canary2 = {
+        "schema_version": "transition_v2_canary2_receipt_v1",
+        "status": "PROVEN",
+        "economic_action": "ISOLATED_PAPER_ONLY",
+    }
+    report = build_activation_readiness(
+        observer_report(), outcomes(20), changed_registry, contract(), [card], canary2,
+        value_policy(),
+    )
+    assert report["status"] == "READY_FOR_ACTIVATION_REVIEW"
+    assert report["prerequisites_satisfied"] is True
+    assert report["activation_allowed_by_this_report"] is False

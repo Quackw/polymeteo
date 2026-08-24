@@ -36,6 +36,24 @@ def request(**changes) -> dict:
     }
 
 
+def request_at(minute: int) -> dict:
+    value = request(
+        observed_at_utc=f"2026-08-09T06:{minute:02d}:00+00:00",
+        captured_at_utc=f"2026-08-09T06:{minute:02d}:30+00:00",
+    )
+    identity = {
+        key: value[key]
+        for key in (
+            "station", "local_date", "previous_max_native", "new_max_native",
+            "observed_at_utc", "captured_at_utc",
+        )
+    }
+    value["request_id"] = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return value
+
+
 def atomic_payload(
     *, missing_role: str | None = None, running_max_c: float = 31.0,
 ) -> dict:
@@ -126,6 +144,30 @@ def test_jump_request_builds_exact_four_role_atomic_artifact(tmp_path: Path) -> 
     assert bundle["peak_timing_snapshot"]["status"] == "PROVEN"
     assert bundle["peak_timing_snapshot"]["phase"] == "BEFORE_EXPECTED_WINDOW"
     assert bundle["peak_timing_snapshot"]["decision_influence"] is False
+    trigger = json.loads((tmp_path / "out" / "observer_trigger.json").read_text())
+    assert trigger["schema_version"] == "station_max_jump_atomic_observer_trigger_v1"
+    assert trigger["completed_bundles"][0]["request_id"] == request()["request_id"]
+    assert trigger["decision_influence"] is False
+
+
+def test_empty_cycle_does_not_wake_transition_observer(tmp_path: Path) -> None:
+    requests = tmp_path / "requests.jsonl"
+    requests.write_text("")
+    output = tmp_path / "out"
+
+    result = module.run_cycle(
+        requests=requests,
+        state_path=tmp_path / "state.json",
+        output_dir=output,
+        cache=tmp_path / "cache.json",
+        reference=NOW,
+        ladder_capture=lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("empty cycle must not capture")
+        ),
+    )
+
+    assert result["last_results"] == []
+    assert not (output / "observer_trigger.json").exists()
 
 
 def test_source_sync_lag_gets_bounded_fresh_atomic_retry(tmp_path: Path) -> None:
@@ -217,6 +259,56 @@ def test_missing_role_fails_closed_without_selection_authority(tmp_path: Path) -
     assert "required_role_missing:higher_step_2_yes" in result["reasons"]
     assert result["safety"]["orders_sent"] is False
     assert result["safety"]["telegram_sent"] is False
+
+
+def test_explicit_terminal_market_topology_does_not_require_nonexistent_plus_two() -> None:
+    value = atomic_payload(missing_role="higher_step_2_yes")
+    event = value["events"][0]
+    event["ladder_roles"]["higher_step_2_yes"] = {
+        "status": "market_bucket_not_listed",
+        "present": False,
+    }
+    event["market_unavailable_roles"] = ["higher_step_2_yes"]
+
+    status, reasons, _ = module.validate_atomic(value, request())
+
+    assert status == "PROVEN"
+    assert reasons == []
+
+
+def test_unlisted_role_without_explicit_topology_still_fails_closed() -> None:
+    value = atomic_payload(missing_role="higher_step_2_yes")
+    value["events"][0]["ladder_roles"]["higher_step_2_yes"] = {
+        "status": "market_bucket_not_listed",
+        "present": False,
+    }
+
+    status, reasons, _ = module.validate_atomic(value, request())
+
+    assert status == "NO_EVIDENCE"
+    assert "required_role_missing:higher_step_2_yes" in reasons
+
+
+def test_known_karachi_source_contradiction_is_rejected_before_capture() -> None:
+    value = request(
+        station="OPKC",
+        observed_at_utc="2026-08-09T06:08:00+00:00",
+        captured_at_utc="2026-08-09T06:09:00+00:00",
+    )
+    identity = {
+        key: value[key]
+        for key in (
+            "station", "local_date", "previous_max_native", "new_max_native",
+            "observed_at_utc", "captured_at_utc",
+        )
+    }
+    value["request_id"] = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+    errors = module.request_errors(value, NOW)
+
+    assert "source_identity_conflict" in errors
 
 
 def test_role_side_contract_cannot_be_substituted(tmp_path: Path) -> None:
@@ -348,6 +440,91 @@ def test_processed_request_is_idempotently_suppressed(tmp_path: Path) -> None:
     assert second["status_counts"]["DUPLICATE_SUPPRESSED"] == 1
 
 
+def test_fresh_request_precedes_full_pending_retry_backlog(tmp_path: Path) -> None:
+    fresh = request_at(9)
+    requests = tmp_path / "requests.jsonl"
+    requests.write_text(json.dumps(fresh) + "\n")
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({
+        "request_journal_offset": 0,
+        "processed_request_ids": [],
+        "pending_requests": [
+            {
+                "request": request_at(minute),
+                "attempt_count": 1,
+                "first_pending_at_utc": "2026-08-09T06:00:00+00:00",
+                "last_attempt_at_utc": "2026-08-09T06:01:00+00:00",
+            }
+            for minute in range(1, 5)
+        ],
+    }))
+
+    result = module.run_cycle(
+        requests=requests,
+        state_path=state,
+        output_dir=tmp_path / "out",
+        cache=tmp_path / "cache.json",
+        limit=1,
+        reference=NOW,
+        ladder_capture=fake_ladder,
+        atomic_builder=lambda source, reference: atomic_payload(),
+    )
+
+    assert result["last_results"][0]["request_id"] == fresh["request_id"]
+    assert result["last_results"][0]["queue_class"] == "FRESH_UNATTEMPTED"
+    assert result["last_results"][0]["capture_start_sla_met"] is True
+    assert result["pending_request_count"] == 4
+    assert result["queue_health"]["fresh_requests_processed"] == 1
+    assert result["queue_health"]["pending_retries_processed"] == 0
+
+
+def test_burst_is_ingested_without_loss_and_newest_events_run_first(
+    tmp_path: Path,
+) -> None:
+    burst = [request_at(minute) for minute in range(1, 7)]
+    requests = tmp_path / "requests.jsonl"
+    requests.write_text("".join(json.dumps(row) + "\n" for row in burst))
+    state = tmp_path / "state.json"
+    output = tmp_path / "out"
+
+    first = module.run_cycle(
+        requests=requests,
+        state_path=state,
+        output_dir=output,
+        cache=tmp_path / "cache.json",
+        limit=2,
+        ingest_limit=32,
+        reference=NOW,
+        ladder_capture=fake_ladder,
+        atomic_builder=lambda source, reference: atomic_payload(),
+    )
+
+    assert [
+        row["request_id"] for row in first["last_results"]
+    ] == [burst[5]["request_id"], burst[4]["request_id"]]
+    assert first["request_journal_offset"] == requests.stat().st_size
+    assert first["queued_request_count"] == 4
+    assert first["queue_health"]["fresh_requests_ingested"] == 6
+
+    second = module.run_cycle(
+        requests=requests,
+        state_path=state,
+        output_dir=output,
+        cache=tmp_path / "cache.json",
+        limit=2,
+        ingest_limit=32,
+        reference=NOW + timedelta(minutes=1),
+        ladder_capture=fake_ladder,
+        atomic_builder=lambda source, reference: atomic_payload(),
+    )
+
+    assert [
+        row["request_id"] for row in second["last_results"]
+    ] == [burst[3]["request_id"], burst[2]["request_id"]]
+    assert second["queued_request_count"] == 2
+    assert second["queue_health"]["fresh_requests_ingested"] == 0
+
+
 def test_temporarily_missing_mpmg_market_retries_after_quote_cache_change(
     tmp_path: Path,
 ) -> None:
@@ -399,6 +576,15 @@ def test_temporarily_missing_mpmg_market_retries_after_quote_cache_change(
     assert second["pending_request_count"] == 0
     assert value["request_id"] in second["processed_request_ids"]
     assert second["last_results"][0]["request_attempt_count"] == 2
+    assert second["last_results"][0]["request_attempt_lineage_complete"] is True
+    assert second["last_results"][0]["first_valid_request_attempt"] is True
+    history = second["last_results"][0]["request_attempt_history"]
+    assert [value["status"] for value in history] == ["NO_EVIDENCE", "PROVEN"]
+    with gzip.open(second["last_results"][0]["artifact"], "rt", encoding="utf-8") as handle:
+        bundle = json.load(handle)
+    assert bundle["request_attempt_count"] == 2
+    assert bundle["request_attempt_lineage_complete"] is True
+    assert bundle["first_valid_request_attempt"] is True
 
 
 def test_missing_market_retry_expires_fail_closed(tmp_path: Path) -> None:
@@ -424,7 +610,7 @@ def test_missing_market_retry_expires_fail_closed(tmp_path: Path) -> None:
         state_path=state,
         output_dir=output,
         cache=tmp_path / "cache.json",
-        reference=NOW + timedelta(minutes=31),
+        reference=NOW + timedelta(hours=6, minutes=1),
         ladder_capture=fake_ladder,
         atomic_builder=lambda source, reference: missing,
     )

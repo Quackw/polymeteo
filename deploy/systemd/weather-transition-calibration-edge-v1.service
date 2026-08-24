@@ -1,0 +1,21 @@
+[Unit]
+Description=Polymeteo Transition Calibration Edge V1 (read-only research)
+After=weather-transition-v2-shadow-observer-v1.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-transition-calibration-edge-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-transition-calibration-edge-v1/worker.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_transition_calibration_edge_v1.py --probability-receipts /opt/weather-hunt/state/server68/outputs/transition_v2_shadow_observer_v1/journal.jsonl --bundle-root /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1 --outcomes /opt/weather-hunt/state/server68/outputs/transition_v2_shadow_outcomes_v1/journal.jsonl --market-journal /opt/weather-hunt/state/server68/outputs/transition_calibration_market_v1/journal.jsonl --edge-config /opt/weather-hunt/new-chat/config/transition_calibration_edge_v1.json --boundary /opt/weather-hunt/state/server68/outputs/transition_calibration_edge_v1/activation_boundary.json --edge-journal /opt/weather-hunt/state/server68/outputs/transition_calibration_edge_v1/edge_journal.jsonl --eligibility-journal /opt/weather-hunt/state/server68/outputs/transition_calibration_edge_v1/eligibility_journal.jsonl --latency-journal /opt/weather-hunt/state/server68/outputs/transition_calibration_edge_v1/latency_journal.jsonl --economics-journal /opt/weather-hunt/state/server68/outputs/transition_calibration_edge_v1/economics_journal.jsonl --report /opt/weather-hunt/state/server68/outputs/transition_calibration_edge_v1/latest.json --canary /opt/weather-hunt/state/server68/outputs/transition_calibration_edge_v1/canary.json --owner-state /opt/weather-hunt/state/server68/outputs/single_owner_lifecycle_v2/state.json --portfolio-state /opt/weather-hunt/state/server68/outputs/operator_paper_portfolio_v1/state.json --risk-state /opt/weather-hunt/state/server68/outputs/operator_paper_portfolio_v1/state.json
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=15%
+MemoryMax=192M
+TimeoutStartSec=180
+NoNewPrivileges=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat /opt/weather-hunt/state/server68/outputs
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/transition_calibration_edge_v1

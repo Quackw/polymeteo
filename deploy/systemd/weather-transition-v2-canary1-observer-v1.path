@@ -1,0 +1,9 @@
+[Unit]
+Description=Build natural Canary 1 after a new paired Transition V2 receipt
+
+[Path]
+PathChanged=/opt/weather-hunt/state/server68/outputs/transition_v2_shadow_observer_v1/journal.jsonl
+Unit=weather-transition-v2-canary1-observer-v1.service
+
+[Install]
+WantedBy=multi-user.target

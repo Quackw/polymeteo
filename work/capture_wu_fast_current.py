@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from work.wu_registry import WU_META, observation_url
+from work.wu_registry import WU_META, settlement_observation_url
 
 
 OUT = ROOT / "outputs"
@@ -114,6 +114,8 @@ def station_max_jump_request(
     new_max = fnum(row.get("local_day_max_native"))
     observed_at = str(row.get("observed_at_utc") or "")
     captured_at = str(row.get("captured_at_utc") or "")
+    identity_required = row.get("causal_reached_source_identity_required") is True
+    identity_status = str(row.get("causal_reached_source_identity_status") or "")
     if (
         station not in WU_META
         or not local_date
@@ -123,6 +125,7 @@ def station_max_jump_request(
         or new_max <= previous_max_native
         or not observed_at
         or not captured_at
+        or (identity_required and identity_status != "PROVEN")
     ):
         return None
     identity = {
@@ -148,6 +151,13 @@ def station_max_jump_request(
         "trigger_source": "wu_fast_current",
         "trigger_source_role": "observation_only",
         "reason": "station_day_max_advanced",
+        "causal_reached_source_identity_required": identity_required,
+        "causal_reached_source_identity_status": identity_status or "NOT_REQUIRED",
+        "causal_reached_source_identity_reason": row.get(
+            "causal_reached_source_identity_reason"
+        ),
+        "expected_observation_id": row.get("expected_observation_id"),
+        "observed_observation_id": row.get("obs_id"),
         "decision_influence": False,
         "paper_only": True,
         "shadow_only": True,
@@ -297,7 +307,7 @@ def retain_same_day_stations(
 def current_url(station: str, api_key: str) -> str:
     meta = WU_META[station]
     return (
-        observation_url(meta, "current")
+        settlement_observation_url(meta, "current")
         +
         f"?apiKey={api_key}&units={meta['units']}&language=en-US"
     )
@@ -343,6 +353,28 @@ def parse_current(station: str, payload: dict[str, Any], captured: datetime) -> 
         temp_c = (native_temp - 32.0) * 5.0 / 9.0
     if temp_f is None and meta["units"] == "m":
         temp_f = native_temp * 9.0 / 5.0 + 32.0
+    observation_id = str(
+        observation.get("obs_id") or observation.get("key") or ""
+    ).strip()
+    observation_name = str(observation.get("obs_name") or "").strip()
+    block_reason = str(meta.get("causal_reached_block_reason") or "").strip()
+    expected_id = str(meta.get("settlement_expected_observation_id") or "").strip()
+    identity_required = bool(block_reason or expected_id)
+    if block_reason:
+        identity_status = "SOURCE_IDENTITY_CONFLICT"
+        identity_reason = block_reason
+    elif expected_id and not observation_id:
+        identity_status = "SOURCE_IDENTITY_MISSING"
+        identity_reason = "settlement_observation_id_missing"
+    elif expected_id and observation_id.upper() != expected_id.upper():
+        identity_status = "SOURCE_IDENTITY_CONFLICT"
+        identity_reason = "settlement_observation_id_mismatch"
+    elif expected_id:
+        identity_status = "PROVEN"
+        identity_reason = "settlement_observation_id_exact"
+    else:
+        identity_status = "NOT_REQUIRED"
+        identity_reason = "legacy_station_location_identity"
     return {
         "schema_version": "wu-fast-current-v1",
         "station": station,
@@ -360,7 +392,12 @@ def parse_current(station: str, payload: dict[str, Any], captured: datetime) -> 
         "captured_at_utc": captured.replace(microsecond=0).isoformat(),
         "received_at_utc": captured.replace(microsecond=0).isoformat(),
         "observation_age_sec": max(0, int((captured - obs_dt).total_seconds())),
-        "obs_name": observation.get("obs_name"),
+        "obs_id": observation_id or None,
+        "obs_name": observation_name or None,
+        "expected_observation_id": expected_id or None,
+        "causal_reached_source_identity_required": identity_required,
+        "causal_reached_source_identity_status": identity_status,
+        "causal_reached_source_identity_reason": identity_reason,
         "source": "weather.com/Wunderground current API",
         "paper_only": True,
         "telegram_enabled": False,
@@ -616,6 +653,12 @@ def run(
         "station_days": station_days,
         "last_cycle": results,
         "station_max_jump_request_count": len(max_jump_requests),
+        "source_identity_suppressed_jump_count": sum(
+            1 for row in results
+            if row.get("is_new_local_day_max") is True
+            and row.get("causal_reached_source_identity_required") is True
+            and row.get("causal_reached_source_identity_status") != "PROVEN"
+        ),
     }
     atomic_json(state_path, state_payload)
     journal = OUT / f"wu_fast_current_snapshots_{date}.jsonl"

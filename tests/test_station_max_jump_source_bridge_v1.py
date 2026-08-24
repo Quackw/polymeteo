@@ -1,0 +1,285 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+
+import work.bridge_station_max_jump_source_v1 as bridge
+import work.capture_station_max_jump_atomic_v1 as atomic
+
+
+GENERATION = "weather-generation-uuww-1"
+CAPTURED = "2026-08-21T09:40:50+00:00"
+
+
+def weather_row(
+    *,
+    station: str = "UUWW",
+    previous: float | None = 20.0,
+    retained: float = 21.0,
+    status: str = "PROVEN",
+    local_date: str = "2026-08-21",
+) -> dict:
+    evidence = {
+        "schema_version": bridge.EVIDENCE_SCHEMA_VERSION,
+        "status": status,
+        "reason": "same_station_day_high_water_monotonic",
+        "station": station,
+        "settlement_station": station,
+        "market_station": station,
+        "aviation_station": station,
+        "local_date": local_date,
+        "previous_station_day_high_water_c": previous,
+        "retained_station_day_high_water_c": retained,
+        "high_water_observation_utc": "2026-08-21T09:30:00+00:00",
+        "high_water_first_seen_at_utc": "2026-08-21T09:31:05+00:00",
+        "high_water_source_observation_id": "metar-observation-21c",
+        "high_water_first_seen_status": "PROVEN",
+        "capture_utc": CAPTURED,
+        "recent_observations_c": [
+            {"observed_at_utc": "2026-08-21T08:30:00+00:00", "temp_c": 19.0},
+            {"observed_at_utc": "2026-08-21T09:00:00+00:00", "temp_c": 20.0},
+            {"observed_at_utc": "2026-08-21T09:30:00+00:00", "temp_c": 21.0},
+        ],
+        "physical_pass_guard_influence": True,
+        "positive_selection_influence": False,
+        "decision_influence": False,
+    }
+    return {
+        "icao": station,
+        "city": "Moscow",
+        "local_date": local_date,
+        "captured_at_utc": CAPTURED,
+        "capture_generation_id": GENERATION,
+        "weather_facts": {
+            "market_source_contract_v10": {"date_aligned": True},
+            "same_station_aviation_high_water_evidence": evidence,
+        },
+        "decision_influence": False,
+    }
+
+
+def write_weather(path: Path, rows: list[dict]) -> None:
+    path.write_text(json.dumps({
+        "schema_version": bridge.WEATHER_SCHEMA_VERSION,
+        "captured_at_utc": CAPTURED,
+        "capture_generation_id": GENERATION,
+        "rows": rows,
+        "safety": {"paper_only": True, "decision_influence": False},
+    }))
+
+
+def write_trigger_claim(path: Path, **overrides) -> None:
+    claim = {
+        "station": "UUWW",
+        "local_date": "2026-08-21",
+        "source_observation_id": "metar-observation-21c",
+        "source_first_seen_at_utc": "2026-08-21T09:31:05+00:00",
+        "source_observed_at_utc": "2026-08-21T09:30:00+00:00",
+        "source_high_water_c": 21.0,
+        "canonical_ladder_high_water_c": 20.0,
+        "claimed_at_utc": "2026-08-21T09:32:00+00:00",
+        "decision_influence": False,
+    }
+    claim.update(overrides)
+    identity = (
+        f"{claim['station']}|{claim['local_date']}|"
+        f"{claim['source_observation_id']}"
+    )
+    path.write_text(json.dumps({
+        "schema_version": bridge.TRIGGER_CLAIM_SCHEMA_VERSION,
+        "claims": {identity: claim},
+    }))
+
+
+def test_pre_ladder_trigger_claim_survives_canonical_high_water_update(
+    tmp_path: Path,
+) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    claim_state = tmp_path / "claim.json"
+    row = weather_row(previous=21.0, retained=21.0)
+    write_weather(weather, [row])
+    write_trigger_claim(claim_state)
+
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=requests,
+        state_path=tmp_path / "state.json",
+        trigger_claim_state_path=claim_state,
+    )
+
+    assert result["emitted"] == 1
+    request = json.loads(requests.read_text().strip())
+    assert request["previous_max_native"] == 20.0
+    assert request["new_max_native"] == 21.0
+    assert request["source_observation_id"] == "metar-observation-21c"
+    assert request["pre_ladder_trigger_claim"]["decision_influence"] is False
+
+
+def test_pre_ladder_trigger_claim_requires_exact_identity_and_clock(
+    tmp_path: Path,
+) -> None:
+    mismatches = [
+        {"source_high_water_c": 22.0},
+        {"source_first_seen_at_utc": "2026-08-21T09:31:06+00:00"},
+        {"source_observed_at_utc": "2026-08-21T09:29:59+00:00"},
+        {"claimed_at_utc": "2026-08-21T09:50:00+00:00"},
+    ]
+    for index, overrides in enumerate(mismatches):
+        weather = tmp_path / f"weather-{index}.json"
+        requests = tmp_path / f"requests-{index}.jsonl"
+        claim_state = tmp_path / f"claim-{index}.json"
+        write_weather(weather, [weather_row(previous=21.0, retained=21.0)])
+        write_trigger_claim(claim_state, **overrides)
+        result = bridge.run_cycle(
+            weather=weather,
+            requests=requests,
+            state_path=tmp_path / f"state-{index}.json",
+            trigger_claim_state_path=claim_state,
+        )
+        assert result["emitted"] == 0
+        assert not requests.exists()
+
+
+def test_proven_uuww_jump_emits_one_atomic_request(tmp_path: Path) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    state = tmp_path / "state.json"
+    write_weather(weather, [weather_row()])
+
+    result = bridge.run_cycle(weather=weather, requests=requests, state_path=state)
+
+    assert result["emitted"] == 1
+    request = json.loads(requests.read_text().strip())
+    assert request["station"] == "UUWW"
+    assert request["station_timezone"] == "Europe/Moscow"
+    assert request["native_unit"] == request["market_unit"] == "C"
+    assert request["previous_max_native"] == 20.0
+    assert request["new_max_native"] == 21.0
+    assert request["trigger_source"] == "same_station_aviation_high_water"
+    assert request["source_first_seen_at_utc"] == "2026-08-21T09:31:05+00:00"
+    assert request["source_observation_id"] == "metar-observation-21c"
+    assert request["source_first_seen_status"] == "PROVEN"
+    assert request["bridge_emitted_at_utc"]
+    assert [row["temp_native"] for row in request["causal_temperature_sequence"]] == [
+        19.0, 20.0, 21.0,
+    ]
+    assert request["causal_temperature_sequence_status"] == "PROVEN"
+    assert request["source_passport"]["settlement_source"].startswith("NOAA WRH")
+    assert request["decision_influence"] is False
+    assert request["orders_sent"] is False
+    assert atomic.request_errors(
+        request, datetime(2026, 8, 21, 9, 41, tzinfo=timezone.utc)
+    ) == []
+
+
+def test_first_seen_max_is_observation_only_not_a_jump(tmp_path: Path) -> None:
+    weather = tmp_path / "weather.json"
+    write_weather(weather, [weather_row(previous=None)])
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=tmp_path / "requests.jsonl",
+        state_path=tmp_path / "state.json",
+    )
+    assert result["emitted"] == 0
+    assert result["diagnostics"][0]["reason"] == "previous_high_water_missing"
+    assert not (tmp_path / "requests.jsonl").exists()
+
+
+def test_unproven_or_wrong_identity_never_emits(tmp_path: Path) -> None:
+    unproven = weather_row(status="NO_EVIDENCE")
+    wrong_identity = weather_row()
+    wrong_identity["weather_facts"]["same_station_aviation_high_water_evidence"][
+        "aviation_station"
+    ] = "UUEE"
+    weather = tmp_path / "weather.json"
+    write_weather(weather, [unproven, wrong_identity])
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=tmp_path / "requests.jsonl",
+        state_path=tmp_path / "state.json",
+    )
+    assert result["emitted"] == 0
+    assert {row["reason"] for row in result["diagnostics"]} == {
+        "high_water_evidence_not_proven",
+        "high_water_station_identity_mismatch",
+    }
+
+
+def test_invalid_first_seen_clock_never_emits(tmp_path: Path) -> None:
+    row = weather_row()
+    row["weather_facts"]["same_station_aviation_high_water_evidence"][
+        "high_water_first_seen_at_utc"
+    ] = "2026-08-21T09:50:00+00:00"
+    weather = tmp_path / "weather.json"
+    write_weather(weather, [row])
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=tmp_path / "requests.jsonl",
+        state_path=tmp_path / "state.json",
+    )
+    assert result["emitted"] == 0
+    assert result["diagnostics"][0]["reason"] == (
+        "source_first_seen_clock_invalid"
+    )
+
+
+def test_existing_wu_emitter_ownership_is_not_duplicated(tmp_path: Path) -> None:
+    weather = tmp_path / "weather.json"
+    write_weather(weather, [weather_row(station="RPLL")])
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=tmp_path / "requests.jsonl",
+        state_path=tmp_path / "state.json",
+    )
+    assert result["emitted"] == 0
+    assert result["diagnostics"] == []
+
+
+def test_replay_is_idempotent_and_never_duplicates_request(tmp_path: Path) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    state = tmp_path / "state.json"
+    write_weather(weather, [weather_row()])
+    first = bridge.run_cycle(weather=weather, requests=requests, state_path=state)
+    second = bridge.run_cycle(weather=weather, requests=requests, state_path=state)
+    assert first["emitted"] == 1
+    assert second["emitted"] == 0
+    assert second["diagnostics"][0]["status"] == "DUPLICATE_SUPPRESSED"
+    assert len(requests.read_text().splitlines()) == 1
+
+
+def test_noaa_timezone_mismatch_is_rejected_by_atomic_worker(tmp_path: Path) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    write_weather(weather, [weather_row()])
+    bridge.run_cycle(
+        weather=weather,
+        requests=requests,
+        state_path=tmp_path / "state.json",
+    )
+    request = json.loads(requests.read_text().strip())
+    request["station_timezone"] = "UTC"
+    assert "station_timezone_mismatch" in atomic.request_errors(
+        request, datetime(2026, 8, 21, 9, 41, tzinfo=timezone.utc)
+    )
+
+
+def test_systemd_bridge_is_post_generation_and_observation_only() -> None:
+    root = Path(__file__).resolve().parents[1]
+    service = (
+        root / "deploy/systemd/weather-station-max-jump-source-bridge-v1.service"
+    ).read_text()
+    drop_in = (
+        root
+        / "deploy/systemd/weather-temperature-ladder-books.service.d"
+        / "75-station-max-jump-source-bridge.conf"
+    ).read_text()
+    assert "OnSuccess=weather-station-max-jump-source-bridge-v1.service" in drop_in
+    assert "bridge_station_max_jump_source_v1.py" in service
+    assert "weather_latest.json" in service
+    assert "requests.jsonl" in service
+    assert "polymeteo_executor" not in service
+    assert "Telegram" not in service
+    assert "orders" not in service.lower()

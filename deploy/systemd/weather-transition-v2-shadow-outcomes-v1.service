@@ -1,0 +1,16 @@
+[Unit]
+Description=Polymeteo Transition V2 official shadow outcomes (non-economic)
+After=weather-transition-v2-shadow-observer-v1.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-transition-v2-shadow-outcomes-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-transition-v2-shadow-outcomes-v1/outcomes.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_transition_shadow_outcomes_v1.py --observations /opt/weather-hunt/state/server68/outputs/transition_v2_shadow_observer_v1/journal.jsonl --captures /opt/weather-hunt/state/server68/outputs/station_max_jump_atomic_v1/captures --closeouts /opt/weather-hunt/state/server68/outputs/official_weather_closeouts/latest.json --journal /opt/weather-hunt/state/server68/outputs/transition_v2_shadow_outcomes_v1/journal.jsonl --report /opt/weather-hunt/state/server68/outputs/transition_v2_shadow_outcomes_v1/latest.json
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=192M
+NoNewPrivileges=true
+

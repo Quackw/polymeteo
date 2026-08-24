@@ -39,6 +39,24 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
     assert atomic["mode"] == "gzip_in_place"
     assert atomic["preserve_conflicting_source"] is True
     assert atomic["min_age_hours"] == 0.25
+    sealed = targets["missed_opportunity_sealed_ledgers"]
+    assert sealed["glob"] == "ledger.sealed.*.jsonl"
+    assert sealed["mode"] == "gzip_in_place"
+    observations = targets["weather_architecture_repair_observations"]
+    assert observations["date_regex"].startswith("observations_")
+    assert observations["hot_days"] == 1
+    for name in (
+        "legacy_degree_transition_fee_v7_prefilter",
+        "legacy_degree_transition_accounting_v5_census",
+        "legacy_degree_transition_fee_v4_prefilter",
+        "legacy_degree_transition_accounting_v2_census",
+    ):
+        assert targets[name]["mode"] == "gzip_in_place"
+        assert targets[name]["preserve_conflicting_source"] is True
+    corrupt = targets["flip_paper_20260727_corrupt_state_archive"]
+    assert corrupt["directory"].startswith("outputs/archive/")
+    assert corrupt["glob"] == "*.json*"
+    assert corrupt["mode"] == "gzip_in_place"
     target = targets["degree_transition_fee_v9_census_archive"]
     assert target["directory"] == "outputs/degree_transition_fee_v9/census_archive"
     assert target["glob"] == "prefilter_signals.*.jsonl"
@@ -47,7 +65,7 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
         "outputs/airport_degree_transition_shadow_v1/journal"
     )
     assert airport["glob"] == "airport_degree_transition_*.jsonl"
-    assert targets["temperature_ladder_books"].get("hot_days") is None
+    assert targets["temperature_ladder_books"]["hot_days"] == 1
     assert targets["us_temperature_ladder_books"]["hot_days"] == 1
 
 

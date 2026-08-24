@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Collect natural, read-only Transition V2 Canary 1 cards after a boundary."""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+from typing import Any, Iterable
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.transition_canary_readiness_v2 import build_canary1_card
+from core.transition_canary_readiness_v2 import CARD_SCHEMA
+from core.transition_dataset_adapters_v2 import adapt_station_max_jump_bundle
+from core.transition_dataset_v2 import parse_time
+from core.transition_weather_decision_v2 import build_shadow_weather_decision
+from work.run_transition_shadow_observer_v1 import (
+    append_jsonl,
+    atomic_json,
+    discover,
+    read_bundle,
+    read_journal,
+    read_json,
+)
+
+
+REPORT_SCHEMA = "transition_v2_canary1_observer_report_v1"
+
+
+def _card_rows(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows = []
+    with path.open(encoding="utf-8") as source:
+        for line in source:
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(value, dict) and value.get("canary_card_id"):
+                rows.append(value)
+    return rows
+
+
+def run(
+    *, bundle_roots: Iterable[Path], receipt_journal: Path,
+    registry_path: Path, execution_contract_path: Path,
+    value_policy_path: Path, boundary_path: Path,
+    weather_journal_path: Path, card_journal_path: Path, report_path: Path,
+    recorded_at_utc: str | None = None,
+) -> dict[str, Any]:
+    registry = read_json(registry_path)
+    execution_contract = read_json(execution_contract_path)
+    value_policy = read_json(value_policy_path)
+    boundary = read_json(boundary_path)
+    activated = parse_time(boundary.get("activated_at_utc"))
+    recorded = recorded_at_utc or datetime.now(timezone.utc).isoformat()
+    if (
+        boundary.get("schema_version")
+        != "transition_v2_canary1_forward_boundary_v1"
+        or activated is None
+        or parse_time(recorded) is None
+        or (boundary.get("safety") or {}).get("decision_influence") is not False
+        or (boundary.get("safety") or {}).get("paper_entry_allowed") is not False
+    ):
+        raise ValueError("CANARY1_FORWARD_BOUNDARY_INVALID")
+
+    receipts = [
+        row for row in read_journal(receipt_journal)
+        if row.get("status") == "SCORED"
+        and (parse_time(row.get("observer_recorded_at_utc")) or activated) >= activated
+    ]
+    paths = discover(bundle_roots, source_mtime_after_utc=boundary["activated_at_utc"])
+    by_request = {path.parent.name: path for path in paths}
+    previous_cards = _card_rows(card_journal_path)
+    current_cards = [
+        row for row in previous_cards if row.get("schema_version") == CARD_SCHEMA
+    ]
+    known_receipts = {
+        str(row.get("shadow_observation_id")) for row in current_cards
+    }
+    weather_rows: list[dict[str, Any]] = []
+    cards: list[dict[str, Any]] = []
+    diagnostics: list[dict[str, Any]] = []
+    for receipt in receipts:
+        observation_id = str(receipt.get("shadow_observation_id") or "")
+        if observation_id in known_receipts:
+            continue
+        source_request_id = str(receipt.get("source_request_id") or "")
+        path = by_request.get(source_request_id)
+        if path is None:
+            diagnostics.append({
+                "shadow_observation_id": observation_id,
+                "reason_code": "CANARY1_SOURCE_BUNDLE_PATH_NOT_FOUND",
+            })
+            continue
+        bundle = read_bundle(path)
+        adapted = adapt_station_max_jump_bundle(bundle)
+        if adapted.row is None:
+            diagnostics.append({
+                "shadow_observation_id": observation_id,
+                "reason_code": adapted.reason_code,
+            })
+            continue
+        decisions = []
+        try:
+            for probability in receipt.get("probability_outputs") or []:
+                decisions.append(build_shadow_weather_decision(
+                    adapted.row, probability, heating_state="HEATING_CONFIRMED",
+                ))
+        except ValueError as error:
+            diagnostics.append({
+                "shadow_observation_id": observation_id,
+                "reason_code": str(error),
+            })
+        card = build_canary1_card(
+            bundle, receipt, registry, weather_decisions=decisions,
+            execution_contract=execution_contract, value_policy=value_policy,
+        )
+        card["forward_boundary_id"] = boundary.get("boundary_id")
+        card["forward_boundary_utc"] = boundary.get("activated_at_utc")
+        card["observer_recorded_at_utc"] = recorded
+        cards.append(card)
+        weather_rows.extend(decisions)
+        known_receipts.add(observation_id)
+
+    append_jsonl(weather_journal_path, weather_rows)
+    append_jsonl(card_journal_path, cards)
+    all_cards = previous_cards + cards
+    current_cards = current_cards + cards
+    proven = [row for row in current_cards if row.get("status") == "PROVEN"]
+    report = {
+        "schema_version": REPORT_SCHEMA,
+        "generated_at_utc": recorded,
+        "forward_boundary_id": boundary.get("boundary_id"),
+        "forward_boundary_utc": boundary.get("activated_at_utc"),
+        "eligible_shadow_receipt_count": len(receipts),
+        "new_weather_decision_count": len(weather_rows),
+        "new_card_count": len(cards),
+        "journal_card_count": len(all_cards),
+        "current_schema_card_count": len(current_cards),
+        "superseded_schema_card_count": len(all_cards) - len(current_cards),
+        "proven_card_count": len(proven),
+        "forward_canary1_status": "PROVEN" if proven else "WAITING_NATURAL_EVENT",
+        "latest_cards": all_cards[-20:],
+        "diagnostics": diagnostics[-50:],
+        "economic_actions": 0,
+        "trading_mutations": 0,
+        "safety": {
+            "paper_only": True, "shadow_only": True,
+            "decision_influence": False, "paper_entry_allowed": False,
+            "owner_creation_allowed": False, "orders_sent": False,
+            "live_changed": False, "risk_changed": False,
+            "telegram_sent": False,
+        },
+    }
+    atomic_json(report_path, report)
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--bundle-root", action="append", type=Path, required=True)
+    parser.add_argument("--receipt-journal", type=Path, required=True)
+    parser.add_argument("--registry", type=Path, required=True)
+    parser.add_argument("--execution-contract", type=Path, required=True)
+    parser.add_argument("--value-policy", type=Path, required=True)
+    parser.add_argument("--boundary", type=Path, required=True)
+    parser.add_argument("--weather-journal", type=Path, required=True)
+    parser.add_argument("--card-journal", type=Path, required=True)
+    parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--recorded-at-utc")
+    args = parser.parse_args()
+    report = run(
+        bundle_roots=args.bundle_root, receipt_journal=args.receipt_journal,
+        registry_path=args.registry, execution_contract_path=args.execution_contract,
+        value_policy_path=args.value_policy, boundary_path=args.boundary,
+        weather_journal_path=args.weather_journal,
+        card_journal_path=args.card_journal, report_path=args.report,
+        recorded_at_utc=args.recorded_at_utc,
+    )
+    print(json.dumps({
+        "new_card_count": report["new_card_count"],
+        "proven_card_count": report["proven_card_count"],
+        "forward_canary1_status": report["forward_canary1_status"],
+        "trading_mutations": report["trading_mutations"],
+    }, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

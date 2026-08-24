@@ -13,10 +13,15 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
-def _payload(epoch: int, temp_c: float) -> dict:
+def _payload(
+    epoch: int, temp_c: float, *, obs_id: str | None = None,
+    obs_name: str | None = None,
+) -> dict:
     return {
         "observation": {
             "obs_time": epoch,
+            "obs_id": obs_id,
+            "obs_name": obs_name,
             "metric": {
                 "temp": temp_c,
                 "temp_max_24hour": temp_c,
@@ -225,4 +230,65 @@ def test_first_seen_or_wrong_market_day_does_not_emit_jump_request() -> None:
     ) is None
     assert MODULE.station_max_jump_request(
         {**common, "market_date": "2026-08-10"}, previous_max_native=30.0,
+    ) is None
+
+
+def test_shenzhen_fast_reached_requires_exact_settlement_observation_id() -> None:
+    captured = datetime(2026, 8, 22, 3, 0, tzinfo=timezone.utc)
+    epoch = int(captured.timestamp())
+
+    missing = MODULE.parse_current("ZGSZ", _payload(epoch, 32.0), captured)
+    wrong = MODULE.parse_current(
+        "ZGSZ", _payload(epoch, 32.0, obs_id="ZGSZ"), captured,
+    )
+    exact = MODULE.parse_current(
+        "ZGSZ",
+        _payload(epoch, 32.0, obs_id="45035", obs_name="Lau Fau Shan"),
+        captured,
+    )
+
+    assert missing["causal_reached_source_identity_status"] == "SOURCE_IDENTITY_MISSING"
+    assert wrong["causal_reached_source_identity_status"] == "SOURCE_IDENTITY_CONFLICT"
+    assert exact["causal_reached_source_identity_status"] == "PROVEN"
+    assert "/location/ZGSZ:9:CN/" in MODULE.current_url("ZGSZ", "secret")
+    assert "/geocode/" not in MODULE.current_url("ZGSZ", "secret")
+
+    base = {
+        **missing,
+        "market_date": missing["observed_local_date"],
+        "local_day_max_native": 32.0,
+        "market_unit": "C",
+    }
+    assert MODULE.station_max_jump_request(base, previous_max_native=31.0) is None
+    admitted = MODULE.station_max_jump_request(
+        {
+            **base,
+            "obs_id": "45035",
+            "causal_reached_source_identity_status": "PROVEN",
+            "causal_reached_source_identity_reason": "settlement_observation_id_exact",
+        },
+        previous_max_native=31.0,
+    )
+    assert admitted is not None
+    assert admitted["observed_observation_id"] == "45035"
+
+
+def test_karachi_conflict_retains_observation_but_suppresses_reached() -> None:
+    captured = datetime(2026, 8, 22, 8, 0, tzinfo=timezone.utc)
+    parsed = MODULE.parse_current(
+        "OPKC",
+        _payload(int(captured.timestamp()), 31.0, obs_id="OPKC"),
+        captured,
+    )
+    assert parsed is not None
+    assert parsed["temp_native"] == 31.0
+    assert parsed["causal_reached_source_identity_status"] == "SOURCE_IDENTITY_CONFLICT"
+    assert MODULE.station_max_jump_request(
+        {
+            **parsed,
+            "market_date": parsed["observed_local_date"],
+            "local_day_max_native": 31.0,
+            "market_unit": "C",
+        },
+        previous_max_native=30.0,
     ) is None

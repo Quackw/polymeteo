@@ -1,0 +1,62 @@
+{
+  "schema_version": "transition_v2_canary2_scenario_v1",
+  "scenario_id": "isolated-replacement-official-path-v1",
+  "fixture_only": true,
+  "path": "REPLACEMENT_OFFICIAL",
+  "station": "TST2",
+  "market_date": "2026-08-24",
+  "proposal": {
+    "status": "ISOLATED_VALUE_AUTHORIZED_FIXTURE_ONLY",
+    "at_utc": "2026-08-24T10:00:00Z",
+    "token_id": "canary2-old-token",
+    "capture_generation_id": "canary2-old-entry-generation"
+  },
+  "entry_book": {
+    "token_id": "canary2-old-token",
+    "captured_at_utc": "2026-08-24T10:01:00Z",
+    "capture_generation_id": "canary2-old-entry-generation",
+    "book_hash": "canary2-old-entry-book",
+    "order_min_size": 5,
+    "asks_top": [{"price": 0.2, "size": 100}],
+    "bids_top": [{"price": 0.19, "size": 100}]
+  },
+  "mark_book": {
+    "token_id": "canary2-old-token",
+    "captured_at_utc": "2026-08-24T10:05:00Z",
+    "capture_generation_id": "canary2-old-mark-generation",
+    "book_hash": "canary2-old-mark-book",
+    "order_min_size": 5,
+    "asks_top": [{"price": 0.19, "size": 100}],
+    "bids_top": [{"price": 0.18, "size": 100}]
+  },
+  "replacement": {
+    "at_utc": "2026-08-24T10:10:00Z",
+    "capture_generation_id": "canary2-replacement-generation",
+    "new_token_id": "canary2-new-token",
+    "old_exit_book": {
+      "token_id": "canary2-old-token",
+      "captured_at_utc": "2026-08-24T10:10:00Z",
+      "capture_generation_id": "canary2-replacement-generation",
+      "book_hash": "canary2-old-exit-book",
+      "order_min_size": 5,
+      "asks_top": [{"price": 0.19, "size": 100}],
+      "bids_top": [{"price": 0.18, "size": 100}]
+    },
+    "new_entry_book": {
+      "token_id": "canary2-new-token",
+      "captured_at_utc": "2026-08-24T10:10:00Z",
+      "capture_generation_id": "canary2-replacement-generation",
+      "book_hash": "canary2-new-entry-book",
+      "order_min_size": 5,
+      "asks_top": [{"price": 0.1, "size": 100}],
+      "bids_top": [{"price": 0.09, "size": 100}]
+    }
+  },
+  "official_closeout": {
+    "status": "PROVEN",
+    "source_finalized": true,
+    "collected_at_utc": "2026-08-25T01:00:00Z",
+    "winner_token_id": "canary2-new-token",
+    "official_daily_max": 31
+  }
+}

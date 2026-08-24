@@ -34,6 +34,9 @@ def row(label, bucket, side, low, high, *, generation="g1", station="HKO", obser
         "condition_id": f"{station}-{label}",
         "capture_generation_id": generation,
         "captured_at_utc": "2026-08-03T13:55:00+00:00",
+        "request_started_at_utc": "2026-08-03T13:54:59.100000+00:00",
+        "received_at_utc": "2026-08-03T13:55:00+00:00",
+        "request_duration_ms": 900.0,
         "icao": station,
         "city": station,
         "local_date": "2026-08-03",
@@ -130,6 +133,12 @@ def test_hko_surface_and_four_roles_share_generation() -> None:
     assert event["decision_influence"] is False
     assert event["capture_generation_id"] == "g1"
     assert event["captured_at_utc"] == "2026-08-03T13:55:00+00:00"
+    exact_next = event["ladder_roles"]["higher_step_1_yes"]
+    assert exact_next["request_started_at_utc"] == (
+        "2026-08-03T13:54:59.100000+00:00"
+    )
+    assert exact_next["received_at_utc"] == "2026-08-03T13:55:00+00:00"
+    assert exact_next["request_duration_ms"] == 900.0
     assert event["weather"]["source_observed_at_utc"] == (
         "2026-08-03T13:50:00+00:00"
     )

@@ -1,0 +1,197 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from pathlib import Path
+
+import work.check_source_first_seen_reached_trigger_v1 as trigger
+
+
+NOW = datetime(2026, 8, 23, 9, 0, tzinfo=timezone.utc)
+
+
+def station_row(
+    *,
+    station: str = "LLBG",
+    local_date: str = "2026-08-23",
+    day_max: float = 32.0,
+    current: float = 32.0,
+    observed: str = "2026-08-23T08:50:00+00:00",
+    first_seen: str = "2026-08-23T08:54:31+00:00",
+    observation_id: str = "metar-32c",
+) -> dict:
+    return {
+        "date": local_date,
+        "day_max": day_max,
+        "last_good_metar": {
+            "icao": station,
+            "temp_c": current,
+            "obs_dt": observed,
+        },
+        "last_good_metar_observation_id": observation_id,
+        "last_good_metar_first_seen_at": first_seen,
+        "last_good_metar_first_seen_by_id": {observation_id: first_seen},
+        "last_good_metar_first_seen_status": "PROVEN",
+    }
+
+
+def ladder(station: str = "LLBG", local_date: str = "2026-08-23", high=31.0):
+    return {
+        "aviation_max_by_case": {
+            f"{station}|{local_date}": {
+                "retained_station_day_high_water_c": high,
+            }
+        }
+    }
+
+
+def run(*, direct=None, guarded=None, ladder_state=None):
+    direct = direct or station_row()
+    guarded = guarded or direct.copy()
+    return trigger.find_trigger_candidates(
+        executor_state={"LLBG": direct},
+        health_state={"LLBG": guarded},
+        ladder_state=ladder_state or ladder(),
+        now_utc=NOW,
+    )
+
+
+def test_new_proven_high_water_triggers_existing_causal_ladder() -> None:
+    candidates, _ = run()
+    assert len(candidates) == 1
+    assert candidates[0]["station"] == "LLBG"
+    assert candidates[0]["source_high_water_c"] == 32.0
+    assert candidates[0]["canonical_ladder_high_water_c"] == 31.0
+    assert candidates[0]["decision_influence"] is False
+
+
+def test_same_or_lower_high_water_does_not_trigger() -> None:
+    candidates, diagnostics = run(ladder_state=ladder(high=32.0))
+    assert candidates == []
+    assert any(
+        row["reason"] == "canonical_ladder_already_current"
+        for row in diagnostics
+    )
+
+
+def test_stale_non_owner_health_generation_does_not_block_exact_executor_source() -> None:
+    guarded = station_row(observation_id="different-observation")
+    candidates, _ = run(guarded=guarded)
+    assert len(candidates) == 1
+
+
+def test_executor_and_health_station_day_must_not_conflict() -> None:
+    guarded = station_row(local_date="2026-08-22")
+    candidates, diagnostics = run(guarded=guarded)
+    assert candidates == []
+    assert any(
+        row["reason"] == "executor_health_local_date_mismatch"
+        for row in diagnostics
+    )
+
+
+def test_old_high_water_on_cooler_latest_observation_does_not_trigger() -> None:
+    candidates, diagnostics = run(direct=station_row(current=31.0))
+    assert candidates == []
+    assert diagnostics[0]["reason"] == "latest_observation_not_high_water"
+
+
+def test_invalid_first_seen_clock_does_not_trigger() -> None:
+    row = station_row(first_seen="2026-08-23T09:10:00+00:00")
+    candidates, diagnostics = run(direct=row, guarded=row.copy())
+    assert candidates == []
+    assert any(
+        row["reason"] == "source_first_seen_clock_invalid"
+        for row in diagnostics
+    )
+
+
+def test_adjacent_station_day_is_not_used_as_fallback() -> None:
+    candidates, diagnostics = run(
+        ladder_state=ladder(local_date="2026-08-22", high=31.0)
+    )
+    assert candidates == []
+    assert any(
+        row["reason"] == "canonical_ladder_high_water_missing"
+        for row in diagnostics
+    )
+
+
+def test_same_source_observation_is_claimed_only_once() -> None:
+    candidates, _ = run()
+    first, duplicates, state = trigger.claim_new_candidates(
+        candidates, claim_state={}, claimed_at_utc=NOW,
+    )
+    assert len(first) == 1
+    assert duplicates == []
+    saved = next(iter(state["claims"].values()))
+    assert saved["source_high_water_c"] == 32.0
+    assert saved["canonical_ladder_high_water_c"] == 31.0
+    assert saved["source_observed_at_utc"] == "2026-08-23T08:50:00+00:00"
+    assert state["schema_version"].endswith("_v2")
+    second, duplicates, unchanged = trigger.claim_new_candidates(
+        candidates, claim_state=state, claimed_at_utc=NOW,
+    )
+    assert second == []
+    assert duplicates[0]["reason"] == "source_observation_already_claimed"
+    assert unchanged["claims"] == state["claims"]
+
+
+def test_exact_pending_claim_can_reschedule_until_ladder_catches_up() -> None:
+    candidates, _ = run()
+    _, _, state = trigger.claim_new_candidates(
+        candidates, claim_state={}, claimed_at_utc=NOW,
+    )
+
+    retried, diagnostics, unchanged = trigger.claim_new_candidates(
+        candidates,
+        claim_state=state,
+        claimed_at_utc=NOW,
+        retry_claimed_pending=True,
+    )
+
+    assert len(retried) == 1
+    assert retried[0]["reason"] == "pending_exact_claim_retry"
+    assert diagnostics[0]["reason"] == "source_observation_already_claimed"
+    assert unchanged["claims"] == state["claims"]
+
+
+def test_changed_pending_claim_is_not_rescheduled() -> None:
+    candidates, _ = run()
+    _, _, state = trigger.claim_new_candidates(
+        candidates, claim_state={}, claimed_at_utc=NOW,
+    )
+    changed = [dict(candidates[0], source_high_water_c=33.0)]
+
+    retried, diagnostics, _ = trigger.claim_new_candidates(
+        changed,
+        claim_state=state,
+        claimed_at_utc=NOW,
+        retry_claimed_pending=True,
+    )
+
+    assert retried == []
+    assert diagnostics[0]["reason"] == "source_observation_claim_identity_changed"
+
+
+def test_systemd_contract_only_schedules_existing_ladder_after_pull() -> None:
+    root = Path(__file__).resolve().parents[1]
+    service = (
+        root
+        / "deploy/systemd/weather-source-first-seen-reached-trigger-v1.service"
+    ).read_text()
+    drop_in = (
+        root
+        / "deploy/systemd/weather-executor-state-pull.service.d"
+        / "60-source-first-seen-reached-trigger.conf"
+    ).read_text()
+    assert "OnSuccess=weather-source-first-seen-reached-trigger-v1.service" in drop_in
+    assert "ExecCondition=" in service
+    assert "--claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json" in service
+    assert "StateDirectory=weather-source-first-seen-reached-trigger-v1" in service
+    assert "check_source_first_seen_reached_trigger_v1.py" in service
+    assert "systemctl --no-block start weather-temperature-ladder-books.service" in service
+    assert "CPUQuota=20%" in service
+    assert "station_max_jump" not in service
+    assert "transition" not in service.lower()
+    assert "telegram" not in service.lower()
+    assert "order" not in service.lower()
