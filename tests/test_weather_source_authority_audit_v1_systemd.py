@@ -9,6 +9,7 @@ def test_source_authority_service_is_bounded_local_and_non_monetary() -> None:
     assert "OnSuccess=weather-architecture-repair-shadow-v1.service" in text
     assert "PrivateNetwork=true" in text
     assert "CPUQuota=5%" in text
+    assert "TimeoutStartSec=180" in text
     assert "MemoryMax=160M" in text
     assert "PYTHONPATH=/opt/weather-hunt/new-chat" in text
     assert "InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env" in text

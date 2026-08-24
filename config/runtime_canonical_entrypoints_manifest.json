@@ -782,7 +782,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-authority-audit-v1.service",
-      "sha256": "b773ce0af6fd912f56f39ae4e471c9f24e9d2e50521944197027e165f9958ab7"
+      "sha256": "7da6b28ab413aaf2047bfaff9a841e7d1bcf32a340687d4de3e34d7fe78d4553"
     },
     {
       "path": "deploy/systemd/weather-source-authority-audit-v1.timer",
