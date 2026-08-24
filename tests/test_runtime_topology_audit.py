@@ -5,6 +5,7 @@ from work.audit_runtime_topology import (
     EXTERNAL_ENTRYPOINT_CONTRACTS,
     build_report,
     classify,
+    effective_exec_lines,
     inspect_unit,
     load_canonical_entrypoints,
     load_retired_units,
@@ -115,6 +116,29 @@ def test_reprice_selector_is_registered_as_observer() -> None:
 
 def test_natural_paper_bridge_is_registered_as_observer() -> None:
     assert classify("weather-transition-v2-natural-paper-bridge-v1.service") == "OBSERVER"
+
+
+def test_foundational_observer_roles_remain_registered() -> None:
+    services = (
+        "weather-adaptive-minimum-receiver-paper-v1.service",
+        "weather-causal-transaction-orchestrator-v1.service",
+        "weather-confirmed-transition-cycle6-v1.service",
+        "weather-edge-receipt-v1.service",
+        "weather-fast-causal-heating-v1.service",
+        "weather-single-owner-lifecycle-v2.service",
+        "weather-single-owner-replacement-v1.service",
+    )
+    assert {classify(service) for service in services} == {"OBSERVER"}
+
+
+def test_effective_exec_lines_honors_systemd_drop_in_reset() -> None:
+    unit_text = """
+    ExecStart=/usr/bin/python3 old.py
+    # drop-in
+    ExecStart=
+    ExecStart=/usr/bin/python3 current.py
+    """
+    assert effective_exec_lines(unit_text) == ["/usr/bin/python3 current.py"]
 
 
 def test_deadman_alarm_is_not_misclassified_as_monitor_crash(tmp_path: Path) -> None:
