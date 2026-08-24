@@ -1,5 +1,34 @@
 # Current Handoff
 
+## 2026-08-24 — Single natural Transition V2 paper canary active
+
+- Disabled provenance gate после builder repair закрыт: две новые
+  естественные карточки получили `ACTIVATION_DISABLED` с exact
+  generation/token/book hash, economic mutations `0`; strict `2/2 PROVEN`.
+- Отдельной boundary включён только
+  `ACTIVE_SINGLE_NATURAL_CANARY`, contract
+  `TRANSITION_V2_NATURAL_PAPER_SINGLE_CANARY_V1_20260824T153803Z`, cap `1`.
+- Первая подходящая карточка выбрана автоматически: `LLBG|2026-08-24`,
+  reached33 → YES34, ask/VWAP `0.003`, `333.33333333` shares, gross `$1.00`,
+  fee `$0.04985`, total `$1.04985`, FULL P(next) `0.01385205`, VALUE_PASS.
+- Exact identity: generation
+  `8ef9cf33-8813-4df3-bc66-5fbd9b51d63c`, token
+  `697038...061117`, book hash `dd581a...d03`. Новый/поздний book не искался.
+- Owner/position `1/1`; receipt `ONE_NATURAL_PAPER_CANARY_FILLED`; live order
+  mutations `0`. SIMPLIFIED_SHADOW economic influence `false`.
+- Open mark, realized paper TP и official settlement отсутствуют и не
+  смешиваются. Profit proof: `NO_EVIDENCE`.
+- Multi-station остаётся выключенным до полного lifecycle первой позиции и
+  отдельного `single_canary_proof_id`/boundary.
+- Tests: targeted `67 passed`; full `6121 passed`, `29 skipped`,
+  `180 subtests`, failures `0`.
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-single-natural-paper-canary-v1-20260824T153803Z/`.
+- Commit: `bb373425` (pushed). Server174 не менялся;
+  live/orders/risk/Telegram off.
+- Proof:
+  `docs/TRANSITION_V2_SINGLE_NATURAL_PAPER_CANARY_V1_2026-08-24.md`.
+
 ## 2026-08-24 — Natural paper bridge installed disabled; provenance 1/2
 
 - На Server68 установлен Transition V2 natural paper bridge; его path/timer
