@@ -79,10 +79,30 @@ def test_systemd_units_are_bounded_and_use_versioned_contract() -> None:
     ).read_text(encoding="utf-8")
 
     assert "run_transition_natural_paper_bridge_v1.py" in service
-    assert "transition_v2_natural_paper_bridge_v1.json" in service
+    assert "transition_v2_natural_paper_bridge_single_canary_v1.json" in service
     assert "MemoryMax=128M" in service
     assert "CPUQuota=10%" in service
     assert "cards.jsonl" in path_unit
     assert "OnUnitInactiveSec=5min" in timer
     assert "paper_portfolio" not in service
     assert "telegram" not in service.lower()
+
+
+def test_repository_single_canary_contract_allows_only_one_paper_position() -> None:
+    contract = json.loads((
+        ROOT / "config/transition_v2_natural_paper_bridge_single_canary_v1.json"
+    ).read_text(encoding="utf-8"))
+    assert contract["status"] == "ACTIVE_SINGLE_NATURAL_CANARY"
+    assert contract["maximum_new_positions"] == 1
+    assert contract["economic_model_role"] == "FULL_CONTROL"
+    assert contract["comparison_model_role"] == "SIMPLIFIED_SHADOW"
+    assert contract["models_summed"] is False
+    assert contract["safety"] == {
+        "activation_allowed": True,
+        "owner_creation_allowed": True,
+        "paper_entry_allowed": True,
+        "live_trading_enabled": False,
+        "real_orders_enabled": False,
+        "production_risk_enabled": False,
+        "telegram_decision_influence": False,
+    }

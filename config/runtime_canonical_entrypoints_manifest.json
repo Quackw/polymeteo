@@ -129,6 +129,10 @@
       "sha256": "0f49f9528f869a9e66b4cd267701526d49ca1082b92340b30e66254b528fffae"
     },
     {
+      "path": "config/transition_v2_natural_paper_bridge_single_canary_v1.json",
+      "sha256": "54ad6337193671c1c671f621eb21cb0a5fb56bcd09fabc08673ce91ee33a0ec7"
+    },
+    {
       "path": "config/unified_opportunity_lifecycle_v2.json",
       "sha256": "e6f943822555b2058dede39e12f8a1b5f1ced1e5df2d6e54a722a0009f4bed60"
     },
@@ -914,7 +918,7 @@
     },
     {
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
-      "sha256": "ecc3e5bb681a7a8ef2e4e12595d4f68dd9af45fd46ef37b33c5babedc66710bc"
+      "sha256": "2964d4d2cb985f4606b476632ce0acd3cc8dc7743660b40a21520a23618a67cd"
     },
     {
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.timer",

@@ -1,0 +1,34 @@
+{
+  "schema_version": "transition_natural_paper_bridge_contract_v1",
+  "contract_id": "TRANSITION_V2_NATURAL_PAPER_SINGLE_CANARY_V1_20260824T153803Z",
+  "status": "ACTIVE_SINGLE_NATURAL_CANARY",
+  "prepared_at_utc": "2026-08-24T00:00:00Z",
+  "activated_at_utc": "2026-08-24T15:38:03Z",
+  "paper_only": true,
+  "economic_model_role": "FULL_CONTROL",
+  "comparison_model_role": "SIMPLIFIED_SHADOW",
+  "models_summed": false,
+  "maximum_new_positions": 1,
+  "portfolio_mode": "SINGLE_NATURAL_CANARY",
+  "multi_station_status": "ACTIVE_MULTI_STATION_DAY",
+  "multi_station_global_position_cap": null,
+  "single_canary_proof_required_before_multi": true,
+  "single_canary_proof_id": null,
+  "input_schema": "transition_v2_canary1_card_v2",
+  "book_policy": "USE_PROVEN_CARD_BOOK_AND_EXECUTION_ONLY_NO_REFETCH_NO_FALLBACK",
+  "activation_evidence": {
+    "disabled_server_canaries": "2/2",
+    "forward_provenance_cards": "2/2",
+    "baseline_card_count": 647,
+    "pre_activation_processed_card_count": 17
+  },
+  "safety": {
+    "activation_allowed": true,
+    "owner_creation_allowed": true,
+    "paper_entry_allowed": true,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_decision_influence": false
+  }
+}
