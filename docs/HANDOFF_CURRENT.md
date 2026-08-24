@@ -1,5 +1,36 @@
 # Current Handoff
 
+## 2026-08-24 — Natural paper bridge installed disabled; provenance 1/2
+
+- На Server68 установлен Transition V2 natural paper bridge; его path/timer
+  активны, но versioned contract остаётся `PREPARED_DISABLED`.
+- Baseline: `647` старых card IDs. Сейчас source cards `663`, processed `16`,
+  owners `0`, positions `0`, entries `0`, live mutations `0`.
+- Два disabled server canary доказали отсутствие экономических изменений.
+- Найден deployment omission: Server68 строил новые Canary1 cards старой
+  версией builder, поэтому token и book hash не были продублированы между
+  exact-next/book stages. Строгий bridge правильно дал
+  `CAUSAL_BOOK_IDENTITY_MISMATCH`; validator не ослаблялся.
+- Текущий Git builder установлен с backup. Добавлен regression test exact
+  `token + generation + book hash`. Первая новая естественная карточка после
+  repair прошла и получила `ACTIVATION_DISABLED`: provenance canary `1/2`.
+  Карточки переходного окна назад не переписаны.
+- Дополнительно закрыт скрытый stale-pyc topology regression: source role
+  registry и systemd `ExecStart=` reset восстановлены. Итог topology
+  `111/111 PROVEN`, entrypoints `120/120`, identity `PROVEN`, failed units `0`.
+- Tests: targeted `36 passed`; full `6120 passed`, `29 skipped`,
+  `180 subtests`, failures `0`.
+- Commits: `754aab94`, `1d3c93aa`, `057f1412`, `c054518e` (все pushed).
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-natural-paper-bridge-prepared-v1-20260824T151507Z/`.
+- Следующий gate: вторая новая естественная карточка с exact identity и
+  `ACTIVATION_DISABLED`; только затем отдельная single-natural-paper boundary.
+  Multi-station раньше доказанного lifecycle одной позиции запрещён.
+- Formula, FULL/SIMPLIFIED, bucket, sizing, TP, действующая cohort и PnL не
+  менялись; Server174 не менялся; live/orders/risk/Telegram off.
+- Proof:
+  `docs/TRANSITION_V2_NATURAL_PAPER_BRIDGE_RUNTIME_PREPARED_2026-08-24.md`.
+
 ## 2026-08-24 — Transition V2 multi-station paper prepared
 
 - Natural bridge расширен двухфазным контрактом:
