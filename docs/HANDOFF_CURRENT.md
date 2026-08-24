@@ -1,5 +1,24 @@
 # Current Handoff
 
+## 2026-08-24 — Source authority audit timeout headroom v1
+
+- Последний failed-unit оказался bounded scheduling defect: paper-only source
+  authority audit обычно потреблял `4.1–4.5 CPU seconds`, что при сохранённом
+  `CPUQuota=5%` занимало `82–90s` и гонялось с `TimeoutStartSec=90`.
+- Timeout поднят только до bounded `180s`; CPU/memory/private-network и
+  non-monetary ограничения сохранены. Trading/model logic не менялась.
+- Server canary завершился `success`, CPU `4.159316s`; identity `229/229
+  PROVEN`, topology `PROVEN`, failed units `0`.
+- Natural bridge после repair: owner `1`, position `1`, new entries `0`, live
+  order mutations `0`. LLBG остаётся `PAPER_FILLED`; mark/TP/official result
+  отсутствуют.
+- Tests: targeted `29 passed`; full `6121 passed`, `29 skipped`, `180
+  subtests`, failures `0`.
+- Backup:
+  `/opt/weather-hunt/backups/source-authority-audit-timeout-headroom-v1-20260824T155200Z/`.
+- Commit: `7925d53e`. Proof:
+  `docs/SOURCE_AUTHORITY_AUDIT_TIMEOUT_HEADROOM_V1_2026-08-24.md`.
+
 ## 2026-08-24 — Single natural Transition V2 paper canary active
 
 - Disabled provenance gate после builder repair закрыт: две новые
