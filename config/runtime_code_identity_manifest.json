@@ -19,7 +19,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "df257f4c7659f2eece9c49320cf49f60ecc6415ce13531e22c5225e50b628605"
+      "sha256": "c0821516bcc901e2aba50e5ff1cb3797693c90230b057b92656c23c1edb8972e"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -62,8 +62,16 @@
       "sha256": "0f49f9528f869a9e66b4cd267701526d49ca1082b92340b30e66254b528fffae"
     },
     {
+      "path": "config/transition_v2_natural_paper_bridge_multi_v1.json",
+      "sha256": "dbc2a75cd1c2c8b5994955e1b65d4152dd6b4ac727e0d12ed5f46630a5e2b94c"
+    },
+    {
       "path": "config/transition_v2_natural_paper_bridge_single_canary_v1.json",
       "sha256": "54ad6337193671c1c671f621eb21cb0a5fb56bcd09fabc08673ce91ee33a0ec7"
+    },
+    {
+      "path": "config/transition_v2_single_natural_canary_proof_v1.json",
+      "sha256": "52c57bc40f53ae41dd3265ef2bb21c026d5e6708d8b3992e794adc27e1a1f15b"
     },
     {
       "path": "config/transition_v2_value_policy_v1.json",
@@ -566,7 +574,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.service",
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
-      "sha256": "2964d4d2cb985f4606b476632ce0acd3cc8dc7743660b40a21520a23618a67cd"
+      "sha256": "2f0a74740bc60caeedd7fe74d20a57211c939069de3f6301cafa425cf7f460df"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.timer",

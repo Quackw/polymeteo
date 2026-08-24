@@ -79,7 +79,7 @@ def test_systemd_units_are_bounded_and_use_versioned_contract() -> None:
     ).read_text(encoding="utf-8")
 
     assert "run_transition_natural_paper_bridge_v1.py" in service
-    assert "transition_v2_natural_paper_bridge_single_canary_v1.json" in service
+    assert "transition_v2_natural_paper_bridge_multi_v1.json" in service
     assert "MemoryMax=128M" in service
     assert "CPUQuota=10%" in service
     assert "cards.jsonl" in path_unit
@@ -106,3 +106,23 @@ def test_repository_single_canary_contract_allows_only_one_paper_position() -> N
         "production_risk_enabled": False,
         "telegram_decision_influence": False,
     }
+
+
+def test_repository_multi_contract_uses_real_single_owner_proof_and_no_global_cap() -> None:
+    contract = json.loads((
+        ROOT / "config/transition_v2_natural_paper_bridge_multi_v1.json"
+    ).read_text(encoding="utf-8"))
+    proof = json.loads((
+        ROOT / "config/transition_v2_single_natural_canary_proof_v1.json"
+    ).read_text(encoding="utf-8"))
+    assert contract["status"] == "ACTIVE_MULTI_STATION_DAY"
+    assert contract["maximum_new_positions"] is None
+    assert contract["portfolio_mode"] == "INDEPENDENT_STATION_DAY"
+    assert contract["single_canary_proof_id"] == proof["proof_id"]
+    assert proof["status"] == "PROVEN_FOR_MULTI_OWNER_ACTIVATION"
+    assert proof["claims"]["one_station_day_one_owner"] == "PROVEN"
+    assert proof["claims"]["natural_lifecycle"].startswith("PARTIAL")
+    assert proof["claims"]["strategy_profit"] == "NO_EVIDENCE"
+    assert proof["claims"]["live_order_mutations"] == 0
+    assert contract["safety"]["live_trading_enabled"] is False
+    assert contract["safety"]["real_orders_enabled"] is False
