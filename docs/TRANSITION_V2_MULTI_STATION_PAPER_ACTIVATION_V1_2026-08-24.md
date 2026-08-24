@@ -54,8 +54,12 @@ paper-позиции. Теперь каждая новая полностью д
 - KDAL exact identity: generation
   `99b45e2e-d97c-4833-bd7b-a716f3b35319`, token
   `507988...835525`, book hash `70e91b...baec9`;
-- final post-boundary canary: owner/position `2/2`, new entry `1`, two replay
-  starts created no duplicate, live mutations `0`.
+- second post-boundary natural card: `KSEA | 2026-08-24`, causal ask/VWAP
+  `0.1¢`, `1000` shares, gross `$1.00`, fee `$0.04995`, total `$1.04995`;
+  generation `56adb6fc-17b8-48b7-8c40-4e97894d5f7e`, book hash
+  `1e11ff...113ce`;
+- final post-boundary state: owner/position `3/3` (`LLBG`, `KDAL`, `KSEA`),
+  replay created no duplicate, live mutations `0`.
 
 ## Что намеренно не менялось
 
@@ -85,7 +89,7 @@ state/receipts для аудита и не удаляет уже созданн�
 - identity/topology: **PROVEN**;
 - zero live mutations: **PROVEN**;
 - natural multi entry after boundary: **PROVEN**;
-- independent station-day owners in runtime: **PROVEN (LLBG + KDAL)**;
+- independent station-day owners in runtime: **PROVEN (LLBG + KDAL + KSEA)**;
 - natural lifecycle: **PARTIAL**;
 - profit: **NO_EVIDENCE**.
 

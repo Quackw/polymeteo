@@ -25,9 +25,12 @@
   shares, gross `$1.00`, fee `$0.04905`, total `$1.04905`. Exact generation
   `99b45e2e-d97c-4833-bd7b-a716f3b35319`, token `507988...835525`, book hash
   `70e91b...baec9`.
-- Runtime теперь owner/position `2/2` (`LLBG`, `KDAL`); два повторных запуска
-  дубль не создали, live mutations `0`. Natural multi entry after boundary
-  **PROVEN**; lifecycle/PnL обеих позиций пока не доказаны.
+- Следом прошёл независимый `KSEA|2026-08-24`: causal ask/VWAP `0.1¢`, `1000`
+  shares, gross `$1.00`, fee `$0.04995`, total `$1.04995`; generation
+  `56adb6fc-17b8-48b7-8c40-4e97894d5f7e`, book hash `1e11ff...113ce`.
+- Runtime теперь owner/position `3/3` (`LLBG`, `KDAL`, `KSEA`); повторные
+  запуски дубль не создали, live mutations `0`. Natural multi entry after
+  boundary **PROVEN**; lifecycle/PnL позиций пока не доказаны.
 - Старый immutable KDAL receipt не переписан, хотя он сохранил single-canary
   reason label. Для будущих multi entries reporting-only reason исправлен на
   `MULTI_STATION_DAY_PAPER_FILLED`; eligibility/economics не менялись.
