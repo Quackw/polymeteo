@@ -1,5 +1,35 @@
 # Current Handoff
 
+## 2026-08-24 — Transition V2 multi-station paper prepared
+
+- Natural bridge расширен двухфазным контрактом:
+  `ACTIVE_SINGLE_NATURAL_CANARY` (одна позиция) и только после её доказательства
+  `ACTIVE_MULTI_STATION_DAY` (без глобального cap).
+- В multi режиме разные station-day не блокируют друг друга; один station-day
+  по-прежнему имеет максимум одного owner. FULL_CONTROL — единственная
+  экономическая линия, SIMPLIFIED_SHADOW не влияет на неё.
+- Exact identity усилена сквозным совпадением generation/token/book hash;
+  поздний/соседний book fallback отсутствует.
+- Добавлен независимый lifecycle recorder для уже доказанных paper events.
+  Open mark, realized paper TP и official hold result хранятся раздельно и
+  привязаны к owner/position.
+- Добавлен runner существующего Canary 1 card journal. Первый disabled run
+  замораживает все старые card IDs как baseline; active run без baseline state
+  fail closed; restart/replay идемпотентен.
+- Проверены 2→2 и 5→5 independent owners, same-day duplicate, replay/restart,
+  FULL rejection, SIMPLIFIED isolation, identity mismatch, pre-boundary,
+  independent close/marks и zero live mutations.
+- Targeted `37 passed`; full suite `6116 passed, 29 skipped, 180 subtests`,
+  failures `0`.
+- Runtime и boundaries не менялись. Репозиторный contract остаётся
+  `PREPARED_DISABLED`; natural evidence отсутствует.
+- Dale Proof: `PARTIAL / WAITING_NATURAL_EVIDENCE`.
+- Следующий отдельный этап: backup + baseline → single-natural-canary boundary
+  → одна естественная позиция и lifecycle proof → отдельная multi boundary.
+  Нельзя активировать multi раньше этого.
+- Full report:
+  `docs/TRANSITION_V2_MULTI_STATION_PAPER_PREPARED_2026-08-24.md`.
+
 ## 2026-08-24 — Transition V2 natural paper bridge prepared disabled
 
 - Построен один узкий мост `PROVEN Canary 1 → FULL_CONTROL VALUE_PASS → один

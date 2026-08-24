@@ -98,6 +98,7 @@ def _book_stage(role: Mapping[str, Any], generation: str) -> dict[str, Any]:
         return _stage("NO_EVIDENCE", errors[0], errors=sorted(set(errors)))
     return _stage(
         "PROVEN", "CAUSAL_EXACT_NEXT_BOOK_PROVEN",
+        token_id=role.get("token_id"),
         capture_generation_id=generation, captured_at_utc=role.get("captured_at_utc"),
         book_hash=role.get("book_hash"), best_bid=bid, best_ask=ask,
         spread=_finite(role.get("spread")), ask_levels=len(asks),
@@ -409,7 +410,8 @@ def build_canary1_card(
         "PROVEN" if exact_ok else "NO_EVIDENCE",
         "EXACT_NEXT_IDENTITY_PROVEN" if exact_ok else "EXACT_NEXT_IDENTITY_NOT_PROVEN",
         token_id=role.get("token_id"), bucket_label=role.get("bucket_label"),
-        capture_generation_id=generation, price_used_for_selection=False,
+        capture_generation_id=generation, book_hash=role.get("book_hash"),
+        price_used_for_selection=False,
     )
     stages["book"] = _book_stage(role, generation) if exact_ok else _stage(
         "NO_EVIDENCE", "BOOK_EXACT_NEXT_NOT_PROVEN"

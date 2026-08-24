@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Consume natural Canary 1 cards through the versioned paper bridge contract.
+
+The repository contract is disabled.  This runner has no order, exchange,
+Telegram, or production-risk integration; it persists only paper bridge state,
+receipts, and a compact report.
+"""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+from typing import Any
+
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.transition_natural_paper_bridge_v1 import new_state, process_card
+from work.run_transition_shadow_observer_v1 import append_jsonl, atomic_json, read_json
+
+
+REPORT_SCHEMA = "transition_natural_paper_bridge_runner_report_v1"
+
+
+def read_cards(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows = []
+    with path.open(encoding="utf-8") as source:
+        for line in source:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and row.get("canary_card_id"):
+                rows.append(row)
+    return rows
+
+
+def run(
+    *, card_journal: Path, contract_path: Path, state_path: Path,
+    receipt_journal: Path, report_path: Path, recorded_at_utc: str | None = None,
+) -> dict[str, Any]:
+    contract = read_json(contract_path)
+    cards = read_cards(card_journal)
+    if state_path.exists():
+        state = read_json(state_path)
+    else:
+        if contract.get("status") != "PREPARED_DISABLED":
+            raise ValueError("ACTIVE_BRIDGE_STATE_MISSING_BASELINE")
+        state = new_state(baseline_card_ids=[
+            str(card.get("canary_card_id") or "") for card in cards
+        ])
+    known = set(state.get("baseline_card_ids") or []) | set(state.get("processed_card_ids") or [])
+    receipts = []
+    for card in cards:
+        if str(card.get("canary_card_id") or "") in known:
+            continue
+        state, receipt = process_card(card, state, contract)
+        receipts.append(receipt)
+        known.add(str(card.get("canary_card_id") or ""))
+    atomic_json(state_path, state)
+    append_jsonl(receipt_journal, receipts)
+    generated = recorded_at_utc or datetime.now(timezone.utc).isoformat()
+    report = {
+        "schema_version": REPORT_SCHEMA,
+        "generated_at_utc": generated,
+        "contract_id": contract.get("contract_id"),
+        "contract_status": contract.get("status"),
+        "source_card_count": len(cards),
+        "baseline_card_count": len(state.get("baseline_card_ids") or []),
+        "processed_card_count": len(state.get("processed_card_ids") or []),
+        "new_receipt_count": len(receipts),
+        "owner_count": len(state.get("owners") or {}),
+        "position_count": len(state.get("positions") or {}),
+        "new_entries": sum(row.get("status") == "ENTRY" for row in receipts),
+        "live_order_mutations": 0,
+        "latest_receipts": receipts[-20:],
+    }
+    atomic_json(report_path, report)
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--card-journal", type=Path, required=True)
+    parser.add_argument("--contract", type=Path, required=True)
+    parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--receipt-journal", type=Path, required=True)
+    parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--recorded-at-utc")
+    args = parser.parse_args()
+    print(json.dumps(run(
+        card_journal=args.card_journal, contract_path=args.contract,
+        state_path=args.state, receipt_journal=args.receipt_journal,
+        report_path=args.report, recorded_at_utc=args.recorded_at_utc,
+    ), sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

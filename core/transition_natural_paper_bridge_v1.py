@@ -88,7 +88,6 @@ def _contract_mode(contract: Mapping[str, Any]) -> tuple[str, datetime | None]:
         and contract.get("economic_model_role") == "FULL_CONTROL"
         and contract.get("comparison_model_role") == "SIMPLIFIED_SHADOW"
         and contract.get("models_summed") is False
-        and int(contract.get("maximum_new_positions") or 0) == 1
         and safety.get("live_trading_enabled") is False
         and safety.get("real_orders_enabled") is False
         and safety.get("production_risk_enabled") is False
@@ -112,7 +111,22 @@ def _contract_mode(contract: Mapping[str, Any]) -> tuple[str, datetime | None]:
             or safety.get("paper_entry_allowed") is not True
         ):
             raise ValueError("BRIDGE_ACTIVE_CONTRACT_INCOMPLETE")
-        return "ACTIVE", boundary
+        if int(contract.get("maximum_new_positions") or 0) != 1:
+            raise ValueError("BRIDGE_SINGLE_CANARY_CAP_INVALID")
+        return "ACTIVE_SINGLE", boundary
+    if status == "ACTIVE_MULTI_STATION_DAY":
+        boundary = _time(contract.get("activated_at_utc"))
+        if (
+            boundary is None
+            or contract.get("maximum_new_positions") is not None
+            or contract.get("portfolio_mode") != "INDEPENDENT_STATION_DAY"
+            or not str(contract.get("single_canary_proof_id") or "")
+            or safety.get("activation_allowed") is not True
+            or safety.get("owner_creation_allowed") is not True
+            or safety.get("paper_entry_allowed") is not True
+        ):
+            raise ValueError("BRIDGE_MULTI_CONTRACT_INCOMPLETE")
+        return "ACTIVE_MULTI", boundary
     raise ValueError("BRIDGE_CONTRACT_STATUS_INVALID")
 
 
@@ -149,6 +163,8 @@ def _card_candidate(card: Mapping[str, Any], boundary: datetime | None) -> tuple
         return None, "CARD_ECONOMIC_IDENTITY_MISMATCH"
     if (
         generation != str(book.get("capture_generation_id") or "")
+        or token != str(book.get("token_id") or "")
+        or str(exact.get("book_hash") or "") != str(book.get("book_hash") or "")
         or not book.get("book_hash")
         or captured is None
     ):
@@ -204,7 +220,9 @@ def process_card(
     mode, boundary = _contract_mode(contract)
     updated = deepcopy(dict(state))
     card_id = str(card.get("canary_card_id") or "")
-    candidate, reason = _card_candidate(card, boundary if mode == "ACTIVE" else None)
+    candidate, reason = _card_candidate(
+        card, boundary if mode in {"ACTIVE_SINGLE", "ACTIVE_MULTI"} else None,
+    )
     status = "OBSERVATION_ONLY"
     economic_action = "NONE"
     if card_id in set(updated["baseline_card_ids"]):
@@ -217,7 +235,7 @@ def process_card(
         status = "REJECTED"
     elif candidate["economic_event_id"] in updated["owners"]:
         status, reason = "REJECTED", "STATION_DAY_OWNER_ALREADY_EXISTS"
-    elif len(updated["positions"]) >= int(contract["maximum_new_positions"]):
+    elif mode == "ACTIVE_SINGLE" and len(updated["positions"]) >= 1:
         status, reason = "REJECTED", "SINGLE_NATURAL_CANARY_CAP_REACHED"
     else:
         owner_id = _digest({
@@ -252,6 +270,92 @@ def process_card(
         "economic_action": economic_action,
         "model_role": "FULL_CONTROL",
         "simplified_shadow_economic_influence": False,
+    }
+    updated["receipts"].append(receipt)
+    updated["integrity_sha256"] = _digest({k: v for k, v in updated.items() if k != "integrity_sha256"})
+    return updated, receipt
+
+
+def process_lifecycle_event(
+    event: Mapping[str, Any], state: Mapping[str, Any], contract: Mapping[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Record one pre-authorized paper lifecycle event for exactly one position.
+
+    This recorder does not decide TP, fetch books, or calculate an executable
+    exit.  It accepts only a previously proven paper lifecycle receipt and
+    keeps open mark, realized paper PnL, and official hold result separate.
+    """
+    _validate_state(state)
+    _contract_mode(contract)
+    updated = deepcopy(dict(state))
+    event_id = str(event.get("event_id") or "")
+    position_id = str(event.get("position_id") or "")
+    position = _mapping(updated["positions"].get(position_id))
+    event_type = str(event.get("event_type") or "")
+    reason = "LIFECYCLE_EVENT_REJECTED"
+    status = "REJECTED"
+    existing_ids = {
+        str(value)
+        for row in updated["positions"].values()
+        for value in _mapping(row).get("lifecycle_event_ids") or []
+    }
+    if event_id and event_id in existing_ids:
+        reason, status = "IDEMPOTENT_LIFECYCLE_DUPLICATE", "OBSERVATION_ONLY"
+    elif not event_id or not position:
+        reason = "LIFECYCLE_POSITION_OR_EVENT_ID_MISSING"
+    elif event.get("proof_status") != "PROVEN_EXISTING_PAPER_LIFECYCLE":
+        reason = "LIFECYCLE_EVENT_NOT_PREAUTHORIZED"
+    elif str(event.get("owner_id") or "") != str(position.get("owner_id") or ""):
+        reason = "LIFECYCLE_OWNER_MISMATCH"
+    elif str(event.get("token_id") or "") != str(position.get("token_id") or ""):
+        reason = "LIFECYCLE_TOKEN_MISMATCH"
+    elif _time(event.get("at_utc")) is None or _time(event.get("at_utc")) <= _time(position.get("book_captured_at_utc")):
+        reason = "LIFECYCLE_CLOCK_INVALID"
+    elif event_type in {"MARK", "TP_EXIT"}:
+        proceeds = _number(event.get("net_executable_proceeds_usd"))
+        if proceeds is None or proceeds < 0:
+            reason = "LIFECYCLE_EXECUTABLE_PROCEEDS_MISSING"
+        elif event_type == "MARK" and str(position.get("status") or "").startswith("CLOSED"):
+            reason = "MARK_AFTER_POSITION_CLOSE"
+        else:
+            mutable = updated["positions"][position_id]
+            pnl = proceeds - float(mutable["entry_total_cost_usd"])
+            mutable.setdefault("lifecycle_event_ids", []).append(event_id)
+            if event_type == "MARK":
+                mutable["status"] = "OPEN"
+                mutable["open_mark_usd"] = pnl
+                reason = "OPEN_EXECUTABLE_MARK_RECORDED"
+            else:
+                mutable["status"] = "CLOSED_TP"
+                mutable["open_mark_usd"] = None
+                mutable["realized_paper_tp_usd"] = pnl
+                reason = "REALIZED_PAPER_TP_RECORDED"
+            status = "PROVEN"
+    elif event_type == "OFFICIAL_CLOSEOUT":
+        winner = str(event.get("winner_token_id") or "")
+        if not winner or event.get("source_finalized") is not True:
+            reason = "OFFICIAL_RESULT_NOT_FINALIZED"
+        else:
+            mutable = updated["positions"][position_id]
+            payout = float(mutable["shares"]) if winner == mutable["token_id"] else 0.0
+            mutable.setdefault("lifecycle_event_ids", []).append(event_id)
+            mutable["official_settlement"] = {
+                "winner_token_id": winner,
+                "source_finalized": True,
+                "official_hold_result_usd": payout - float(mutable["entry_total_cost_usd"]),
+                "at_utc": event.get("at_utc"),
+            }
+            if mutable.get("realized_paper_tp_usd") is None:
+                mutable["status"] = "CLOSED_OFFICIAL"
+                mutable["open_mark_usd"] = None
+            reason, status = "OFFICIAL_CLOSEOUT_RECORDED_SEPARATELY", "PROVEN"
+    else:
+        reason = "LIFECYCLE_EVENT_TYPE_INVALID"
+    receipt = {
+        "schema_version": "transition_natural_paper_lifecycle_receipt_v1",
+        "event_id": event_id, "position_id": position_id,
+        "status": status, "reason_code": reason,
+        "live_order_mutations": 0,
     }
     updated["receipts"].append(receipt)
     updated["integrity_sha256"] = _digest({k: v for k, v in updated.items() if k != "integrity_sha256"})

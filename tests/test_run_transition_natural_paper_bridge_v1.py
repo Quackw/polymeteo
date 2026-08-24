@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.test_transition_natural_paper_bridge_v1 import (
+    active_contract, disabled_contract, distinct_card, multi_contract,
+)
+from work.run_transition_natural_paper_bridge_v1 import run
+
+
+def write_json(path: Path, value: dict) -> None:
+    path.write_text(json.dumps(value) + "\n")
+
+
+def write_cards(path: Path, cards: list[dict]) -> None:
+    path.write_text("".join(json.dumps(card) + "\n" for card in cards))
+
+
+def paths(tmp_path: Path) -> dict[str, Path]:
+    return {
+        "card_journal": tmp_path / "cards.jsonl",
+        "contract_path": tmp_path / "contract.json",
+        "state_path": tmp_path / "state.json",
+        "receipt_journal": tmp_path / "receipts.jsonl",
+        "report_path": tmp_path / "latest.json",
+    }
+
+
+def test_first_disabled_run_freezes_all_existing_cards_as_baseline(tmp_path: Path) -> None:
+    values = paths(tmp_path)
+    write_cards(values["card_journal"], [distinct_card(1), distinct_card(2)])
+    write_json(values["contract_path"], disabled_contract())
+    report = run(**values, recorded_at_utc="2026-08-24T12:00:00Z")
+    assert report["baseline_card_count"] == 2
+    assert report["owner_count"] == report["position_count"] == 0
+    assert report["new_entries"] == report["live_order_mutations"] == 0
+
+
+def test_active_runner_requires_preexisting_baseline_state(tmp_path: Path) -> None:
+    values = paths(tmp_path)
+    write_cards(values["card_journal"], [distinct_card(1)])
+    write_json(values["contract_path"], active_contract())
+    with pytest.raises(ValueError, match="STATE_MISSING_BASELINE"):
+        run(**values)
+
+
+def test_multi_runner_processes_only_post_baseline_new_cards_and_restart_is_idempotent(tmp_path: Path) -> None:
+    values = paths(tmp_path)
+    baseline = distinct_card(1)
+    write_cards(values["card_journal"], [baseline])
+    write_json(values["contract_path"], disabled_contract())
+    run(**values)
+    write_json(values["contract_path"], multi_contract())
+    write_cards(values["card_journal"], [baseline, distinct_card(2), distinct_card(3)])
+    first = run(**values)
+    second = run(**values)
+    assert first["new_entries"] == 2
+    assert first["owner_count"] == first["position_count"] == 2
+    assert second["new_entries"] == second["new_receipt_count"] == 0
+    assert second["owner_count"] == second["position_count"] == 2
+    assert first["live_order_mutations"] == second["live_order_mutations"] == 0

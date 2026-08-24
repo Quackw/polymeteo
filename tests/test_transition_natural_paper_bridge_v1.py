@@ -8,7 +8,7 @@ import pytest
 
 from core.transition_canary_readiness_v2 import build_canary1_card
 from core.transition_natural_paper_bridge_v1 import (
-    new_state, process_card, run_disabled_canaries,
+    new_state, process_card, process_lifecycle_event, run_disabled_canaries,
 )
 from tests.test_transition_canary_readiness_v2 import (
     executable_bundle, execution_contract, heating_decision, receipt,
@@ -38,6 +38,18 @@ def active_contract() -> dict:
     return value
 
 
+def multi_contract() -> dict:
+    value = active_contract()
+    value.update({
+        "contract_id": "TEST_ACTIVE_MULTI_STATION_DAY",
+        "status": "ACTIVE_MULTI_STATION_DAY",
+        "maximum_new_positions": None,
+        "portfolio_mode": "INDEPENDENT_STATION_DAY",
+        "single_canary_proof_id": "TEST_PROVEN_SINGLE_NATURAL_CANARY",
+    })
+    return value
+
+
 def proven_card() -> dict:
     bundle = executable_bundle()
     scored = receipt(bundle)
@@ -46,6 +58,40 @@ def proven_card() -> dict:
         weather_decisions=[heating_decision(bundle, scored)],
         execution_contract=execution_contract(), value_policy=value_policy(),
     )
+
+
+def distinct_card(index: int, *, station: str | None = None, date: str | None = None) -> dict:
+    card = proven_card()
+    station = station or f"T{index:03d}"
+    date = date or f"2026-08-{21 + index:02d}"
+    request_id = f"request-{index}"
+    token = f"token-{index}"
+    book_hash = f"book-{index}"
+    card.update({
+        "canary_card_id": f"card-{index}", "station": station,
+        "market_date": date, "source_request_id": request_id,
+    })
+    card["stages"]["operator_card"]["evidence"].update({
+        "station": station, "market_date": date,
+    })
+    card["stages"]["source"]["evidence"]["source_request_id"] = request_id
+    card["stages"]["reached"]["evidence"]["reached_event_id"] = request_id
+    card["stages"]["exact_next"]["evidence"].update({
+        "token_id": token, "book_hash": book_hash,
+    })
+    card["stages"]["book"]["evidence"].update({
+        "token_id": token, "book_hash": book_hash,
+    })
+    return card
+
+
+def lifecycle_event(position: dict, event_id: str, event_type: str, **extra: object) -> dict:
+    return {
+        "event_id": event_id, "event_type": event_type,
+        "position_id": position["position_id"], "owner_id": position["owner_id"],
+        "token_id": position["token_id"], "at_utc": "2026-08-24T10:00:00Z",
+        "proof_status": "PROVEN_EXISTING_PAPER_LIFECYCLE", **extra,
+    }
 
 
 def test_repository_contract_is_disabled_and_cannot_create_owner_or_position() -> None:
@@ -99,6 +145,15 @@ def test_generation_or_book_identity_mismatch_has_no_fallback() -> None:
     assert state["positions"] == {}
 
 
+def test_token_or_book_hash_mismatch_has_no_fallback() -> None:
+    for field, value in (("token_id", "other"), ("book_hash", "other")):
+        card = proven_card()
+        card["stages"]["book"]["evidence"][field] = value
+        state, receipt_row = process_card(card, new_state(), active_contract())
+        assert receipt_row["reason_code"] == "CAUSAL_BOOK_IDENTITY_MISMATCH"
+        assert state["positions"] == {}
+
+
 def test_pre_boundary_card_and_preexisting_baseline_never_enter() -> None:
     card = proven_card()
     contract = active_contract()
@@ -126,6 +181,104 @@ def test_duplicate_and_second_station_day_cannot_create_extra_position() -> None
     state, capped = process_card(other, state, active_contract())
     assert capped["reason_code"] == "SINGLE_NATURAL_CANARY_CAP_REACHED"
     assert len(state["positions"]) == 1
+
+
+def test_two_different_station_days_create_two_independent_owners() -> None:
+    state = new_state()
+    for card in (distinct_card(1), distinct_card(2)):
+        state, receipt_row = process_card(card, state, multi_contract())
+        assert receipt_row["status"] == "ENTRY"
+    assert len(state["owners"]) == len(state["positions"]) == 2
+
+
+def test_five_different_station_days_create_five_independent_owners() -> None:
+    state = new_state()
+    for index in range(1, 6):
+        state, _ = process_card(distinct_card(index), state, multi_contract())
+    assert len(state["owners"]) == len(state["positions"]) == 5
+
+
+def test_multi_activation_without_single_natural_canary_proof_fails_closed() -> None:
+    contract = multi_contract()
+    contract["single_canary_proof_id"] = None
+    with pytest.raises(ValueError, match="MULTI_CONTRACT_INCOMPLETE"):
+        process_card(distinct_card(1), new_state(), contract)
+
+
+def test_two_transitions_same_station_day_keep_one_owner() -> None:
+    first = distinct_card(1, station="LONDON", date="2026-08-25")
+    second = distinct_card(2, station="LONDON", date="2026-08-25")
+    state, _ = process_card(first, new_state(), multi_contract())
+    state, receipt_row = process_card(second, state, multi_contract())
+    assert receipt_row["reason_code"] == "STATION_DAY_OWNER_ALREADY_EXISTS"
+    assert len(state["owners"]) == len(state["positions"]) == 1
+
+
+def test_process_restart_and_replay_create_no_duplicate() -> None:
+    card = distinct_card(1)
+    state, _ = process_card(card, new_state(), multi_contract())
+    restarted = deepcopy(state)
+    restarted, receipt_row = process_card(card, restarted, multi_contract())
+    assert receipt_row["reason_code"] == "IDEMPOTENT_DUPLICATE"
+    assert len(restarted["owners"]) == len(restarted["positions"]) == 1
+
+
+def test_closing_one_position_does_not_touch_other_or_mix_pnl() -> None:
+    state = new_state()
+    for card in (distinct_card(1), distinct_card(2)):
+        state, _ = process_card(card, state, multi_contract())
+    first, second = list(state["positions"].values())
+    state, receipt_row = process_lifecycle_event(
+        lifecycle_event(
+            first, "tp-first", "TP_EXIT", net_executable_proceeds_usd=1.40,
+        ), state, multi_contract(),
+    )
+    assert receipt_row["status"] == "PROVEN"
+    closed = state["positions"][first["position_id"]]
+    untouched = state["positions"][second["position_id"]]
+    assert closed["status"] == "CLOSED_TP"
+    assert closed["realized_paper_tp_usd"] == pytest.approx(0.36)
+    assert closed["open_mark_usd"] is None
+    assert untouched["status"] == "PAPER_FILLED"
+    assert untouched["realized_paper_tp_usd"] is None
+
+
+def test_simultaneous_open_positions_keep_separate_marks_and_official_results() -> None:
+    state = new_state()
+    for card in (distinct_card(1), distinct_card(2)):
+        state, _ = process_card(card, state, multi_contract())
+    first, second = list(state["positions"].values())
+    state, _ = process_lifecycle_event(
+        lifecycle_event(first, "mark-first", "MARK", net_executable_proceeds_usd=1.10),
+        state, multi_contract(),
+    )
+    state, _ = process_lifecycle_event(
+        lifecycle_event(second, "mark-second", "MARK", net_executable_proceeds_usd=0.90),
+        state, multi_contract(),
+    )
+    assert state["positions"][first["position_id"]]["open_mark_usd"] == pytest.approx(0.06)
+    assert state["positions"][second["position_id"]]["open_mark_usd"] == pytest.approx(-0.14)
+    assert all(row["realized_paper_tp_usd"] is None for row in state["positions"].values())
+    state, _ = process_lifecycle_event(
+        lifecycle_event(
+            first, "official-first", "OFFICIAL_CLOSEOUT",
+            winner_token_id=first["token_id"], source_finalized=True,
+        ), state, multi_contract(),
+    )
+    official = state["positions"][first["position_id"]]["official_settlement"]
+    assert official["official_hold_result_usd"] == pytest.approx(3.96)
+    assert state["positions"][second["position_id"]]["official_settlement"] is None
+
+
+def test_lifecycle_replay_and_live_mutations_are_zero() -> None:
+    state, _ = process_card(distinct_card(1), new_state(), multi_contract())
+    position = next(iter(state["positions"].values()))
+    event = lifecycle_event(position, "mark", "MARK", net_executable_proceeds_usd=1.10)
+    state, first = process_lifecycle_event(event, state, multi_contract())
+    state, duplicate = process_lifecycle_event(event, state, multi_contract())
+    assert first["live_order_mutations"] == duplicate["live_order_mutations"] == 0
+    assert duplicate["reason_code"] == "IDEMPOTENT_LIFECYCLE_DUPLICATE"
+    assert state["positions"][position["position_id"]]["lifecycle_event_ids"] == ["mark"]
 
 
 def test_tampered_state_and_unsafe_contract_fail_closed() -> None:

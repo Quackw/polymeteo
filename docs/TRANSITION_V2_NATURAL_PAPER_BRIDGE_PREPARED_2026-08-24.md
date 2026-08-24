@@ -16,7 +16,8 @@ owner, спасти отклонённый FULL_CONTROL или сложить с
 
 ## Что реализовано
 
-- Введён отдельный fail-closed контракт с лимитом ровно одной новой позиции.
+- Введён отдельный fail-closed контракт с первой фазой ровно одной новой
+  позиции и отдельной будущей multi-station фазой без глобального лимита.
 - Вход принимает только полностью доказанную карточку
   `transition_v2_canary1_card_v2`.
 - Обязательны все стадии: source, heating, reached, paired P(next), exact-next,
@@ -98,7 +99,9 @@ owner, спасти отклонённый FULL_CONTROL или сложить с
 5. провести два технических canary без естественной позиции;
 6. дождаться одной новой post-boundary FULL_CONTROL VALUE_PASS карточки;
 7. сопроводить ровно одну позицию до mark/TP либо official closeout;
-8. выполнить Dale Proof перед обсуждением общей paper-когорты.
+8. выполнить Dale Proof;
+9. только после успешного natural lifecycle создать отдельную multi-station
+   boundary и снять глобальный cap, сохранив один owner на station-day.
 
 Rollback до естественной позиции: вернуть disabled contract. После создания
 позиции rollback обязан сохранить её для closeout и запретить только новые

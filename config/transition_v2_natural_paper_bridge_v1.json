@@ -9,6 +9,11 @@
   "comparison_model_role": "SIMPLIFIED_SHADOW",
   "models_summed": false,
   "maximum_new_positions": 1,
+  "portfolio_mode": "SINGLE_NATURAL_CANARY_WHEN_ACTIVATED",
+  "multi_station_status": "ACTIVE_MULTI_STATION_DAY",
+  "multi_station_global_position_cap": null,
+  "single_canary_proof_required_before_multi": true,
+  "single_canary_proof_id": null,
   "input_schema": "transition_v2_canary1_card_v2",
   "book_policy": "USE_PROVEN_CARD_BOOK_AND_EXECUTION_ONLY_NO_REFETCH_NO_FALLBACK",
   "safety": {
