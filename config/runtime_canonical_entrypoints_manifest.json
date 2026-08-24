@@ -125,6 +125,10 @@
       "sha256": "2ca8e40e391979df283c345fbe12a2314795c165942b9cee5ca49c8ba329f4c5"
     },
     {
+      "path": "config/transition_v2_natural_paper_bridge_v1.json",
+      "sha256": "0f49f9528f869a9e66b4cd267701526d49ca1082b92340b30e66254b528fffae"
+    },
+    {
       "path": "config/unified_opportunity_lifecycle_v2.json",
       "sha256": "e6f943822555b2058dede39e12f8a1b5f1ced1e5df2d6e54a722a0009f4bed60"
     },
@@ -243,6 +247,10 @@
     {
       "path": "core/transition_dataset_adapters_v2.py",
       "sha256": "9d50fc1a690f1c8fa8115a9262e319af2d085ac7cbdca185ee9e03dfa35da64d"
+    },
+    {
+      "path": "core/transition_natural_paper_bridge_v1.py",
+      "sha256": "c221a962f9dd156b1129c15a84fd6d0eb271d8ce697f6c7a22ce7f594d8e1df9"
     },
     {
       "path": "core/transition_shadow_observer_v1.py",
@@ -899,6 +907,18 @@
     {
       "path": "deploy/systemd/weather-transition-calibration-market-v1.timer",
       "sha256": "1d16d555c5b19c68299584655153cdbbf0169682f8e8d570738826bd34ee531d"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.path",
+      "sha256": "9c4101de47e6e5e98dce762f192a7775d19166c0fd47be1f4182ec6979314d5a"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
+      "sha256": "ecc3e5bb681a7a8ef2e4e12595d4f68dd9af45fd46ef37b33c5babedc66710bc"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.timer",
+      "sha256": "3ea6d469da68b7cd60674e2cb1e8860a6fabaad83942d41025b6e8b131f96c6a"
     },
     {
       "path": "deploy/systemd/weather-transition-v2-shadow-observer-v1.path",
@@ -1761,6 +1781,10 @@
     {
       "path": "work/run_transition_canary1_observer_v1.py",
       "sha256": "4ef6528ae4c7c873a743bff6685cacd63ece156e887edf35458cf243e115a9fb"
+    },
+    {
+      "path": "work/run_transition_natural_paper_bridge_v1.py",
+      "sha256": "a512c26cbb91a3ab77b01aa410357f3c85fa2c034ff3a6f4d22a764be43a1b5c"
     },
     {
       "path": "work/run_transition_shadow_observer_v1.py",

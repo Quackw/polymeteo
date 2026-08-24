@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Transition V2 natural paper bridge after a new Canary 1 card
+
+[Path]
+PathChanged=/opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1/cards.jsonl
+Unit=weather-transition-v2-natural-paper-bridge-v1.service
+
+[Install]
+WantedBy=multi-user.target
+

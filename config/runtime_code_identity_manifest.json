@@ -19,7 +19,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "21d8bb0fad52594b4e2b10508bedcad51404b4e225f2303c64dd6ef1c3f131f1"
+      "sha256": "03c484419157e99a72c8542019ea4d0c5e7b355e3b742197d35b76958597b354"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -56,6 +56,10 @@
     {
       "path": "config/transition_v2_execution_observation_v1.json",
       "sha256": "d07ac6f58a04617674a7a823ff71900bccc1d89f8f01d4093a5974d48b66cd31"
+    },
+    {
+      "path": "config/transition_v2_natural_paper_bridge_v1.json",
+      "sha256": "0f49f9528f869a9e66b4cd267701526d49ca1082b92340b30e66254b528fffae"
     },
     {
       "path": "config/transition_v2_value_policy_v1.json",
@@ -149,6 +153,10 @@
     {
       "path": "core/transition_dataset_adapters_v2.py",
       "sha256": "9d50fc1a690f1c8fa8115a9262e319af2d085ac7cbdca185ee9e03dfa35da64d"
+    },
+    {
+      "path": "core/transition_natural_paper_bridge_v1.py",
+      "sha256": "c221a962f9dd156b1129c15a84fd6d0eb271d8ce697f6c7a22ce7f594d8e1df9"
     },
     {
       "path": "core/transition_pnext_feature_vector_v1.py",
@@ -545,6 +553,21 @@
     {
       "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.timer",
       "sha256": "c3f973eabe7ea16890b26f32b711420c10dce3943cf4032341d789dc72f7053f"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.path",
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.path",
+      "sha256": "9c4101de47e6e5e98dce762f192a7775d19166c0fd47be1f4182ec6979314d5a"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.service",
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
+      "sha256": "ecc3e5bb681a7a8ef2e4e12595d4f68dd9af45fd46ef37b33c5babedc66710bc"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.timer",
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.timer",
+      "sha256": "3ea6d469da68b7cd60674e2cb1e8860a6fabaad83942d41025b6e8b131f96c6a"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-shadow-observer-v1.path",
@@ -968,6 +991,10 @@
     {
       "path": "work/run_transition_canary1_observer_v1.py",
       "sha256": "4ef6528ae4c7c873a743bff6685cacd63ece156e887edf35458cf243e115a9fb"
+    },
+    {
+      "path": "work/run_transition_natural_paper_bridge_v1.py",
+      "sha256": "a512c26cbb91a3ab77b01aa410357f3c85fa2c034ff3a6f4d22a764be43a1b5c"
     },
     {
       "path": "work/run_transition_shadow_observer_v1.py",

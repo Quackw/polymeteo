@@ -11,6 +11,9 @@ from tests.test_transition_natural_paper_bridge_v1 import (
 from work.run_transition_natural_paper_bridge_v1 import run
 
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
 def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value) + "\n")
 
@@ -62,3 +65,24 @@ def test_multi_runner_processes_only_post_baseline_new_cards_and_restart_is_idem
     assert second["new_entries"] == second["new_receipt_count"] == 0
     assert second["owner_count"] == second["position_count"] == 2
     assert first["live_order_mutations"] == second["live_order_mutations"] == 0
+
+
+def test_systemd_units_are_bounded_and_use_versioned_contract() -> None:
+    service = (
+        ROOT / "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service"
+    ).read_text(encoding="utf-8")
+    path_unit = (
+        ROOT / "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.path"
+    ).read_text(encoding="utf-8")
+    timer = (
+        ROOT / "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.timer"
+    ).read_text(encoding="utf-8")
+
+    assert "run_transition_natural_paper_bridge_v1.py" in service
+    assert "transition_v2_natural_paper_bridge_v1.json" in service
+    assert "MemoryMax=128M" in service
+    assert "CPUQuota=10%" in service
+    assert "cards.jsonl" in path_unit
+    assert "OnUnitInactiveSec=5min" in timer
+    assert "paper_portfolio" not in service
+    assert "telegram" not in service.lower()
