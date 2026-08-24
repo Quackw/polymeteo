@@ -1,0 +1,28 @@
+{
+  "schema_version": "canonical_ledger_batch_guard_boundary_v1",
+  "boundary_id": "CANONICAL_LEDGER_BATCH_GUARD_V1_20260824T130359Z",
+  "activation_boundary_utc": "2026-08-24T13:03:59Z",
+  "scope": "technical_runtime_only",
+  "change": "Preserve one immutable-input guard per canonical ledger batch while disabling redundant per-card hashing inside that guarded batch.",
+  "acceptance": {
+    "semantic_projection_hash_unchanged": true,
+    "natural_runtime_cycles_required": 2,
+    "systemd_timeout_seconds_unchanged": 90,
+    "cpu_quota_percent_unchanged": 10
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "paper_entry_changed": false,
+    "model_changed": false,
+    "bucket_changed": false,
+    "sizing_changed": false,
+    "tp_changed": false,
+    "owner_changed": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  }
+}

@@ -2,12 +2,24 @@
   "canonical_base_commit": "0e3b7541",
   "entries": [
     {
+      "path": "config/canonical_core_contracts_v1.json",
+      "sha256": "33ecbca0a2cce1cc6d06d218fd1fceca50996356a6a21ff5184ea2ae390fedce"
+    },
+    {
+      "path": "config/canonical_event_ledger_v1.json",
+      "sha256": "dad0f3ea84e37f49827664c6927218ec4c48eec0a7551e702dc555469cd67034"
+    },
+    {
+      "path": "config/canonical_ledger_batch_guard_boundary_v1.json",
+      "sha256": "a131aa87162b5596820d7c161b803126de491327d337f44004eb21f5ffd432fd"
+    },
+    {
       "path": "config/early_tail_value_shadow_v1.json",
       "sha256": "c58157e10fdfb9634d9260a1270ba12dfeb3d6c5b53e33b9a248096aeb8cd7fe"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "53a0786ef63d65008399e1d780a75ebbf4c76c1983d6930c301568dec82cf08e"
+      "sha256": "21d8bb0fad52594b4e2b10508bedcad51404b4e225f2303c64dd6ef1c3f131f1"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -706,6 +718,10 @@
       "sha256": "9f8711a448aa348cb46d7ff4bdd8b79d7c66e0dafa6063f6fce835e6473a570d"
     },
     {
+      "path": "work/build_canonical_event_ledger_v1.py",
+      "sha256": "fc178646883959cfeea7b409f9279be59a9d14dd34ace9ca6ae52a47cffa0b4a"
+    },
+    {
       "path": "work/build_causal_candidate_journal.py",
       "sha256": "907df025a7519e6180d047dbcb9ed6e59d42206ee467e7f0186e057e96ecf790"
     },
@@ -900,6 +916,10 @@
     {
       "path": "work/capture_wu_intraday_station_observations.py",
       "sha256": "a6253f6d241c6cb1423513646a35c0db8de6cd9d6f4f21a29db03e9e36c82bb1"
+    },
+    {
+      "path": "work/canonical_core_contracts_v1.py",
+      "sha256": "80135c775cccfdaad7cf9d5f38eada640dd98c354576f59d4877b8638852fa0b"
     },
     {
       "path": "work/check_source_first_seen_reached_trigger_v1.py",

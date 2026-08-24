@@ -1,0 +1,71 @@
+{
+  "schema_version": "canonical_core_contract_registry_v1",
+  "registry_id": "POLYMETEO_CANONICAL_CORE_CONTRACTS_V1",
+  "mode": "READ_ONLY_ADAPTER_REPLAY",
+  "contracts": {
+    "source": {
+      "schema_version": "canonical_source_contract_v1",
+      "required": ["station", "local_date", "event_slug", "observed_at_utc", "received_at_utc", "signal_generation_id"]
+    },
+    "authority": {
+      "schema_version": "canonical_authority_contract_v1",
+      "required": ["station", "local_date", "event_slug", "status", "authority_generation_id", "authorized_maximum_c", "basis"]
+    },
+    "heating": {
+      "schema_version": "canonical_heating_contract_v1",
+      "required": ["station", "local_date", "observed_at_utc", "running_maximum_c", "heating_verdict", "remaining_heat", "local_day_phase"]
+    },
+    "selector": {
+      "schema_version": "canonical_selector_contract_v1",
+      "input": "canonical_heating_contract_v1",
+      "required_output": ["selected_bucket", "target_token", "selection_reason", "weather_evidence", "status", "price_used_for_selection"],
+      "price_used_for_selection": false,
+      "adapter_may_reselect_bucket": false
+    },
+    "proposal": {
+      "schema_version": "canonical_proposal_contract_v1",
+      "required": ["market_event_id", "economic_owner_id", "proposal_id", "proposal_class", "target_token", "side", "status", "selected_at_utc"]
+    },
+    "execution": {
+      "schema_version": "canonical_execution_contract_v1",
+      "required": ["target_token", "side", "quote_timestamp_utc", "book_generation_id", "book_hash", "minimum_shares", "entry"]
+    },
+    "position": {
+      "schema_version": "canonical_position_contract_v1",
+      "required": ["economic_owner_id", "status", "target_token", "side", "entry", "remaining_shares", "tranches", "official_settlement"]
+    },
+    "evidence": {
+      "schema_version": "canonical_evidence_contract_v1",
+      "required": ["market_event_id", "receipt_id", "cohort_type", "status", "eligible_for_profit_proof", "outcome"]
+    }
+  },
+  "identity": {
+    "market_event": "station|local_date|event_slug",
+    "economic_owner": "station|local_date",
+    "proposal_authority_generations_are_independent": true,
+    "execution_uses_selected_target_token_without_bucket_selection": true
+  },
+  "frozen_invariants": {
+    "heating_formula_changed": false,
+    "remaining_heat_changed": false,
+    "exact_next_selector_changed": false,
+    "bucket_selection_changed": false,
+    "price_filter_added": false,
+    "probability_filter_added": false,
+    "sizing_changed": false,
+    "tp_changed": false,
+    "owner_changed": false,
+    "input_state_rewrite_allowed": false
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "adapter_only": true,
+    "state_rewrite": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  }
+}

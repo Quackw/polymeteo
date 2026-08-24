@@ -1,5 +1,33 @@
 # Current Handoff
 
+## 2026-08-24 — Canonical ledger batch guard v1
+
+- Отдельный health audit доказал причину редкого timeout canonical event
+  ledger: один и тот же крупный owner/edge input хешировался до и после каждой
+  из `33` карточек. При `CPUQuota=10%` цикл занимал `80–90s` и один раз достиг
+  неизменённого `TimeoutStartSec=90`.
+- Immutable guard сохранён, но поднят на уровень всей пачки: один digest до и
+  один после. Standalone adapter по умолчанию продолжает проверять собственный
+  input; validator, fail-open contract и ledger projections не ослаблены.
+- Контрольный replay на текущих `33` карточках: до `2.982s`, после `0.193s`;
+  semantic projection SHA256 одинаков:
+  `6f97a0848db71fc6a05b5aedb6ad8a9ab47ee38712d7084b96fa2d18cccee395`.
+- Boundary: `CANONICAL_LEDGER_BATCH_GUARD_V1_20260824T130359Z`.
+  Backup:
+  `/opt/weather-hunt/backups/canonical-ledger-batch-guard-v1-20260824T130359Z/`.
+- Два server canary прошли за `11s` wall каждый, CPU `1.093s/1.095s`; второй
+  штатный cycle добавил настоящее evidence event (`814 → 815`) без блокировки
+  paper entry. Runtime identity `222/222 PROVEN`.
+- Targeted `20 passed`; full suite `6096 passed`, `29 skipped`, `180 subtests`,
+  failures `0`. Server68: disk `71%`, RAM available около `3.0 GiB`, swap
+  `61 MiB/2 GiB`. Fresh paper health: `23 PROVEN`, `14 NO_EVIDENCE`,
+  `0 BROKEN`; `systemctl --failed` пуст.
+- Это не торговая acceptance `2/2`: новых independent reached station-day
+  здесь не заявлено. Formula, FULL/SIMPLIFIED, bucket, thresholds, sizing, TP,
+  owner, positions, cohort и PnL не менялись; live/orders/risk/Telegram off.
+- Proof:
+  `docs/CANONICAL_LEDGER_BATCH_GUARD_V1_DALE_PROOF_2026-08-24.md`.
+
 ## 2026-08-24 — Transition causal clock + feature diagnostics v1
 
 - Fresh EDDM доказал subsecond adapter defect: enclosing event clock был
