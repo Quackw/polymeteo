@@ -1,5 +1,30 @@
 # Current Handoff
 
+## 2026-08-24 — Transition V2 natural paper bridge prepared disabled
+
+- Построен один узкий мост `PROVEN Canary 1 → FULL_CONTROL VALUE_PASS → один
+  station-day owner → paper fill`.
+- Репозиторный контракт имеет статус `PREPARED_DISABLED`: activation, owner
+  creation и paper entry запрещены. Runtime и activation boundaries не
+  менялись; естественных позиций `0`.
+- Мост не ищет новый стакан и не имеет fallback: он переносит только exact
+  generation/token/book hash/clock и уже доказанные shares/VWAP/fee/total cost
+  из Canary 1.
+- SIMPLIFIED_SHADOW остаётся read-only сравнением, не спасает отклонённый FULL
+  и не складывается с ним.
+- Два искусственных disabled canary: `2/2 PROVEN`, owner mutations `0`, paper
+  position mutations `0`. Изолированный active-contract test создаёт ровно
+  одного FULL_CONTROL owner и одну позицию.
+- Targeted `25 passed`; full suite `6104 passed, 29 skipped, 180 subtests`,
+  failures `0`.
+- Dale Proof: `PARTIAL — BRIDGE_PREPARED_DISABLED`. Естественный fill и его
+  mark/TP/official closeout ещё не доказаны.
+- Следующий отдельный этап: backup + baseline card IDs + новая paper-only
+  boundary + два technical canary, затем максимум одна новая естественная
+  позиция. Live/orders/risk/Telegram остаются off.
+- Full report:
+  `docs/TRANSITION_V2_NATURAL_PAPER_BRIDGE_PREPARED_2026-08-24.md`.
+
 ## 2026-08-24 — Transition V2 paper activation decision
 
 - Frozen checkpoint был пересчитан после strict technical `2/2`. Фактическое

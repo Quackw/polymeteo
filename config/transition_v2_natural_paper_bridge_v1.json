@@ -1,0 +1,23 @@
+{
+  "schema_version": "transition_natural_paper_bridge_contract_v1",
+  "contract_id": "TRANSITION_V2_NATURAL_PAPER_BRIDGE_PREPARED_V1",
+  "status": "PREPARED_DISABLED",
+  "prepared_at_utc": "2026-08-24T00:00:00Z",
+  "activated_at_utc": null,
+  "paper_only": true,
+  "economic_model_role": "FULL_CONTROL",
+  "comparison_model_role": "SIMPLIFIED_SHADOW",
+  "models_summed": false,
+  "maximum_new_positions": 1,
+  "input_schema": "transition_v2_canary1_card_v2",
+  "book_policy": "USE_PROVEN_CARD_BOOK_AND_EXECUTION_ONLY_NO_REFETCH_NO_FALLBACK",
+  "safety": {
+    "activation_allowed": false,
+    "owner_creation_allowed": false,
+    "paper_entry_allowed": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_decision_influence": false
+  }
+}
