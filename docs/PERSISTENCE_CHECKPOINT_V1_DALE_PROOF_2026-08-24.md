@@ -60,7 +60,18 @@ Server rollback последних ремонтов остаётся в ране
 - `/opt/weather-hunt/backups/causal-clock-precision-v1-20260824T071601Z`;
 - `/opt/weather-hunt/backups/pending-claim-reschedule-v1-20260824T072720Z`.
 
+## Remote persistence
+
+- Ветка `codex/missed-ledger-projection-v1` отправлена в `origin`.
+- После push удалённая ветка содержала package commit и proof commit без
+  расхождения с локальной историей.
+- Создан полный проверенный Git bundle:
+  `/private/tmp/polymeteo-transition-v2-persistence-20260824T0745Z.bundle`,
+  sha256
+  `00fbe1f6481a2cbb81cce16358ab672f6679d5b5b40e3fd501d55d8ee375caf9`.
+
 ## Verdict
 
-`PARTIAL` до push в origin и отдельного решения по `11` runtime identity
-расхождениям. Сам локальный пакет уже причинно и воспроизводимо сохранён в Git.
+`PROVEN` для сохранности исходного пакета: локальный Git, origin и полный
+bundle содержат историю. Runtime identity остаётся отдельным `PARTIAL` gate
+по `11` расхождениям и не замаскирован этим checkpoint.

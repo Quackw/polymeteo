@@ -18,8 +18,8 @@
 - Server68 и Server174 не переключались; trading mutations `0`; formula,
   FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort и PnL не
   менялись; live/orders/risk/Telegram выключены.
-- Remaining persistence gate: commit этого proof/handoff, push ветки в origin,
-  создать Git bundle и проверить remote ancestry. Отдельно затем решить судьбу
+- Persistence gate закрыт: proof/handoff закоммичены, ветка отправлена в
+  origin, полный Git bundle создан и проверен. Отдельно затем решить судьбу
   `11` runtime identity mismatches через backup/canary, не смешивая с checkpoint.
 
 ## 2026-08-24 — Pending exact claim reschedule v1
