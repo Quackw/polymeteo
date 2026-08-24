@@ -1,5 +1,31 @@
 # Current Handoff
 
+## 2026-08-24 — Transition V2 paper activation decision
+
+- Frozen checkpoint был пересчитан после strict technical `2/2`. Фактическое
+  покрытие уже превысило установленный минимум: `113` official independent
+  station-day, `67` causal-market-official station-day, `67` station-day в
+  non-overlapping shadow economics и `3` календарные даты.
+- Исправлена только отчётность: две старые limitations («одна дата» и «меньше
+  20») больше не печатаются, когда фактические счётчики им противоречат.
+  Coverage теперь явно содержит station-day/calendar-date counts.
+- Исправленный checkpoint имеет `READY_FOR_OPERATOR_REVIEW`, id
+  `1481b362ab08702f04e89e93c11a96839d8bc61d27d584b8e30bce8591012241`.
+- Targeted tests `22 passed`; full suite `6096 passed`, `29 skipped`, `180
+  subtests`, failures `0`.
+- Решение: `READY_FOR_SINGLE_NATURAL_PAPER_CANARY_BUILD`, но не готовность к
+  общей paper-когорте. В runtime отсутствует естественный мост
+  `approved FULL card → single owner → paper fill → TP/closeout`; readiness
+  намеренно заканчивается до owner assignment/paper execution. Isolated Canary
+  2 доказывает только fixture lifecycle.
+- Следующий отдельный этап: построить один FULL_CONTROL paper-only bridge под
+  новой boundary; SIMPLIFIED остаётся shadow. До этого paper entry не включать.
+- Counterfactual shadow economics не является realized paper PnL, open mark или
+  official trading result. Formula, bucket, sizing, TP, positions, cohort и PnL
+  не менялись; live/orders/risk/Telegram off.
+- Full decision/proof:
+  `docs/TRANSITION_V2_PAPER_ACTIVATION_DECISION_2026-08-24.md`.
+
 ## 2026-08-24 — Forward causal chain acceptance 2/2
 
 - После boundary

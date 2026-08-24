@@ -393,11 +393,28 @@ def build_frozen_checkpoint(
         ),
         default=0,
     )
+    economic_calendar_dates = max(
+        (
+            line["one_first_eligible_transition_per_station_day"]["independent_calendar_date_count"]
+            for line in economics.values()
+        ),
+        default=0,
+    )
     checkpoint_status = "READY_FOR_OPERATOR_REVIEW" if economic_days >= 20 else "WAIT_FOR_EVIDENCE"
     next_checkpoint = 100
     runtime = dict(runtime_safety or {})
     mutation_counters = dict(runtime.get("mutation_counters") or {})
     mutation_zero = bool(mutation_counters) and all(int(value) == 0 for value in mutation_counters.values())
+    limitations = [
+        "SHADOW_ECONOMICS_IS_COUNTERFACTUAL_NOT_A_POSITION",
+        "FULL_AND_SIMPLIFIED_ARE_ALTERNATIVES_NOT_ONE_PORTFOLIO",
+        "MULTIPLE_TRANSITIONS_WITHIN_ONE_STATION_DAY_ARE_NOT_SUMMED_IN_THE_NON_OVERLAPPING_DIAGNOSTIC",
+        "NEXT_100_DAY_CHECKPOINT_IS_PROSPECTIVE_AND_NOT_AN_ACTIVATION_TRIGGER",
+    ]
+    if economic_calendar_dates == 1:
+        limitations.append("CURRENT_CAUSAL_EXECUTABLE_OFFICIAL_ECONOMICS_COVERS_ONLY_ONE_CALENDAR_DATE")
+    if economic_days < 20:
+        limitations.append("PROFITABILITY_NOT_PROVEN_BELOW_20_CAUSAL_EXECUTABLE_OFFICIAL_STATION_DAYS")
     report = {
         "schema_version": SCHEMA,
         "dataset_cutoff_utc": cutoff.isoformat(),
@@ -414,6 +431,8 @@ def build_frozen_checkpoint(
             "official_independent_station_day_count": len({(row["station"], row["station_local_date"]) for row in evaluation_rows}),
             "causal_market_official_row_count": len(causal_rows),
             "causal_market_official_station_day_count": len({(row["station"], row["station_local_date"]) for row in causal_rows}),
+            "shadow_economics_station_day_count": economic_days,
+            "shadow_economics_calendar_date_count": economic_calendar_dates,
             "accepted_edge_count": edge_status_counts.get("ACCEPTED", 0),
             "calibrated_prediction_count": len(calibrated_predictions),
             "calibrated_validation_station_day_count": len({(row["station"], row["station_local_date"]) for row in calibrated_predictions}),
@@ -453,14 +472,7 @@ def build_frozen_checkpoint(
             "mutation_counters_all_zero": mutation_zero,
         },
         "safety": dict(SAFETY),
-        "limitations": [
-            "SHADOW_ECONOMICS_IS_COUNTERFACTUAL_NOT_A_POSITION",
-            "FULL_AND_SIMPLIFIED_ARE_ALTERNATIVES_NOT_ONE_PORTFOLIO",
-            "MULTIPLE_TRANSITIONS_WITHIN_ONE_STATION_DAY_ARE_NOT_SUMMED_IN_THE_NON_OVERLAPPING_DIAGNOSTIC",
-            "CURRENT_CAUSAL_EXECUTABLE_OFFICIAL_ECONOMICS_COVERS_ONLY_ONE_CALENDAR_DATE",
-            "PROFITABILITY_NOT_PROVEN_BELOW_20_CAUSAL_EXECUTABLE_OFFICIAL_STATION_DAYS",
-            "NEXT_100_DAY_CHECKPOINT_IS_PROSPECTIVE_AND_NOT_AN_ACTIVATION_TRIGGER",
-        ],
+        "limitations": limitations,
     }
     report["checkpoint_id"] = _digest({
         "schema_version": SCHEMA,

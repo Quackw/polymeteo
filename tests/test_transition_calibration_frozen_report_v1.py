@@ -109,6 +109,10 @@ def test_frozen_checkpoint_keeps_models_separate_and_has_no_economic_authority()
     }
     assert report["safety"]["economic_authority"] is False
     assert report["runtime_safety"]["mutation_counters_all_zero"] is True
+    assert report["coverage"]["shadow_economics_station_day_count"] == 21
+    assert report["coverage"]["shadow_economics_calendar_date_count"] == 21
+    assert "CURRENT_CAUSAL_EXECUTABLE_OFFICIAL_ECONOMICS_COVERS_ONLY_ONE_CALENDAR_DATE" not in report["limitations"]
+    assert "PROFITABILITY_NOT_PROVEN_BELOW_20_CAUSAL_EXECUTABLE_OFFICIAL_STATION_DAYS" not in report["limitations"]
 
 
 def test_future_outcome_and_pre_fee_rows_do_not_enter_economics():
@@ -181,3 +185,7 @@ def test_economics_deduplicates_observation_and_exposes_non_overlapping_station_
     assert economics["all_unique_transition_attempts"]["hypothetical_entry_count"] == 2
     assert economics["one_first_eligible_transition_per_station_day"]["hypothetical_entry_count"] == 1
     assert economics["one_first_eligible_transition_per_station_day"]["wins"] == 1
+    assert report["coverage"]["shadow_economics_station_day_count"] == 1
+    assert report["coverage"]["shadow_economics_calendar_date_count"] == 1
+    assert "CURRENT_CAUSAL_EXECUTABLE_OFFICIAL_ECONOMICS_COVERS_ONLY_ONE_CALENDAR_DATE" in report["limitations"]
+    assert "PROFITABILITY_NOT_PROVEN_BELOW_20_CAUSAL_EXECUTABLE_OFFICIAL_STATION_DAYS" in report["limitations"]
