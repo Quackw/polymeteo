@@ -11519,3 +11519,29 @@ TG/live gates.
   66-second SLA miss, followed by a new technical boundary and two new natural
   station-days. Do not count UUWW retroactively and do not create a parallel
   price collector.
+
+## 2026-08-24 — Source First-Seen Deferred Follow-Up V1
+
+- Exact remaining root cause: the direct post-ladder gate ran inside the
+  successful ladder's completion transaction, so a self-start could still be
+  a systemd no-op while the oneshot unit was deactivating.
+- Added a dedicated one-second deferred static bridge that invokes only the
+  existing fail-closed source-first gate after the ladder is inactive.
+- Boundary:
+  `SOURCE_FIRST_SEEN_DEFERRED_FOLLOW_UP_V1_20260824T120454Z` at
+  `2026-08-24T12:04:54.090375+00:00`.
+- No-pending canary passed without an extra ladder run. A natural LTFM pending
+  claim then exercised the formerly broken retry path and canonical high-water
+  caught up from 27°C to 28°C. It is excluded from strict acceptance because
+  its first-seen clock is 15 seconds before the new boundary.
+- Strict natural forward acceptance remains `0/2`; no paper activation is
+  authorized yet. Only new independent station-days first seen after the
+  boundary may count.
+- Targeted tests `29 passed`; full suite `6091 passed, 29 skipped, 180
+  subtests passed`; Server68 systemd verification clean. Fresh health reports
+  topology `PROVEN 110/110`, identity `PROVEN 215/215`, disk 69.139%, and no
+  failed units.
+- Formula, FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort, PnL,
+  live, orders, risk and Telegram were unchanged.
+- Full proof:
+  `docs/SOURCE_FIRST_SEEN_DEFERRED_FOLLOW_UP_V1_DALE_PROOF_2026-08-24.md`.

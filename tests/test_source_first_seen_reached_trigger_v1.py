@@ -189,8 +189,18 @@ def test_systemd_contract_only_schedules_existing_ladder_after_pull() -> None:
         / "deploy/systemd/weather-temperature-ladder-books.service.d"
         / "85-source-first-seen-follow-up.conf"
     ).read_text()
+    deferred_service = (
+        root
+        / "deploy/systemd/weather-source-first-seen-follow-up-v1.service"
+    ).read_text()
     assert "OnSuccess=weather-source-first-seen-reached-trigger-v1.service" in drop_in
-    assert "OnSuccess=weather-source-first-seen-reached-trigger-v1.service" in follow_up
+    assert "OnSuccess=weather-source-first-seen-follow-up-v1.service" in follow_up
+    assert "After=weather-temperature-ladder-books.service" in deferred_service
+    assert "ExecStartPre=/usr/bin/sleep 1" in deferred_service
+    assert (
+        "systemctl --no-block start "
+        "weather-source-first-seen-reached-trigger-v1.service"
+    ) in deferred_service
     assert "ExecCondition=" in service
     assert "--claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json" in service
     assert "StateDirectory=weather-source-first-seen-reached-trigger-v1" in service
@@ -205,3 +215,7 @@ def test_systemd_contract_only_schedules_existing_ladder_after_pull() -> None:
     assert "transition" not in follow_up.lower()
     assert "telegram" not in follow_up.lower()
     assert "order" not in follow_up.lower()
+    assert "station_max_jump" not in deferred_service
+    assert "transition" not in deferred_service.lower()
+    assert "telegram" not in deferred_service.lower()
+    assert "order" not in deferred_service.lower()
