@@ -148,6 +148,11 @@ def test_canary_card_proves_source_reached_book_and_execution_but_not_value_poli
     assert card["status"] == "PARTIAL"
     for stage in ("source", "heating", "reached", "p_next", "exact_next", "book", "execution", "fee"):
         assert card["stages"][stage]["status"] == "PROVEN"
+    exact = card["stages"]["exact_next"]["evidence"]
+    book = card["stages"]["book"]["evidence"]
+    assert exact["token_id"] == book["token_id"]
+    assert exact["capture_generation_id"] == book["capture_generation_id"]
+    assert exact["book_hash"] == book["book_hash"]
     assert card["stages"]["value"]["status"] == "NO_EVIDENCE"
     assert card["stages"]["value"]["reason_code"] == "VALUE_POLICY_SCHEMA_INVALID"
     assert card["economic_action"] == "NONE"

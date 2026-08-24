@@ -148,7 +148,7 @@
     },
     {
       "path": "core/transition_canary_readiness_v2.py",
-      "sha256": "6ac678abb28e031a800187ab784754322c9ac05dc1bc3229fef9737209f11a23"
+      "sha256": "21aaf7f6d2717e6934d0e30f2f9f660200a1b9ef0114a856083c4e7307433d76"
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
