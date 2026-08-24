@@ -35,6 +35,13 @@
   - canonical manifest `df257f4c...28605`;
   - identity manifest `a609bb57...03c7`.
 
+Service health and evidence verdict are intentionally distinct. The service is
+healthy, but its fresh report remains `BROKEN`: `8` current rows correctly flag
+that an operational-only maximum controls the probability surface while the
+settlement-station value differs. This pre-existing source-authority finding
+was not hidden or weakened by the timeout repair and requires a separate
+source-policy investigation.
+
 ## Safety
 
 - Natural paper bridge: owner `1`, position `1`, new entries `0`, live order
@@ -53,4 +60,3 @@ Backup:
 
 Rollback is restoration of the three backed-up files followed by
 `systemctl daemon-reload`. Trading services were not restarted.
-

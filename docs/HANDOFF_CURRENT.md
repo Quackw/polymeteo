@@ -9,6 +9,10 @@
   non-monetary ограничения сохранены. Trading/model logic не менялась.
 - Server canary завершился `success`, CPU `4.159316s`; identity `229/229
   PROVEN`, topology `PROVEN`, failed units `0`.
+- Свежий source-authority evidence report при этом честно остаётся `BROKEN`:
+  `8` строк показывают расхождение operational-only максимума и settlement
+  station value. Это отдельный source-policy хвост; validator не ослаблялся и
+  в timeout repair он не смешивался.
 - Natural bridge после repair: owner `1`, position `1`, new entries `0`, live
   order mutations `0`. LLBG остаётся `PAPER_FILLED`; mark/TP/official result
   отсутствуют.
