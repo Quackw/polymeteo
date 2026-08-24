@@ -113,6 +113,10 @@ def test_reprice_selector_is_registered_as_observer() -> None:
     assert classify("weather-reprice-selector-v2.service") == "OBSERVER"
 
 
+def test_natural_paper_bridge_is_registered_as_observer() -> None:
+    assert classify("weather-transition-v2-natural-paper-bridge-v1.service") == "OBSERVER"
+
+
 def test_deadman_alarm_is_not_misclassified_as_monitor_crash(tmp_path: Path) -> None:
     script = tmp_path / "deadman.py"
     script.write_text("raise SystemExit(2)\n", encoding="utf-8")

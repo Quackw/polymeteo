@@ -88,6 +88,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "calibration",
             "confirmed-heating",
             "transition-evidence",
+            "natural-paper-bridge",
             "operator-digest",
             "deadman",
         ),
