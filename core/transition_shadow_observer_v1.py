@@ -19,6 +19,7 @@ from core.transition_dataset_v2 import parse_time
 from core.transition_historical_context_v2 import context_for_row
 from core.transition_shadow_model_registry_v1 import validate_registry
 from core.transition_shadow_probability_v1 import score_registered_shadows
+from core.transition_pnext_feature_vector_v1 import missing_required_features
 
 
 SCHEMA = "transition_shadow_observation_v1"
@@ -100,6 +101,7 @@ def _receipt(
     dataset_row: Mapping[str, Any] | None = None,
     historical_context: Mapping[str, Any] | None = None,
     probability_outputs: Iterable[Mapping[str, Any]] = (),
+    feature_diagnostics: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     request = bundle.get("request") or {}
     row = dataset_row or {}
@@ -143,6 +145,7 @@ def _receipt(
         "model_roles": sorted(
             str(output.get("model_role")) for output in outputs
         ),
+        "feature_diagnostics": dict(feature_diagnostics or {}),
         "safety": dict(SAFETY),
     }
 
@@ -175,14 +178,30 @@ def observe_bundle(
     try:
         outputs = score_registered_shadows(registry, row, context)
     except ValueError as error:
+        reason = str(error)
+        diagnostics = None
+        if reason == "SHADOW_PROBABILITY_FEATURES_INCOMPLETE":
+            station = str(row.get("station") or "")
+            diagnostics = {
+                "missing_required_features": missing_required_features(row, context),
+                "historical_context_status": context.get("status"),
+                "historical_prior_day_count": context.get("prior_day_count"),
+                "station_in_frozen_history_profiles": any(
+                    str((profile or {}).get("station") or "") == station
+                    for profile in frozen_profiles["daily_profiles"]
+                ),
+                "defaults_inserted": False,
+                "late_history_used": False,
+            }
         return _receipt(
             identity=identity,
             bundle=bundle,
             status="REJECTED",
-            reason_code=str(error),
+            reason_code=reason,
             recorded_at_utc=recorded,
             dataset_row=row,
             historical_context=context,
+            feature_diagnostics=diagnostics,
         )
     if (
         len(outputs) != 2

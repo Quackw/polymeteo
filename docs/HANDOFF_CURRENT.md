@@ -1,5 +1,36 @@
 # Current Handoff
 
+## 2026-08-24 — Transition causal clock + feature diagnostics v1
+
+- Fresh EDDM доказал subsecond adapter defect: enclosing event clock был
+  `12:20:16Z`, exact-next role clock `12:20:16.157898Z`, поэтому честно
+  сохранённый стакан ошибочно считался поздним на `157.898 ms`.
+- Адаптер теперь замораживает decision clock на максимуме только уже
+  сохранённых atomic clocks. Новый/ближайший/поздний стакан не ищется;
+  validator и causal boundary не ослаблены.
+- Read-only replay: EDDM `SCORED`, exact book age `0.0s`; LTFM exact book age
+  `0.666318s`, но честный `REJECTED` из-за трёх отсутствующих frozen-history
+  rates.
+- Аудит UUWW/LTFM доказал: текущие weather features передаются полностью;
+  отсутствует исходная frozen city history. Diagnostics теперь показывают
+  exact missing fields и фиксируют `defaults_inserted=false`,
+  `late_history_used=false`.
+- Boundary:
+  `TRANSITION_CAUSAL_CLOCK_FEATURE_DIAGNOSTICS_V1_20260824T124649Z`.
+  Natural forward acceptance после неё `0/2`; paper activation не разрешена.
+- Server68 backup:
+  `/opt/weather-hunt/backups/transition-causal-clock-feature-diagnostics-v1-20260824T124156Z`.
+- Runtime identity `217/217 PROVEN`; Git/local/server hashes совпадают.
+- Tests: targeted `21 passed`; full `6093 passed`, `29 skipped`,
+  `180 subtests`, failures `0`.
+- Trading mutations `0`; formula, FULL/SIMPLIFIED, bucket, thresholds, sizing,
+  TP, owner, positions, cohort и PnL неизменны; live/orders/risk/Telegram off.
+- Два ранее упавших вспомогательных units (`canonical-event-ledger`,
+  `paper-evidence-health`) не смешаны с этим repair: identity closure уже
+  PROVEN, но их отдельный timeout/failed-state требует отдельного health audit.
+- Proof:
+  `docs/TRANSITION_CAUSAL_CLOCK_FEATURE_DIAGNOSTICS_V1_DALE_PROOF_2026-08-24.md`.
+
 ## 2026-08-24 — Server68 health RED closure v1
 
 - Два заданных RED закрыты причинно. `core/weather_market_source_contract.py`

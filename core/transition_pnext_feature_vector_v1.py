@@ -42,39 +42,50 @@ def causal_clock_reason(row, context, *, require_label=True):
     return None
 
 
-def extract(row, context):
+def missing_required_features(row, context):
     snapshot = row.get("feature_snapshot") or {}
-    values = []
+    missing = []
     for name in NUMERIC:
         value = (snapshot.get(name) or {}).get("value")
         if not isinstance(value, (int, float)):
-            return None
-        values.append(float(value))
+            missing.append(name)
     peak = (snapshot.get("time_to_peak") or {}).get("value") or {}
     if not isinstance(peak.get("p50"), (int, float)):
-        return None
-    values.append(float(peak["p50"]))
+        missing.append("time_to_peak.p50")
     wind = (snapshot.get("wind") or {}).get("value") or {}
     if not isinstance(wind.get("speed_knots"), (int, float)):
-        return None
-    values.append(float(wind["speed_knots"]))
+        missing.append("wind.speed_knots")
     cloud = (snapshot.get("cloud") or {}).get("value")
     if cloud not in CLOUDS:
-        return None
-    values.extend(1.0 if cloud == name else 0.0 for name in CLOUDS)
+        missing.append("cloud")
     phenomena = (snapshot.get("precipitation") or {}).get("value")
     if not isinstance(phenomena, list):
+        missing.append("precipitation")
+    for name in ("historical_plateau_context", "historical_reheat_context", "historical_reversal_context"):
+        rate = (context.get(name) or {}).get("rate")
+        if not isinstance(rate, (int, float)):
+            missing.append(f"{name}.rate")
+    return missing
+
+
+def extract(row, context):
+    if missing_required_features(row, context):
         return None
+    snapshot = row.get("feature_snapshot") or {}
+    values = [float((snapshot.get(name) or {})["value"]) for name in NUMERIC]
+    peak = (snapshot.get("time_to_peak") or {}).get("value") or {}
+    values.append(float(peak["p50"]))
+    wind = (snapshot.get("wind") or {}).get("value") or {}
+    values.append(float(wind["speed_knots"]))
+    cloud = (snapshot.get("cloud") or {}).get("value")
+    values.extend(1.0 if cloud == name else 0.0 for name in CLOUDS)
+    phenomena = (snapshot.get("precipitation") or {}).get("value")
     codes = " ".join(str(value).upper() for value in phenomena)
     values.extend([
         float(bool(phenomena)), float("RA" in codes or "DZ" in codes or "SH" in codes),
         float("TS" in codes), float("FG" in codes or "BR" in codes),
     ])
     for name in ("historical_plateau_context", "historical_reheat_context", "historical_reversal_context"):
-        rate = (context.get(name) or {}).get("rate")
-        if not isinstance(rate, (int, float)):
-            return None
-        values.append(float(rate))
+        values.append(float((context.get(name) or {})["rate"]))
     values.append(1.0 if row.get("market_units") == "F" else 0.0)
     return values
-

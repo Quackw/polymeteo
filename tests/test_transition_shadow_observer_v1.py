@@ -142,6 +142,28 @@ def test_invalid_bundle_gets_visible_rejection_without_probability() -> None:
     assert receipt["safety"]["paper_entry_allowed"] is False
 
 
+def test_missing_frozen_history_is_explicit_and_never_defaulted() -> None:
+    source = complete_bundle()
+    no_station_history = profiles()
+    no_station_history["daily_profiles"] = []
+
+    receipt = observe_bundle(
+        registry(), no_station_history, source,
+        recorded_at_utc="2026-08-21T10:11:00Z",
+    )
+
+    assert receipt["status"] == "REJECTED"
+    assert receipt["reason_code"] == "SHADOW_PROBABILITY_FEATURES_INCOMPLETE"
+    assert receipt["feature_diagnostics"]["missing_required_features"] == [
+        "historical_plateau_context.rate",
+        "historical_reheat_context.rate",
+        "historical_reversal_context.rate",
+    ]
+    assert receipt["feature_diagnostics"]["station_in_frozen_history_profiles"] is False
+    assert receipt["feature_diagnostics"]["defaults_inserted"] is False
+    assert receipt["feature_diagnostics"]["late_history_used"] is False
+
+
 def test_pre_boundary_bundle_is_visible_rejection_not_hidden_drop() -> None:
     source = complete_bundle()
     source["request"]["observed_at_utc"] = "2026-08-21T10:08:00Z"

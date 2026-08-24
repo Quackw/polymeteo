@@ -406,7 +406,22 @@ def adapt_station_max_jump_bundle(
 
     observed_at = request.get("observed_at_utc")
     received_at = request.get("captured_at_utc")
-    decision_at = decision_at_utc or event.get("captured_at_utc")
+    # A Transition decision cannot precede the exact-next book that the same
+    # immutable atomic event carries.  Older bundles recorded the enclosing
+    # event clock only to whole seconds while the role-level book clock kept
+    # microseconds.  Using only the enclosing clock could therefore make a
+    # causally captured book look a few milliseconds "late".  Freeze at the
+    # latest already-present atomic clock; never fetch or substitute a book.
+    if decision_at_utc is not None:
+        decision_at = decision_at_utc
+    else:
+        atomic_ready_clocks = [
+            parse_time(event.get("captured_at_utc")),
+            parse_time(next_role.get("received_at_utc")),
+            parse_time(next_role.get("captured_at_utc")),
+        ]
+        atomic_ready_clocks = [value for value in atomic_ready_clocks if value is not None]
+        decision_at = max(atomic_ready_clocks).isoformat() if atomic_ready_clocks else None
     observed_clock = parse_time(observed_at)
     received_clock = parse_time(received_at)
     decision_clock = parse_time(decision_at)

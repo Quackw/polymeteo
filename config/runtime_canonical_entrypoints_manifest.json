@@ -242,11 +242,11 @@
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
-      "sha256": "9694dfccf9e966cf257ebe6439d46de2e1a846a8f8079c853351f53f1e232509"
+      "sha256": "9d50fc1a690f1c8fa8115a9262e319af2d085ac7cbdca185ee9e03dfa35da64d"
     },
     {
       "path": "core/transition_shadow_observer_v1.py",
-      "sha256": "0d6d395bcd88a12c168bfb9a2a8c08e3f35e0376dcb9bc3591dd47015d9def2e"
+      "sha256": "b6e844791b5a37b49a5e1b60a080f1b583337817d77355e73af925a2e8a08396"
     },
     {
       "path": "deploy/bin/cloudflare_status_export.py",

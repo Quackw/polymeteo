@@ -7,7 +7,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "e46069cdb9bfd4bd4387af65c47373d2c8774369efa22ba5dfd42669eb31c3d3"
+      "sha256": "53a0786ef63d65008399e1d780a75ebbf4c76c1983d6930c301568dec82cf08e"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -28,6 +28,10 @@
     {
       "path": "config/transition_calibration_edge_v1.json",
       "sha256": "2ca8e40e391979df283c345fbe12a2314795c165942b9cee5ca49c8ba329f4c5"
+    },
+    {
+      "path": "config/transition_causal_clock_feature_diagnostics_boundary_v1.json",
+      "sha256": "16dd84f751cd3586845e4ebd2d23aa41630711327b183a210894a87a6b309838"
     },
     {
       "path": "config/transition_trading_v2_shadow_model_registry_v1.json",
@@ -132,11 +136,15 @@
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
-      "sha256": "9694dfccf9e966cf257ebe6439d46de2e1a846a8f8079c853351f53f1e232509"
+      "sha256": "9d50fc1a690f1c8fa8115a9262e319af2d085ac7cbdca185ee9e03dfa35da64d"
+    },
+    {
+      "path": "core/transition_pnext_feature_vector_v1.py",
+      "sha256": "5720980afd424e6e038379de28d8b73fda310b0b1b1c7201062f082b23299cc1"
     },
     {
       "path": "core/transition_shadow_observer_v1.py",
-      "sha256": "0d6d395bcd88a12c168bfb9a2a8c08e3f35e0376dcb9bc3591dd47015d9def2e"
+      "sha256": "b6e844791b5a37b49a5e1b60a080f1b583337817d77355e73af925a2e8a08396"
     },
     {
       "path": "core/transition_weather_decision_v2.py",
