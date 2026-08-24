@@ -103,7 +103,11 @@ def atomic_json(path: Path, value: Mapping[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     with temporary.open("w", encoding="utf-8") as stream:
-        stream.write(json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
+        # These cumulative forward receipts are tens of MiB and are rewritten
+        # on every paper cycle.  Pretty-print whitespace made the 10%-CPU
+        # observer race its 90-second timeout while adding no evidence.  Keep
+        # the exact JSON values and deterministic key ordering in compact form.
+        stream.write(canonical(value) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
     os.replace(temporary, path)
@@ -437,8 +441,10 @@ def _execution_receipt(
         "entry_best_ask": best_ask,
         "entry_average_ask": average,
         "entry_ask_depth_usd": number(quote.get("ask_depth_usd")),
+        "entry_asks_top": [dict(level) for level in (quote.get("asks_top") or []) if isinstance(level, Mapping)],
         "entry_best_bid": number(quote.get("best_bid")),
         "entry_bid_depth_usd": number(quote.get("bid_depth_usd")),
+        "entry_bids_top": [dict(level) for level in (quote.get("bids_top") or []) if isinstance(level, Mapping)],
         "entry_spread": number(quote.get("spread")),
         "requested_stake_usd": 1.0,
         "filled_stake_usd": cost if not reasons else None,

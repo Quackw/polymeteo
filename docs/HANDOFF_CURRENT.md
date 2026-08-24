@@ -1,5 +1,27 @@
 # Current Handoff
 
+## 2026-08-24 — Server68 → Git runtime identity reconcile v1
+
+- Последние `11` runtime hash mismatches разобраны по exact server/local diff.
+  Причина была обратной ожидаемой: Server68 содержал более новые safety fixes,
+  а Git — старые варианты файлов.
+- Exact активные Server68 версии синхронизированы обратно в Git; server files,
+  units и state не менялись, рестартов не было.
+- В Git теперь сохранены `--closeout-only` старых labs, source-authority
+  fail-closed, blocked admissions, settlement refresh, WeatherBuck terminal
+  close/compaction, WU bounded ceiling `12` + fair priority rotation и
+  проверенный forward-cohort timeout.
+- Профильный suite: `303 passed`. Полный suite: `6091 passed`, `29 skipped`,
+  `180 subtests`, failures `0`. Runtime dependency closure полностью зелёный.
+- Backup старых локальных копий:
+  `/private/tmp/polymeteo-local-runtime-drift-before-reconcile-20260824T0810Z.tar.gz`,
+  sha256 `030ea47d597297641200b38e0db03fbc800f06d362a359db0ae85a909008ecc5`.
+- Activation boundary не создавалась: runtime identity не менялась. Trading
+  mutations `0`; formula, FULL/SIMPLIFIED, bucket, sizing, TP, owner,
+  positions, cohort и PnL неизменны; live/orders/risk/Telegram выключены.
+- Proof:
+  `docs/SERVER68_TO_GIT_RUNTIME_IDENTITY_RECONCILE_V1_DALE_PROOF_2026-08-24.md`.
+
 ## 2026-08-24 — Persistence checkpoint v1
 
 - Большой согласованный Transition V2 package больше не хранится только в

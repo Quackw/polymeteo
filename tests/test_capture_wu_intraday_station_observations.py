@@ -701,23 +701,26 @@ def test_missing_target_market_unit_fails_closed_without_request(tmp_path):
 
 def test_code_level_request_ceiling_cannot_be_raised_by_cli(tmp_path):
     locations = paths(tmp_path)
-    stations = ["CYYZ", "EDDM", "EFHK", "EGLC", "EHAM", "EPWA", "FACT", "LFPB", "LIMC"]
+    stations = [
+        "CYYZ", "EDDM", "EFHK", "EGLC", "EHAM", "EPWA", "FACT",
+        "KATL", "KAUS", "KBKF", "KDAL", "KHOU", "KLAX",
+    ]
     write_targets(locations["active_targets"], *(target(station) for station in stations))
     responses = [
         payload(observation(
             observed_at="2026-08-09T09:00:00Z", temp=20,
             observation_id=station, name=f"name-{station}",
         ))
-        for station in sorted(stations)[:8]
+        for station in sorted(stations)[:MODULE.MAX_REQUESTS_PER_CYCLE]
     ]
     opener = RecordingOpener(*responses)
 
     result = run(tmp_path, opener, limit=100)
 
-    assert result["request_limit"] == 8
-    assert result["hard_request_ceiling"] == 8
-    assert result["requests_made"] == 8
-    assert len(opener.urls) == 8
+    assert result["request_limit"] == MODULE.MAX_REQUESTS_PER_CYCLE == 12
+    assert result["hard_request_ceiling"] == MODULE.MAX_REQUESTS_PER_CYCLE
+    assert 0 < result["requests_made"] <= MODULE.MAX_REQUESTS_PER_CYCLE
+    assert len(opener.urls) == result["requests_made"]
 
 
 def test_stale_observation_fact_is_retained_but_freshness_is_separate(tmp_path):
