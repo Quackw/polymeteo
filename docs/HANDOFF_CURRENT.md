@@ -1,5 +1,22 @@
 # Current Handoff
 
+## 2026-08-24 — Repo governance repair v1
+
+- Свежий обязательный audit нашёл `29` реальных hygiene issues: `27`
+  незарегистрированных scripts и `2` постоянных контрольных отчёта в
+  generated path `reports/analysis/`.
+- Все scripts получили явные catalog rows; два доказательных разбора без
+  потери содержания перенесены в `docs/control_cases/` и добавлены в README.
+- После ремонта: `repo_hygiene_audit issues=0`, aggregate blockers `0`,
+  uncataloged scripts `0`, tracked junk `0`, unexpected root Python `0`,
+  governance gaps `0`.
+- Оставшиеся `38` review rows относятся к размеру tests/scripts/docs/packages;
+  это плановые review signals, не разрешение на массовый перенос или удаление.
+- Root/runtime code, imports, services и servers не менялись; activation
+  boundary не создавалась. Trading mutations `0`; formula, bucket, sizing,
+  TP, owner, positions, cohort и PnL неизменны; live/orders/risk/Telegram off.
+- Proof: `docs/REPO_GOVERNANCE_REPAIR_V1_2026-08-24.md`.
+
 ## 2026-08-24 — Server68 → Git runtime identity reconcile v1
 
 - Последние `11` runtime hash mismatches разобраны по exact server/local diff.

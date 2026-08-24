@@ -1,5 +1,8 @@
 # July 24 Five-City Forensic Replay
 
+Curated historical control-case note. This is durable evidence, not a generated
+`reports/analysis` runtime artifact.
+
 This is a historical, paper-only reconstruction. The winning buckets came from
 user-provided Polymarket screenshots and are **not** used as official financial
 settlement. Official settlement must still come from the market token outcome.

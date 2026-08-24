@@ -175,6 +175,33 @@ split, relocation, or deletion.
 | `scripts/weather_brain_runner_gap_threshold_audit.py` | analysis_report | weather-brain/research | yes, read-only | no | Offline truth-audit review of primary-vs-runner gap thresholds; writes diagnostics only and never changes model logic, paper permissions, Telegram, live flags, risk, or orders. |
 | `scripts/weather_core_paper_first_simulator.py` | simulation_paper | weather-core/research | yes | no | Paper-first helicopter watch simulator; no live/risk/order changes. |
 | `scripts/weather_core_pre_signal_evidence_journal.py` | active_board | weather-core/ops | yes | yes | Read-only proof journal for first pre-helicopter signals versus later quote path; runner-refreshed evidence layer, no live/risk/order changes. |
+| `scripts/aerosol_context_shadow.py` | shadow_observer | weather-context | yes, network/read-only | yes | CAMS aerosol/dust context; observation-only and never grants trade permission. |
+| `scripts/aviation_weather_enrichment.py` | shadow_enrichment | weather-context | yes, network/read-only | yes | Cutoff-safe aviation-weather enrichment; does not touch trade paths. |
+| `scripts/aviation_weather_shadow.py` | shadow_observer | weather-context | yes, paper-only | yes | Incremental fifth-layer aviation observer; no live authority. |
+| `scripts/city_market_movement_profile.py` | analysis_report | market-evidence/research | yes, read-only | no | Per-city executable quote-movement profile from atomic ladder books; does not select trades. |
+| `scripts/degree_transition_shadow_adapter.py` | active_shadow_adapter | transition-research | yes, paper-only | yes | Incremental adapter over ladder-book journals; preserves the degree-transition shadow cohort. |
+| `scripts/himawari_cloud_shadow.py` | shadow_observer | weather-context | yes, network/read-only | yes | Shared Himawari cloud-change observer for Asian stations; no trade permission. |
+| `scripts/marine_context_shadow.py` | shadow_observer | weather-context | yes, network/read-only | yes | SST/tide and sea-breeze diagnostics; observation-only. |
+| `scripts/paper_lifecycle_counterfactual_shadow.py` | simulation_paper | transition-research | yes, paper-only | no | Causal paper lifecycle plus grouped counterfactuals; no live/order authority. |
+| `scripts/paper_signal_accountant.py` | active_shadow_accounting | transition-evidence | yes, offline/paper-only | yes | Three-contour accountant that retains every signal census row. |
+| `scripts/paper_signal_settlement_reconciler.py` | active_shadow_closeout | transition-evidence | yes, paper-only | yes | Appends official settlement outcomes to the paper-signal ledger. |
+| `scripts/parallel_paper_portfolios.py` | simulation_paper | transition-research | yes, paper-only | no | Compares parallel paper portfolios without touching live systems. |
+| `scripts/replay_aviation_weather_control_cases.py` | simulation_replay | weather-context/research | yes, read-only | no | Deterministic aviation-weather control-case replay. |
+| `scripts/replay_compact_portfolio_causal.py` | simulation_replay | transition-research | yes, read-only | no | Cutoff-safe compact-portfolio execution replay; forbids future quote evidence. |
+| `scripts/replay_degree_transition_control_cases.py` | simulation_replay | transition-research | yes, read-only | no | Deterministic replay of required degree-transition control cases. |
+| `scripts/replay_july24_five_city_forensics.py` | simulation_replay | weather-context/research | yes, read-only | no | Five-city screenshot lesson replay; never treats screenshots as official settlement. |
+| `scripts/replay_july28_safe_exit_cases.py` | simulation_replay | transition-research | yes, read-only | no | Deterministic replay of July 28 safe-exit control cases. |
+| `scripts/shadow_quote_cache_relay.py` | shadow_repair_helper | market-evidence/ops | yes, operator with explicit paths | no | Validates staged quote cache into a separate shadow destination; never replaces the working cache. |
+| `scripts/validate_market_control_cases.py` | validation_helper | evidence/qa | yes, read-only | no | Validates screenshot control-case structure and required market evidence. |
+| `scripts/validate_official_loss_learning_cases.py` | validation_helper | evidence/qa | yes, read-only | no | Validates permanent official-loss learning cases. |
+| `scripts/verify_runtime_orientation.py` | active_audit | ops/runtime | yes, read-only | no | Verifies the intended runtime target against the host registry. |
+| `scripts/verify_temperature_ladder_capture.py` | active_audit | market-evidence/ops | yes, read-only | yes | Structural health check for atomic temperature-ladder captures. |
+| `scripts/weather_city_variable_coverage.py` | analysis_report | weather-context/research | yes, read-only | no | Honest per-city weather-variable coverage matrix. |
+| `scripts/weather_event_shadow.py` | active_shadow_observer | weather-context/ops | yes, network/read-only | yes | Fast market-free weather-event observer for configured stations. |
+| `scripts/weather_market_inertia_pre_signal_radar.py` | diagnostic_board | weather-brain/research | yes, read-only | no | Pre-signal quote radar; records evidence only and cannot promote a row. |
+| `scripts/weather_storm_context_pull.py` | active_runtime_helper | weather-context/ops | yes, server/read-only | yes | Pulls and validates one restricted storm-context document from the compute VPS. |
+| `scripts/weather_storm_context_shadow.py` | active_shadow_observer | weather-context/ops | yes, network/read-only | yes | Radar/lightning context collector; observations only, no trading permission. |
+| `scripts/world_cloud_shadow.py` | active_shadow_observer | weather-context/ops | yes, network/read-only | yes | Cloud-change observer outside Himawari coverage; temporal proxy only. |
 | `scripts/live_trade_autopsy.py` | account_learning_report | ops/review | yes | no | Read-only autopsy of live/micro outcomes into no-go lessons. |
 | `scripts/market_scanner.py` | market_data_scanner | research | no, operator only | no | Shadow-only Polymarket anomaly scanner; fetches market data, never orders. |
 | `scripts/weather_market_inertia_blocker_drilldown_board.py` | diagnostic_board | weather-brain/research | yes, read-only | no | Read-only drilldown for blocked market-inertia would-win rows; classifies safety blocks, timing artifacts, and future paper-research candidates without promoting rows, sending Telegram, placing orders, changing risk, or toggling live flags. |
