@@ -11483,3 +11483,39 @@ TG/live gates.
   `docs/SOURCE_FIRST_SEEN_TRIGGER_CANONICAL_OWNER_DEDUP_V1_2026-08-23.md`.
 - Formula, FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort, PnL,
   live, orders, risk и Telegram не менялись.
+
+## 2026-08-24 — Source First-Seen Follow-Up V1 + verified cold archive
+
+- Root cause remaining scheduling gap: `systemctl start` is a no-op when the
+  full ladder is already active. The exact claim persisted but could wait for
+  a later timer generation.
+- Added post-success recheck drop-in:
+  `deploy/systemd/weather-temperature-ladder-books.service.d/85-source-first-seen-follow-up.conf`.
+  It calls the existing fail-closed gate; no pending claim means no new run.
+- Boundary:
+  `SOURCE_FIRST_SEEN_FOLLOW_UP_V1_20260824T110211Z` at
+  `2026-08-24T11:02:11.685485+00:00`.
+- First natural post-boundary observation is `UUWW 18→19°C`. Exact atomic book
+  reached Transition (`ATOMIC_CAUSAL_BOOK_EXACT_MATCH`), but
+  `first_seen→edge=366.059s`; strict `<=300s` acceptance failed. Natural score
+  remains `0/2`; do not open a paper activation boundary.
+- Server68 storage was stabilized without deleting the only copy: 82 exact
+  closed-day gzip files (11,394,964,075 bytes) were copied and rehashed on
+  Server174 at
+  `/opt/polymeteo_cold_archive/server68/snapshots/20260824T1045Z/payload`.
+  Only after verification were matching source files pruned. Disk is now 69%
+  used with about 24 GiB free; deadman is `PROVEN`, alert closed.
+- Fresh runtime topology is `PROVEN` (110/110 active units) and runtime code
+  identity is closed. A read-only reprice lab briefly rejected mismatched
+  source generations, then recovered naturally on the next aligned generation;
+  its validator was not weakened.
+- Targeted tests `21 passed`; full suite `6091 passed, 29 skipped, 180
+  subtests passed`; systemd verification clean.
+- Model, FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort, PnL,
+  live, orders, risk and Telegram were unchanged.
+- Dale Proof:
+  `docs/SOURCE_FIRST_SEEN_FOLLOW_UP_V1_DALE_PROOF_2026-08-24.md`.
+- Next safe work is a separate minimal scheduling repair for the remaining
+  66-second SLA miss, followed by a new technical boundary and two new natural
+  station-days. Do not count UUWW retroactively and do not create a parallel
+  price collector.

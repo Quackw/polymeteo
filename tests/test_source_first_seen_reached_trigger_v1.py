@@ -184,7 +184,13 @@ def test_systemd_contract_only_schedules_existing_ladder_after_pull() -> None:
         / "deploy/systemd/weather-executor-state-pull.service.d"
         / "60-source-first-seen-reached-trigger.conf"
     ).read_text()
+    follow_up = (
+        root
+        / "deploy/systemd/weather-temperature-ladder-books.service.d"
+        / "85-source-first-seen-follow-up.conf"
+    ).read_text()
     assert "OnSuccess=weather-source-first-seen-reached-trigger-v1.service" in drop_in
+    assert "OnSuccess=weather-source-first-seen-reached-trigger-v1.service" in follow_up
     assert "ExecCondition=" in service
     assert "--claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json" in service
     assert "StateDirectory=weather-source-first-seen-reached-trigger-v1" in service
@@ -195,3 +201,7 @@ def test_systemd_contract_only_schedules_existing_ladder_after_pull() -> None:
     assert "transition" not in service.lower()
     assert "telegram" not in service.lower()
     assert "order" not in service.lower()
+    assert "station_max_jump" not in follow_up
+    assert "transition" not in follow_up.lower()
+    assert "telegram" not in follow_up.lower()
+    assert "order" not in follow_up.lower()
