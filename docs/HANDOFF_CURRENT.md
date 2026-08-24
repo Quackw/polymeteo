@@ -1,5 +1,41 @@
 # Current Handoff
 
+## 2026-08-24 — Transition V2 multi-station natural paper active
+
+- По исходному multi-paper ТЗ первая natural LLBG позиция доказала необходимый
+  activation gate: ровно один FULL_CONTROL owner/position, exact
+  generation/token/book hash, SIMPLIFIED influence false, другие station-day
+  не изменены, live mutations `0`.
+- Отдельной boundary `2026-08-24T17:15:00Z` включён contract
+  `TRANSITION_V2_NATURAL_PAPER_MULTI_V1_20260824T171500Z` со статусом
+  `ACTIVE_MULTI_STATION_DAY`: глобального cap нет, но `1 owner per
+  station-day` сохранён.
+- LLBG lifecycle не объявлен завершённым: mark/TP/official close отсутствуют;
+  profit `NO_EVIDENCE`. Это сопровождается параллельно и не подменяет owner
+  proof.
+- Targeted `28 passed`; full `6122 passed`, `29 skipped`, `180 subtests`,
+  failures `0`. Runtime topology `111/111 PROVEN`, identity `231/231 PROVEN`,
+  failed units `0`.
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-natural-paper-multi-v1-20260824T170800Z/`.
+- Формулы, exact-next, value, sizing, TP, source/settlement и старая cohort не
+  менялись; Server174 не менялся; live/orders/risk/Telegram off.
+- Первая post-boundary natural multi card прошла: `KDAL|2026-08-24`, reached
+  `101°F` → exact-next `YES102°F`, causal ask/VWAP `1.9¢`, `52.63157895`
+  shares, gross `$1.00`, fee `$0.04905`, total `$1.04905`. Exact generation
+  `99b45e2e-d97c-4833-bd7b-a716f3b35319`, token `507988...835525`, book hash
+  `70e91b...baec9`.
+- Runtime теперь owner/position `2/2` (`LLBG`, `KDAL`); два повторных запуска
+  дубль не создали, live mutations `0`. Natural multi entry after boundary
+  **PROVEN**; lifecycle/PnL обеих позиций пока не доказаны.
+- Старый immutable KDAL receipt не переписан, хотя он сохранил single-canary
+  reason label. Для будущих multi entries reporting-only reason исправлен на
+  `MULTI_STATION_DAY_PAPER_FILLED`; eligibility/economics не менялись.
+- Source-authority systemic conflict остаётся отдельным диагностическим
+  хвостом без нового фильтра.
+- Proof:
+  `docs/TRANSITION_V2_MULTI_STATION_PAPER_ACTIVATION_V1_2026-08-24.md`.
+
 ## 2026-08-24 — Source authority audit timeout headroom v1
 
 - Последний failed-unit оказался bounded scheduling defect: paper-only source

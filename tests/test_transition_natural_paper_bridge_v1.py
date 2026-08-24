@@ -194,7 +194,8 @@ def test_two_different_station_days_create_two_independent_owners() -> None:
 def test_five_different_station_days_create_five_independent_owners() -> None:
     state = new_state()
     for index in range(1, 6):
-        state, _ = process_card(distinct_card(index), state, multi_contract())
+        state, receipt_row = process_card(distinct_card(index), state, multi_contract())
+        assert receipt_row["reason_code"] == "MULTI_STATION_DAY_PAPER_FILLED"
     assert len(state["owners"]) == len(state["positions"]) == 5
 
 

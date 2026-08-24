@@ -19,7 +19,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c0821516bcc901e2aba50e5ff1cb3797693c90230b057b92656c23c1edb8972e"
+      "sha256": "5c7e61db2a76c66a2d6e5739c085309d3df5031d76cd918bc3f4057922194b08"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -168,7 +168,7 @@
     },
     {
       "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "c221a962f9dd156b1129c15a84fd6d0eb271d8ce697f6c7a22ce7f594d8e1df9"
+      "sha256": "b99e3c22fbbf03310007c42d197537dd59a71b96882fa969f797e2fb4ad573f3"
     },
     {
       "path": "core/transition_pnext_feature_vector_v1.py",

@@ -256,7 +256,12 @@ def process_card(
             "open_mark_usd": None,
             "official_settlement": None,
         }
-        status, reason, economic_action = "ENTRY", "ONE_NATURAL_PAPER_CANARY_FILLED", "PAPER_ONLY"
+        entry_reason = (
+            "MULTI_STATION_DAY_PAPER_FILLED"
+            if mode == "ACTIVE_MULTI"
+            else "ONE_NATURAL_PAPER_CANARY_FILLED"
+        )
+        status, reason, economic_action = "ENTRY", entry_reason, "PAPER_ONLY"
     if card_id and card_id not in updated["processed_card_ids"]:
         updated["processed_card_ids"].append(card_id)
         updated["processed_card_ids"].sort()
