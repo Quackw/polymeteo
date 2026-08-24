@@ -1,5 +1,33 @@
 # Current Handoff
 
+## 2026-08-24 — Forward causal chain acceptance 2/2
+
+- После boundary
+  `TRANSITION_CAUSAL_CLOCK_FEATURE_DIAGNOSTICS_V1_20260824T124649Z` появились
+  первые два независимых новых station-day, прошедшие полный путь
+  `source observation → reached → atomic → paired P(next) → exact causal book
+  → executable edge` быстрее пяти минут.
+- KMIA/2026-08-24 reached83: observation→edge `128.772s`, collector
+  first-seen→edge `38.772s`; exact bid/ask `0.001/0.008`, generation/token/book
+  identity совпала, edge `ACCEPTED`.
+- LFPB/2026-08-24 reached26: observation→edge `79.745s`, collector
+  first-seen→edge `28.745s`; exact bid/ask `0.55/0.59`, identity совпала, edge
+  `ACCEPTED`.
+- Strict forward gate теперь `2/2 PROVEN`. Позднее SAEZ и EGLC дали ещё два
+  независимых qualifying случая. Односторонние EHAM/KORD не использовались:
+  exact book был сохранён, но bid отсутствовал, поэтому executable edge честно
+  не доказан.
+- Кейптаун FACT произошёл до boundary и остаётся historical diagnostic; назад
+  он не переписан. Его clock/delivery failure после repair на новых случаях не
+  воспроизвёлся.
+- Никакого нового runtime/code ремонта для закрытия `2/2` не потребовалось и
+  новая activation boundary не создавалась. Trading mutations `0`,
+  `economic_action=NONE`, paper entry не включён; formula, FULL/SIMPLIFIED,
+  bucket, sizing, TP, owner, positions, cohort и PnL не менялись;
+  live/orders/risk/Telegram off.
+- Proof:
+  `docs/TRANSITION_CAUSAL_CHAIN_FORWARD_2_OF_2_DALE_PROOF_2026-08-24.md`.
+
 ## 2026-08-24 — Canonical ledger batch guard v1
 
 - Отдельный health audit доказал причину редкого timeout canonical event
