@@ -1,5 +1,27 @@
 # Current Handoff
 
+## 2026-08-24 — Persistence checkpoint v1
+
+- Большой согласованный Transition V2 package больше не хранится только в
+  dirty worktree: `262` файла зафиксированы commit
+  `db4afaa3b7f28b119e0db34de006d65156c3cd86`.
+- До staging созданы tar snapshot и binary patch в `/private/tmp` с sha256,
+  перечисленными в
+  `docs/PERSISTENCE_CHECKPOINT_V1_DALE_PROOF_2026-08-24.md`.
+- Runtime/generated roots, journals, databases, outputs, archives и явные
+  secrets в commit не включены.
+- Targeted critical scope: `89 passed`. Full suite: `6090 passed`,
+  `29 skipped`, `180 subtests`, один честный runtime hash-closure failure.
+- Причина единственного failure: `11` локальных файлов новее установленной
+  Server68 версии, а manifests правильно фиксируют активные server hashes.
+  Их нельзя подгонять под local без отдельной deployment boundary.
+- Server68 и Server174 не переключались; trading mutations `0`; formula,
+  FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort и PnL не
+  менялись; live/orders/risk/Telegram выключены.
+- Remaining persistence gate: commit этого proof/handoff, push ветки в origin,
+  создать Git bundle и проверить remote ancestry. Отдельно затем решить судьбу
+  `11` runtime identity mismatches через backup/canary, не смешивая с checkpoint.
+
 ## 2026-08-24 — Pending exact claim reschedule v1
 
 - Второй latency defect доказан отдельно от clock precision: если reached
