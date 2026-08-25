@@ -63,7 +63,7 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
 
 
-def test_operational_edge_missing_input_root_is_broken(tmp_path: Path) -> None:
+def test_operational_edge_missing_divergence_input_is_broken(tmp_path: Path) -> None:
     write_json(tmp_path / "operational_edge_shadow_v1/latest.json", {
         "schema_version": "operational_edge_shadow_report_v1",
         "generated_at_utc": "2026-08-25T14:04:00+00:00",
@@ -76,15 +76,17 @@ def test_operational_edge_missing_input_root_is_broken(tmp_path: Path) -> None:
             "telegram_mutations": 0,
         },
         "input_coverage": {
-            "status": "BROKEN", "all_roots_exist": False,
-            "candidate_cards_missing_bundle": 0,
+            "status": "BROKEN", "divergence_state_present": False,
+            "card_journal_present": True,
+            "legacy_canary_fast_input_disabled": True,
+            "fast_input_policy": "PROOF_ELIGIBLE_SOURCE_DIVERGENCE_FAST_OPEN_EXACT_BOOK",
         },
     })
     report = build(tmp_path, now=datetime(2026, 8, 25, 14, 5, tzinfo=timezone.utc))
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["operational_edge_shadow_v1"]["state"] == "BROKEN"
     assert checks["operational_edge_shadow_v1"]["evidence"]["input_coverage"][
-        "all_roots_exist"
+        "divergence_state_present"
     ] is False
 
 

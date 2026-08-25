@@ -1,5 +1,26 @@
 # Current Handoff
 
+## 2026-08-25 — Operational Edge divergence bridge repair installed
+
+- Причина `0` FAST/CONTROL пар доказана: legacy attempts были повторными
+  LLBG refresh-карточками одного события без доказанного FAST source clock;
+  strict rejection `FAST_PAIR_IDENTITY_INVALID` был правильным.
+- FAST-вход переключён на `proof_eligible source_divergence_shadow_v1` event и
+  exact immutable `FAST_OPEN` book. Legacy Canary stream больше не FAST input.
+- FULL model card обязана совпасть по station/date/reached/target/token и своим
+  clock существовать не позже FAST_OPEN. Delivery grace 300s не разрешает
+  позднюю модель или hindsight.
+- На момент установки 45 legacy отказов сохранены как diagnostics only.
+  Boundary: `OPERATIONAL_EDGE_DIVERGENCE_BRIDGE_V1_20260825T173000Z`.
+  Старые события назад не пересчитаны; forward proof events/pairs пока `0/0`.
+- Первый server cycle успешен; input coverage `PROVEN`, topology `117/117`,
+  runtime identity `267/267`, targeted tests `76 passed`, full suite
+  `6188 passed`, `29 skipped`, `180` subtests. Backup:
+  `/opt/weather-hunt/backups/operational-edge-divergence-bridge-v1-20260825T173500Z`.
+- Model, thresholds, buckets, sizing, TP, main owners/positions/PnL не менялись;
+  live/orders/risk/Telegram off. Proof:
+  `docs/OPERATIONAL_EDGE_DIVERGENCE_BRIDGE_REPAIR_V1_2026-08-25.md`.
+
 ## 2026-08-25 — Source Divergence Shadow V1 gap closure
 
 - Gap audit сохранил исходную boundary

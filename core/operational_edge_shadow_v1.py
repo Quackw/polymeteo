@@ -23,6 +23,7 @@ STATE_SCHEMA = "operational_edge_shadow_state_v1"
 PAIR_SCHEMA = "operational_edge_shadow_pair_v1"
 REPORT_SCHEMA = "operational_edge_shadow_report_v1"
 CARD_SCHEMA = "transition_v2_canary1_card_v2"
+DIVERGENCE_EVENT_SCHEMA = "source_divergence_shadow_event_v1"
 
 
 def _mapping(value: Any) -> Mapping[str, Any]:
@@ -64,6 +65,7 @@ def validate_contract(contract: Mapping[str, Any]) -> tuple[datetime, float]:
     safety = _mapping(contract.get("safety"))
     boundary = _time(contract.get("activated_at_utc"))
     fee_rate = _number(contract.get("fee_rate"))
+    delivery_grace = _number(contract.get("model_card_delivery_grace_seconds"))
     if not (
         contract.get("schema_version") == CONTRACT_SCHEMA
         and contract.get("status") == "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE"
@@ -74,10 +76,14 @@ def validate_contract(contract: Mapping[str, Any]) -> tuple[datetime, float]:
         == "FREEZE_FAST_CARD_MODEL_FOR_BOTH_BRANCHES"
         and contract.get("control_book_policy")
         == "FETCH_NEW_EXACT_TOKEN_BOOK_AT_STRICT_CONFIRMATION_NO_FALLBACK"
+        and contract.get("fast_input_policy")
+        == "PROOF_ELIGIBLE_SOURCE_DIVERGENCE_FAST_OPEN_EXACT_BOOK"
         and contract.get("paper_only") is True
         and boundary is not None
         and fee_rate is not None
         and 0 <= fee_rate <= 1
+        and delivery_grace is not None
+        and 0 <= delivery_grace <= 900
         and safety.get("main_owner_mutations") is False
         and safety.get("main_position_mutations") is False
         and safety.get("main_pnl_influence") is False
@@ -98,6 +104,7 @@ def new_state(contract: Mapping[str, Any]) -> dict[str, Any]:
         "contract_id": contract.get("contract_id"),
         "activated_at_utc": boundary.isoformat(),
         "processed_card_ids": [],
+        "processed_divergence_event_ids": [],
         "pairs": {},
         "receipts": [],
     }
@@ -166,6 +173,213 @@ def _branch_no_entry(reason: str, *, book: Mapping[str, Any] | None = None) -> d
         "official_settlement": None,
         "lifecycle_event_ids": [],
     }
+
+
+def _divergence_fast_book(event: Mapping[str, Any], target: float) -> Mapping[str, Any]:
+    snapshots = event.get("snapshots") if isinstance(event.get("snapshots"), list) else []
+    opened = _mapping(snapshots[0]) if snapshots else {}
+    if opened.get("checkpoint") != "FAST_OPEN":
+        return {}
+    rows = [
+        row for row in opened.get("books") or []
+        if isinstance(row, Mapping) and _number(row.get("bucket")) == target
+    ]
+    return _mapping(rows[0]) if len(rows) == 1 else {}
+
+
+def create_fast_pair_from_divergence(
+    event: Mapping[str, Any], card: Mapping[str, Any] | None,
+    state: Mapping[str, Any], contract: Mapping[str, Any], *, recorded_at_utc: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Create FAST only from a proof divergence and a model frozen by FAST_OPEN.
+
+    The divergence event owns the causal book.  The Canary card contributes only
+    the already-computed FULL probability and must itself have existed no later
+    than FAST_OPEN.  A later card can therefore never repair the entry hindsight.
+    """
+    boundary, fee_rate = validate_contract(contract)
+    validate_state(state, contract)
+    updated = deepcopy(dict(state))
+    event_id = str(event.get("event_id") or "")
+    receipt = {
+        "schema_version": "operational_edge_shadow_receipt_v1",
+        "source_divergence_event_id": event_id,
+        "card_id": str(_mapping(card).get("canary_card_id") or "") or None,
+        "status": "REJECTED",
+        "reason_code": "DIVERGENCE_FAST_IDENTITY_INVALID",
+        "pair_id": None,
+        "main_owner_mutations": 0,
+        "main_position_mutations": 0,
+        "main_pnl_mutations": 0,
+        "live_order_mutations": 0,
+    }
+    processed = set(updated.get("processed_divergence_event_ids") or [])
+    if event_id in processed:
+        receipt.update(status="OBSERVATION_ONLY", reason_code="IDEMPOTENT_DIVERGENCE_EVENT")
+        return updated, receipt
+
+    station = str(event.get("station") or "").upper()
+    local_date = str(event.get("local_date") or "")
+    reached = _number(event.get("fast_value"))
+    target = reached + 1.0 if reached is not None else None
+    opened_at = _time(event.get("opened_at_utc"))
+    first_seen = _time(event.get("fast_first_seen_at_utc"))
+    semantics = _mapping(event.get("comparison_semantics"))
+    source_fast = _mapping(_mapping(event.get("source_identity")).get("fast"))
+    fast_book = _divergence_fast_book(event, target) if target is not None else {}
+    token = str(fast_book.get("token_id") or "")
+    book_time = _time(fast_book.get("captured_at_utc"))
+
+    event_valid = (
+        event.get("schema_version") == DIVERGENCE_EVENT_SCHEMA
+        and event.get("proof_eligible") is True
+        and event.get("evidence_scope") == "POST_BOUNDARY_FULL_IDENTITY"
+        and event.get("status") in {
+            "SOURCE_DIVERGENCE_OPEN", "SOURCE_DIVERGENCE_PENDING",
+            "SOURCE_DIVERGENCE_CONFIRMED",
+        }
+        and event_id and station and local_date
+        and reached is not None and target is not None
+        and str(source_fast.get("provider") or "") == "WU"
+        and str(source_fast.get("station") or "").upper() == station
+        and str(source_fast.get("local_date") or "") == local_date
+        and str(source_fast.get("variable") or "") == "daily_max_temperature"
+        and str(source_fast.get("unit") or "") == str(event.get("unit") or "")
+        and str(semantics.get("station") or "").upper() == station
+        and str(semantics.get("local_date") or "") == local_date
+        and _number(semantics.get("fast_native_value")) == reached
+        and opened_at is not None and opened_at > boundary
+        and first_seen is not None and first_seen <= opened_at
+        and token and str(fast_book.get("book_hash") or "")
+        and book_time is not None and book_time == opened_at
+        and str(fast_book.get("asset_id") or "") == token
+    )
+    if not event_valid:
+        updated.setdefault("processed_divergence_event_ids", []).append(event_id)
+        updated["processed_divergence_event_ids"] = sorted(set(
+            updated["processed_divergence_event_ids"]
+        ))
+        receipt["receipt_id"] = _digest({"event_id": event_id, "reason": receipt["reason_code"]})
+        updated["receipts"].append(receipt)
+        updated["integrity_sha256"] = _state_digest(updated)
+        return updated, receipt
+
+    if not card:
+        receipt.update(
+            status="OBSERVATION_ONLY",
+            reason_code="FAST_CAUSAL_MODEL_CARD_MISSING_AT_OPEN",
+        )
+    else:
+        stages = _mapping(card.get("stages"))
+        reached_stage = _mapping(_mapping(stages.get("reached")).get("evidence"))
+        exact = _mapping(_mapping(stages.get("exact_next")).get("evidence"))
+        value = _mapping(_mapping(stages.get("value")).get("evidence"))
+        full = _full_observation(card)
+        card_clock = _time(card.get("observer_recorded_at_utc"))
+        value_clock = _time(value.get("captured_at_utc"))
+        probability = _number(full.get("calibrated_p_next"))
+        generation = str(exact.get("capture_generation_id") or "")
+        model_valid = (
+            card.get("schema_version") == CARD_SCHEMA
+            and str(card.get("station") or "").upper() == station
+            and str(card.get("market_date") or "") == local_date
+            and _number(reached_stage.get("reached_value")) == reached
+            and _mapping(stages.get("exact_next")).get("status") == "PROVEN"
+            and _number(exact.get("expected_next_value")) == target
+            and str(exact.get("token_id") or "") == token
+            and probability is not None and generation
+            and card_clock is not None and card_clock <= opened_at
+            and value_clock is not None and value_clock <= opened_at
+        )
+        if not model_valid:
+            receipt["reason_code"] = "FAST_CAUSAL_MODEL_CARD_IDENTITY_INVALID"
+        else:
+            evidence, reason = evaluate_control_entry(
+                fast_book, token_id=token,
+                calibrated_p_next=float(probability), fee_rate=fee_rate,
+            )
+            candidate = None
+            if evidence is not None:
+                candidate = {
+                    "card_id": card.get("canary_card_id"),
+                    "token_id": token,
+                    "shares": evidence["shares"],
+                    "average_ask": evidence["average_ask"],
+                    "gross_book_cost_usd": evidence["gross_book_cost_usd"],
+                    "entry_fee_usd": evidence["fee_usd"],
+                    "entry_total_cost_usd": evidence["total_cost_usd"],
+                }
+            fast = (
+                _branch_entry(candidate, branch="FAST", book=fast_book)
+                if candidate is not None and reason == "CONTROL_VALUE_PASS"
+                else _branch_no_entry(
+                    reason.replace("CONTROL_", "FAST_"), book=fast_book,
+                )
+            )
+            pair_id = _digest({
+                "contract_id": contract.get("contract_id"),
+                "source_divergence_event_id": event_id,
+                "station": station, "local_date": local_date,
+                "reached_x": reached, "token_id": token,
+            })
+            station_day_id = f"{station}|{local_date}"
+            existing = [
+                row for row in _mapping(updated.get("pairs")).values()
+                if row.get("station_day_id") == station_day_id
+            ]
+            updated["pairs"][pair_id] = {
+                "schema_version": PAIR_SCHEMA,
+                "pair_id": pair_id,
+                "station_day_id": station_day_id,
+                "independent_sample": not existing,
+                "station": station, "local_date": local_date,
+                "native_unit": event.get("unit"),
+                "reached_x": reached, "target_x_plus_1": target,
+                "target_bucket_label": str(int(target)) if target.is_integer() else str(target),
+                "exact_token_id": token,
+                "generation_id": generation,
+                "reached_event_id": event_id,
+                "source_divergence_event_id": event_id,
+                "card_id": card.get("canary_card_id"),
+                "model": {
+                    "model_role": "FULL_CONTROL",
+                    "calibrated_p_next": probability,
+                    "probability_output_id": full.get("probability_output_id"),
+                    "frozen_for_both_branches": True,
+                    "causal_at_fast_open": True,
+                },
+                "fast_observed_at_utc": event.get("fast_first_seen_at_utc"),
+                "fast_received_at_utc": event.get("opened_at_utc"),
+                "fast": fast,
+                "control": {
+                    "status": "WAITING_CONTROL",
+                    "reason_code": "STRICT_CONFIRMATION_PENDING",
+                    "entry": None, "entry_book": None,
+                    "strict_confirmation": None,
+                    "realized_tp_usd": None, "open_mark_usd": None,
+                    "official_settlement": None, "lifecycle_event_ids": [],
+                },
+                "lead_time_seconds": None,
+                "entry_price_advantage": None,
+                "pnl_advantage": None,
+                "created_at_utc": recorded_at_utc,
+                "eligible_for_main_pnl": False,
+                "owner_blocked_shadow_overlap": False,
+            }
+            receipt.update(
+                status="PAIR_CREATED",
+                reason_code="DIVERGENCE_FAST_CAUSAL_PAIR_CREATED",
+                pair_id=pair_id,
+            )
+
+    updated.setdefault("processed_divergence_event_ids", []).append(event_id)
+    updated["processed_divergence_event_ids"] = sorted(set(
+        updated["processed_divergence_event_ids"]
+    ))
+    receipt["receipt_id"] = _digest({"event_id": event_id, "reason": receipt["reason_code"]})
+    updated["receipts"].append(receipt)
+    updated["integrity_sha256"] = _state_digest(updated)
+    return updated, receipt
 
 
 def _branch_entry(candidate: Mapping[str, Any], *, branch: str,
@@ -754,6 +968,7 @@ def build_report(state: Mapping[str, Any], contract: Mapping[str, Any], *, gener
 
 
 def render_daily_report(report: Mapping[str, Any]) -> str:
+    coverage = _mapping(report.get("input_coverage"))
     return "\n".join([
         "# OPERATIONAL_EDGE_SHADOW_V1 — ежедневный отчёт",
         "",
@@ -765,6 +980,10 @@ def render_daily_report(report: Mapping[str, Any]) -> str:
         f"- CONTROL realized TP: **${float(report.get('control_realized_tp_usd') or 0):.6f}**",
         f"- Преимущество realized TP: **${float(report.get('realized_tp_advantage_usd') or 0):.6f}**",
         f"- FAST_UNCONFIRMED: **{report.get('fast_unconfirmed', 0)}**",
+        f"- Proof divergence events: **{coverage.get('proof_divergence_events', 0)}**",
+        f"- Causal model matches: **{coverage.get('causal_model_cards_matched', 0)}**",
+        f"- Model delivery pending: **{coverage.get('pending_model_card_delivery', 0)}**",
+        f"- Missing causal model at FAST_OPEN: **{coverage.get('expired_model_card_missing', 0)}**",
         f"- FAST open mark: **${float(report.get('fast_open_mark_usd') or 0):.6f}**",
         f"- CONTROL open mark: **${float(report.get('control_open_mark_usd') or 0):.6f}**",
         "",

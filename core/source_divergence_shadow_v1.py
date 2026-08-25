@@ -252,6 +252,7 @@ def normalize_book(book: Mapping[str, Any], market: Mapping[str, Any], *, captur
     snapshot = {
         "bucket": market.get("bucket"),
         "token_id": market.get("yes_token_id"),
+        "asset_id": book.get("asset_id"),
         "condition_id": market.get("condition_id"),
         "captured_at_utc": captured_at_utc,
         "exchange_timestamp": book.get("timestamp"),

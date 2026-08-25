@@ -4,7 +4,8 @@ from copy import deepcopy
 import pytest
 
 from core.operational_edge_shadow_v1 import (
-    apply_control_confirmation, build_report, create_fast_pair, new_state, seal_state,
+    apply_control_confirmation, build_report, create_fast_pair,
+    create_fast_pair_from_divergence, new_state, seal_state,
 )
 from core.transition_canary_readiness_v2 import build_canary1_card
 from tests.test_transition_canary_readiness_v2 import (
@@ -23,6 +24,8 @@ def contract() -> dict:
         "independent_sample_policy": "FIRST_VALID_PAIR_PER_STATION_DAY",
         "model_policy": "FREEZE_FAST_CARD_MODEL_FOR_BOTH_BRANCHES",
         "control_book_policy": "FETCH_NEW_EXACT_TOKEN_BOOK_AT_STRICT_CONFIRMATION_NO_FALLBACK",
+        "fast_input_policy": "PROOF_ELIGIBLE_SOURCE_DIVERGENCE_FAST_OPEN_EXACT_BOOK",
+        "model_card_delivery_grace_seconds": 300,
         "paper_only": True, "fee_rate": 0.05,
         "safety": {
             "main_owner_mutations": False, "main_position_mutations": False,
@@ -67,6 +70,43 @@ def strict(maximum=33.0, *, finalized=False):
         "source_confirmed_intraday": maximum >= 33,
         "native_market_unit_preserved": True, "finalized": finalized,
         "fetched_at_utc": "2026-08-21T10:15:00Z", "confirm_status": "PROVEN",
+    }
+
+
+def divergence_event(card: dict) -> dict:
+    token = card["stages"]["exact_next"]["evidence"]["token_id"]
+    book = {
+        "bucket": 34.0, "token_id": token, "asset_id": token,
+        "book_hash": "divergence-fast-book",
+        "captured_at_utc": "2026-08-21T10:10:30+00:00",
+        "bids": [{"price": "0.20", "size": "10"}],
+        "asks": [{"price": "0.21", "size": "10"}],
+        "min_order_size": 5.0, "tick_size": 0.01,
+    }
+    return {
+        "schema_version": "source_divergence_shadow_event_v1",
+        "event_id": "divergence-rkpk-33",
+        "proof_eligible": True,
+        "evidence_scope": "POST_BOUNDARY_FULL_IDENTITY",
+        "status": "SOURCE_DIVERGENCE_OPEN",
+        "station": "RKPK", "local_date": "2026-08-21", "unit": "C",
+        "fast_value": 33.0,
+        "fast_first_seen_at_utc": "2026-08-21T10:10:15+00:00",
+        "opened_at_utc": "2026-08-21T10:10:30+00:00",
+        "source_identity": {"fast": {
+            "provider": "WU", "station": "RKPK",
+            "variable": "daily_max_temperature", "unit": "C",
+            "local_date": "2026-08-21",
+        }},
+        "comparison_semantics": {
+            "station": "RKPK", "local_date": "2026-08-21",
+            "fast_native_value": 33.0,
+        },
+        "snapshots": [{
+            "checkpoint": "FAST_OPEN",
+            "captured_at_utc": "2026-08-21T10:10:30+00:00",
+            "books": [book],
+        }],
     }
 
 
@@ -123,4 +163,43 @@ def test_generation_or_token_mismatch_rejects_fast_pair_without_fallback() -> No
     broken["atomic_probability_passport"]["events"][0]["ladder_roles"]["higher_step_1_yes"]["token_id"] = "neighbor"
     state, receipt_row = create_fast_pair(card, broken, new_state(contract()), contract(), recorded_at_utc="2026-08-21T10:10:30Z")
     assert receipt_row["status"] == "REJECTED"
+    assert state["pairs"] == {}
+
+
+def test_divergence_bridge_uses_exact_fast_open_book_and_causal_model() -> None:
+    _bundle, card = pair_fixture()
+    card["observer_recorded_at_utc"] = "2026-08-21T10:10:25+00:00"
+    card["stages"]["value"]["evidence"]["captured_at_utc"] = "2026-08-21T10:10:25+00:00"
+    state, receipt_row = create_fast_pair_from_divergence(
+        divergence_event(card), card, new_state(contract()), contract(),
+        recorded_at_utc="2026-08-21T10:10:31+00:00",
+    )
+    assert receipt_row["status"] == "PAIR_CREATED"
+    pair = next(iter(state["pairs"].values()))
+    assert pair["source_divergence_event_id"] == "divergence-rkpk-33"
+    assert pair["fast"]["entry_book"]["book_hash"] == "divergence-fast-book"
+    assert pair["exact_token_id"] == card["stages"]["exact_next"]["evidence"]["token_id"]
+    assert pair["model"]["causal_at_fast_open"] is True
+
+
+def test_divergence_bridge_rejects_later_model_and_never_falls_back() -> None:
+    _bundle, card = pair_fixture()
+    card["observer_recorded_at_utc"] = "2026-08-21T10:10:31+00:00"
+    card["stages"]["value"]["evidence"]["captured_at_utc"] = "2026-08-21T10:10:31+00:00"
+    state, receipt_row = create_fast_pair_from_divergence(
+        divergence_event(card), card, new_state(contract()), contract(),
+        recorded_at_utc="2026-08-21T10:10:32+00:00",
+    )
+    assert receipt_row["reason_code"] == "FAST_CAUSAL_MODEL_CARD_IDENTITY_INVALID"
+    assert state["pairs"] == {}
+
+
+def test_divergence_bridge_records_missing_fast_time_model_without_pair() -> None:
+    _bundle, card = pair_fixture()
+    state, receipt_row = create_fast_pair_from_divergence(
+        divergence_event(card), None, new_state(contract()), contract(),
+        recorded_at_utc="2026-08-21T10:16:00+00:00",
+    )
+    assert receipt_row["status"] == "OBSERVATION_ONLY"
+    assert receipt_row["reason_code"] == "FAST_CAUSAL_MODEL_CARD_MISSING_AT_OPEN"
     assert state["pairs"] == {}

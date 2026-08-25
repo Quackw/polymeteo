@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import json
 from pathlib import Path
 import sys
-from typing import Any, Iterable
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -18,7 +18,7 @@ from core.operational_edge_shadow_v1 import (
     apply_lifecycle_evaluation,
     apply_official_closeout,
     build_report,
-    create_fast_pair,
+    create_fast_pair_from_divergence,
     evaluate_branch_book,
     new_state, seal_state,
     render_daily_report,
@@ -26,7 +26,7 @@ from core.operational_edge_shadow_v1 import (
 )
 from work.run_transition_natural_paper_lifecycle_v1 import fetch_exact_book
 from work.run_transition_shadow_observer_v1 import (
-    append_jsonl, atomic_json, discover, read_bundle, read_json,
+    append_jsonl, atomic_json, read_json,
 )
 
 
@@ -75,7 +75,47 @@ def _passports(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
     return result
 
 
-def run(*, bundle_roots: Iterable[Path], card_journal: Path,
+def _model_card_for_event(
+    event: dict[str, Any], cards: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Return the latest exact model card that already existed at FAST_OPEN."""
+    station = str(event.get("station") or "").upper()
+    local_date = str(event.get("local_date") or "")
+    reached = event.get("fast_value")
+    opened = _utc(event.get("opened_at_utc"))
+    snapshots = event.get("snapshots") if isinstance(event.get("snapshots"), list) else []
+    first = snapshots[0] if snapshots and isinstance(snapshots[0], dict) else {}
+    target = float(reached) + 1.0 if isinstance(reached, (int, float)) else None
+    books = [
+        row for row in first.get("books") or []
+        if isinstance(row, dict) and row.get("bucket") == target
+    ]
+    token = str(books[0].get("token_id") or "") if len(books) == 1 else ""
+    if opened is None or target is None or not token:
+        return None
+    eligible: list[tuple[datetime, dict[str, Any]]] = []
+    for card in cards:
+        stages = card.get("stages") if isinstance(card.get("stages"), dict) else {}
+        reached_evidence = ((stages.get("reached") or {}).get("evidence") or {})
+        exact = ((stages.get("exact_next") or {}).get("evidence") or {})
+        value = ((stages.get("value") or {}).get("evidence") or {})
+        card_clock = _utc(card.get("observer_recorded_at_utc"))
+        value_clock = _utc(value.get("captured_at_utc"))
+        if not (
+            str(card.get("station") or "").upper() == station
+            and str(card.get("market_date") or "") == local_date
+            and reached_evidence.get("reached_value") == reached
+            and exact.get("expected_next_value") == target
+            and str(exact.get("token_id") or "") == token
+            and card_clock is not None and card_clock <= opened
+            and value_clock is not None and value_clock <= opened
+        ):
+            continue
+        eligible.append((card_clock, card))
+    return max(eligible, key=lambda item: item[0])[1] if eligible else None
+
+
+def run(*, divergence_state: Path, card_journal: Path,
         strict_confirmation: Path, official_closeouts: Path,
         contract_path: Path, lifecycle_contract_path: Path,
         state_path: Path, receipt_journal: Path, lifecycle_journal: Path,
@@ -85,39 +125,59 @@ def run(*, bundle_roots: Iterable[Path], card_journal: Path,
     contract = read_json(contract_path)
     lifecycle_contract = read_json(lifecycle_contract_path)
     state = read_json(state_path) if state_path.exists() else new_state(contract)
-    validate_state(state, contract)
+    try:
+        validate_state(state, contract)
+    except ValueError:
+        # A boundary upgrade is allowed only from the proven empty legacy shell.
+        if not (
+            state.get("schema_version") == "operational_edge_shadow_state_v1"
+            and not (state.get("pairs") or {})
+            and state.get("contract_id") != contract.get("contract_id")
+        ):
+            raise
+        legacy = state
+        state = new_state(contract)
+        state["legacy_contract_id"] = legacy.get("contract_id")
+        state["legacy_diagnostic_receipt_count"] = len(legacy.get("receipts") or [])
+        state = seal_state(state)
+        validate_state(state, contract)
 
-    roots = list(bundle_roots)
-    bundle_paths = discover(
-        roots, source_mtime_after_utc=contract["activated_at_utc"],
-    )
-    bundles = {
-        path.parent.name: read_bundle(path)
-        for path in bundle_paths
-    }
     receipts: list[dict[str, Any]] = []
-    candidate_cards = 0
-    missing_bundle_cards = 0
     boundary = _utc(contract.get("activated_at_utc"))
     if boundary is None:
         raise ValueError("invalid operational-edge activation boundary")
-    for card in _journal(card_journal):
-        card_id = str(card.get("canary_card_id") or "")
-        if not card_id or card_id in set(state.get("processed_card_ids") or []):
+    now_dt = _utc(now)
+    if now_dt is None:
+        raise ValueError("invalid operational-edge recorded clock")
+    divergence = read_json(divergence_state) if divergence_state.exists() else {}
+    events = divergence.get("events") if isinstance(divergence.get("events"), dict) else {}
+    cards = _journal(card_journal)
+    proof_events = 0
+    pending_model_delivery = 0
+    model_matched = 0
+    expired_model_missing = 0
+    grace = int(contract.get("model_card_delivery_grace_seconds") or 0)
+    for event in events.values():
+        if not isinstance(event, dict) or event.get("proof_eligible") is not True:
             continue
-        book_clock = (
-            (((card.get("stages") or {}).get("book") or {}).get("evidence") or {})
-            .get("captured_at_utc")
+        opened = _utc(event.get("opened_at_utc"))
+        if opened is None or opened <= boundary:
+            continue
+        proof_events += 1
+        event_id = str(event.get("event_id") or "")
+        if event_id in set(state.get("processed_divergence_event_ids") or []):
+            continue
+        card = _model_card_for_event(event, cards)
+        if card is None and (now_dt - opened).total_seconds() <= grace:
+            pending_model_delivery += 1
+            continue
+        if card is None:
+            expired_model_missing += 1
+        else:
+            model_matched += 1
+        state, receipt = create_fast_pair_from_divergence(
+            event, card, state, contract, recorded_at_utc=now,
         )
-        parsed_book_clock = _utc(book_clock)
-        if parsed_book_clock is None or parsed_book_clock <= boundary:
-            continue
-        candidate_cards += 1
-        bundle = bundles.get(str(card.get("source_request_id") or ""))
-        if bundle is None:
-            missing_bundle_cards += 1
-            continue
-        state, receipt = create_fast_pair(card, bundle, state, contract, recorded_at_utc=now)
         receipts.append(receipt)
 
     strict = _strict_rows(strict_confirmation)
@@ -177,14 +237,18 @@ def run(*, bundle_roots: Iterable[Path], card_journal: Path,
         "new_lifecycle_evaluations": len(lifecycle_rows),
         "trading_mutations": 0,
         "input_coverage": {
-            "configured_roots": [str(path) for path in roots],
-            "all_roots_exist": bool(roots) and all(path.is_dir() for path in roots),
-            "discovered_post_boundary_bundles": len(bundle_paths),
-            "post_boundary_candidate_cards": candidate_cards,
-            "candidate_cards_missing_bundle": missing_bundle_cards,
+            "fast_input_policy": contract.get("fast_input_policy"),
+            "divergence_state_path": str(divergence_state),
+            "divergence_state_present": divergence_state.is_file(),
+            "card_journal_present": card_journal.is_file(),
+            "proof_divergence_events": proof_events,
+            "causal_model_cards_matched": model_matched,
+            "pending_model_card_delivery": pending_model_delivery,
+            "expired_model_card_missing": expired_model_missing,
+            "legacy_canary_fast_input_disabled": True,
             "status": "PROVEN" if (
-                roots and all(path.is_dir() for path in roots)
-                and missing_bundle_cards == 0
+                divergence_state.is_file() and card_journal.is_file()
+                and divergence.get("schema_version") == "source_divergence_shadow_state_v1"
             ) else "BROKEN",
         },
     })
@@ -196,7 +260,7 @@ def run(*, bundle_roots: Iterable[Path], card_journal: Path,
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--bundle-root", type=Path, action="append", required=True)
+    parser.add_argument("--divergence-state", type=Path, required=True)
     parser.add_argument("--card-journal", type=Path, required=True)
     parser.add_argument("--strict-confirmation", type=Path, required=True)
     parser.add_argument("--official-closeouts", type=Path, required=True)
@@ -209,7 +273,7 @@ def main() -> int:
     parser.add_argument("--daily-report", type=Path, required=True)
     args = parser.parse_args()
     print(json.dumps(run(
-        bundle_roots=args.bundle_root, card_journal=args.card_journal,
+        divergence_state=args.divergence_state, card_journal=args.card_journal,
         strict_confirmation=args.strict_confirmation,
         official_closeouts=args.official_closeouts, contract_path=args.contract,
         lifecycle_contract_path=args.lifecycle_contract, state_path=args.state,

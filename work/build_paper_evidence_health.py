@@ -197,8 +197,11 @@ def build(
         and operational_edge_health.get("contract_active") is True
         and operational_edge_health.get("forward_only") is True
         and operational_edge_input.get("status") == "PROVEN"
-        and operational_edge_input.get("all_roots_exist") is True
-        and int(operational_edge_input.get("candidate_cards_missing_bundle") or 0) == 0
+        and operational_edge_input.get("divergence_state_present") is True
+        and operational_edge_input.get("card_journal_present") is True
+        and operational_edge_input.get("legacy_canary_fast_input_disabled") is True
+        and operational_edge_input.get("fast_input_policy")
+        == "PROOF_ELIGIBLE_SOURCE_DIVERGENCE_FAST_OPEN_EXACT_BOOK"
         and all(
             int(operational_edge_health.get(name) or 0) == 0
             for name in (

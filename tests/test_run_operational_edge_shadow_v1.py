@@ -24,6 +24,8 @@ def _contract(boundary: str = "2026-08-25T14:00:00Z") -> dict:
         "independent_sample_policy": "FIRST_VALID_PAIR_PER_STATION_DAY",
         "model_policy": "FREEZE_FAST_CARD_MODEL_FOR_BOTH_BRANCHES",
         "control_book_policy": "FETCH_NEW_EXACT_TOKEN_BOOK_AT_STRICT_CONFIRMATION_NO_FALLBACK",
+        "fast_input_policy": "PROOF_ELIGIBLE_SOURCE_DIVERGENCE_FAST_OPEN_EXACT_BOOK",
+        "model_card_delivery_grace_seconds": 300,
         "paper_only": True,
         "fee_rate": 0.05,
         "safety": {
@@ -39,7 +41,7 @@ def _contract(boundary: str = "2026-08-25T14:00:00Z") -> dict:
     }
 
 
-def _run(tmp_path: Path, root: Path, cards: list[dict]) -> dict:
+def _run(tmp_path: Path, divergence: dict | None, cards: list[dict], *, now="2026-08-25T14:05:00Z") -> dict:
     contract_path = tmp_path / "contract.json"
     lifecycle_path = tmp_path / "lifecycle.json"
     journal = tmp_path / "cards.jsonl"
@@ -53,8 +55,11 @@ def _run(tmp_path: Path, root: Path, cards: list[dict]) -> dict:
     )
     _write(tmp_path / "strict.json", {"cities": []})
     _write(tmp_path / "official.json", {"passports": {}})
+    divergence_path = tmp_path / "divergence.json"
+    if divergence is not None:
+        _write(divergence_path, divergence)
     return run(
-        bundle_roots=[root], card_journal=journal,
+        divergence_state=divergence_path, card_journal=journal,
         strict_confirmation=tmp_path / "strict.json",
         official_closeouts=tmp_path / "official.json",
         contract_path=contract_path, lifecycle_contract_path=lifecycle_path,
@@ -63,44 +68,38 @@ def _run(tmp_path: Path, root: Path, cards: list[dict]) -> dict:
         lifecycle_journal=tmp_path / "lifecycle.jsonl",
         report_path=tmp_path / "report.json",
         daily_report_path=tmp_path / "daily.md",
-        recorded_at_utc="2026-08-25T14:05:00Z",
+        recorded_at_utc=now,
         fetcher=lambda _token: None,
     )
 
 
-def test_missing_configured_bundle_root_is_broken_not_silently_green(tmp_path: Path) -> None:
-    report = _run(tmp_path, tmp_path / "does-not-exist", [])
+def test_missing_divergence_state_is_broken_not_silently_green(tmp_path: Path) -> None:
+    report = _run(tmp_path, None, [])
     assert report["input_coverage"]["status"] == "BROKEN"
-    assert report["input_coverage"]["all_roots_exist"] is False
+    assert report["input_coverage"]["divergence_state_present"] is False
 
 
-def test_post_boundary_card_without_exact_bundle_is_reported(tmp_path: Path) -> None:
-    root = tmp_path / "captures"
-    root.mkdir()
-    card = {
-        "canary_card_id": "CYYZ-2026-08-25-20",
-        "source_request_id": "missing-request",
-        "stages": {"book": {"evidence": {
-            "captured_at_utc": "2026-08-25T14:01:00+00:00",
-        }}},
+def test_post_boundary_divergence_without_model_waits_bounded_delivery(tmp_path: Path) -> None:
+    event = {
+        "event_id": "event-1", "proof_eligible": True,
+        "opened_at_utc": "2026-08-25T14:01:00+00:00",
     }
-    report = _run(tmp_path, root, [card])
-    assert report["input_coverage"]["post_boundary_candidate_cards"] == 1
-    assert report["input_coverage"]["candidate_cards_missing_bundle"] == 1
-    assert report["input_coverage"]["status"] == "BROKEN"
+    report = _run(tmp_path, {
+        "schema_version": "source_divergence_shadow_state_v1",
+        "events": {"event-1": event},
+    }, [], now="2026-08-25T14:05:00Z")
+    assert report["input_coverage"]["proof_divergence_events"] == 1
+    assert report["input_coverage"]["pending_model_card_delivery"] == 1
+    assert report["input_coverage"]["status"] == "PROVEN"
 
 
-def test_pre_boundary_card_is_diagnostic_not_forward_candidate(tmp_path: Path) -> None:
-    root = tmp_path / "captures"
-    root.mkdir()
-    card = {
-        "canary_card_id": "KMIA-2026-08-25-84",
-        "source_request_id": "old-request",
-        "stages": {"book": {"evidence": {
-            "captured_at_utc": "2026-08-25T13:59:59+00:00",
-        }}},
-    }
-    report = _run(tmp_path, root, [card])
-    assert report["input_coverage"]["post_boundary_candidate_cards"] == 0
-    assert report["input_coverage"]["candidate_cards_missing_bundle"] == 0
+def test_pre_boundary_divergence_is_diagnostic_not_forward_candidate(tmp_path: Path) -> None:
+    report = _run(tmp_path, {
+        "schema_version": "source_divergence_shadow_state_v1",
+        "events": {"old": {
+            "event_id": "old", "proof_eligible": True,
+            "opened_at_utc": "2026-08-25T13:59:59+00:00",
+        }},
+    }, [])
+    assert report["input_coverage"]["proof_divergence_events"] == 0
     assert report["input_coverage"]["status"] == "PROVEN"

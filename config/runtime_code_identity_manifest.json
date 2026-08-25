@@ -19,19 +19,19 @@
     },
     {
       "path": "config/operational_edge_shadow_v1.json",
-      "sha256": "203679613000d416b8e55a3a8fc71d308519a81229099814736f88e8d4b524f9"
-    },
-    {
-      "path": "config/source_divergence_shadow_v1.json",
-      "sha256": "948446e1addbc0e987d5ebbdb1f6c98c5df8a5aaf485f1b7a1c3212ccfa748ec"
+      "sha256": "0922a5ee3b71c984caa22cd47b7c98bec1e71c961905faec94a6278538144643"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "f50b4630252e77e215c0adb129e0274b8631ac6606d52f0c74c3c54b92ced265"
+      "sha256": "85c25526f8bdc7fb5a2fc9956f0ce9db10e139aecfa3900609113ff1d98e8527"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
       "sha256": "233957a4a1cec23e0edfa354db5d43235587dca138b15bc0269bb4b02dafbf38"
+    },
+    {
+      "path": "config/source_divergence_shadow_v1.json",
+      "sha256": "948446e1addbc0e987d5ebbdb1f6c98c5df8a5aaf485f1b7a1c3212ccfa748ec"
     },
     {
       "path": "config/station_jump_transition_lifecycle_v1.json",
@@ -151,17 +151,8 @@
       "sha256": "3413b5ea94ecafbe9e6246d0a51fbe2519b997b7998dc04b19d0efa874340323"
     },
     {
-      "installed_path": "/opt/weather-hunt/new-chat/core/settlement_source_identity_v1.py",
-      "path": "core/settlement_source_identity_v1.py",
-      "sha256": "2f1023a7c89d9c64a73239536c42adcc2f45c03d74053fcd09240fba0090ef7e"
-    },
-    {
       "path": "core/operational_edge_shadow_v1.py",
-      "sha256": "8f0ec9e3ed98763d018ab5ab67744d1094acf6b6d7e0168f70581ea4fd8eb48d"
-    },
-    {
-      "path": "core/source_divergence_shadow_v1.py",
-      "sha256": "3fdece70b68930c98bc1e1a29dba489c293208824fc329076920be2615da56a5"
+      "sha256": "366631ed7944da5feb97c5c60d21534e7b1a52d3449c61e888d8d1476374610c"
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
@@ -176,8 +167,17 @@
       "sha256": "fa5e93e4ca54d3b270f1ea5e81aae12ec2db8ba80f79927230cc5e527742290d"
     },
     {
+      "installed_path": "/opt/weather-hunt/new-chat/core/settlement_source_identity_v1.py",
+      "path": "core/settlement_source_identity_v1.py",
+      "sha256": "2f1023a7c89d9c64a73239536c42adcc2f45c03d74053fcd09240fba0090ef7e"
+    },
+    {
       "path": "core/source_aligned_v12_shadow.py",
       "sha256": "a57e59c67bb544277a56acdc0406fc7662978243bd933404d5826cf36e15143f"
+    },
+    {
+      "path": "core/source_divergence_shadow_v1.py",
+      "sha256": "2f7585143c7d5487c9ed7a3704519416c667682be7aead170a0843b63cd30fba"
     },
     {
       "path": "core/transition_calibration_canary_v1.py",
@@ -410,22 +410,12 @@
     {
       "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.service",
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.service",
-      "sha256": "4910411cd8645a28fa84742f781c2fd23140778ebc97e2f94732823b63eb2971"
+      "sha256": "d356c0c2ed69ac3f52e3e2de36f6369697a559590e9941347548e5bb0aa2c238"
     },
     {
       "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.timer",
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.timer",
       "sha256": "1c7e23043f48968000b9590729479dd6ad50c4367e6df1ad66b28979869e80d0"
-    },
-    {
-      "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.service",
-      "path": "deploy/systemd/weather-source-divergence-shadow-v1.service",
-      "sha256": "e66ab435c58ed259ca658169573215c5464ca2eb3037ca4dd185e5e7025afe76"
-    },
-    {
-      "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.timer",
-      "path": "deploy/systemd/weather-source-divergence-shadow-v1.timer",
-      "sha256": "7758e7606f911cb9f8c95775d590b28b407f10b937d730bbe493b103f0de3644"
     },
     {
       "installed_path": "/etc/systemd/system/weather-operator-paper-portfolio-v1.service",
@@ -513,6 +503,16 @@
       "sha256": "ef33ca5bf4f533afb5427263cbe80e8c0b170c23320ff7c5aaa8c565a351cba3"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-settlement-source-identity-v1.service",
+      "path": "deploy/systemd/weather-settlement-source-identity-v1.service",
+      "sha256": "206efe728c5de8269914cb5c0aba6f85ed453a8940202b4615be84f8b447484f"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-settlement-source-identity-v1.timer",
+      "path": "deploy/systemd/weather-settlement-source-identity-v1.timer",
+      "sha256": "9648b60c76dc73d0cacbd1e81dda9c4507a4ef38e52d3234161b4b4b83e6ccc1"
+    },
+    {
       "installed_path": "/etc/systemd/system/weather-source-aligned-v12-forward-score.service",
       "path": "deploy/systemd/weather-source-aligned-v12-forward-score.service",
       "sha256": "397c9e3bd6a22314e8b6a43f4068ad6dcd4c6579eb8e90da8b4995968590058e"
@@ -538,19 +538,14 @@
       "sha256": "f82e06e3e52a7261c44a51fc2c38272650d6975830b3051964cad55828cadb8a"
     },
     {
-      "installed_path": "/etc/systemd/system/weather-settlement-source-identity-v1.service",
-      "path": "deploy/systemd/weather-settlement-source-identity-v1.service",
-      "sha256": "206efe728c5de8269914cb5c0aba6f85ed453a8940202b4615be84f8b447484f"
+      "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.service",
+      "path": "deploy/systemd/weather-source-divergence-shadow-v1.service",
+      "sha256": "e66ab435c58ed259ca658169573215c5464ca2eb3037ca4dd185e5e7025afe76"
     },
     {
-      "installed_path": "/etc/systemd/system/weather-settlement-source-identity-v1.timer",
-      "path": "deploy/systemd/weather-settlement-source-identity-v1.timer",
-      "sha256": "9648b60c76dc73d0cacbd1e81dda9c4507a4ef38e52d3234161b4b4b83e6ccc1"
-    },
-    {
-      "installed_path": "/etc/systemd/system/weather-wu-fast-current.service.d/90-event-source-authority.conf",
-      "path": "deploy/systemd/weather-wu-fast-current.service.d/90-event-source-authority.conf",
-      "sha256": "60d8958899d1cab1b91afe273866a03ff0f183a9a815434aa9238fbdd51539d1"
+      "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.timer",
+      "path": "deploy/systemd/weather-source-divergence-shadow-v1.timer",
+      "sha256": "7758e7606f911cb9f8c95775d590b28b407f10b937d730bbe493b103f0de3644"
     },
     {
       "installed_path": "/etc/systemd/system/weather-station-jump-transition-lifecycle-v1.path",
@@ -728,6 +723,11 @@
       "sha256": "7003d8af523129dd800ee57fbacbe6db1cfd8dab23db93eb115224b7ba65b677"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-wu-fast-current.service.d/90-event-source-authority.conf",
+      "path": "deploy/systemd/weather-wu-fast-current.service.d/90-event-source-authority.conf",
+      "sha256": "60d8958899d1cab1b91afe273866a03ff0f183a9a815434aa9238fbdd51539d1"
+    },
+    {
       "installed_path": "/etc/systemd/system/weather-wu-intraday-station-observations.service",
       "path": "deploy/systemd/weather-wu-intraday-station-observations.service",
       "sha256": "61bbdea8d266573b5c4fdc577aec555827e63e22f3d43239a1ef325a240d29ce"
@@ -778,6 +778,11 @@
       "sha256": "b2a2ff856ce282083bdce4ef812a17b0c19c189409a39f69a8a959586525599d"
     },
     {
+      "installed_path": "/etc/tmpfiles.d/weather-settlement-source-identity-v1.conf",
+      "path": "deploy/tmpfiles/weather-settlement-source-identity-v1.conf",
+      "sha256": "863f1d2fa8f87fc011aa76ff593ab8fd44177c5ea185dc65ce1df47f8c8cade0"
+    },
+    {
       "installed_path": "/etc/tmpfiles.d/weather-source-authority-audit-v1.conf",
       "path": "deploy/tmpfiles/weather-source-authority-audit-v1.conf",
       "sha256": "7b72cce38df47bf5d78840edd4e143d58d77f252e7985a6c35b961398ed9667f"
@@ -786,11 +791,6 @@
       "installed_path": "/etc/tmpfiles.d/weather-source-divergence-shadow-v1.conf",
       "path": "deploy/tmpfiles/weather-source-divergence-shadow-v1.conf",
       "sha256": "cea1016ddd929e3b91b857c29206e516e6319fd255532fd5b6a0c82862ccff5f"
-    },
-    {
-      "installed_path": "/etc/tmpfiles.d/weather-settlement-source-identity-v1.conf",
-      "path": "deploy/tmpfiles/weather-settlement-source-identity-v1.conf",
-      "sha256": "863f1d2fa8f87fc011aa76ff593ab8fd44177c5ea185dc65ce1df47f8c8cade0"
     },
     {
       "installed_path": "/etc/tmpfiles.d/weather-station-jump-transition-lifecycle-v1.conf",
@@ -971,7 +971,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "53d69fe9f907f21207900409d35d37a9d88312589cd6c08c333bd8195021d158"
+      "sha256": "638e1573d1eefad361ac744b73510bd08d26606a57d8c81c8fda5bf4109fa097"
     },
     {
       "path": "work/build_priority_city_comparison.py",
@@ -1139,7 +1139,7 @@
     },
     {
       "path": "work/run_operational_edge_shadow_v1.py",
-      "sha256": "cbc74c1ff8b71b3592938f7829443652c0678dc3b370a43f739c3bda7fe7796a"
+      "sha256": "b1944c71383c442b1a9459f040c2513d4ab625f6edd1c5a90c3d0aa8d0d83001"
     },
     {
       "path": "work/run_source_divergence_shadow_v1.py",

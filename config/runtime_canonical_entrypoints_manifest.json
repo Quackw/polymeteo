@@ -62,7 +62,7 @@
     },
     {
       "path": "config/operational_edge_shadow_v1.json",
-      "sha256": "203679613000d416b8e55a3a8fc71d308519a81229099814736f88e8d4b524f9"
+      "sha256": "0922a5ee3b71c984caa22cd47b7c98bec1e71c961905faec94a6278538144643"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",
@@ -250,11 +250,11 @@
     },
     {
       "path": "core/operational_edge_shadow_v1.py",
-      "sha256": "8f0ec9e3ed98763d018ab5ab67744d1094acf6b6d7e0168f70581ea4fd8eb48d"
+      "sha256": "366631ed7944da5feb97c5c60d21534e7b1a52d3449c61e888d8d1476374610c"
     },
     {
       "path": "core/source_divergence_shadow_v1.py",
-      "sha256": "3fdece70b68930c98bc1e1a29dba489c293208824fc329076920be2615da56a5"
+      "sha256": "2f7585143c7d5487c9ed7a3704519416c667682be7aead170a0843b63cd30fba"
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
@@ -658,7 +658,7 @@
     },
     {
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.service",
-      "sha256": "4910411cd8645a28fa84742f781c2fd23140778ebc97e2f94732823b63eb2971"
+      "sha256": "d356c0c2ed69ac3f52e3e2de36f6369697a559590e9941347548e5bb0aa2c238"
     },
     {
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.timer",
@@ -1596,7 +1596,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "53d69fe9f907f21207900409d35d37a9d88312589cd6c08c333bd8195021d158"
+      "sha256": "638e1573d1eefad361ac744b73510bd08d26606a57d8c81c8fda5bf4109fa097"
     },
     {
       "path": "work/build_paper_exposure_conflict_gate_v1.py",
@@ -1896,7 +1896,7 @@
     },
     {
       "path": "work/run_operational_edge_shadow_v1.py",
-      "sha256": "cbc74c1ff8b71b3592938f7829443652c0678dc3b370a43f739c3bda7fe7796a"
+      "sha256": "b1944c71383c442b1a9459f040c2513d4ab625f6edd1c5a90c3d0aa8d0d83001"
     },
     {
       "path": "work/run_source_divergence_shadow_v1.py",
