@@ -124,7 +124,7 @@ def _station_from_url(url: str) -> str:
         flags=re.IGNORECASE,
     )
     if query_match:
-        return query_match.group(1)
+        return query_match.group(1).upper()
     parts = [part for part in parsed.path.upper().split("/") if part]
     return parts[-1] if parts and re.fullmatch(r"[A-Z0-9]{3,5}", parts[-1]) else ""
 

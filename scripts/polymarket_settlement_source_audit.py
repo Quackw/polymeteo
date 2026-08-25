@@ -525,6 +525,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--date", default=date.today().isoformat(), help="Base market date YYYY-MM-DD.")
     parser.add_argument("--day-offsets", default="0,1", help="Comma-separated date offsets from --date.")
+    parser.add_argument("--output-json", type=Path, default=OUTPUT_JSON)
+    parser.add_argument("--output-md", type=Path, default=OUTPUT_MD)
+    parser.add_argument("--output-csv", type=Path, default=OUTPUT_CSV)
     return parser.parse_args()
 
 
@@ -533,7 +536,12 @@ def main() -> None:
     base = datetime.strptime(args.date, "%Y-%m-%d").date()
     offsets = [int(item.strip()) for item in str(args.day_offsets).split(",") if item.strip()]
     target_dates = [base + timedelta(days=offset) for offset in offsets]
-    payload = run_polymarket_settlement_source_audit(target_dates=target_dates)
+    payload = run_polymarket_settlement_source_audit(
+        target_dates=target_dates,
+        output_json=args.output_json,
+        output_md=args.output_md,
+        output_csv=args.output_csv,
+    )
     summary = payload["summary"]
     print(
         "polymarket_settlement_source_audit "

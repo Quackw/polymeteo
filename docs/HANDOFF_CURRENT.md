@@ -1,5 +1,29 @@
 # Current Handoff
 
+## 2026-08-25 — WU fast event-source authority fail-closed installed
+
+- Boundary `WU_FAST_EVENT_SOURCE_AUTHORITY_V1_20260825T141150Z` fixes a
+  provider-identity defect found on OEJN/Jeddah: WU reached `37°C` was allowed
+  to condition a NOAA-settled event while same-bundle NOAA high-water remained
+  `36°C`.
+- A new hourly producer freezes exact Polymarket event contracts for D-1/D/D+1.
+  WU fast causal reached now requires exact `provider=WU + station + date +
+  event URL + contract hash`; missing, duplicate, NOAA/HKO or mismatched rows
+  fail closed while raw observations remain visible.
+- Server68 natural audit published `147` rows with missing events `0`. For
+  2026-08-25, event families are `47 NOAA / 1 HKO / 1 WU`. OEJN returns exact
+  `SOURCE_IDENTITY_CONFLICT`; RCSS is the positive exact-WU control.
+- Both producer and WU timers are active. First post-boundary WU cycle retained
+  `8/8` observations, emitted causal requests `0`, and did not mutate trading
+  state. Runtime identity `261/261 PROVEN`; post-boundary bad-identity requests
+  `0`.
+- Final full suite `6179 passed`, `29 skipped`, `180` subtests. Live/orders/risk/
+  Telegram remain off; model, thresholds, buckets, sizing, TP, owner, old
+  positions and PnL unchanged.
+- Backup:
+  `/opt/weather-hunt/backups/server68-event-source-authority-v1-20260825T140729Z`.
+  Proof: `docs/WU_FAST_EVENT_SOURCE_AUTHORITY_V1_2026-08-25.md`.
+
 ## 2026-08-25 — OPERATIONAL_EDGE_SHADOW_V1 input-root repair
 
 - Root cause of the silent `0` sample was proven: the systemd runner pointed

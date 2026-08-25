@@ -154,6 +154,26 @@ def test_fact_and_zsqd_exact_event_rules_prove_station_names() -> None:
         assert row["identity_status"] == "MATCH"
 
 
+def test_noaa_query_station_identity_is_normalized_to_uppercase() -> None:
+    row = contract("OEJN", {
+        "id": "jeddah-2026-08-25",
+        "slug": "highest-temperature-in-jeddah-on-august-25-2026",
+        "description": (
+            "This market resolves to the highest temperature recorded by NOAA "
+            "at the King Abdulaziz International Airport in degrees Celsius."
+        ),
+        "resolutionSource": (
+            "https://www.weather.gov/wrh/timeseries?site=oejn"
+        ),
+    })
+
+    assert row["resolution_url_station_code"] == "OEJN"
+    assert row["declared_station_code"] == "OEJN"
+    assert row["settlement_station"] == "OEJN"
+    assert row["settlement_identity_ready"] is True
+    assert row["identity_status"] == "MATCH"
+
+
 def test_paris_event_routes_lfpb_and_lfpg_without_cross_use() -> None:
     lfpg = contract("LFPB", event(
         "LFPG", "https://www.wunderground.com/history/daily/fr/roissy-en-france/LFPG", "Paris Charles de Gaulle"

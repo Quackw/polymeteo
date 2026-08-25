@@ -1,0 +1,23 @@
+[Unit]
+Description=Refresh exact Polymarket weather event settlement-source identities
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/polymarket_settlement_source_audit.py --day-offsets=-1,0,1 --output-json /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --output-md /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.md --output-csv /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.csv
+TimeoutStartSec=600
+Nice=15
+CPUQuota=20%
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

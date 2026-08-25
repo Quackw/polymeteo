@@ -23,7 +23,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "73808885d1511de832fc86e4c2a5d162856d83c1d2874c8f33e5e34654cbacbc"
+      "sha256": "e4ed917ebc9c7f930b1989197f0ed64b5c0a5113d4e7f56e985219f852aa8b21"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -145,6 +145,11 @@
     {
       "path": "core/market_source_passports.py",
       "sha256": "3413b5ea94ecafbe9e6246d0a51fbe2519b997b7998dc04b19d0efa874340323"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/core/settlement_source_identity_v1.py",
+      "path": "core/settlement_source_identity_v1.py",
+      "sha256": "2f1023a7c89d9c64a73239536c42adcc2f45c03d74053fcd09240fba0090ef7e"
     },
     {
       "path": "core/operational_edge_shadow_v1.py",
@@ -515,6 +520,21 @@
       "sha256": "f82e06e3e52a7261c44a51fc2c38272650d6975830b3051964cad55828cadb8a"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-settlement-source-identity-v1.service",
+      "path": "deploy/systemd/weather-settlement-source-identity-v1.service",
+      "sha256": "206efe728c5de8269914cb5c0aba6f85ed453a8940202b4615be84f8b447484f"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-settlement-source-identity-v1.timer",
+      "path": "deploy/systemd/weather-settlement-source-identity-v1.timer",
+      "sha256": "9648b60c76dc73d0cacbd1e81dda9c4507a4ef38e52d3234161b4b4b83e6ccc1"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-wu-fast-current.service.d/90-event-source-authority.conf",
+      "path": "deploy/systemd/weather-wu-fast-current.service.d/90-event-source-authority.conf",
+      "sha256": "60d8958899d1cab1b91afe273866a03ff0f183a9a815434aa9238fbdd51539d1"
+    },
+    {
       "installed_path": "/etc/systemd/system/weather-station-jump-transition-lifecycle-v1.path",
       "path": "deploy/systemd/weather-station-jump-transition-lifecycle-v1.path",
       "sha256": "a95533f37f546e3cdeb18e0c26d1092da701456824635eb9d1db651c64ac66f1"
@@ -745,6 +765,11 @@
       "sha256": "7b72cce38df47bf5d78840edd4e143d58d77f252e7985a6c35b961398ed9667f"
     },
     {
+      "installed_path": "/etc/tmpfiles.d/weather-settlement-source-identity-v1.conf",
+      "path": "deploy/tmpfiles/weather-settlement-source-identity-v1.conf",
+      "sha256": "863f1d2fa8f87fc011aa76ff593ab8fd44177c5ea185dc65ce1df47f8c8cade0"
+    },
+    {
       "installed_path": "/etc/tmpfiles.d/weather-station-jump-transition-lifecycle-v1.conf",
       "path": "deploy/tmpfiles/weather-station-jump-transition-lifecycle-v1.conf",
       "sha256": "03e9f97411376bb5d10c6c771579048bd03afd0f51a1a8d8adaeff8fee5036ad"
@@ -799,6 +824,11 @@
     {
       "path": "scripts/build_station_model_run_matched_calibration_v1.py",
       "sha256": "de6f5f32d4c139c957f1a560d6f2f54786f79bd353b688d0ea8ea8e8ddd1cd37"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/scripts/polymarket_settlement_source_audit.py",
+      "path": "scripts/polymarket_settlement_source_audit.py",
+      "sha256": "2512d34adda4ad6668500a1ae5de1d13c40d1272a1f7192bb769e1a9010a5643"
     },
     {
       "path": "work/archive_closed_daily_journals.py",
@@ -1038,7 +1068,7 @@
     },
     {
       "path": "work/capture_wu_fast_current.py",
-      "sha256": "6e8a2da280de7fa6eace2a4f35fdf92c5288236e6fa78e6e82ffe40b4ab377b2"
+      "sha256": "3f82209e2fa096371f9cef01d684d2e2c8bd5f3927e5afb953d2ba44e37d52c8"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",
