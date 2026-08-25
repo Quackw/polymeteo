@@ -56,7 +56,7 @@ official profit.
 - First installed bridge run: owners/positions `40/40` unchanged, new entries
   `0`, live mutations `0`; three newly observed cards were existing
   station-day owners.
-- Runtime identity: `239/239 PROVEN`.
+- Runtime identity: `240/240 PROVEN`.
 - Runtime topology: canonical entrypoints `121/121` matched; shared write
   targets `0`. Overall topology remained `NO_EVIDENCE` only because the
   pre-existing `weather-hunt-healthcheck.service` downstream alarm was already
@@ -77,4 +77,3 @@ official profit.
 ## Verdict
 
 `EXACT_NEXT_ADJACENCY_REPAIRED_CAUSALLY`
-

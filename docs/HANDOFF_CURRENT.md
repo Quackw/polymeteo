@@ -17,7 +17,7 @@
   one mark `-$1.03292428571`.
 - Installed canary kept owners/positions `40/40`, new entries `0`, live
   mutations `0`; EHAM `17→21` now rejects exactly. Bridge path/timer active.
-- Runtime identity `239/239 PROVEN`; canonical entrypoints `121/121`, shared
+- Runtime identity `240/240 PROVEN`; canonical entrypoints `121/121`, shared
   writers `0`. Pre-existing `weather-hunt-healthcheck.service` alarm remains a
   separate health tail.
 - Tests: targeted `93 passed`; implementation full suite `6139 passed`, `29`
