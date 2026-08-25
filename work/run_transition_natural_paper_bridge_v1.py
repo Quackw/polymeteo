@@ -20,7 +20,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.transition_natural_paper_bridge_v1 import (
-    new_state, process_card, process_lifecycle_event,
+    build_proof_accounting, new_state, process_card, process_lifecycle_event,
 )
 from work.run_transition_shadow_observer_v1 import append_jsonl, atomic_json, read_json
 
@@ -63,6 +63,7 @@ def run(
     *, card_journal: Path, contract_path: Path, state_path: Path,
     receipt_journal: Path, report_path: Path, recorded_at_utc: str | None = None,
     lifecycle_journal: Path | None = None,
+    proof_exclusions_path: Path | None = None,
 ) -> dict[str, Any]:
     contract = read_json(contract_path)
     cards = read_cards(card_journal)
@@ -123,6 +124,10 @@ def run(
         "live_order_mutations": 0,
         "latest_receipts": receipts[-20:],
     }
+    if proof_exclusions_path is not None:
+        report["proof_accounting"] = build_proof_accounting(
+            state, read_json(proof_exclusions_path),
+        )
     atomic_json(report_path, report)
     return report
 
@@ -135,6 +140,7 @@ def main() -> int:
     parser.add_argument("--receipt-journal", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--lifecycle-journal", type=Path)
+    parser.add_argument("--proof-exclusions", type=Path)
     parser.add_argument("--recorded-at-utc")
     args = parser.parse_args()
     print(json.dumps(run(
@@ -142,6 +148,7 @@ def main() -> int:
         state_path=args.state, receipt_journal=args.receipt_journal,
         report_path=args.report, recorded_at_utc=args.recorded_at_utc,
         lifecycle_journal=args.lifecycle_journal,
+        proof_exclusions_path=args.proof_exclusions,
     ), sort_keys=True))
     return 0
 

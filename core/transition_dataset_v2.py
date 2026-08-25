@@ -14,6 +14,8 @@ import json
 import math
 from typing import Any, Iterable, Mapping
 
+from core.transition_exact_next_semantics_v1 import exact_next_is_adjacent
+
 
 SCHEMA = "transition_trading_v2_dataset_row_v1"
 VALID_SOURCE_STATES = frozenset({"ALIGNED", "FAST_LEADS", "STALE", "CONFLICT", "INVALID"})
@@ -115,6 +117,8 @@ def build_dataset_row(
     bucket_label = str(exact_next.get("bucket_label") or "")
     if not token_id or not bucket_label:
         return DatasetResult("REJECTED", "TRANSITION_EXACT_NEXT_IDENTITY_INCOMPLETE")
+    if not exact_next_is_adjacent(reached_value, exact_next):
+        return DatasetResult("REJECTED", "TRANSITION_EXACT_NEXT_NOT_ADJACENT")
     snapshot, reason = freeze_feature_snapshot(features, decision_at=decision_at)
     if snapshot is None:
         return DatasetResult("REJECTED", reason)
@@ -193,4 +197,3 @@ def validate_training_cutoff(rows: Iterable[Mapping[str, Any]], *, cutoff_utc: s
             raise ValueError("CAUSAL_TRAINING_ROW_UNLABELLED")
         if label_known >= cutoff:
             raise ValueError("CAUSAL_TRAINING_LABEL_AT_OR_AFTER_CUTOFF")
-

@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
 from core.degree_transition_shadow_contract import taker_fee
+from core.transition_exact_next_semantics_v1 import exact_next_is_adjacent
 
 
 CARD_SCHEMA = "transition_v2_canary1_card_v2"
@@ -400,16 +401,25 @@ def build_canary1_card(
         probability_output_ids=[row.get("probability_output_id") for row in receipt.get("probability_outputs") or []],
     )
 
+    exact_adjacent = exact_next_is_adjacent(request.get("new_max_native"), exact_next)
     exact_ok = (
         reached_ok and role.get("present") is True and role.get("side") == "YES"
+        and exact_adjacent
         and str(role.get("capture_generation_id") or "") == generation
         and str(role.get("token_id") or "") == str(exact_next.get("token_id") or "")
         and str(role.get("bucket_label") or "") == str(exact_next.get("bucket_label") or "")
     )
+    exact_reason = (
+        "EXACT_NEXT_IDENTITY_PROVEN" if exact_ok else
+        "EXACT_NEXT_MARKET_MISSING" if reached_ok and not exact_adjacent else
+        "EXACT_NEXT_IDENTITY_NOT_PROVEN"
+    )
+    reached_number = _finite(request.get("new_max_native"))
     stages["exact_next"] = _stage(
-        "PROVEN" if exact_ok else "NO_EVIDENCE",
-        "EXACT_NEXT_IDENTITY_PROVEN" if exact_ok else "EXACT_NEXT_IDENTITY_NOT_PROVEN",
+        "PROVEN" if exact_ok else "NO_EVIDENCE", exact_reason,
         token_id=role.get("token_id"), bucket_label=role.get("bucket_label"),
+        reached_value=request.get("new_max_native"),
+        expected_next_value=reached_number + 1.0 if reached_number is not None else None,
         capture_generation_id=generation, book_hash=role.get("book_hash"),
         price_used_for_selection=False,
     )

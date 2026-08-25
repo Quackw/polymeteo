@@ -72,6 +72,25 @@ def test_busan_reached33_is_frozen_even_when_forecast_is_30() -> None:
     assert result.row["feature_snapshot"]["forecast_tmax_c"]["value"] == 30
 
 
+def test_amsterdam_reached17_cannot_borrow_probability_for_yes21() -> None:
+    amsterdam = reached(station="EHAM")
+    amsterdam["reached_value"] = 17
+    amsterdam["previous_reached_value"] = 16
+    far_market = {
+        **exact_next(),
+        "bucket_label": "21",
+        "token_id": "yes21-token",
+        "bucket_bounds": {"low": 20.5, "high": 21.5},
+    }
+    result = build_dataset_row(
+        amsterdam, exact_next=far_market, features=features(),
+        decision_at_utc="2026-08-21T01:53:00Z",
+    )
+    assert result.status == "REJECTED"
+    assert result.reason_code == "TRANSITION_EXACT_NEXT_NOT_ADJACENT"
+    assert result.row is None
+
+
 def test_wellington_late_history_cannot_become_decision_feature() -> None:
     wellington_reached = reached(station="NZWN")
     wellington_reached["reached_value"] = 14
@@ -90,8 +109,12 @@ def test_wellington_late_history_cannot_become_decision_feature() -> None:
         "provenance": "strict_history",
         "evidence_grade": "PROVEN_LATER",
     })
+    wellington_exact = {
+        **exact_next(), "bucket_label": "15", "token_id": "yes15-token",
+        "bucket_bounds": {"low": 14.5, "high": 15.5},
+    }
     result = build_dataset_row(
-        wellington_reached, exact_next=exact_next(), features=late,
+        wellington_reached, exact_next=wellington_exact, features=late,
         decision_at_utc="2026-08-21T01:31:00Z",
     )
     assert result.status == "REJECTED"

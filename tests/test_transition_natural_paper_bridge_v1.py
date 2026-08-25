@@ -8,7 +8,8 @@ import pytest
 
 from core.transition_canary_readiness_v2 import build_canary1_card
 from core.transition_natural_paper_bridge_v1 import (
-    new_state, process_card, process_lifecycle_event, run_disabled_canaries,
+    build_proof_accounting, new_state, process_card, process_lifecycle_event,
+    run_disabled_canaries,
 )
 from tests.test_transition_canary_readiness_v2 import (
     executable_bundle, execution_contract, heating_decision, receipt,
@@ -94,6 +95,24 @@ def lifecycle_event(position: dict, event_id: str, event_type: str, **extra: obj
     }
 
 
+def proof_exclusions(position_id: str) -> dict:
+    return {
+        "schema_version": "transition_v2_paper_proof_exclusions_v1",
+        "contract_id": "TEST_ADJACENT_PROOF_EXCLUSIONS",
+        "status": "FROZEN_PROOF_ONLY",
+        "positions": [{
+            "position_id": position_id,
+            "eligible_for_strategy_profit_proof": False,
+            "reason_code": "PNEXT_TARGET_NOT_ADJACENT",
+        }],
+        "safety": {
+            "paper_state_rewritten": False,
+            "lifecycle_changed": False,
+            "trading_logic_changed": False,
+        },
+    }
+
+
 def test_repository_contract_is_disabled_and_cannot_create_owner_or_position() -> None:
     state, receipt_row = process_card(proven_card(), new_state(), disabled_contract())
     assert receipt_row["reason_code"] == "ACTIVATION_DISABLED"
@@ -142,6 +161,23 @@ def test_generation_or_book_identity_mismatch_has_no_fallback() -> None:
     card["stages"]["book"]["evidence"]["capture_generation_id"] = "other"
     state, receipt_row = process_card(card, new_state(), active_contract())
     assert receipt_row["reason_code"] == "CAUSAL_BOOK_IDENTITY_MISMATCH"
+    assert state["positions"] == {}
+
+
+def test_amsterdam_far_bucket_cannot_create_paper_owner() -> None:
+    card = proven_card()
+    card["station"] = "EHAM"
+    card["market_date"] = "2026-08-25"
+    card["stages"]["operator_card"]["evidence"].update({
+        "station": "EHAM", "market_date": "2026-08-25",
+    })
+    card["stages"]["reached"]["evidence"]["reached_value"] = 17.0
+    card["stages"]["exact_next"]["evidence"]["bucket_label"] = "21"
+    state, receipt_row = process_card(card, new_state(), multi_contract())
+    assert receipt_row["status"] == "REJECTED"
+    assert receipt_row["reason_code"] == "EXACT_NEXT_MARKET_MISSING"
+    assert receipt_row["economic_action"] == "NONE"
+    assert state["owners"] == {}
     assert state["positions"] == {}
 
 
@@ -242,6 +278,26 @@ def test_closing_one_position_does_not_touch_other_or_mix_pnl() -> None:
     assert closed["open_mark_usd"] is None
     assert untouched["status"] == "PAPER_FILLED"
     assert untouched["realized_paper_tp_usd"] is None
+
+
+def test_non_adjacent_historical_position_is_excluded_from_proof_not_rewritten() -> None:
+    state = new_state()
+    for card in (distinct_card(1), distinct_card(2)):
+        state, _ = process_card(card, state, multi_contract())
+    first, second = list(state["positions"].values())
+    state, _ = process_lifecycle_event(
+        lifecycle_event(first, "tp-first", "TP_EXIT", net_executable_proceeds_usd=1.40),
+        state, multi_contract(),
+    )
+    before = deepcopy(state)
+    report = build_proof_accounting(state, proof_exclusions(first["position_id"]))
+    assert report["excluded_diagnostic"]["position_count"] == 1
+    assert report["excluded_diagnostic"]["realized_paper_tp_usd"] == pytest.approx(0.36)
+    assert report["included"]["position_count"] == 1
+    assert report["included"]["realized_paper_tp_usd"] == 0
+    assert report["paper_state_mutations"] == report["live_order_mutations"] == 0
+    assert state == before
+    assert second["position_id"] not in report["excluded_position_ids"]
 
 
 def test_simultaneous_open_positions_keep_separate_marks_and_official_results() -> None:

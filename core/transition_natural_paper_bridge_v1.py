@@ -14,6 +14,8 @@ import json
 import math
 from typing import Any, Iterable, Mapping
 
+from core.transition_exact_next_semantics_v1 import exact_next_is_adjacent
+
 
 SCHEMA_VERSION = "transition_natural_paper_bridge_v1"
 STATE_SCHEMA = "transition_natural_paper_bridge_state_v1"
@@ -161,6 +163,8 @@ def _card_candidate(card: Mapping[str, Any], boundary: datetime | None) -> tuple
         or str(reached.get("reached_event_id") or "") != str(card.get("source_request_id") or "")
     ):
         return None, "CARD_ECONOMIC_IDENTITY_MISMATCH"
+    if not exact_next_is_adjacent(reached.get("reached_value"), exact):
+        return None, "EXACT_NEXT_MARKET_MISSING"
     if (
         generation != str(book.get("capture_generation_id") or "")
         or token != str(book.get("token_id") or "")
@@ -367,6 +371,74 @@ def process_lifecycle_event(
     updated["receipts"].append(receipt)
     updated["integrity_sha256"] = _digest({k: v for k, v in updated.items() if k != "integrity_sha256"})
     return updated, receipt
+
+
+def build_proof_accounting(
+    state: Mapping[str, Any], exclusions: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Summarize paper evidence without treating semantic mismatches as proof.
+
+    The immutable paper state and its lifecycle continue unchanged. This view
+    only separates rows that cannot support strategy-profit claims because the
+    frozen P(next) target was not the adjacent native degree.
+    """
+
+    _validate_state(state)
+    safety = _mapping(exclusions.get("safety"))
+    if (
+        exclusions.get("schema_version") != "transition_v2_paper_proof_exclusions_v1"
+        or exclusions.get("status") != "FROZEN_PROOF_ONLY"
+        or safety.get("paper_state_rewritten") is not False
+        or safety.get("lifecycle_changed") is not False
+        or safety.get("trading_logic_changed") is not False
+    ):
+        raise ValueError("PAPER_PROOF_EXCLUSIONS_CONTRACT_INVALID")
+    excluded = {
+        str(row.get("position_id") or ""): dict(row)
+        for row in exclusions.get("positions") or []
+        if isinstance(row, Mapping) and row.get("eligible_for_strategy_profit_proof") is False
+    }
+    positions = _mapping(state.get("positions"))
+    unknown = sorted(set(excluded) - set(positions))
+    if unknown:
+        raise ValueError("PAPER_PROOF_EXCLUSION_POSITION_UNKNOWN")
+
+    def totals(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
+        realized = [
+            float(value) for row in rows
+            if (value := _number(row.get("realized_paper_tp_usd"))) is not None
+        ]
+        marks = [
+            float(value) for row in rows
+            if (value := _number(row.get("open_mark_usd"))) is not None
+        ]
+        official = []
+        for row in rows:
+            value = _number(_mapping(row.get("official_settlement")).get("official_hold_result_usd"))
+            if value is not None:
+                official.append(float(value))
+        return {
+            "position_count": len(rows),
+            "entry_cost_usd": sum(float(row.get("entry_total_cost_usd") or 0.0) for row in rows),
+            "realized_paper_tp_count": len(realized),
+            "realized_paper_tp_usd": sum(realized),
+            "open_mark_count": len(marks),
+            "open_mark_usd": sum(marks),
+            "official_settlement_count": len(official),
+            "official_hold_result_usd": sum(official),
+        }
+
+    included_rows = [row for key, row in positions.items() if key not in excluded]
+    excluded_rows = [row for key, row in positions.items() if key in excluded]
+    return {
+        "schema_version": "transition_v2_paper_proof_accounting_v1",
+        "exclusion_contract_id": exclusions.get("contract_id"),
+        "included": totals(included_rows),
+        "excluded_diagnostic": totals(excluded_rows),
+        "excluded_position_ids": sorted(excluded),
+        "paper_state_mutations": 0,
+        "live_order_mutations": 0,
+    }
 
 
 def run_disabled_canaries(

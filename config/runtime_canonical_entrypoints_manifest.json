@@ -137,6 +137,10 @@
       "sha256": "0f49f9528f869a9e66b4cd267701526d49ca1082b92340b30e66254b528fffae"
     },
     {
+      "path": "config/transition_v2_paper_proof_exclusions_v1.json",
+      "sha256": "c1e0caff5ce147f0b4d4cb190e1d8947644b1d8e9222c42eb0c74c89e7bc8fdc"
+    },
+    {
       "path": "config/transition_v2_single_natural_canary_proof_v1.json",
       "sha256": "52c57bc40f53ae41dd3265ef2bb21c026d5e6708d8b3992e794adc27e1a1f15b"
     },
@@ -257,12 +261,24 @@
       "sha256": "0f804c560787efc82e982901380c6bb6c9d8f366763a44c4218b3ac7c5e717d0"
     },
     {
+      "path": "core/transition_canary_readiness_v2.py",
+      "sha256": "2d81dc5f147cade1587302c68f87166d7f8817918fdff33d9432621b2c260f39"
+    },
+    {
+      "path": "core/transition_dataset_v2.py",
+      "sha256": "0d34a5fad989565fd8141bfa1115df2b5aa0ed3459a8345c2f7d863265ba0b42"
+    },
+    {
       "path": "core/transition_dataset_adapters_v2.py",
       "sha256": "9d50fc1a690f1c8fa8115a9262e319af2d085ac7cbdca185ee9e03dfa35da64d"
     },
     {
+      "path": "core/transition_exact_next_semantics_v1.py",
+      "sha256": "f75dad21417ecc6a62474efc70678d3369d372065710e7e247b0a03038218a76"
+    },
+    {
       "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "f072b53bd52577c9c68538f267bb417229c23537605bd85f4fe30e6f74062307"
+      "sha256": "03aa27152fefe27586b31832462840844e22001187a719d84dd9badcc5c1e97b"
     },
     {
       "path": "core/transition_shadow_observer_v1.py",
@@ -926,7 +942,7 @@
     },
     {
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
-      "sha256": "7c53625862d3d27f8a9e28949be2de6260aa776f7243a724a9368f8abe352dd3"
+      "sha256": "ae0a3a635c1ca4d6cc1801c039954fc274781319f5bbdbf4ab78f1a7fe52d20e"
     },
     {
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.timer",
@@ -1796,7 +1812,7 @@
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",
-      "sha256": "448b1addf9c4aec3c3085613bac42cd43d5faa4b200ff3983d4dee53b1c3e5e7"
+      "sha256": "0bb75148b4759ab966f10707943f44bd656a6fd32d5647f8b4251c1823dc37f9"
     },
     {
       "path": "work/run_transition_natural_paper_lifecycle_v1.py",

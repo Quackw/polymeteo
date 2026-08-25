@@ -1,0 +1,31 @@
+{
+  "schema_version": "transition_v2_paper_proof_exclusions_v1",
+  "contract_id": "TRANSITION_V2_ADJACENT_DEGREE_PROOF_EXCLUSIONS_V1_20260825T091550Z",
+  "status": "FROZEN_PROOF_ONLY",
+  "frozen_at_utc": "2026-08-25T09:15:50Z",
+  "reason_code": "PNEXT_TARGET_NOT_ADJACENT",
+  "positions": [
+    {"station":"KATL","local_date":"2026-08-24","position_id":"36b63e6ac5fe57e2a765003145665a82e0cea446801aa2d9118f2eda16fc39fa","card_id":"380064b3f415ebf69678c191c302abda76360dd819eca8727f4b1007f6f4adbe","reached_value":90.0,"observed_bucket_label":"92","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"KAUS","local_date":"2026-08-24","position_id":"d58e5973313bb522332622919afa4d1a875a291417f2ee60ce9869c8e131c92a","card_id":"a0dffe2a0dee9907121c4132b4f07775a6af5560343d55d502ca9879e316c13c","reached_value":96.0,"observed_bucket_label":"98","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"KHOU","local_date":"2026-08-24","position_id":"20a72b38a4b07090d7c83d7f01f7e6f74bd44131da230fd5224ac26bca50bddc","card_id":"9a0f5b49c3d46896013cc4c34650745cd4d805b6d19d09263cc995f7a9263dcb","reached_value":94.0,"observed_bucket_label":"96","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"KMIA","local_date":"2026-08-24","position_id":"698686e96a0881d05036a49bb6ec4e7bc682c37a29a28e74390fa235618532f2","card_id":"64f2f85fb629a5bfab076c83dab9c74a8ad11589ca2f859a13b6345b904eac3a","reached_value":90.0,"observed_bucket_label":"92","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"KSEA","local_date":"2026-08-24","position_id":"6af99be8cf7b1537776a22e1e120d249f270c0652565007e39167961f3b1967f","card_id":"005d17ca569513ec6f6c8b4b439ee8448ee7f917f7adb0b6813300aff89cafb4","reached_value":65.0,"observed_bucket_label":"68","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"KSFO","local_date":"2026-08-24","position_id":"a97276a9e842eafeb29e316d860beec5af240ee73386466e541c36d36332b9ce","card_id":"ecb3abfd9b2d31141c3c33a66dce581f79a38298a0c176275309601194d1c9f3","reached_value":68.0,"observed_bucket_label":"70","status_at_audit":"CLOSED_TP","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"EHAM","local_date":"2026-08-25","position_id":"0b139ad88f908d406da42d0d881f72a0d283ef1666613d71101700184a3f2c3e","card_id":"3b424033f9d5f3c6257f02a53e81b77e38adf5f5c319906ac36be934eff9a10d","reached_value":17.0,"observed_bucket_label":"21","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"EPWA","local_date":"2026-08-25","position_id":"271010bfca3501caf413dc8c9d61920b5f5f111675c1a22681b4b45f673686e5","card_id":"f9f1be4c670cd957c52a9e6aa853f1f4a305c9d4bc50b5b0c6579dbe5ef699e9","reached_value":13.0,"observed_bucket_label":"18","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"FACT","local_date":"2026-08-25","position_id":"75fa1326e13a0c0a7971921e536da133e4d606e1e46d345f194eb2fad39ff6b8","card_id":"d3c1f7de34638772f04629a5eeb181407a8ba6bbed51a997ac1972ea9a3c5eb7","reached_value":14.0,"observed_bucket_label":"16","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"LLBG","local_date":"2026-08-25","position_id":"2c84807c4c072a4f4476c3b3a50e8de0f5316071ca51df8bb8d39f4d567bcd07","card_id":"edc67ecf903657f4b5599b22458c7b165308fdda2afa02842bc7a55058650220","reached_value":27.0,"observed_bucket_label":"30","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"LTAC","local_date":"2026-08-25","position_id":"fccb869be860f2ab9bd1b04914b52d7594341c2adf6bc0d6bdb4a30fffd13c90","card_id":"d9cdc3cd1d2f8e01ae295af1d4237d65b72ae09f3c5c5cea3d770fbe6f0a2fbd","reached_value":24.0,"observed_bucket_label":"27","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"WMKK","local_date":"2026-08-25","position_id":"a305aeb583c2eb8101708dcc14bfef3efb1fc49ca57fe162eb13d42f1fe67b06","card_id":"df9c471ac16806f4fa8b9dbe4c6e8328a2625b0db12dc8d56ce637a85080cbbf","reached_value":28.0,"observed_bucket_label":"30","status_at_audit":"OPEN","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false},
+    {"station":"ZUUU","local_date":"2026-08-25","position_id":"1459c78d5129a94f2729d911153888e6115a7f14849fbf97b939900018ea0861","card_id":"109a7afa229691f7373833d18a4cd2f28369d781c62aca901b0e29eb6d4936e1","reached_value":29.0,"observed_bucket_label":"31","status_at_audit":"PAPER_FILLED","reason_code":"PNEXT_TARGET_NOT_ADJACENT","eligible_for_strategy_profit_proof":false}
+  ],
+  "safety": {
+    "paper_state_rewritten": false,
+    "lifecycle_changed": false,
+    "trading_logic_changed": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  }
+}

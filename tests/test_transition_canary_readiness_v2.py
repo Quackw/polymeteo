@@ -257,6 +257,34 @@ def test_book_generation_mismatch_never_becomes_executable() -> None:
     assert card["stages"]["execution"]["status"] == "NO_EVIDENCE"
 
 
+def test_far_market_never_becomes_exact_next_or_value_card() -> None:
+    value = executable_bundle()
+    scored = receipt(value)
+    role = value["atomic_probability_passport"]["events"][0]["ladder_roles"][
+        "higher_step_1_yes"
+    ]
+    role["bucket_label"] = "37"
+    scored["exact_next"] = {
+        **scored["exact_next"],
+        "bucket_label": "37",
+        "bucket_bounds": {"low": 36.5, "high": 37.5},
+    }
+    for output in scored["probability_outputs"]:
+        output["exact_next"] = dict(scored["exact_next"])
+    scored["source_bundle_sha256"] = __import__(
+        "core.transition_canary_readiness_v2", fromlist=["_digest"]
+    )._digest(value)
+    card = build_canary1_card(
+        value, scored, registry_with_value_policy(),
+        weather_decisions=[heating_decision(value, scored)],
+        execution_contract=execution_contract(), value_policy=value_policy(),
+    )
+    assert card["status"] == "PARTIAL"
+    assert card["stages"]["exact_next"]["reason_code"] == "EXACT_NEXT_MARKET_MISSING"
+    assert card["stages"]["book"]["status"] == "NO_EVIDENCE"
+    assert card["stages"]["value"]["status"] == "NO_EVIDENCE"
+
+
 def test_current_readiness_is_blocked_without_20_canary2_and_value_policy() -> None:
     value = executable_bundle()
     card = build_canary1_card(value, receipt(value), registry())
