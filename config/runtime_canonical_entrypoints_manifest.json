@@ -129,10 +129,6 @@
       "sha256": "761ff338b6a2e504827fd0c25926d6534ceb82bea33854772aaddfad09e6df19"
     },
     {
-      "path": "config/transition_v2_reached_multi_degree_advance_boundary_v1.json",
-      "sha256": "39482009759e921d9e570f1dba4649a936a4c82cb4498d9f88df28cb619770b4"
-    },
-    {
       "path": "config/transition_v2_natural_paper_bridge_multi_v1.json",
       "sha256": "dbc2a75cd1c2c8b5994955e1b65d4152dd6b4ac727e0d12ed5f46630a5e2b94c"
     },
@@ -145,8 +141,16 @@
       "sha256": "0f49f9528f869a9e66b4cd267701526d49ca1082b92340b30e66254b528fffae"
     },
     {
+      "path": "config/transition_v2_owner_blocked_shadow_v1.json",
+      "sha256": "c5c2c85dfcdd8349137d77c586e4539f6775bb83461153a1f0dbaff2fad266f5"
+    },
+    {
       "path": "config/transition_v2_paper_proof_exclusions_v1.json",
       "sha256": "c1e0caff5ce147f0b4d4cb190e1d8947644b1d8e9222c42eb0c74c89e7bc8fdc"
+    },
+    {
+      "path": "config/transition_v2_reached_multi_degree_advance_boundary_v1.json",
+      "sha256": "39482009759e921d9e570f1dba4649a936a4c82cb4498d9f88df28cb619770b4"
     },
     {
       "path": "config/transition_v2_single_natural_canary_proof_v1.json",
@@ -273,24 +277,28 @@
       "sha256": "2d81dc5f147cade1587302c68f87166d7f8817918fdff33d9432621b2c260f39"
     },
     {
-      "path": "core/transition_dataset_v2.py",
-      "sha256": "bf55fe265b92c4df88fef0bba32f64d40368f0e4fc6e332044476ac0882727e3"
-    },
-    {
       "path": "core/transition_dataset_adapters_v2.py",
       "sha256": "116a18d4244ff2d31525b2a84c3af354c96f8c5112f7b2e9cc8443b229b88962"
+    },
+    {
+      "path": "core/transition_dataset_v2.py",
+      "sha256": "bf55fe265b92c4df88fef0bba32f64d40368f0e4fc6e332044476ac0882727e3"
     },
     {
       "path": "core/transition_exact_next_semantics_v1.py",
       "sha256": "8859ca0cdca6b5bb54fae6dd09d59689afc86aba3dcd76ba644654740c2ad730"
     },
     {
-      "path": "core/transition_reached_advance_v1.py",
-      "sha256": "9f14c3cbe316c018f86c011d9558423a147198255ec5e64585bbc8fc6c903b19"
+      "path": "core/transition_natural_paper_bridge_v1.py",
+      "sha256": "4785370f061f5c127cbb97d5a7e33515b41a588c0118179edbfd04a9d24c6824"
     },
     {
-      "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "03aa27152fefe27586b31832462840844e22001187a719d84dd9badcc5c1e97b"
+      "path": "core/transition_owner_blocked_shadow_v1.py",
+      "sha256": "790a8d68ab4e9cb0534c2ad64addfe791cf3bca51ee6b104fa188a09ad278cb9"
+    },
+    {
+      "path": "core/transition_reached_advance_v1.py",
+      "sha256": "9f14c3cbe316c018f86c011d9558423a147198255ec5e64585bbc8fc6c903b19"
     },
     {
       "path": "core/transition_shadow_observer_v1.py",
@@ -959,6 +967,22 @@
     {
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.timer",
       "sha256": "3ea6d469da68b7cd60674e2cb1e8860a6fabaad83942d41025b6e8b131f96c6a"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.service",
+      "sha256": "3533eb9c4af34ccd927e7174765ce6ebd4d3f5558ba906368eed344e6515f386"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.timer",
+      "sha256": "285adc0171518226e8918ba9b3d7e1b64e5b54bc381763be906bbf869990a089"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.service",
+      "sha256": "c41567ca4fb73ad56e288edd162156e6dc8e3278d612478e48f720d9b7dba5ec"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.timer",
+      "sha256": "4210b8585b894dbf76cbb4cf05a9028eb914f3de3e276df580d360f6dad719fb"
     },
     {
       "path": "deploy/systemd/weather-transition-v2-shadow-observer-v1.path",
@@ -1829,6 +1853,14 @@
     {
       "path": "work/run_transition_natural_paper_lifecycle_v1.py",
       "sha256": "bdbd2ecf05350272e77c1c3934599a982ad2a25eb43426e3d80a012df3e150b0"
+    },
+    {
+      "path": "work/run_transition_owner_blocked_shadow_lifecycle_v1.py",
+      "sha256": "9058cb1d6bcb72cec6775fc4e772ba9bb2c16dcbaf87ede211dab0973f3202b1"
+    },
+    {
+      "path": "work/run_transition_owner_blocked_shadow_v1.py",
+      "sha256": "b7b70a23c6533161d9697cee764264a1cf9737b2eb480437244529da1587d74d"
     },
     {
       "path": "work/run_transition_shadow_observer_v1.py",

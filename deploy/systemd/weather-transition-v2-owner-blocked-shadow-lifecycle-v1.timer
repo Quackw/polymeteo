@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh owner-blocked exact-token shadow lifecycle
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=2min
+RandomizedDelaySec=10s
+AccuracySec=5s
+Persistent=true
+Unit=weather-transition-v2-owner-blocked-shadow-lifecycle-v1.service
+
+[Install]
+WantedBy=timers.target

@@ -1,5 +1,30 @@
 # Current Handoff
 
+## 2026-08-25 — Transition V2 OWNER_BLOCKED_SHADOW active
+
+- Boundary `TRANSITION_V2_OWNER_BLOCKED_SHADOW_V1_20260825T102500Z` keeps
+  `1 station-day = 1 economic owner` unchanged and records a later alternative
+  only when the main bridge rejection is solely
+  `STATION_DAY_OWNER_ALREADY_EXISTS`.
+- The same ordinary card eligibility is revalidated: reached, exact-next,
+  token, generation, causal book, executable entry, fee and FULL value must
+  all remain proven. Other rejection reasons create no shadow.
+- Exact-token lifecycle reuses the existing executable TP25 contract. Open
+  mark, realized shadow TP, NEXT_REACHED and official settlement are separate;
+  overlapping shadow PnL is never included in main proof PnL.
+- A-G and adjacent tests `86 passed`; full suite `6,162 passed`, `29 skipped`,
+  `180` subtests, failures `0`. Runtime identity `250/250 PROVEN`.
+- Server68 main owners/positions are unchanged at `40/40`; shadow layer is
+  `ACTIVE`, current forward shadow positions `0`, all mutation counters `0`.
+  Server174 and live/orders/risk/Telegram were untouched/off.
+- Historical read-only audit: `217` owner-blocked receipts, `187` causally
+  revalidated entry cards, `30` non-adjacent rejects, backfilled positions `0`;
+  historical PnL remains `INSUFFICIENT_CAUSAL_EVIDENCE`.
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-owner-blocked-shadow-v1-20260825T102500Z`.
+  Proof:
+  `docs/TRANSITION_V2_OWNER_BLOCKED_SHADOW_V1_2026-08-25.md`.
+
 ## 2026-08-25 — Transition V2 multi-degree reached advance installed
 
 - Boundary `TRANSITION_V2_REACHED_MULTI_DEGREE_ADVANCE_V1_20260825T100114Z`

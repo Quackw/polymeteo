@@ -1,0 +1,22 @@
+{
+  "schema_version": "transition_owner_blocked_shadow_contract_v1",
+  "contract_id": "TRANSITION_V2_OWNER_BLOCKED_SHADOW_V1_20260825T102500Z",
+  "status": "ACTIVE_OWNER_BLOCKED_SHADOW",
+  "activated_at_utc": "2026-08-25T10:25:00Z",
+  "owner_rule": "ONE_STATION_DAY_ONE_ECONOMIC_OWNER_UNCHANGED",
+  "shadow_only": true,
+  "paper_entry_allowed": false,
+  "creation_condition": "SOLE_MAIN_REJECTION_STATION_DAY_OWNER_ALREADY_EXISTS",
+  "entry_book_policy": "USE_PROVEN_CANARY_CARD_EXACT_TOKEN_BOOK_NO_FALLBACK",
+  "lifecycle_policy": "EXISTING_EXACT_TOKEN_TP25_EXECUTION_CONTRACT",
+  "overlapping_positions_summed_as_strategy_profit": false,
+  "safety": {
+    "main_owner_mutations": false,
+    "main_position_mutations": false,
+    "main_pnl_influence": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_sent": false
+  }
+}

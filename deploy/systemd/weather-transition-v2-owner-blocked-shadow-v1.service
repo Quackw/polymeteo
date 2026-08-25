@@ -1,0 +1,15 @@
+[Unit]
+Description=Polymeteo Transition V2 owner-blocked alternatives (shadow only)
+After=weather-transition-v2-natural-paper-bridge-v1.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-transition-v2-owner-blocked-shadow-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-transition-v2-owner-blocked-shadow-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_transition_owner_blocked_shadow_v1.py --card-journal /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1/cards.jsonl --bridge-receipt-journal /opt/weather-hunt/state/server68/outputs/transition_v2_natural_paper_bridge_v1/receipts.jsonl --main-state /opt/weather-hunt/state/server68/outputs/transition_v2_natural_paper_bridge_v1/state.json --contract /opt/weather-hunt/new-chat/config/transition_v2_owner_blocked_shadow_v1.json --shadow-state /opt/weather-hunt/state/server68/outputs/transition_v2_owner_blocked_shadow_v1/state.json --shadow-receipt-journal /opt/weather-hunt/state/server68/outputs/transition_v2_owner_blocked_shadow_v1/receipts.jsonl --lifecycle-journal /opt/weather-hunt/state/server68/outputs/transition_v2_owner_blocked_shadow_v1/lifecycle.jsonl --report /opt/weather-hunt/state/server68/outputs/transition_v2_owner_blocked_shadow_v1/latest.json
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=128M
+NoNewPrivileges=true

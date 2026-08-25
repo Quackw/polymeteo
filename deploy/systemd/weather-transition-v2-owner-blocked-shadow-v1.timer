@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh Transition V2 owner-blocked shadow alternatives
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=20s
+AccuracySec=10s
+Persistent=true
+Unit=weather-transition-v2-owner-blocked-shadow-v1.service
+
+[Install]
+WantedBy=timers.target

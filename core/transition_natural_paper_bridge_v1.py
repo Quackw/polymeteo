@@ -81,6 +81,11 @@ def _validate_state(state: Mapping[str, Any]) -> None:
         raise ValueError("BRIDGE_STATE_INTEGRITY_INVALID")
 
 
+def validate_state(state: Mapping[str, Any]) -> None:
+    """Public read-only validation hook for strictly separated observers."""
+    _validate_state(state)
+
+
 def _contract_mode(contract: Mapping[str, Any]) -> tuple[str, datetime | None]:
     if contract.get("schema_version") != CONTRACT_SCHEMA:
         raise ValueError("BRIDGE_CONTRACT_SCHEMA_INVALID")
@@ -216,6 +221,13 @@ def _card_candidate(card: Mapping[str, Any], boundary: datetime | None) -> tuple
     }, "ELIGIBLE_FULL_CONTROL_CARD"
 
 
+def card_candidate(
+    card: Mapping[str, Any], boundary: datetime | None,
+) -> tuple[dict[str, Any] | None, str]:
+    """Expose the exact paper eligibility projection without mutating state."""
+    return _card_candidate(card, boundary)
+
+
 def process_card(
     card: Mapping[str, Any], state: Mapping[str, Any], contract: Mapping[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -279,6 +291,12 @@ def process_card(
         "economic_action": economic_action,
         "model_role": "FULL_CONTROL",
         "simplified_shadow_economic_influence": False,
+        "source_request_id": candidate.get("source_request_id") if candidate else None,
+        "economic_event_id": candidate.get("economic_event_id") if candidate else None,
+        "blocked_owner_id": (
+            updated["owners"].get(candidate["economic_event_id"])
+            if candidate and reason == "STATION_DAY_OWNER_ALREADY_EXISTS" else None
+        ),
     }
     updated["receipts"].append(receipt)
     updated["integrity_sha256"] = _digest({k: v for k, v in updated.items() if k != "integrity_sha256"})
