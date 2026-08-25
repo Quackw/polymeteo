@@ -254,7 +254,7 @@
     },
     {
       "path": "core/source_divergence_shadow_v1.py",
-      "sha256": "bd10ed381ea58604535d3a6a9ac6a0cf8dfac1ded32d2900b6fc8b5c0242c878"
+      "sha256": "3fdece70b68930c98bc1e1a29dba489c293208824fc329076920be2615da56a5"
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
@@ -1900,7 +1900,7 @@
     },
     {
       "path": "work/run_source_divergence_shadow_v1.py",
-      "sha256": "a0db8fb91d74f60e7e238973429ffd68c6bc6af1bb875b374b6569a5c2d3a95f"
+      "sha256": "a78576d087b3a18ef67dac44522bff36eac7d95f810a403260ceb3e661129530"
     },
     {
       "path": "work/run_opportunity_lifecycle_compact_v1.py",

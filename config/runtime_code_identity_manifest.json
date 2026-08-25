@@ -27,7 +27,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "2ef77bafaaba6afe68ff9a326d33c2a54c8d25b9a3982acdf8b7be85b135b5d2"
+      "sha256": "f50b4630252e77e215c0adb129e0274b8631ac6606d52f0c74c3c54b92ced265"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -161,7 +161,7 @@
     },
     {
       "path": "core/source_divergence_shadow_v1.py",
-      "sha256": "bd10ed381ea58604535d3a6a9ac6a0cf8dfac1ded32d2900b6fc8b5c0242c878"
+      "sha256": "3fdece70b68930c98bc1e1a29dba489c293208824fc329076920be2615da56a5"
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
@@ -1143,7 +1143,7 @@
     },
     {
       "path": "work/run_source_divergence_shadow_v1.py",
-      "sha256": "a0db8fb91d74f60e7e238973429ffd68c6bc6af1bb875b374b6569a5c2d3a95f"
+      "sha256": "a78576d087b3a18ef67dac44522bff36eac7d95f810a403260ceb3e661129530"
     },
     {
       "path": "work/run_transition_calibration_edge_v1.py",

@@ -17,7 +17,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.source_divergence_shadow_v1 import (
-    advance_event, authoritative_value, build_report, fast_value, mapping,
+    advance_event, authoritative_value, build_report, comparison_semantics,
+    fast_source_identity, fast_value, independent_case_key, instant, mapping,
     new_state, normalize_book, open_event, seal_state, select_relevant_markets,
     source_identities, validate_contract, validate_state,
 )
@@ -80,6 +81,20 @@ def run(*, wu_current_path: Path, authority_audit_path: Path, source_contract_pa
     boundary = validate_contract(contract)
     state = read_json(state_path) if state_path.exists() else new_state(contract)
     validate_state(state, contract)
+    state.setdefault("case_index", {})
+    for event_id, row in mapping(state.get("events")).items():
+        key = str(row.get("independent_case_key") or "")
+        if not key:
+            identity = mapping(row.get("market_identity"))
+            key = independent_case_key(
+                str(row.get("station") or ""), str(row.get("local_date") or ""),
+                str(identity.get("event_slug") or ""),
+            )
+            row["independent_case_key"] = key
+            row["proof_eligible"] = False
+            row["evidence_scope"] = "PRE_GAP_IDENTITY_DIAGNOSTIC"
+        if key and row.get("proof_eligible") is True:
+            state["case_index"].setdefault(key, event_id)
     wu = read_json(wu_current_path)
     authorities = authority_rows(read_json(authority_audit_path))
     contracts = contract_rows(read_json(source_contract_path))
@@ -92,21 +107,67 @@ def run(*, wu_current_path: Path, authority_audit_path: Path, source_contract_pa
         fast = mapping(stations.get(station))
         source_contract = mapping(contracts.get(key))
         identity_status, identity_reason = source_identities(fast, authority, source_contract)
+        fast_identity_status, fast_identity_reason, fast_identity_evidence = fast_source_identity(
+            fast, station=station, local_date=local_date,
+            unit=str(authority.get("market_unit") or "").upper(),
+        )
+        semantic_status, semantic_reason, semantic_evidence = comparison_semantics(
+            fast, authority, source_contract,
+        )
         fast_max, auth_max = fast_value(fast), authoritative_value(authority)
         first_seen = str(fast.get("effective_local_day_max_first_seen_utc") or fast.get("observed_at_utc") or "")
         observation_key = f"{station}|{local_date}|{fast_max}|{first_seen}"
+        case_key = independent_case_key(station, local_date, slug)
+        raw_evidence = {
+            "fast_identity": fast_identity_evidence,
+            "comparison_semantics": semantic_evidence,
+            "fast_value": fast_max, "authoritative_value": auth_max,
+            "event_slug": slug,
+        }
         if not fast or not first_seen:
             continue
-        first_dt = datetime.fromisoformat(first_seen.replace("Z", "+00:00")).astimezone(timezone.utc)
+        first_dt = instant(first_seen)
+        if first_dt is None:
+            identity_status = fast_identity_status = "FAST_SOURCE_IDENTITY_UNPROVEN"
+            identity_reason = fast_identity_reason = "fast_first_seen_clock_unproven"
+            first_dt = now_dt
         if first_dt <= boundary or observation_key in set(state.get("processed_observation_keys") or []):
             continue
-        if identity_status != "PROVEN" or fast_max is None or auth_max is None or fast_max <= auth_max:
+        existing_event_id = str(mapping(state.get("case_index")).get(case_key) or "")
+        if existing_event_id:
+            existing = state["events"][existing_event_id]
+            existing.setdefault("fast_updates", []).append({
+                "observation_key": observation_key, "recorded_at_utc": now,
+                "raw_evidence": raw_evidence, "proof_case_created": False,
+            })
+            receipts.append({
+                "schema_version": "source_divergence_shadow_receipt_v1",
+                "observation_key": observation_key, "event_id": existing_event_id,
+                "independent_case_key": case_key, "status": "OBSERVATION_ONLY",
+                "reason_code": "REPEATED_FAST_UPDATE_SAME_INDEPENDENT_CASE",
+                "raw_evidence": raw_evidence, "trading_mutations": 0,
+            })
+            state.setdefault("processed_observation_keys", []).append(observation_key)
+            continue
+        if (
+            identity_status != "PROVEN" or fast_identity_status != "PROVEN"
+            or semantic_status != "PROVEN" or fast_max is None or auth_max is None
+            or fast_max <= auth_max
+        ):
+            reason_code = (
+                fast_identity_status if fast_identity_status != "PROVEN" else
+                semantic_status if semantic_status != "PROVEN" else
+                identity_status if identity_status != "PROVEN" else
+                "NO_FAST_ABOVE_AUTHORITATIVE"
+            )
             receipts.append({
                 "schema_version": "source_divergence_shadow_receipt_v1",
                 "observation_key": observation_key,
                 "status": "OBSERVATION_ONLY",
-                "reason_code": identity_status if identity_status != "PROVEN" else "NO_FAST_ABOVE_AUTHORITATIVE",
-                "diagnostic": identity_reason,
+                "reason_code": reason_code,
+                "diagnostic": fast_identity_reason if fast_identity_status != "PROVEN" else
+                semantic_reason if semantic_status != "PROVEN" else identity_reason,
+                "raw_evidence": raw_evidence,
                 "trading_mutations": 0,
             })
             state.setdefault("processed_observation_keys", []).append(observation_key)
@@ -120,6 +181,7 @@ def run(*, wu_current_path: Path, authority_audit_path: Path, source_contract_pa
             divergence = open_event(fast=fast, authority=authority, source_contract=source_contract,
                                     snapshots=books, opened_at_utc=now)
             state.setdefault("events", {})[divergence["event_id"]] = divergence
+            state.setdefault("case_index", {})[case_key] = divergence["event_id"]
             status, reason = "SOURCE_DIVERGENCE_OPEN", "FAST_ABOVE_AUTHORITATIVE_ATOMIC_BOOK_PROVEN"
             event_id = divergence["event_id"]
         except Exception as exc:
@@ -127,7 +189,9 @@ def run(*, wu_current_path: Path, authority_audit_path: Path, source_contract_pa
         receipts.append({
             "schema_version": "source_divergence_shadow_receipt_v1",
             "observation_key": observation_key, "event_id": event_id,
+            "independent_case_key": case_key,
             "status": status, "reason_code": reason, "trading_mutations": 0,
+            "raw_evidence": raw_evidence,
         })
         state.setdefault("processed_observation_keys", []).append(observation_key)
 

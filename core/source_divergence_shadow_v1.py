@@ -79,6 +79,7 @@ def new_state(contract: Mapping[str, Any]) -> dict[str, Any]:
         "contract_id": contract.get("contract_id"),
         "activated_at_utc": boundary.isoformat(),
         "events": {},
+        "case_index": {},
         "processed_observation_keys": [],
     }
     state["integrity_sha256"] = state_digest(state)
@@ -101,18 +102,79 @@ def validate_state(state: Mapping[str, Any], contract: Mapping[str, Any]) -> Non
         raise ValueError("SOURCE_DIVERGENCE_SHADOW_STATE_INVALID")
 
 
+def fast_source_identity(fast: Mapping[str, Any], *, station: str,
+                         local_date: str, unit: str) -> tuple[str, str, dict[str, Any]]:
+    observed = instant(fast.get("observed_at_utc"))
+    source_epoch = number(fast.get("obs_epoch"))
+    source_time = (
+        datetime.fromtimestamp(source_epoch, tz=timezone.utc)
+        if source_epoch is not None else None
+    )
+    evidence = {
+        "provider": "WU",
+        "station": str(fast.get("station") or "").upper(),
+        "variable": "daily_max_temperature",
+        "unit": str(fast.get("native_unit") or "").upper(),
+        "local_date": str(
+            fast.get("market_date") or fast.get("observed_local_date") or ""
+        ),
+        "observed_at_utc": fast.get("observed_at_utc"),
+        "source_timestamp_epoch": source_epoch,
+        "source_timestamp_at_utc": source_time.isoformat() if source_time else None,
+    }
+    valid = (
+        evidence["station"] == station
+        and evidence["local_date"] == local_date
+        and evidence["unit"] == unit
+        and "wunderground" in str(fast.get("source") or "").lower()
+        and observed is not None
+        and source_time is not None
+        and abs((observed - source_time).total_seconds()) <= 5
+    )
+    return (
+        ("PROVEN", "fast_provider_station_variable_unit_date_and_source_clock_exact", evidence)
+        if valid else
+        ("FAST_SOURCE_IDENTITY_UNPROVEN", "fast_provider_station_variable_unit_date_or_source_clock_unproven", evidence)
+    )
+
+
+def comparison_semantics(fast: Mapping[str, Any], authority: Mapping[str, Any],
+                         source_contract: Mapping[str, Any]) -> tuple[str, str, dict[str, Any]]:
+    fast_max, auth_max = fast_value(fast), authoritative_value(authority)
+    rule = str(source_contract.get("passport_bucket_rule") or "")
+    unit = str(authority.get("market_unit") or "").upper()
+    whole_degree = (
+        rule == "reported_whole_degree"
+        and fast_max is not None and auth_max is not None
+        and float(fast_max).is_integer() and float(auth_max).is_integer()
+    )
+    evidence = {
+        "station": str(authority.get("station") or "").upper(),
+        "local_date": str(authority.get("local_date") or ""),
+        "variable": "daily_max_temperature",
+        "unit": unit,
+        "market_bucket_rule": rule,
+        "fast_native_value": fast_max,
+        "authoritative_native_value": auth_max,
+        "comparison_values": [fast_max, auth_max],
+    }
+    if whole_degree:
+        return "PROVEN", "same_station_day_variable_unit_and_whole_degree_bucket_semantics", evidence
+    return "VALUE_SEMANTICS_UNPROVEN", "rounding_or_market_bucket_semantics_not_exact", evidence
+
+
+def independent_case_key(station: str, local_date: str, event_slug: str) -> str:
+    return f"{station.upper()}|{local_date}|{event_slug}"
+
+
 def source_identities(fast: Mapping[str, Any], authority: Mapping[str, Any],
                       source_contract: Mapping[str, Any]) -> tuple[str, str]:
     station = str(authority.get("station") or "").upper()
     local_date = str(authority.get("local_date") or "")
     unit = str(authority.get("market_unit") or "").upper()
     auth = mapping(authority.get("source_authority"))
-    fast_ok = (
-        str(fast.get("station") or "").upper() == station
-        and str(fast.get("market_date") or fast.get("observed_local_date") or "") == local_date
-        and str(fast.get("native_unit") or "").upper() == unit
-        and str(fast.get("source") or "").lower().find("wunderground") >= 0
-        and instant(fast.get("observed_at_utc")) is not None
+    fast_status, fast_reason, _fast_evidence = fast_source_identity(
+        fast, station=station, local_date=local_date, unit=unit,
     )
     authoritative_ok = (
         source_contract.get("settlement_identity_ready") is True
@@ -130,8 +192,8 @@ def source_identities(fast: Mapping[str, Any], authority: Mapping[str, Any],
         and str(auth.get("intraday_native_unit") or "").upper() == unit
         and auth.get("retained_high_water_identity_proven") is True
     )
-    if not fast_ok:
-        return "SOURCE_IDENTITY_UNPROVEN", "fast_provider_station_variable_unit_or_date_unproven"
+    if fast_status != "PROVEN":
+        return fast_status, fast_reason
     if not authoritative_ok:
         return "SOURCE_IDENTITY_UNPROVEN", "authoritative_provider_station_variable_unit_or_date_unproven"
     provider = str(source_contract.get("polymarket_resolution_family") or "")
@@ -216,9 +278,22 @@ def open_event(*, fast: Mapping[str, Any], authority: Mapping[str, Any],
     first_seen = str(fast.get("effective_local_day_max_first_seen_utc") or fast.get("observed_at_utc") or "")
     event_id = digest({"contract": source_contract.get("contract_hash"), "station": station,
                        "local_date": local_date, "fast_value": fast_max, "first_seen": first_seen})
+    case_key = independent_case_key(
+        station, local_date, str(source_contract.get("event_slug") or ""),
+    )
+    _fast_status, _fast_reason, fast_identity = fast_source_identity(
+        fast, station=station, local_date=local_date,
+        unit=str(authority.get("market_unit") or "").upper(),
+    )
+    _semantic_status, _semantic_reason, semantic_evidence = comparison_semantics(
+        fast, authority, source_contract,
+    )
     return {
         "schema_version": EVENT_SCHEMA,
         "event_id": event_id,
+        "independent_case_key": case_key,
+        "proof_eligible": True,
+        "evidence_scope": "POST_BOUNDARY_FULL_IDENTITY",
         "status": "SOURCE_DIVERGENCE_OPEN",
         "station": station,
         "city": authority.get("city"),
@@ -234,14 +309,14 @@ def open_event(*, fast: Mapping[str, Any], authority: Mapping[str, Any],
         "authoritative_confirmed_at_utc": None,
         "fast_lead_seconds": None,
         "source_identity": {
-            "fast": {"provider": "WU", "station": station, "variable": "daily_max_temperature",
-                     "unit": authority.get("market_unit"), "local_date": local_date,
-                     "observed_at_utc": fast.get("observed_at_utc")},
+            "fast": fast_identity,
             "authoritative": {"provider": source_contract.get("polymarket_resolution_family"),
                               "station": source_contract.get("declared_station_code"),
                               "variable": "daily_max_temperature", "unit": source_contract.get("market_unit"),
                               "local_date": source_contract.get("local_date")},
         },
+        "comparison_semantics": semantic_evidence,
+        "fast_updates": [],
         "market_identity": {"event_slug": source_contract.get("event_slug"),
                             "event_url": source_contract.get("event_url"),
                             "contract_hash": source_contract.get("contract_hash"),
@@ -317,7 +392,8 @@ def advance_event(event: Mapping[str, Any], authority: Mapping[str, Any],
 
 
 def build_report(state: Mapping[str, Any], *, generated_at_utc: str) -> dict[str, Any]:
-    events = list(mapping(state.get("events")).values())
+    all_events = list(mapping(state.get("events")).values())
+    events = [row for row in all_events if row.get("proof_eligible") is True]
     counts = {status: sum(row.get("status") == status for row in events) for status in (
         "SOURCE_DIVERGENCE_OPEN", "SOURCE_DIVERGENCE_PENDING",
         "SOURCE_DIVERGENCE_CONFIRMED", "SOURCE_DIVERGENCE_REJECTED")}
@@ -327,7 +403,8 @@ def build_report(state: Mapping[str, Any], *, generated_at_utc: str) -> dict[str
         "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
         "generated_at_utc": generated_at_utc,
         "event_count": len(events),
-        "independent_station_days": len({(row.get("station"), row.get("local_date")) for row in events}),
+        "diagnostic_event_count": len(all_events) - len(events),
+        "independent_station_days": len({row.get("independent_case_key") for row in events}),
         "counts": counts,
         "median_fast_lead_seconds": sorted(leads)[len(leads) // 2] if leads else None,
         "trading_mutations": 0,

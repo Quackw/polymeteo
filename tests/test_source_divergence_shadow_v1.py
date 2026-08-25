@@ -2,7 +2,8 @@ import json
 from pathlib import Path
 
 from core.source_divergence_shadow_v1 import (
-    advance_event, new_state, open_event, seal_state, source_identities, validate_state,
+    advance_event, build_report, comparison_semantics, fast_source_identity, new_state,
+    open_event, seal_state, source_identities, validate_state,
 )
 from work.run_source_divergence_shadow_v1 import run
 
@@ -32,7 +33,7 @@ def fast():
     return {"station": "OEJN", "market_date": "2026-08-25", "native_unit": "C",
             "source": "weather.com/Wunderground current API", "effective_local_day_max_native": 37,
             "effective_local_day_max_first_seen_utc": "2026-08-25T15:01:00Z",
-            "observed_at_utc": "2026-08-25T15:01:00Z"}
+            "observed_at_utc": "2026-08-25T15:01:00Z", "obs_epoch": 1787670060}
 
 
 def source_contract():
@@ -41,13 +42,21 @@ def source_contract():
             "event_url": "https://polymarket.com/event/jeddah", "contract_hash": "abc",
             "settlement_identity_ready": True, "settlement_identity_status": "MATCH",
             "declared_station_code": "OEJN", "polymarket_resolution_family": "NOAA_WRH",
-            "resolution_table_or_field": "Temp", "configured_timezone": "Asia/Riyadh"}
+            "resolution_table_or_field": "Temp", "configured_timezone": "Asia/Riyadh",
+            "passport_bucket_rule": "reported_whole_degree"}
 
 
 def test_identity_and_lifecycle_are_shadow_only():
     assert source_identities(fast(), authority(), source_contract())[0] == "PROVEN"
+    missing_clock = dict(fast())
+    missing_clock.pop("obs_epoch")
+    assert fast_source_identity(
+        missing_clock, station="OEJN", local_date="2026-08-25", unit="C",
+    )[0] == "FAST_SOURCE_IDENTITY_UNPROVEN"
     bad = dict(source_contract(), local_date="2026-08-24")
     assert source_identities(fast(), authority(), bad)[0] == "SOURCE_IDENTITY_UNPROVEN"
+    bad_rounding = dict(source_contract(), passport_bucket_rule="one_decimal_floor")
+    assert comparison_semantics(fast(), authority(), bad_rounding)[0] == "VALUE_SEMANTICS_UNPROVEN"
     books = [{"bucket": value, "token_id": str(value), "book_hash": str(value)} for value in (36, 37, 38)]
     event = open_event(fast=fast(), authority=authority(), source_contract=source_contract(),
                        snapshots=books, opened_at_utc="2026-08-25T15:02:00Z")
@@ -88,12 +97,30 @@ def test_runner_opens_exact_three_bucket_atomic_shadow(tmp_path: Path):
         daily_report_path=paths["daily.md"], recorded_at_utc="2026-08-25T15:02:00Z",
         event_fetcher=lambda slug: event, book_fetcher=book)
     assert report["event_count"] == 1
+    assert report["diagnostic_event_count"] == 0
     assert report["trading_mutations"] == 0
     state = json.loads(paths["state.json"].read_text())
     validate_state(state, contract())
     row = next(iter(state["events"].values()))
     assert {book["bucket"] for book in row["snapshots"][0]["books"]} == {36, 37, 38}
     assert all(book["best_ask"] == 0.3 for book in row["snapshots"][0]["books"])
+
+    later_fast = dict(fast(), effective_local_day_max_native=38,
+                      effective_local_day_max_first_seen_utc="2026-08-25T15:03:00Z",
+                      observed_at_utc="2026-08-25T15:03:00Z", obs_epoch=1787670180)
+    write(paths["wu.json"], {"stations": {"OEJN": later_fast}})
+    report = run(
+        wu_current_path=paths["wu.json"], authority_audit_path=paths["authority.json"],
+        source_contract_path=paths["source.json"], contract_path=paths["contract.json"],
+        state_path=paths["state.json"], receipt_journal=paths["receipts.jsonl"],
+        lifecycle_journal=paths["lifecycle.jsonl"], report_path=paths["latest.json"],
+        daily_report_path=paths["daily.md"], recorded_at_utc="2026-08-25T15:04:00Z",
+        event_fetcher=lambda slug: event, book_fetcher=book)
+    assert report["event_count"] == 1
+    state = json.loads(paths["state.json"].read_text())
+    row = next(iter(state["events"].values()))
+    assert len(row["fast_updates"]) == 1
+    assert row["fast_updates"][0]["proof_case_created"] is False
 
 
 def test_state_integrity_rejects_mutation():
@@ -106,3 +133,12 @@ def test_state_integrity_rejects_mutation():
         assert str(exc) == "SOURCE_DIVERGENCE_SHADOW_STATE_INVALID"
     else:
         raise AssertionError("mutated state accepted")
+
+
+def test_pre_gap_event_is_not_counted_as_proof():
+    report = build_report({"events": {
+        "old": {"station": "MPMG", "local_date": "2026-08-25",
+                "status": "SOURCE_DIVERGENCE_PENDING", "proof_eligible": False}
+    }}, generated_at_utc="2026-08-25T15:10:00Z")
+    assert report["event_count"] == 0
+    assert report["diagnostic_event_count"] == 1

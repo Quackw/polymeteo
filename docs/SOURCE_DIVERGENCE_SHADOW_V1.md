@@ -20,6 +20,16 @@ Boundary: `SOURCE_DIVERGENCE_SHADOW_V1_20260825T143100Z`.
 Недоказанная identity получает `SOURCE_IDENTITY_UNPROVEN`. Несовпавший
 провайдер не становится authoritative автоматически.
 
+FAST дополнительно требует доказанный source timestamp (`obs_epoch`) и его
+совпадение с `observed_at_utc`. Неполный FAST receipt получает точный статус
+`FAST_SOURCE_IDENTITY_UNPROVEN`; raw evidence сохраняется, proof-case не
+открывается.
+
+Сравнение допускается только при одной station/date/variable/unit и доказанной
+market bucket semantics. Сейчас доказательным является exact
+`reported_whole_degree`; иная или недоказанная логика округления получает
+`VALUE_SEMANTICS_UNPROVEN`.
+
 ## Изоляция
 
 Собственные writable targets:
@@ -46,6 +56,10 @@ exchange timestamp и book hash.
 
 Lifecycle: `OPEN → PENDING → CONFIRMED/REJECTED`. Для CONFIRMED сохраняется
 `fast_lead_seconds`. Экономика всегда маркируется `SHADOW ONLY`.
+
+Независимая единица — `station + local_date + event_slug`. Повторное FAST
+обновление сохраняется в `fast_updates` как raw diagnostic evidence и не
+создаёт второй доказательный случай.
 
 ## Safety
 

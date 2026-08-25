@@ -1,5 +1,22 @@
 # Current Handoff
 
+## 2026-08-25 — Source Divergence Shadow V1 gap closure
+
+- Gap audit сохранил исходную boundary
+  `SOURCE_DIVERGENCE_SHADOW_V1_20260825T143100Z` и не менял Transition V2.
+- FAST identity теперь отдельно доказывает provider, station, variable, unit,
+  local date, observed-at и source timestamp. Failure получает
+  `FAST_SOURCE_IDENTITY_UNPROVEN`, raw evidence сохраняется без proof-case.
+- Добавлен fail-closed comparison contract для общей station-day/variable/unit
+  и exact market bucket semantics. Недоказанное округление получает
+  `VALUE_SEMANTICS_UNPROVEN`.
+- Независимый case key теперь `station + local_date + event_slug`; повторные
+  FAST updates сохраняются диагностически и не создают новый proof event.
+- Старые случаи, включая Джидду, остаются diagnostics only. Model, main
+  reached/P(next), filters, owners, TP, PnL и trading state не менялись.
+- Gap audit:
+  `docs/SOURCE_DIVERGENCE_SHADOW_V1_GAP_AUDIT_2026-08-25.md`.
+
 ## 2026-08-25 — Source Divergence Shadow V1 prepared
 
 - Boundary `SOURCE_DIVERGENCE_SHADOW_V1_20260825T143100Z` adds an isolated
