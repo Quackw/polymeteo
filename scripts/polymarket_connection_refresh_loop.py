@@ -112,6 +112,17 @@ def safe_summary(payload: Any) -> Dict[str, Any]:
 def settlement_audit_health(summary: Mapping[str, Any]) -> str:
     """Do not report a transport-successful but empty audit as green."""
     rows = int(summary.get("rows") or 0)
+    coverage = str(summary.get("source_contract_coverage_status") or "")
+    if coverage:
+        if rows <= 0 or coverage == "NO_EVIDENCE":
+            return "degraded_empty"
+        if coverage != "PROVEN":
+            return "degraded_incomplete"
+        if int(summary.get("settlement_identity_mismatches") or 0):
+            return "degraded_identity_mismatch"
+        if int(summary.get("settlement_identity_unproven") or 0):
+            return "degraded_identity_unproven"
+        return "ok"
     missing = int(summary.get("event_missing") or 0)
     mismatches = int(summary.get("mismatches") or 0)
     review = int(summary.get("needs_manual_review") or 0)

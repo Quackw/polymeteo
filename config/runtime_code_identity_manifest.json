@@ -23,7 +23,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "31f28b30fc4d4d17c87bdc05b13b4b4c186883ecec1f6ab6aa72b5489929a5bd"
+      "sha256": "1eb520083b13398de3d20e74243460357fb4a89464b6b1952628f65725a390e7"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -169,7 +169,7 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/core/settlement_source_identity_v1.py",
       "path": "core/settlement_source_identity_v1.py",
-      "sha256": "2f1023a7c89d9c64a73239536c42adcc2f45c03d74053fcd09240fba0090ef7e"
+      "sha256": "926b52bace7a32867c7261a3625d3d9095e6e6418b47566bfe3d01cfb3a2df84"
     },
     {
       "path": "core/source_aligned_v12_shadow.py",
@@ -245,7 +245,7 @@
     },
     {
       "path": "core/weather_market_source_contract.py",
-      "sha256": "73f27735bdb5e575cafcdbac3ccccdb434774f5a9ff2158c463fa644d3e18896"
+      "sha256": "64084b56dd725b817d24a7ec0a5e5d80e76da1586d825e507465bd3a929b8308"
     },
     {
       "path": "deploy/bin/publish_compute_worker_manifest.py",
@@ -616,6 +616,11 @@
       "sha256": "44b96de4cf4967ff4c5b4378c36e4a2c2336c3940061854c845b636e92e92072"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-temperature-ladder-books.service.d/95-event-source-contract.conf",
+      "path": "deploy/systemd/weather-temperature-ladder-books.service.d/95-event-source-contract.conf",
+      "sha256": "a39813b5bd85eac50f670360ee7a0e6b78167506071dcbef617e311462510535"
+    },
+    {
       "installed_path": "/etc/systemd/system/weather-transition-calibration-edge-v1.path",
       "path": "deploy/systemd/weather-transition-calibration-edge-v1.path",
       "sha256": "b1558025e898ce063df0956b67b39f7dc6ee80035ac8e9692dbd9e70e6c0860f"
@@ -849,9 +854,13 @@
       "sha256": "de6f5f32d4c139c957f1a560d6f2f54786f79bd353b688d0ea8ea8e8ddd1cd37"
     },
     {
+      "path": "scripts/polymarket_connection_refresh_loop.py",
+      "sha256": "9767aa1fd6b6e46cfdc1e24541c5e60966edd8aba54de5e51ece8d26eaad72cc"
+    },
+    {
       "installed_path": "/opt/weather-hunt/new-chat/scripts/polymarket_settlement_source_audit.py",
       "path": "scripts/polymarket_settlement_source_audit.py",
-      "sha256": "2512d34adda4ad6668500a1ae5de1d13c40d1272a1f7192bb769e1a9010a5643"
+      "sha256": "110080996260bdfb27cf9faa41b94d0a6a3dbffb76cff0fe6d28c57d3f29d46b"
     },
     {
       "path": "work/archive_closed_daily_journals.py",
@@ -1039,7 +1048,7 @@
     },
     {
       "path": "work/build_weather_source_authority_audit_v1.py",
-      "sha256": "48d1ca9aa953ceb4e4099e38218ea43bc0d3e8e81b27dd2b5007674aac0e1684"
+      "sha256": "f8fd49599391489f99979f94f8c3b05203a647d474d0f0e3f5e72f5d1daa2100"
     },
     {
       "path": "work/build_weather_strategy_arbiter.py",
@@ -1075,7 +1084,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "e637549d77fbdb7d6b4c7ed69c190320911c23e2a0d06c54edf73157f794f65e"
+      "sha256": "5358c9028d665212c07d83c39c53f78394a23ed79b55170d6eebbf280e843068"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",

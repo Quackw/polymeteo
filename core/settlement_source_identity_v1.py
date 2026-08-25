@@ -231,13 +231,17 @@ def build_event_settlement_contract(
         url and declared_code == station and declared_name
     ):
         reasons.append(SETTLEMENT_IDENTITY_MISSING)
-    if station == "ZGSZ":
+    if station == "ZGSZ" and "wunderground.com" in url:
         settlement_station = "ZGSZ"
         declared_name = declared_name or "Shenzhen Bao'an International Airport Station"
         table = "Daily Observations"
         if url != _clean_url(EXACT_WU_URLS["ZGSZ"]):
             reasons.append(RESOLUTION_URL_MISMATCH)
-    if station in EXACT_WU_URLS and url and url != _clean_url(EXACT_WU_URLS[station]):
+    if (
+        station in EXACT_WU_URLS
+        and "wunderground.com" in url
+        and url != _clean_url(EXACT_WU_URLS[station])
+    ):
         reasons.append(RESOLUTION_URL_MISMATCH)
     if station == "LFPB" and declared_code not in {"LFPG", "LFPB"}:
         reasons.append(EVENT_STATION_SWITCH_UNROUTED)

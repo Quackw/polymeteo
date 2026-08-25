@@ -68,6 +68,12 @@ WU_INTRADAY_SETTLEMENT_STATE = Path(
 WU_INTRADAY_SETTLEMENT_COLLECTOR = (
     ROOT / "work" / "capture_wu_intraday_station_observations.py"
 )
+_EVENT_SOURCE_CONTRACT_ENV = os.environ.get(
+    "WEATHER_SETTLEMENT_SOURCE_CONTRACT_PATH", ""
+).strip()
+EVENT_SOURCE_CONTRACT_PATH = (
+    Path(_EVENT_SOURCE_CONTRACT_ENV) if _EVENT_SOURCE_CONTRACT_ENV else None
+)
 ACTIVE_POSITION_STATE = Path(
     os.environ.get(
         "WEATHER_AIRPORT_TRANSITION_STATE_PATH",
@@ -365,6 +371,73 @@ def read_json_snapshot(path: Path, attempts: int = 4, delay_seconds: float = 0.1
                 time.sleep(max(0.0, delay_seconds))
     assert last_error is not None
     raise last_error
+
+
+def load_event_source_contract_rows(
+    path: Path | None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Load exact event-date source contracts without any nearest fallback."""
+
+    if path is None:
+        return [], "NOT_REQUIRED"
+    try:
+        payload = read_json_snapshot(path)
+    except (OSError, json.JSONDecodeError):
+        return [], "SOURCE_CONTRACT_INPUT_MISSING"
+    rows = payload.get("rows") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return [], "SOURCE_CONTRACT_INPUT_INVALID"
+    return [dict(row) for row in rows if isinstance(row, dict)], "AVAILABLE"
+
+
+def exact_event_source_contract(
+    target: dict[str, Any],
+    rows: list[dict[str, Any]],
+) -> tuple[dict[str, Any], str]:
+    """Match only station + local date + exact event slug.
+
+    Diagnostic similarities are used solely to explain a miss. They never
+    select a different row.
+    """
+
+    station = str(target.get("icao") or "").upper()
+    local_date = str(target.get("local_date") or "")
+    event_slug = str(target.get("event_slug") or "")
+    if not station:
+        return {}, "SOURCE_CONTRACT_TARGET_STATION_MISSING"
+    if not local_date:
+        return {}, "SOURCE_CONTRACT_TARGET_DATE_MISSING"
+    if not event_slug:
+        return {}, "SOURCE_CONTRACT_TARGET_EVENT_SLUG_MISSING"
+    exact = [
+        row for row in rows
+        if str(row.get("icao") or "").upper() == station
+        and str(row.get("local_date") or "") == local_date
+        and str(row.get("event_slug") or "") == event_slug
+    ]
+    if len(exact) == 1:
+        return exact[0], "EXACT_MATCH"
+    if len(exact) > 1:
+        return {}, "SOURCE_CONTRACT_EXACT_MATCH_AMBIGUOUS"
+    if any(
+        str(row.get("icao") or "").upper() == station
+        and str(row.get("local_date") or "") == local_date
+        for row in rows
+    ):
+        return {}, "SOURCE_CONTRACT_EVENT_SLUG_MISMATCH"
+    if any(
+        str(row.get("icao") or "").upper() == station
+        and str(row.get("event_slug") or "") == event_slug
+        for row in rows
+    ):
+        return {}, "SOURCE_CONTRACT_LOCAL_DATE_MISMATCH"
+    if any(
+        str(row.get("local_date") or "") == local_date
+        and str(row.get("event_slug") or "") == event_slug
+        for row in rows
+    ):
+        return {}, "SOURCE_CONTRACT_STATION_MISMATCH"
+    return {}, "SOURCE_CONTRACT_EXACT_MATCH_MISSING"
 
 
 def load_targets(path: Path, dates: set[str] | None = None, stations: set[str] | None = None) -> list[dict[str, Any]]:
@@ -1417,13 +1490,35 @@ def enrich_targets(
     wu_history_path: Path = WU_HISTORY_SNAPSHOT,
     wu_fast_current_path: Path = WU_FAST_CURRENT_STATE,
     wu_intraday_settlement_path: Path = WU_INTRADAY_SETTLEMENT_STATE,
+    event_source_contract_path: Path | None = EVENT_SOURCE_CONTRACT_PATH,
 ) -> list[dict[str, Any]]:
     ifs=latest_model(MODEL_DIR/"ifs_tmax_shadow.jsonl");aifs=latest_model(MODEL_DIR/"aifs_tmax_shadow.jsonl");herbie=latest_herbie(HERBIE_FUSION)
     hm=datetime.fromtimestamp(HERBIE_FUSION.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if HERBIE_FUSION.exists() else None
     states=overlay_source_first_seen_clocks(load_day_state(DAY_STATE), load_day_state(SOURCE_FIRST_SEEN_STATE)); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); wu_history=load_wu_history_confirm(wu_history_path); wu_fast_current=load_wu_fast_current(wu_fast_current_path); wu_intraday_settlement=load_wu_intraday_settlement_observations(wu_intraday_settlement_path); weather_time=now_utc(); hko_by_date={}
+    event_source_rows, event_source_input_status = load_event_source_contract_rows(
+        event_source_contract_path
+    )
     dm=datetime.fromtimestamp(DAY_STATE.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if DAY_STATE.exists() else None
     out=[]
     for target in targets:
+        target = dict(target)
+        if event_source_contract_path is not None:
+            target["event_source_contract_required"] = True
+            if event_source_input_status == "AVAILABLE":
+                event_source_contract, event_source_match_status = (
+                    exact_event_source_contract(target, event_source_rows)
+                )
+            else:
+                event_source_contract, event_source_match_status = (
+                    {}, event_source_input_status
+                )
+            target["event_source_contract"] = event_source_contract
+            target["event_source_contract_match_status"] = (
+                event_source_match_status
+            )
+            target["event_source_contract_path"] = str(
+                event_source_contract_path
+            )
         key=(str(target.get("icao") or "").upper(),str(target.get("local_date") or ""));strike=normalized_bucket_c(target);interval=bucket_interval_c(target);side=str(target.get("side") or "").upper();i,a,h=ifs.get(key,{}),aifs.get(key,{}),herbie.get(key,{})
         iv,av,hv=fnum(i.get("tmax_c")),fnum(a.get("tmax_c")),fnum(h.get("adjusted_tmax_c"))
         herbie_decision_influence = h.get("decision_influence") is True
@@ -2460,7 +2555,9 @@ def operational_weather_journal_signal(weather: dict[str, Any]) -> dict[str, Any
                 "bucket_rule", "market_temperature_unit", "authorized_max_c",
                 "operational_max_c", "market_running_daily_max_c",
                 "market_current_temp_c", "source_conflict",
-                "new_money_authorized",
+                "new_money_authorized", "event_source_contract_status",
+                "event_source_contract_provider", "event_source_contract_hash",
+                "event_source_contract_event_slug",
             )
         },
         "physical_bucket_state": {

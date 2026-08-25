@@ -1,5 +1,26 @@
 # Current Handoff
 
+## 2026-08-25 — Event-date source identity repair installed
+
+- Boundary `EVENT_DATE_SOURCE_IDENTITY_V1_20260825T191026Z` makes the exact
+  `station + local_date + event_slug` contract the sole source owner. A missing
+  or mismatched contract fails closed; neighboring dates/providers are never
+  substituted.
+- August 26 discovery found 51 markets: 48 NOAA, 2 WU (Taipei and Jinan),
+  1 HKO; coverage is 51/51. Jinan and Zhengzhou are source-visible but remain
+  unconfigured and cannot create paper entries.
+- First post-boundary ladder carried exact contracts for 79/79 events and used
+  WU as reference for 0 NOAA events. Authority audit changed from 4 BROKEN to
+  0: 49 current GREEN and 30 future FUTURE_PENDING.
+- Runtime identity is 269/269 PROVEN; canonical active entrypoints 126/126;
+  shared writers 0; failed units 0 after the naturally regenerated health
+  report. Existing paper positions remain 2; trading logic, model, thresholds,
+  baskets, sizing, TP, owners and PnL were not rewritten.
+- Focused tests: 118 passed; full suite: 6210 passed, 29 skipped, 180
+  subtests passed. Backup:
+  `/opt/weather-hunt/backups/event-date-source-identity-v1-20260825T191026Z`.
+  Proof: `docs/EVENT_DATE_SOURCE_IDENTITY_V1_2026-08-25.md`.
+
 ## 2026-08-25 — Paper entry minimum $1 V1 installed
 
 - Boundary `PAPER_ENTRY_MIN_1USD_V1_20260825T182959Z` replaces the old

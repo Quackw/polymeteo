@@ -174,6 +174,21 @@ def test_noaa_query_station_identity_is_normalized_to_uppercase() -> None:
     assert row["identity_status"] == "MATCH"
 
 
+def test_noaa_event_is_not_rejected_by_old_wu_url_guard() -> None:
+    row = contract("CYYZ", {
+        "id": "toronto-2026-08-25",
+        "slug": "highest-temperature-in-toronto-on-august-25-2026",
+        "description": (
+            "This market resolves to the highest temperature recorded by NOAA at the "
+            "Toronto Pearson International Airport Station in degrees Celsius."
+        ),
+        "resolutionSource": "https://www.weather.gov/wrh/timeseries?site=CYYZ",
+    })
+    assert row["identity_status"] == "MATCH"
+    assert row["settlement_identity_ready"] is True
+    assert RESOLUTION_URL_MISMATCH not in row["identity_reasons"]
+
+
 def test_paris_event_routes_lfpb_and_lfpg_without_cross_use() -> None:
     lfpg = contract("LFPB", event(
         "LFPG", "https://www.wunderground.com/history/daily/fr/roissy-en-france/LFPG", "Paris Charles de Gaulle"

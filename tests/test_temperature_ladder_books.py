@@ -29,6 +29,45 @@ def test_causal_market_clock_preserves_subsecond_precision():
     )
 
 
+def test_event_source_contract_requires_exact_station_date_and_event_slug(tmp_path):
+    contract_path = tmp_path / "source_contract.json"
+    exact = {
+        "icao": "CYYZ",
+        "local_date": "2026-08-26",
+        "event_slug": "highest-temperature-in-toronto-on-august-26-2026",
+        "contract_hash": "a" * 64,
+    }
+    contract_path.write_text(json.dumps({"rows": [exact]}), encoding="utf-8")
+    rows, status = MODULE.load_event_source_contract_rows(contract_path)
+    assert status == "AVAILABLE"
+    found, match = MODULE.exact_event_source_contract(dict(exact), rows)
+    assert match == "EXACT_MATCH"
+    assert found["contract_hash"] == "a" * 64
+
+    wrong_generation_of_identity = dict(exact, local_date="2026-08-27")
+    found, mismatch = MODULE.exact_event_source_contract(
+        wrong_generation_of_identity, rows
+    )
+    assert found == {}
+    assert mismatch == "SOURCE_CONTRACT_LOCAL_DATE_MISMATCH"
+
+
+def test_event_source_contract_never_falls_back_to_neighbor_event() -> None:
+    rows = [{
+        "icao": "CYYZ",
+        "local_date": "2026-08-26",
+        "event_slug": "neighbor-event",
+        "contract_hash": "b" * 64,
+    }]
+    found, status = MODULE.exact_event_source_contract({
+        "icao": "CYYZ",
+        "local_date": "2026-08-26",
+        "event_slug": "wanted-event",
+    }, rows)
+    assert found == {}
+    assert status == "SOURCE_CONTRACT_EVENT_SLUG_MISMATCH"
+
+
 def _signature_row() -> dict:
     return {
         "fetch_status": "ok",

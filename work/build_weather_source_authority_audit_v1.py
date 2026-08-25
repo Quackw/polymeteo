@@ -118,6 +118,11 @@ def unique_book_events(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str
             "market_station": normalize_station(contract.get("market_station")),
             "settlement_station": normalize_station(contract.get("settlement_station")),
             "contract_market_unit": str(contract.get("market_temperature_unit") or "").upper(),
+            "event_source_contract_required": row.get("event_source_contract_required") is True,
+            "event_source_contract_match_status": row.get("event_source_contract_match_status"),
+            "event_source_contract": dict(row.get("event_source_contract"))
+            if isinstance(row.get("event_source_contract"), Mapping)
+            else {},
         }
         previous = events.get(key)
         if previous is None:
@@ -132,13 +137,18 @@ def unique_book_events(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str
             "market_station",
             "settlement_station",
             "contract_market_unit",
+            "event_source_contract_required",
+            "event_source_contract_match_status",
+            "event_source_contract",
         ):
             if compact.get(field) != previous.get(field):
                 previous.setdefault("book_identity_conflicts", []).append(field)
     return events
 
 
-def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
+def settlement_evidence(
+    event: Mapping[str, Any], book: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
     station = normalize_station(event.get("icao"))
     market_unit = str(event.get("market_unit") or "").upper()
@@ -148,13 +158,43 @@ def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
         else {}
     )
     aviation = weather.get("aviation_context") if isinstance(weather.get("aviation_context"), Mapping) else {}
+    event_contract = (
+        book.get("event_source_contract")
+        if isinstance(book, Mapping) and isinstance(book.get("event_source_contract"), Mapping)
+        else {}
+    )
+    contract_provider = str(event_contract.get("polymarket_resolution_family") or "").upper()
+    exact_contract_proven = bool(
+        event_contract
+        and book.get("event_source_contract_match_status") == "EXACT_MATCH"
+        and event_contract.get("settlement_identity_status") == "MATCH"
+        and event_contract.get("settlement_identity_ready") is True
+        and normalize_station(event_contract.get("icao")) == station
+        and str(event_contract.get("local_date") or "") == str(event.get("local_date") or "")
+        and str(event_contract.get("event_slug") or "") == str(event.get("event_slug") or "")
+        and str(event_contract.get("market_unit") or "").upper() == market_unit
+        and bool(event_contract.get("contract_hash"))
+    )
 
     basis = "missing"
     authorized_c: float | None = None
     if weather.get("official_history_finalized") is True and fnum(weather.get("official_final_c")) is not None:
         basis = "official_final"
         authorized_c = fnum(weather.get("official_final_c"))
-    elif station == "HKO" and fnum(weather.get("hko_running_daily_max_c")) is not None:
+    elif exact_contract_proven and contract_provider == "HKO" and fnum(weather.get("hko_running_daily_max_c")) is not None:
+        basis = "hko_official_live"
+        authorized_c = fnum(weather.get("hko_running_daily_max_c"))
+    elif (
+        exact_contract_proven
+        and contract_provider == "NOAA_WRH"
+        and weather.get("source") in {"accumulated_noaa_metar", "accumulated_metar"}
+        and fnum(weather.get("running_daily_max_c")) is not None
+    ):
+        basis = "noaa_event_contract_running_max"
+        authorized_c = fnum(weather.get("running_daily_max_c"))
+    # Legacy fallbacks remain for old evidence created before exact event-date
+    # source contracts became mandatory.
+    elif not event_contract and station == "HKO" and fnum(weather.get("hko_running_daily_max_c")) is not None:
         basis = "hko_official_live"
         authorized_c = fnum(weather.get("hko_running_daily_max_c"))
     elif station == "UUWW" and fnum(aviation.get("retained_station_day_high_water_c")) is not None:
@@ -187,13 +227,14 @@ def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
         and "source_station_day_max_regressed"
         in (intraday.get("rejection_reasons") or [])
     )
-    if basis == "missing" and retained_regression and retained_identity_proven:
+    wu_may_authorize = not event_contract or (exact_contract_proven and contract_provider == "WU")
+    if basis == "missing" and wu_may_authorize and retained_regression and retained_identity_proven:
         basis = "wu_intraday_retained_station_day_high_water"
         authorized_c = max_native_to_c(
             retained.get("station_day_max_native"),
             retained.get("native_unit") or market_unit,
         )
-    elif basis == "missing" and intraday.get("status") == "PROVEN":
+    elif basis == "missing" and wu_may_authorize and intraday.get("status") == "PROVEN":
         basis = "wu_intraday_settlement_station"
         authorized_c = max_native_to_c(
             intraday.get("station_day_max_native"),
@@ -203,6 +244,14 @@ def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "basis": basis,
         "authorized_max_c": authorized_c,
+        "event_source_contract_required": bool(
+            isinstance(book, Mapping) and book.get("event_source_contract_required") is True
+        ),
+        "event_source_contract_status": "PROVEN" if exact_contract_proven else (
+            "MISSING" if not event_contract else "UNPROVEN"
+        ),
+        "event_source_contract_provider": contract_provider or None,
+        "event_source_contract_hash": event_contract.get("contract_hash"),
         "intraday_status": intraday.get("status"),
         "intraday_station": normalize_station(intraday.get("station")),
         "intraday_local_date": str(intraday.get("local_date") or ""),
@@ -250,7 +299,7 @@ def audit_event(
     capture_local_date = str(event.get("capture_local_date") or "")
     future_event_pending = bool(capture_local_date and local_date > capture_local_date)
     market_unit = str(event.get("market_unit") or "").upper()
-    evidence = settlement_evidence(event)
+    evidence = settlement_evidence(event, book)
     blockers: list[str] = []
     warnings: list[str] = []
 
@@ -279,10 +328,15 @@ def audit_event(
     if evidence["settlement_station"] and evidence["settlement_station"] != station:
         blockers.append("atomic_settlement_station_mismatch")
 
-    if station not in registry and station not in NON_WU_SETTLEMENT_STATIONS:
+    exact_provider = evidence["event_source_contract_provider"]
+    if evidence["event_source_contract_required"] and evidence["event_source_contract_status"] != "PROVEN":
+        blockers.append("event_source_contract_unproven")
+
+    wu_is_authoritative = exact_provider == "WU" or not exact_provider
+    if wu_is_authoritative and station not in registry and station not in NON_WU_SETTLEMENT_STATIONS:
         blockers.append("settlement_station_missing_from_registry")
 
-    if station in registry:
+    if station in registry and wu_is_authoritative:
         intraday_station = evidence["intraday_station"]
         if intraday_station and intraday_station != station:
             blockers.append("intraday_station_substitution")

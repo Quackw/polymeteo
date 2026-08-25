@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 from scripts.polymarket_settlement_source_audit import (
+    build_audit,
     build_row,
+    discover_temperature_event_slugs,
     first_sentence_with_resolution,
     infer_family,
     infer_unit,
     publication_rejection_reason,
+    station_hint,
 )
+import scripts.polymarket_settlement_source_audit as audit_module
 
 
 def event(description: str) -> dict:
@@ -77,6 +81,14 @@ def test_rule_excerpt_does_not_split_station_name_at_initial() -> None:
     assert "William P. Hobby Airport Station" in excerpt
 
 
+def test_noaa_site_query_wins_over_four_letter_words_in_station_name() -> None:
+    rules = (
+        "NOAA at Toronto Pearson INTL Airport Station "
+        "https://www.weather.gov/wrh/timeseries?site=CYYZ"
+    )
+    assert station_hint(rules, "") == "CYYZ"
+
+
 def test_all_missing_network_candidate_cannot_be_published() -> None:
     payload = {
         "summary": {
@@ -99,3 +111,90 @@ def test_partial_truthful_audit_is_publishable() -> None:
         }
     }
     assert publication_rejection_reason(payload) == ""
+
+
+def test_temperature_page_discovery_deduplicates_exact_target_date() -> None:
+    html = """
+      <a href="/event/highest-temperature-in-jinan-on-august-26-2026">Jinan</a>
+      <a href="/event/highest-temperature-in-zhengzhou-on-august-26-2026">Zhengzhou</a>
+      <a href="/event/highest-temperature-in-jinan-on-august-27-2026">Tomorrow</a>
+    """
+    slugs = discover_temperature_event_slugs(
+        target_dates=[__import__("datetime").date(2026, 8, 26)],
+        page_fetcher=lambda _url: html,
+    )
+    assert slugs == [
+        "highest-temperature-in-jinan-on-august-26-2026",
+        "highest-temperature-in-zhengzhou-on-august-26-2026",
+    ]
+
+
+def _discovered_event(slug: str) -> dict:
+    if "jinan" in slug:
+        station = "ZSJN"
+        source = "https://www.wunderground.com/history/daily/cn/jinan/ZSJN"
+        provider = "the Jinan Yaoqiang International Airport Station"
+    else:
+        station = "ZHCC"
+        source = "https://www.weather.gov/wrh/timeseries?site=ZHCC"
+        provider = "NOAA at the Zhengzhou Xinzheng International Airport Station"
+    return {
+        "id": slug,
+        "slug": slug,
+        "active": True,
+        "closed": False,
+        "description": (
+            f"This market resolves to the highest temperature recorded at {provider} "
+            "in degrees Celsius."
+        ),
+        "resolutionSource": source,
+    }
+
+
+def test_discovered_markets_get_source_only_contracts_without_strategy_enablement(
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(audit_module, "read_station_assignments", lambda: {"STATIONS": {}})
+    slugs = [
+        "highest-temperature-in-jinan-on-august-26-2026",
+        "highest-temperature-in-zhengzhou-on-august-26-2026",
+    ]
+
+    def fetcher(url: str) -> str:
+        slug = next(slug for slug in slugs if slug in url)
+        return __import__("json").dumps(_discovered_event(slug))
+
+    payload = build_audit(
+        target_dates=[__import__("datetime").date(2026, 8, 26)],
+        fetcher=fetcher,
+        discovered_event_slugs=slugs,
+    )
+    assert payload["summary"]["source_contract_coverage_status"] == "PROVEN"
+    assert payload["summary"]["discovered_event_covered_count"] == 2
+    assert payload["summary"]["strategy_runtime_unconfigured_count"] == 2
+    assert {row["icao"] for row in payload["rows"]} == {"ZSJN", "ZHCC"}
+    assert all(row["strategy_runtime_station_configured"] is False for row in payload["rows"])
+    assert all(row["paper_entry_allowed"] is False for row in payload["rows"])
+    assert all(row["decision_influence"] is False for row in payload["rows"])
+
+
+def test_discovered_event_without_exact_event_payload_breaks_coverage(monkeypatch) -> None:
+    monkeypatch.setattr(audit_module, "read_station_assignments", lambda: {"STATIONS": {}})
+    slugs = [
+        "highest-temperature-in-jinan-on-august-26-2026",
+        "highest-temperature-in-zhengzhou-on-august-26-2026",
+    ]
+
+    def fetcher(url: str) -> str | None:
+        if slugs[0] in url:
+            return __import__("json").dumps(_discovered_event(slugs[0]))
+        return None
+
+    payload = build_audit(
+        target_dates=[__import__("datetime").date(2026, 8, 26)],
+        fetcher=fetcher,
+        discovered_event_slugs=slugs,
+    )
+    assert payload["summary"]["source_contract_coverage_status"] == "BROKEN"
+    assert payload["summary"]["discovered_event_missing_count"] == 1
+    assert payload["summary"]["discovered_event_missing_events"] == [slugs[1]]
