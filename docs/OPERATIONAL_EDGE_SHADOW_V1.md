@@ -27,6 +27,16 @@
 - core: `core/operational_edge_shadow_v1.py`;
 - runner: `work/run_operational_edge_shadow_v1.py`;
 - timer: `weather-operational-edge-shadow-v1.timer`;
+- causal input: `/opt/weather-hunt/state/server68/outputs/station_max_jump_atomic_v1/captures`;
 - output: `/opt/weather-hunt/state/server68/outputs/operational_edge_shadow_v1/`.
+
+Текущая forward boundary: `OPERATIONAL_EDGE_SHADOW_V1_20260825T140000Z`.
+События до неё, включая CYYZ, SAEZ и KMIA, разрешены только как диагностика и
+не засчитываются как результат эксперимента.
+
+`input_coverage` обязан доказать существование каждого настроенного каталога и
+нулевое число post-boundary карточек без exact `source_request_id` bundle. При
+нарушении слой и общий health получают `BROKEN`; отсутствие входа больше не
+может молча выглядеть как здоровый пустой цикл.
 
 До первого естественного события реализация может быть технически активна, но итог гипотезы остаётся `NEEDS_EVIDENCE`.

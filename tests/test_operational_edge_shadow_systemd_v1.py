@@ -7,9 +7,10 @@ def test_operational_edge_shadow_is_isolated_bounded_and_registered_as_shadow() 
     service = (ROOT / "deploy/systemd/weather-operational-edge-shadow-v1.service").read_text()
     timer = (ROOT / "deploy/systemd/weather-operational-edge-shadow-v1.timer").read_text()
     assert "run_operational_edge_shadow_v1.py" in service
+    assert "station_max_jump_atomic_v1/captures" in service
+    assert "outputs/station_max_jump_atomic --" not in service
     assert "MemoryMax=160M" in service
     assert "CPUQuota=10%" in service
     assert "OnUnitInactiveSec=2min" in timer
     for forbidden in ("--live", "telegram", "place-order", "owner_replacement"):
         assert forbidden not in service.lower()
-

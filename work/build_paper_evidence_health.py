@@ -186,12 +186,19 @@ def build(
         operational_edge.get("health")
         if isinstance(operational_edge.get("health"), dict) else {}
     )
+    operational_edge_input = (
+        operational_edge.get("input_coverage")
+        if isinstance(operational_edge.get("input_coverage"), dict) else {}
+    )
     operational_edge_safe = bool(
         operational_edge.get("schema_version") == "operational_edge_shadow_report_v1"
         and operational_edge.get("status") == "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE"
         and operational_edge_health.get("state_integrity") == "PROVEN"
         and operational_edge_health.get("contract_active") is True
         and operational_edge_health.get("forward_only") is True
+        and operational_edge_input.get("status") == "PROVEN"
+        and operational_edge_input.get("all_roots_exist") is True
+        and int(operational_edge_input.get("candidate_cards_missing_bundle") or 0) == 0
         and all(
             int(operational_edge_health.get(name) or 0) == 0
             for name in (
@@ -2243,6 +2250,7 @@ def build(
                 "fast_unconfirmed": int(operational_edge.get("fast_unconfirmed") or 0),
                 "sample_status": operational_edge.get("sample_status"),
                 "safe": operational_edge_safe,
+                "input_coverage": operational_edge_input,
             },
         ),
         check(

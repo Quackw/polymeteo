@@ -62,7 +62,7 @@
     },
     {
       "path": "config/operational_edge_shadow_v1.json",
-      "sha256": "82083e2352104be8e5c8bb662ca9c184f4cbfecea6a031fa88debff63e3fecd0"
+      "sha256": "203679613000d416b8e55a3a8fc71d308519a81229099814736f88e8d4b524f9"
     },
     {
       "path": "config/opportunity_lifecycle_v1.json",
@@ -646,7 +646,7 @@
     },
     {
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.service",
-      "sha256": "0c3bf13bc6cf12b69504591d56666bee4e3707cb080fc974850def3e389c5ce7"
+      "sha256": "4910411cd8645a28fa84742f781c2fd23140778ebc97e2f94732823b63eb2971"
     },
     {
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.timer",
@@ -1552,7 +1552,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "53904d3025a340acc064ebf0a0da20fdc3ed0587aaf7b0bad8907146ae68cc6d"
+      "sha256": "18060519c6c02bbfc7442b41681f263ceec380b609fc3355c4ebdb1f93ce9594"
     },
     {
       "path": "work/build_paper_exposure_conflict_gate_v1.py",
@@ -1852,7 +1852,7 @@
     },
     {
       "path": "work/run_operational_edge_shadow_v1.py",
-      "sha256": "c8ae40f71999f2c949c2d161b755b12dd40792c0607c1258eb5baad9834a3cc3"
+      "sha256": "cbc74c1ff8b71b3592938f7829443652c0678dc3b370a43f739c3bda7fe7796a"
     },
     {
       "path": "work/run_opportunity_lifecycle_compact_v1.py",

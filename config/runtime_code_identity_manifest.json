@@ -19,11 +19,11 @@
     },
     {
       "path": "config/operational_edge_shadow_v1.json",
-      "sha256": "82083e2352104be8e5c8bb662ca9c184f4cbfecea6a031fa88debff63e3fecd0"
+      "sha256": "203679613000d416b8e55a3a8fc71d308519a81229099814736f88e8d4b524f9"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "7fa2fa1da6ffd2abeca60fce49e7a8a69870a6803bae910589a59cd82989b451"
+      "sha256": "73808885d1511de832fc86e4c2a5d162856d83c1d2874c8f33e5e34654cbacbc"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -397,7 +397,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.service",
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.service",
-      "sha256": "0c3bf13bc6cf12b69504591d56666bee4e3707cb080fc974850def3e389c5ce7"
+      "sha256": "4910411cd8645a28fa84742f781c2fd23140778ebc97e2f94732823b63eb2971"
     },
     {
       "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.timer",
@@ -918,7 +918,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "53904d3025a340acc064ebf0a0da20fdc3ed0587aaf7b0bad8907146ae68cc6d"
+      "sha256": "18060519c6c02bbfc7442b41681f263ceec380b609fc3355c4ebdb1f93ce9594"
     },
     {
       "path": "work/build_priority_city_comparison.py",
@@ -1086,7 +1086,7 @@
     },
     {
       "path": "work/run_operational_edge_shadow_v1.py",
-      "sha256": "c8ae40f71999f2c949c2d161b755b12dd40792c0607c1258eb5baad9834a3cc3"
+      "sha256": "cbc74c1ff8b71b3592938f7829443652c0678dc3b370a43f739c3bda7fe7796a"
     },
     {
       "path": "work/run_transition_calibration_edge_v1.py",

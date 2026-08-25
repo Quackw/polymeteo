@@ -63,6 +63,31 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
     assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
 
 
+def test_operational_edge_missing_input_root_is_broken(tmp_path: Path) -> None:
+    write_json(tmp_path / "operational_edge_shadow_v1/latest.json", {
+        "schema_version": "operational_edge_shadow_report_v1",
+        "generated_at_utc": "2026-08-25T14:04:00+00:00",
+        "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
+        "health": {
+            "state_integrity": "PROVEN", "contract_active": True,
+            "forward_only": True, "main_owner_mutations": 0,
+            "main_position_mutations": 0, "main_pnl_mutations": 0,
+            "owner_blocked_shadow_mutations": 0, "live_order_mutations": 0,
+            "telegram_mutations": 0,
+        },
+        "input_coverage": {
+            "status": "BROKEN", "all_roots_exist": False,
+            "candidate_cards_missing_bundle": 0,
+        },
+    })
+    report = build(tmp_path, now=datetime(2026, 8, 25, 14, 5, tzinfo=timezone.utc))
+    checks = {row["invariant"]: row for row in report["checks"]}
+    assert checks["operational_edge_shadow_v1"]["state"] == "BROKEN"
+    assert checks["operational_edge_shadow_v1"]["evidence"]["input_coverage"][
+        "all_roots_exist"
+    ] is False
+
+
 def test_executor_alert_cannot_be_hidden_by_fresh_sync(tmp_path: Path) -> None:
     now = datetime(2026, 8, 9, 12, 30, tzinfo=timezone.utc)
     executor_root = tmp_path / "executor"

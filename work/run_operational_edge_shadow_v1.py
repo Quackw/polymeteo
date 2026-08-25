@@ -44,6 +44,18 @@ def _journal(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _utc(value: object) -> datetime | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
 def _strict_rows(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
     payload = read_json(path) if path.exists() else {}
     rows = payload.get("cities") or []
@@ -75,17 +87,35 @@ def run(*, bundle_roots: Iterable[Path], card_journal: Path,
     state = read_json(state_path) if state_path.exists() else new_state(contract)
     validate_state(state, contract)
 
+    roots = list(bundle_roots)
+    bundle_paths = discover(
+        roots, source_mtime_after_utc=contract["activated_at_utc"],
+    )
     bundles = {
         path.parent.name: read_bundle(path)
-        for path in discover(bundle_roots, source_mtime_after_utc=contract["activated_at_utc"])
+        for path in bundle_paths
     }
     receipts: list[dict[str, Any]] = []
+    candidate_cards = 0
+    missing_bundle_cards = 0
+    boundary = _utc(contract.get("activated_at_utc"))
+    if boundary is None:
+        raise ValueError("invalid operational-edge activation boundary")
     for card in _journal(card_journal):
         card_id = str(card.get("canary_card_id") or "")
         if not card_id or card_id in set(state.get("processed_card_ids") or []):
             continue
+        book_clock = (
+            (((card.get("stages") or {}).get("book") or {}).get("evidence") or {})
+            .get("captured_at_utc")
+        )
+        parsed_book_clock = _utc(book_clock)
+        if parsed_book_clock is None or parsed_book_clock <= boundary:
+            continue
+        candidate_cards += 1
         bundle = bundles.get(str(card.get("source_request_id") or ""))
         if bundle is None:
+            missing_bundle_cards += 1
             continue
         state, receipt = create_fast_pair(card, bundle, state, contract, recorded_at_utc=now)
         receipts.append(receipt)
@@ -146,6 +176,17 @@ def run(*, bundle_roots: Iterable[Path], card_journal: Path,
         "new_fast_pairs": sum(row.get("status") == "PAIR_CREATED" for row in receipts),
         "new_lifecycle_evaluations": len(lifecycle_rows),
         "trading_mutations": 0,
+        "input_coverage": {
+            "configured_roots": [str(path) for path in roots],
+            "all_roots_exist": bool(roots) and all(path.is_dir() for path in roots),
+            "discovered_post_boundary_bundles": len(bundle_paths),
+            "post_boundary_candidate_cards": candidate_cards,
+            "candidate_cards_missing_bundle": missing_bundle_cards,
+            "status": "PROVEN" if (
+                roots and all(path.is_dir() for path in roots)
+                and missing_bundle_cards == 0
+            ) else "BROKEN",
+        },
     })
     atomic_json(report_path, report)
     daily_report_path.parent.mkdir(parents=True, exist_ok=True)

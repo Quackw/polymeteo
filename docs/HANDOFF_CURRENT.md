@@ -1,5 +1,25 @@
 # Current Handoff
 
+## 2026-08-25 — OPERATIONAL_EDGE_SHADOW_V1 input-root repair
+
+- Root cause of the silent `0` sample was proven: the systemd runner pointed
+  to the nonexistent legacy directory
+  `outputs/station_max_jump_atomic`; causal bundles actually live under
+  `outputs/station_max_jump_atomic_v1/captures`.
+- The service now uses the exact active capture directory. The report and
+  aggregate health fail closed when a configured root is absent or a
+  post-boundary Canary card has no exact source-request bundle; a green timer
+  with an empty/missing input can no longer look healthy.
+- Read-only all-city audit after the old 11:20Z boundary found `46/46` Canary
+  cards with an exact bundle in the corrected directory, missing `0`, across
+  LLBG, LFPB, EHAM, LEMD, LIMC, FACT, CYYZ, LTAC, SAEZ, KMIA, SBGR and the
+  repeated generations within those station-days.
+- CYYZ, SAEZ and KMIA occurred before this repair and remain diagnostics only;
+  they are not reconstructed or counted as forward FAST/CONTROL results.
+- New forward boundary:
+  `OPERATIONAL_EDGE_SHADOW_V1_20260825T140000Z`. Model, entry rules, owners,
+  main paper state and PnL are unchanged; live/orders/risk/Telegram remain off.
+
 ## 2026-08-25 — OPERATIONAL_EDGE_SHADOW_V1 prepared
 
 - Добавлен отдельный forward-only эксперимент FAST/CONTROL для проверки
@@ -16,7 +36,9 @@
   `ACTIVE — FORWARD_RESULT_NEEDS_EVIDENCE`.
 - Основной paper PnL, owners, `OWNER_BLOCKED_SHADOW`, модель, корзины, sizing и
   TP не изменены; live/orders/risk/Telegram выключены. Forward boundary:
-  `OPERATIONAL_EDGE_SHADOW_V1_20260825T112000Z`.
+  первоначально `OPERATIONAL_EDGE_SHADOW_V1_20260825T112000Z`; эта граница
+  заменена исправленной forward boundary из раздела выше и не даёт права на
+  исторический backfill.
 - Документ: `docs/OPERATIONAL_EDGE_SHADOW_V1.md`.
 
 ## 2026-08-25 — Transition V2 OWNER_BLOCKED_SHADOW active

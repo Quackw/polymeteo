@@ -1,8 +1,8 @@
 {
   "schema_version": "operational_edge_shadow_contract_v1",
-  "contract_id": "OPERATIONAL_EDGE_SHADOW_V1_20260825T112000Z",
+  "contract_id": "OPERATIONAL_EDGE_SHADOW_V1_20260825T140000Z",
   "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
-  "activated_at_utc": "2026-08-25T11:20:00Z",
+  "activated_at_utc": "2026-08-25T14:00:00Z",
   "mode": "FORWARD_ONLY_FAST_VS_STRICT_CONTROL",
   "independent_sample_policy": "FIRST_VALID_PAIR_PER_STATION_DAY",
   "model_policy": "FREEZE_FAST_CARD_MODEL_FOR_BOTH_BRANCHES",
