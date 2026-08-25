@@ -24,3 +24,15 @@ def test_legacy_labels_use_native_degree_without_celsius_conversion() -> None:
     assert exact_next_is_adjacent(-6, {"bucket_label": "−5°C"})
     assert not exact_next_is_adjacent(17, {"bucket_label": "21"})
 
+
+def test_native_market_value_precedes_celsius_bounds_for_fahrenheit() -> None:
+    assert exact_next_is_adjacent(90, {
+        "bucket_label": "91°F",
+        "bucket_native_value": 91,
+        "bucket_bounds": {"low": 32.5, "high": 33.5},
+    })
+    assert not exact_next_is_adjacent(90, {
+        "bucket_label": "92-93°F",
+        "bucket_native_value": 92,
+        "bucket_bounds": {"low": 32.5, "high": 34.5},
+    })

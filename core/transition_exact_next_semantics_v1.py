@@ -45,6 +45,15 @@ def exact_next_is_adjacent(
     if reached is None or not isinstance(exact_next, Mapping):
         return False
     expected = reached + 1.0
+    # Atomic passports keep the market's native degree separately from
+    # Celsius-normalized interval bounds. Prefer it so F markets are never
+    # compared against C bounds.
+    native_value = _finite(exact_next.get("bucket_native_value"))
+    if native_value is not None:
+        label_value = _label_first_number(exact_next.get("bucket_label"))
+        if label_value is not None and abs(label_value - native_value) > _EPSILON:
+            return False
+        return abs(native_value - expected) <= _EPSILON
     bounds = exact_next.get("bucket_bounds")
     if isinstance(bounds, Mapping):
         low = _finite(bounds.get("low"))

@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.transition_reached_advance_v1 import build_reached_advance
 from work.wu_registry import WU_META, settlement_observation_url
 
 
@@ -139,6 +140,15 @@ def station_max_jump_request(
     request_id = hashlib.sha256(
         json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+    reached_advance = build_reached_advance(
+        station=station,
+        local_date=local_date,
+        previous_reached=previous_max_native,
+        new_reached=new_max,
+        native_unit=row.get("native_unit"),
+        observation_time_utc=observed_at,
+        source="wu_fast_current",
+    )
     return {
         "schema_version": "station_max_jump_atomic_request_v1",
         "request_id": request_id,
@@ -147,10 +157,15 @@ def station_max_jump_request(
         "event_url": row.get("event_url"),
         "native_unit": row.get("native_unit"),
         "market_unit": row.get("market_unit"),
+        "station_timezone": (WU_META.get(station) or {}).get("timezone"),
         "jump_native": round(new_max - previous_max_native, 6),
         "trigger_source": "wu_fast_current",
         "trigger_source_role": "observation_only",
-        "reason": "station_day_max_advanced",
+        "reason": (
+            reached_advance.get("reason_code")
+            if reached_advance else "station_day_max_advanced"
+        ),
+        "reached_advance": reached_advance,
         "causal_reached_source_identity_required": identity_required,
         "causal_reached_source_identity_status": identity_status or "NOT_REQUIRED",
         "causal_reached_source_identity_reason": row.get(

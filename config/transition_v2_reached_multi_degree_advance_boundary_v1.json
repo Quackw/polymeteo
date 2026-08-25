@@ -1,0 +1,35 @@
+{
+  "schema_version": "transition_v2_reached_multi_degree_advance_boundary_v1",
+  "boundary_id": "TRANSITION_V2_REACHED_MULTI_DEGREE_ADVANCE_V1_20260825T100114Z",
+  "activated_at_utc": "2026-08-25T10:01:14Z",
+  "scope": "OBSERVATION_REACHED_EXACT_NEXT_CAUSAL_IDENTITY",
+  "required_semantics": "observed_X_plus_N_becomes_reached_and_target_is_observed_X_plus_N_plus_1",
+  "historical_requests_rewritten": false,
+  "historical_positions_rewritten": false,
+  "historical_rows_counted_as_forward_proof": false,
+  "frozen_invariants": {
+    "intermediate_reached_events_created": false,
+    "probability_plus_2_or_plus_3_introduced": false,
+    "nearest_market_fallback_allowed": false,
+    "native_unit_conversion_before_adjacency_check": false,
+    "full_formula_changed": false,
+    "simplified_formula_changed": false,
+    "thresholds_changed": false,
+    "sizing_changed": false,
+    "tp_changed": false,
+    "owner_policy_changed": false,
+    "existing_positions_changed": false
+  },
+  "forward_acceptance": {
+    "required_new_natural_multi_degree_events": 2,
+    "current_proven": 0,
+    "historical_events_allowed": false
+  },
+  "safety": {
+    "paper_only": true,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_sent": false
+  }
+}

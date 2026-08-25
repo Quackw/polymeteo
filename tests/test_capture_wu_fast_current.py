@@ -233,6 +233,27 @@ def test_first_seen_or_wrong_market_day_does_not_emit_jump_request() -> None:
     ) is None
 
 
+def test_multi_degree_jump_emits_one_direct_request_not_intermediate_requests() -> None:
+    row = {
+        "station": "RPLL", "city": "Manila",
+        "observed_local_date": "2026-08-09", "market_date": "2026-08-09",
+        "local_day_max_native": 33.0,
+        "observed_at_utc": "2026-08-09T06:08:00+00:00",
+        "captured_at_utc": "2026-08-09T06:09:00+00:00",
+        "native_unit": "C", "market_unit": "C",
+    }
+    request = MODULE.station_max_jump_request(row, previous_max_native=30.0)
+    assert request is not None
+    assert request["previous_max_native"] == 30
+    assert request["new_max_native"] == 33
+    assert request["jump_native"] == 3
+    assert request["reason"] == "REACHED_MULTI_DEGREE_ADVANCE"
+    assert request["reached_advance"]["intermediate_levels"] == [31.0, 32.0]
+    assert request["reached_advance"]["exact_next_target"] == 34
+    assert MODULE.station_max_jump_request(row, previous_max_native=33.0) is None
+    assert MODULE.station_max_jump_request(row, previous_max_native=34.0) is None
+
+
 def test_shenzhen_fast_reached_requires_exact_settlement_observation_id() -> None:
     captured = datetime(2026, 8, 22, 3, 0, tzinfo=timezone.utc)
     epoch = int(captured.timestamp())

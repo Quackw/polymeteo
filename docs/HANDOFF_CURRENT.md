@@ -1,5 +1,36 @@
 # Current Handoff
 
+## 2026-08-25 — Transition V2 multi-degree reached advance installed
+
+- Boundary `TRANSITION_V2_REACHED_MULTI_DEGREE_ADVANCE_V1_20260825T100114Z`
+  makes one observed `X→X+N` jump a single reached event at `X+N`; exact-next
+  is only `X+N+1`. Intermediate reached events are never synthesized.
+- Source requests, atomic evidence and dataset rows now carry an auditable
+  native-unit advance diagnostic. Dataset independently proves the market
+  bucket's native value; stale/far/missing targets fail closed. °F is compared
+  in °F, not against Celsius-normalized bounds.
+- Read-only archive audit: `346/6,137` unique requests were multi-degree
+  (`333 +2`, `12 +3`, `1 +4+`; `220 C`, `126 F`). Wrong current paper
+  positions `0`; overlap with 13 prior adjacency exclusions `0`; history and
+  proof exclusions unchanged.
+- Targeted `94 passed`; full `6,153 passed`, `29 skipped`, `180` subtests,
+  failures `0`. Server synthetic canary PROVEN; runtime identity `242/242`,
+  canonical entrypoints `121/121`, shared writers `0`.
+- Owners/positions remain exactly `40/40`; one normal owner-duplicate receipt
+  had economic action `NONE`. Formula, thresholds, sizing, TP, PnL and
+  Server174 unchanged; live/orders/risk/Telegram off.
+- Natural post-boundary acceptance is now `1/2`. The first independent proof
+  is `LLBG|2026-08-25|31→33°C`: one reached event at `33`, exact-next
+  `YES34`, identical generation/token/book hash through Transition V2, causal
+  book `3¢/7¢`, executable six-share fill at `7¢`, and end-to-end latency about
+  `169s` (<`300s`). FULL/SIMPLIFIED were `0.3831005449/0.3922334710`;
+  economic action `NONE`. Do not count the 346 historical cases or synthetic
+  canary. Verdict: `PARTIAL — IMPLEMENTED_AND_DEPLOYED_FORWARD_1_OF_2`.
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-reached-multi-degree-advance-v1-20260825T100026Z`.
+  Proof:
+  `docs/TRANSITION_V2_REACHED_MULTI_DEGREE_ADVANCE_V1_2026-08-25.md`.
+
 ## 2026-08-25 — Transition V2 exact-next adjacency repaired
 
 - Boundary `TRANSITION_V2_EXACT_NEXT_ADJACENCY_V1_20260825T092609Z` now

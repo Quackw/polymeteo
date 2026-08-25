@@ -19,6 +19,7 @@ SERVER68_CLOSURE = {
     "core/operator_paper_portfolio_v1.py",
     "core/paper_entry_normalization_v1.py",
     "core/transition_dataset_adapters_v2.py",
+    "core/transition_reached_advance_v1.py",
     "deploy/bin/run_b05_narrow_daily.py",
     "forecast/normal_bucket_probabilities.py",
     "scripts/build_atomic_probability_passport.py",

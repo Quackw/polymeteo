@@ -11,6 +11,9 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Mapping
 
+from core.transition_exact_next_semantics_v1 import exact_next_is_adjacent
+from core.transition_reached_advance_v1 import build_reached_advance
+
 from core.transition_dataset_v2 import DatasetResult, build_dataset_row, parse_time
 
 
@@ -395,6 +398,11 @@ def adapt_station_max_jump_bundle(
     next_role = _mapping(roles.get("higher_step_1_yes"))
     if (
         next_role.get("present") is not True
+        and next_role.get("status") == "market_bucket_not_listed"
+    ):
+        return _reject("TRANSITION_EXACT_NEXT_MARKET_MISSING")
+    if (
+        next_role.get("present") is not True
         or next_role.get("side") != "YES"
         or str(next_role.get("capture_generation_id") or "") != generation
     ):
@@ -439,7 +447,7 @@ def adapt_station_max_jump_bundle(
         "generation_id": generation,
         "station": station,
         "market_date": local_date,
-        "timezone": request.get("timezone"),
+        "timezone": request.get("station_timezone") or request.get("timezone"),
         "market_units": request.get("market_unit"),
         "reached_value": request.get("new_max_native"),
         "previous_reached_value": request.get("previous_max_native"),
@@ -455,12 +463,25 @@ def adapt_station_max_jump_bundle(
     }
     exact_next = {
         "bucket_label": bucket_label,
+        "bucket_native_value": next_role.get("bucket_market_unit"),
         "token_id": token_id,
         "market_id": next_role.get("market_slug"),
         "condition_id": next_role.get("condition_id"),
         "side": "YES",
         "bucket_bounds": next_role.get("bucket_interval_c"),
     }
+    if not exact_next_is_adjacent(request.get("new_max_native"), exact_next):
+        return _reject("TRANSITION_EXACT_NEXT_MARKET_MISSING")
+    reached_advance = build_reached_advance(
+        station=station,
+        local_date=local_date,
+        previous_reached=request.get("previous_max_native"),
+        new_reached=request.get("new_max_native"),
+        native_unit=request.get("native_unit"),
+        observation_time_utc=observed_at,
+        source=request.get("trigger_source"),
+        generation=generation,
+    )
     features = [
         {
             "name": "city",
@@ -527,6 +548,7 @@ def adapt_station_max_jump_bundle(
             "capture_generation_id": generation,
             "exact_next_role": "higher_step_1_yes",
             "exact_next_identity_derived": False,
+            "reached_advance": reached_advance,
             "reached_known_at_utc": received_clock.isoformat(),
             "exact_next_book_known_at_utc": decision_clock.isoformat(),
             "economic_authority": False,

@@ -45,7 +45,7 @@
       "station": "RKPK",
       "station_local_date": "2026-08-21",
       "source_path": "tests/test_transition_dataset_adapters_v2.py",
-      "source_sha256": "959bf10d363b4d4aad19ff9a3155cc87590e193701d91b8502f98a44dcb93aa3",
+      "source_sha256": "b996a896f2994d90790d4f2cd678912eaafcfca720c9f52ba1467bce899997fa",
       "source_object_identity": "busan_bundle",
       "historical_defect": null,
       "expected_invariants": ["reached_33_exact_next_yes34", "token_identity_preserved", "economic_action_none"],

@@ -43,6 +43,7 @@ from core.market_source_passports import (
     market_source_passport,
 )
 from core.peak_timing_advisory import ICAO_TIMEZONES
+from core.transition_reached_advance_v1 import build_reached_advance
 from forecast.normal_bucket_probabilities import (
     load_normal_error_calibration,
     load_run_matched_normal_error_calibration,
@@ -549,6 +550,7 @@ def process_request(
                 "captured_at_utc": request.get("captured_at_utc"),
                 "previous_max_native": request.get("previous_max_native"),
                 "new_max_native": request.get("new_max_native"),
+                "reached_advance": request.get("reached_advance"),
                 "decision_influence": False,
             }
             atomic_json(capture_dir / "atomic.json", atomic)
@@ -595,6 +597,19 @@ def process_request(
             and all(value.get("status") != "PROVEN" for value in prior_history)
         )
         bundle_path = capture_dir / "evidence_bundle.json.gz"
+        reached_advance = build_reached_advance(
+            station=station,
+            local_date=local_date,
+            previous_reached=request.get("previous_max_native"),
+            new_reached=request.get("new_max_native"),
+            native_unit=request.get("native_unit"),
+            observation_time_utc=request.get("observed_at_utc"),
+            source=request.get("trigger_source"),
+            generation=(
+                event.get("capture_generation_id")
+                if isinstance(event, dict) else None
+            ),
+        )
         atomic_gzip_json(bundle_path, {
             "schema_version": "station_max_jump_atomic_evidence_bundle_v1",
             "request": request,
@@ -609,6 +624,7 @@ def process_request(
             "request_attempt_lineage_complete": lineage_complete,
             "first_valid_request_attempt": first_valid_request_attempt,
             "validation": {"status": status, "reasons": reasons},
+            "reached_advance": reached_advance,
             "safety": dict(SAFETY),
         })
         # The gzip bundle contains every causal input and output needed for
@@ -639,6 +655,7 @@ def process_request(
             "new_max_native": request.get("new_max_native"),
             "observed_at_utc": request.get("observed_at_utc"),
             "captured_at_utc": request.get("captured_at_utc"),
+            "reached_advance": reached_advance,
         },
         "capture_generation_id": (
             event.get("capture_generation_id") if isinstance(event, dict) else None

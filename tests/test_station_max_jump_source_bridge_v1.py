@@ -174,6 +174,22 @@ def test_proven_uuww_jump_emits_one_atomic_request(tmp_path: Path) -> None:
     ) == []
 
 
+def test_noaa_multi_degree_jump_is_one_direct_auditable_request(tmp_path: Path) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    write_weather(weather, [weather_row(previous=18.0, retained=21.0)])
+    result = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=tmp_path / "state.json",
+    )
+    assert result["emitted"] == 1
+    request = json.loads(requests.read_text().strip())
+    assert request["reason"] == "REACHED_MULTI_DEGREE_ADVANCE"
+    assert request["previous_max_native"] == 18
+    assert request["new_max_native"] == 21
+    assert request["reached_advance"]["intermediate_levels"] == [19.0, 20.0]
+    assert request["reached_advance"]["intermediate_events_created"] is False
+
+
 def test_first_seen_max_is_observation_only_not_a_jump(tmp_path: Path) -> None:
     weather = tmp_path / "weather.json"
     write_weather(weather, [weather_row(previous=None)])

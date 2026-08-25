@@ -72,6 +72,74 @@ def test_actual_shaped_busan_bundle_freezes_real_exact_next_identity() -> None:
     assert result.row["safety"]["decision_influence"] is False
 
 
+def test_multi_degree_jump_reanchors_reached_and_exact_next_without_synthetic_rows() -> None:
+    value = busan_bundle()
+    request = value["request"]
+    event = value["atomic_probability_passport"]["events"][0]
+    role = event["ladder_roles"]["higher_step_1_yes"]
+    request.update({"previous_max_native": 31.0, "new_max_native": 33.0})
+    role.update({
+        "bucket_label": "34", "bucket_market_unit": 34,
+        "bucket_interval_c": {"low": 33.5, "high": 34.5},
+    })
+
+    result = adapt_station_max_jump_bundle(value)
+
+    assert result.status == "FROZEN_PENDING_LABEL"
+    assert result.row is not None
+    assert result.row["previous_reached_value"] == 31
+    assert result.row["reached_value"] == 33
+    assert result.row["exact_next"]["bucket_native_value"] == 34
+    diagnostic = result.row["adapter_evidence"]["reached_advance"]
+    assert diagnostic["reason_code"] == "REACHED_MULTI_DEGREE_ADVANCE"
+    assert diagnostic["intermediate_levels"] == [32.0]
+    assert diagnostic["intermediate_events_created"] is False
+
+
+def test_plus_three_uses_only_new_reached_plus_one() -> None:
+    value = busan_bundle()
+    value["request"].update({"previous_max_native": 30.0, "new_max_native": 33.0})
+    row = adapt_station_max_jump_bundle(value).row
+    assert row is not None
+    assert row["reached_value"] == 33
+    assert row["exact_next"]["bucket_native_value"] == 34
+    assert row["adapter_evidence"]["reached_advance"]["intermediate_levels"] == [31.0, 32.0]
+
+
+def test_role_adjacent_to_stale_previous_max_is_rejected() -> None:
+    value = busan_bundle()
+    value["request"].update({"previous_max_native": 31.0, "new_max_native": 33.0})
+    role = value["atomic_probability_passport"]["events"][0]["ladder_roles"]["higher_step_1_yes"]
+    role.update({
+        "bucket_label": "32", "bucket_market_unit": 32,
+        "bucket_interval_c": {"low": 31.5, "high": 32.5},
+    })
+    result = adapt_station_max_jump_bundle(value)
+    assert result.status == "REJECTED"
+    assert result.reason_code == "TRANSITION_EXACT_NEXT_MARKET_MISSING"
+
+
+def test_fahrenheit_multi_degree_uses_native_exact_next_not_celsius_bounds() -> None:
+    value = busan_bundle()
+    request = value["request"]
+    event = value["atomic_probability_passport"]["events"][0]
+    role = event["ladder_roles"]["higher_step_1_yes"]
+    request.update({
+        "station": "KATL", "previous_max_native": 88.0,
+        "new_max_native": 90.0, "native_unit": "F", "market_unit": "F",
+    })
+    event.update({"icao": "KATL", "weather": {"running_daily_max_c": 32.222222}})
+    role.update({
+        "bucket_label": "91°F", "bucket_market_unit": 91,
+        "bucket_interval_c": {"low": 32.5, "high": 33.5},
+    })
+    row = adapt_station_max_jump_bundle(value).row
+    assert row is not None
+    assert row["reached_value"] == 90
+    assert row["exact_next"]["bucket_native_value"] == 91
+    assert row["adapter_evidence"]["reached_advance"]["native_unit"] == "F"
+
+
 def test_missing_real_token_is_visible_rejection_not_arithmetic_fallback() -> None:
     value = busan_bundle()
     value["atomic_probability_passport"]["events"][0]["ladder_roles"][
@@ -80,6 +148,17 @@ def test_missing_real_token_is_visible_rejection_not_arithmetic_fallback() -> No
     result = adapt_station_max_jump_bundle(value)
     assert result.status == "REJECTED"
     assert result.reason_code == "TRANSITION_EXACT_NEXT_IDENTITY_INCOMPLETE"
+
+
+def test_structurally_missing_new_exact_next_has_no_neighbor_fallback() -> None:
+    value = busan_bundle()
+    value["request"].update({"previous_max_native": 31.0, "new_max_native": 33.0})
+    value["atomic_probability_passport"]["events"][0]["ladder_roles"][
+        "higher_step_1_yes"
+    ] = {"present": False, "status": "market_bucket_not_listed"}
+    result = adapt_station_max_jump_bundle(value)
+    assert result.status == "REJECTED"
+    assert result.reason_code == "TRANSITION_EXACT_NEXT_MARKET_MISSING"
 
 
 def test_generation_mismatch_is_rejected() -> None:

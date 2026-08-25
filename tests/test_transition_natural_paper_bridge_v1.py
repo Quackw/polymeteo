@@ -251,6 +251,30 @@ def test_two_transitions_same_station_day_keep_one_owner() -> None:
     assert len(state["owners"]) == len(state["positions"]) == 1
 
 
+def test_multi_degree_refresh_cannot_replace_existing_exact_token_position() -> None:
+    first = distinct_card(1, station="TEST", date="2026-08-25")
+    first["stages"]["reached"]["evidence"]["reached_value"] = 18.0
+    first["stages"]["exact_next"]["evidence"].update({
+        "bucket_label": "19", "bucket_native_value": 19,
+    })
+    state, entry = process_card(first, new_state(), multi_contract())
+    assert entry["status"] == "ENTRY"
+    existing = next(iter(state["positions"].values())).copy()
+
+    later = distinct_card(2, station="TEST", date="2026-08-25")
+    later["stages"]["reached"]["evidence"]["reached_value"] = 20.0
+    later["stages"]["exact_next"]["evidence"].update({
+        "bucket_label": "21", "bucket_native_value": 21,
+    })
+    state, rejected = process_card(later, state, multi_contract())
+
+    assert rejected["reason_code"] == "STATION_DAY_OWNER_ALREADY_EXISTS"
+    unchanged = next(iter(state["positions"].values()))
+    assert unchanged["position_id"] == existing["position_id"]
+    assert unchanged["token_id"] == existing["token_id"]
+    assert unchanged["status"] == existing["status"]
+
+
 def test_process_restart_and_replay_create_no_duplicate() -> None:
     card = distinct_card(1)
     state, _ = process_card(card, new_state(), multi_contract())

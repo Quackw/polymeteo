@@ -144,6 +144,7 @@ def build_dataset_row(
         "decision_at_utc": decision_at.isoformat(),
         "exact_next": {
             "bucket_label": bucket_label,
+            "bucket_native_value": exact_next.get("bucket_native_value"),
             "token_id": token_id,
             "market_id": exact_next.get("market_id"),
             "condition_id": exact_next.get("condition_id"),

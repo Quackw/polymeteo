@@ -129,6 +129,10 @@
       "sha256": "761ff338b6a2e504827fd0c25926d6534ceb82bea33854772aaddfad09e6df19"
     },
     {
+      "path": "config/transition_v2_reached_multi_degree_advance_boundary_v1.json",
+      "sha256": "39482009759e921d9e570f1dba4649a936a4c82cb4498d9f88df28cb619770b4"
+    },
+    {
       "path": "config/transition_v2_natural_paper_bridge_multi_v1.json",
       "sha256": "dbc2a75cd1c2c8b5994955e1b65d4152dd6b4ac727e0d12ed5f46630a5e2b94c"
     },
@@ -270,15 +274,19 @@
     },
     {
       "path": "core/transition_dataset_v2.py",
-      "sha256": "0d34a5fad989565fd8141bfa1115df2b5aa0ed3459a8345c2f7d863265ba0b42"
+      "sha256": "bf55fe265b92c4df88fef0bba32f64d40368f0e4fc6e332044476ac0882727e3"
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
-      "sha256": "9d50fc1a690f1c8fa8115a9262e319af2d085ac7cbdca185ee9e03dfa35da64d"
+      "sha256": "116a18d4244ff2d31525b2a84c3af354c96f8c5112f7b2e9cc8443b229b88962"
     },
     {
       "path": "core/transition_exact_next_semantics_v1.py",
-      "sha256": "f75dad21417ecc6a62474efc70678d3369d372065710e7e247b0a03038218a76"
+      "sha256": "8859ca0cdca6b5bb54fae6dd09d59689afc86aba3dcd76ba644654740c2ad730"
+    },
+    {
+      "path": "core/transition_reached_advance_v1.py",
+      "sha256": "9f14c3cbe316c018f86c011d9558423a147198255ec5e64585bbc8fc6c903b19"
     },
     {
       "path": "core/transition_natural_paper_bridge_v1.py",
@@ -1328,7 +1336,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "aa1e03a3e2e03092565f1abf6c30567b483e9f21a239abfb918b953b93cf2745"
+      "sha256": "eaa5f7a83a7527ddc5f7e06453eef1de4f9032b871eb6110fc18ae0efe18bc68"
     },
     {
       "path": "work/build_adaptive_minimum_receiver_paper_v1.py",
@@ -1720,7 +1728,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "4398a315420c1e2544dd1f23f2b0970c3e49f385491495ad1db4e4b3fee8b0c4"
+      "sha256": "5addec5212e561419bc30cbaaae726933a22d367826a8cd7dd6b073f864c578f"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
@@ -1740,7 +1748,7 @@
     },
     {
       "path": "work/capture_wu_fast_current.py",
-      "sha256": "84f1601447b105cf0b812a412fafe1dd46971e16a1c908733013546f61b695dc"
+      "sha256": "6e8a2da280de7fa6eace2a4f35fdf92c5288236e6fa78e6e82ffe40b4ab377b2"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",

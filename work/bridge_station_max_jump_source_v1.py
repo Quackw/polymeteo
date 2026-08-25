@@ -31,6 +31,7 @@ from core.market_source_passports import (  # noqa: E402
     market_source_passport,
 )
 from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
+from core.transition_reached_advance_v1 import build_reached_advance  # noqa: E402
 
 
 SCHEMA_VERSION = "station_max_jump_source_bridge_v1"
@@ -290,6 +291,16 @@ def build_request(
     request_id = hashlib.sha256(
         json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+    reached_advance = build_reached_advance(
+        station=station,
+        local_date=local_date,
+        previous_reached=previous_max,
+        new_reached=new_max,
+        native_unit="C",
+        observation_time_utc=observed.isoformat(),
+        source="same_station_aviation_high_water",
+        generation=weather_generation_id,
+    )
     request = {
         "schema_version": REQUEST_SCHEMA_VERSION,
         "request_id": request_id,
@@ -315,7 +326,11 @@ def build_request(
         "causal_temperature_sequence_status": (
             "PROVEN" if causal_sequence else "NO_EVIDENCE"
         ),
-        "reason": "proven_same_station_day_max_advanced",
+        "reason": (
+            reached_advance.get("reason_code")
+            if reached_advance else "proven_same_station_day_max_advanced"
+        ),
+        "reached_advance": reached_advance,
         **SAFETY,
     }
     trigger_claim = evidence.get("pre_ladder_trigger_claim")
