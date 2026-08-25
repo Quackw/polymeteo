@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh official-source leading-degree shadow
+
+[Timer]
+OnBootSec=4min
+OnUnitInactiveSec=2min
+RandomizedDelaySec=10s
+AccuracySec=5s
+Persistent=true
+Unit=weather-source-lead-shadow-v1.service
+
+[Install]
+WantedBy=timers.target

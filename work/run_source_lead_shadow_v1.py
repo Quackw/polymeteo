@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Run isolated SOURCE_LEAD_SHADOW_V1 from proven divergence events."""
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import sys
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from core.source_lead_shadow_v1 import (
+    apply_official_closeout, build_report, create_signal, evaluate_lifecycle,
+    instant, mapping, new_state, observe_market, render_daily_report, seal,
+    target_book, validate_state,
+)
+from work.run_transition_natural_paper_lifecycle_v1 import fetch_exact_book
+from work.run_transition_shadow_observer_v1 import append_jsonl, atomic_json, read_json
+
+
+def journal(path: Path) -> list[dict[str, Any]]:
+    if not path.exists():
+        return []
+    rows = []
+    for line in path.open(encoding="utf-8"):
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def model_card(event: dict[str, Any], cards: list[dict[str, Any]]) -> dict[str, Any] | None:
+    station = str(event.get("station") or "").upper()
+    local_date = str(event.get("local_date") or "")
+    official = event.get("authoritative_value_at_open")
+    target = float(official) + 1.0 if isinstance(official, (int, float)) else None
+    book = target_book(event, target) if target is not None else {}
+    token = str(book.get("token_id") or "")
+    opened = instant(event.get("opened_at_utc"))
+    if target is None or not token or opened is None:
+        return None
+    eligible = []
+    for card in cards:
+        stages = mapping(card.get("stages"))
+        reached = mapping(mapping(stages.get("reached")).get("evidence"))
+        exact = mapping(mapping(stages.get("exact_next")).get("evidence"))
+        value = mapping(mapping(stages.get("value")).get("evidence"))
+        clock = instant(card.get("observer_recorded_at_utc"))
+        value_clock = instant(value.get("captured_at_utc"))
+        if (
+            str(card.get("station") or "").upper() == station
+            and str(card.get("market_date") or "") == local_date
+            and reached.get("reached_value") == official
+            and exact.get("expected_next_value") == target
+            and str(exact.get("token_id") or "") == token
+            and clock is not None and clock <= opened
+            and value_clock is not None and value_clock <= opened
+        ):
+            eligible.append((clock, card))
+    return max(eligible, key=lambda row: row[0])[1] if eligible else None
+
+
+def contains_token(value: Any, token: str) -> bool:
+    if isinstance(value, dict):
+        if str(value.get("token_id") or value.get("exact_token_id") or "") == token:
+            return True
+        return any(contains_token(row, token) for row in value.values())
+    if isinstance(value, list):
+        return any(contains_token(row, token) for row in value)
+    return False
+
+
+def passports(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
+    payload = read_json(path) if path.exists() else {}
+    rows = payload.get("passports") or {}
+    return {
+        (str(row.get("station") or "").upper(), str(row.get("market_date") or "")): row
+        for row in rows.values() if isinstance(row, dict)
+    } if isinstance(rows, dict) else {}
+
+
+def run(*, divergence_state: Path, card_journal: Path, normal_state: Path,
+        official_closeouts: Path, contract_path: Path, lifecycle_contract_path: Path,
+        state_path: Path, receipt_journal: Path, lifecycle_journal: Path,
+        report_path: Path, daily_report_path: Path, recorded_at_utc: str | None = None,
+        fetcher=fetch_exact_book) -> dict[str, Any]:
+    now = recorded_at_utc or datetime.now(timezone.utc).isoformat()
+    now_dt = instant(now)
+    contract = read_json(contract_path)
+    lifecycle_contract = read_json(lifecycle_contract_path)
+    state = read_json(state_path) if state_path.exists() else new_state(contract)
+    validate_state(state, contract)
+    divergence = read_json(divergence_state) if divergence_state.exists() else {}
+    cards = journal(card_journal)
+    normal = read_json(normal_state) if normal_state.exists() else {}
+    grace = float(contract.get("model_card_delivery_grace_seconds") or 0)
+    receipts: list[dict[str, Any]] = []
+    lifecycle: list[dict[str, Any]] = []
+    proof_events = pending_cards = 0
+    events = divergence.get("events") if isinstance(divergence.get("events"), dict) else {}
+    for event in events.values():
+        if not isinstance(event, dict) or event.get("proof_eligible") is not True:
+            continue
+        opened = instant(event.get("opened_at_utc"))
+        if opened is None or opened <= instant(contract.get("activated_at_utc")):
+            continue
+        proof_events += 1
+        event_id = str(event.get("event_id") or "")
+        if event_id in set(state.get("processed_divergence_event_ids") or []):
+            continue
+        card = model_card(event, cards)
+        if card is None and now_dt is not None and (now_dt - opened).total_seconds() <= grace:
+            pending_cards += 1
+            continue
+        official = event.get("authoritative_value_at_open")
+        target = float(official) + 1.0 if isinstance(official, (int, float)) else -999.0
+        token = str(target_book(event, target).get("token_id") or "")
+        state, receipt = create_signal(
+            event, card, state, contract, recorded_at_utc=now,
+            normal_overlap=bool(token and contains_token(normal, token)),
+        )
+        receipts.append(receipt)
+
+    current_events = {
+        str(row.get("event_id") or ""): row for row in events.values() if isinstance(row, dict)
+    }
+    closeouts = passports(official_closeouts)
+    for signal_id, signal in list((state.get("signals") or {}).items()):
+        event = mapping(current_events.get(str(signal.get("event_id") or "")))
+        try:
+            book = fetcher(str(signal.get("exact_token_id") or ""))
+            signal = observe_market(
+                signal, book, contract, observed_at_utc=now,
+                authoritative_confirmed_at_utc=event.get("authoritative_confirmed_at_utc"),
+                fast_lead_seconds=event.get("fast_lead_seconds"),
+            )
+            signal, evaluation = evaluate_lifecycle(
+                signal, book, lifecycle_contract, observed_at_utc=now,
+            )
+            lifecycle.append({
+                "schema_version": "source_lead_shadow_lifecycle_v1",
+                "signal_id": signal_id, "recorded_at_utc": now,
+                "evaluation": evaluation, "trading_mutations": 0,
+            })
+        except Exception as exc:
+            lifecycle.append({
+                "schema_version": "source_lead_shadow_lifecycle_v1",
+                "signal_id": signal_id, "recorded_at_utc": now,
+                "status": "NEEDS_EVIDENCE", "reason_code": "EXACT_TOKEN_BOOK_FETCH_FAILED",
+                "diagnostic": f"{type(exc).__name__}:{exc}", "trading_mutations": 0,
+            })
+        passport = closeouts.get((str(signal.get("station") or "").upper(), str(signal.get("local_date") or "")))
+        if passport:
+            signal = apply_official_closeout(signal, passport)
+        state["signals"][signal_id] = signal
+
+    state = seal(state)
+    validate_state(state, contract)
+    atomic_json(state_path, state)
+    append_jsonl(receipt_journal, receipts)
+    append_jsonl(lifecycle_journal, lifecycle)
+    report = build_report(state, contract, generated_at_utc=now)
+    report["input_coverage"] = {
+        "status": "PROVEN" if divergence.get("schema_version") == "source_divergence_shadow_state_v1" and card_journal.exists() else "BROKEN",
+        "divergence_state_present": divergence_state.exists(), "card_journal_present": card_journal.exists(),
+        "normal_state_present": normal_state.exists(), "proof_divergence_events": proof_events,
+        "pending_causal_full_cards": pending_cards,
+        "available_leading_providers": sorted({
+            str(mapping(mapping(row).get("source_identity")).get("fast", {}).get("provider") or "")
+            for row in events.values() if isinstance(row, dict)
+        } - {""}),
+    }
+    report["new_receipts"] = len(receipts)
+    report["new_lifecycle_rows"] = len(lifecycle)
+    atomic_json(report_path, report)
+    daily_report_path.parent.mkdir(parents=True, exist_ok=True)
+    daily_report_path.write_text(render_daily_report(report), encoding="utf-8")
+    return report
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("divergence-state", "card-journal", "normal-state", "official-closeouts", "contract", "lifecycle-contract", "state", "receipt-journal", "lifecycle-journal", "report", "daily-report"):
+        parser.add_argument(f"--{name}", type=Path, required=True)
+    args = parser.parse_args()
+    print(json.dumps(run(
+        divergence_state=args.divergence_state, card_journal=args.card_journal,
+        normal_state=args.normal_state, official_closeouts=args.official_closeouts,
+        contract_path=args.contract, lifecycle_contract_path=args.lifecycle_contract,
+        state_path=args.state, receipt_journal=args.receipt_journal,
+        lifecycle_journal=args.lifecycle_journal, report_path=args.report,
+        daily_report_path=args.daily_report,
+    ), sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

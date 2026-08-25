@@ -69,6 +69,10 @@
       "sha256": "948446e1addbc0e987d5ebbdb1f6c98c5df8a5aaf485f1b7a1c3212ccfa748ec"
     },
     {
+      "path": "config/source_lead_shadow_v1.json",
+      "sha256": "b605a4451c37eab438203099a7bfa39bee2a744d5687267cdf8a32a980ac5c5d"
+    },
+    {
       "path": "config/opportunity_lifecycle_v1.json",
       "sha256": "7ddac6497e80bb059234eca6bd14b43eee9bd47574d3b36a7ead27c08831aa92"
     },
@@ -255,6 +259,10 @@
     {
       "path": "core/source_divergence_shadow_v1.py",
       "sha256": "2f7585143c7d5487c9ed7a3704519416c667682be7aead170a0843b63cd30fba"
+    },
+    {
+      "path": "core/source_lead_shadow_v1.py",
+      "sha256": "af865c4864b9b040e0cc609182e18057a4bb0d3b282154eb2429a11fdc16184e"
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
@@ -671,6 +679,14 @@
     {
       "path": "deploy/systemd/weather-source-divergence-shadow-v1.timer",
       "sha256": "7758e7606f911cb9f8c95775d590b28b407f10b937d730bbe493b103f0de3644"
+    },
+    {
+      "path": "deploy/systemd/weather-source-lead-shadow-v1.service",
+      "sha256": "13a5f97b76bf90e4b90b2f5086de1ff91019fd310cfcacc29ac69319e9e34121"
+    },
+    {
+      "path": "deploy/systemd/weather-source-lead-shadow-v1.timer",
+      "sha256": "3700bfecc6a5738af00fd5d1d1ec7172988cc546a45b314106b98c363f266b95"
     },
     {
       "path": "deploy/systemd/weather-operator-paper-portfolio-v1.service",
@@ -1596,7 +1612,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "638e1573d1eefad361ac744b73510bd08d26606a57d8c81c8fda5bf4109fa097"
+      "sha256": "269c5b325e6ac961651add8f49d6a291b2c3d6294efa79cd26f18880350ee9ac"
     },
     {
       "path": "work/build_paper_exposure_conflict_gate_v1.py",
@@ -1901,6 +1917,10 @@
     {
       "path": "work/run_source_divergence_shadow_v1.py",
       "sha256": "a78576d087b3a18ef67dac44522bff36eac7d95f810a403260ceb3e661129530"
+    },
+    {
+      "path": "work/run_source_lead_shadow_v1.py",
+      "sha256": "d96caf1d48982ac7eed524b923a12397e3a8aeb78f31714c4e9b80f0ef28bf08"
     },
     {
       "path": "work/run_opportunity_lifecycle_compact_v1.py",

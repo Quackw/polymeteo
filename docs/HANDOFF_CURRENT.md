@@ -12116,3 +12116,27 @@ TG/live gates.
   live, orders, risk and Telegram were unchanged.
 - Full proof:
   `docs/SOURCE_FIRST_SEEN_DEFERRED_FOLLOW_UP_V1_DALE_PROOF_2026-08-24.md`.
+# SOURCE_LEAD_SHADOW_V1 — official X → leading exact X+1 (2026-08-25)
+
+- Добавлен изолированный forward-only слой `SOURCE_LEAD_SHADOW_V1` с boundary
+  `SOURCE_LEAD_SHADOW_V1_20260825T193300Z`.
+- Он не заменяет существующий `operational_edge_shadow_v1`: старый слой тестирует
+  `FAST X → X+1`, новый — покупку самого leading-градуса при
+  `official X / operational X+1`.
+- Target нового слоя строго `official_reached + 1`; соседний или дальний bucket
+  не принимается.
+- FULL не изменён и обязан быть причинной карточкой official X → X+1.
+- State/receipts/lifecycle/report, systemd и health отдельные; normal overlap
+  записывается без удвоения PnL.
+- На boundary доказанный operational upstream — WU. METAR/NOAA_RAW разрешены
+  контрактом, но не считаются доказательными без exact causal identity feed.
+- Документы: `docs/SOURCE_LEAD_SHADOW_V1.md` и
+  `docs/SOURCE_LEAD_SHADOW_V1_GAP_AUDIT_2026-08-25.md`.
+- Live/orders/risk/Telegram остаются выключенными. Forward-результатов после
+  boundary пока нет; статус `ACTIVE — FORWARD_RESULT_NEEDS_EVIDENCE`.
+- Server68 post-deploy: timer active, canary `Result=success`, topology
+  `127/127`, runtime identity `274/274`, shared writers `0`, failed units `0`.
+- Main paper pre/post: owners `46 → 46`, positions `46 → 46`; missing или
+  изменённых старых owners/positions `0`.
+- Проверки: полный suite `6215 passed, 29 skipped, 180 subtests`; два safety
+  smoke-профиля `40 + 256 passed`; профильный post-manifest набор `74 passed`.

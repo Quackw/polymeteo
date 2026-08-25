@@ -237,6 +237,30 @@ def build(
         source_divergence_age is not None and source_divergence_age <= 10.0
         and timestamp_not_future(source_divergence.get("generated_at_utc"), now)
     )
+    source_lead = read_json(outputs / "source_lead_shadow_v1" / "latest.json")
+    source_lead_age = age_minutes(source_lead.get("generated_at_utc"), now)
+    source_lead_health = (
+        source_lead.get("health") if isinstance(source_lead.get("health"), dict) else {}
+    )
+    source_lead_input = (
+        source_lead.get("input_coverage")
+        if isinstance(source_lead.get("input_coverage"), dict) else {}
+    )
+    source_lead_safe = bool(
+        source_lead.get("schema_version") == "source_lead_shadow_report_v1"
+        and source_lead.get("status") == "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE"
+        and source_lead_health.get("state_integrity") == "PROVEN"
+        and source_lead_health.get("forward_only") is True
+        and int(source_lead_health.get("trading_mutations") or 0) == 0
+        and int(source_lead_health.get("main_pnl_mutations") or 0) == 0
+        and int(source_lead_health.get("live_order_mutations") or 0) == 0
+        and source_lead.get("pnl_double_counted") == 0
+        and source_lead_input.get("status") == "PROVEN"
+    )
+    source_lead_fresh = bool(
+        source_lead_age is not None and source_lead_age <= 10.0
+        and timestamp_not_future(source_lead.get("generated_at_utc"), now)
+    )
     journal_archive = read_json(outputs / "JOURNAL_ARCHIVE_REPORT.json")
     journal_archive_age = age_minutes(journal_archive.get("generated_at_utc"), now)
     journal_archive_timestamp_causal = timestamp_not_future(
@@ -2299,6 +2323,27 @@ def build(
                 "trading_mutations": source_divergence.get("trading_mutations"),
                 "safe": source_divergence_safe,
                 "input_coverage": source_divergence_input,
+            },
+        ),
+        check(
+            "source_lead_shadow_v1",
+            "BROKEN" if source_lead and not source_lead_safe else
+            "PROVEN" if source_lead_safe and source_lead_fresh else "NO_EVIDENCE",
+            "official_x_to_leading_exact_next_shadow_safe_and_fresh"
+            if source_lead_safe and source_lead_fresh else
+            "source_lead_shadow_safety_contract_broken"
+            if source_lead and not source_lead_safe else
+            "source_lead_shadow_missing_or_stale",
+            {
+                "status": source_lead.get("status"),
+                "age_minutes": source_lead_age,
+                "station_days": int(source_lead.get("station_days") or 0),
+                "signal_count": int(source_lead.get("signal_count") or 0),
+                "paper_entries": int(source_lead.get("paper_entries") or 0),
+                "overlap_with_normal": int(source_lead.get("overlap_with_normal") or 0),
+                "pnl_double_counted": source_lead.get("pnl_double_counted"),
+                "safe": source_lead_safe,
+                "input_coverage": source_lead_input,
             },
         ),
         check(
