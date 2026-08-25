@@ -19,7 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.transition_natural_paper_bridge_v1 import new_state, process_card
+from core.transition_natural_paper_bridge_v1 import (
+    new_state, process_card, process_lifecycle_event,
+)
 from work.run_transition_shadow_observer_v1 import append_jsonl, atomic_json, read_json
 
 
@@ -41,9 +43,26 @@ def read_cards(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def read_lifecycle_events(path: Path | None) -> list[dict[str, Any]]:
+    if path is None or not path.exists():
+        return []
+    rows = []
+    with path.open(encoding="utf-8") as source:
+        for line in source:
+            try:
+                evaluation = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            event = evaluation.get("lifecycle_event") if isinstance(evaluation, dict) else None
+            if isinstance(event, dict) and event.get("event_id"):
+                rows.append(event)
+    return rows
+
+
 def run(
     *, card_journal: Path, contract_path: Path, state_path: Path,
     receipt_journal: Path, report_path: Path, recorded_at_utc: str | None = None,
+    lifecycle_journal: Path | None = None,
 ) -> dict[str, Any]:
     contract = read_json(contract_path)
     cards = read_cards(card_journal)
@@ -63,8 +82,22 @@ def run(
         state, receipt = process_card(card, state, contract)
         receipts.append(receipt)
         known.add(str(card.get("canary_card_id") or ""))
+    known_lifecycle_ids = {
+        str(event_id)
+        for position in (state.get("positions") or {}).values()
+        for event_id in (position.get("lifecycle_event_ids") or [])
+    }
+    lifecycle_receipts = []
+    for event in read_lifecycle_events(lifecycle_journal):
+        event_id = str(event.get("event_id") or "")
+        if not event_id or event_id in known_lifecycle_ids:
+            continue
+        state, receipt = process_lifecycle_event(event, state, contract)
+        lifecycle_receipts.append(receipt)
+        if receipt.get("status") == "PROVEN":
+            known_lifecycle_ids.add(event_id)
     atomic_json(state_path, state)
-    append_jsonl(receipt_journal, receipts)
+    append_jsonl(receipt_journal, [*receipts, *lifecycle_receipts])
     generated = recorded_at_utc or datetime.now(timezone.utc).isoformat()
     report = {
         "schema_version": REPORT_SCHEMA,
@@ -78,6 +111,15 @@ def run(
         "owner_count": len(state.get("owners") or {}),
         "position_count": len(state.get("positions") or {}),
         "new_entries": sum(row.get("status") == "ENTRY" for row in receipts),
+        "new_lifecycle_receipt_count": len(lifecycle_receipts),
+        "new_realized_paper_tp": sum(
+            row.get("reason_code") == "REALIZED_PAPER_TP_RECORDED"
+            for row in lifecycle_receipts
+        ),
+        "new_open_marks": sum(
+            row.get("reason_code") == "OPEN_EXECUTABLE_MARK_RECORDED"
+            for row in lifecycle_receipts
+        ),
         "live_order_mutations": 0,
         "latest_receipts": receipts[-20:],
     }
@@ -92,12 +134,14 @@ def main() -> int:
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--receipt-journal", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--lifecycle-journal", type=Path)
     parser.add_argument("--recorded-at-utc")
     args = parser.parse_args()
     print(json.dumps(run(
         card_journal=args.card_journal, contract_path=args.contract,
         state_path=args.state, receipt_journal=args.receipt_journal,
         report_path=args.report, recorded_at_utc=args.recorded_at_utc,
+        lifecycle_journal=args.lifecycle_journal,
     ), sort_keys=True))
     return 0
 

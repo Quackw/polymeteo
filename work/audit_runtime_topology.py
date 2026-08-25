@@ -97,6 +97,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "economic-dedup",
             "transition-evidence",
             "natural-paper-bridge",
+            "natural-paper-lifecycle",
             "operator-digest",
             "deadman",
             "causal-transaction-orchestrator",

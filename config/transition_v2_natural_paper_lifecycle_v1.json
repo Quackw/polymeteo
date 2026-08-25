@@ -1,0 +1,19 @@
+{
+  "schema_version": "transition_natural_paper_lifecycle_contract_v1",
+  "contract_id": "TRANSITION_V2_NATURAL_PAPER_LIFECYCLE_V1_20260825T000700Z",
+  "status": "ACTIVE_EXACT_TOKEN_PAPER_LIFECYCLE",
+  "activated_at_utc": "2026-08-25T00:07:00Z",
+  "paper_only": true,
+  "book_policy": "FETCH_CURRENT_EXACT_POSITION_TOKEN_ONLY_NO_FALLBACK",
+  "exit_policy": "FIRST_CAUSAL_HIT_TP25_ELSE_OFFICIAL_V1",
+  "fee_rate": 0.05,
+  "take_profit_return_fraction": 0.25,
+  "safety": {
+    "entry_influence": false,
+    "owner_influence": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_decision_influence": false
+  }
+}

@@ -125,16 +125,16 @@
       "sha256": "2ca8e40e391979df283c345fbe12a2314795c165942b9cee5ca49c8ba329f4c5"
     },
     {
-      "path": "config/transition_v2_natural_paper_bridge_v1.json",
-      "sha256": "0f49f9528f869a9e66b4cd267701526d49ca1082b92340b30e66254b528fffae"
-    },
-    {
       "path": "config/transition_v2_natural_paper_bridge_multi_v1.json",
       "sha256": "dbc2a75cd1c2c8b5994955e1b65d4152dd6b4ac727e0d12ed5f46630a5e2b94c"
     },
     {
       "path": "config/transition_v2_natural_paper_bridge_single_canary_v1.json",
       "sha256": "54ad6337193671c1c671f621eb21cb0a5fb56bcd09fabc08673ce91ee33a0ec7"
+    },
+    {
+      "path": "config/transition_v2_natural_paper_bridge_v1.json",
+      "sha256": "0f49f9528f869a9e66b4cd267701526d49ca1082b92340b30e66254b528fffae"
     },
     {
       "path": "config/transition_v2_single_natural_canary_proof_v1.json",
@@ -262,7 +262,7 @@
     },
     {
       "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "b99e3c22fbbf03310007c42d197537dd59a71b96882fa969f797e2fb4ad573f3"
+      "sha256": "f072b53bd52577c9c68538f267bb417229c23537605bd85f4fe30e6f74062307"
     },
     {
       "path": "core/transition_shadow_observer_v1.py",
@@ -926,7 +926,7 @@
     },
     {
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
-      "sha256": "2f0a74740bc60caeedd7fe74d20a57211c939069de3f6301cafa425cf7f460df"
+      "sha256": "7c53625862d3d27f8a9e28949be2de6260aa776f7243a724a9368f8abe352dd3"
     },
     {
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.timer",
@@ -1300,7 +1300,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "ed0e1e0cdf7671ba4635a37b120fc2bbc0e51f19eaa7375817d4f1213a455e90"
+      "sha256": "5bc12110c7c35640db322d7687af8a1e28862e926cb97ce6659593100fb75250"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -1699,10 +1699,6 @@
       "sha256": "80135c775cccfdaad7cf9d5f38eada640dd98c354576f59d4877b8638852fa0b"
     },
     {
-      "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "9183f8324f758a857680a11d9ffccf43562bce20862c69dec4461c0e4fb88008"
-    },
-    {
       "path": "work/capture_station_max_jump_atomic_v1.py",
       "sha256": "4398a315420c1e2544dd1f23f2b0970c3e49f385491495ad1db4e4b3fee8b0c4"
     },
@@ -1729,6 +1725,10 @@
     {
       "path": "work/capture_wu_intraday_station_observations.py",
       "sha256": "a6253f6d241c6cb1423513646a35c0db8de6cd9d6f4f21a29db03e9e36c82bb1"
+    },
+    {
+      "path": "work/check_source_first_seen_reached_trigger_v1.py",
+      "sha256": "9183f8324f758a857680a11d9ffccf43562bce20862c69dec4461c0e4fb88008"
     },
     {
       "path": "work/compare_v11_v12_causal.py",
@@ -1796,7 +1796,11 @@
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",
-      "sha256": "a512c26cbb91a3ab77b01aa410357f3c85fa2c034ff3a6f4d22a764be43a1b5c"
+      "sha256": "448b1addf9c4aec3c3085613bac42cd43d5faa4b200ff3983d4dee53b1c3e5e7"
+    },
+    {
+      "path": "work/run_transition_natural_paper_lifecycle_v1.py",
+      "sha256": "bdbd2ecf05350272e77c1c3934599a982ad2a25eb43426e3d80a012df3e150b0"
     },
     {
       "path": "work/run_transition_shadow_observer_v1.py",

@@ -329,11 +329,13 @@ def process_lifecycle_event(
             if event_type == "MARK":
                 mutable["status"] = "OPEN"
                 mutable["open_mark_usd"] = pnl
+                mutable["last_mark_evidence"] = dict(_mapping(event.get("evidence")))
                 reason = "OPEN_EXECUTABLE_MARK_RECORDED"
             else:
                 mutable["status"] = "CLOSED_TP"
                 mutable["open_mark_usd"] = None
                 mutable["realized_paper_tp_usd"] = pnl
+                mutable["tp_exit_evidence"] = dict(_mapping(event.get("evidence")))
                 reason = "REALIZED_PAPER_TP_RECORDED"
             status = "PROVEN"
     elif event_type == "OFFICIAL_CLOSEOUT":

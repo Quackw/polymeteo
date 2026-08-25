@@ -1,5 +1,31 @@
 # Current Handoff
 
+## 2026-08-25 — Transition V2 exact-token paper lifecycle active
+
+- Для существующих natural paper positions активирован exact-token lifecycle
+  contract `TRANSITION_V2_NATURAL_PAPER_LIFECYCLE_V1_20260825T000700Z`,
+  boundary `2026-08-25T00:07:00Z`.
+- Контур использует только token позиции, проверяет asset id/hash/clock,
+  minimum order/tick и полную bid-глубину. Neighbor/later fallback отсутствует.
+- Первый runtime result: owners/positions `23/23` неизменны; `5 CLOSED_TP`,
+  realized paper TP `+$27.86122530`; `5` open marks со snapshot sum
+  `-$3.29518199`; official settlement `0`; `13` без полной bid-depth остались
+  `NEEDS_EVIDENCE`.
+- Найден и устранён shared-writer риск: lifecycle observer теперь только
+  публикует события, а paper state меняет единственный bridge. Fresh natural
+  pass: observer опубликовал `4` mark events с state mutations `0`, bridge
+  применил `4`; shared write targets `0`.
+- Runtime identity `236/236 PROVEN`; topology `112/112 PROVEN`, shared write
+  targets `0`; lifecycle/bridge timers active; failed units `0`. Full suite:
+  `6132 passed`, `29 skipped`, `180 subtests`, failures `0`.
+- Formula, FULL/SIMPLIFIED, exact-next, value, entry, sizing, owner policy и TP
+  не менялись. Live/orders/risk/Telegram off.
+- Backups:
+  `/opt/weather-hunt/backups/transition-v2-natural-paper-lifecycle-v1-20260825T000700Z`,
+  `/opt/weather-hunt/backups/transition-v2-natural-paper-lifecycle-single-writer-v1-20260825T0018Z`.
+- Proof:
+  `docs/TRANSITION_V2_EXACT_TOKEN_PAPER_LIFECYCLE_V1_2026-08-25.md`.
+
 ## 2026-08-24 — Transition V2 multi-station natural paper active
 
 - По исходному multi-paper ТЗ первая natural LLBG позиция доказала необходимый

@@ -118,6 +118,10 @@ def test_natural_paper_bridge_is_registered_as_observer() -> None:
     assert classify("weather-transition-v2-natural-paper-bridge-v1.service") == "OBSERVER"
 
 
+def test_natural_paper_lifecycle_is_registered_as_observer() -> None:
+    assert classify("weather-transition-v2-natural-paper-lifecycle-v1.service") == "OBSERVER"
+
+
 def test_foundational_observer_roles_remain_registered() -> None:
     services = (
         "weather-adaptive-minimum-receiver-paper-v1.service",
