@@ -1,5 +1,34 @@
 # Current Handoff
 
+## 2026-08-25 — Transition V2 exact-next adjacency repaired
+
+- Boundary `TRANSITION_V2_EXACT_NEXT_ADJACENCY_V1_20260825T092609Z` now
+  requires the target bucket to contain `reached + 1` in the market native
+  unit. Missing adjacency returns `EXACT_NEXT_MARKET_MISSING`; nearest/later
+  fallback is forbidden.
+- Root cause was semantic identity, not token/book identity: EHAM reached
+  `17°C` but a causal `YES21°C` book received one-degree P(next).
+- Archive audit found `256` historical PROVEN cards and `13/40` paper
+  positions with this pattern. They remain immutable diagnostics and are
+  excluded only from strategy-proof accounting.
+- Corrected proof view: `27` included positions, realized paper TP
+  `+$27.50301196386`, six open marks `-$5.29716064`, official settlements `0`.
+  The excluded diagnostic subset contains `13` positions, TP `+$3.18459` and
+  one mark `-$1.03292428571`.
+- Installed canary kept owners/positions `40/40`, new entries `0`, live
+  mutations `0`; EHAM `17→21` now rejects exactly. Bridge path/timer active.
+- Runtime identity `239/239 PROVEN`; canonical entrypoints `121/121`, shared
+  writers `0`. Pre-existing `weather-hunt-healthcheck.service` alarm remains a
+  separate health tail.
+- Tests: targeted `93 passed`; implementation full suite `6139 passed`, `29`
+  skipped, `180` subtests, failures `0`. Commit `0757c277` pushed; backup
+  `/opt/weather-hunt/backups/transition-v2-exact-next-adjacency-v1-20260825T092445Z`.
+- No warm-up clock gate was added because that would change strategy. Model,
+  sizing, TP, owner policy and historical state were not changed;
+  live/orders/risk/Telegram remain off.
+- Proof:
+  `docs/TRANSITION_V2_EXACT_NEXT_ADJACENCY_REPAIR_V1_2026-08-25.md`.
+
 ## 2026-08-25 — Transition V2 exact-token paper lifecycle active
 
 - Для существующих natural paper positions активирован exact-token lifecycle

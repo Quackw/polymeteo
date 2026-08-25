@@ -19,7 +19,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "24ff1fe8c2b2b0719a800a99b1c5af9f8f363efbf95e717a0c68d51c3a0395d6"
+      "sha256": "320a3e7a8aa5d1dd0f95c00bcef155bd6a5d99d4de5e602bf411eb10aaf51767"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -56,6 +56,10 @@
     {
       "path": "config/transition_v2_execution_observation_v1.json",
       "sha256": "d07ac6f58a04617674a7a823ff71900bccc1d89f8f01d4093a5974d48b66cd31"
+    },
+    {
+      "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
+      "sha256": "761ff338b6a2e504827fd0c25926d6534ceb82bea33854772aaddfad09e6df19"
     },
     {
       "path": "config/transition_v2_natural_paper_bridge_multi_v1.json",

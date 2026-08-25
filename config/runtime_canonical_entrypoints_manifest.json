@@ -125,6 +125,10 @@
       "sha256": "2ca8e40e391979df283c345fbe12a2314795c165942b9cee5ca49c8ba329f4c5"
     },
     {
+      "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
+      "sha256": "761ff338b6a2e504827fd0c25926d6534ceb82bea33854772aaddfad09e6df19"
+    },
+    {
       "path": "config/transition_v2_natural_paper_bridge_multi_v1.json",
       "sha256": "dbc2a75cd1c2c8b5994955e1b65d4152dd6b4ac727e0d12ed5f46630a5e2b94c"
     },
