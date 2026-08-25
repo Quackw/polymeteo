@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
+
 from core.transition_canary_readiness_v2 import (
     build_activation_readiness,
     build_canary1_card,
@@ -235,11 +237,58 @@ def test_one_dollar_below_venue_minimum_is_normalized_before_execution_proof() -
     card = build_canary1_card(value, receipt(value), registry())
     execution = card["stages"]["execution"]
     assert execution["status"] == "PROVEN"
-    assert execution["reason_code"] == "EXECUTABLE_NORMALIZED_FILL_PROVEN"
+    assert execution["reason_code"] == "EXECUTABLE_MIN_1USD_VWAP_FILL_PROVEN"
     assert execution["evidence"]["shares"] == 5.0
     assert execution["evidence"]["gross_book_cost_usd"] == 1.45
     assert execution["evidence"]["venue_minimum_shares"] == 5.0
     assert execution["evidence"]["normalized"] is True
+
+
+def test_five_cheap_shares_are_blocked_when_all_depth_is_only_thirty_cents() -> None:
+    value = executable_bundle()
+    role = value["atomic_probability_passport"]["events"][0]["ladder_roles"][
+        "higher_step_1_yes"
+    ]
+    role.update({
+        "best_bid": 0.05,
+        "best_ask": 0.06,
+        "asks_top": [{"price": 0.06, "size": 5.0}],
+        "fill_1usd": {
+            "fully_filled": False, "cost_usd": 0.30,
+            "shares": 5.0, "avg_price": 0.06,
+        },
+    })
+
+    card = build_canary1_card(value, receipt(value), registry())
+    execution = card["stages"]["execution"]
+    assert execution["status"] == "NO_EVIDENCE"
+    assert execution["reason_code"] == "INSUFFICIENT_DEPTH_FOR_MIN_1USD"
+
+
+def test_multiple_levels_are_used_to_prove_one_dollar_vwap() -> None:
+    value = executable_bundle()
+    role = value["atomic_probability_passport"]["events"][0]["ladder_roles"][
+        "higher_step_1_yes"
+    ]
+    role.update({
+        "best_bid": 0.05,
+        "best_ask": 0.06,
+        "asks_top": [
+            {"price": 0.06, "size": 10.0},
+            {"price": 0.10, "size": 10.0},
+        ],
+        "fill_1usd": {
+            "fully_filled": True, "cost_usd": 1.0,
+            "shares": 14.0, "avg_price": 1.0 / 14.0,
+        },
+    })
+
+    card = build_canary1_card(value, receipt(value), registry())
+    evidence = card["stages"]["execution"]["evidence"]
+    assert evidence["shares"] == pytest.approx(14.0)
+    assert evidence["gross_book_cost_usd"] == pytest.approx(1.0)
+    assert evidence["average_ask"] == pytest.approx(1.0 / 14.0)
+    assert evidence["ask_level_count_used"] == 2
 
 
 def test_book_generation_mismatch_never_becomes_executable() -> None:

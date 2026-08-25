@@ -14,7 +14,7 @@ import math
 from typing import Any, Iterable, Mapping
 
 from core.degree_transition_shadow_contract import taker_fee
-from core.paper_entry_normalization_v1 import normalize_paper_entry
+from core.paper_entry_normalization_v1 import size_paper_entry_from_ask_levels
 
 
 PATH_SCHEMA = "transition_v2_canary2_path_receipt_v1"
@@ -116,31 +116,26 @@ def _entry(book: Mapping[str, Any], contract: Mapping[str, Any]) -> dict[str, An
     minimum = _number(book.get("order_min_size"))
     if not asks or minimum is None or minimum <= 0:
         raise ValueError("ENTRY_BOOK_NOT_EXECUTABLE")
-    first_price = min(price for price, _ in asks)
-    initial_shares = 1.0 / first_price
-    normalized = normalize_paper_entry(
-        price=first_price, shares=initial_shares, venue_min_shares=minimum,
+    sized = size_paper_entry_from_ask_levels(
+        ask_levels=book.get("asks_top"), venue_min_shares=minimum,
         fee_rate=float(contract["fee_rate"]),
         maximum_total_cost_usd=float(contract["maximum_total_cost_usd"]),
     )
-    if normalized.get("status") not in {"UNCHANGED", "NORMALIZED"}:
-        raise ValueError(f"ENTRY_NORMALIZATION_REJECTED:{normalized.get('reason')}")
-    shares = float(normalized["final_shares"])
-    fill = _fill_shares(book.get("asks_top"), shares, asks=True)
-    if fill is None:
-        raise ValueError("ENTRY_ASK_DEPTH_INSUFFICIENT")
-    fee = taker_fee(shares, float(fill["average_price"]), float(contract["fee_rate"]))
-    total = float(fill["gross_usd"]) + fee
-    if total > float(contract["maximum_total_cost_usd"]) + 1e-9:
-        raise ValueError("ENTRY_HARD_COST_CAP_EXCEEDED")
+    if sized.get("status") != "FILLED":
+        raise ValueError(f"ENTRY_SIZING_REJECTED:{sized.get('reason')}")
+    shares = float(sized["shares"])
     return {
         "status": "PAPER_FILLED_ISOLATED",
         "captured_at_utc": book.get("captured_at_utc"),
         "capture_generation_id": book.get("capture_generation_id"),
         "book_hash": book.get("book_hash"), "shares": shares,
-        "average_ask": fill["average_price"], "gross_book_cost_usd": fill["gross_usd"],
-        "entry_fee_usd": fee, "entry_total_cost_usd": total,
-        "normalization_status": normalized["status"],
+        "average_ask": sized["average_ask"],
+        "gross_book_cost_usd": sized["gross_book_cost_usd"],
+        "entry_fee_usd": sized["entry_fee_usd"],
+        "entry_total_cost_usd": sized["entry_total_cost_usd"],
+        "levels_used": sized["levels_used"],
+        "minimum_contract": sized["minimum_contract"],
+        "normalization_status": "VWAP_SIZED",
     }
 
 

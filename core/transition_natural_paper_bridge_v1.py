@@ -192,10 +192,19 @@ def _card_candidate(card: Mapping[str, Any], boundary: datetime | None) -> tuple
     shares = _number(execution.get("shares"))
     gross = _number(execution.get("gross_book_cost_usd"))
     average = _number(execution.get("average_ask"))
+    venue_minimum = _number(execution.get("venue_minimum_shares"))
     fee_usd = _number(fee.get("fee_usd"))
     total = _number(fee.get("total_cost_after_fee_usd"))
-    if None in {shares, gross, average, fee_usd, total} or min(shares, gross, average, total) <= 0:
+    if None in {shares, gross, average, venue_minimum, fee_usd, total} or min(
+        shares, gross, average, venue_minimum, total,
+    ) <= 0:
         return None, "FROZEN_EXECUTION_INCOMPLETE"
+    if float(gross) + 1e-9 < 1.0:
+        return None, "INSUFFICIENT_DEPTH_FOR_MIN_1USD"
+    if float(shares) + 1e-9 < float(venue_minimum):
+        return None, "FROZEN_EXECUTION_ORDER_MIN_SIZE_NOT_MET"
+    if execution.get("safe_minimum_contract") != "GROSS_COST_GTE_1USD_AND_ORDER_MIN_SIZE":
+        return None, "FROZEN_EXECUTION_MINIMUM_CONTRACT_UNPROVEN"
     if abs(float(gross) + float(fee_usd) - float(total)) > 1e-8:
         return None, "FROZEN_EXECUTION_ARITHMETIC_INVALID"
     economic_event_id = f"{station}|{local_date}"

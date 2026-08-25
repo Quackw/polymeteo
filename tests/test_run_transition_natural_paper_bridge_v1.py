@@ -62,6 +62,16 @@ def test_multi_runner_processes_only_post_baseline_new_cards_and_restart_is_idem
     second = run(**values)
     assert first["new_entries"] == 2
     assert first["owner_count"] == first["position_count"] == 2
+    assert first["entry_minimum_audit"] == {
+        "minimum_gross_cost_usd": 1.0,
+        "contract": "GROSS_COST_GTE_1USD_AND_ORDER_MIN_SIZE",
+        "position_count": 2,
+        "historical_gross_below_1usd_count": 0,
+        "new_gross_below_1usd_count": 0,
+        "status": "PROVEN",
+        "position_state_rewritten": False,
+        "live_order_mutations": 0,
+    }
     assert second["new_entries"] == second["new_receipt_count"] == 0
     assert second["owner_count"] == second["position_count"] == 2
     assert first["live_order_mutations"] == second["live_order_mutations"] == 0

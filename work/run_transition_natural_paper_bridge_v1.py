@@ -75,6 +75,7 @@ def run(
         state = new_state(baseline_card_ids=[
             str(card.get("canary_card_id") or "") for card in cards
         ])
+    initial_position_ids = set((state.get("positions") or {}).keys())
     known = set(state.get("baseline_card_ids") or []) | set(state.get("processed_card_ids") or [])
     receipts = []
     for card in cards:
@@ -123,6 +124,26 @@ def run(
         ),
         "live_order_mutations": 0,
         "latest_receipts": receipts[-20:],
+    }
+    positions = list((state.get("positions") or {}).values())
+    below_floor = [
+        row for row in positions
+        if float(row.get("gross_book_cost_usd") or 0.0) < 1.0 - 1e-9
+    ]
+    new_position_ids = set((state.get("positions") or {}).keys()) - initial_position_ids
+    new_below_floor = [
+        row for row in below_floor
+        if str(row.get("position_id") or "") in new_position_ids
+    ]
+    report["entry_minimum_audit"] = {
+        "minimum_gross_cost_usd": 1.0,
+        "contract": "GROSS_COST_GTE_1USD_AND_ORDER_MIN_SIZE",
+        "position_count": len(positions),
+        "historical_gross_below_1usd_count": len(below_floor),
+        "new_gross_below_1usd_count": len(new_below_floor),
+        "status": "PROVEN" if not new_below_floor else "VIOLATION",
+        "position_state_rewritten": False,
+        "live_order_mutations": 0,
     }
     if proof_exclusions_path is not None:
         report["proof_accounting"] = build_proof_accounting(

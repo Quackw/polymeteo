@@ -14,6 +14,7 @@ import math
 from typing import Any, Mapping
 
 from core.degree_transition_shadow_contract import taker_fee
+from core.paper_entry_normalization_v1 import size_paper_entry_from_ask_levels
 from core.transition_natural_paper_bridge_v1 import card_candidate
 from core.transition_natural_paper_lifecycle_v1 import evaluate_book
 
@@ -592,7 +593,7 @@ def _fill_budget(levels: list[tuple[float, float]], budget: float) -> dict[str, 
 
 def evaluate_control_entry(book: Mapping[str, Any], *, token_id: str,
                            calibrated_p_next: float, fee_rate: float) -> tuple[dict[str, Any] | None, str]:
-    """Apply the same $1/minimum/fee/value policy to the CONTROL book."""
+    """Apply the same strict $1 + venue-minimum policy to one causal book."""
     if (
         str(book.get("token_id") or "") != token_id
         or str(book.get("asset_id") or "") != token_id
@@ -605,38 +606,31 @@ def evaluate_control_entry(book: Mapping[str, Any], *, token_id: str,
     asks = _levels(book.get("asks"), reverse=False)
     if minimum is None or minimum <= 0 or tick is None or tick <= 0 or not asks:
         return None, "CONTROL_BOOK_EXECUTION_FIELDS_MISSING"
-    fill = _fill_budget(asks, 1.0)
-    if fill is None:
-        return None, "CONTROL_ONE_DOLLAR_DEPTH_INSUFFICIENT"
-    shares, gross = float(fill["shares"]), float(fill["gross_book_cost_usd"])
-    if shares + 1e-9 < minimum or not (gross >= 1.0 - 1e-9 or shares >= 6.0 - 1e-9):
-        selected = None
-        start = max(1, math.ceil(minimum - 1e-9))
-        for target in range(start, max(start, 6) + 1):
-            candidate = _fill_shares(asks, float(target))
-            if candidate and (
-                float(candidate["gross_book_cost_usd"]) >= 1.0 - 1e-9
-                or target >= 6
-            ):
-                selected = candidate
-                break
-        if selected is None:
-            return None, "CONTROL_MINIMUM_NORMALIZATION_NOT_EXECUTABLE"
-        fill = selected
-        shares, gross = float(fill["shares"]), float(fill["gross_book_cost_usd"])
-    if shares + 1e-9 < minimum:
-        return None, "CONTROL_VENUE_MINIMUM_NOT_MET"
-    average = float(fill["average_ask"])
-    fee = taker_fee(shares, average, fee_rate)
+    sized = size_paper_entry_from_ask_levels(
+        ask_levels=[{"price": price, "size": size} for price, size in asks],
+        venue_min_shares=minimum,
+        fee_rate=fee_rate,
+        maximum_total_cost_usd=None,
+    )
+    if sized.get("status") != "FILLED":
+        return None, f"CONTROL_{sized.get('reason') or 'ENTRY_SIZING_FAILED'}"
+    shares = float(sized["shares"])
+    gross = float(sized["gross_book_cost_usd"])
+    average = float(sized["average_ask"])
+    fee = float(sized["entry_fee_usd"])
     net_value = calibrated_p_next - average - fee / shares
     evidence = {
-        **fill,
+        "shares": shares,
+        "gross_book_cost_usd": gross,
+        "average_ask": average,
+        "levels_used": sized["levels_used"],
         "fee_usd": fee,
-        "total_cost_usd": gross + fee,
+        "total_cost_usd": float(sized["entry_total_cost_usd"]),
         "calibrated_p_next": calibrated_p_next,
         "net_value_per_share": net_value,
         "min_order_size": minimum,
         "tick_size": tick,
+        "minimum_contract": sized["minimum_contract"],
     }
     if net_value <= 0:
         return evidence, "CONTROL_REJECTED_PRICE_NO_EDGE"

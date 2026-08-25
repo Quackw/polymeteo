@@ -1,5 +1,30 @@
 # Current Handoff
 
+## 2026-08-25 — Paper entry minimum $1 V1 installed
+
+- Boundary `PAPER_ENTRY_MIN_1USD_V1_20260825T182959Z` replaces the old
+  `$1 OR 6 shares` shortcut with `gross >= $1 AND shares >= order_min_size`.
+- Transition Canary, Natural Paper Bridge and Operational Edge FAST/CONTROL
+  now size from the immutable causal ask ladder and retain used levels/VWAP.
+  Missing ladder or total depth below `$1` fails closed; best-ask fallback is
+  forbidden for these entries.
+- Bridge defense revalidates gross cost, venue minimum and the new contract
+  marker before owner/position creation. Existing positions/PnL were not
+  rewritten.
+- Server68 historical audit: `46` positions, below-$1 gross entries `0`.
+  First post-deploy cycle kept owners/positions `46/46`, identical state hash,
+  new entries `0`, new below-$1 entries `0`, live mutations `0`.
+- Moscow `UUWW reached16 → YES17` causal replay used `10 @ 6¢` plus
+  `5.71428571 @ 7¢`: `15.71428571` shares, VWAP `6.36363636¢`, gross `$1`,
+  fee `$0.04682`, total `$1.04682`. No historical position was created.
+- Targeted `112 passed`; full suite `6196 passed`, `29 skipped`, `180`
+  subtests; runtime identity `267/267 PROVEN`; topology identity
+  `126/126`, shared writers `0`. The unrelated pre-existing failed
+  architecture-shadow service keeps aggregate topology `BROKEN`.
+- Backup:
+  `/opt/weather-hunt/backups/paper-entry-min-1usd-v1-20260825T182959Z`.
+  Proof: `docs/PAPER_ENTRY_MIN_1USD_V1_2026-08-25.md`.
+
 ## 2026-08-25 — Operational Edge divergence bridge repair installed
 
 - Причина `0` FAST/CONTROL пар доказана: legacy attempts были повторными

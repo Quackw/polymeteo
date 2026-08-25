@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from typing import Any, Iterable, Mapping
 
 from core.degree_transition_shadow_contract import taker_fee
+from core.paper_entry_normalization_v1 import size_paper_entry_from_ask_levels
 from core.transition_exact_next_semantics_v1 import exact_next_is_adjacent
 
 
@@ -110,60 +111,36 @@ def _book_stage(role: Mapping[str, Any], generation: str) -> dict[str, Any]:
 def _execution_stage(role: Mapping[str, Any], book: Mapping[str, Any]) -> dict[str, Any]:
     if book.get("status") != "PROVEN":
         return _stage("NO_EVIDENCE", "EXECUTION_BOOK_NOT_PROVEN")
-    fill = _mapping(role.get("fill_1usd"))
-    shares = _finite(fill.get("shares"))
-    cost = _finite(fill.get("cost_usd"))
     minimum = _finite(role.get("order_min_size"))
-    if fill.get("fully_filled") is not True or shares is None or cost is None:
-        return _stage("NO_EVIDENCE", "EXECUTION_ONE_DOLLAR_FILL_NOT_PROVEN")
     if minimum is None or minimum <= 0:
         return _stage("NO_EVIDENCE", "EXECUTION_VENUE_MINIMUM_MISSING")
-    original_shares = shares
-    normalized = False
-    if shares + 1e-9 < minimum or not (
-        cost >= 1.0 - 1e-9 or shares >= 6.0 - 1e-9
-    ):
-        asks = role.get("asks_top") if isinstance(role.get("asks_top"), list) else []
-        minimum_integer = max(1, math.ceil(minimum - 1e-9))
-        selected: tuple[float, float, float] | None = None
-        for target in range(minimum_integer, max(minimum_integer, 6) + 1):
-            remaining = float(target)
-            normalized_cost = 0.0
-            for level in asks:
-                price = _finite(_mapping(level).get("price"))
-                size = _finite(_mapping(level).get("size"))
-                if price is None or size is None or price <= 0 or size <= 0:
-                    continue
-                take = min(remaining, size)
-                normalized_cost += take * price
-                remaining -= take
-                if remaining <= 1e-9:
-                    break
-            if remaining > 1e-9:
-                continue
-            if normalized_cost >= 1.0 - 1e-9 or target >= 6:
-                selected = (
-                    float(target), normalized_cost,
-                    normalized_cost / float(target),
-                )
-                break
-        if selected is None:
-            return _stage("NO_EVIDENCE", "EXECUTION_MINIMUM_NORMALIZATION_NOT_EXECUTABLE")
-        shares, cost, average = selected
-        normalized = True
-    else:
-        average = _finite(fill.get("avg_price"))
-    if shares + 1e-9 < minimum:
-        return _stage("NO_EVIDENCE", "EXECUTION_VENUE_MINIMUM_NOT_MET")
+    sized = size_paper_entry_from_ask_levels(
+        ask_levels=role.get("asks_top"),
+        venue_min_shares=minimum,
+        maximum_total_cost_usd=None,
+    )
+    if sized.get("status") != "FILLED":
+        return _stage(
+            "NO_EVIDENCE", str(sized.get("reason") or "EXECUTION_SIZING_FAILED"),
+            sizing_receipt=sized,
+        )
+    shares = float(sized["shares"])
+    cost = float(sized["gross_book_cost_usd"])
+    average = float(sized["average_ask"])
+    original_fill = _mapping(role.get("fill_1usd"))
     return _stage(
-        "PROVEN", (
-            "EXECUTABLE_NORMALIZED_FILL_PROVEN"
-            if normalized else "EXECUTABLE_ONE_DOLLAR_FILL_PROVEN"
-        ),
+        "PROVEN", "EXECUTABLE_MIN_1USD_VWAP_FILL_PROVEN",
         shares=shares, gross_book_cost_usd=cost,
         average_ask=average, venue_minimum_shares=minimum,
-        normalized=normalized, original_fill_1usd_shares=original_shares,
-        safe_minimum_contract="VENUE_MINIMUM_AND_$1_OR_6_SHARES",
+        normalized=bool(
+            _finite(original_fill.get("shares")) is None
+            or abs(float(original_fill.get("shares") or 0.0) - shares) > 1e-9
+        ),
+        original_fill_1usd_shares=_finite(original_fill.get("shares")),
+        levels_used=sized.get("levels_used"),
+        ask_level_count_used=sized.get("ask_level_count_used"),
+        sizing_receipt_schema=sized.get("schema_version"),
+        safe_minimum_contract="GROSS_COST_GTE_1USD_AND_ORDER_MIN_SIZE",
     )
 
 

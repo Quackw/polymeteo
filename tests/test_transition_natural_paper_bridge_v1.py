@@ -164,6 +164,28 @@ def test_generation_or_book_identity_mismatch_has_no_fallback() -> None:
     assert state["positions"] == {}
 
 
+def test_bridge_defense_rejects_forged_sub_one_dollar_execution() -> None:
+    card = proven_card()
+    execution = card["stages"]["execution"]["evidence"]
+    execution.update({
+        "shares": 5.0,
+        "average_ask": 0.06,
+        "gross_book_cost_usd": 0.30,
+        "venue_minimum_shares": 5.0,
+        "safe_minimum_contract": "GROSS_COST_GTE_1USD_AND_ORDER_MIN_SIZE",
+    })
+    card["stages"]["fee"]["evidence"].update({
+        "fee_usd": 0.0141,
+        "total_cost_after_fee_usd": 0.3141,
+    })
+
+    state, receipt_row = process_card(card, new_state(), active_contract())
+    assert receipt_row["status"] == "REJECTED"
+    assert receipt_row["reason_code"] == "INSUFFICIENT_DEPTH_FOR_MIN_1USD"
+    assert state["owners"] == {}
+    assert state["positions"] == {}
+
+
 def test_amsterdam_far_bucket_cannot_create_paper_owner() -> None:
     card = proven_card()
     card["station"] = "EHAM"

@@ -250,7 +250,7 @@
     },
     {
       "path": "core/operational_edge_shadow_v1.py",
-      "sha256": "366631ed7944da5feb97c5c60d21534e7b1a52d3449c61e888d8d1476374610c"
+      "sha256": "b7b82f64c683d77c538dbdbdde8ddd6ee0ba580b8bf62d5bbfd050c1cc0b49a0"
     },
     {
       "path": "core/source_divergence_shadow_v1.py",
@@ -262,7 +262,7 @@
     },
     {
       "path": "core/paper_entry_normalization_v1.py",
-      "sha256": "fd677b33367f01d44acd34d2e74e281f29b43a56b9eb25f5e4567710bc770c70"
+      "sha256": "c21d5f13e08bbfcbf58c05618e3b03f2b4d8adfa088678795201f5a23c3e77ab"
     },
     {
       "path": "core/paper_execution_engine_v1.py",
@@ -294,7 +294,7 @@
     },
     {
       "path": "core/transition_canary_readiness_v2.py",
-      "sha256": "2d81dc5f147cade1587302c68f87166d7f8817918fdff33d9432621b2c260f39"
+      "sha256": "8603238e41402cc172f0b0f53c73779ca1f81e5338c3452fa5ec4b9d8c88fca6"
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
@@ -310,7 +310,7 @@
     },
     {
       "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "4785370f061f5c127cbb97d5a7e33515b41a588c0118179edbfd04a9d24c6824"
+      "sha256": "d1991107465bee81765a981326fc7f0bfac328ab351fa35a700660f42f125414"
     },
     {
       "path": "core/transition_owner_blocked_shadow_v1.py",
@@ -1916,7 +1916,7 @@
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",
-      "sha256": "0bb75148b4759ab966f10707943f44bd656a6fd32d5647f8b4251c1823dc37f9"
+      "sha256": "fdcf7667e4169c4fce6400b82920d71d7befee8892b05df7b18320c5dcf6acb0"
     },
     {
       "path": "work/run_transition_natural_paper_lifecycle_v1.py",
