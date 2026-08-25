@@ -11,7 +11,9 @@
   unconfigured and cannot create paper entries.
 - First post-boundary ladder carried exact contracts for 79/79 events and used
   WU as reference for 0 NOAA events. Authority audit changed from 4 BROKEN to
-  0: 49 current GREEN and 30 future FUTURE_PENDING.
+  0: the first cycle had 49 current GREEN and 30 future FUTURE_PENDING. A
+  later cycle had 48 GREEN plus Taipei `NO_EVIDENCE` while exact WU history
+  confirmation was pending; it remained fail-closed with no source fallback.
 - Runtime identity is 269/269 PROVEN; canonical active entrypoints 126/126;
   shared writers 0; failed units 0 after the naturally regenerated health
   report. Existing paper positions remain 2; trading logic, model, thresholds,

@@ -37,9 +37,12 @@ audit ignored them and could treat the WU diagnostic maximum as authoritative.
 - First post-boundary ladder: 79 events, 1738 rows; exact event contract
   79/79; provider split 77 NOAA, 1 WU, 1 HKO; NOAA events using WU as the
   reference source: 0.
-- Source-authority audit after repair: 49 current events GREEN, 30 future
+- First source-authority audit after repair: 49 current events GREEN, 30 future
   events FUTURE_PENDING, BROKEN 0, source conflicts 0. KAUS, KDAL and ZGSZ are
-  GREEN with `noaa_event_contract_running_max`; RCSS is GREEN with WU.
+  GREEN with `noaa_event_contract_running_max`; RCSS initially became GREEN
+  with WU. A later natural cycle had 48 GREEN and RCSS `NO_EVIDENCE` while its
+  WU history confirmation was pending. That is the intended fail-closed state,
+  not provider substitution.
 - Runtime code identity: 269/269 PROVEN. Canonical active entrypoints: 126/126
   matched. Shared write targets: 0. Failed systemd units after health refresh: 0.
 
