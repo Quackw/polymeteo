@@ -1,0 +1,11 @@
+[Unit]
+Description=Run source divergence shadow every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:35 UTC
+Persistent=true
+RandomizedDelaySec=5
+Unit=weather-source-divergence-shadow-v1.service
+
+[Install]
+WantedBy=timers.target

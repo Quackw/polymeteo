@@ -212,6 +212,28 @@ def build(
         operational_edge_age is not None and operational_edge_age <= 10.0
         and timestamp_not_future(operational_edge.get("generated_at_utc"), now)
     )
+    source_divergence = read_json(
+        outputs / "source_divergence_shadow_v1" / "latest.json"
+    )
+    source_divergence_age = age_minutes(
+        source_divergence.get("generated_at_utc"), now
+    )
+    source_divergence_input = (
+        source_divergence.get("input_coverage")
+        if isinstance(source_divergence.get("input_coverage"), dict) else {}
+    )
+    source_divergence_safe = bool(
+        source_divergence.get("schema_version") == "source_divergence_shadow_report_v1"
+        and source_divergence.get("status") == "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE"
+        and source_divergence.get("trading_mutations") == 0
+        and source_divergence.get("main_strategy_influence") is False
+        and source_divergence.get("shadow_economics_label") == "SHADOW ONLY"
+        and source_divergence_input.get("status") == "PROVEN"
+    )
+    source_divergence_fresh = bool(
+        source_divergence_age is not None and source_divergence_age <= 10.0
+        and timestamp_not_future(source_divergence.get("generated_at_utc"), now)
+    )
     journal_archive = read_json(outputs / "JOURNAL_ARCHIVE_REPORT.json")
     journal_archive_age = age_minutes(journal_archive.get("generated_at_utc"), now)
     journal_archive_timestamp_causal = timestamp_not_future(
@@ -2251,6 +2273,29 @@ def build(
                 "sample_status": operational_edge.get("sample_status"),
                 "safe": operational_edge_safe,
                 "input_coverage": operational_edge_input,
+            },
+        ),
+        check(
+            "source_divergence_shadow_v1",
+            "BROKEN" if source_divergence and not source_divergence_safe else
+            "PROVEN" if source_divergence_safe and source_divergence_fresh else
+            "NO_EVIDENCE",
+            "isolated_source_divergence_shadow_safe_and_fresh"
+            if source_divergence_safe and source_divergence_fresh else
+            "source_divergence_shadow_safety_contract_broken"
+            if source_divergence and not source_divergence_safe else
+            "source_divergence_shadow_missing_or_stale",
+            {
+                "status": source_divergence.get("status"),
+                "age_minutes": source_divergence_age,
+                "event_count": int(source_divergence.get("event_count") or 0),
+                "independent_station_days": int(
+                    source_divergence.get("independent_station_days") or 0
+                ),
+                "counts": source_divergence.get("counts") or {},
+                "trading_mutations": source_divergence.get("trading_mutations"),
+                "safe": source_divergence_safe,
+                "input_coverage": source_divergence_input,
             },
         ),
         check(

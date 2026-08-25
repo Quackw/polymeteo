@@ -1,5 +1,24 @@
 # Current Handoff
 
+## 2026-08-25 — Source Divergence Shadow V1 prepared
+
+- Boundary `SOURCE_DIVERGENCE_SHADOW_V1_20260825T143100Z` adds an isolated
+  forward-only WU-vs-authoritative observation layer. It does not consume or
+  write Transition V2 paper state.
+- FAST and AUTHORITATIVE identities require exact provider, station,
+  `daily_max_temperature`, native unit and local date. The authoritative side
+  additionally requires the exact Polymarket event contract and contract hash.
+- When FAST max exceeds authoritative max, the layer atomically fetches fresh
+  exact-token books for authoritative, FAST and FAST+1 buckets. Incomplete
+  identity, bucket mapping or books fail closed as `NEEDS_EVIDENCE`.
+- Lifecycle is `OPEN/PENDING/CONFIRMED/REJECTED`; confirmation records lead
+  seconds and separate market checkpoints. Economics are always `SHADOW ONLY`.
+- Dedicated state, receipts, lifecycle, report, daily report and health are
+  separate writable targets. Trading mutations are fixed at `0`; model,
+  reached, P(next), filters, owners, TP, main PnL, live/orders/risk/Telegram
+  remain unchanged.
+- Proof: `docs/SOURCE_DIVERGENCE_SHADOW_V1.md`.
+
 ## 2026-08-25 — WU fast event-source authority fail-closed installed
 
 - Boundary `WU_FAST_EVENT_SOURCE_AUTHORITY_V1_20260825T141150Z` fixes a

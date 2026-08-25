@@ -22,8 +22,12 @@
       "sha256": "203679613000d416b8e55a3a8fc71d308519a81229099814736f88e8d4b524f9"
     },
     {
+      "path": "config/source_divergence_shadow_v1.json",
+      "sha256": "948446e1addbc0e987d5ebbdb1f6c98c5df8a5aaf485f1b7a1c3212ccfa748ec"
+    },
+    {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "e4ed917ebc9c7f930b1989197f0ed64b5c0a5113d4e7f56e985219f852aa8b21"
+      "sha256": "2ef77bafaaba6afe68ff9a326d33c2a54c8d25b9a3982acdf8b7be85b135b5d2"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -154,6 +158,10 @@
     {
       "path": "core/operational_edge_shadow_v1.py",
       "sha256": "8f0ec9e3ed98763d018ab5ab67744d1094acf6b6d7e0168f70581ea4fd8eb48d"
+    },
+    {
+      "path": "core/source_divergence_shadow_v1.py",
+      "sha256": "bd10ed381ea58604535d3a6a9ac6a0cf8dfac1ded32d2900b6fc8b5c0242c878"
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
@@ -408,6 +416,16 @@
       "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.timer",
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.timer",
       "sha256": "1c7e23043f48968000b9590729479dd6ad50c4367e6df1ad66b28979869e80d0"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.service",
+      "path": "deploy/systemd/weather-source-divergence-shadow-v1.service",
+      "sha256": "e66ab435c58ed259ca658169573215c5464ca2eb3037ca4dd185e5e7025afe76"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.timer",
+      "path": "deploy/systemd/weather-source-divergence-shadow-v1.timer",
+      "sha256": "7758e7606f911cb9f8c95775d590b28b407f10b937d730bbe493b103f0de3644"
     },
     {
       "installed_path": "/etc/systemd/system/weather-operator-paper-portfolio-v1.service",
@@ -765,6 +783,11 @@
       "sha256": "7b72cce38df47bf5d78840edd4e143d58d77f252e7985a6c35b961398ed9667f"
     },
     {
+      "installed_path": "/etc/tmpfiles.d/weather-source-divergence-shadow-v1.conf",
+      "path": "deploy/tmpfiles/weather-source-divergence-shadow-v1.conf",
+      "sha256": "cea1016ddd929e3b91b857c29206e516e6319fd255532fd5b6a0c82862ccff5f"
+    },
+    {
       "installed_path": "/etc/tmpfiles.d/weather-settlement-source-identity-v1.conf",
       "path": "deploy/tmpfiles/weather-settlement-source-identity-v1.conf",
       "sha256": "863f1d2fa8f87fc011aa76ff593ab8fd44177c5ea185dc65ce1df47f8c8cade0"
@@ -948,7 +971,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "18060519c6c02bbfc7442b41681f263ceec380b609fc3355c4ebdb1f93ce9594"
+      "sha256": "53d69fe9f907f21207900409d35d37a9d88312589cd6c08c333bd8195021d158"
     },
     {
       "path": "work/build_priority_city_comparison.py",
@@ -1117,6 +1140,10 @@
     {
       "path": "work/run_operational_edge_shadow_v1.py",
       "sha256": "cbc74c1ff8b71b3592938f7829443652c0678dc3b370a43f739c3bda7fe7796a"
+    },
+    {
+      "path": "work/run_source_divergence_shadow_v1.py",
+      "sha256": "a0db8fb91d74f60e7e238973429ffd68c6bc6af1bb875b374b6569a5c2d3a95f"
     },
     {
       "path": "work/run_transition_calibration_edge_v1.py",

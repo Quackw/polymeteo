@@ -88,6 +88,23 @@ def test_operational_edge_missing_input_root_is_broken(tmp_path: Path) -> None:
     ] is False
 
 
+def test_source_divergence_shadow_is_separate_safe_health_layer(tmp_path: Path) -> None:
+    write_json(tmp_path / "source_divergence_shadow_v1/latest.json", {
+        "schema_version": "source_divergence_shadow_report_v1",
+        "generated_at_utc": "2026-08-25T15:04:00+00:00",
+        "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
+        "event_count": 1, "independent_station_days": 1,
+        "counts": {"SOURCE_DIVERGENCE_PENDING": 1},
+        "trading_mutations": 0, "main_strategy_influence": False,
+        "shadow_economics_label": "SHADOW ONLY",
+        "input_coverage": {"status": "PROVEN"},
+    })
+    report = build(tmp_path, now=datetime(2026, 8, 25, 15, 5, tzinfo=timezone.utc))
+    checks = {row["invariant"]: row for row in report["checks"]}
+    assert checks["source_divergence_shadow_v1"]["state"] == "PROVEN"
+    assert checks["source_divergence_shadow_v1"]["evidence"]["trading_mutations"] == 0
+
+
 def test_executor_alert_cannot_be_hidden_by_fresh_sync(tmp_path: Path) -> None:
     now = datetime(2026, 8, 9, 12, 30, tzinfo=timezone.utc)
     executor_root = tmp_path / "executor"
@@ -1912,9 +1929,10 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     assert all(
         row["state"] == "PROVEN"
         for row in report["checks"]
-            if row["invariant"] not in {
-                "v12_promotion_gate", "operational_edge_shadow_v1",
-            }
+                if row["invariant"] not in {
+                    "v12_promotion_gate", "operational_edge_shadow_v1",
+                    "source_divergence_shadow_v1",
+                }
     )
 
 
