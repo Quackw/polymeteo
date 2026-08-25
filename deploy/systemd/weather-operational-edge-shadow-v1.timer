@@ -1,0 +1,14 @@
+[Unit]
+Description=Refresh operational source FAST vs CONTROL shadow
+
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=2min
+RandomizedDelaySec=10s
+AccuracySec=5s
+Persistent=true
+Unit=weather-operational-edge-shadow-v1.service
+
+[Install]
+WantedBy=timers.target
+

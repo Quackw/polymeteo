@@ -1,0 +1,15 @@
+[Unit]
+Description=Polymeteo operational source FAST vs CONTROL shadow
+After=weather-transition-v2-canary1-observer-v1.service weather-wu-history-source-shadow.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-operational-edge-shadow-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-operational-edge-shadow-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_operational_edge_shadow_v1.py --bundle-root /opt/weather-hunt/state/server68/outputs/station_max_jump_atomic --card-journal /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1/cards.jsonl --strict-confirmation /opt/weather-hunt/state/server68/outputs/wu_history_source/wu_daily_history_confirm.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --contract /opt/weather-hunt/new-chat/config/operational_edge_shadow_v1.json --lifecycle-contract /opt/weather-hunt/new-chat/config/transition_v2_natural_paper_lifecycle_v1.json --state /opt/weather-hunt/state/server68/outputs/operational_edge_shadow_v1/state.json --receipt-journal /opt/weather-hunt/state/server68/outputs/operational_edge_shadow_v1/receipts.jsonl --lifecycle-journal /opt/weather-hunt/state/server68/outputs/operational_edge_shadow_v1/lifecycle.jsonl --report /opt/weather-hunt/new-chat/outputs/operational_edge_shadow_v1/latest.json --daily-report /opt/weather-hunt/new-chat/outputs/operational_edge_shadow_v1/daily_latest.md
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=160M
+NoNewPrivileges=true

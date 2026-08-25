@@ -1,0 +1,22 @@
+{
+  "schema_version": "operational_edge_shadow_contract_v1",
+  "contract_id": "OPERATIONAL_EDGE_SHADOW_V1_20260825T112000Z",
+  "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
+  "activated_at_utc": "2026-08-25T11:20:00Z",
+  "mode": "FORWARD_ONLY_FAST_VS_STRICT_CONTROL",
+  "independent_sample_policy": "FIRST_VALID_PAIR_PER_STATION_DAY",
+  "model_policy": "FREEZE_FAST_CARD_MODEL_FOR_BOTH_BRANCHES",
+  "control_book_policy": "FETCH_NEW_EXACT_TOKEN_BOOK_AT_STRICT_CONFIRMATION_NO_FALLBACK",
+  "paper_only": true,
+  "fee_rate": 0.05,
+  "safety": {
+    "main_owner_mutations": false,
+    "main_position_mutations": false,
+    "main_pnl_influence": false,
+    "owner_blocked_shadow_influence": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_sent": false
+  }
+}

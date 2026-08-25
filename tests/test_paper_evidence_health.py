@@ -1887,7 +1887,9 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     assert all(
         row["state"] == "PROVEN"
         for row in report["checks"]
-        if row["invariant"] != "v12_promotion_gate"
+            if row["invariant"] not in {
+                "v12_promotion_gate", "operational_edge_shadow_v1",
+            }
     )
 
 

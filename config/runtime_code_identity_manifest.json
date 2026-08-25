@@ -18,8 +18,12 @@
       "sha256": "c58157e10fdfb9634d9260a1270ba12dfeb3d6c5b53e33b9a248096aeb8cd7fe"
     },
     {
+      "path": "config/operational_edge_shadow_v1.json",
+      "sha256": "82083e2352104be8e5c8bb662ca9c184f4cbfecea6a031fa88debff63e3fecd0"
+    },
+    {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "17769a62750108552e2cbdf689cc5abfea2ea5527a9d70e55b6f9441a85fe3fb"
+      "sha256": "7fa2fa1da6ffd2abeca60fce49e7a8a69870a6803bae910589a59cd82989b451"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -141,6 +145,10 @@
     {
       "path": "core/market_source_passports.py",
       "sha256": "3413b5ea94ecafbe9e6246d0a51fbe2519b997b7998dc04b19d0efa874340323"
+    },
+    {
+      "path": "core/operational_edge_shadow_v1.py",
+      "sha256": "8f0ec9e3ed98763d018ab5ab67744d1094acf6b6d7e0168f70581ea4fd8eb48d"
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
@@ -385,6 +393,16 @@
       "installed_path": "/etc/systemd/system/weather-next-degree-limit-entry-shadow.timer",
       "path": "deploy/systemd/weather-next-degree-limit-entry-shadow.timer",
       "sha256": "95adabf4f1db637f72c83c40e2afbd1630d60ec284cbdd88379a74f7b09816c1"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.service",
+      "path": "deploy/systemd/weather-operational-edge-shadow-v1.service",
+      "sha256": "0c3bf13bc6cf12b69504591d56666bee4e3707cb080fc974850def3e389c5ce7"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.timer",
+      "path": "deploy/systemd/weather-operational-edge-shadow-v1.timer",
+      "sha256": "1c7e23043f48968000b9590729479dd6ad50c4367e6df1ad66b28979869e80d0"
     },
     {
       "installed_path": "/etc/systemd/system/weather-operator-paper-portfolio-v1.service",
@@ -632,24 +650,24 @@
       "sha256": "e512ce7bad0bf3690df7c26b01582bb96b7586f007877225fc8b43d47df33a51"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.service",
       "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.service",
-      "sha256": "3533eb9c4af34ccd927e7174765ce6ebd4d3f5558ba906368eed344e6515f386",
-      "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.service"
+      "sha256": "3533eb9c4af34ccd927e7174765ce6ebd4d3f5558ba906368eed344e6515f386"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.timer",
       "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.timer",
-      "sha256": "285adc0171518226e8918ba9b3d7e1b64e5b54bc381763be906bbf869990a089",
-      "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.timer"
+      "sha256": "285adc0171518226e8918ba9b3d7e1b64e5b54bc381763be906bbf869990a089"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-v1.service",
       "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.service",
-      "sha256": "c41567ca4fb73ad56e288edd162156e6dc8e3278d612478e48f720d9b7dba5ec",
-      "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-v1.service"
+      "sha256": "c41567ca4fb73ad56e288edd162156e6dc8e3278d612478e48f720d9b7dba5ec"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-v1.timer",
       "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.timer",
-      "sha256": "4210b8585b894dbf76cbb4cf05a9028eb914f3de3e276df580d360f6dad719fb",
-      "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-v1.timer"
+      "sha256": "4210b8585b894dbf76cbb4cf05a9028eb914f3de3e276df580d360f6dad719fb"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-shadow-observer-v1.path",
@@ -900,7 +918,7 @@
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "6294c63cb64dd21969f51401d2911c14467914815003ff5f8f96fe72249ba0d4"
+      "sha256": "53904d3025a340acc064ebf0a0da20fdc3ed0587aaf7b0bad8907146ae68cc6d"
     },
     {
       "path": "work/build_priority_city_comparison.py",
@@ -1065,6 +1083,10 @@
     {
       "path": "work/run_next_degree_limit_entry_shadow.py",
       "sha256": "550773089ac865203dfbf2be6153c030419700f74af7a49533d305ace1ff9638"
+    },
+    {
+      "path": "work/run_operational_edge_shadow_v1.py",
+      "sha256": "c8ae40f71999f2c949c2d161b755b12dd40792c0607c1258eb5baad9834a3cc3"
     },
     {
       "path": "work/run_transition_calibration_edge_v1.py",

@@ -176,6 +176,35 @@ def build(
     )
     v11_state = read_json(outputs / "post_peak_upper_no_v11_forward" / "state.json")
     official_closeouts = read_json(outputs / "official_weather_closeouts" / "latest.json")
+    operational_edge = read_json(
+        outputs / "operational_edge_shadow_v1" / "latest.json"
+    )
+    operational_edge_age = age_minutes(
+        operational_edge.get("generated_at_utc"), now
+    )
+    operational_edge_health = (
+        operational_edge.get("health")
+        if isinstance(operational_edge.get("health"), dict) else {}
+    )
+    operational_edge_safe = bool(
+        operational_edge.get("schema_version") == "operational_edge_shadow_report_v1"
+        and operational_edge.get("status") == "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE"
+        and operational_edge_health.get("state_integrity") == "PROVEN"
+        and operational_edge_health.get("contract_active") is True
+        and operational_edge_health.get("forward_only") is True
+        and all(
+            int(operational_edge_health.get(name) or 0) == 0
+            for name in (
+                "main_owner_mutations", "main_position_mutations",
+                "main_pnl_mutations", "owner_blocked_shadow_mutations",
+                "live_order_mutations", "telegram_mutations",
+            )
+        )
+    )
+    operational_edge_fresh = bool(
+        operational_edge_age is not None and operational_edge_age <= 10.0
+        and timestamp_not_future(operational_edge.get("generated_at_utc"), now)
+    )
     journal_archive = read_json(outputs / "JOURNAL_ARCHIVE_REPORT.json")
     journal_archive_age = age_minutes(journal_archive.get("generated_at_utc"), now)
     journal_archive_timestamp_causal = timestamp_not_future(
@@ -2194,6 +2223,26 @@ def build(
                 "required_days": required_days,
                 "reported_gate_met": reported_outcome_gate_met,
                 "recomputed_gate_met": outcome_gate_counts_met,
+            },
+        ),
+        check(
+            "operational_edge_shadow_v1",
+            "BROKEN" if operational_edge and not operational_edge_safe else
+            "PROVEN" if operational_edge_safe and operational_edge_fresh else
+            "NO_EVIDENCE",
+            "forward_fast_control_shadow_safe_and_fresh"
+            if operational_edge_safe and operational_edge_fresh else
+            "operational_edge_shadow_safety_contract_broken"
+            if operational_edge and not operational_edge_safe else
+            "operational_edge_shadow_missing_or_stale",
+            {
+                "status": operational_edge.get("status"),
+                "age_minutes": operational_edge_age,
+                "station_days": int(operational_edge.get("station_days") or 0),
+                "paired_cases": int(operational_edge.get("paired_cases") or 0),
+                "fast_unconfirmed": int(operational_edge.get("fast_unconfirmed") or 0),
+                "sample_status": operational_edge.get("sample_status"),
+                "safe": operational_edge_safe,
             },
         ),
         check(

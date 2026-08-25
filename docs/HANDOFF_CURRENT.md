@@ -1,5 +1,24 @@
 # Current Handoff
 
+## 2026-08-25 — OPERATIONAL_EDGE_SHADOW_V1 prepared
+
+- Добавлен отдельный forward-only эксперимент FAST/CONTROL для проверки
+  ценности оперативного погодного источника. FAST использует причинный стакан
+  оперативного события; CONTROL ждёт строгого подтверждения того же X и
+  запрашивает новый реальный стакан того же exact token.
+- Для обеих веток заморожены одна карточка FULL, одинаковые minimum-size,
+  комиссия, глубина, value и TP. Меняется только время погодного подтверждения;
+  fallback на FAST/соседний/поздний token запрещён.
+- Независимость считается по первой валидной паре каждого station-day.
+  Порог первого вывода — 30 дней, нормальная первая выборка — 50–100.
+- Слой имеет собственные state/journals/report/health/daily section и systemd
+  timer. Статус до достаточной выборки:
+  `ACTIVE — FORWARD_RESULT_NEEDS_EVIDENCE`.
+- Основной paper PnL, owners, `OWNER_BLOCKED_SHADOW`, модель, корзины, sizing и
+  TP не изменены; live/orders/risk/Telegram выключены. Forward boundary:
+  `OPERATIONAL_EDGE_SHADOW_V1_20260825T112000Z`.
+- Документ: `docs/OPERATIONAL_EDGE_SHADOW_V1.md`.
+
 ## 2026-08-25 — Transition V2 OWNER_BLOCKED_SHADOW active
 
 - Boundary `TRANSITION_V2_OWNER_BLOCKED_SHADOW_V1_20260825T102500Z` keeps

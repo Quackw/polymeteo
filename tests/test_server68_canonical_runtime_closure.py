@@ -17,6 +17,7 @@ SERVER68_CLOSURE = {
     "core/degree_transition_shadow_contract.py",
     "core/early_tail_value_shadow_v1.py",
     "core/operator_paper_portfolio_v1.py",
+    "core/operational_edge_shadow_v1.py",
     "core/paper_entry_normalization_v1.py",
     "core/transition_dataset_adapters_v2.py",
     "core/transition_reached_advance_v1.py",
@@ -78,9 +79,11 @@ SERVER68_CLOSURE = {
     "work/refresh_pair_market_settlements.py",
     "work/run_compact_portfolio_execution_shadow.py",
     "work/run_next_degree_limit_entry_shadow.py",
+    "work/run_operational_edge_shadow_v1.py",
 }
 
 SERVER68_SCHEDULER_CLOSURE = {
+    "config/operational_edge_shadow_v1.json",
     "config/station_model_calibration_run_matched_v1/manifest.json",
     "config/station_max_jump_forward_cohort_v1.json",
     "config/station_jump_transition_lifecycle_v1.json",
@@ -107,6 +110,8 @@ SERVER68_SCHEDULER_CLOSURE = {
     "deploy/systemd/weather-portfolio-repair-shadow-v1.timer",
     "deploy/tmpfiles/weather-portfolio-repair-shadow-v1.conf",
     "deploy/systemd/weather-atomic-probability-passport.service",
+    "deploy/systemd/weather-operational-edge-shadow-v1.service",
+    "deploy/systemd/weather-operational-edge-shadow-v1.timer",
     "deploy/systemd/weather-source-authority-audit-v1.service",
     "deploy/systemd/weather-source-authority-audit-v1.path",
     "deploy/systemd/weather-source-authority-audit-v1.timer",
