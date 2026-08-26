@@ -1,5 +1,29 @@
 # Current Handoff
 
+## 2026-08-26 — Source Lead authoritative precedence repair
+
+- Boundary `SOURCE_LEAD_AUTHORITATIVE_PRECEDENCE_V1_20260826T050036Z`
+  closes a shadow-only false-lead classification.  A stale divergence view can
+  no longer report FAST as leading when an exact event/station/date
+  authoritative causal card had already reached the same value before the
+  FAST source clock.
+- The invalidation requires the same event slug, provider, station, local
+  date, reached value, exact FAST+1 token and both authoritative clocks no
+  later than `fast_first_seen_at_utc`.  Later, neighboring or token-mismatched
+  cards remain unusable.
+- Fresh diagnostic evidence: VILK FAST first saw `29°C` at `04:22:59Z`, while
+  the exact NOAA causal card had already frozen official `29°C` at
+  `04:21:25Z`.  The case is therefore
+  `AUTHORITATIVE_REACHED_FAST_VALUE_BEFORE_FAST`, not a missing model card and
+  not a FAST advantage.  Existing state/history is not rewritten.
+- Current Aug 27 market census is `49`; event contracts are `47 NOAA_WRH / 1
+  WU (RCSS) / 1 HKO`, all `49/49 MATCH`.  No active page market is absent from
+  runtime.  D-1/D/D+1 registry remains `147/147 MATCH`.
+- Tests: focused `22 passed`; full suite `6225 passed`, `29 skipped`, `180`
+  subtests.  Main model, reached, entry, sizing, TP, owners, positions and PnL
+  are unchanged; trading mutations are `0`.
+- Proof: `docs/SOURCE_LEAD_AUTHORITATIVE_PRECEDENCE_V1_2026-08-26.md`.
+
 ## 2026-08-26 — US local-midnight health rollover repair
 
 - Root cause of the transient KATL/KLGA/KMIA RED was reproduced from frozen

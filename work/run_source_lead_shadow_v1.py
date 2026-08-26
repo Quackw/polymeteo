@@ -85,6 +85,50 @@ def model_card(event: dict[str, Any], causal_cards: list[dict[str, Any]],
     return max(eligible, key=lambda row: row[0])[1] if eligible else None
 
 
+def authoritative_preceded_fast_card(
+    event: dict[str, Any], causal_cards: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """Return exact proof that authoritative reached FAST before FAST did.
+
+    A divergence producer can briefly hold an older authoritative maximum than
+    the atomic probability passport.  That must not be reported as a missing
+    model card or as operational lead.  Only an exact event/station/date card,
+    frozen no later than the FAST source clock and carrying the exact FAST+1
+    token, is sufficient to invalidate the apparent lead.
+    """
+    station = str(event.get("station") or "").upper()
+    local_date = str(event.get("local_date") or "")
+    event_slug = str(mapping(event.get("market_identity")).get("event_slug") or "")
+    provider = str(event.get("authoritative_provider") or "")
+    fast_value = event.get("fast_value")
+    fast_seen = instant(event.get("fast_first_seen_at_utc"))
+    if not isinstance(fast_value, (int, float)) or fast_seen is None:
+        return None
+    next_book = target_book(event, float(fast_value) + 1.0)
+    next_token = str(next_book.get("token_id") or "")
+    if not next_token:
+        return None
+    eligible = []
+    for card in causal_cards:
+        recorded = instant(card.get("model_recorded_at_utc"))
+        decision = instant(card.get("model_decision_at_utc"))
+        reached = card.get("official_reached")
+        if (
+            card.get("schema_version") == "source_lead_causal_model_card_v1"
+            and str(card.get("station") or "").upper() == station
+            and str(card.get("local_date") or "") == local_date
+            and str(card.get("event_slug") or "") == event_slug
+            and str(card.get("official_provider") or "") == provider
+            and isinstance(reached, (int, float)) and float(reached) >= float(fast_value)
+            and card.get("target") == float(fast_value) + 1.0
+            and str(card.get("exact_token_id") or "") == next_token
+            and recorded is not None and recorded <= fast_seen
+            and decision is not None and decision <= fast_seen
+        ):
+            eligible.append((recorded, card))
+    return max(eligible, key=lambda row: row[0])[1] if eligible else None
+
+
 def contains_token(value: Any, token: str) -> bool:
     if isinstance(value, dict):
         if str(value.get("token_id") or value.get("exact_token_id") or "") == token:
@@ -137,6 +181,25 @@ def run(*, divergence_state: Path, card_journal: Path, model_card_state: Path,
         if event_id in set(state.get("processed_divergence_event_ids") or []):
             continue
         card = model_card(event, causal_cards, cards)
+        preceded = authoritative_preceded_fast_card(event, causal_cards) if card is None else None
+        if preceded is not None:
+            receipt = {
+                "schema_version": "source_lead_shadow_receipt_v1",
+                "source_divergence_event_id": event_id,
+                "status": "OBSERVATION_ONLY",
+                "reason_code": "AUTHORITATIVE_REACHED_FAST_VALUE_BEFORE_FAST",
+                "signal_id": None,
+                "authoritative_card_id": preceded.get("card_id"),
+                "authoritative_reached": preceded.get("official_reached"),
+                "authoritative_decision_at_utc": preceded.get("model_decision_at_utc"),
+                "fast_first_seen_at_utc": event.get("fast_first_seen_at_utc"),
+                "trading_mutations": 0,
+            }
+            state["processed_divergence_event_ids"].append(event_id)
+            state["receipts"].append(receipt)
+            state = seal(state)
+            receipts.append(receipt)
+            continue
         if card is None and now_dt is not None and (now_dt - opened).total_seconds() <= grace:
             pending_cards += 1
             continue

@@ -23,7 +23,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "b6f9508e6f1ac68f68259bae62c8d58ee7b13c4fbfdf99c9e66b95c7531aefc8"
+      "sha256": "323e8c9ae0d99c4e229b31606440a3baa12694614f27678c70965974df7210ce"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1192,7 +1192,7 @@
     },
     {
       "path": "work/run_source_lead_shadow_v1.py",
-      "sha256": "511adb5a21b745960f72f16343ad5f395b32062d906b50c2f47f2b48ed23d3b0"
+      "sha256": "9f435b7cbcc84352a7517c468cf3ec1d3f852071393bcb196c5808a4a52f316d"
     },
     {
       "path": "work/run_transition_calibration_edge_v1.py",

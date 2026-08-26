@@ -6,6 +6,7 @@ from core.source_lead_shadow_v1 import (
     build_report, create_signal, new_state, observe_market, validate_state,
 )
 from tests.test_operational_edge_shadow_v1 import pair_fixture
+from work.run_source_lead_shadow_v1 import authoritative_preceded_fast_card
 
 
 def contract() -> dict:
@@ -144,6 +145,40 @@ def test_jump_larger_than_one_is_diagnostic_not_entry() -> None:
     )
     assert receipt["reason_code"] == "LEADING_JUMP_GREATER_THAN_ONE_DIAGNOSTIC_ONLY"
     assert state["signals"] == {}
+
+
+def test_authoritative_card_before_fast_invalidates_stale_apparent_lead() -> None:
+    row = event(causal_card())
+    row["market_identity"]["event_slug"] = "highest-temperature-in-busan-on-august-21-2026"
+    proof = {
+        "schema_version": "source_lead_causal_model_card_v1",
+        "card_id": "official-already-34", "station": "RKPK",
+        "local_date": "2026-08-21",
+        "event_slug": row["market_identity"]["event_slug"],
+        "official_provider": "NOAA_WRH", "official_reached": 34.0,
+        "target": 35.0, "exact_token_id": "yes35",
+        "model_decision_at_utc": "2026-08-21T10:10:10+00:00",
+        "model_recorded_at_utc": "2026-08-21T10:10:11+00:00",
+    }
+    assert authoritative_preceded_fast_card(row, [proof]) == proof
+
+
+def test_late_or_wrong_exact_authoritative_card_does_not_invalidate_fast() -> None:
+    row = event(causal_card())
+    row["market_identity"]["event_slug"] = "highest-temperature-in-busan-on-august-21-2026"
+    proof = {
+        "schema_version": "source_lead_causal_model_card_v1",
+        "card_id": "bad-proof", "station": "RKPK", "local_date": "2026-08-21",
+        "event_slug": row["market_identity"]["event_slug"],
+        "official_provider": "NOAA_WRH", "official_reached": 34.0,
+        "target": 35.0, "exact_token_id": "yes35",
+        "model_decision_at_utc": "2026-08-21T10:10:16+00:00",
+        "model_recorded_at_utc": "2026-08-21T10:10:16+00:00",
+    }
+    assert authoritative_preceded_fast_card(row, [proof]) is None
+    proof["model_decision_at_utc"] = proof["model_recorded_at_utc"] = "2026-08-21T10:10:10+00:00"
+    proof["exact_token_id"] = "neighbor-token"
+    assert authoritative_preceded_fast_card(row, [proof]) is None
 
 
 def test_market_and_official_lags_are_separate_and_overlap_not_double_counted() -> None:
