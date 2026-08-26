@@ -1,5 +1,27 @@
 # Current Handoff
 
+## 2026-08-26 — WeatherBuck legacy portfolio audit V1
+
+- Read-only snapshot proved `1146` ledger rows but only `996` unique position
+  IDs. `80` IDs repeat, producing `150` extra rows; duplicate lifecycle rows
+  are `NO_EVIDENCE` and are excluded from identity-safe economics.
+- Runtime remains `884 open / 237 closed_replaced / 25 closed_official` and
+  `closeout-only`. All 884 open rows are past market date (`178` aged 7–14
+  days, `706` over 14 days). They are still present in source, but `0/884`
+  source rows carry official payout, so closeout has no settlement fact to
+  apply.
+- Official HOLD evidence is `1 win / 24 losses`, PnL `-$24.0909`, ROI
+  `-91.77%`; the sole winner is EPWA/Warsaw at 44¢, but its entry remains
+  `NO_EVIDENCE`. Overall evidence is `0 PROVEN / 886 PARTIAL / 260
+  NO_EVIDENCE`; WeatherBuck edge is `NOT_PROVEN`.
+- Positive Quick/TP25/TP75 lanes remain interesting but are separate,
+  conditional counterfactuals and must not be summed. The old raw aggregate
+  also contains repeated IDs; the audit reports an identity-safe PARTIAL slice
+  and TOP-1/TOP-3/TOP-10 concentration separately.
+- Runtime writes, position mutations, strategy changes and live/order
+  mutations are all `0`. Proof:
+  `docs/WEATHERBUCK_PORTFOLIO_AUDIT_V1_2026-08-26.md`.
+
 ## 2026-08-26 — WeatherBuck closeout compaction and health repair
 
 - Boundary `WEATHERBUCK_CLOSEOUT_COMPACTION_AND_HEALTH_V1_20260826T113956Z`
