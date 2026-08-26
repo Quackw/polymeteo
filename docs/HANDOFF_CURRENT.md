@@ -1,5 +1,28 @@
 # Current Handoff
 
+## 2026-08-26 — US local-midnight health rollover repair
+
+- Root cause of the transient KATL/KLGA/KMIA RED was reproduced from frozen
+  atomic generation `c6cfcb37-4182-4123-a7b5-736e2b83aaf6`: at 00:06 local
+  time the latest valid observations still belonged to 23:51–23:53 of the
+  immediately preceding station day. Their non-null observation age bypassed
+  the existing 30-minute rollover allowance and incorrectly promoted the
+  expected source lag from `NO_EVIDENCE` to `BROKEN`.
+- Health now recognizes only an observation from exactly the immediately
+  preceding station-local date during 00:00–00:30 as
+  `source_day_rollover_pending`. Source use remains fail-closed. A two-day-old
+  observation, a mismatch outside the grace window or any invalid identity
+  remains `BROKEN`.
+- Natural evidence independently recovered after the first new-day NOAA/METAR
+  observations: `PAPER_EVIDENCE_HEALTH` returned from `BROKEN` to
+  `NEEDS_EVIDENCE`, and the next scheduled freshness guard completed
+  successfully without a manual timestamp or fabricated observation.
+- Boundary: `US_SOURCE_DAY_ROLLOVER_HEALTH_V1_20260826T042800Z`. Model,
+  probabilities, source authority, reached, buckets, sizing, TP, owners,
+  positions and PnL are unchanged. Trading mutations are 0.
+- Focused tests: `98 passed`. Proof:
+  `docs/US_SOURCE_DAY_ROLLOVER_HEALTH_V1_2026-08-26.md`.
+
 ## 2026-08-26 — Source Lead causal model bridge installed
 
 - Root cause `0` usable FAST/CONTROL cases: all 10 proof divergence events had

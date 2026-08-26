@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import math
 import os
@@ -388,6 +388,12 @@ def source_health(
         source_conflicts.append("operational_vs_official_running_max_conflict")
     captured = _parse_time(captured_at_utc)
     local_minutes_after_midnight: int | None = None
+    local_capture_date: date | None = None
+    source_observed_at = weather.get("source_observed_at_utc")
+    source_snapshot_at = weather.get("source_snapshot_utc")
+    observed_time = _parse_time(source_observed_at)
+    snapshot_time = _parse_time(source_snapshot_at)
+    observed_local_date: date | None = None
     if captured is not None and timezone_name:
         try:
             local_capture = captured.astimezone(ZoneInfo(timezone_name))
@@ -395,10 +401,26 @@ def source_health(
             local_capture = None
         if local_capture is not None:
             local_minutes_after_midnight = local_capture.hour * 60 + local_capture.minute
+            local_capture_date = local_capture.date()
+        if observed_time is not None:
+            try:
+                observed_local_date = observed_time.astimezone(
+                    ZoneInfo(timezone_name)
+                ).date()
+            except (KeyError, ValueError):
+                observed_local_date = None
+    previous_source_day_observation = bool(
+        local_capture_date is not None
+        and observed_local_date is not None
+        and observed_local_date == local_capture_date - timedelta(days=1)
+    )
     rollover_pending = bool(
         phase == "current_day"
         and weather_status in {"date_mismatch", "source_missing"}
-        and weather.get("observation_age_minutes") is None
+        and (
+            weather.get("observation_age_minutes") is None
+            or previous_source_day_observation
+        )
         and local_minutes_after_midnight is not None
         and local_minutes_after_midnight <= SOURCE_DAY_ROLLOVER_GRACE_MINUTES
     )
@@ -414,14 +436,10 @@ def source_health(
             missing.append("observation_age_minutes")
         if weather.get("fetch_age_minutes") is None:
             missing.append("fetch_age_minutes")
-        source_observed_at = weather.get("source_observed_at_utc")
-        source_snapshot_at = weather.get("source_snapshot_utc")
         if source_observed_at is None:
             missing.append("source_observed_at_utc")
         if source_snapshot_at is None:
             missing.append("source_snapshot_utc")
-        observed_time = _parse_time(source_observed_at)
-        snapshot_time = _parse_time(source_snapshot_at)
         if source_observed_at is not None and observed_time is None:
             contradictions.append("source_observed_at_utc_invalid")
         if source_snapshot_at is not None and snapshot_time is None:

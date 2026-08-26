@@ -191,6 +191,74 @@ def test_source_day_behind_during_local_midnight_grace_is_no_evidence() -> None:
     assert source["actual"]["source_day_rollover_pending"] is True
 
 
+def test_previous_local_day_observation_with_age_is_rollover_no_evidence() -> None:
+    item = event("KATL")
+    item.update(
+        {
+            "city": "Atlanta",
+            "event_slug": "highest-temperature-in-atlanta-on-august-26-2026",
+            "local_date": "2026-08-26",
+            "capture_local_date": "2026-08-26",
+        }
+    )
+    item["weather"].update(
+        {
+            "date_aligned": False,
+            "source_status": "date_mismatch",
+            "source_observed_at_utc": "2026-08-26T03:52:00Z",
+            "source_snapshot_utc": "2026-08-26T03:56:00Z",
+            "observation_age_minutes": 14.0,
+        }
+    )
+
+    row = health.event_health(
+        item,
+        board_generation="g-1",
+        profiles=profiles("KATL"),
+        closeouts={},
+        captured_at_utc="2026-08-26T04:06:00Z",
+    )
+
+    source = row["source_contract"]
+    assert row["status"] == "NO_EVIDENCE"
+    assert source["contradictions"] == []
+    assert "source_day_rollover_pending" in source["missing_evidence"]
+    assert source["actual"]["source_day_rollover_pending"] is True
+
+
+def test_two_day_old_observation_at_midnight_remains_broken() -> None:
+    item = event("KATL")
+    item.update(
+        {
+            "city": "Atlanta",
+            "event_slug": "highest-temperature-in-atlanta-on-august-26-2026",
+            "local_date": "2026-08-26",
+            "capture_local_date": "2026-08-26",
+        }
+    )
+    item["weather"].update(
+        {
+            "date_aligned": False,
+            "source_status": "date_mismatch",
+            "source_observed_at_utc": "2026-08-25T03:52:00Z",
+            "source_snapshot_utc": "2026-08-26T03:56:00Z",
+            "observation_age_minutes": 1454.0,
+        }
+    )
+
+    row = health.event_health(
+        item,
+        board_generation="g-1",
+        profiles=profiles("KATL"),
+        closeouts={},
+        captured_at_utc="2026-08-26T04:06:00Z",
+    )
+
+    source = row["source_contract"]
+    assert row["status"] == "BROKEN"
+    assert "current_day_weather_date_mismatch" in source["contradictions"]
+
+
 def test_new_source_day_without_first_observation_is_rollover_no_evidence() -> None:
     item = event("VILK")
     item.update(

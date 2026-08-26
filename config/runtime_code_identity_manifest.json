@@ -23,7 +23,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "0cc29806a1dc547130436d735c06f23fd43780d4fb51beb7d6928507ffd24287"
+      "sha256": "b6f9508e6f1ac68f68259bae62c8d58ee7b13c4fbfdf99c9e66b95c7531aefc8"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -944,7 +944,7 @@
     },
     {
       "path": "work/build_city_station_day_health.py",
-      "sha256": "8947523beaa68b974f1390b46cde685ddfa3e9c4b020820d52fd23e59afa6e04"
+      "sha256": "0544bae4becea91fc115181504e9fcf348a14822b386ecd7d2d885616c6c34e9"
     },
     {
       "path": "work/build_confirmed_heating_cheap_next_degree.py",
