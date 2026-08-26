@@ -22,6 +22,7 @@ def test_causal_model_producer_is_isolated_and_timers_are_deterministic() -> Non
     assert "weather_source_authority_audit_v1/latest.json" in service
     assert "source_lead_causal_model_v1" in service
     assert "live" not in service.lower()
-    assert "OnCalendar=*-*-* *:*:20 UTC" in producer_timer
-    assert "OnCalendar=*-*-* *:*:50 UTC" in consumer_timer
+    assert "After=" not in service
+    assert "OnCalendar=*-*-* *:*:20" in producer_timer
+    assert "OnCalendar=*-*-* *:*:50" in consumer_timer
     assert "OnUnitInactiveSec" not in consumer_timer

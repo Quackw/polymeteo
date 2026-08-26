@@ -2,7 +2,7 @@
 Description=Refresh source-lead causal model receipt
 
 [Timer]
-OnCalendar=*-*-* *:*:20 UTC
+OnCalendar=*-*-* *:*:20
 RandomizedDelaySec=3s
 AccuracySec=5s
 Persistent=true

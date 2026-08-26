@@ -1,6 +1,5 @@
 [Unit]
 Description=Polymeteo official-source leading-degree shadow
-After=weather-source-divergence-shadow-v1.service weather-source-lead-causal-model-v1.service weather-transition-v2-canary1-observer-v1.service
 
 [Service]
 Type=oneshot

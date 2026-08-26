@@ -2,7 +2,7 @@
 Description=Refresh official-source leading-degree shadow
 
 [Timer]
-OnCalendar=*-*-* *:*:50 UTC
+OnCalendar=*-*-* *:*:50
 RandomizedDelaySec=3s
 AccuracySec=5s
 Persistent=true

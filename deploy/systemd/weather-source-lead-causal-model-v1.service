@@ -1,6 +1,5 @@
 [Unit]
 Description=Polymeteo isolated source-lead causal model receipt
-After=weather-source-divergence-shadow-v1.service
 
 [Service]
 Type=oneshot
@@ -17,4 +16,3 @@ ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 ReadWritePaths=/opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1 /opt/weather-hunt/new-chat/outputs/source_lead_causal_model_v1
-
