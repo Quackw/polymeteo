@@ -281,6 +281,27 @@ def station_max_jump_request(
         or event_contract_status != "PROVEN"
     ):
         return None
+    source_event_id = str(row.get("obs_id") or "")
+    if not source_event_id:
+        source_event_id = hashlib.sha256(json.dumps({
+            "station": station,
+            "local_date": local_date,
+            "observed_at_utc": observed_at,
+            "reached_temperature": new_max,
+            "trigger_source": "wu_fast_current",
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    transition_identity = {
+        "station": station,
+        "local_date": local_date,
+        "reached_temperature": new_max,
+        "target_temperature": new_max + 1.0,
+        "source_event_id": source_event_id,
+    }
+    transition_event_id = hashlib.sha256(
+        json.dumps(
+            transition_identity, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
     identity = {
         "station": station,
         "local_date": local_date,
@@ -289,9 +310,7 @@ def station_max_jump_request(
         "observed_at_utc": observed_at,
         "captured_at_utc": captured_at,
     }
-    request_id = hashlib.sha256(
-        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    request_id = transition_event_id
     reached_advance = build_reached_advance(
         station=station,
         local_date=local_date,
@@ -305,6 +324,11 @@ def station_max_jump_request(
         "schema_version": "station_max_jump_atomic_request_v1",
         "request_id": request_id,
         **identity,
+        "transition_identity_schema_version": "transition_event_identity_v1",
+        "transition_event_id": transition_event_id,
+        "source_event_id": source_event_id,
+        "reached_temperature": new_max,
+        "target_temperature": new_max + 1.0,
         "city": row.get("city"),
         "event_url": row.get("event_url"),
         "native_unit": row.get("native_unit"),

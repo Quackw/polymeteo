@@ -89,6 +89,8 @@ def _identity(
     request = bundle.get("request") or {}
     return {
         "source_request_id": request.get("request_id"),
+        "transition_event_id": request.get("transition_event_id"),
+        "source_event_id": request.get("source_event_id"),
         "source_bundle_sha256": sha256_json(bundle),
         "registry_boundary_utc": registry.get("shadow_activation_boundary_utc"),
         "observer_schema": SCHEMA,
@@ -122,6 +124,8 @@ def _receipt(
         "status": status,
         "reason_code": reason_code,
         "source_request_id": request.get("request_id"),
+        "transition_event_id": request.get("transition_event_id"),
+        "source_event_id": request.get("source_event_id"),
         "source_bundle_sha256": identity["source_bundle_sha256"],
         "reached_event_id": reached_event_id,
         "capture_generation_id": generation,
@@ -132,6 +136,7 @@ def _receipt(
         "dataset_row_id": row.get("dataset_row_id"),
         "decision_at_utc": row.get("decision_at_utc"),
         "reached_value": row.get("reached_value"),
+        "target_temperature": request.get("target_temperature"),
         "exact_next": row.get("exact_next"),
         "historical_context_status": (historical_context or {}).get("status"),
         "historical_context_latest_known_at_utc": (

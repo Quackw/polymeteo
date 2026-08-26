@@ -23,11 +23,11 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "f5d93546cceb5c0ba51ad21873d7373e6fb783dd75dd46e898635022daa504ee"
+      "sha256": "70d40e5bff0219cca687f96359fe7d61fcaca2a11f9c02cfe3918f1be5685805"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
-      "sha256": "233957a4a1cec23e0edfa354db5d43235587dca138b15bc0269bb4b02dafbf38"
+      "sha256": "aa671b39f95ca90a8221346a7ee9174440d230fcbc509eb1fc775bcf620138c8"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",
@@ -63,7 +63,7 @@
     },
     {
       "path": "config/transition_v2_canary1_forward_boundary_v1.json",
-      "sha256": "f98adef1d4634e23c96ca6c768f1b5f332456570a9aa46308d98c082f510b9a0"
+      "sha256": "948f99f61376ca293dcb62ce5faf0ebbd925c049c1df7d728f290fb884e58d33"
     },
     {
       "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
@@ -217,11 +217,11 @@
     },
     {
       "path": "core/transition_canary_readiness_v2.py",
-      "sha256": "8603238e41402cc172f0b0f53c73779ca1f81e5338c3452fa5ec4b9d8c88fca6"
+      "sha256": "ce77543e90674cd64d8854559b940a52817ce9cc1f9ed0fbbd64f284949b3196"
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
-      "sha256": "116a18d4244ff2d31525b2a84c3af354c96f8c5112f7b2e9cc8443b229b88962"
+      "sha256": "cf9badb32635fb247c4e1ab11ea1ca2874f219e5aad3efd5e39a224b8be98c73"
     },
     {
       "path": "core/transition_dataset_v2.py",
@@ -253,7 +253,7 @@
     },
     {
       "path": "core/transition_shadow_observer_v1.py",
-      "sha256": "b6e844791b5a37b49a5e1b60a080f1b583337817d77355e73af925a2e8a08396"
+      "sha256": "eb7c614e20eea3501b6ed9042b0fe019a6dce7faf7ecdf04409a1b2eebcfb37a"
     },
     {
       "path": "core/transition_weather_decision_v2.py",
@@ -916,7 +916,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "eaa5f7a83a7527ddc5f7e06453eef1de4f9032b871eb6110fc18ae0efe18bc68"
+      "sha256": "c6f0e541184903fac9595d13ead55f12150e187a65d5f447ca72105fa18389b1"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",
@@ -1116,7 +1116,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "5addec5212e561419bc30cbaaae726933a22d367826a8cd7dd6b073f864c578f"
+      "sha256": "a93436b679eafff37f8ca486a0c0a3adfba1868be50e09349f89ef0bf4e0b9ba"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
@@ -1136,7 +1136,7 @@
     },
     {
       "path": "work/capture_wu_fast_current.py",
-      "sha256": "3f82209e2fa096371f9cef01d684d2e2c8bd5f3927e5afb953d2ba44e37d52c8"
+      "sha256": "5bf160493bc238e3fbaa66ad2d469c68a2f35219212f0f6e123bcdbfff89bfde"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",
@@ -1204,7 +1204,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "4ef6528ae4c7c873a743bff6685cacd63ece156e887edf35458cf243e115a9fb"
+      "sha256": "a8250639f1be8982bb3fd42292ed8efd4240757f73b230e8df609da31a229a8a"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",

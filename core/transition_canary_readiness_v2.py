@@ -360,6 +360,20 @@ def build_canary1_card(
         and str(request.get("station") or "").upper() == str(receipt.get("station") or "").upper()
         and request.get("local_date") == receipt.get("market_date")
     )
+    transition_event_id = str(request.get("transition_event_id") or "")
+    transition_identity_ok = (
+        not transition_event_id
+        or (
+            transition_event_id == str(request.get("request_id") or "")
+            and transition_event_id == str(receipt.get("transition_event_id") or "")
+            and request.get("source_event_id") == receipt.get("source_event_id")
+            and _finite(request.get("reached_temperature"))
+            == _finite(request.get("new_max_native"))
+            and _finite(request.get("target_temperature"))
+            == (_finite(request.get("new_max_native")) or 0.0) + 1.0
+        )
+    )
+    reached_ok = reached_ok and transition_identity_ok
     stages["reached"] = _stage(
         "PROVEN" if reached_ok else "NO_EVIDENCE",
         "REACHED_IDENTITY_PROVEN" if reached_ok else "REACHED_IDENTITY_MISMATCH",
@@ -386,8 +400,26 @@ def build_canary1_card(
         and str(role.get("token_id") or "") == str(exact_next.get("token_id") or "")
         and str(role.get("bucket_label") or "") == str(exact_next.get("bucket_label") or "")
     )
+    decision_clock = _time(receipt.get("decision_at_utc"))
+    causal_clocks = [
+        _time(request.get("observed_at_utc")),
+        _time(request.get("captured_at_utc")),
+        _time(_mapping(event).get("captured_at_utc")),
+        _time(role.get("received_at_utc")),
+        _time(role.get("captured_at_utc")),
+    ]
+    exact_clock_ok = bool(
+        decision_clock is not None
+        and all(clock is None or clock <= decision_clock for clock in causal_clocks)
+        and all(
+            _time(output.get("decision_at_utc")) == decision_clock
+            for output in receipt.get("probability_outputs") or []
+        )
+    )
+    exact_ok = exact_ok and exact_clock_ok
     exact_reason = (
         "EXACT_NEXT_IDENTITY_PROVEN" if exact_ok else
+        "CAUSAL_DECISION_CLOCK_INVALID" if reached_ok and not exact_clock_ok else
         "EXACT_NEXT_MARKET_MISSING" if reached_ok and not exact_adjacent else
         "EXACT_NEXT_IDENTITY_NOT_PROVEN"
     )
@@ -399,6 +431,8 @@ def build_canary1_card(
         expected_next_value=reached_number + 1.0 if reached_number is not None else None,
         capture_generation_id=generation, book_hash=role.get("book_hash"),
         price_used_for_selection=False,
+        decision_at_utc=receipt.get("decision_at_utc"),
+        causal_clocks_not_after_decision=exact_clock_ok,
     )
     stages["book"] = _book_stage(role, generation) if exact_ok else _stage(
         "NO_EVIDENCE", "BOOK_EXACT_NEXT_NOT_PROVEN"
@@ -428,8 +462,18 @@ def build_canary1_card(
         "station": receipt.get("station"),
         "market_date": receipt.get("market_date"),
         "source_request_id": receipt.get("source_request_id"),
+        "transition_event_id": request.get("transition_event_id"),
+        "source_event_id": request.get("source_event_id"),
+        "reached_temperature": request.get("new_max_native"),
+        "target_temperature": request.get("target_temperature"),
+        "generation_id": generation,
+        "token_id": role.get("token_id"),
+        "book_hash": role.get("book_hash"),
         "shadow_observation_id": receipt.get("shadow_observation_id"),
         "status": "PROVEN" if not failed else "PARTIAL",
+        "delivery_status": (
+            "READY_FOR_TRANSITION_DECISION" if not failed else "NO_EVIDENCE"
+        ),
         "reason_code": "CANARY1_ALL_STAGES_PROVEN" if not failed else f"CANARY1_STAGE_NOT_PROVEN:{failed[0]}",
         "failed_stages": failed,
         "stages": stages,

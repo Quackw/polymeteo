@@ -310,11 +310,11 @@
     },
     {
       "path": "core/transition_canary_readiness_v2.py",
-      "sha256": "8603238e41402cc172f0b0f53c73779ca1f81e5338c3452fa5ec4b9d8c88fca6"
+      "sha256": "ce77543e90674cd64d8854559b940a52817ce9cc1f9ed0fbbd64f284949b3196"
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
-      "sha256": "116a18d4244ff2d31525b2a84c3af354c96f8c5112f7b2e9cc8443b229b88962"
+      "sha256": "cf9badb32635fb247c4e1ab11ea1ca2874f219e5aad3efd5e39a224b8be98c73"
     },
     {
       "path": "core/transition_dataset_v2.py",
@@ -338,7 +338,7 @@
     },
     {
       "path": "core/transition_shadow_observer_v1.py",
-      "sha256": "b6e844791b5a37b49a5e1b60a080f1b583337817d77355e73af925a2e8a08396"
+      "sha256": "eb7c614e20eea3501b6ed9042b0fe019a6dce7faf7ecdf04409a1b2eebcfb37a"
     },
     {
       "path": "deploy/bin/cloudflare_status_export.py",
@@ -1452,7 +1452,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "eaa5f7a83a7527ddc5f7e06453eef1de4f9032b871eb6110fc18ae0efe18bc68"
+      "sha256": "c6f0e541184903fac9595d13ead55f12150e187a65d5f447ca72105fa18389b1"
     },
     {
       "path": "work/build_adaptive_minimum_receiver_paper_v1.py",
@@ -1844,7 +1844,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "5addec5212e561419bc30cbaaae726933a22d367826a8cd7dd6b073f864c578f"
+      "sha256": "a93436b679eafff37f8ca486a0c0a3adfba1868be50e09349f89ef0bf4e0b9ba"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
@@ -1864,7 +1864,7 @@
     },
     {
       "path": "work/capture_wu_fast_current.py",
-      "sha256": "3f82209e2fa096371f9cef01d684d2e2c8bd5f3927e5afb953d2ba44e37d52c8"
+      "sha256": "5bf160493bc238e3fbaa66ad2d469c68a2f35219212f0f6e123bcdbfff89bfde"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",
@@ -1952,7 +1952,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "4ef6528ae4c7c873a743bff6685cacd63ece156e887edf35458cf243e115a9fb"
+      "sha256": "a8250639f1be8982bb3fd42292ed8efd4240757f73b230e8df609da31a229a8a"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",

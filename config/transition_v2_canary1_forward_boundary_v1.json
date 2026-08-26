@@ -1,0 +1,17 @@
+{
+  "schema_version": "transition_v2_canary1_forward_boundary_v1",
+  "boundary_id": "TRANSITION_EVENT_DELIVERY_IDENTITY_V1_20260826T141836Z",
+  "activated_at_utc": "2026-08-26T14:18:36Z",
+  "scope": "READ_ONLY_NATURAL_CANARY1_COLLECTION",
+  "historical_cases_counted": false,
+  "economic_action": "NONE",
+  "safety": {
+    "decision_influence": false,
+    "paper_entry_allowed": false,
+    "owner_creation_allowed": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_decision_influence": false
+  }
+}

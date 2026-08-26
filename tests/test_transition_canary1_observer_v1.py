@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import hashlib
+from copy import deepcopy
 from pathlib import Path
 
 from core.transition_shadow_observer_v1 import observe_bundle
@@ -83,3 +85,104 @@ def test_canary1_systemd_is_separate_bounded_and_has_no_trading_authority() -> N
         "telegram", "place-order", "risk",
     ):
         assert forbidden not in service.lower()
+
+
+def test_rkpk_two_steps_create_two_cards_and_repeat_is_idempotent(
+    tmp_path: Path,
+) -> None:
+    def transition_bundle(reached: float, source_event_id: str) -> dict:
+        bundle = deepcopy(executable_bundle())
+        request = bundle["request"]
+        request.update({
+            "station": "RKPK", "city": "Busan", "local_date": "2026-08-26",
+            "previous_max_native": reached - 1.0,
+            "new_max_native": reached,
+            "reached_temperature": reached,
+            "target_temperature": reached + 1.0,
+            "source_event_id": source_event_id,
+            "observed_at_utc": "2026-08-26T05:30:00+00:00",
+            "captured_at_utc": "2026-08-26T05:31:00+00:00",
+            "transition_identity_schema_version": "transition_event_identity_v1",
+        })
+        identity = {
+            "station": "RKPK", "local_date": "2026-08-26",
+            "reached_temperature": reached,
+            "target_temperature": reached + 1.0,
+            "source_event_id": source_event_id,
+        }
+        transition_id = hashlib.sha256(json.dumps(
+            identity, sort_keys=True, separators=(",", ":"),
+        ).encode()).hexdigest()
+        request["request_id"] = transition_id
+        request["transition_event_id"] = transition_id
+        passport = bundle["atomic_probability_passport"]
+        generation = f"rkpk-generation-{int(reached)}"
+        passport["capture_generation_id"] = generation
+        event = passport["events"][0]
+        event.update({
+            "icao": "RKPK", "local_date": "2026-08-26",
+            "capture_generation_id": generation,
+            "captured_at_utc": "2026-08-26T05:31:30+00:00",
+        })
+        event["weather"]["running_daily_max_c"] = reached
+        for role in event["ladder_roles"].values():
+            role["capture_generation_id"] = generation
+        exact = event["ladder_roles"]["higher_step_1_yes"]
+        exact.update({
+            "bucket_market_unit": reached + 1.0,
+            "bucket_label": f"{int(reached + 1)}°C",
+            "token_id": f"rkpk-yes-{int(reached + 1)}",
+            "captured_at_utc": "2026-08-26T05:31:30+00:00",
+        })
+        return bundle
+
+    bundles = [transition_bundle(33.0, "rkpk-33"), transition_bundle(34.0, "rkpk-34")]
+    receipt_journal = tmp_path / "shadow.jsonl"
+    for bundle in bundles:
+        capture = tmp_path / "captures" / bundle["request"]["request_id"] / "evidence_bundle.json"
+        _write(capture, bundle)
+        scored = observe_bundle(
+            registry_with_value_policy(), profiles(), bundle,
+            recorded_at_utc="2026-08-26T05:32:00Z",
+        )
+        with receipt_journal.open("a", encoding="utf-8") as target:
+            target.write(json.dumps(scored) + "\n")
+
+    registry_path = tmp_path / "registry.json"
+    execution_path = tmp_path / "execution.json"
+    policy_path = tmp_path / "policy.json"
+    boundary_path = tmp_path / "boundary.json"
+    _write(registry_path, registry_with_value_policy())
+    _write(execution_path, execution_contract())
+    _write(policy_path, value_policy())
+    _write(boundary_path, {
+        "schema_version": "transition_v2_canary1_forward_boundary_v1",
+        "boundary_id": "rkpk-delivery-regression",
+        "activated_at_utc": "2026-08-20T00:00:00Z",
+        "safety": {"decision_influence": False, "paper_entry_allowed": False},
+    })
+    kwargs = {
+        "bundle_roots": [tmp_path / "captures"],
+        "receipt_journal": receipt_journal,
+        "registry_path": registry_path,
+        "execution_contract_path": execution_path,
+        "value_policy_path": policy_path,
+        "boundary_path": boundary_path,
+        "weather_journal_path": tmp_path / "weather.jsonl",
+        "card_journal_path": tmp_path / "cards.jsonl",
+        "report_path": tmp_path / "latest.json",
+        "recorded_at_utc": "2026-08-26T05:33:00Z",
+    }
+    first = run(**kwargs)
+    repeated = run(**kwargs)
+    cards = [json.loads(line) for line in (tmp_path / "cards.jsonl").read_text().splitlines()]
+
+    assert first["valid_atomic_transitions"] == 2
+    assert first["transition_requests_created"] == 2
+    assert first["transition_cards_created"] == 2
+    assert first["delivery_gaps"] == 0
+    assert [(row["reached_temperature"], row["target_temperature"]) for row in cards] == [
+        (33.0, 34.0), (34.0, 35.0),
+    ]
+    assert repeated["new_card_count"] == 0
+    assert repeated["transition_cards_created"] == 2

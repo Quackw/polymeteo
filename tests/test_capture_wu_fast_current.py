@@ -301,6 +301,39 @@ def test_multi_degree_jump_emits_one_direct_request_not_intermediate_requests() 
     assert MODULE.station_max_jump_request(row, previous_max_native=34.0) is None
 
 
+def test_rkpk_consecutive_steps_have_distinct_transition_requests() -> None:
+    base = {
+        "station": "RKPK", "city": "Busan",
+        "observed_local_date": "2026-08-26", "market_date": "2026-08-26",
+        "observed_at_utc": "2026-08-26T05:30:00+00:00",
+        "captured_at_utc": "2026-08-26T05:31:00+00:00",
+        "native_unit": "C", "market_unit": "C",
+        "causal_reached_source_identity_required": True,
+        "causal_reached_source_identity_status": "PROVEN",
+        "event_source_contract_status": "PROVEN",
+        "event_source_contract_hash": "rkpk-contract",
+        "event_source_contract": {"settlement_provider": "WU"},
+    }
+    first = MODULE.station_max_jump_request(
+        {**base, "local_day_max_native": 33.0, "obs_id": "rkpk-33"},
+        previous_max_native=32.0,
+    )
+    second = MODULE.station_max_jump_request(
+        {**base, "local_day_max_native": 34.0, "obs_id": "rkpk-34"},
+        previous_max_native=33.0,
+    )
+    repeated = MODULE.station_max_jump_request(
+        {**base, "local_day_max_native": 34.0, "obs_id": "rkpk-34"},
+        previous_max_native=33.0,
+    )
+    assert first is not None and second is not None and repeated is not None
+    assert (first["reached_temperature"], first["target_temperature"]) == (33.0, 34.0)
+    assert (second["reached_temperature"], second["target_temperature"]) == (34.0, 35.0)
+    assert first["transition_event_id"] != second["transition_event_id"]
+    assert repeated["transition_event_id"] == second["transition_event_id"]
+    assert repeated["request_id"] == second["request_id"]
+
+
 def test_shenzhen_fast_reached_requires_exact_settlement_observation_id() -> None:
     captured = datetime(2026, 8, 22, 3, 0, tzinfo=timezone.utc)
     epoch = int(captured.timestamp())

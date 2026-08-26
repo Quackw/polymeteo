@@ -307,7 +307,39 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
     request_id = str(request.get("request_id") or "")
     if len(request_id) != 64:
         errors.append("request_id_invalid")
+    transition_schema = str(
+        request.get("transition_identity_schema_version") or ""
+    )
+    if transition_schema:
+        reached = _number(request.get("reached_temperature"))
+        target = _number(request.get("target_temperature"))
+        source_event_id = str(request.get("source_event_id") or "")
+        transition_event_id = str(request.get("transition_event_id") or "")
+        transition_identity = {
+            "station": station,
+            "local_date": local_date,
+            "reached_temperature": reached,
+            "target_temperature": target,
+            "source_event_id": source_event_id,
+        }
+        expected_transition_id = hashlib.sha256(
+            json.dumps(
+                transition_identity, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+        ).hexdigest()
+        if transition_schema != "transition_event_identity_v1":
+            errors.append("transition_identity_schema_mismatch")
+        if reached != new_max or target != new_max + 1.0:
+            errors.append("transition_reached_target_mismatch")
+        if not source_event_id:
+            errors.append("source_event_id_missing")
+        if transition_event_id != expected_transition_id:
+            errors.append("transition_identity_hash_mismatch")
+        if request_id != transition_event_id:
+            errors.append("request_transition_identity_mismatch")
     else:
+        # Accept already queued pre-boundary v1 requests with their legacy
+        # identity.  They remain diagnostic and are not rewritten.
         identity = {
             "station": station,
             "local_date": local_date,

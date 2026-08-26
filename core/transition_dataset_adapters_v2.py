@@ -53,6 +53,14 @@ def _celsius(value: Any, unit: Any) -> float | None:
     return None
 
 
+def _finite(value: Any) -> float | None:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number
+
+
 def _add_feature(
     features: list[dict[str, Any]], *, name: str, value: Any,
     observed_at: Any, known_at: Any, decision_at: datetime,
@@ -411,6 +419,19 @@ def adapt_station_max_jump_bundle(
     bucket_label = str(next_role.get("bucket_label") or "")
     if not token_id or not bucket_label:
         return _reject("TRANSITION_EXACT_NEXT_IDENTITY_INCOMPLETE")
+    transition_event_id = str(request.get("transition_event_id") or "")
+    if transition_event_id:
+        reached_identity = _finite(request.get("reached_temperature"))
+        target_identity = _finite(request.get("target_temperature"))
+        if (
+            transition_event_id != str(request.get("request_id") or "")
+            or reached_identity != _finite(request.get("new_max_native"))
+            or target_identity is None
+            or reached_identity is None
+            or target_identity != reached_identity + 1.0
+            or not request.get("source_event_id")
+        ):
+            return _reject("TRANSITION_REQUEST_IDENTITY_MISMATCH")
 
     observed_at = request.get("observed_at_utc")
     received_at = request.get("captured_at_utc")
@@ -551,6 +572,11 @@ def adapt_station_max_jump_bundle(
             "reached_advance": reached_advance,
             "reached_known_at_utc": received_clock.isoformat(),
             "exact_next_book_known_at_utc": decision_clock.isoformat(),
+            "transition_event_id": request.get("transition_event_id"),
+            "source_event_id": request.get("source_event_id"),
+            "target_temperature": request.get("target_temperature"),
+            "exact_next_token_id": token_id,
+            "exact_next_book_hash": next_role.get("book_hash"),
             "economic_authority": False,
         }
     return result

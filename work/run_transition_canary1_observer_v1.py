@@ -73,7 +73,7 @@ def run(
 
     receipts = [
         row for row in read_journal(receipt_journal)
-        if row.get("status") == "SCORED"
+        if row.get("status") in {"SCORED", "REJECTED"}
         and (parse_time(row.get("observer_recorded_at_utc")) or activated) >= activated
     ]
     paths = discover(bundle_roots, source_mtime_after_utc=boundary["activated_at_utc"])
@@ -102,14 +102,10 @@ def run(
             continue
         bundle = read_bundle(path)
         adapted = adapt_station_max_jump_bundle(bundle)
-        if adapted.row is None:
-            diagnostics.append({
-                "shadow_observation_id": observation_id,
-                "reason_code": adapted.reason_code,
-            })
-            continue
         decisions = []
         try:
+            if adapted.row is None:
+                raise ValueError(adapted.reason_code)
             for probability in receipt.get("probability_outputs") or []:
                 decisions.append(build_shadow_weather_decision(
                     adapted.row, probability, heating_state="HEATING_CONFIRMED",
@@ -135,6 +131,49 @@ def run(
     all_cards = previous_cards + cards
     current_cards = current_cards + cards
     proven = [row for row in current_cards if row.get("status") == "PROVEN"]
+    valid_atomic_rows: list[dict[str, Any]] = []
+    for path in paths:
+        bundle = read_bundle(path)
+        request = bundle.get("request") or {}
+        validation = bundle.get("validation") or {}
+        if (
+            validation.get("status") == "PROVEN"
+            and not validation.get("reasons")
+            and request.get("transition_event_id")
+        ):
+            valid_atomic_rows.append({
+                "transition_event_id": str(request.get("transition_event_id")),
+                "source_request_id": str(request.get("request_id") or ""),
+                "station": request.get("station"),
+                "local_date": request.get("local_date"),
+                "reached_temperature": request.get("reached_temperature"),
+                "target_temperature": request.get("target_temperature"),
+            })
+    valid_atomic = {
+        row["transition_event_id"]: row for row in valid_atomic_rows
+    }
+    request_ids = {
+        str(row.get("transition_event_id") or "")
+        for row in receipts
+        if row.get("transition_event_id")
+    }
+    card_ids = {
+        str(row.get("transition_event_id") or "")
+        for row in current_cards
+        if row.get("transition_event_id")
+    }
+    delivery_gaps = [
+        {
+            **row,
+            "reason_code": (
+                "TRANSITION_REQUEST_MISSING"
+                if transition_id not in request_ids
+                else "TRANSITION_CARD_MISSING"
+            ),
+        }
+        for transition_id, row in sorted(valid_atomic.items())
+        if transition_id not in request_ids or transition_id not in card_ids
+    ]
     report = {
         "schema_version": REPORT_SCHEMA,
         "generated_at_utc": recorded,
@@ -147,6 +186,11 @@ def run(
         "current_schema_card_count": len(current_cards),
         "superseded_schema_card_count": len(all_cards) - len(current_cards),
         "proven_card_count": len(proven),
+        "valid_atomic_transitions": len(valid_atomic),
+        "transition_requests_created": len(request_ids & set(valid_atomic)),
+        "transition_cards_created": len(card_ids & set(valid_atomic)),
+        "delivery_gaps": len(delivery_gaps),
+        "delivery_gap_rows": delivery_gaps[-50:],
         "forward_canary1_status": "PROVEN" if proven else "WAITING_NATURAL_EVENT",
         "latest_cards": all_cards[-20:],
         "diagnostics": diagnostics[-50:],

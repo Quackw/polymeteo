@@ -18,6 +18,17 @@
       "history_preserved": true,
       "latest_sha256": "93e40b4bbdf87d0afe075a284e02f54fab7f69f3069bb6167bdfd36160eb83bc",
       "history_sha256": "d74a572072eebc8e5e7733bc5a0ba91584800a1fcb89967da741b669e4c82b94"
+    },
+    {
+      "timer": "weather-weatherbuck-early-paper.timer",
+      "service": "weather-weatherbuck-early-paper.service",
+      "retired_at_utc": "2026-08-26T14:00:03+00:00",
+      "reason": "portfolio-negative paper hypothesis and recurring closeout timeout; common-cohort ROI Quick -39.46%, TP25 -39.15%, TP75 -38.23%, HOLD -44.61%",
+      "history_preserved": true,
+      "unresolved_paper_positions_at_retirement": 884,
+      "backup": "/opt/weather-hunt/backups/weatherbuck-retirement-v1-20260826T135907Z",
+      "state_sha256": "97da7e5b4704a3b1715cd83033e13d8b081d27f623c9536568a9c6257e68b6c6",
+      "journal_sha256": "07564dcd49e64c468fe9875ff77138c136d2b62ce28d3a19d69dff9119b8a7c3"
     }
   ],
   "safety": {

@@ -52,6 +52,8 @@ SAFETY = {
     "risk_changed": False,
 }
 
+TRANSITION_IDENTITY_SCHEMA_VERSION = "transition_event_identity_v1"
+
 
 def _time(value: Any) -> datetime | None:
     if not value:
@@ -280,6 +282,23 @@ def build_request(
             "native_unit": "C",
         })
     causal_sequence.sort(key=lambda item: item["observed_at_utc"])
+    source_event_id = first_seen_observation_id
+    if not source_event_id:
+        return None, "source_event_identity_incomplete"
+    reached_temperature = new_max
+    target_temperature = new_max + 1.0
+    transition_identity = {
+        "station": station,
+        "local_date": local_date,
+        "reached_temperature": reached_temperature,
+        "target_temperature": target_temperature,
+        "source_event_id": source_event_id,
+    }
+    transition_event_id = hashlib.sha256(
+        json.dumps(
+            transition_identity, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
     identity = {
         "station": station,
         "local_date": local_date,
@@ -288,9 +307,10 @@ def build_request(
         "observed_at_utc": observed.isoformat(),
         "captured_at_utc": captured.isoformat(),
     }
-    request_id = hashlib.sha256(
-        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    # From this boundary forward a request is the transition event, not the
+    # station-day.  This preserves 33->34 and 34->35 as separate candidates,
+    # while replaying the same source event remains idempotent.
+    request_id = transition_event_id
     reached_advance = build_reached_advance(
         station=station,
         local_date=local_date,
@@ -305,6 +325,11 @@ def build_request(
         "schema_version": REQUEST_SCHEMA_VERSION,
         "request_id": request_id,
         **identity,
+        "transition_identity_schema_version": TRANSITION_IDENTITY_SCHEMA_VERSION,
+        "transition_event_id": transition_event_id,
+        "source_event_id": source_event_id,
+        "reached_temperature": reached_temperature,
+        "target_temperature": target_temperature,
         "city": row.get("city"),
         "native_unit": "C",
         "market_unit": "C",
@@ -357,6 +382,11 @@ def run_cycle(
     emitted_ids = {
         str(value) for value in previous.get("emitted_request_ids") or [] if value
     }
+    emitted_transition_ids = {
+        str(value)
+        for value in previous.get("emitted_transition_event_ids") or []
+        if value
+    }
     requests_to_append: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
     if payload.get("schema_version") != WEATHER_SCHEMA_VERSION:
@@ -393,11 +423,13 @@ def run_cycle(
                     diagnostics.append({"station": station, "local_date": raw.get("local_date"), "status": "OBSERVATION_ONLY", "reason": carry_reason or reason})
                 continue
             request_id = str(request["request_id"])
-            if request_id in emitted_ids:
+            transition_event_id = str(request.get("transition_event_id") or request_id)
+            if request_id in emitted_ids or transition_event_id in emitted_transition_ids:
                 diagnostics.append({"station": station, "local_date": raw.get("local_date"), "status": "DUPLICATE_SUPPRESSED", "reason": "request_already_emitted", "request_id": request_id})
                 continue
             requests_to_append.append(request)
             emitted_ids.add(request_id)
+            emitted_transition_ids.add(transition_event_id)
             diagnostics.append({"station": station, "local_date": raw.get("local_date"), "status": "REQUEST_EMITTED", "reason": reason, "request_id": request_id})
     append_jsonl(requests, requests_to_append)
     state = {
@@ -405,6 +437,7 @@ def run_cycle(
         "updated_at_utc": datetime.now(timezone.utc).isoformat(),
         "source_weather_generation_id": generation or None,
         "emitted_request_ids": sorted(emitted_ids),
+        "emitted_transition_event_ids": sorted(emitted_transition_ids),
         "last_emitted": requests_to_append,
         "last_diagnostics": diagnostics,
         "safety": dict(SAFETY),
