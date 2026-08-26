@@ -111,6 +111,8 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "single-owner-replacement",
             "single-owner-lifecycle",
             "edge-receipt",
+            "post-peak-upper-no-timing-price",
+            "source-lead-causal-model",
         ),
     ),
 )
@@ -444,6 +446,7 @@ def owned_write_targets(command: str, service: str, role: str) -> list[str]:
             in {
                 "weather-source-aligned-v12-forward-score.service",
                 "weather-missed-opportunity-shadow.service",
+                "weather-post-peak-upper-no-timing-price-v1.service",
             }
         ):
             continue

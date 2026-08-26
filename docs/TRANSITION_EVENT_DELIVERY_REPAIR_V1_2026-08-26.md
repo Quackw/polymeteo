@@ -4,8 +4,7 @@
 
 Статус реализации и установки: `PROVEN`.
 
-Статус естественного forward-доказательства после новой границы:
-`WAITING_NATURAL_EVENT`.
+Статус естественного forward-доказательства после новой границы: `PROVEN`.
 
 Ремонт не меняет модель, вероятности, фильтры, sizing, комиссии, TP,
 station-day owner, существующие позиции или исторический PnL.
@@ -84,5 +83,9 @@ card с `delivery_status=NO_EVIDENCE`, поэтому кандидат не ис
 
 `reached receipt -> atomic snapshot -> transition request -> Canary card -> paper ENTER/REJECT`.
 
-До появления такого случая runtime-ремонт доказан тестами и identity closure,
-но естественный forward-результат честно остаётся `WAITING_NATURAL_EVENT`.
+Естественный forward-цикл после границы дал `3` валидных atomic transition,
+`3` requests, `3` Canary cards и `0 delivery_gaps`. LLBG `33 -> 34`
+полностью доказал model/exact-token/book/$1 execution и был корректно отклонён
+paper-мостом как `STATION_DAY_OWNER_ALREADY_EXISTS`. LTFM `28 -> 29` и UUWW
+`17 -> 18` дошли до видимых `NO_EVIDENCE` cards из-за отсутствия причинного
+heating/P(next), то есть больше не исчезли молча. Trading mutations: `0`.

@@ -1,0 +1,26 @@
+[Unit]
+Description=Build observer-only POST_PEAK_UPPER_NO timing/price evidence
+After=weather-airport-degree-transition-shadow-v1.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/journal
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-post-peak-upper-no-timing-price-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_timing_price_v1
+ExecStart=/usr/bin/flock --wait 30 /run/weather-post-peak-upper-no-timing-price-v1/analyzer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/post_peak_upper_no_timing_price_v1.py --journal-dir /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/journal --journal-lookback-files 1 --bootstrap-board /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json --start-at-end-if-new --state /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_timing_price_v1/state.json --output-json /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_timing_price_v1/latest.json --output-md /opt/weather-hunt/new-chat/outputs/post_peak_upper_no_timing_price_v1/latest.md --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+Nice=19
+CPUQuota=10%
+MemoryMax=256M
+TimeoutStartSec=15min
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/scripts/post_peak_upper_no_timing_price_v1.py /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/journal /opt/weather-hunt/new-chat/outputs/airport_degree_transition_shadow_v1/latest.json /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/post_peak_upper_no_timing_price_v1
+InaccessiblePaths=/root/.ssh /root/.config

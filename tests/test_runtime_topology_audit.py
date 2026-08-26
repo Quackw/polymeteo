@@ -118,6 +118,14 @@ def test_natural_paper_bridge_is_registered_as_observer() -> None:
     assert classify("weather-transition-v2-natural-paper-bridge-v1.service") == "OBSERVER"
 
 
+def test_post_peak_timing_price_is_registered_as_observer() -> None:
+    assert classify("weather-post-peak-upper-no-timing-price-v1.service") == "OBSERVER"
+
+
+def test_source_lead_causal_model_is_registered_as_observer() -> None:
+    assert classify("weather-source-lead-causal-model-v1.service") == "OBSERVER"
+
+
 def test_natural_paper_lifecycle_is_registered_as_observer() -> None:
     assert classify("weather-transition-v2-natural-paper-lifecycle-v1.service") == "OBSERVER"
 
@@ -302,6 +310,19 @@ def test_missed_opportunity_observer_consumes_airport_journal_without_writer_own
     assert owned_write_targets(
         command, "weather-missed-opportunity-shadow.service", "OBSERVER"
     ) == ["/tmp/missed-ledger", "/tmp/missed-output", "/tmp/missed-state"]
+
+
+def test_post_peak_observer_consumes_airport_journal_without_writer_ownership() -> None:
+    command = (
+        "python observe.py --journal-dir /tmp/airport-journal "
+        "--state /tmp/post-peak-state --output-json /tmp/post-peak.json "
+        "--output-md /tmp/post-peak.md"
+    )
+    assert owned_write_targets(
+        command,
+        "weather-post-peak-upper-no-timing-price-v1.service",
+        "OBSERVER",
+    ) == ["/tmp/post-peak-state", "/tmp/post-peak.json", "/tmp/post-peak.md"]
 
 
 def test_legacy_constant_backed_outputs_are_inferred() -> None:

@@ -23,7 +23,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "70d40e5bff0219cca687f96359fe7d61fcaca2a11f9c02cfe3918f1be5685805"
+      "sha256": "c7130c0158c001ad3fece3d95eb461b853cfa938f9dd8570ee2fdb20be1021d4"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -432,6 +432,16 @@
       "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.timer",
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.timer",
       "sha256": "1c7e23043f48968000b9590729479dd6ad50c4367e6df1ad66b28979869e80d0"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-post-peak-upper-no-timing-price-v1.service",
+      "path": "deploy/systemd/weather-post-peak-upper-no-timing-price-v1.service",
+      "sha256": "cbfde72c7c60435b44986aafb0868786e3635e2cd8074d9c4e6b61f32265f1a9"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-post-peak-upper-no-timing-price-v1.timer",
+      "path": "deploy/systemd/weather-post-peak-upper-no-timing-price-v1.timer",
+      "sha256": "59af194c0eb8aaa18319769a238d3ec6a2f513ad150ff6add9e42c154bc9ebb8"
     },
     {
       "installed_path": "/etc/systemd/system/weather-operator-paper-portfolio-v1.service",
@@ -894,6 +904,11 @@
       "sha256": "9767aa1fd6b6e46cfdc1e24541c5e60966edd8aba54de5e51ece8d26eaad72cc"
     },
     {
+      "installed_path": "/opt/weather-hunt/new-chat/scripts/post_peak_upper_no_timing_price_v1.py",
+      "path": "scripts/post_peak_upper_no_timing_price_v1.py",
+      "sha256": "b042fcdbc00763435287942adbf6d163fbd6942eb7cdb0e8fcfe8f35ec5f2541"
+    },
+    {
       "installed_path": "/opt/weather-hunt/new-chat/scripts/polymarket_settlement_source_audit.py",
       "path": "scripts/polymarket_settlement_source_audit.py",
       "sha256": "110080996260bdfb27cf9faa41b94d0a6a3dbffb76cff0fe6d28c57d3f29d46b"
@@ -908,7 +923,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "5bc12110c7c35640db322d7687af8a1e28862e926cb97ce6659593100fb75250"
+      "sha256": "e288094b06f7123e23c471c2b00ae6ae98e869f54206445382294327632fe978"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
