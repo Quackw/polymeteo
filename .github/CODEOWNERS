@@ -1,0 +1,9 @@
+# Repository-wide review ownership.
+* @Quackw
+
+# Money and deployment boundaries always require owner review.
+/trading/ @Quackw
+/gates/ @Quackw
+/deploy/ @Quackw
+/ops/ @Quackw
+/scripts/*live* @Quackw

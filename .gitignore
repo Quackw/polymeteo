@@ -54,6 +54,11 @@ data/quarantine/ltac_today_staging/
 *.jsonl
 !config/runtime_hosts.json
 !config/sniper_windows.json
+!config/station_jump_transition_lifecycle_v1.json
+!config/station_max_jump_forward_cohort_v1.json
+!config/weather_execution_entry_lab_v1.json
+!config/weather_reprice_selector_v2.json
+!config/weather_reprice_strategy_lab_v1.json
 *.sqlite
 *.sqlite3
 *.db

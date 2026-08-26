@@ -22,6 +22,7 @@ split, relocation, or deletion.
 | `scripts/runner_safety_smoke.sh` | active_entrypoint | ops/test | yes | no | Telegram/runner safety smoke. |
 | `scripts/repo_hygiene_audit.py` | active_audit | ops/hygiene | yes | no | Read-only global repo hygiene audit. |
 | `scripts/repo_hygiene_status_board.py` | active_audit | ops/hygiene | yes | no | Read-only aggregate hygiene status across repo, scripts, docs, tests, reports, packages, and root wrappers. |
+| `scripts/developer_quality_gate.sh` | developer_gate | ops/hygiene | yes | no | Portable fresh-clone and CI gate; excludes machine-specific runtime workspace checks and never starts services, Telegram, live paths, or orders. |
 | `scripts/root_module_dependency_migration_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run dependency migration planner for root `project_*.py` relocation blockers. |
 | `scripts/root_module_graph_migration_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run graph/blast-radius planner for Phase 3 root module migrations. |
 | `scripts/root_module_usage_audit.py` | active_audit | ops/hygiene | yes | no | Read-only usage/reachability audit for root `project_*.py` modules. |

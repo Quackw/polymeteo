@@ -1,0 +1,120 @@
+{
+  "acceptance": {
+    "minimum_closed_positions_per_lane": 20,
+    "minimum_independent_local_dates_per_lane": 3,
+    "minimum_reprice_exits_per_reprice_lane": 5,
+    "require_positive_pnl_without_best_case": true
+  },
+  "cohort_id": "weather_reprice_strategy_lab_v1",
+  "entry": {
+    "cross_bucket_price_move_minimum": 0.25,
+    "fee_rate": 0.05,
+    "maximum_atomic_age_seconds": 600,
+    "maximum_weather_source_age_seconds": 5400,
+    "maximum_average_ask": 0.2,
+    "minimum_calibration_sample_size": 8,
+    "minimum_expected_settlement_edge_usd": 0.05,
+    "model_revision_minimum_mean_shift_c": 0.25,
+    "model_revision_minimum_probability_increase": 0.05,
+    "remaining_heat_budget_minimum_c": 0.75,
+    "run_consensus_maximum_mean_shift_c": 0.5,
+    "run_consensus_maximum_model_spread_c": 0.75,
+    "run_consensus_minimum_bucket_probability": 0.15,
+    "run_consensus_minimum_model_count": 2,
+    "one_entry_per_lane_station_date": true,
+    "persistent_value_maximum_candidates": 2,
+    "persistent_value_minimum_probability": 0.15,
+    "requested_stake_usd": 1.0,
+    "requires_two_sided_entry_book": true,
+    "retry_window_seconds": 3600,
+    "timing_maximum_age_seconds": 1200
+  },
+  "exit": {
+    "fee_rate": 0.05,
+    "maximum_atomic_age_seconds": 600,
+    "full_reprice_return_fractions": {
+      "REPRICE_TP25": 0.25,
+      "REPRICE_TP50": 0.5,
+      "REPRICE_TP90": 0.9
+    },
+    "split_policy": {
+      "policy_id": "SPLIT_TP25_TP90_HOLD",
+      "stages": [
+        {
+          "sell_fraction_of_initial_shares": 0.5,
+          "stage_id": "TP25_PARTIAL",
+          "target_return_fraction": 0.25
+        },
+        {
+          "sell_fraction_of_initial_shares": 0.25,
+          "stage_id": "TP90_PARTIAL",
+          "target_return_fraction": 0.9
+        }
+      ],
+      "official_hold_fraction": 0.25
+    }
+  },
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  },
+  "schema_version": "weather_reprice_strategy_lab_contract_v5",
+  "signal_families": {
+    "ADJACENT_EXCLUSION": {
+      "description": "Cheap NO of the first unreached hotter bucket after causal cooling or terminal timing",
+      "enabled": true
+    },
+    "EARLY_RUN_MATCHED": {
+      "description": "Run-matched underpriced exact bucket before the expected peak",
+      "enabled": true
+    },
+    "HEATING_MOMENTUM": {
+      "description": "Next listed bucket while causal weather evidence says heating continues",
+      "enabled": true
+    },
+    "MODEL_REVISION": {
+      "description": "Largest positive bucket-probability revision after a new IFS/AIFS run",
+      "enabled": true
+    },
+    "PEAK_TRANSITION": {
+      "description": "Current exact bucket when timing or cooling evidence turns terminal",
+      "enabled": true
+    },
+    "PERSISTENT_VALUE_TOP2": {
+      "description": "At most two highest calibrated-probability buckets that remain fully executable and positive-edge after all entry costs when books change",
+      "enabled": true
+    },
+    "PRICE_RECHECK_MODAL_NEXT": {
+      "description": "Fresh executable re-evaluation of the calibrated modal next degree before the expected peak when book economics change without a new weather trigger",
+      "enabled": true
+    },
+    "PRICE_RECHECK_REACHED": {
+      "description": "Fresh executable re-evaluation of the settlement-source-confirmed reached bucket when heating is no longer explicitly continuing and book economics change",
+      "enabled": true
+    },
+    "REMAINING_HEAT_BUDGET": {
+      "description": "Next listed bucket while the calibrated model retains enough heat budget above the running maximum",
+      "enabled": true
+    },
+    "RUN_CONSENSUS_PERSISTENCE": {
+      "description": "Same modal bucket persists across consecutive calibrated runs with multi-model agreement",
+      "enabled": true
+    },
+    "STATION_JUMP_LAG": {
+      "description": "Current exact bucket immediately after the running station maximum advances",
+      "enabled": true
+    }
+  },
+  "exit_policies": [
+    "REPRICE_TP25",
+    "REPRICE_TP50",
+    "REPRICE_TP90",
+    "SPLIT_TP25_TP90_HOLD",
+    "HOLD_OFFICIAL"
+  ]
+}
