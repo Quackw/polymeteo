@@ -113,6 +113,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "edge-receipt",
             "post-peak-upper-no-timing-price",
             "source-lead-causal-model",
+            "polymeteo-stabilization-freeze",
         ),
     ),
 )

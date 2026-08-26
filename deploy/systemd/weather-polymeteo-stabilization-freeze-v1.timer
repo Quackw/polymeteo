@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh Polymeteo stabilization evidence status
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+AccuracySec=20s
+Persistent=true
+Unit=weather-polymeteo-stabilization-freeze-v1.service
+
+[Install]
+WantedBy=timers.target

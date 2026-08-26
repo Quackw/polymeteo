@@ -16,6 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.transition_natural_paper_lifecycle_v1 import evaluate_book, validate_contract
+from core.polymeteo_stabilization_freeze_v1 import assert_freeze
 from work.run_transition_shadow_observer_v1 import append_jsonl, atomic_json, read_json
 
 
@@ -44,10 +45,13 @@ def fetch_exact_book(token: str, *, timeout: float = 10.0) -> dict[str, Any]:
 
 def run(*, bridge_contract_path: Path, lifecycle_contract_path: Path,
         state_path: Path, lifecycle_journal: Path, report_path: Path,
-        observed_at_utc: str | None = None, fetcher=fetch_exact_book) -> dict[str, Any]:
+        observed_at_utc: str | None = None, fetcher=fetch_exact_book,
+        stabilization_contract_path: Path | None = None) -> dict[str, Any]:
     # The lifecycle observer is deliberately not a paper-state writer.  The
     # bridge remains the only owner of state.json and consumes the published
     # lifecycle events on its next cycle.
+    if stabilization_contract_path is not None:
+        assert_freeze(ROOT, stabilization_contract_path)
     read_json(bridge_contract_path)
     lifecycle_contract = read_json(lifecycle_contract_path)
     validate_contract(lifecycle_contract)
@@ -105,6 +109,7 @@ def main() -> int:
     parser.add_argument("--position-state-input", dest="state", type=Path, required=True)
     parser.add_argument("--lifecycle-journal", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--stabilization-contract", type=Path, required=True)
     args = parser.parse_args()
     print(json.dumps(run(
         bridge_contract_path=args.bridge_contract,
@@ -112,6 +117,7 @@ def main() -> int:
         state_path=args.state,
         lifecycle_journal=args.lifecycle_journal,
         report_path=args.report,
+        stabilization_contract_path=args.stabilization_contract,
     ), sort_keys=True))
     return 0
 

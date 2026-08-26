@@ -126,6 +126,10 @@ def test_source_lead_causal_model_is_registered_as_observer() -> None:
     assert classify("weather-source-lead-causal-model-v1.service") == "OBSERVER"
 
 
+def test_polymeteo_stabilization_freeze_is_registered_as_observer() -> None:
+    assert classify("weather-polymeteo-stabilization-freeze-v1.service") == "OBSERVER"
+
+
 def test_natural_paper_lifecycle_is_registered_as_observer() -> None:
     assert classify("weather-transition-v2-natural-paper-lifecycle-v1.service") == "OBSERVER"
 

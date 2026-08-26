@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
 from core.transition_natural_paper_bridge_v1 import (
     build_proof_accounting, new_state, process_card, process_lifecycle_event,
 )
+from core.polymeteo_stabilization_freeze_v1 import assert_freeze
 from work.run_transition_shadow_observer_v1 import append_jsonl, atomic_json, read_json
 
 
@@ -64,7 +65,10 @@ def run(
     lifecycle_journal: Path | None = None,
     proof_exclusions_path: Path | None = None,
     evidence_classification_path: Path | None = None,
+    stabilization_contract_path: Path | None = None,
 ) -> dict[str, Any]:
+    if stabilization_contract_path is not None:
+        assert_freeze(ROOT, stabilization_contract_path)
     contract = read_json(contract_path)
     cards = read_cards(card_journal)
     if state_path.exists():
@@ -172,6 +176,7 @@ def main() -> int:
     parser.add_argument("--lifecycle-journal", type=Path)
     parser.add_argument("--proof-exclusions", type=Path)
     parser.add_argument("--evidence-classification", type=Path)
+    parser.add_argument("--stabilization-contract", type=Path, required=True)
     parser.add_argument("--recorded-at-utc")
     args = parser.parse_args()
     print(json.dumps(run(
@@ -181,6 +186,7 @@ def main() -> int:
         lifecycle_journal=args.lifecycle_journal,
         proof_exclusions_path=args.proof_exclusions,
         evidence_classification_path=args.evidence_classification,
+        stabilization_contract_path=args.stabilization_contract,
     ), sort_keys=True))
     return 0
 

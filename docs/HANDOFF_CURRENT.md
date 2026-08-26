@@ -1,5 +1,24 @@
 # Current Handoff
 
+## 2026-08-26 — Polymeteo stabilization hard freeze V1
+
+- Boundary `POLYMETEO_STABILIZATION_FREEZE_V1_20260826T164000Z` замораживает
+  model/value/exact-next/sizing/fees/owner/TP/lifecycle до доказательной выборки.
+- Natural Paper Bridge и lifecycle теперь fail-closed при hash drift любого из
+  13 защищённых artifacts; raw/atomic observation продолжает собираться.
+- Автоматические цели: минимум `3`, предпочтительно `5` полностью строгих
+  завершённых paper TP и `30` независимых post-boundary station-day при
+  `delivery_gaps=0`. Старые и повторные дни не засчитываются.
+- До достижения целей нормальный статус — `NEEDS_EVIDENCE / FREEZE_AND_COLLECT`.
+  Разрешены только delivery/source/book/lifecycle/true-health ремонты без
+  изменения стратегии.
+- Server68 install proof: freeze `13/13`, runtime identity `287/287`, topology
+  `120/120`, shared writers `0`, failed units `0`; initial progress `0/3` strict
+  TP и `0/30` station-day. Owners/positions и state hash остались `48/48` и
+  `44800790f8b6b9f031bce3a882a5526665444e43718a8823c1a0d1fe2d12caea`.
+- Live, orders, risk, Telegram и исторический PnL не меняются. Proof:
+  `docs/POLYMETEO_STABILIZATION_FREEZE_V1_2026-08-26.md`.
+
 ## 2026-08-26 — Transition delivery natural proof and post-peak topology repair
 
 - Новая transition identity получила естественное forward-доказательство:

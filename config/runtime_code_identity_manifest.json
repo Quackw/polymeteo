@@ -22,8 +22,12 @@
       "sha256": "43de05b0731361155c3d579daa954f503f65b5956432afea9577cdad2cd89cb5"
     },
     {
+      "path": "config/polymeteo_stabilization_freeze_v1.json",
+      "sha256": "95d156115e05ff89a121421bfc0c8e3ec9e46a77d76cafd598a4512838f4f751"
+    },
+    {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c7130c0158c001ad3fece3d95eb461b853cfa938f9dd8570ee2fdb20be1021d4"
+      "sha256": "c149890dc13fe61cddbe5e05a46308f0eb82c1bc4a9e1856c1a538f99356dc1d"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -169,6 +173,10 @@
     {
       "path": "core/paper_entry_normalization_v1.py",
       "sha256": "c21d5f13e08bbfcbf58c05618e3b03f2b4d8adfa088678795201f5a23c3e77ab"
+    },
+    {
+      "path": "core/polymeteo_stabilization_freeze_v1.py",
+      "sha256": "675f2c6d7080b68b964b62f352578be9f1ff2bc0568de3e95b4826fa76d02d27"
     },
     {
       "path": "core/peak_timing_advisory.py",
@@ -432,6 +440,16 @@
       "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.timer",
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.timer",
       "sha256": "1c7e23043f48968000b9590729479dd6ad50c4367e6df1ad66b28979869e80d0"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-polymeteo-stabilization-freeze-v1.service",
+      "path": "deploy/systemd/weather-polymeteo-stabilization-freeze-v1.service",
+      "sha256": "8fb77b24102307ee2b68733d2179509216c1a9b28e510d99fef02dd1b2d381a9"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-polymeteo-stabilization-freeze-v1.timer",
+      "path": "deploy/systemd/weather-polymeteo-stabilization-freeze-v1.timer",
+      "sha256": "82e4e1c6f52dcc901d44cf4f0a7257172e25106a72cb5aa788e4b2e6d80fbdf0"
     },
     {
       "installed_path": "/etc/systemd/system/weather-post-peak-upper-no-timing-price-v1.service",
@@ -716,7 +734,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.service",
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
-      "sha256": "ff27542355b926409fec8bde465af53bede7605258285464a5541c48c18678a7"
+      "sha256": "100f2c20171bd7ac23e29e81994b4ccb489a406bb9ebab61b75714e62fc2397d"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.timer",
@@ -726,7 +744,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-lifecycle-v1.service",
       "path": "deploy/systemd/weather-transition-v2-natural-paper-lifecycle-v1.service",
-      "sha256": "a569abc7d447f53cec1549729597d2110f75551094d92283b1f44119fb8e6a30"
+      "sha256": "a7c4611333ca360fabd18639fdda0711660a39cb1cfc148adcfa445bf7c89462"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-lifecycle-v1.timer",
@@ -923,7 +941,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "e288094b06f7123e23c471c2b00ae6ae98e869f54206445382294327632fe978"
+      "sha256": "e34b770ee4558d5f5caf069f1c117b9560c43b9cbcc26e6fcf9393d9f5953c51"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -1032,6 +1050,10 @@
     {
       "path": "work/build_paper_evidence_health.py",
       "sha256": "269c5b325e6ac961651add8f49d6a291b2c3d6294efa79cd26f18880350ee9ac"
+    },
+    {
+      "path": "work/build_polymeteo_stabilization_status_v1.py",
+      "sha256": "98377bfc574701991470060f4a97c8c04b52d8a43156336c9b4dc090ec18c8c7"
     },
     {
       "path": "work/build_priority_city_comparison.py",
@@ -1223,11 +1245,11 @@
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",
-      "sha256": "ff88341f30ce8301aad263bd14d999b2b47898ca9d8dfa8c9d629043241530f7"
+      "sha256": "b82dfa3c2a85528fa0edd63efdb81a866116394973cd0602f1160f2d4d0cbcd7"
     },
     {
       "path": "work/run_transition_natural_paper_lifecycle_v1.py",
-      "sha256": "bdbd2ecf05350272e77c1c3934599a982ad2a25eb43426e3d80a012df3e150b0"
+      "sha256": "ed640db95b1d33a81639f539647f389c0808c4fa9850ca26837d4aef17ad2d9b"
     },
     {
       "path": "work/run_transition_owner_blocked_shadow_lifecycle_v1.py",
