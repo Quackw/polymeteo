@@ -21,10 +21,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_auto_paper_executor import DAILY_SHORTLIST_JSON, read_json, shortlist_rows, write_json  # noqa: E402
-from project_auto_trading_bot import AUTO_BOT_REPORT_JSON, good_trade_detector  # noqa: E402
+from trading.project_auto_paper_executor import DAILY_SHORTLIST_JSON, read_json, shortlist_rows, write_json  # noqa: E402
+from trading.project_auto_trading_bot import AUTO_BOT_REPORT_JSON, good_trade_detector  # noqa: E402
 from project_paths import BASE_DIR, data_file  # noqa: E402
-from project_trade_tickets import safe_float  # noqa: E402
+from trading.project_trade_tickets import safe_float  # noqa: E402
 
 
 PREVIEW_GATE_LOG_CSV = BASE_DIR / "reports" / "analysis" / "preview_gate_log.csv"

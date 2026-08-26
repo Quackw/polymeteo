@@ -35,13 +35,11 @@ Live-capable execution существует за отдельной границ
 - `trading/` — paper/live execution surfaces;
 - `gates/` — разрешения, блокировки и safety policy.
 
-### Стабильные фасады
+### Стабильные точки входа
 
-`polymeteo_unified.py`, `project_config.py` и `project_paths.py` остаются
-root runtime-контрактами. Остальные разрешённые root Python-файлы в основном
-сохраняют старые import/entrypoint-пути и направляют вызов в канонический пакет.
-Их наличие — контролируемая совместимость, а не приглашение добавлять новый код
-в корень.
+`polymeteo_unified.py`, `project_config.py` и `project_paths.py` — единственные
+root Python-контракты. Все остальные реализации и импорты находятся в доменных
+пакетах. Манифест compatibility-оболочек пуст и защищён структурным тестом.
 
 ### Исследования и эксплуатация
 
@@ -60,7 +58,7 @@ root runtime-контрактами. Остальные разрешённые r
 ## Инварианты
 
 1. Developer/CI запуск не торгует и не отправляет сообщения.
-2. Старый import или operator path не исчезает без compatibility-перехода.
+2. Новый внутренний import использует канонический доменный пакет.
 3. Решение не считается доказанным только по screenshot/late outcome.
 4. Generated runtime state не становится source of truth в Git.
 5. Изменение safety policy отделено от refactor/cleanup.

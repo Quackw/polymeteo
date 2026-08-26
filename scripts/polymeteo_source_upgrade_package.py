@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_backtest_verification import (
+from evidence.project_backtest_verification import (
     load_source_verification_rows,
     build_source_reliability_diagnostics,
 )
@@ -40,7 +40,7 @@ from evidence.project_source_monitor import (
     build_sparse_field_monitor,
     build_verification_daily_trend,
 )
-from project_evidence_reports import (
+from evidence.project_evidence_reports import (
     build_closeout_audit_summary_rows,
     build_local_source_conflict_rows,
     build_p0_nowcast_focus_rows,
@@ -84,18 +84,18 @@ from gates.project_shadow_action_guardrails import build_guardrail_outputs
 from forecast.project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
 from forecast.project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
 from market.project_market_repricing import build_market_repricing_outputs
-from project_signal_quality import build_signal_quality_outputs
+from analysis.project_signal_quality import build_signal_quality_outputs
 from market.project_market_edge_study import build_market_edge_study_outputs
-from project_nightly_decision import build_nightly_decision_outputs
-from project_monitoring import write_nightly_monitoring_outputs
-from project_shadow_challenger import build_shadow_challenger_outputs
+from analysis.project_nightly_decision import build_nightly_decision_outputs
+from monitoring.project_monitoring import write_nightly_monitoring_outputs
+from analysis.project_shadow_challenger import build_shadow_challenger_outputs
 from analysis.decision_lab import build_decision_lab_outputs
 from forecast.project_model_signal import (
     build_model_signal_rows,
     render_model_agreement_audit,
     render_model_signal_layer_report,
 )
-from project_hot_market_alerts import (
+from trading.project_hot_market_alerts import (
     build_hot_market_rows,
     render_alert_latency_audit,
     render_hot_market_alert_design,
@@ -112,7 +112,7 @@ from forecast.project_historical_hint import (
     render_city_hist_pattern_map,
     render_historical_hint_calibration_report,
 )
-from project_source_reliability import (
+from evidence.project_source_reliability import (
     build_odds_reliability_rows,
     build_settlement_verification_rows,
     build_support_maturity_rows,
@@ -121,7 +121,7 @@ from project_source_reliability import (
     render_source_health_upgrade_plan,
     render_support_maturity_map,
 )
-from project_nightly_system_audit import (
+from analysis.project_nightly_system_audit import (
     build_nightly_system_case_rows,
     render_nightly_alert_timing,
     render_nightly_latency_audit,
@@ -137,7 +137,7 @@ from legacy.project_fix_next_cities import (
     render_fix_next_city_transitions,
     write_fix_next_city_latency_csv,
 )
-from project_active_trading_watchlist import (
+from analysis.project_active_trading_watchlist import (
     build_active_trading_rows,
     render_active_trading_action_plan,
     render_active_trading_alert_timing,
@@ -148,12 +148,12 @@ from project_active_trading_watchlist import (
     write_active_trading_truth_alignment_csv,
 )
 from gates.project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
-from project_backtest_operations import build_backtest_operations_outputs
+from analysis.project_backtest_operations import build_backtest_operations_outputs
 from evidence.project_city_promotion_engine import build_city_promotion_outputs
-from project_operator_dashboard import build_operator_dashboard_outputs
-from project_settlement_intelligence import build_settlement_intelligence_outputs
-from project_trading_console import build_trading_console_outputs
-from project_operator_console_product import build_operator_console_product_outputs
+from analysis.project_operator_dashboard import build_operator_dashboard_outputs
+from analysis.project_settlement_intelligence import build_settlement_intelligence_outputs
+from analysis.project_trading_console import build_trading_console_outputs
+from analysis.project_operator_console_product import build_operator_console_product_outputs
 from evidence.project_llbg_nightly_quality_pack import (
     LLBG_OPERATOR_CARD_PATH,
     LLBG_QUALITY_PACK_CSV_PATH,
@@ -223,8 +223,8 @@ from legacy.project_paris_tmin_market_intelligence import (
     PARIS_TMIN_TRADING_RULES_V2_PATH,
     write_paris_tmin_market_intelligence_outputs,
 )
-from project_trade_feed import load_trade_feed
-from project_temperature_truth import (
+from trading.project_trade_feed import load_trade_feed
+from evidence.project_temperature_truth import (
     build_temperature_safety_rows,
     build_temperature_regression_rows,
     build_temperature_truth_rows,

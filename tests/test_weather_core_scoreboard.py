@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import night_runner
+import legacy.night_runner as night_runner
 from scripts.polymeteo_weather_core_scoreboard import (
     build_method_weights_payload,
     city_method_recommendations,
@@ -189,13 +189,13 @@ class WeatherCoreScoreboardTests(unittest.TestCase):
                 "strict_snapshot_count": 2,
                 "overall": {"core_blend": {"exact_bucket_hit_rate": 0.5, "mae_c": 0.8}},
             },
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertTrue(night_runner.run_weather_core_scoreboard_maintenance())
 
         with patch(
             "scripts.polymeteo_weather_core_scoreboard.run_weather_core_scoreboard",
             side_effect=RuntimeError("boom"),
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertFalse(night_runner.run_weather_core_scoreboard_maintenance())
 
 

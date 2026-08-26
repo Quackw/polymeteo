@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 from unittest.mock import patch
 
-import bot_minute_runtime as mr
+import core.bot_minute_runtime as mr
 
 
 class MinuteRuntimeHealthSourcePolicyTestBase:

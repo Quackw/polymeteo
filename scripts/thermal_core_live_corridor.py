@@ -19,7 +19,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from core.time_oracle import TimeOracle  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
-from project_thermal_core import MAX_LIVE_ACTUAL_TEMP_AGE_MIN  # noqa: E402
+from core.project_thermal_core import MAX_LIVE_ACTUAL_TEMP_AGE_MIN  # noqa: E402
 from scripts.thermal_core_live_corridor_outputs import (  # noqa: E402,F401
     render_markdown,
     write_json,

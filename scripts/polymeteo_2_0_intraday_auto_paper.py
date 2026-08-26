@@ -33,7 +33,7 @@ def now_utc() -> str:
 
 
 def paper_auto_bot_config():
-    from project_auto_trading_bot import load_auto_bot_config
+    from trading.project_auto_trading_bot import load_auto_bot_config
 
     cfg = load_auto_bot_config()
     return replace(
@@ -45,13 +45,13 @@ def paper_auto_bot_config():
 
 
 def run_auto_trading_bot_paper() -> Mapping[str, Any]:
-    from project_auto_trading_bot import run_auto_trading_bot
+    from trading.project_auto_trading_bot import run_auto_trading_bot
 
     return run_auto_trading_bot(config=paper_auto_bot_config())
 
 
 def default_steps() -> list[Step]:
-    from project_polymarket_live_executor import run_live_readiness_report
+    from trading.project_polymarket_live_executor import run_live_readiness_report
     from scripts.live_trade_autopsy import run_live_trade_autopsy
     from scripts.polymarket_account_position_importer import run_import as run_account_position_import
     from scripts.polymarket_position_signal_join import run_position_signal_join

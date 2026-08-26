@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from telegram_weather_card import build_telegram_weather_card  # noqa: E402
+from core.telegram_weather_card import build_telegram_weather_card  # noqa: E402
 from scripts.build_global_card_audit import (  # noqa: E402
     _build_representative_scenarios,
     _build_supported_city_snapshots,

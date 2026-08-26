@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from forecast.project_model_signal import build_model_signal_summary  # noqa: E402
 from forecast.project_range_hint import build_range_hint  # noqa: E402
-from telegram_weather_card import build_telegram_weather_card, render_telegram_weather_card  # noqa: E402
+from core.telegram_weather_card import build_telegram_weather_card, render_telegram_weather_card  # noqa: E402
 from scripts.build_global_card_audit import _build_supported_city_snapshots  # noqa: E402
 
 

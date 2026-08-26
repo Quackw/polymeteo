@@ -1,7 +1,7 @@
 import unittest
 
-from city_reply_context import build_city_reply_context_contract
-from city_reply_presenter import build_city_reply_presentation_payload
+from core.city_reply_context import build_city_reply_context_contract
+from core.city_reply_presenter import build_city_reply_presentation_payload
 
 
 class CityReplyPresenterTests(unittest.TestCase):

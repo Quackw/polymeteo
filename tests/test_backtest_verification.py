@@ -1,6 +1,6 @@
 import unittest
 
-from project_backtest_verification import (
+from evidence.project_backtest_verification import (
     compute_source_backtest_metrics,
     run_source_verification_backtest,
 )

@@ -153,6 +153,11 @@ class StationCardConsistencyTests(unittest.TestCase):
                         "≥21": 0.24,
                         "≥27": 0.01,
                     },
+                    # The synthetic ladder is deliberately unstamped. Earlier
+                    # tests may refresh real-looking odds in shared bot state;
+                    # do not let that freshness leak into these deterministic
+                    # offline outcome assertions.
+                    "odds_updated_at": None,
                     "wu_temp": None,
                     "pws_temp": None,
                     "stats_log": [],

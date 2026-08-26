@@ -23,7 +23,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR, data_file, runtime_file  # noqa: E402
-from project_thermal_core import market_bucket_for_c  # noqa: E402
+from core.project_thermal_core import market_bucket_for_c  # noqa: E402
 from scripts.thermal_core_bucket_flip_reporting import counter_dict, region_for_icao  # noqa: E402
 
 

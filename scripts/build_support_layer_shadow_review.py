@@ -13,7 +13,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from forecast.project_model_signal import build_model_signal_summary  # noqa: E402
 from forecast.project_range_hint import build_range_hint  # noqa: E402
-from project_support_layer_rollout import (  # noqa: E402
+from gates.project_support_layer_rollout import (  # noqa: E402
     card_model_signal_enabled,
     card_range_hint_enabled,
     model_confidence_shaping_enabled,

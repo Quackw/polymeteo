@@ -21,7 +21,7 @@ from legacy.project_ankara_settlement_refresh import (
     build_ltac_daily_tmax,
     refresh_ankara_settlement,
 )
-from project_runtime import fetch_text
+from core.project_runtime import fetch_text
 
 
 RECENT_RAW_PATH = Path("data/ltac/raw/ltac_iem_asos_recent_2026-04-16_2026-04-28.csv")

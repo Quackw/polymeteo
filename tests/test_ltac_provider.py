@@ -4,9 +4,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import ltac_provider as provider
-from card_renderers import render_ltac_model_report
-from ltac_provider import read_ltac_model_snapshot
+import core.ltac_provider as provider
+from core.card_renderers import render_ltac_model_report
+from core.ltac_provider import read_ltac_model_snapshot
 
 
 class LtacProviderTests(unittest.TestCase):

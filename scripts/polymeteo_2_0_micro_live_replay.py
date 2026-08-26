@@ -20,7 +20,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
-from project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL  # noqa: E402
+from trading.project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL  # noqa: E402
 from scripts.polymeteo_2_0_no_avoid_closeout import closeout_index, is_closeout_final, read_jsonl  # noqa: E402
 
 

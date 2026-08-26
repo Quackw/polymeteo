@@ -3,8 +3,8 @@ from __future__ import annotations
 from typing import Any, Dict, Optional, Tuple
 
 from core.telegram_card_primitives import _to_float
-from project_temperature_truth import build_temperature_truth_note
-from project_wu_history_confirm import build_market_reference_display
+from evidence.project_temperature_truth import build_temperature_truth_note
+from sources.project_wu_history_confirm import build_market_reference_display
 
 
 def _build_market_reference_context(

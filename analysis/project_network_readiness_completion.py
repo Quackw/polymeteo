@@ -31,11 +31,11 @@ READINESS_LEVELS = [
 
 PRODUCTION_GUARD_PATHS = [
     "polymeteo_unified.py",
-    "project_temperature_truth.py",
-    "project_hot_market_alerts.py",
+    "evidence/project_temperature_truth.py",
+    "trading/project_hot_market_alerts.py",
     "project_threshold_policy.py",
-    "telegram_weather_card.py",
-    "card_renderers.py",
+    "core/telegram_weather_card.py",
+    "core/card_renderers.py",
 ]
 
 ISTANBUL_HOURLY_FIELDS = [

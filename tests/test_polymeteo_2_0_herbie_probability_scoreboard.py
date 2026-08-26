@@ -3,7 +3,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-import night_runner
+import legacy.night_runner as night_runner
 from scripts.polymeteo_2_0_herbie_probability_scoreboard import (
     latest_by_station_date,
     probability_for_bucket,
@@ -155,13 +155,13 @@ def test_night_runner_herbie_probability_closeout_is_fail_open():
     ), patch(
         "scripts.polymeteo_2_0_herbie_probability_scoreboard.run_herbie_probability_scoreboard",
         return_value={"row_count": 7, "confirmed_count": 3, "top_hit_rate_confirmed": 0.667},
-    ), patch("night_runner.log_event"):
+    ), patch("legacy.night_runner.log_event"):
         assert night_runner.run_herbie_probability_closeout_maintenance()
 
     with patch(
         "scripts.polymeteo_2_0_herbie_bucket_probabilities.run_herbie_bucket_probabilities",
         side_effect=RuntimeError("boom"),
-    ), patch("night_runner.log_event"):
+    ), patch("legacy.night_runner.log_event"):
         assert not night_runner.run_herbie_probability_closeout_maintenance()
 
     with patch(
@@ -169,6 +169,6 @@ def test_night_runner_herbie_probability_closeout_is_fail_open():
         return_value={"status": "no_data", "surface_count": 0, "source_path": "empty.json"},
     ), patch(
         "scripts.polymeteo_2_0_herbie_probability_scoreboard.run_herbie_probability_scoreboard",
-    ) as scoreboard, patch("night_runner.log_event"):
+    ) as scoreboard, patch("legacy.night_runner.log_event"):
         assert not night_runner.run_herbie_probability_closeout_maintenance()
         scoreboard.assert_not_called()

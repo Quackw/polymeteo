@@ -22,7 +22,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from project_paths import BASE_DIR
-from project_runtime import fetch_text
+from core.project_runtime import fetch_text
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"

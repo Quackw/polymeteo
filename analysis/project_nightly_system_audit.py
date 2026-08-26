@@ -15,7 +15,7 @@ from forecast.project_historical_hint import build_historical_hint_rows
 from market.project_market_repricing import analyze_local_day, load_backtest_rows, parse_utc
 from forecast.project_model_signal import build_model_signal_rows
 from forecast.project_range_hint import build_range_hint_rows
-from project_source_reliability import (
+from evidence.project_source_reliability import (
     build_odds_reliability_rows,
     build_settlement_verification_rows,
 )

@@ -29,7 +29,7 @@ if __package__ in (None, ""):
 
 from project_config import WU_HISTORY_API_KEY  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
-from project_runtime import fetch_text  # noqa: E402
+from core.project_runtime import fetch_text  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"

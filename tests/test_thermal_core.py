@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from project_auto_trading_bot import good_trade_detector
-from project_thermal_core import annotate_row, build_thermal_core_snapshot, thermal_core_live_blockers
+from trading.project_auto_trading_bot import good_trade_detector
+from core.project_thermal_core import annotate_row, build_thermal_core_snapshot, thermal_core_live_blockers
 
 
 def write_jsonl(path: Path, rows: list[dict]) -> None:

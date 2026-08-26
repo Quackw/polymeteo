@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bot_route_maps import reply_button_action
+from core.bot_route_maps import reply_button_action
 
 
 def test_paris_night_reply_button_routes_to_parnight() -> None:

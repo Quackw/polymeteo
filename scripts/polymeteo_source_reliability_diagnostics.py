@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_backtest_verification import (
+from evidence.project_backtest_verification import (
     build_source_reliability_diagnostics,
     compute_source_backtest_metrics,
     load_source_verification_rows,

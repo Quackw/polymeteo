@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from project_trading import contract_anchor_temperature, summarize_market_alignment
+from trading.project_trading import contract_anchor_temperature, summarize_market_alignment
 
 
 UTC = timezone.utc

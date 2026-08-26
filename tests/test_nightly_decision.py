@@ -1,6 +1,6 @@
 import unittest
 
-from project_nightly_decision import classify_edge_profile, classify_timing_status, combine_zone
+from analysis.project_nightly_decision import classify_edge_profile, classify_timing_status, combine_zone
 
 
 class NightlyDecisionTests(unittest.TestCase):

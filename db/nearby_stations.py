@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 from project_paths import data_file
-from project_runtime import fetch_text, project_alerts_enabled, send_telegram
+from core.project_runtime import fetch_text, project_alerts_enabled, send_telegram
 
 # Основные аэропорты
 AIRPORTS = {

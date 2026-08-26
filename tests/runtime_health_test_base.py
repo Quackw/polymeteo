@@ -2,7 +2,7 @@ import copy
 from collections import deque
 
 import polymeteo_unified as pm
-import project_runtime as pr
+import core.project_runtime as pr
 
 
 class RuntimeHealthTestBase:

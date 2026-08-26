@@ -35,7 +35,7 @@ from core.city_reply_semantic_adapter import (
     CityReplySemanticBlocks,
     build_city_reply_semantic_blocks,
 )
-from text_formatters import (
+from core.text_formatters import (
     format_human_airport_truth_line,
     format_human_freshness_line,
     format_human_model_agreement_line,

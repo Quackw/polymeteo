@@ -1,6 +1,6 @@
 import unittest
 
-from monitor_ltfm import get_best_temp, parse_metar
+from legacy.monitor_ltfm import get_best_temp, parse_metar
 
 
 class WeatherParsingTests(unittest.TestCase):

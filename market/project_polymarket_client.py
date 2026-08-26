@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
-from project_runtime import fetch_text
+from core.project_runtime import fetch_text
 
 
 GAMMA_API_BASE = "https://gamma-api.polymarket.com"

@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from bot_minute_runtime import read_minute_runtime_snapshot  # noqa: E402
+from core.bot_minute_runtime import read_minute_runtime_snapshot  # noqa: E402
 
 
 def main() -> int:

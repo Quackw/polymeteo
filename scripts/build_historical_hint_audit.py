@@ -14,7 +14,7 @@ from forecast.project_historical_hint import (  # noqa: E402
     render_city_hist_pattern_map,
     render_historical_hint_calibration_report,
 )
-from project_trade_feed import load_trade_feed  # noqa: E402
+from trading.project_trade_feed import load_trade_feed  # noqa: E402
 from scripts.polymeteo_backtest_post_analysis import write_csv  # noqa: E402
 
 

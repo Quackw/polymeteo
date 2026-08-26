@@ -20,7 +20,7 @@ from forecast.source_passports import (
     source_passport_for_station,
     source_weight_multipliers,
 )
-from project_backtest_verification import load_source_verification_rows
+from evidence.project_backtest_verification import load_source_verification_rows
 from project_paths import BASE_DIR, data_file
 
 

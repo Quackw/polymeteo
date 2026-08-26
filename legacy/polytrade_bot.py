@@ -8,8 +8,8 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from project_config import TRADING_TELEGRAM_BOT_TOKEN
-from project_runtime import log_event, trading_telegram_request, send_trading_telegram
-from project_trade_feed import load_trade_feed, top_trade_candidates
+from core.project_runtime import log_event, trading_telegram_request, send_trading_telegram
+from trading.project_trade_feed import load_trade_feed, top_trade_candidates
 
 
 POLL_INTERVAL = 3

@@ -17,7 +17,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 
-from project_wu_history_confirm import fetch_wu_daily_history_summary  # noqa: E402
+from sources.project_wu_history_confirm import fetch_wu_daily_history_summary  # noqa: E402
 
 
 STATION_ICAO = "EGLC"

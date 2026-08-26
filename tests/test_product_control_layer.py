@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-import project_product_control_layer as pcl
+import analysis.project_product_control_layer as pcl
 
 
 def write_rows(path: Path, fieldnames: list[str], rows: list[dict[str, object]]) -> None:

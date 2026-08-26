@@ -22,7 +22,17 @@ class ServerSafePackageTests(TestCase):
             self.assertFalse((output_dir / ".env").exists())
             self.assertFalse((output_dir / "docs").exists())
             self.assertFalse((output_dir / "reports").exists())
-            self.assertFalse((output_dir / "analysis").exists())
+            bundled_analysis = {
+                path.relative_to(output_dir).as_posix()
+                for path in (output_dir / "analysis").glob("*.py")
+            }
+            self.assertEqual(
+                {
+                    "analysis/project_performance.py",
+                    "analysis/project_post_analysis.py",
+                },
+                bundled_analysis,
+            )
             self.assertFalse((output_dir / "tests").exists())
             self.assertFalse((output_dir / ".git").exists())
             self.assertFalse((output_dir / "project_trading.py").exists())

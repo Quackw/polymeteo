@@ -24,7 +24,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from market.project_polymarket_client import GAMMA_API_BASE  # noqa: E402
 from project_paths import BASE_DIR, data_file  # noqa: E402
-from project_runtime import fetch_text  # noqa: E402
+from core.project_runtime import fetch_text  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"

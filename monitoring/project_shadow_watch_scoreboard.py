@@ -15,7 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from project_manual_trading_operator_console import (
+from monitoring.project_manual_trading_operator_console import (
     NO_EXECUTION_MODE,
     OPERATOR_SHADOW_TRADES_PATH,
     build_manual_operator_console_rows,

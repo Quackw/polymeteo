@@ -1,6 +1,6 @@
 import unittest
 
-from project_resolution_guard import build_resolution_guard, resolve_resolution_mode
+from gates.project_resolution_guard import build_resolution_guard, resolve_resolution_mode
 
 
 class ResolutionGuardTests(unittest.TestCase):

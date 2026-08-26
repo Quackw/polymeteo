@@ -10,12 +10,12 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict
 
-from project_backtest_verification import (
+from evidence.project_backtest_verification import (
     SOURCE_VERIFICATION_FILE,
     append_source_verification_row,
     load_source_verification_rows,
 )
-from project_source_verification import build_historical_source_verification_row
+from evidence.project_source_verification import build_historical_source_verification_row
 from scripts.build_source_freshness_reports import (
     SOURCE_SPECS as FRESHNESS_SOURCE_SPECS,
     build_local_signal_rows,

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from project_thermal_core import annotate_rows
+from core.project_thermal_core import annotate_rows
 
 
 def test_thermal_core_annotation_filters_feature_log_to_needed_keys(tmp_path: Path) -> None:

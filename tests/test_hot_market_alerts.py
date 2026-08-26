@@ -1,6 +1,6 @@
 import unittest
 
-from project_hot_market_alerts import (
+from trading.project_hot_market_alerts import (
     build_hot_market_rows,
     build_hot_market_signal,
     should_emit_preconfirmation_alert,

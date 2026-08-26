@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 from project_paths import BASE_DIR
-from project_runtime import log_event, project_alerts_enabled, send_telegram
+from core.project_runtime import log_event, project_alerts_enabled, send_telegram
 
 BASE_DIR = str(BASE_DIR)
 
@@ -545,11 +545,11 @@ def night_sequence():
     time.sleep(5)
 
     # 2. Бэктест
-    run_script("backtest.py")
+    run_script("legacy/backtest.py")
     time.sleep(5)
 
     # 3. Edge Finder
-    run_script("edge_finder.py")
+    run_script("legacy/edge_finder.py")
     time.sleep(5)
 
     # 4. База станций (генерируем JSON)
@@ -592,7 +592,7 @@ def morning_brief():
         "Запускаю финальный анализ перед открытием торгов...\n"
         "Жди отчёты от всех модулей 👇"
     )
-    run_script("edge_finder.py")
+    run_script("legacy/edge_finder.py")
     time.sleep(3)
     run_script("market/polymarket_scanner.py")
     morning_sent = True
@@ -617,7 +617,7 @@ def scheduler():
 
         # Edge Finder каждые 30 минут
         if current_time - last_edge >= edge_interval:
-            run_script("edge_finder.py")
+            run_script("legacy/edge_finder.py")
             last_edge = current_time
 
         time.sleep(30)

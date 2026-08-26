@@ -22,7 +22,7 @@ if __package__ in (None, ""):
 
 from project_config import WU_HISTORY_API_KEY
 from project_paths import BASE_DIR
-from project_runtime import fetch_text
+from core.project_runtime import fetch_text
 from scripts.build_busan_readiness import bucket_label_mode, bucket_matches_label, read_csv, safe_float, settlement_bucket
 
 

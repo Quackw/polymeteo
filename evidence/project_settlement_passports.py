@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
 from project_paths import BASE_DIR
-from project_resolution_guard import resolve_resolution_mode
+from gates.project_resolution_guard import resolve_resolution_mode
 
 
 SETTLEMENT_STATION_MATRIX_PATH = Path("reports/analysis/settlement_station_matrix.csv")

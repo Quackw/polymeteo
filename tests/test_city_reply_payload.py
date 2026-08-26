@@ -1,7 +1,7 @@
 import unittest
 
-from card_renderers import render_station_detailed_payload_card, render_station_payload_card
-from city_reply_payload import CityDetailedPresentationPayload, build_city_reply_payload
+from core.card_renderers import render_station_detailed_payload_card, render_station_payload_card
+from core.city_reply_payload import CityDetailedPresentationPayload, build_city_reply_payload
 
 
 class CityReplyPayloadTests(unittest.TestCase):

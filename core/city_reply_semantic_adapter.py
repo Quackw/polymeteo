@@ -8,7 +8,7 @@ from core.city_reply_context import (
     CityReplyContextContract,
     build_station_compact_key_signal_fragment,
 )
-from text_formatters import format_human_reason_lines
+from core.text_formatters import format_human_reason_lines
 
 
 @dataclass

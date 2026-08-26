@@ -11,7 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_performance import evaluate_decision_record
+from analysis.project_performance import evaluate_decision_record
 from scripts.polymeteo_backtest_post_analysis import (
     best_vs_last_signal,
     metric_or_blank,

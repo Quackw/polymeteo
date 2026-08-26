@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import night_runner
+import legacy.night_runner as night_runner
 from scripts.anti_upper_neighbor_audit import run_anti_upper_neighbor_audit
 
 
@@ -71,13 +71,13 @@ class AntiUpperNeighborAuditTests(unittest.TestCase):
         with patch(
             "scripts.anti_upper_neighbor_audit.run_anti_upper_neighbor_audit",
             return_value={"event_count": 1, "resolved_count": 1, "saved_bad_entry_count": 1, "resolved_save_rate": 1.0},
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertTrue(night_runner.run_anti_upper_neighbor_audit_maintenance())
 
         with patch(
             "scripts.anti_upper_neighbor_audit.run_anti_upper_neighbor_audit",
             side_effect=RuntimeError("boom"),
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertFalse(night_runner.run_anti_upper_neighbor_audit_maintenance())
 
 

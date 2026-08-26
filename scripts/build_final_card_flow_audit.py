@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from project_support_layer_rollout import (  # noqa: E402
+from gates.project_support_layer_rollout import (  # noqa: E402
     historical_hint_card_enabled,
     historical_hint_pm_enabled,
     pm_model_signal_enabled,
@@ -18,7 +18,7 @@ from project_support_layer_rollout import (  # noqa: E402
     support_layer_gate_decision,
     support_layer_rollout_stage,
 )
-from telegram_weather_card import build_telegram_weather_card, render_telegram_weather_card  # noqa: E402
+from core.telegram_weather_card import build_telegram_weather_card, render_telegram_weather_card  # noqa: E402
 from scripts.build_global_card_audit import _build_supported_city_snapshots  # noqa: E402
 from scripts.polymeteo_backtest_post_analysis import write_csv  # noqa: E402
 

@@ -299,7 +299,7 @@ def send_notification(message: str, telegram_notifier: Optional[TelegramNotifier
             TRADING_TELEGRAM_BOT_TOKEN,
             TRADING_TELEGRAM_CHAT_ID,
         )
-        from project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
+        from core.project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
 
         if TRADING_TELEGRAM_BOT_TOKEN and TRADING_TELEGRAM_CHAT_ID:
             payload = send_trading_telegram(message, source="UpperNOCombinedTG")

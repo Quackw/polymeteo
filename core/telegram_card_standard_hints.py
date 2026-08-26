@@ -6,7 +6,7 @@ from forecast.project_historical_hint import build_historical_hint_summary
 from forecast.project_model_signal import build_model_signal_summary
 from forecast.project_range_hint import build_range_hint
 from core.telegram_card_primitives import _sentence_start, _to_float
-from project_support_layer_rollout import (
+from gates.project_support_layer_rollout import (
     card_model_signal_enabled,
     card_range_hint_enabled,
     historical_hint_card_enabled,

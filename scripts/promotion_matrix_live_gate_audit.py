@@ -24,8 +24,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_auto_paper_executor import DAILY_SHORTLIST_JSON, read_json, shortlist_rows, write_json  # noqa: E402
-from project_auto_trading_bot import (  # noqa: E402
+from trading.project_auto_paper_executor import DAILY_SHORTLIST_JSON, read_json, shortlist_rows, write_json  # noqa: E402
+from trading.project_auto_trading_bot import (  # noqa: E402
     AUTO_BOT_LEDGER_JSONL,
     AutoBotConfig,
     cap_order,
@@ -34,7 +34,7 @@ from project_auto_trading_bot import (  # noqa: E402
     load_auto_bot_config,
 )
 from project_paths import BASE_DIR  # noqa: E402
-from project_trade_tickets import safe_float  # noqa: E402
+from trading.project_trade_tickets import safe_float  # noqa: E402
 from scripts.edge_radar_historical_strategy_lab import OUTPUT_JSON as EDGE_RADAR_LAB_JSON  # noqa: E402
 from scripts.edge_radar_historical_strategy_lab import read_json as read_json_any  # noqa: E402
 

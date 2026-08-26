@@ -108,7 +108,7 @@ def build_path_matrix() -> List[PipelineStep]:
         PipelineStep(
             4,
             "Writer",
-            "project_backtest_verification.py",
+            "evidence/project_backtest_verification.py",
             "append_source_verification_row()",
             "verification payload",
             "JSONL row with row_id",
