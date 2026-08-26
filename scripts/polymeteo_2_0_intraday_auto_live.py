@@ -28,7 +28,7 @@ def now_utc() -> str:
 
 
 def live_auto_bot_config():
-    from project_auto_trading_bot import load_auto_bot_config
+    from trading.project_auto_trading_bot import load_auto_bot_config
     from scripts.polymeteo_autonomous_status import DEFAULT_ENV_FILE, parse_env_file
 
     env = dict(parse_env_file(DEFAULT_ENV_FILE))
@@ -38,19 +38,19 @@ def live_auto_bot_config():
 
 
 def run_auto_trading_bot_live() -> Mapping[str, Any]:
-    from project_auto_trading_bot import run_auto_trading_bot
+    from trading.project_auto_trading_bot import run_auto_trading_bot
 
     return run_auto_trading_bot(config=live_auto_bot_config())
 
 
 def run_live_order_fill_alert_watcher() -> Mapping[str, Any]:
-    from project_auto_trading_bot import run_live_order_fill_alert_watcher
+    from trading.project_auto_trading_bot import run_live_order_fill_alert_watcher
 
     return run_live_order_fill_alert_watcher(config=live_auto_bot_config())
 
 
 def default_steps() -> list[Step]:
-    from project_polymarket_live_executor import run_live_readiness_report
+    from trading.project_polymarket_live_executor import run_live_readiness_report
     from scripts.conditional_live_promotion_audit import run_conditional_live_promotion_audit
     from scripts.live_trade_autopsy import run_live_trade_autopsy
     from scripts.polymarket_account_position_importer import run_import as run_account_position_import
@@ -190,7 +190,7 @@ def live_loop_steps() -> list[Step]:
     strategy desk, refresh the shortlist, verify live readiness, then let the
     guarded executor decide.
     """
-    from project_polymarket_live_executor import run_live_readiness_report
+    from trading.project_polymarket_live_executor import run_live_readiness_report
     from scripts.live_trade_autopsy import run_live_trade_autopsy
     from scripts.build_city_promotion_review import build_outputs as run_city_promotion_review
     from scripts.polymeteo_2_0_city_trust_radar import run_city_trust_radar

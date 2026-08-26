@@ -14,7 +14,7 @@ import time
 from datetime import datetime
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
-from project_runtime import fetch_text, project_alerts_enabled, send_telegram
+from core.project_runtime import fetch_text, project_alerts_enabled, send_telegram
 
 # Активные контракты для поиска edge
 # Добавляй сюда по мере появления новых контрактов

@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_shadow_challenger import build_shadow_challenger_outputs
+from analysis.project_shadow_challenger import build_shadow_challenger_outputs
 
 
 class ShadowChallengerTests(unittest.TestCase):

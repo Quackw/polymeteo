@@ -26,7 +26,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
-from project_thermal_core import (  # noqa: E402
+from core.project_thermal_core import (  # noqa: E402
     build_thermal_core_snapshot_from_rows,
     infer_market_unit,
     market_bucket_for_c,

@@ -1,6 +1,6 @@
 import unittest
 
-from project_source_reliability import (
+from evidence.project_source_reliability import (
     build_settlement_verification_rows,
     build_support_maturity_rows,
     classify_odds_fetch_result,

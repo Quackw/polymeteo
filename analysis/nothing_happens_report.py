@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
 from project_paths import BASE_DIR, data_file
-from project_trading import coerce_market_probability, parse_contract_key
+from trading.project_trading import coerce_market_probability, parse_contract_key
 
 
 SNAPSHOT_DIR = BASE_DIR / "data" / "backtest_snapshots"

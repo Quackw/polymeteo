@@ -27,7 +27,7 @@ if __package__ in (None, ""):
 
 from market.project_polymarket_client import fetch_weather_event_by_slug, fetch_weather_topology_by_slug, make_weather_slug  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
-from project_runtime import fetch_text  # noqa: E402
+from core.project_runtime import fetch_text  # noqa: E402
 from scripts.build_thin_base_onboarding_pack import THIN_BASE_CITIES  # noqa: E402
 
 

@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from project_auto_trading_bot import (
+from trading.project_auto_trading_bot import (
     AutoBotConfig,
     THERMAL_CORE_POST_PEAK_ONLY_BLOCKER,
     consecutive_real_loss_streak,
@@ -450,7 +450,7 @@ def test_auto_trading_bot_live_loss_streak_creates_kill_switch(tmp_path: Path) -
 
 
 def test_live_order_blockers_fail_closed_on_runtime_alert(monkeypatch, tmp_path: Path) -> None:
-    import bot_minute_runtime
+    import core.bot_minute_runtime as bot_minute_runtime
 
     monkeypatch.setattr(
         bot_minute_runtime,
@@ -488,7 +488,7 @@ def test_live_order_blockers_fail_closed_on_runtime_alert(monkeypatch, tmp_path:
 
 
 def test_live_order_blockers_do_not_freeze_unrelated_city_partial(monkeypatch, tmp_path: Path) -> None:
-    import bot_minute_runtime
+    import core.bot_minute_runtime as bot_minute_runtime
 
     monkeypatch.setattr(
         bot_minute_runtime,

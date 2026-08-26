@@ -1,6 +1,6 @@
 import unittest
 
-from project_signal_quality import (
+from analysis.project_signal_quality import (
     _score_local_bias,
     _score_model_delta,
     _score_obs_delta,

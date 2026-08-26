@@ -24,7 +24,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
-from project_runtime import project_alerts_enabled  # noqa: E402
+from core.project_runtime import project_alerts_enabled  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"
@@ -308,7 +308,7 @@ def send_notification(message: str, telegram_notifier: Optional[TelegramNotifier
             TRADING_TELEGRAM_BOT_TOKEN,
             TRADING_TELEGRAM_CHAT_ID,
         )
-        from project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
+        from core.project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
 
         if TRADING_TELEGRAM_BOT_TOKEN and TRADING_TELEGRAM_CHAT_ID:
             payload = send_trading_telegram(message, source="PrintedBucketEarlyTG")

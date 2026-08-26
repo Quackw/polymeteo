@@ -6,8 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-import project_trade_feed as trade_feed
-from project_trade_feed import _safe_float, _write_json_atomically, build_trade_feed_entry, top_trade_candidates
+import trading.project_trade_feed as trade_feed
+from trading.project_trade_feed import _safe_float, _write_json_atomically, build_trade_feed_entry, top_trade_candidates
 
 
 class TradeFeedTests(unittest.TestCase):

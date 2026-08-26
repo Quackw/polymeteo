@@ -35,7 +35,7 @@ from market.project_polymarket_client import (  # noqa: E402
 from core.time_oracle import TimeOracle  # noqa: E402
 from core.market_source_passports import market_source_passport  # noqa: E402
 from project_paths import BASE_DIR, data_file  # noqa: E402
-from project_runtime import fetch_text  # noqa: E402
+from core.project_runtime import fetch_text  # noqa: E402
 from scripts.polymarket_weather_topology_io import (  # noqa: E402,F401
     now_utc,
     open_child_markets,

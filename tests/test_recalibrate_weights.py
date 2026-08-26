@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-import night_runner
+import legacy.night_runner as night_runner
 from scripts.recalibrate_weights import run_model_weight_recalibration
 
 
@@ -129,10 +129,10 @@ class RecalibrateWeightsTests(unittest.TestCase):
                     "dynamic_missing_cities": 0,
                 },
             },
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertTrue(night_runner.run_model_weight_recalibration_maintenance())
 
-        with patch("scripts.nightly_model_weight_refresh.run_nightly_model_weight_refresh", side_effect=RuntimeError("boom")), patch("night_runner.log_event"):
+        with patch("scripts.nightly_model_weight_refresh.run_nightly_model_weight_refresh", side_effect=RuntimeError("boom")), patch("legacy.night_runner.log_event"):
             self.assertFalse(night_runner.run_model_weight_recalibration_maintenance())
 
 

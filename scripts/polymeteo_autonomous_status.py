@@ -21,8 +21,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_auto_paper_executor import DAILY_SHORTLIST_JSON  # noqa: E402
-from project_auto_trading_bot import (  # noqa: E402
+from trading.project_auto_paper_executor import DAILY_SHORTLIST_JSON  # noqa: E402
+from trading.project_auto_trading_bot import (  # noqa: E402
     AUTO_BOT_LEDGER_JSONL,
     AUTO_BOT_REPORT_JSON,
     LIVE_CONFIRM_PHRASE,
@@ -31,9 +31,9 @@ from project_auto_trading_bot import (  # noqa: E402
     parse_datetime_utc,
     read_jsonl_rows,
 )
-from project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL  # noqa: E402
+from trading.project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL  # noqa: E402
 from project_paths import BASE_DIR, log_file, runtime_file  # noqa: E402
-from project_polymarket_live_executor import (  # noqa: E402
+from trading.project_polymarket_live_executor import (  # noqa: E402
     LIVE_READINESS_JSON,
     live_readiness,
     load_polymarket_executor_config,

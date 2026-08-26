@@ -25,7 +25,7 @@ from market.project_polymarket_client import (  # noqa: E402
     make_weather_slug,
     normalize_temperature_outcome,
 )
-from project_runtime import fetch_text  # noqa: E402
+from core.project_runtime import fetch_text  # noqa: E402
 from scripts.quant_intel.liquidity_event_matching import (  # noqa: E402
     _event_haystack,
     _event_slug,

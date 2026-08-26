@@ -15,7 +15,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR
-from telegram_weather_card import get_example_weather_card_snapshots, render_telegram_weather_card
+from core.telegram_weather_card import get_example_weather_card_snapshots, render_telegram_weather_card
 
 
 ROOT = BASE_DIR

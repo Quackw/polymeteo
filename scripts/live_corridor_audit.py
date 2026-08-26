@@ -20,7 +20,7 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from project_auto_paper_executor import DAILY_SHORTLIST_JSON  # noqa: E402
+from trading.project_auto_paper_executor import DAILY_SHORTLIST_JSON  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"

@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Mapping, Optional, Sequence
 
-from project_thermal_core import parse_utc, safe_float
+from core.project_thermal_core import parse_utc, safe_float
 
 
 def row_time(row: Mapping[str, Any]) -> datetime:

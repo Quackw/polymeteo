@@ -39,12 +39,12 @@ CITY_ROWS: List[Dict[str, str]] = [
 
 PROTECTED_FILES = [
     "polymeteo_unified.py",
-    "project_temperature_truth.py",
+    "evidence/project_temperature_truth.py",
     "project_threshold_policy.py",
-    "project_hot_market_alerts.py",
-    "project_trading.py",
-    "telegram_weather_card.py",
-    "bot_route_maps.py",
+    "trading/project_hot_market_alerts.py",
+    "trading/project_trading.py",
+    "core/telegram_weather_card.py",
+    "core/bot_route_maps.py",
 ]
 
 SOURCE_FIELDS = [
@@ -1727,7 +1727,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(
             "\n".join(
                 [
-                    "project_system_source_reliability_hardening.py",
+                    "analysis/project_system_source_reliability_hardening.py",
                     "",
                     "Runs shadow-only source reliability hardening and writes operator-facing reports under `reports/analysis/`.",
                     "",

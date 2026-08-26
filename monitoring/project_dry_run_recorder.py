@@ -32,13 +32,13 @@ OPERATOR_REPORT_PATH = runtime_file("dry_run_operator_report.md")
 
 
 def _parse_contract_key(contract_label: Any) -> Optional[tuple[str, float]]:
-    from project_trading import parse_contract_key
+    from trading.project_trading import parse_contract_key
 
     return parse_contract_key(contract_label)
 
 
 def _classify_boundary_margin(boundary_margin: Any) -> str:
-    from project_performance import classify_boundary_margin
+    from analysis.project_performance import classify_boundary_margin
 
     return classify_boundary_margin(boundary_margin)
 
@@ -75,7 +75,7 @@ def _append_virtual_trade(record: Mapping[str, Any], *, ledger_path: Optional[Pa
 
 
 def _render_compact_dry_run_operator_report(*, generated_at_utc: str, feature_rows: Iterable[Mapping[str, Any]]) -> str:
-    from project_operator_report import render_compact_dry_run_operator_report
+    from analysis.project_operator_report import render_compact_dry_run_operator_report
 
     return render_compact_dry_run_operator_report(
         generated_at_utc=generated_at_utc,

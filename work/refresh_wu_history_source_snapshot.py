@@ -161,7 +161,7 @@ def refresh(executor_root: Path, output: Path) -> dict[str, Any]:
         os.environ["POLYMETEO_RUNTIME_DIR"] = str(temporary_runtime)
         sys.path.insert(0, str(executor_root))
         unified = importlib.import_module("polymeteo_unified")
-        source = importlib.import_module("project_wu_history_confirm")
+        source = importlib.import_module("sources.project_wu_history_confirm")
         cache = source.refresh_wu_history_confirm_cache(
             unified.STATIONS,
             state={},

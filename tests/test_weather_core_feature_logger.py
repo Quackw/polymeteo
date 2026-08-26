@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import night_runner
+import legacy.night_runner as night_runner
 from scripts.weather_core_feature_logger import (
     extract_weather_core_row,
     run_weather_core_feature_logging,
@@ -155,13 +155,13 @@ class WeatherCoreFeatureLoggerTests(unittest.TestCase):
         with patch(
             "scripts.weather_core_feature_logger.run_weather_core_feature_logging",
             return_value={"row_count": 3, "resolved_count": 2, "exact_hit_count": 1},
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertTrue(night_runner.run_weather_core_feature_logging_maintenance())
 
         with patch(
             "scripts.weather_core_feature_logger.run_weather_core_feature_logging",
             side_effect=RuntimeError("boom"),
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertFalse(night_runner.run_weather_core_feature_logging_maintenance())
 
 

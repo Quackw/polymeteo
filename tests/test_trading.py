@@ -5,7 +5,7 @@ from forecast.project_day_state import (
     compute_time_of_day_phase,
     is_peak_lock_allowed_by_local_time,
 )
-from project_trading import (
+from trading.project_trading import (
     contract_anchor_temperature,
     classify_contract_position,
     coerce_market_probability,

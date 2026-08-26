@@ -1,7 +1,7 @@
 import math
 
 from forecast.project_anomalies import compute_temperature_anomaly
-from project_station_consensus import compute_station_consensus
+from evidence.project_station_consensus import compute_station_consensus
 
 
 def build_simple_anomaly_lines(predicted_max, hist_stats):

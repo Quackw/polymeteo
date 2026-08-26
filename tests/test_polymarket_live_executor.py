@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from project_polymarket_live_executor import (
+from trading.project_polymarket_live_executor import (
     PolymarketLiveNotReady,
     PolymarketExecutorConfig,
     build_live_order_request,

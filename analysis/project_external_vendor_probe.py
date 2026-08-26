@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from project_paths import BASE_DIR
-from project_runtime import fetch_text
+from core.project_runtime import fetch_text
 
 
 XWEATHER_CONDITIONS_BASE = "https://data.api.xweather.com/conditions"

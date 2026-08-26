@@ -22,7 +22,7 @@ BASE_DIR = Path(__file__).resolve().parents[1]
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from project_auto_trading_bot import (  # noqa: E402
+from trading.project_auto_trading_bot import (  # noqa: E402
     AUTO_BOT_LEDGER_JSONL,
     AutoBotConfig,
     consecutive_real_loss_streak,

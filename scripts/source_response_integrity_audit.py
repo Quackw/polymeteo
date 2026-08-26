@@ -19,7 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
-from project_thermal_core import infer_market_unit  # noqa: E402
+from core.project_thermal_core import infer_market_unit  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
 from scripts.source_brain_policy import (  # noqa: E402
     SETTLEMENT_ADAPTER_REGISTRY_JSON,

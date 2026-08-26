@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from project_auto_trading_bot import AutoBotConfig
+from trading.project_auto_trading_bot import AutoBotConfig
 from scripts.safety_recovery_audit import build_payload, run_safety_recovery_audit
 
 

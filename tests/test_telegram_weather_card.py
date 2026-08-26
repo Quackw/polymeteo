@@ -1,7 +1,7 @@
 import unittest
 
-from card_renderers import render_station_snapshot_card
-from telegram_weather_card import (
+from core.card_renderers import render_station_snapshot_card
+from core.telegram_weather_card import (
     build_telegram_weather_card,
     get_example_weather_card_snapshots,
     get_telegram_weather_card_schema_json,

@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Sequence
 
 from core.time_oracle import TimeOracle
-from project_auto_paper_executor import (
+from trading.project_auto_paper_executor import (
     AUTO_PAPER_STATE_JSON,
     DAILY_SHORTLIST_JSON,
     build_auto_paper_entries,
@@ -33,11 +33,11 @@ from project_auto_paper_executor import (
     read_json,
     write_json,
 )
-from project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL, append_micro_entry
+from trading.project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL, append_micro_entry
 from project_paths import BASE_DIR, data_file
-from project_runtime import project_alerts_enabled
-from project_thermal_core import thermal_core_live_blockers
-from project_thermal_core import settlement_source_blockers as settlement_source_audit_blockers
+from core.project_runtime import project_alerts_enabled
+from core.project_thermal_core import thermal_core_live_blockers
+from core.project_thermal_core import settlement_source_blockers as settlement_source_audit_blockers
 
 
 AUTO_BOT_LEDGER_JSONL = data_file("auto_bot_orders.jsonl")
@@ -1680,7 +1680,7 @@ def runtime_health_blockers(config: AutoBotConfig, order: Optional[Mapping[str, 
     if not config.live_require_runtime_healthy:
         return []
     try:
-        from bot_minute_runtime import read_minute_runtime_snapshot
+        from core.bot_minute_runtime import read_minute_runtime_snapshot
     except Exception as exc:  # pragma: no cover - import guard.
         return [f"runtime_guard_unavailable:{type(exc).__name__}"]
 
@@ -1743,7 +1743,7 @@ def runtime_health_blockers(config: AutoBotConfig, order: Optional[Mapping[str, 
 def live_executor_readiness_blockers() -> List[str]:
     """Check SDK/credentials before the order adapter is invoked."""
     try:
-        from project_polymarket_live_executor import live_readiness
+        from trading.project_polymarket_live_executor import live_readiness
     except Exception as exc:  # pragma: no cover - import guard.
         return [f"live_readiness_unavailable:{type(exc).__name__}"]
     try:
@@ -1788,7 +1788,7 @@ def execute_live_order(
         raise AutoBotLiveBlocked("POLYMETEO_LIVE_TRADING_CONFIRM is missing or invalid")
     if live_executor is None:
         try:
-            from project_polymarket_live_executor import PolymarketLiveNotReady, execute_polymarket_live_order
+            from trading.project_polymarket_live_executor import PolymarketLiveNotReady, execute_polymarket_live_order
         except Exception as exc:  # pragma: no cover - defensive import guard.
             raise AutoBotLiveBlocked(f"No live Polymarket executor adapter configured: {exc}") from exc
         live_executor = execute_polymarket_live_order
@@ -2042,7 +2042,7 @@ def send_live_order_notification(
                 TRADING_TELEGRAM_BOT_TOKEN,
                 TRADING_TELEGRAM_CHAT_ID,
             )
-            from project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
+            from core.project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
 
             if TRADING_TELEGRAM_BOT_TOKEN and TRADING_TELEGRAM_CHAT_ID:
                 payload = send_trading_telegram(message, source="AutoBotTG")
@@ -2150,7 +2150,7 @@ def send_live_order_filled_notification(
                 TRADING_TELEGRAM_BOT_TOKEN,
                 TRADING_TELEGRAM_CHAT_ID,
             )
-            from project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
+            from core.project_runtime import send_telegram, send_trading_telegram  # noqa: WPS433
 
             if TRADING_TELEGRAM_BOT_TOKEN and TRADING_TELEGRAM_CHAT_ID:
                 payload = send_trading_telegram(message, source="AutoBotFillTG")
@@ -2204,7 +2204,7 @@ def run_live_order_fill_alert_watcher(
 
     status_fetcher_is_default = status_fetcher is None
     if status_fetcher is None:
-        from project_polymarket_live_executor import (  # noqa: WPS433
+        from trading.project_polymarket_live_executor import (  # noqa: WPS433
             fetch_polymarket_order_status,
             live_readiness,
         )

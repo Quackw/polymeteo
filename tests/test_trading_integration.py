@@ -1,6 +1,6 @@
 import unittest
 
-from project_trade_feed import build_trade_feed_entry
+from trading.project_trade_feed import build_trade_feed_entry
 from trading.decision_interface import DecisionState, TradingDecisionEngine
 
 

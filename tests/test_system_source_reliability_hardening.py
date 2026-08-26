@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-import project_system_source_reliability_hardening as hardening
+import analysis.project_system_source_reliability_hardening as hardening
 
 
 class SystemSourceReliabilityHardeningTests(unittest.TestCase):
@@ -82,9 +82,9 @@ class SystemSourceReliabilityHardeningTests(unittest.TestCase):
         self.assertEqual(hardening.istanbul_allowed_level(3), "trading-pilot")
 
     def test_protected_files_change_detection(self) -> None:
-        before = {"polymeteo_unified.py": "aaa", "telegram_weather_card.py": "bbb"}
-        same = {"polymeteo_unified.py": "aaa", "telegram_weather_card.py": "bbb"}
-        changed = {"polymeteo_unified.py": "aaa", "telegram_weather_card.py": "ccc"}
+        before = {"polymeteo_unified.py": "aaa", "core/telegram_weather_card.py": "bbb"}
+        same = {"polymeteo_unified.py": "aaa", "core/telegram_weather_card.py": "bbb"}
+        changed = {"polymeteo_unified.py": "aaa", "core/telegram_weather_card.py": "ccc"}
 
         self.assertTrue(hardening.protected_files_unchanged(before, same))
         self.assertFalse(hardening.protected_files_unchanged(before, changed))

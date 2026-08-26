@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import night_runner
+import legacy.night_runner as night_runner
 from scripts.weather_core_calibration_report import run_weather_core_calibration_report
 
 
@@ -55,13 +55,13 @@ class WeatherCoreCalibrationReportTests(unittest.TestCase):
         with patch(
             "scripts.weather_core_calibration_report.run_weather_core_calibration_report",
             return_value={"resolved_count": 5},
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertTrue(night_runner.run_weather_core_calibration_maintenance())
 
         with patch(
             "scripts.weather_core_calibration_report.run_weather_core_calibration_report",
             side_effect=RuntimeError("boom"),
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertFalse(night_runner.run_weather_core_calibration_maintenance())
 
 

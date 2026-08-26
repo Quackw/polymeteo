@@ -2,7 +2,7 @@ import os
 import unittest
 
 from project_paths import DATA_DIR, DOCS_DIR, LOGS_DIR, RUNTIME_DIR, data_file
-from project_runtime import (
+from core.project_runtime import (
     PROJECT_ALERTS_KILL_SWITCH,
     TELEGRAM_OUTBOUND_KILL_SWITCH,
     project_alerts_enabled,

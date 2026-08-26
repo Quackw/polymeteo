@@ -88,7 +88,7 @@ from project_config import (
     get_env_bool,
 )
 from project_paths import BASE_DIR, data_file, runtime_file
-from project_runtime import (
+from core.project_runtime import (
     fetch_text,
     get_network_health_snapshot,
     log_event,
@@ -97,14 +97,14 @@ from project_runtime import (
     telegram_request,
     telegram_outbound_enabled,
 )
-from project_dry_run_recorder import record_trade_feed_dry_run
-from project_micro_live_entries import (
+from monitoring.project_dry_run_recorder import record_trade_feed_dry_run
+from trading.project_micro_live_entries import (
     append_micro_entry,
     format_micro_entry_confirmation,
     format_micro_entry_help,
     parse_micro_entry_text,
 )
-from project_trade_tickets import (
+from trading.project_trade_tickets import (
     DEFAULT_PAPER_STAKE_USD,
     build_execute_callback_data,
     build_menu_callback_data,
@@ -121,10 +121,10 @@ OPERATOR_LESSON_LONDON_CLOUD_CAP_NOTE = (
     "сломали высокий morning anchor; верхние страйки нужно резать, если day_max "
     "сильно отстаёт от forecast."
 )
-from project_trade_feed import export_trade_feed as _project_export_trade_feed
-from project_resolution_guard import build_resolution_guard
+from trading.project_trade_feed import export_trade_feed as _project_export_trade_feed
+from gates.project_resolution_guard import build_resolution_guard
 from forecast.project_historical_hint import build_historical_hint_summary
-from project_hot_market_alerts import (
+from trading.project_hot_market_alerts import (
     build_hot_market_signal,
     build_preconfirmation_alert_payload,
     should_emit_preconfirmation_alert,
@@ -153,16 +153,16 @@ from forecast.normal_bucket_probabilities import (
     bucket_probabilities_for_exact_strike,
     load_normal_error_calibration,
 )
-from project_source_reliability import classify_odds_fetch_result, summarize_odds_run
-from project_support_layer_rollout import historical_hint_pm_enabled, pm_model_signal_enabled, pm_range_hint_enabled
-from project_temperature_truth import (
+from evidence.project_source_reliability import classify_odds_fetch_result, summarize_odds_run
+from gates.project_support_layer_rollout import historical_hint_pm_enabled, pm_model_signal_enabled, pm_range_hint_enabled
+from evidence.project_temperature_truth import (
     build_temperature_divergence_alert,
     build_temperature_truth_contract,
     build_temperature_truth_note,
     should_emit_temperature_divergence_alert,
     temperature_truth_outcome_label,
 )
-from project_wu_history_confirm import (
+from sources.project_wu_history_confirm import (
     build_market_reference_display,
     build_market_reference_point,
     should_emit_wu_source_update_alert,
@@ -208,21 +208,18 @@ from evidence.project_source_qc import (
     update_source_qc_history,
     update_verification_counters,
 )
-from project_backtest_verification import append_source_verification_row
-from project_evidence_reports import append_closeout_audit_row
-from project_source_verification import build_closeout_truth_path_guard, build_runtime_source_verification_row
-try:
-    from legacy.project_moscow_live_archive import append_moscow_live_archive_row
-except ModuleNotFoundError:  # pragma: no cover - compatibility with older VPS layouts
-    from project_moscow_live_archive import append_moscow_live_archive_row
-from project_post_analysis import (
+from evidence.project_backtest_verification import append_source_verification_row
+from evidence.project_evidence_reports import append_closeout_audit_row
+from evidence.project_source_verification import build_closeout_truth_path_guard, build_runtime_source_verification_row
+from legacy.project_moscow_live_archive import append_moscow_live_archive_row
+from analysis.project_post_analysis import (
     explain_boundary_day,
     explain_forecast_day,
     summarize_recent_boundary_days,
     summarize_recent_post_analysis,
 )
-from project_performance import summarize_network_performance, summarize_station_performance
-from project_explanations import (
+from analysis.project_performance import summarize_network_performance, summarize_station_performance
+from core.project_explanations import (
     build_growth_focus_lines,
     build_compact_expert_signal,
     build_decision_context_lines,
@@ -237,14 +234,11 @@ if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
     def build_paris_tmin_telegram_card(*_args, **_kwargs):
         return "Server-safe collector: market cards disabled."
 else:
-    try:
-        from legacy.project_paris_tmin_telegram import build_paris_tmin_telegram_card
-    except ModuleNotFoundError:  # pragma: no cover - compatibility with older VPS layouts
-        from project_paris_tmin_telegram import build_paris_tmin_telegram_card
-from project_station_consensus import compute_station_consensus
-from project_parallel_consensus import build_parallel_consensus, append_parallel_consensus_history
+    from legacy.project_paris_tmin_telegram import build_paris_tmin_telegram_card
+from evidence.project_station_consensus import compute_station_consensus
+from evidence.project_parallel_consensus import build_parallel_consensus, append_parallel_consensus_history
 from monitoring.alignment_metrics import AlignmentMonitor
-from project_monitoring import write_live_monitoring_outputs
+from monitoring.project_monitoring import write_live_monitoring_outputs
 if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
     class _ServerSafeTradingDecision:
         def to_snapshot(self):
@@ -267,7 +261,7 @@ if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
         return None
 else:
     from trading.decision_interface import TradingDecisionEngine, write_trading_consensus_dashboard
-from bot_route_maps import (
+from core.bot_route_maps import (
     COMMAND_TO_ICAO,
     REPLY_BTN,
     polymarket_compact_mode,
@@ -278,13 +272,13 @@ from bot_route_maps import (
     resolve_detailed_icao,
     resolve_tomorrow_callback,
 )
-from bot_runtime_helpers import (
+from core.bot_runtime_helpers import (
     build_performance_message,
     build_status_message,
     send_bulk_tomorrow_analysis,
     send_tomorrow_callback_analysis,
 )
-from bot_minute_runtime import (
+from core.bot_minute_runtime import (
     SOURCE_STALE_AFTER_SEC,
     build_watchdog_incidents,
     build_minute_runtime_snapshot,
@@ -310,7 +304,7 @@ from bot_minute_runtime import (
     update_cycle_progress,
     write_minute_runtime_snapshot,
 )
-from card_renderers import (
+from core.card_renderers import (
     render_ltac_model_report,
     render_performance_report,
     render_station_payload_card,
@@ -318,8 +312,8 @@ from card_renderers import (
     render_status_report,
     render_tomorrow_card,
 )
-from city_reply_payload import build_city_reply_payload
-from ltac_provider import read_ltac_model_snapshot
+from core.city_reply_payload import build_city_reply_payload
+from core.ltac_provider import read_ltac_model_snapshot
 from market.market_provider import build_market_scan_rows
 from db.station_provider import (
     build_performance_snapshot,
@@ -327,7 +321,7 @@ from db.station_provider import (
     build_station_lines_for_performance,
     get_station_snapshot,
 )
-from text_formatters import (
+from core.text_formatters import (
     format_conditions_line,
     format_human_status_label,
     format_models_line,
@@ -357,7 +351,7 @@ if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
     def summarize_market_alignment(*_args, **_kwargs):
         return {"status": "redacted", "server_safe_redacted": True}
 else:
-    from project_trading import (
+    from trading.project_trading import (
         compute_contract_edge,
         compute_late_day_boundary_risk,
         compute_market_edge_signal,
@@ -386,7 +380,7 @@ if SERVER_SAFE_DISABLE_STRATEGY_SURFACES:
     def log_operator_shadow_trade(*_args, **_kwargs):
         return {"status": "disabled", "reason": "server_safe_collector_only"}
 else:
-    from project_manual_trading_operator_console import log_operator_shadow_trade
+    from monitoring.project_manual_trading_operator_console import log_operator_shadow_trade
 
 # ─────────────────────────────────────────────────────────
 # THREADING

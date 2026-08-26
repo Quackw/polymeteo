@@ -16,9 +16,9 @@
 
 - `core/`, `forecast/`, `evidence/`, `market/`, `trading/`, `gates/` —
   канонический код.
-- Root Python-файлы могут быть runtime-контрактами или compatibility-фасадами.
-  Сверяйтесь с `config/root_python_runtime_contracts.txt` и
-  `config/root_python_compatibility_wrappers.txt`.
+- В корне разрешены только три runtime-контракта из
+  `config/root_python_runtime_contracts.txt`. Внутренний код импортируется
+  напрямую из доменных пакетов.
 - `scripts/` содержит только каталогизированные команды. Новый исполняемый
   скрипт должен получить строку в `docs/script-catalog.md`.
 - `work/` — внутренние builders и replayers. На его модули нельзя создавать
@@ -39,7 +39,8 @@
 Перед перемещением или удалением Python-файла:
 
 1. Проверьте импорты и текстовые ссылки через `rg`.
-2. Сохраните прежний путь фасадом, если есть внешний потребитель.
+2. Обновите все внутренние импорты на канонический пакет; новый root-фасад
+   требует отдельного архитектурного решения.
 3. Добавьте focused regression test.
 4. Запустите developer gate и релевантный domain smoke.
 5. Для server/runtime-пути отдельно выполните operator quality gate.

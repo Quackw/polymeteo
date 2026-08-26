@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, Mapping, Optional
 
 from project_paths import BASE_DIR
-from project_trade_tickets import normalize_side, safe_float
+from trading.project_trade_tickets import normalize_side, safe_float
 
 
 POLYMARKET_HOST = "https://clob.polymarket.com"

@@ -5,7 +5,7 @@ from forecast.project_model_signal import (
     build_model_signal_summary,
     shape_confidence_band_with_model_signal,
 )
-from project_temperature_truth import build_temperature_truth_contract_from_parts
+from evidence.project_temperature_truth import build_temperature_truth_contract_from_parts
 
 
 class ModelSignalLayerTests(unittest.TestCase):

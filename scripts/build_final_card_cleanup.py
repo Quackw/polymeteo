@@ -17,7 +17,7 @@ from build_global_card_audit import (  # noqa: E402
     _build_representative_scenarios,
     _build_supported_city_snapshots,
 )
-from telegram_weather_card import build_telegram_weather_card, render_telegram_weather_card  # noqa: E402
+from core.telegram_weather_card import build_telegram_weather_card, render_telegram_weather_card  # noqa: E402
 
 
 FINAL_BEFORE_EXAMPLES: Dict[str, Dict[str, str]] = {

@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from monitoring import project_monitoring as monitoring
-from project_monitoring import (
+from monitoring.project_monitoring import (
     write_live_monitoring_outputs,
     write_nightly_monitoring_outputs,
 )

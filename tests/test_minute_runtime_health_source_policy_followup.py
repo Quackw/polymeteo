@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
-import bot_minute_runtime as mr
+import core.bot_minute_runtime as mr
 from minute_runtime_health_source_policy_base import MinuteRuntimeHealthSourcePolicyTestBase
 
 

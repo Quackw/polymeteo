@@ -13,7 +13,7 @@ EXACT_BUCKET_RELIABILITY_PATH = REPORTS_DIR / "exact_bucket_reliability_latest.j
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from telegram_weather_card import (  # noqa: E402
+from core.telegram_weather_card import (  # noqa: E402
     build_telegram_weather_card,
     get_example_weather_card_snapshots,
     render_telegram_weather_card,

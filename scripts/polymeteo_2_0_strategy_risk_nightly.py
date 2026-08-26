@@ -131,8 +131,8 @@ def default_steps() -> List[Step]:
     from scripts.polymeteo_2_0_today_strategy_desk import run_today_strategy_desk
     from scripts.polymeteo_2_0_weatherbot_integration import run_weatherbot_integration
     from scripts.polymeteo_2_0_weatherbot_integration_closeout import run_weatherbot_integration_closeout
-    from project_auto_trading_bot import run_auto_trading_bot
-    from project_polymarket_live_executor import run_live_readiness_report
+    from trading.project_auto_trading_bot import run_auto_trading_bot
+    from trading.project_polymarket_live_executor import run_live_readiness_report
 
     return [
         Step("herbie_t_window_scoreboard", run_t_window_scoreboard),

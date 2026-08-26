@@ -28,12 +28,12 @@ PATHS_BY_LAYER: list[tuple[str, list[str]]] = [
         "Core city config",
         [
             "polymeteo_unified.py",
-            "bot_route_maps.py",
+            "core/bot_route_maps.py",
             "core/time_oracle.py",
             "db/stations_db.py",
             "db/nearby_stations.py",
             "forecast/source_passports.py",
-            "project_thermal_core.py",
+            "core/project_thermal_core.py",
         ],
     ),
     (

@@ -4,7 +4,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from project_nightly_system_audit import (
+from analysis.project_nightly_system_audit import (
     classify_alert_timing_issue,
     classify_divergence_issue,
     classify_latency_issue,
