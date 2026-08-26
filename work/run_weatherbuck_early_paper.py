@@ -52,6 +52,10 @@ PAPER_STAKE_USD = 1.0
 FEE_RATE = 0.05
 REPLACEMENT_MAX_QUOTE_AGE_SECONDS = 300.0
 REPLACEMENT_MIN_SCORE_IMPROVEMENT = 0.15
+ENTRY_MODE_ENABLED = "FORWARD_ENTRIES_ENABLED"
+ENTRY_MODE_CLOSEOUT_ONLY = "CLOSEOUT_ONLY_MARGINAL_VALUE_UNPROVEN"
+REPORT_MODE_FULL = "FULL_EVIDENCE_INLINE"
+REPORT_MODE_COMPACT_CLOSEOUT = "COMPACT_CLOSEOUT_ONLY"
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -65,22 +69,18 @@ def read_json(path: Path) -> dict[str, Any]:
 def atomic_json(path: Path, value: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     incoming = path.with_name(path.name + ".incoming")
-    incoming.write_text(
-        # This state is rewritten every 15 minutes and can contain tens of
-        # thousands of preserved observations. Pretty-printing duplicated
-        # the same evidence into very large state/report writes and could
-        # exceed the paper unit's 180 second deadline under idle I/O
-        # scheduling. Compact JSON preserves the exact data contract while
-        # materially reducing bytes, allocation pressure, and write time.
-        json.dumps(
+    # Stream the compact payload. Building one equally large intermediate
+    # string while the decoded state is resident pushed the bounded paper
+    # observer into swap once its evidence grew to tens of megabytes.
+    with incoming.open("w", encoding="utf-8") as stream:
+        json.dump(
             value,
+            stream,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
         )
-        + "\n",
-        encoding="utf-8",
-    )
+        stream.write("\n")
     os.replace(incoming, path)
 
 
@@ -428,7 +428,12 @@ def calculated_replacement(
     )
 
 
-def initial_state(source: dict[str, Any], started_at_utc: str) -> dict[str, Any]:
+def initial_state(
+    source: dict[str, Any],
+    started_at_utc: str,
+    *,
+    new_entries_allowed: bool = True,
+) -> dict[str, Any]:
     state = empty_state()
     state.update(
         {
@@ -453,6 +458,11 @@ def initial_state(source: dict[str, Any], started_at_utc: str) -> dict[str, Any]
             "live_permission": False,
             "telegram_permission": False,
             "order_permission": False,
+            "entry_mode": (
+                ENTRY_MODE_ENABLED
+                if new_entries_allowed
+                else ENTRY_MODE_CLOSEOUT_ONLY
+            ),
         }
     )
     return state
@@ -488,6 +498,60 @@ def build_latest_books(
     return by_token, by_market, by_id
 
 
+def build_closeout_indexes(
+    rows: list[dict[str, Any]],
+    positions: list[dict[str, Any]],
+) -> tuple[
+    dict[tuple[str, str], dict[str, Any]],
+    dict[str, dict[str, Any]],
+]:
+    """Project source rows to exact identities owned by open positions.
+
+    A closeout-only cycle has no authority to discover or evaluate a new
+    entry. It only needs the source opportunity and exact token already
+    frozen on each open position. Keeping that boundary here prevents the
+    legacy closeout observer from rebuilding all market ladders.
+    """
+    open_positions = [
+        position
+        for position in positions
+        if isinstance(position, dict) and position.get("status") == "open"
+    ]
+    needed_opportunities = {
+        str(position.get("source_opportunity_id") or "")
+        for position in open_positions
+        if position.get("source_opportunity_id")
+    }
+    needed_tokens = {
+        (
+            f"{position.get('city')}|{position.get('market_date')}",
+            str(position.get("token_id") or ""),
+        )
+        for position in open_positions
+        if position.get("token_id")
+    }
+    by_token: dict[tuple[str, str], dict[str, Any]] = {}
+    by_id: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        row_id = opportunity_id(row)
+        if row_id in needed_opportunities:
+            by_id[row_id] = row
+        basket = selected_basket(row)
+        if basket is None:
+            continue
+        token = str(basket.get("token_id") or "")
+        key = (market_key(row), token)
+        if key not in needed_tokens:
+            continue
+        book = latest_book(row)
+        captured = str((basket.get("latest_quote") or {}).get("captured_at_utc") or "")
+        current = by_token.get(key)
+        if current is None or captured >= str(current.get("_captured_at_utc") or ""):
+            book["_captured_at_utc"] = captured
+            by_token[key] = book
+    return by_token, by_id
+
+
 def lane_statuses(position: dict[str, Any]) -> dict[str, str]:
     return {
         name: str(lane.get("status") or "")
@@ -501,8 +565,16 @@ def update_existing_positions(
     rows: list[dict[str, Any]],
     journal: list[dict[str, Any]],
     cycle_at_utc: str,
+    *,
+    closeout_only: bool = False,
 ) -> None:
-    by_token, _, by_id = build_latest_books(rows)
+    if closeout_only:
+        by_token, by_id = build_closeout_indexes(
+            rows,
+            [row for row in state.get("positions") or [] if isinstance(row, dict)],
+        )
+    else:
+        by_token, _, by_id = build_latest_books(rows)
     for position in state.get("positions") or []:
         if position.get("status") != "open":
             continue
@@ -670,6 +742,8 @@ def process_cycle(
     state: dict[str, Any],
     source: dict[str, Any],
     cycle_at_utc: str,
+    *,
+    new_entries_allowed: bool = True,
 ) -> list[dict[str, Any]]:
     journal: list[dict[str, Any]] = []
     rows = [row for row in source.get("rows") or [] if isinstance(row, dict)]
@@ -679,6 +753,9 @@ def process_cycle(
         state["observations_seen_after_baseline"] = 0
         state["new_observations_last_cycle"] = 0
         state["observation_counter_started_at_utc"] = cycle_at_utc
+    state["entry_mode"] = (
+        ENTRY_MODE_ENABLED if new_entries_allowed else ENTRY_MODE_CLOSEOUT_ONLY
+    )
     update_existing_positions(state, rows, journal, cycle_at_utc)
     _, market_books, _ = build_latest_books(rows)
     seen = set(str(value) for value in state.get("seen_opportunity_ids") or [])
@@ -721,6 +798,8 @@ def process_cycle(
     grouped: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
     for row, is_transition, book in new_rows:
         reason = opening_reason(row, book)
+        if reason is None and not new_entries_allowed:
+            reason = "closeout_only_new_entry_frozen"
         observation = {
             "event": (
                 "early_value_state_transition"
@@ -930,6 +1009,46 @@ def process_cycle(
     return journal
 
 
+def process_closeout_cycle(
+    state: dict[str, Any],
+    source: dict[str, Any],
+    cycle_at_utc: str,
+) -> list[dict[str, Any]]:
+    """Accompany frozen positions without scanning the entry pipeline.
+
+    The immutable journal and existing bounded state remain untouched except
+    for real lifecycle/settlement mutations. New source observations are not
+    fingerprinted, retained, grouped, or evaluated because closeout-only has
+    no entry/replacement authority.
+    """
+    journal: list[dict[str, Any]] = []
+    rows = [row for row in source.get("rows") or [] if isinstance(row, dict)]
+    state["entry_mode"] = ENTRY_MODE_CLOSEOUT_ONLY
+    state["new_observations_last_cycle"] = 0
+    update_existing_positions(
+        state,
+        rows,
+        journal,
+        cycle_at_utc,
+        closeout_only=True,
+    )
+    state["updated_at_utc"] = cycle_at_utc
+    journal.append(
+        {
+            "event": "closeout_only_cycle_completed",
+            "at_utc": cycle_at_utc,
+            "open_positions": sum(
+                isinstance(position, dict) and position.get("status") == "open"
+                for position in state.get("positions") or []
+            ),
+            "new_entry_evaluations": 0,
+            "entry_mutations": 0,
+            "live_order_mutations": 0,
+        }
+    )
+    return journal
+
+
 def pnl_stats(values: list[float]) -> dict[str, Any]:
     if not values:
         return {
@@ -959,7 +1078,11 @@ def lane_pnl(position: dict[str, Any], lane: str) -> float | None:
     return number((target.get("exit") or {}).get("pnl_usd"))
 
 
-def build_report(state: dict[str, Any]) -> dict[str, Any]:
+def build_report(
+    state: dict[str, Any],
+    *,
+    compact_closeout: bool = False,
+) -> dict[str, Any]:
     positions = [row for row in state.get("positions") or [] if isinstance(row, dict)]
     exact_quote_time_positions = [
         position
@@ -989,12 +1112,19 @@ def build_report(state: dict[str, Any]) -> dict[str, Any]:
     replacements = [
         position for position in positions if position.get("status") == "closed_replaced"
     ]
-    return {
+    report = {
         "schema_version": SCHEMA,
         "generated_at_utc": state.get("updated_at_utc"),
         "prospective_started_at_utc": state.get("started_at_utc"),
         "paper_only": True,
+        "entry_mode": state.get("entry_mode", ENTRY_MODE_ENABLED),
+        "report_mode": (
+            REPORT_MODE_COMPACT_CLOSEOUT
+            if compact_closeout
+            else REPORT_MODE_FULL
+        ),
         "summary": {
+            "entry_mode": state.get("entry_mode", ENTRY_MODE_ENABLED),
             "baseline_observations_not_opened": state.get("baseline_observations", 0),
             "new_observations_last_cycle": int(
                 state.get("new_observations_last_cycle") or 0
@@ -1031,13 +1161,23 @@ def build_report(state: dict[str, Any]) -> dict[str, Any]:
                 "no Telegram/live/risk/order influence"
             ),
         },
-        "positions": positions,
-        "observations": state.get("observations") or [],
         "telegram_permission": False,
         "live_permission": False,
         "risk_permission": False,
         "order_permission": False,
     }
+    if compact_closeout:
+        report["evidence_storage"] = {
+            "positions": STATE_FILENAME,
+            "bounded_observations": STATE_FILENAME,
+            "immutable_events": JOURNAL_FILENAME,
+            "positions_inline": False,
+            "observations_inline": False,
+        }
+    else:
+        report["positions"] = positions
+        report["observations"] = state.get("observations") or []
+    return report
 
 
 def render(report: dict[str, Any]) -> str:
@@ -1046,6 +1186,8 @@ def render(report: dict[str, Any]) -> str:
         "# WeatherBuck: ранний бумажный вход",
         "",
         f"- начало новой выборки: `{report.get('prospective_started_at_utc')}`",
+        f"- режим входов: `{summary.get('entry_mode', report.get('entry_mode'))}`",
+        f"- режим отчёта: `{report.get('report_mode', REPORT_MODE_FULL)}`",
         f"- старых наблюдений только в базе: `{summary['baseline_observations_not_opened']}`",
         f"- новых наблюдений за последний цикл: `{summary['new_observations_last_cycle']}`",
         "- наблюдений с начала точного счётчика: "
@@ -1083,13 +1225,25 @@ def render(report: dict[str, Any]) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outputs", type=Path, default=OUT)
+    parser.add_argument(
+        "--closeout-only",
+        action="store_true",
+        help=(
+            "freeze all new/replacement paper entries while continuing exact-token "
+            "TP-lane and official-settlement accompaniment of existing positions"
+        ),
+    )
     args = parser.parse_args()
     source = read_json(args.outputs / SOURCE_FILENAME)
     now = utc_now()
     state_path = args.outputs / STATE_FILENAME
     state = read_json(state_path)
     if state.get("schema_version") != SCHEMA:
-        state = initial_state(source, now)
+        state = initial_state(
+            source,
+            now,
+            new_entries_allowed=not args.closeout_only,
+        )
         journal = [
             {
                 "event": "prospective_baseline_created",
@@ -1097,9 +1251,11 @@ def main() -> int:
                 "observations_not_opened": state["baseline_observations"],
             }
         ]
+    elif args.closeout_only:
+        journal = process_closeout_cycle(state, source, now)
     else:
         journal = process_cycle(state, source, now)
-    report = build_report(state)
+    report = build_report(state, compact_closeout=args.closeout_only)
     atomic_json(state_path, state)
     atomic_json(args.outputs / REPORT_FILENAME, report)
     atomic_text(args.outputs / MARKDOWN_FILENAME, render(report))

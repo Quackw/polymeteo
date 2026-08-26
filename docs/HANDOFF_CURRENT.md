@@ -1,5 +1,30 @@
 # Current Handoff
 
+## 2026-08-26 — WeatherBuck closeout compaction and health repair
+
+- Boundary `WEATHERBUCK_CLOSEOUT_COMPACTION_AND_HEALTH_V1_20260826T113956Z`
+  removes the proven 180-second timeout cause without changing trading logic.
+  Closeout-only now accompanies only existing exact-token positions and does
+  not scan or retain new entry observations.
+- Full evidence remains in the 73 MB state and immutable journal; the
+  operational report no longer duplicates 10,000 observations and 1,146
+  positions. It shrank from 56,428,779 to 2,212 bytes.
+- Isolated canary succeeded in `76.37s`; the following natural timer cycle also
+  succeeded under concurrent load. Both produced synchronized state/report,
+  preserved `1146` positions / `884` open / `10000` observations, and recorded
+  `0` entry and live-order mutations.
+- The freshness guard now treats only the exact sole intentional live
+  hardening block as a warning; real timeouts, extra failed steps and broken
+  paper evidence remain critical.
+- Server68: failed units `0`; WeatherBuck topology `PROVEN`; runtime identity
+  `279/279`; canonical entrypoints `128/128`; paper health has `0 BROKEN` and
+  remains honestly `NEEDS_EVIDENCE` for unrelated evidence gaps. Full suite:
+  `6235 passed`, `29 skipped`, `180` subtests.
+- Backup:
+  `/opt/weather-hunt/backups/weatherbuck-closeout-compaction-v1-20260826T1138Z`.
+  Proof:
+  `docs/WEATHERBUCK_CLOSEOUT_COMPACTION_AND_HEALTH_V1_2026-08-26.md`.
+
 ## 2026-08-26 — Transition V2 paper evidence classification V1 installed
 
 - Reporting-only boundary

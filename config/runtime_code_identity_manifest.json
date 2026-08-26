@@ -23,7 +23,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "25a753b59fc7e12c72a4279ee6dddb6412a6c24f71f32ebea427a6d6da80adc5"
+      "sha256": "f5d93546cceb5c0ba51ad21873d7373e6fb783dd75dd46e898635022daa504ee"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -277,7 +277,7 @@
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
-      "sha256": "9e3f5a7cfdc9874e54599a9d0c794321181152b449846e631f52643188400d7c"
+      "sha256": "db10efd37feeed5a7babde46640ef08f292fcc728b1b548b13b490dcd63ad638"
     },
     {
       "path": "deploy/bin/weather_hunt_supervisor.py",

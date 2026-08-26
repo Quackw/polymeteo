@@ -30,6 +30,7 @@ NONCRITICAL_STATUSES = {
     "warning_observation_incomplete",
     "warning_integrity_incomplete",
 }
+INTENTIONAL_LIVE_HARDENING_STEP = "build_project_integrity_audit"
 
 
 def latest_file(prefix: str, outputs: Path = OUTPUTS) -> Path | None:
@@ -47,6 +48,30 @@ def active_cycle_evidence(payload: dict) -> bool:
         and str(last.get("name") or "") == "cycle_started"
         and str(last.get("status") or "").lower() == "running"
     )
+
+
+def intentional_live_hardening_block(payload: dict) -> bool:
+    """Recognize the legacy live-readiness gate without hiding other errors.
+
+    Live is intentionally disabled in this runtime. During the long preprint
+    cycle its final project-integrity step can briefly publish ``error`` even
+    though the only blocker is the expected hardening guard. The underlying
+    evidence remains visible; unrelated failed steps and paper-health alarms
+    are still critical.
+    """
+    failed = payload.get("failed_steps")
+    failed_steps = {str(value) for value in failed} if isinstance(failed, list) else set()
+    if failed_steps != {INTENTIONAL_LIVE_HARDENING_STEP}:
+        return False
+    for step in payload.get("last_steps") or []:
+        if not isinstance(step, dict) or step.get("name") != INTENTIONAL_LIVE_HARDENING_STEP:
+            continue
+        evidence = f"{step.get('stdout_tail') or ''}\n{step.get('stderr_tail') or ''}"
+        return (
+            int(step.get("returncode") or 0) == 2
+            and "hardening guard is block" in evidence
+        )
+    return False
 
 
 def upstream_day_state_degradation(
@@ -109,6 +134,8 @@ def check(
         finding = f"{path.name}:status:{status or 'missing'}"
         if active_cycle_evidence(payload):
             warnings.append(f"{path.name}:status:running")
+        elif intentional_live_hardening_block(payload):
+            warnings.append(f"{path.name}:intentional_live_hardening_block")
         elif upstream_day_state_degradation(
             payload,
             outputs=outputs,

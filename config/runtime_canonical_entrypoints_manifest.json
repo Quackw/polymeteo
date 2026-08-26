@@ -362,7 +362,7 @@
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
-      "sha256": "9e3f5a7cfdc9874e54599a9d0c794321181152b449846e631f52643188400d7c"
+      "sha256": "db10efd37feeed5a7babde46640ef08f292fcc728b1b548b13b490dcd63ad638"
     },
     {
       "path": "deploy/bin/weather_hunt_supervisor.py",
@@ -1976,7 +1976,7 @@
     },
     {
       "path": "work/run_weatherbuck_early_paper.py",
-      "sha256": "e944716044b702b58b9040c8e58377cd12c43d745d6f0ad842af336a2fbbf22e"
+      "sha256": "09bbb67fc537bf1c166597b4b3d7855af7b3078c97094c8fc80daa5d477b3157"
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",

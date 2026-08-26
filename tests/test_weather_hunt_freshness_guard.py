@@ -68,6 +68,70 @@ def test_integrity_block_is_visible_but_does_not_restart_live_process(tmp_path):
     ]
 
 
+def test_transient_error_from_intentional_live_hardening_block_is_warning(tmp_path):
+    (tmp_path / "weather_live_preprint_loop_2026-08-03.json").write_text(
+        json.dumps(
+            {
+                "status": "error",
+                "failed_steps": ["build_project_integrity_audit"],
+                "last_steps": [
+                    {
+                        "name": "build_project_integrity_audit",
+                        "status": "error",
+                        "returncode": 2,
+                        "stdout_tail": json.dumps(
+                            {
+                                "status": "block",
+                                "blockers": ["hardening guard is block"],
+                            }
+                        ),
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path)
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == []
+    assert warnings == [
+        "weather_live_preprint_loop_2026-08-03.json:"
+        "intentional_live_hardening_block"
+    ]
+
+
+def test_hardening_signature_does_not_hide_an_additional_failed_step(tmp_path):
+    (tmp_path / "weather_live_preprint_loop_2026-08-03.json").write_text(
+        json.dumps(
+            {
+                "status": "error",
+                "failed_steps": [
+                    "build_project_integrity_audit",
+                    "refresh_market_quotes",
+                ],
+                "last_steps": [
+                    {
+                        "name": "build_project_integrity_audit",
+                        "returncode": 2,
+                        "stdout_tail": "hardening guard is block",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path)
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == ["weather_live_preprint_loop_2026-08-03.json:status:error"]
+    assert warnings == []
+
+
 def test_critical_degradation_still_fails(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "degraded_weather_refresh")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
