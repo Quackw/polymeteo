@@ -1,6 +1,6 @@
 # Operational Edge causal-card schema V2 — 2026-08-26
 
-Статус: **READY FOR INSTALL / FORWARD RESULT NEEDS EVIDENCE**  
+Статус: **INSTALLED / FORWARD RESULT NEEDS EVIDENCE**  
 Boundary: `OPERATIONAL_EDGE_CAUSAL_CARD_SCHEMA_V2_20260826T082000Z`.
 
 ## Найденный дефект
@@ -25,7 +25,7 @@ station/date/reached/target/token совпадали и все часы карт
 - поздний model card, соседний token и отсутствующая карточка остаются
   fail-closed;
 - старая Canary-схема продолжает проверяться прежним строгим путём;
-- новая boundary не пересчитывает 22 старых отказа и не создаёт исторический
+- новая boundary не пересчитывает 23 старых отказа и не создаёт исторический
   PnL.
 
 ## Не изменено
@@ -37,5 +37,13 @@ owners/positions/PnL не менялись. Live, orders, risk и Telegram вы�
 
 - focused: `74 passed`;
 - full suite: `6228 passed`, `29 skipped`, `180 subtests`;
+- Server68 canary: success, input coverage `PROVEN`, causal-model state
+  `source_lead_causal_model_state_v1`, runtime identity `278/278 PROVEN`;
+- runtime topology: `128/128` canonical entrypoints matched, shared writers 0,
+  failed units 0;
 - trading mutations: `0`;
 - первый новый естественный post-boundary случай ещё требуется.
+
+Backup:
+`/opt/weather-hunt/backups/operational-edge-causal-card-schema-v2-20260826T082000Z`.
+Git: `35ab6281`.

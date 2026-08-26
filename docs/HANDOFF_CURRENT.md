@@ -1,6 +1,6 @@
 # Current Handoff
 
-## 2026-08-26 — Operational Edge causal-card schema V2 ready
+## 2026-08-26 — Operational Edge causal-card schema V2 installed
 
 - Root cause of persistent `0` causal matches was a producer/consumer schema
   disconnect: `source_lead_causal_model_v1` stored valid immutable cards, while
@@ -9,12 +9,27 @@
   dedicated causal-model state input. Exact station/date/reached/target/token
   plus model, decision and atomic clocks no later than FAST_OPEN are required.
   Late or neighboring evidence remains fail-closed.
-- The 22 pre-boundary missing-card receipts are not replayed. A new natural
+- The 23 pre-boundary diagnostic receipts are not replayed. A new natural
   post-boundary divergence is required for forward proof.
 - Focused tests: `74 passed`; full suite: `6228 passed`, `29 skipped`, `180`
-  subtests. Model, thresholds, sizing, TP, main owners/positions/PnL and all
-  trading surfaces are unchanged. Proof:
+  subtests. Server68 canary succeeded, runtime identity is `278/278 PROVEN`,
+  canonical entrypoints `128/128`, shared writers 0 and failed units 0. Model,
+  thresholds, sizing, TP, main owners/positions/PnL and all trading surfaces
+  are unchanged. Backup:
+  `/opt/weather-hunt/backups/operational-edge-causal-card-schema-v2-20260826T082000Z`.
+  Proof:
   `docs/OPERATIONAL_EDGE_CAUSAL_CARD_SCHEMA_V2_2026-08-26.md`.
+
+## 2026-08-26 — Server174 oversized runtime journal rotated
+
+- The existing conservative rotation policy identified exactly one oversized
+  target: `data/dry_run_feature_log.jsonl`, 433,576,534 bytes against the
+  250 MiB boundary.
+- The standard copy-gzip-then-truncate-in-place path archived it as
+  `archive/runtime_artifacts/2026-08-26T082414+0000__data__dry_run_feature_log.jsonl.gz`
+  (17,887,877 bytes). The gzip stream was readable; errors 0.
+- Executor, paper outcome observer and strict window observer stayed active;
+  failed units remained 0. No strategy, model or trading state changed.
 
 ## 2026-08-26 — Synoptic exact WRH shadow token restored
 
