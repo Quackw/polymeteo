@@ -23,5 +23,6 @@ def test_github_workflow_has_read_only_permissions_and_uses_gate() -> None:
     assert "permissions:\n  contents: read" in text
     assert "bash scripts/developer_quality_gate.sh" in text
     assert "pull_request:" in text
+    assert "workflow_dispatch:" in text
     assert "actions/checkout@v7" in text
     assert "actions/setup-python@v7" in text
