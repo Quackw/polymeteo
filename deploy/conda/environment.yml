@@ -53,12 +53,11 @@ dependencies:
 # =============================================================================
 # To create this environment
 #
-#     curl -O https://raw.githubusercontent.com/blaylockbk/Herbie/main/environment.yml
-#     conda env create -f environment.yml
+#     conda env create -f deploy/conda/environment.yml
 #
 # To update this environment
 #
-#     conda env update -f environment.yml --prune
+#     conda env update -f deploy/conda/environment.yml --prune
 #
 # To remove this environment
 #

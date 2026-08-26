@@ -95,7 +95,7 @@ python -m pip install pytest
 Если нужны live-trading зависимости для readiness-проверок, но не для реальной торговли:
 
 ```bash
-python -m pip install -r requirements-live-trading.txt
+python -m pip install -r requirements/live-trading.txt
 ```
 
 Live trading всё равно должен оставаться выключенным через `.env`.

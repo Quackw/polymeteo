@@ -20,7 +20,7 @@ cd polymeteo
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install --upgrade pip
-python -m pip install -r requirements-dev.txt
+python -m pip install -r requirements/dev.txt
 cp .env.example .env
 bash scripts/developer_quality_gate.sh
 ```
@@ -48,6 +48,7 @@ python polymeteo_unified.py
 | `scripts/` | Каталогизированные operator, audit и research-команды. |
 | `work/` | Активные builders/replayers; не является публичным API. |
 | `config/` | Версионированные политики и схемы без секретов. |
+| `requirements/` | Специализированные наборы зависимостей для разработки и отдельных runtime-профилей. |
 | `deploy/`, `ops/` | Серверные unit-файлы и эксплуатационные шаблоны. |
 | `tests/` | Регрессионные, контрактные и safety-тесты. |
 | `docs/` | Архитектура, решения, evidence и исторические разборы. |
