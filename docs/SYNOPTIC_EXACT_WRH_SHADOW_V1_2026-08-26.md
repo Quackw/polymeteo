@@ -47,6 +47,28 @@ the upstream category `station unavailable or account access missing`, which
 is consistent with international data not being included in the current
 trial entitlement.
 
+## Full active-market coverage audit
+
+A single batch request respected account concurrency `1` while checking the
+refreshed Aug 27 exact settlement contracts:
+
+- expected NOAA_WRH stations: `48`;
+- HTTP/Synoptic result: `200 / OK`;
+- returned with `air_temp`: `11`;
+- returned empty: `0`;
+- absent or outside entitlement: `37`.
+
+Available stations are KATL, KAUS, KBKF, KDAL, KHOU, KLAX, KLGA, KMIA, KORD,
+KSEA and KSFO.  They are all US airports.  The missing group contains every
+tested non-US station, including CYYZ, EDDM, EFHK, EGLC, EHAM, EPWA, FACT,
+LEMD, LFPB, LIMC, LLBG, LTAC, LTFM, MMMX, MPMG, NZWN, OEJN, OPKC, RJTT, RKPK,
+RKSI, RPLL, SAEZ, SBGR, UUWW, VILK, WMKK, WSSS, ZBAA, ZGGG, ZGSZ, ZHCC, ZHHH,
+ZSPD, ZSQD, ZUCK and ZUUU.
+
+Therefore the current trial credential is proven suitable for the US shadow
+subset only.  It cannot support fleet-wide exact WRH observation without an
+International Datasets entitlement.
+
 ## Safety contract
 
 Synoptic is still an authoritative **shadow** only:

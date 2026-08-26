@@ -16,6 +16,10 @@
   upstream `station unavailable or account access missing`, so current trial
   access is not proven for international stations.  Fleet-wide authoritative
   use is forbidden until that coverage gap is resolved.
+- A single concurrency-safe audit of the refreshed Aug 27 contract set found
+  `11/48` NOAA_WRH stations available with `air_temp` and `37/48` absent from
+  the API response.  All 11 available stations are US airports; every tested
+  non-US station is outside the current account entitlement.
 - Synoptic remains `shadow_only` with `decision_influence=false`; it does not
   change reached, Transition V2, paper entries, owners or PnL.  Live, orders,
   risk and Telegram remain off.  Focused tests: `5 passed`; failed units: `0`.
