@@ -110,6 +110,26 @@ def divergence_event(card: dict) -> dict:
     }
 
 
+def source_lead_card(card: dict, *, recorded="2026-08-21T10:10:25+00:00") -> dict:
+    exact = card["stages"]["exact_next"]["evidence"]
+    full = next(
+        row for row in card["stages"]["value"]["evidence"]["observations"]
+        if row["model_role"] == "FULL_CONTROL"
+    )
+    return {
+        "schema_version": "source_lead_causal_model_card_v1",
+        "card_id": "source-lead-card-rkpk-33",
+        "station": "RKPK", "local_date": "2026-08-21",
+        "official_reached": 33.0, "target": 34.0,
+        "exact_token_id": exact["token_id"],
+        "capture_generation_id": exact["capture_generation_id"],
+        "model_recorded_at_utc": recorded,
+        "model_decision_at_utc": recorded,
+        "atomic_snapshot_at_utc": "2026-08-21T10:10:20+00:00",
+        "probability_outputs": [deepcopy(full)],
+    }
+
+
 def test_fast_and_control_keep_distinct_causal_books_and_compute_lead() -> None:
     bundle, card = pair_fixture()
     state, receipt_row = create_fast_pair(
@@ -202,4 +222,38 @@ def test_divergence_bridge_records_missing_fast_time_model_without_pair() -> Non
     )
     assert receipt_row["status"] == "OBSERVATION_ONLY"
     assert receipt_row["reason_code"] == "FAST_CAUSAL_MODEL_CARD_MISSING_AT_OPEN"
+    assert state["pairs"] == {}
+
+
+def test_divergence_bridge_accepts_exact_source_lead_card_schema() -> None:
+    _bundle, canary = pair_fixture()
+    causal = source_lead_card(canary)
+    state, receipt_row = create_fast_pair_from_divergence(
+        divergence_event(canary), causal, new_state(contract()), contract(),
+        recorded_at_utc="2026-08-21T10:10:31+00:00",
+    )
+    assert receipt_row["status"] == "PAIR_CREATED"
+    pair = next(iter(state["pairs"].values()))
+    assert pair["card_id"] == causal["card_id"]
+    assert pair["exact_token_id"] == causal["exact_token_id"]
+    assert pair["model"]["causal_at_fast_open"] is True
+
+
+def test_divergence_bridge_rejects_late_or_neighbor_source_lead_card() -> None:
+    _bundle, canary = pair_fixture()
+    late = source_lead_card(canary, recorded="2026-08-21T10:10:31+00:00")
+    state, receipt_row = create_fast_pair_from_divergence(
+        divergence_event(canary), late, new_state(contract()), contract(),
+        recorded_at_utc="2026-08-21T10:10:32+00:00",
+    )
+    assert receipt_row["reason_code"] == "FAST_CAUSAL_MODEL_CARD_IDENTITY_INVALID"
+    assert state["pairs"] == {}
+
+    neighbor = source_lead_card(canary)
+    neighbor["exact_token_id"] = "neighbor-token"
+    state, receipt_row = create_fast_pair_from_divergence(
+        divergence_event(canary), neighbor, new_state(contract()), contract(),
+        recorded_at_utc="2026-08-21T10:10:32+00:00",
+    )
+    assert receipt_row["reason_code"] == "FAST_CAUSAL_MODEL_CARD_IDENTITY_INVALID"
     assert state["pairs"] == {}

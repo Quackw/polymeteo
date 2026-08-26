@@ -62,7 +62,7 @@
     },
     {
       "path": "config/operational_edge_shadow_v1.json",
-      "sha256": "0922a5ee3b71c984caa22cd47b7c98bec1e71c961905faec94a6278538144643"
+      "sha256": "43de05b0731361155c3d579daa954f503f65b5956432afea9577cdad2cd89cb5"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",
@@ -254,7 +254,7 @@
     },
     {
       "path": "core/operational_edge_shadow_v1.py",
-      "sha256": "b7b82f64c683d77c538dbdbdde8ddd6ee0ba580b8bf62d5bbfd050c1cc0b49a0"
+      "sha256": "9b2bd904bcbd6e87a2f1b8ce946c6c370575a9de13145eb18aa6774f4a9a2e75"
     },
     {
       "path": "core/source_divergence_shadow_v1.py",
@@ -670,7 +670,7 @@
     },
     {
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.service",
-      "sha256": "d356c0c2ed69ac3f52e3e2de36f6369697a559590e9941347548e5bb0aa2c238"
+      "sha256": "7cab14a9c85cf0b3b19f6e699605529ad5792e53436c06431cfc251699cb7e25"
     },
     {
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.timer",
@@ -1924,7 +1924,7 @@
     },
     {
       "path": "work/run_operational_edge_shadow_v1.py",
-      "sha256": "b1944c71383c442b1a9459f040c2513d4ab625f6edd1c5a90c3d0aa8d0d83001"
+      "sha256": "40c548a0895a0f7ac7ab44d232b13d7c4975247afa73ad2399f4d7592376771d"
     },
     {
       "path": "work/run_source_divergence_shadow_v1.py",

@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from work.run_operational_edge_shadow_v1 import run
+from work.run_operational_edge_shadow_v1 import _model_card_for_event
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,11 +56,15 @@ def _run(tmp_path: Path, divergence: dict | None, cards: list[dict], *, now="202
     )
     _write(tmp_path / "strict.json", {"cities": []})
     _write(tmp_path / "official.json", {"passports": {}})
+    _write(tmp_path / "model-state.json", {
+        "schema_version": "source_lead_causal_model_state_v1", "cards": {},
+    })
     divergence_path = tmp_path / "divergence.json"
     if divergence is not None:
         _write(divergence_path, divergence)
     return run(
         divergence_state=divergence_path, card_journal=journal,
+        model_card_state=tmp_path / "model-state.json",
         strict_confirmation=tmp_path / "strict.json",
         official_closeouts=tmp_path / "official.json",
         contract_path=contract_path, lifecycle_contract_path=lifecycle_path,
@@ -103,3 +108,24 @@ def test_pre_boundary_divergence_is_diagnostic_not_forward_candidate(tmp_path: P
     }, [])
     assert report["input_coverage"]["proof_divergence_events"] == 0
     assert report["input_coverage"]["status"] == "PROVEN"
+
+
+def test_source_lead_card_is_matched_only_by_exact_identity_and_fast_open_clock() -> None:
+    event = {
+        "station": "ZGSZ", "local_date": "2026-08-26", "fast_value": 31.0,
+        "opened_at_utc": "2026-08-26T05:26:19+00:00",
+        "snapshots": [{"books": [{"bucket": 32.0, "token_id": "yes32"}]}],
+    }
+    card = {
+        "schema_version": "source_lead_causal_model_card_v1",
+        "station": "ZGSZ", "local_date": "2026-08-26",
+        "official_reached": 31.0, "target": 32.0, "exact_token_id": "yes32",
+        "model_recorded_at_utc": "2026-08-26T05:26:16+00:00",
+        "model_decision_at_utc": "2026-08-26T05:26:16+00:00",
+        "atomic_snapshot_at_utc": "2026-08-26T05:26:15+00:00",
+    }
+    assert _model_card_for_event(event, [], [card]) is card
+    late = dict(card, model_recorded_at_utc="2026-08-26T05:26:20+00:00")
+    assert _model_card_for_event(event, [], [late]) is None
+    neighbor = dict(card, exact_token_id="neighbor")
+    assert _model_card_for_event(event, [], [neighbor]) is None

@@ -1,5 +1,21 @@
 # Current Handoff
 
+## 2026-08-26 — Operational Edge causal-card schema V2 ready
+
+- Root cause of persistent `0` causal matches was a producer/consumer schema
+  disconnect: `source_lead_causal_model_v1` stored valid immutable cards, while
+  `operational_edge_shadow_v1` only parsed legacy Canary `stages` cards.
+- Boundary `OPERATIONAL_EDGE_CAUSAL_CARD_SCHEMA_V2_20260826T082000Z` adds the
+  dedicated causal-model state input. Exact station/date/reached/target/token
+  plus model, decision and atomic clocks no later than FAST_OPEN are required.
+  Late or neighboring evidence remains fail-closed.
+- The 22 pre-boundary missing-card receipts are not replayed. A new natural
+  post-boundary divergence is required for forward proof.
+- Focused tests: `74 passed`; full suite: `6228 passed`, `29 skipped`, `180`
+  subtests. Model, thresholds, sizing, TP, main owners/positions/PnL and all
+  trading surfaces are unchanged. Proof:
+  `docs/OPERATIONAL_EDGE_CAUSAL_CARD_SCHEMA_V2_2026-08-26.md`.
+
 ## 2026-08-26 — Synoptic exact WRH shadow token restored
 
 - Boundary `SYNOPTIC_EXACT_WRH_SHADOW_V1_20260826T073757Z` starts new

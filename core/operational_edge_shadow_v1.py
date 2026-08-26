@@ -24,6 +24,7 @@ STATE_SCHEMA = "operational_edge_shadow_state_v1"
 PAIR_SCHEMA = "operational_edge_shadow_pair_v1"
 REPORT_SCHEMA = "operational_edge_shadow_report_v1"
 CARD_SCHEMA = "transition_v2_canary1_card_v2"
+SOURCE_LEAD_CARD_SCHEMA = "source_lead_causal_model_card_v1"
 DIVERGENCE_EVENT_SCHEMA = "source_divergence_shadow_event_v1"
 
 
@@ -137,6 +138,12 @@ def _bundle_role(bundle: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _full_observation(card: Mapping[str, Any]) -> Mapping[str, Any]:
+    if card.get("schema_version") == SOURCE_LEAD_CARD_SCHEMA:
+        rows = [
+            row for row in card.get("probability_outputs") or []
+            if isinstance(row, Mapping) and row.get("model_role") == "FULL_CONTROL"
+        ]
+        return _mapping(rows[0]) if len(rows) == 1 else {}
     value = _mapping(_mapping(_mapping(card.get("stages")).get("value")).get("evidence"))
     rows = [
         row for row in value.get("observations") or []
@@ -271,27 +278,48 @@ def create_fast_pair_from_divergence(
             reason_code="FAST_CAUSAL_MODEL_CARD_MISSING_AT_OPEN",
         )
     else:
-        stages = _mapping(card.get("stages"))
-        reached_stage = _mapping(_mapping(stages.get("reached")).get("evidence"))
-        exact = _mapping(_mapping(stages.get("exact_next")).get("evidence"))
-        value = _mapping(_mapping(stages.get("value")).get("evidence"))
         full = _full_observation(card)
-        card_clock = _time(card.get("observer_recorded_at_utc"))
-        value_clock = _time(value.get("captured_at_utc"))
         probability = _number(full.get("calibrated_p_next"))
-        generation = str(exact.get("capture_generation_id") or "")
-        model_valid = (
-            card.get("schema_version") == CARD_SCHEMA
-            and str(card.get("station") or "").upper() == station
-            and str(card.get("market_date") or "") == local_date
-            and _number(reached_stage.get("reached_value")) == reached
-            and _mapping(stages.get("exact_next")).get("status") == "PROVEN"
-            and _number(exact.get("expected_next_value")) == target
-            and str(exact.get("token_id") or "") == token
-            and probability is not None and generation
-            and card_clock is not None and card_clock <= opened_at
-            and value_clock is not None and value_clock <= opened_at
-        )
+        if card.get("schema_version") == SOURCE_LEAD_CARD_SCHEMA:
+            card_id = str(card.get("card_id") or "")
+            generation = str(card.get("capture_generation_id") or "")
+            card_clock = _time(card.get("model_recorded_at_utc"))
+            decision_clock = _time(card.get("model_decision_at_utc"))
+            atomic_clock = _time(card.get("atomic_snapshot_at_utc"))
+            model_valid = (
+                bool(card_id)
+                and str(card.get("station") or "").upper() == station
+                and str(card.get("local_date") or "") == local_date
+                and _number(card.get("official_reached")) == reached
+                and _number(card.get("target")) == target
+                and str(card.get("exact_token_id") or "") == token
+                and probability is not None and generation
+                and card_clock is not None and card_clock <= opened_at
+                and decision_clock is not None and decision_clock <= opened_at
+                and atomic_clock is not None and atomic_clock <= opened_at
+            )
+        else:
+            stages = _mapping(card.get("stages"))
+            reached_stage = _mapping(_mapping(stages.get("reached")).get("evidence"))
+            exact = _mapping(_mapping(stages.get("exact_next")).get("evidence"))
+            value = _mapping(_mapping(stages.get("value")).get("evidence"))
+            card_id = str(card.get("canary_card_id") or "")
+            generation = str(exact.get("capture_generation_id") or "")
+            card_clock = _time(card.get("observer_recorded_at_utc"))
+            value_clock = _time(value.get("captured_at_utc"))
+            model_valid = (
+                card.get("schema_version") == CARD_SCHEMA
+                and bool(card_id)
+                and str(card.get("station") or "").upper() == station
+                and str(card.get("market_date") or "") == local_date
+                and _number(reached_stage.get("reached_value")) == reached
+                and _mapping(stages.get("exact_next")).get("status") == "PROVEN"
+                and _number(exact.get("expected_next_value")) == target
+                and str(exact.get("token_id") or "") == token
+                and probability is not None and generation
+                and card_clock is not None and card_clock <= opened_at
+                and value_clock is not None and value_clock <= opened_at
+            )
         if not model_valid:
             receipt["reason_code"] = "FAST_CAUSAL_MODEL_CARD_IDENTITY_INVALID"
         else:
@@ -302,7 +330,7 @@ def create_fast_pair_from_divergence(
             candidate = None
             if evidence is not None:
                 candidate = {
-                    "card_id": card.get("canary_card_id"),
+                    "card_id": card_id,
                     "token_id": token,
                     "shares": evidence["shares"],
                     "average_ask": evidence["average_ask"],
@@ -341,7 +369,7 @@ def create_fast_pair_from_divergence(
                 "generation_id": generation,
                 "reached_event_id": event_id,
                 "source_divergence_event_id": event_id,
-                "card_id": card.get("canary_card_id"),
+                "card_id": card_id,
                 "model": {
                     "model_role": "FULL_CONTROL",
                     "calibrated_p_next": probability,

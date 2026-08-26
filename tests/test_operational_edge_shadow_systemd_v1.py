@@ -9,6 +9,8 @@ def test_operational_edge_shadow_is_isolated_bounded_and_registered_as_shadow() 
     assert "run_operational_edge_shadow_v1.py" in service
     assert "--divergence-state" in service
     assert "source_divergence_shadow_v1/state.json" in service
+    assert "--model-card-state" in service
+    assert "source_lead_causal_model_v1/state.json" in service
     assert "station_max_jump_atomic_v1/captures" not in service
     assert "MemoryMax=160M" in service
     assert "CPUQuota=10%" in service

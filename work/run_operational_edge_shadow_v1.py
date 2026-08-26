@@ -77,6 +77,7 @@ def _passports(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
 
 def _model_card_for_event(
     event: dict[str, Any], cards: list[dict[str, Any]],
+    causal_cards: list[dict[str, Any]],
 ) -> dict[str, Any] | None:
     """Return the latest exact model card that already existed at FAST_OPEN."""
     station = str(event.get("station") or "").upper()
@@ -94,6 +95,26 @@ def _model_card_for_event(
     if opened is None or target is None or not token:
         return None
     eligible: list[tuple[datetime, dict[str, Any]]] = []
+    for card in causal_cards:
+        recorded = _utc(card.get("model_recorded_at_utc"))
+        decision = _utc(card.get("model_decision_at_utc"))
+        atomic = _utc(card.get("atomic_snapshot_at_utc"))
+        if not (
+            card.get("schema_version") == "source_lead_causal_model_card_v1"
+            and str(card.get("station") or "").upper() == station
+            and str(card.get("local_date") or "") == local_date
+            and card.get("official_reached") == reached
+            and card.get("target") == target
+            and str(card.get("exact_token_id") or "") == token
+            and recorded is not None and recorded <= opened
+            and decision is not None and decision <= opened
+            and atomic is not None and atomic <= opened
+        ):
+            continue
+        eligible.append((recorded, card))
+    if eligible:
+        return max(eligible, key=lambda item: item[0])[1]
+    eligible = []
     for card in cards:
         stages = card.get("stages") if isinstance(card.get("stages"), dict) else {}
         reached_evidence = ((stages.get("reached") or {}).get("evidence") or {})
@@ -115,7 +136,7 @@ def _model_card_for_event(
     return max(eligible, key=lambda item: item[0])[1] if eligible else None
 
 
-def run(*, divergence_state: Path, card_journal: Path,
+def run(*, divergence_state: Path, card_journal: Path, model_card_state: Path,
         strict_confirmation: Path, official_closeouts: Path,
         contract_path: Path, lifecycle_contract_path: Path,
         state_path: Path, receipt_journal: Path, lifecycle_journal: Path,
@@ -152,6 +173,11 @@ def run(*, divergence_state: Path, card_journal: Path,
     divergence = read_json(divergence_state) if divergence_state.exists() else {}
     events = divergence.get("events") if isinstance(divergence.get("events"), dict) else {}
     cards = _journal(card_journal)
+    model_state = read_json(model_card_state) if model_card_state.exists() else {}
+    causal_cards = [
+        row for row in (model_state.get("cards") or {}).values()
+        if isinstance(row, dict)
+    ] if isinstance(model_state.get("cards"), dict) else []
     proof_events = 0
     pending_model_delivery = 0
     model_matched = 0
@@ -167,7 +193,7 @@ def run(*, divergence_state: Path, card_journal: Path,
         event_id = str(event.get("event_id") or "")
         if event_id in set(state.get("processed_divergence_event_ids") or []):
             continue
-        card = _model_card_for_event(event, cards)
+        card = _model_card_for_event(event, cards, causal_cards)
         if card is None and (now_dt - opened).total_seconds() <= grace:
             pending_model_delivery += 1
             continue
@@ -241,6 +267,10 @@ def run(*, divergence_state: Path, card_journal: Path,
             "divergence_state_path": str(divergence_state),
             "divergence_state_present": divergence_state.is_file(),
             "card_journal_present": card_journal.is_file(),
+            "causal_model_state_path": str(model_card_state),
+            "causal_model_state_present": model_card_state.is_file(),
+            "causal_model_state_schema": model_state.get("schema_version"),
+            "causal_model_card_count": len(causal_cards),
             "proof_divergence_events": proof_events,
             "causal_model_cards_matched": model_matched,
             "pending_model_card_delivery": pending_model_delivery,
@@ -248,7 +278,9 @@ def run(*, divergence_state: Path, card_journal: Path,
             "legacy_canary_fast_input_disabled": True,
             "status": "PROVEN" if (
                 divergence_state.is_file() and card_journal.is_file()
+                and model_card_state.is_file()
                 and divergence.get("schema_version") == "source_divergence_shadow_state_v1"
+                and model_state.get("schema_version") == "source_lead_causal_model_state_v1"
             ) else "BROKEN",
         },
     })
@@ -262,6 +294,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--divergence-state", type=Path, required=True)
     parser.add_argument("--card-journal", type=Path, required=True)
+    parser.add_argument("--model-card-state", type=Path, required=True)
     parser.add_argument("--strict-confirmation", type=Path, required=True)
     parser.add_argument("--official-closeouts", type=Path, required=True)
     parser.add_argument("--contract", type=Path, required=True)
@@ -274,6 +307,7 @@ def main() -> int:
     args = parser.parse_args()
     print(json.dumps(run(
         divergence_state=args.divergence_state, card_journal=args.card_journal,
+        model_card_state=args.model_card_state,
         strict_confirmation=args.strict_confirmation,
         official_closeouts=args.official_closeouts, contract_path=args.contract,
         lifecycle_contract_path=args.lifecycle_contract, state_path=args.state,
