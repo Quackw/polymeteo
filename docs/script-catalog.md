@@ -42,6 +42,33 @@ split, relocation, or deletion.
 | `scripts/package_cleanup_review_plan.py` | active_audit | ops/hygiene | yes | no | Dry-run review plan for package bloat/orphan cleanup candidates. |
 | `scripts/package_module_api_review.py` | active_audit | ops/hygiene | yes | no | Read-only public API map for one package cleanup candidate. |
 | `scripts/package_module_split_map.py` | active_audit | ops/hygiene | yes | no | Read-only owner/split map for large package cleanup candidates. |
+| `scripts/aerosol_context_shadow.py` | shadow_observer | weather-sources/research | yes, shadow-only | yes | CAMS aerosol/dust context collector; writes observation evidence only. |
+| `scripts/aviation_weather_enrichment.py` | shadow_enrichment | weather-sources/research | yes, shadow-only | yes | Cutoff-safe aviation enrichment; does not alter trade paths. |
+| `scripts/aviation_weather_shadow.py` | shadow_observer | weather-sources/research | yes, paper-only | yes | Incremental aviation fifth-layer observer used by shadow services. |
+| `scripts/city_market_movement_profile.py` | analysis_report | market/research | yes, read-only | no | Builds per-city quote movement profiles without selecting trades. |
+| `scripts/degree_transition_shadow_adapter.py` | shadow_adapter | weather-core/research | yes, paper-only | yes | Large prospective adapter over temperature ladder JSONL; keep path stable until split review. |
+| `scripts/himawari_cloud_shadow.py` | shadow_observer | weather-sources/research | yes, shadow-only | yes | Himawari cloud-change collector for Asian stations; no trade permission. |
+| `scripts/marine_context_shadow.py` | shadow_observer | weather-sources/research | yes, shadow-only | yes | SST, tide, and sea-breeze context collector. |
+| `scripts/paper_lifecycle_counterfactual_shadow.py` | simulation_paper | paper/research | yes, paper-only | no | Joins causal paper lifecycle and grouped counterfactual evidence. |
+| `scripts/paper_signal_accountant.py` | paper_accounting | paper/ops | yes, paper-only | yes | Three-contour accountant for observed weather-market signals. |
+| `scripts/paper_signal_settlement_reconciler.py` | paper_closeout | paper/ops | yes, paper-only | yes | Appends official settlement outcomes to the paper ledger. |
+| `scripts/parallel_paper_portfolios.py` | simulation_paper | paper/research | yes, paper-only | no | Compares alternative paper portfolios without touching live systems. |
+| `scripts/replay_aviation_weather_control_cases.py` | simulation_replay | weather-sources/research | yes, read-only | no | Deterministic aviation-weather control-case replay. |
+| `scripts/replay_compact_portfolio_causal.py` | simulation_replay | paper/research | yes, read-only | no | Causal execution replay over immutable captured books. |
+| `scripts/replay_degree_transition_control_cases.py` | simulation_replay | weather-core/research | yes, read-only | no | Deterministic degree-transition control-case replay. |
+| `scripts/replay_july24_five_city_forensics.py` | simulation_replay | weather-core/research | yes, read-only | no | Historical five-city forensic replay; output is generated evidence. |
+| `scripts/replay_july28_safe_exit_cases.py` | simulation_replay | weather-core/research | yes, read-only | no | Deterministic safe-exit control-case replay. |
+| `scripts/shadow_quote_cache_relay.py` | shadow_validation | market/ops | yes, shadow-only | no | Validates staged quote caches and never replaces the working cache. |
+| `scripts/validate_market_control_cases.py` | validation_guard | ops/hygiene | yes | no | Validates durable market control-case schema and evidence fields. |
+| `scripts/validate_official_loss_learning_cases.py` | validation_guard | ops/hygiene | yes | no | Validates permanent official-loss learning cases. |
+| `scripts/verify_runtime_orientation.py` | runtime_guard | ops/deploy | yes, read-only | no | Verifies the intended runtime host and repository target. |
+| `scripts/verify_temperature_ladder_capture.py` | runtime_guard | weather-sources/ops | yes, read-only | yes | Structural health check used by ladder-capture services. |
+| `scripts/weather_city_variable_coverage.py` | analysis_report | weather-sources/research | yes, read-only | no | Builds an honest per-city variable coverage matrix. |
+| `scripts/weather_event_shadow.py` | shadow_observer | weather-sources/ops | yes, shadow-only | yes | Fast market-free weather-event observer. |
+| `scripts/weather_market_inertia_pre_signal_radar.py` | diagnostic_board | weather-brain/research | yes, read-only | no | Pre-signal quote radar; records evidence without promotion or orders. |
+| `scripts/weather_storm_context_pull.py` | shadow_sync | weather-sources/ops | yes, read-only pull | yes | Pulls restricted storm-context JSON from the compute host. |
+| `scripts/weather_storm_context_shadow.py` | shadow_observer | weather-sources/research | yes, shadow-only | yes | Radar and lightning context collector; no trading permission. |
+| `scripts/world_cloud_shadow.py` | shadow_observer | weather-sources/research | yes, shadow-only | yes | GOES/EUMETView cloud-change collector outside Himawari coverage. |
 | `scripts/weather_brain_decision_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_strategy_alignment_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
 | `scripts/weather_brain_pre_flip_alert_board.py` | active_board | weather-brain | yes | yes | Active board path used by runner. |
