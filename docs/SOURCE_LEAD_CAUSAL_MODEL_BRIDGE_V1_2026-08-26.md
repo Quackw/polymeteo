@@ -1,6 +1,6 @@
 # Source Lead Causal Model Bridge V1 — 2026-08-26
 
-Статус: **ACTIVE — FORWARD_RESULT_NEEDS_EVIDENCE**  
+Статус: **INSTALLED / ACTIVE — FORWARD_RESULT_NEEDS_EVIDENCE**  
 Boundary: `SOURCE_LEAD_CAUSAL_MODEL_BRIDGE_V1_20260826T033000Z`.
 
 ## Найденная причина
@@ -39,3 +39,14 @@ station/date совпадений: его официальный station produce
 
 Установка доказывает технический путь и fail-closed тесты. Преимущество FAST
 над CONTROL и прибыль не доказаны до новых независимых forward station-days.
+
+## Installation proof
+
+- Git commit: `fbac60f8` (предыдущие части ремонта: `6ac67ce9`, `bda99f05`);
+- focused: `16 passed`;
+- full suite: `6221 passed`, `29 skipped`, `180` subtests;
+- Server68 runtime identity: `278/278 PROVEN`;
+- producer/consumer input coverage: `PROVEN`;
+- timers: каждую минуту в `:20` и `:50`, без ожидания чужих oneshot jobs;
+- `systemctl --failed`: `0`;
+- backup: `/opt/weather-hunt/backups/source-lead-causal-model-bridge-v1-20260826T033000Z`.

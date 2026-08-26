@@ -1,6 +1,6 @@
 # Current Handoff
 
-## 2026-08-26 — Source Lead causal model bridge prepared
+## 2026-08-26 — Source Lead causal model bridge installed
 
 - Root cause `0` usable FAST/CONTROL cases: all 10 proof divergence events had
   exact source identity and FAST_OPEN books, but zero causal FULL card matches
@@ -20,6 +20,14 @@
   positions and PnL are unchanged; trading mutations remain 0.
 - Proof document:
   `docs/SOURCE_LEAD_CAUSAL_MODEL_BRIDGE_V1_2026-08-26.md`.
+- Server68 producer/consumer timers run every minute at seconds `:20`/`:50`
+  without cross-service queue dependencies. Fresh input coverage is `PROVEN`;
+  runtime identity is `278/278 PROVEN`; failed units are `0`.
+- Focused tests: `16 passed`; final full suite: `6221 passed`, `29 skipped`,
+  `180` subtests. Git: `fbac60f8`. Backup:
+  `/opt/weather-hunt/backups/source-lead-causal-model-bridge-v1-20260826T033000Z`.
+- Forward results remain `0` before the 03:30 UTC boundary by design. Do not
+  claim FAST advantage until new natural post-boundary cases exist.
 
 ## 2026-08-25 — Event-date source identity repair installed
 
