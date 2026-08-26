@@ -16,7 +16,8 @@
 - New positions preserve exact used ask levels, the `$1 AND order_min_size`
   marker and venue minimum. Missing ask-level receipts fail closed. Strict TP
   additionally requires exact bid exit evidence and continuous proven
-  exact-token lifecycle observations with no gap over 600 seconds.
+  exact-token lifecycle observations with no gap over 600 seconds. A profit
+  claim remains disabled until at least `3` strict TP exist.
 - Model, probabilities, exact-next, sizing arithmetic, TP, owners, positions,
   live/orders/risk/Telegram are unchanged. Server68 canary created `0` entries
   and `0` TP; state hash stayed unchanged. Focused tests `54 passed`; full

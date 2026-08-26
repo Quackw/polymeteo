@@ -158,7 +158,7 @@
     },
     {
       "path": "config/transition_v2_paper_evidence_classification_v1.json",
-      "sha256": "8730a9936764d629c884fc8665de4e8e1a91d47feff329fe7add60a4cf89122f"
+      "sha256": "4d4d10e245211e17453b14419b92bde55bcf9f133f8c6ec210a4a3845788a1c1"
     },
     {
       "path": "config/transition_v2_paper_proof_exclusions_v1.json",
@@ -326,7 +326,7 @@
     },
     {
       "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "cc982f0dede0360b4147007e8ce11d22786d88c1844b4e7fa298a19dc0c98a5a"
+      "sha256": "a01bd880e79fa76a191770eed431a26830fe4e8bb9433168e52e8a153e6f241b"
     },
     {
       "path": "core/transition_owner_blocked_shadow_v1.py",

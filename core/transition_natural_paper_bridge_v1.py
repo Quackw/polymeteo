@@ -407,7 +407,7 @@ def process_lifecycle_event(
 
 def _validate_evidence_classification_contract(
     contract: Mapping[str, Any],
-) -> tuple[datetime, datetime, float, float]:
+) -> tuple[datetime, datetime, float, float, int]:
     safety = _mapping(contract.get("safety"))
     if not (
         contract.get("schema_version") == "transition_v2_paper_evidence_classification_v1"
@@ -426,14 +426,20 @@ def _validate_evidence_classification_contract(
     sizing_boundary = _time(contract.get("minimum_1usd_activation_boundary_utc"))
     activation_window = _number(contract.get("activation_batch_window_seconds"))
     maximum_gap = _number(contract.get("maximum_lifecycle_observation_gap_seconds"))
+    minimum_strict_tp = _number(contract.get("minimum_strict_tp_for_profit_claim"))
     if (
         lifecycle_boundary is None or sizing_boundary is None
         or sizing_boundary <= lifecycle_boundary
         or activation_window is None or activation_window <= 0
         or maximum_gap is None or maximum_gap <= 0
+        or minimum_strict_tp is None or minimum_strict_tp < 3
+        or not float(minimum_strict_tp).is_integer()
     ):
         raise ValueError("PAPER_EVIDENCE_CLASSIFICATION_BOUNDARY_INVALID")
-    return lifecycle_boundary, sizing_boundary, activation_window, maximum_gap
+    return (
+        lifecycle_boundary, sizing_boundary, activation_window, maximum_gap,
+        int(minimum_strict_tp),
+    )
 
 
 def _lifecycle_coverage(
@@ -542,7 +548,7 @@ def build_proof_accounting(
     if evidence_contract is None:
         return result
 
-    lifecycle_boundary, sizing_boundary, activation_window, maximum_gap = (
+    lifecycle_boundary, sizing_boundary, activation_window, maximum_gap, minimum_strict_tp = (
         _validate_evidence_classification_contract(evidence_contract)
     )
     evaluation_rows = [dict(row) for row in lifecycle_evaluations if isinstance(row, Mapping)]
@@ -631,8 +637,9 @@ def build_proof_accounting(
         "lifecycle_forward_pre_1usd_tp": tier_totals(tiers["lifecycle_forward_pre_1usd"]),
         "strict_post_boundary_tp": tier_totals(tiers["strict_post_boundary"]),
         "post_boundary_needs_evidence_tp": tier_totals(tiers["post_boundary_needs_evidence"]),
+        "minimum_strict_tp_for_profit_claim": minimum_strict_tp,
         "positions": sorted(position_evidence, key=lambda row: (str(row["entry_at_utc"]), row["position_id"])),
-        "strict_profit_claim_allowed": bool(tiers["strict_post_boundary"]),
+        "strict_profit_claim_allowed": len(tiers["strict_post_boundary"]) >= minimum_strict_tp,
         "historical_state_rewritten": False,
         "paper_state_mutations": 0,
         "live_order_mutations": 0,

@@ -7,6 +7,7 @@
   "minimum_1usd_activation_boundary_utc": "2026-08-25T18:29:59Z",
   "activation_batch_window_seconds": 300,
   "maximum_lifecycle_observation_gap_seconds": 600,
+  "minimum_strict_tp_for_profit_claim": 3,
   "paper_state_rewritten": false,
   "safety": {
     "trading_logic_changed": false,

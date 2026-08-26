@@ -123,6 +123,7 @@ def evidence_classification_contract() -> dict:
         "minimum_1usd_activation_boundary_utc": "2026-08-25T18:29:59Z",
         "activation_batch_window_seconds": 300,
         "maximum_lifecycle_observation_gap_seconds": 600,
+        "minimum_strict_tp_for_profit_claim": 3,
         "safety": {
             "trading_logic_changed": False,
             "entry_changed": False,
@@ -447,7 +448,8 @@ def test_evidence_classification_separates_legacy_pre_1usd_and_strict_tp() -> No
         "LIFECYCLE_FORWARD_PRE_MIN_1USD_BOUNDARY",
         "STRICT_FORWARD_TP_PROVEN",
     }
-    assert classified["strict_profit_claim_allowed"] is True
+    assert classified["minimum_strict_tp_for_profit_claim"] == 3
+    assert classified["strict_profit_claim_allowed"] is False
     assert classified["historical_state_rewritten"] is False
     assert classified["paper_state_mutations"] == classified["live_order_mutations"] == 0
 

@@ -23,6 +23,9 @@ Paper state, historical PnL, model, entry rules, TP and owners are unchanged.
 - `POST_BOUNDARY_NEEDS_EVIDENCE`: a post-boundary TP is retained but cannot be
   promoted because one or more strict receipts are missing.
 
+Strict rows are visible immediately, but the report keeps
+`strict_profit_claim_allowed=false` until at least three strict TP exist.
+
 The adjacent-degree semantic exclusion remains orthogonal. For example KSFO
 is visible in the legacy execution total but remains ineligible for strategy
 profit proof.
