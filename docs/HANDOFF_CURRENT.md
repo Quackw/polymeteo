@@ -1,5 +1,26 @@
 # Current Handoff
 
+## 2026-08-26 — Source Lead causal model bridge prepared
+
+- Root cause `0` usable FAST/CONTROL cases: all 10 proof divergence events had
+  exact source identity and FAST_OPEN books, but zero causal FULL card matches
+  in the Canary journal. The official atomic request producer did not cover
+  those current Asian stations; this was an upstream coverage gap, not a value
+  threshold rejection.
+- Isolated `source_lead_causal_model_v1` now freezes the unchanged FULL and
+  SIMPLIFIED outputs on an authoritative one-degree advance from the existing
+  atomic passport. It preserves generation, exact token, atomic capture and
+  transition evaluation identities.
+- Source Lead accepts the card only when station/date/reached/target/token and
+  both causal clocks predate FAST_OPEN. FAST continues to use its own immutable
+  exact-token book; late/model/book fallback is impossible.
+- New forward boundary:
+  `SOURCE_LEAD_CAUSAL_MODEL_BRIDGE_V1_20260826T033000Z`. Pre-boundary cases are
+  diagnostic only. Main model, thresholds, buckets, sizing, TP, owners,
+  positions and PnL are unchanged; trading mutations remain 0.
+- Proof document:
+  `docs/SOURCE_LEAD_CAUSAL_MODEL_BRIDGE_V1_2026-08-26.md`.
+
 ## 2026-08-25 — Event-date source identity repair installed
 
 - Boundary `EVENT_DATE_SOURCE_IDENTITY_V1_20260825T191026Z` makes the exact

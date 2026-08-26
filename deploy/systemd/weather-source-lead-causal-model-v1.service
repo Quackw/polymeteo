@@ -1,0 +1,20 @@
+[Unit]
+Description=Polymeteo isolated source-lead causal model receipt
+After=weather-source-divergence-shadow-v1.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-source-lead-causal-model-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-source-lead-causal-model-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_source_lead_causal_model_v1.py --authority-audit /opt/weather-hunt/state/server68/outputs/weather_source_authority_audit_v1/latest.json --atomic-passport /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --timing-state /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json --registry /opt/weather-hunt/new-chat/config/transition_v2_registry.json --profiles /opt/weather-hunt/new-chat/config/transition_v2_station_profiles.json --contract /opt/weather-hunt/new-chat/config/source_lead_shadow_v1.json --state /opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1/state.json --receipt-journal /opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1/receipts.jsonl --report /opt/weather-hunt/new-chat/outputs/source_lead_causal_model_v1/latest.json
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=192M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1 /opt/weather-hunt/new-chat/outputs/source_lead_causal_model_v1
+

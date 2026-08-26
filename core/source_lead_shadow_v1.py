@@ -24,6 +24,7 @@ SIGNAL_SCHEMA = "source_lead_shadow_signal_v1"
 REPORT_SCHEMA = "source_lead_shadow_report_v1"
 DIVERGENCE_SCHEMA = "source_divergence_shadow_event_v1"
 CARD_SCHEMA = "transition_v2_canary1_card_v2"
+CAUSAL_MODEL_CARD_SCHEMA = "source_lead_causal_model_card_v1"
 
 
 def mapping(value: Any) -> Mapping[str, Any]:
@@ -125,6 +126,12 @@ def target_book(event: Mapping[str, Any], target: float) -> Mapping[str, Any]:
 
 
 def full_probability(card: Mapping[str, Any]) -> float | None:
+    if card.get("schema_version") == CAUSAL_MODEL_CARD_SCHEMA:
+        rows = [
+            row for row in card.get("probability_outputs") or []
+            if isinstance(row, Mapping) and row.get("model_role") == "FULL_CONTROL"
+        ]
+        return number(rows[0].get("calibrated_p_next")) if len(rows) == 1 else None
     value = mapping(mapping(mapping(card.get("stages")).get("value")).get("evidence"))
     rows = [
         row for row in value.get("observations") or []
@@ -182,20 +189,44 @@ def create_signal(event: Mapping[str, Any], card: Mapping[str, Any] | None,
         updated["receipts"].append(receipt)
         return seal(updated), receipt
 
-    probability = full_probability(mapping(card))
-    stages = mapping(mapping(card).get("stages"))
+    card = mapping(card)
+    probability = full_probability(card)
+    stages = mapping(card.get("stages"))
     reached_evidence = mapping(mapping(stages.get("reached")).get("evidence"))
     exact = mapping(mapping(stages.get("exact_next")).get("evidence"))
-    card_time = instant(mapping(card).get("observer_recorded_at_utc"))
-    model_valid = (
-        mapping(card).get("schema_version") == CARD_SCHEMA
-        and str(mapping(card).get("station") or "").upper() == str(event.get("station") or "").upper()
-        and str(mapping(card).get("market_date") or "") == str(event.get("local_date") or "")
-        and number(reached_evidence.get("reached_value")) == official
-        and number(exact.get("expected_next_value")) == target
-        and str(exact.get("token_id") or "") == token
-        and probability is not None and card_time is not None and card_time <= opened
-    )
+    if card.get("schema_version") == CAUSAL_MODEL_CARD_SCHEMA:
+        card_time = instant(card.get("model_recorded_at_utc"))
+        decision_time = instant(card.get("model_decision_at_utc"))
+        model_valid = (
+            str(card.get("station") or "").upper() == str(event.get("station") or "").upper()
+            and str(card.get("local_date") or "") == str(event.get("local_date") or "")
+            and number(card.get("official_reached")) == official
+            and number(card.get("target")) == target
+            and str(card.get("exact_token_id") or "") == token
+            and probability is not None and card_time is not None and card_time <= opened
+            and decision_time is not None and decision_time <= opened
+        )
+        model_card_id = card.get("card_id")
+        generation_id = card.get("capture_generation_id")
+        atomic_capture_id = card.get("atomic_capture_id")
+        transition_evaluation_id = card.get("transition_evaluation_id")
+        model_source = CAUSAL_MODEL_CARD_SCHEMA
+    else:
+        card_time = instant(card.get("observer_recorded_at_utc"))
+        model_valid = (
+            card.get("schema_version") == CARD_SCHEMA
+            and str(card.get("station") or "").upper() == str(event.get("station") or "").upper()
+            and str(card.get("market_date") or "") == str(event.get("local_date") or "")
+            and number(reached_evidence.get("reached_value")) == official
+            and number(exact.get("expected_next_value")) == target
+            and str(exact.get("token_id") or "") == token
+            and probability is not None and card_time is not None and card_time <= opened
+        )
+        model_card_id = card.get("canary_card_id")
+        generation_id = exact.get("capture_generation_id")
+        atomic_capture_id = card.get("atomic_capture_id")
+        transition_evaluation_id = card.get("transition_evaluation_id")
+        model_source = CARD_SCHEMA
     if not model_valid:
         receipt["reason_code"] = "CAUSAL_FULL_CARD_FOR_OFFICIAL_REACHED_MISSING"
         updated["processed_divergence_event_ids"].append(event_id)
@@ -232,8 +263,10 @@ def create_signal(event: Mapping[str, Any], card: Mapping[str, Any] | None,
         "operational_to_market_seconds": None, "official_to_market_seconds": None,
         "source_contract_hash": mapping(event.get("market_identity")).get("contract_hash"),
         "leading_source_identity": deepcopy(dict(fast_identity)),
-        "full": {"calibrated_p_next": probability, "card_id": mapping(card).get("canary_card_id"),
-                 "generation_id": exact.get("capture_generation_id"), "formula_changed": False},
+        "full": {"calibrated_p_next": probability, "card_id": model_card_id,
+                 "generation_id": generation_id, "atomic_capture_id": atomic_capture_id,
+                 "transition_evaluation_id": transition_evaluation_id,
+                 "model_source": model_source, "formula_changed": False},
         "entry_book": deepcopy(dict(book)), "status": status,
         "reason_code": "SOURCE_LEAD_VALUE_PASS" if entry else reason.replace("CONTROL_", "SOURCE_LEAD_"),
         "entry": entry, "realized_tp_usd": None, "open_mark_usd": None,

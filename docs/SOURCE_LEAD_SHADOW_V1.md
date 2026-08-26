@@ -1,7 +1,7 @@
 # SOURCE_LEAD_SHADOW_V1
 
 Статус: **ACTIVE — FORWARD_RESULT_NEEDS_EVIDENCE**  
-Activation boundary: `SOURCE_LEAD_SHADOW_V1_20260825T193300Z`.
+Activation boundary: `SOURCE_LEAD_CAUSAL_MODEL_BRIDGE_V1_20260826T033000Z`.
 
 ## Что проверяет слой
 
@@ -33,6 +33,24 @@ Activation boundary: `SOURCE_LEAD_SHADOW_V1_20260825T193300Z`.
 Overlap с normal Transition V2 сохраняется, но shadow PnL не входит в основной
 PnL и не удваивается.
 
+## Причинный модельный мост
+
+Проверка 26 августа доказала, что текущие азиатские divergence-события не
+имели FULL-карточек не из-за фильтров: основной atomic request producer
+охватывал другой официальный station set. Поэтому добавлен отдельный
+shadow-only producer `source_lead_causal_model_v1`.
+
+Он при естественном повышении AUTHORITATIVE `X-1 → X` замораживает FULL и
+SIMPLIFIED из уже существующего atomic probability passport. Карточка хранит
+`station/date/generation/token`, `atomic_capture_id` и
+`transition_evaluation_id`. FAST-слой позже принимает её только если она
+существовала до `FAST_OPEN` и exact token совпадает. Нельзя искать позднюю
+карточку, соседний token или восстанавливать модель задним числом.
+
+Первое значение station-day после boundary — только baseline. Не соседний
+скачок и неполный atomic snapshot закрываются без карточки. Производитель
+изолирован от main owner/position/PnL и имеет ноль торговых mutations.
+
 ## Источники
 
 Контракт допускает `WU`, `METAR`, `NOAA_RAW`, но это не делает их доказанными
@@ -51,4 +69,3 @@ best ask не менее чем на `0.10` от первой leading-книги
 Исторические случаи не пересчитываются. Нужна повторяемая выборка независимых
 `station + local_date + event`. До этого прибыльность и преимущество источника
 не доказаны.
-

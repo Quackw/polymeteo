@@ -23,7 +23,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c44999fa1a1b03b9e35d0db70f94571b25b57073df64965345cd99d90ecf2a5b"
+      "sha256": "668d907684ac652a21d6ca29bbd76082102cd56ee48b67b16df4cc0ddb0c6197"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -35,7 +35,7 @@
     },
     {
       "path": "config/source_lead_shadow_v1.json",
-      "sha256": "b605a4451c37eab438203099a7bfa39bee2a744d5687267cdf8a32a980ac5c5d"
+      "sha256": "aa0619d597e6ff6a709f4a559f8d8977a87dac6575558aef273a1f0acccaa481"
     },
     {
       "path": "config/station_jump_transition_lifecycle_v1.json",
@@ -184,8 +184,12 @@
       "sha256": "2f7585143c7d5487c9ed7a3704519416c667682be7aead170a0843b63cd30fba"
     },
     {
+      "path": "core/source_lead_causal_model_v1.py",
+      "sha256": "d2d57fa30b5c014e23c38c5808e95de7bca8a376aa3e034d31a194ef4784f28e"
+    },
+    {
       "path": "core/source_lead_shadow_v1.py",
-      "sha256": "af865c4864b9b040e0cc609182e18057a4bb0d3b282154eb2429a11fdc16184e"
+      "sha256": "9f73ebcdc902abc1a12a573838277966dac1070dd090496fa9eeaf9bcd1084ae"
     },
     {
       "path": "core/transition_calibration_canary_v1.py",
@@ -556,14 +560,24 @@
       "sha256": "7758e7606f911cb9f8c95775d590b28b407f10b937d730bbe493b103f0de3644"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-source-lead-causal-model-v1.service",
+      "path": "deploy/systemd/weather-source-lead-causal-model-v1.service",
+      "sha256": "68b0aa13031e6d6d182bfa6b2c5b951777fd8e1842685e8fee458a6d82855178"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-lead-causal-model-v1.timer",
+      "path": "deploy/systemd/weather-source-lead-causal-model-v1.timer",
+      "sha256": "61b45255f52565f3a02b4d933bd4f8b3cec9c95b7cc095cd07cb50491ec57a85"
+    },
+    {
       "installed_path": "/etc/systemd/system/weather-source-lead-shadow-v1.service",
       "path": "deploy/systemd/weather-source-lead-shadow-v1.service",
-      "sha256": "13a5f97b76bf90e4b90b2f5086de1ff91019fd310cfcacc29ac69319e9e34121"
+      "sha256": "1aa99b6786d789540b03826852e05152d33a5110c68b0ad3ec807de069f62e05"
     },
     {
       "installed_path": "/etc/systemd/system/weather-source-lead-shadow-v1.timer",
       "path": "deploy/systemd/weather-source-lead-shadow-v1.timer",
-      "sha256": "3700bfecc6a5738af00fd5d1d1ec7172988cc546a45b314106b98c363f266b95"
+      "sha256": "363d91b18c9fe0c0fee5d9cfd5c5acb582d23234dc54dd34156093bd5307aa56"
     },
     {
       "installed_path": "/etc/systemd/system/weather-station-jump-transition-lifecycle-v1.path",
@@ -1173,8 +1187,12 @@
       "sha256": "a78576d087b3a18ef67dac44522bff36eac7d95f810a403260ceb3e661129530"
     },
     {
+      "path": "work/run_source_lead_causal_model_v1.py",
+      "sha256": "bc2952912a0964590b0ee65573382aebd91e81bf51646fb47900fbd06cc0dd21"
+    },
+    {
       "path": "work/run_source_lead_shadow_v1.py",
-      "sha256": "d96caf1d48982ac7eed524b923a12397e3a8aeb78f31714c4e9b80f0ef28bf08"
+      "sha256": "511adb5a21b745960f72f16343ad5f395b32062d906b50c2f47f2b48ed23d3b0"
     },
     {
       "path": "work/run_transition_calibration_edge_v1.py",

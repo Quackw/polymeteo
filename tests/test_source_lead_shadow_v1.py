@@ -69,6 +69,23 @@ def causal_card() -> dict:
     return card
 
 
+def isolated_causal_card(card: dict) -> dict:
+    value = card["stages"]["value"]["evidence"]
+    exact = card["stages"]["exact_next"]["evidence"]
+    return {
+        "schema_version": "source_lead_causal_model_card_v1",
+        "card_id": "isolated-card-1", "station": "RKPK",
+        "local_date": "2026-08-21", "official_reached": 33.0,
+        "target": 34.0, "exact_token_id": exact["token_id"],
+        "model_decision_at_utc": "2026-08-21T10:10:20+00:00",
+        "model_recorded_at_utc": "2026-08-21T10:10:25+00:00",
+        "capture_generation_id": exact["capture_generation_id"],
+        "atomic_capture_id": "atomic-1",
+        "transition_evaluation_id": "evaluation-1",
+        "probability_outputs": value["observations"],
+    }
+
+
 def test_leading_signal_buys_official_plus_one_not_fast_plus_one() -> None:
     card = causal_card()
     state, receipt = create_signal(
@@ -95,6 +112,28 @@ def test_missing_exact_target_never_falls_back_to_neighbor() -> None:
     )
     assert receipt["reason_code"] == "EXACT_NEXT_MARKET_MISSING"
     assert state["signals"] == {}
+
+
+def test_isolated_causal_model_card_reaches_exact_fast_book() -> None:
+    legacy = causal_card()
+    card = isolated_causal_card(legacy)
+    state, receipt = create_signal(
+        event(legacy), card, new_state(contract()), contract(),
+        recorded_at_utc="2026-08-21T10:10:31Z",
+    )
+    assert receipt["status"] == "SIGNAL_CREATED"
+    signal = next(iter(state["signals"].values()))
+    assert signal["exact_token_id"] == card["exact_token_id"]
+    assert signal["entry_book"]["book_hash"] == "target34"
+    assert signal["full"] == {
+        "calibrated_p_next": signal["full"]["calibrated_p_next"],
+        "card_id": "isolated-card-1",
+        "generation_id": card["capture_generation_id"],
+        "atomic_capture_id": "atomic-1",
+        "transition_evaluation_id": "evaluation-1",
+        "model_source": "source_lead_causal_model_card_v1",
+        "formula_changed": False,
+    }
 
 
 def test_jump_larger_than_one_is_diagnostic_not_entry() -> None:

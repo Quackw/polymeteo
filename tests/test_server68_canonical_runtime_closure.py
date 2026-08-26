@@ -19,6 +19,7 @@ SERVER68_CLOSURE = {
     "core/operator_paper_portfolio_v1.py",
     "core/operational_edge_shadow_v1.py",
     "core/source_lead_shadow_v1.py",
+    "core/source_lead_causal_model_v1.py",
     "core/paper_entry_normalization_v1.py",
     "core/transition_dataset_adapters_v2.py",
     "core/transition_reached_advance_v1.py",
@@ -82,6 +83,7 @@ SERVER68_CLOSURE = {
     "work/run_next_degree_limit_entry_shadow.py",
     "work/run_operational_edge_shadow_v1.py",
     "work/run_source_lead_shadow_v1.py",
+    "work/run_source_lead_causal_model_v1.py",
 }
 
 SERVER68_SCHEDULER_CLOSURE = {
@@ -117,6 +119,8 @@ SERVER68_SCHEDULER_CLOSURE = {
     "deploy/systemd/weather-operational-edge-shadow-v1.timer",
     "deploy/systemd/weather-source-lead-shadow-v1.service",
     "deploy/systemd/weather-source-lead-shadow-v1.timer",
+    "deploy/systemd/weather-source-lead-causal-model-v1.service",
+    "deploy/systemd/weather-source-lead-causal-model-v1.timer",
     "deploy/systemd/weather-source-authority-audit-v1.service",
     "deploy/systemd/weather-source-authority-audit-v1.path",
     "deploy/systemd/weather-source-authority-audit-v1.timer",

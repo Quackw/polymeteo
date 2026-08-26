@@ -2,9 +2,8 @@
 Description=Refresh official-source leading-degree shadow
 
 [Timer]
-OnBootSec=4min
-OnUnitInactiveSec=2min
-RandomizedDelaySec=10s
+OnCalendar=*-*-* *:*:50 UTC
+RandomizedDelaySec=3s
 AccuracySec=5s
 Persistent=true
 Unit=weather-source-lead-shadow-v1.service
