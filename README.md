@@ -1,6 +1,6 @@
 # Polymeteo
 
-[![Developer quality](https://github.com/Quackw/Wearher/actions/workflows/developer-quality.yml/badge.svg)](https://github.com/Quackw/Wearher/actions/workflows/developer-quality.yml)
+[![Developer quality](https://github.com/Quackw/polymeteo/actions/workflows/developer-quality.yml/badge.svg)](https://github.com/Quackw/polymeteo/actions/workflows/developer-quality.yml)
 
 Polymeteo — система наблюдения и исследования погодных рынков. Она объединяет
 метеорологические источники, вероятностные модели, снимки рынка, paper/shadow
@@ -15,7 +15,7 @@ Polymeteo — система наблюдения и исследования п
 Требования: Python 3.13 и Git.
 
 ```bash
-git clone https://github.com/Quackw/Wearher.git polymeteo
+git clone https://github.com/Quackw/polymeteo.git
 cd polymeteo
 python3 -m venv .venv
 source .venv/bin/activate

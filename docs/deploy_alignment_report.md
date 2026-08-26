@@ -1,8 +1,8 @@
 # Server Deployment Alignment Report
 
 Дата: 2026-05-11
-Проект: Polymeteo / Wearher
-Репозиторий: https://github.com/Quackw/Wearher.git
+Проект: Polymeteo
+Репозиторий: https://github.com/Quackw/polymeteo.git
 Сервер: `159.65.19.209`
 Путь на сервере: `/opt/polymeteo`
 
@@ -16,7 +16,7 @@
 
 - Ветка: `codex/deployment-cleanup`
 - HEAD: `83c1364 Make PWS optional for server runtime`
-- Remote: `origin https://github.com/Quackw/Wearher.git`
+- Remote: `origin https://github.com/Quackw/polymeteo.git`
 - Незакоммиченный/неотслеживаемый файл: `scripts/polymeteo_server_parity_sync.sh`
 
 GitHub:

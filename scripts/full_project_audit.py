@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Full read-only project audit for Wearher / Polymeteo.
+"""Full read-only project audit for Polymeteo.
 
 The script creates reports under reports/audit/. It intentionally does not
 modify runtime truth, alerts, thresholds, trading logic, or secrets.

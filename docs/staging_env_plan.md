@@ -1,8 +1,8 @@
 # Staging Environment Plan
 
 Дата: 2026-05-11
-Проект: Polymeteo / Wearher
-Репозиторий: https://github.com/Quackw/Wearher.git
+Проект: Polymeteo
+Репозиторий: https://github.com/Quackw/polymeteo.git
 
 Цель: поднять отдельное staging-окружение, похожее на production, но полностью отделённое по директориям, `.env`, логам, runtime и systemd-unit. Этот документ является планом; production-сервис, production `.env`, данные и systemd не менялись.
 
@@ -81,7 +81,7 @@ Production hardening позже:
 
 ```bash
 cd /opt
-git clone https://github.com/Quackw/Wearher.git polymeteo_staging
+git clone https://github.com/Quackw/polymeteo.git polymeteo_staging
 cd /opt/polymeteo_staging
 git fetch origin
 git switch codex/deployment-cleanup

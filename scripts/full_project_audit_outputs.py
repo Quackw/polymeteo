@@ -106,7 +106,7 @@ def render_final_summary(
 
 def render_audit_readme(now: datetime) -> str:
     lines = [
-        "# Wearher / Polymeteo Full Audit",
+        "# Polymeteo Full Audit",
         "",
         f"Generated UTC: `{now.isoformat()}`",
         "",
