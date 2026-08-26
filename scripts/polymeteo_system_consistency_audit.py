@@ -283,7 +283,7 @@ def audit_live_readiness(findings: list[Finding]) -> None:
     except Exception as exc:
         severity = "critical" if live_requested_ready else "warning"
         action = (
-            "install requirements-live-trading.txt in the executor Python before enabling live"
+            "install requirements/live-trading.txt in the executor Python before enabling live"
             if live_requested_ready
             else "required before live enable; not a shadow/runtime blocker while live readiness is blocked"
         )

@@ -24,5 +24,6 @@ dependencies:
 # - scripts/polymeteo_2_0_herbie_bucket_probabilities.py
 # - scripts/run_polymeteo2_conda_herbie.sh readiness imports
 #
-# It intentionally excludes heavy research extras from environment.yml such as:
+# It intentionally excludes heavy research extras from the sibling
+# environment.yml such as:
 # cartopy, jupyter, jupyterlab, matplotlib, scikit-learn, pylint, pygrib.

@@ -61,7 +61,7 @@ safety contract.
 Live trading is a separate stage, not a hidden switch.
 
 1. Create a dedicated tiny Polymarket/deposit wallet.
-2. Install `requirements-live-trading.txt`.
+2. Install `requirements/live-trading.txt`.
 3. Put private key/API credentials only in local environment variables.
 4. Run `scripts/polymeteo_2_0_live_readiness.py`.
 5. Keep `POLYMETEO_AUTO_BOT_ALLOWED_SIDES=NO` and `$1` max stake at first.

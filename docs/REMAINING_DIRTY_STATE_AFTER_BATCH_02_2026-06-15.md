@@ -55,8 +55,8 @@ checkpoint for now.
 - `scripts/polymeteo_2_0_herbie_tmax_shadow.py`
 - `scripts/polymeteo_2_0_tooling_readiness.py`
 - `scripts/run_polymeteo2_conda_herbie.sh`
-- `environment-herbie-runtime.yml`
-- `requirements-herbie-runtime.txt`
+- `deploy/conda/environment-herbie-runtime.yml`
+- `requirements/herbie-runtime.txt`
 
 ### Source/runtime repair lane
 
