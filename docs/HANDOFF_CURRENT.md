@@ -1,5 +1,26 @@
 # Current Handoff
 
+## 2026-08-26 — Synoptic exact WRH shadow token restored
+
+- Boundary `SYNOPTIC_EXACT_WRH_SHADOW_V1_20260826T073757Z` starts new
+  forward-only Synoptic evidence.  The new trial Public Token returned HTTP
+  `200`, Synoptic response `OK`, and a fresh KATL `air_temp` series from
+  Server68.  The token value is absent from Git and reports.
+- `/etc/weather-hunt/synoptic.env` was replaced atomically after a narrow
+  backup at
+  `/opt/weather-hunt/backups/synoptic-exact-wrh-shadow-v1-20260826T073757Z`;
+  it remains `0600 root:root`.  The existing
+  `weather-us-official-sources.timer` is active and its first run with the new
+  credential completed successfully.
+- Exact local-day captures are `OK` for KATL, KDAL and KLGA.  CYYZ returns
+  upstream `station unavailable or account access missing`, so current trial
+  access is not proven for international stations.  Fleet-wide authoritative
+  use is forbidden until that coverage gap is resolved.
+- Synoptic remains `shadow_only` with `decision_influence=false`; it does not
+  change reached, Transition V2, paper entries, owners or PnL.  Live, orders,
+  risk and Telegram remain off.  Focused tests: `5 passed`; failed units: `0`.
+- Proof: `docs/SYNOPTIC_EXACT_WRH_SHADOW_V1_2026-08-26.md`.
+
 ## 2026-08-26 — Source Lead authoritative precedence repair
 
 - Boundary `SOURCE_LEAD_AUTHORITATIVE_PRECEDENCE_V1_20260826T050036Z`
