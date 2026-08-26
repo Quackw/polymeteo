@@ -43,7 +43,7 @@ def read_cards(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
-def read_lifecycle_events(path: Path | None) -> list[dict[str, Any]]:
+def read_lifecycle_evaluations(path: Path | None) -> list[dict[str, Any]]:
     if path is None or not path.exists():
         return []
     rows = []
@@ -53,9 +53,8 @@ def read_lifecycle_events(path: Path | None) -> list[dict[str, Any]]:
                 evaluation = json.loads(line)
             except json.JSONDecodeError:
                 continue
-            event = evaluation.get("lifecycle_event") if isinstance(evaluation, dict) else None
-            if isinstance(event, dict) and event.get("event_id"):
-                rows.append(event)
+            if isinstance(evaluation, dict):
+                rows.append(evaluation)
     return rows
 
 
@@ -64,6 +63,7 @@ def run(
     receipt_journal: Path, report_path: Path, recorded_at_utc: str | None = None,
     lifecycle_journal: Path | None = None,
     proof_exclusions_path: Path | None = None,
+    evidence_classification_path: Path | None = None,
 ) -> dict[str, Any]:
     contract = read_json(contract_path)
     cards = read_cards(card_journal)
@@ -89,8 +89,12 @@ def run(
         for position in (state.get("positions") or {}).values()
         for event_id in (position.get("lifecycle_event_ids") or [])
     }
+    lifecycle_evaluations = read_lifecycle_evaluations(lifecycle_journal)
     lifecycle_receipts = []
-    for event in read_lifecycle_events(lifecycle_journal):
+    for evaluation in lifecycle_evaluations:
+        event = evaluation.get("lifecycle_event")
+        if not isinstance(event, dict):
+            continue
         event_id = str(event.get("event_id") or "")
         if not event_id or event_id in known_lifecycle_ids:
             continue
@@ -148,6 +152,11 @@ def run(
     if proof_exclusions_path is not None:
         report["proof_accounting"] = build_proof_accounting(
             state, read_json(proof_exclusions_path),
+            evidence_contract=(
+                read_json(evidence_classification_path)
+                if evidence_classification_path is not None else None
+            ),
+            lifecycle_evaluations=lifecycle_evaluations,
         )
     atomic_json(report_path, report)
     return report
@@ -162,6 +171,7 @@ def main() -> int:
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--lifecycle-journal", type=Path)
     parser.add_argument("--proof-exclusions", type=Path)
+    parser.add_argument("--evidence-classification", type=Path)
     parser.add_argument("--recorded-at-utc")
     args = parser.parse_args()
     print(json.dumps(run(
@@ -170,6 +180,7 @@ def main() -> int:
         report_path=args.report, recorded_at_utc=args.recorded_at_utc,
         lifecycle_journal=args.lifecycle_journal,
         proof_exclusions_path=args.proof_exclusions,
+        evidence_classification_path=args.evidence_classification,
     ), sort_keys=True))
     return 0
 

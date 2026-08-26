@@ -1,5 +1,32 @@
 # Current Handoff
 
+## 2026-08-26 — Transition V2 paper evidence classification V1 installed
+
+- Reporting-only boundary
+  `TRANSITION_V2_PAPER_EVIDENCE_CLASSIFICATION_V1_20260826T092000Z` prevents
+  executable historical TP from being presented as strict proof of the
+  current full technology.
+- The canonical natural-paper report now separates `LEGACY_PARTIAL`,
+  `LIFECYCLE_FORWARD_PRE_1USD`, `STRICT_POST_BOUNDARY` and
+  `POST_BOUNDARY_NEEDS_EVIDENCE`. Semantic exact-next exclusions remain a
+  separate required gate.
+- Read-only Server68 replay: legacy/partial `6 / +$28.54035196386`;
+  lifecycle-forward pre-$1 `3 / +$2.60378`; strict post-boundary `0 / $0`;
+  strict profit claim `false`. Historical state and PnL were not rewritten.
+- New positions preserve exact used ask levels, the `$1 AND order_min_size`
+  marker and venue minimum. Missing ask-level receipts fail closed. Strict TP
+  additionally requires exact bid exit evidence and continuous proven
+  exact-token lifecycle observations with no gap over 600 seconds.
+- Model, probabilities, exact-next, sizing arithmetic, TP, owners, positions,
+  live/orders/risk/Telegram are unchanged. Server68 canary created `0` entries
+  and `0` TP; state hash stayed unchanged. Focused tests `54 passed`; full
+  suite `6230 passed`, `29 skipped`, `180` subtests. Runtime identity is
+  `279/279 PROVEN`; canonical entrypoints `128/128 MATCH`; failed units `0`.
+  Backup:
+  `/opt/weather-hunt/backups/paper-evidence-classification-v1-20260826T092000Z`.
+  Proof:
+  `docs/TRANSITION_V2_PAPER_EVIDENCE_CLASSIFICATION_V1_2026-08-26.md`.
+
 ## 2026-08-26 — Operational Edge causal-card schema V2 installed
 
 - Root cause of persistent `0` causal matches was a producer/consumer schema

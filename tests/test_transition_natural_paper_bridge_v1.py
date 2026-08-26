@@ -113,6 +113,50 @@ def proof_exclusions(position_id: str) -> dict:
     }
 
 
+def evidence_classification_contract() -> dict:
+    return {
+        "schema_version": "transition_v2_paper_evidence_classification_v1",
+        "contract_id": "TEST_PAPER_EVIDENCE_CLASSIFICATION",
+        "status": "ACTIVE_REPORT_ONLY",
+        "paper_state_rewritten": False,
+        "lifecycle_activation_boundary_utc": "2026-08-25T00:07:00Z",
+        "minimum_1usd_activation_boundary_utc": "2026-08-25T18:29:59Z",
+        "activation_batch_window_seconds": 300,
+        "maximum_lifecycle_observation_gap_seconds": 600,
+        "safety": {
+            "trading_logic_changed": False,
+            "entry_changed": False,
+            "tp_changed": False,
+            "live_trading_enabled": False,
+            "real_orders_enabled": False,
+            "risk_changed": False,
+            "telegram_sent": False,
+        },
+    }
+
+
+def entered_position(index: int, entry_at: str) -> tuple[dict, dict]:
+    card = distinct_card(index)
+    card["stages"]["book"]["evidence"]["captured_at_utc"] = entry_at
+    state, _ = process_card(card, new_state(), multi_contract())
+    return state, next(iter(state["positions"].values()))
+
+
+def close_position(state: dict, position: dict, *, exit_at: str, event_id: str) -> dict:
+    event = lifecycle_event(
+        position, event_id, "TP_EXIT", net_executable_proceeds_usd=1.40,
+        evidence={
+            "book_hash": f"exit-{event_id}",
+            "book_captured_at_utc": exit_at,
+            "levels_used": [{"price": 0.28, "shares": 5.0}],
+        },
+    )
+    event["at_utc"] = exit_at
+    state, receipt_row = process_lifecycle_event(event, state, multi_contract())
+    assert receipt_row["status"] == "PROVEN"
+    return state
+
+
 def test_repository_contract_is_disabled_and_cannot_create_owner_or_position() -> None:
     state, receipt_row = process_card(proven_card(), new_state(), disabled_contract())
     assert receipt_row["reason_code"] == "ACTIVATION_DISABLED"
@@ -344,6 +388,92 @@ def test_non_adjacent_historical_position_is_excluded_from_proof_not_rewritten()
     assert report["paper_state_mutations"] == report["live_order_mutations"] == 0
     assert state == before
     assert second["position_id"] not in report["excluded_position_ids"]
+
+
+def test_evidence_classification_separates_legacy_pre_1usd_and_strict_tp() -> None:
+    combined = new_state()
+    evaluations = []
+    cases = [
+        (10, "2026-08-24T20:00:00Z", "2026-08-25T00:08:00Z", "legacy_partial"),
+        (11, "2026-08-24T23:42:00Z", "2026-08-25T01:51:00Z", "legacy_partial"),
+        (12, "2026-08-25T01:05:00Z", "2026-08-25T02:09:00Z", "lifecycle_forward_pre_1usd"),
+        (13, "2026-08-25T19:00:00Z", "2026-08-25T19:10:00Z", "strict_post_boundary"),
+    ]
+    for index, entry_at, exit_at, _ in cases:
+        card = distinct_card(index)
+        card["stages"]["book"]["evidence"]["captured_at_utc"] = entry_at
+        combined, receipt_row = process_card(card, combined, multi_contract())
+        assert receipt_row["status"] == "ENTRY"
+        position = next(
+            row for row in combined["positions"].values()
+            if row["card_id"] == card["canary_card_id"]
+        )
+        combined = close_position(
+            combined, position, exit_at=exit_at, event_id=f"tp-{index}",
+        )
+        if index == 10:
+            evaluations.append({"position_id": position["position_id"], "token_id": position["token_id"], "status": "PROVEN", "observed_at_utc": exit_at})
+        elif index == 11:
+            evaluations.append({"position_id": position["position_id"], "token_id": position["token_id"], "status": "PROVEN", "observed_at_utc": "2026-08-25T00:08:00Z"})
+        elif index == 12:
+            evaluations.extend({
+                "position_id": position["position_id"], "token_id": position["token_id"],
+                "status": "PROVEN", "observed_at_utc": clock,
+            } for clock in ("2026-08-25T01:06:00Z", "2026-08-25T01:15:00Z", "2026-08-25T01:24:00Z",
+                            "2026-08-25T01:33:00Z", "2026-08-25T01:42:00Z", "2026-08-25T01:51:00Z",
+                            "2026-08-25T02:00:00Z", exit_at))
+        else:
+            evaluations.extend({
+                "position_id": position["position_id"], "token_id": position["token_id"],
+                "status": "PROVEN", "observed_at_utc": clock,
+            } for clock in ("2026-08-25T19:01:00Z", "2026-08-25T19:06:00Z", exit_at))
+
+    exclusions = proof_exclusions(next(iter(combined["positions"])))
+    exclusions["positions"] = []
+    report = build_proof_accounting(
+        combined, exclusions,
+        evidence_contract=evidence_classification_contract(),
+        lifecycle_evaluations=evaluations,
+    )
+    classified = report["evidence_classification"]
+    assert classified["legacy_partial_tp"]["realized_paper_tp_count"] == 2
+    assert classified["lifecycle_forward_pre_1usd_tp"]["realized_paper_tp_count"] == 1
+    assert classified["strict_post_boundary_tp"]["realized_paper_tp_count"] == 1
+    assert classified["post_boundary_needs_evidence_tp"]["realized_paper_tp_count"] == 0
+    reasons = {row["reason_code"] for row in classified["positions"]}
+    assert reasons == {
+        "PRE_LIFECYCLE_ACTIVATION_BATCH",
+        "LIFECYCLE_START_GAP",
+        "LIFECYCLE_FORWARD_PRE_MIN_1USD_BOUNDARY",
+        "STRICT_FORWARD_TP_PROVEN",
+    }
+    assert classified["strict_profit_claim_allowed"] is True
+    assert classified["historical_state_rewritten"] is False
+    assert classified["paper_state_mutations"] == classified["live_order_mutations"] == 0
+
+
+def test_post_boundary_tp_without_continuous_lifecycle_is_not_strict() -> None:
+    state, position = entered_position(20, "2026-08-25T19:00:00Z")
+    state = close_position(
+        state, position, exit_at="2026-08-25T19:30:00Z", event_id="tp-gap",
+    )
+    exclusions = proof_exclusions(position["position_id"])
+    exclusions["positions"] = []
+    report = build_proof_accounting(
+        state, exclusions,
+        evidence_contract=evidence_classification_contract(),
+        lifecycle_evaluations=[{
+            "position_id": position["position_id"],
+            "token_id": position["token_id"],
+            "status": "PROVEN",
+            "observed_at_utc": "2026-08-25T19:20:00Z",
+        }],
+    )["evidence_classification"]
+    assert report["strict_post_boundary_tp"]["realized_paper_tp_count"] == 0
+    assert report["post_boundary_needs_evidence_tp"]["realized_paper_tp_count"] == 1
+    row = report["positions"][0]
+    assert row["reason_code"] == "CONTINUOUS_LIFECYCLE_UNPROVEN"
+    assert report["strict_profit_claim_allowed"] is False
 
 
 def test_simultaneous_open_positions_keep_separate_marks_and_official_results() -> None:

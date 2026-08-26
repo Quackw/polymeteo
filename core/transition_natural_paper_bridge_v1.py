@@ -205,6 +205,8 @@ def _card_candidate(card: Mapping[str, Any], boundary: datetime | None) -> tuple
         return None, "FROZEN_EXECUTION_ORDER_MIN_SIZE_NOT_MET"
     if execution.get("safe_minimum_contract") != "GROSS_COST_GTE_1USD_AND_ORDER_MIN_SIZE":
         return None, "FROZEN_EXECUTION_MINIMUM_CONTRACT_UNPROVEN"
+    if not isinstance(execution.get("levels_used"), list) or not execution.get("levels_used"):
+        return None, "FROZEN_EXECUTION_ASK_LEVELS_MISSING"
     if abs(float(gross) + float(fee_usd) - float(total)) > 1e-8:
         return None, "FROZEN_EXECUTION_ARITHMETIC_INVALID"
     economic_event_id = f"{station}|{local_date}"
@@ -224,6 +226,9 @@ def _card_candidate(card: Mapping[str, Any], boundary: datetime | None) -> tuple
         "shares": shares,
         "average_ask": average,
         "gross_book_cost_usd": gross,
+        "venue_minimum_shares": venue_minimum,
+        "entry_ask_levels_used": deepcopy(execution.get("levels_used")),
+        "entry_safe_minimum_contract": execution.get("safe_minimum_contract"),
         "entry_fee_usd": fee_usd,
         "entry_total_cost_usd": total,
         "full_control": full,
@@ -400,8 +405,76 @@ def process_lifecycle_event(
     return updated, receipt
 
 
+def _validate_evidence_classification_contract(
+    contract: Mapping[str, Any],
+) -> tuple[datetime, datetime, float, float]:
+    safety = _mapping(contract.get("safety"))
+    if not (
+        contract.get("schema_version") == "transition_v2_paper_evidence_classification_v1"
+        and contract.get("status") == "ACTIVE_REPORT_ONLY"
+        and contract.get("paper_state_rewritten") is False
+        and safety.get("trading_logic_changed") is False
+        and safety.get("entry_changed") is False
+        and safety.get("tp_changed") is False
+        and safety.get("live_trading_enabled") is False
+        and safety.get("real_orders_enabled") is False
+        and safety.get("risk_changed") is False
+        and safety.get("telegram_sent") is False
+    ):
+        raise ValueError("PAPER_EVIDENCE_CLASSIFICATION_CONTRACT_INVALID")
+    lifecycle_boundary = _time(contract.get("lifecycle_activation_boundary_utc"))
+    sizing_boundary = _time(contract.get("minimum_1usd_activation_boundary_utc"))
+    activation_window = _number(contract.get("activation_batch_window_seconds"))
+    maximum_gap = _number(contract.get("maximum_lifecycle_observation_gap_seconds"))
+    if (
+        lifecycle_boundary is None or sizing_boundary is None
+        or sizing_boundary <= lifecycle_boundary
+        or activation_window is None or activation_window <= 0
+        or maximum_gap is None or maximum_gap <= 0
+    ):
+        raise ValueError("PAPER_EVIDENCE_CLASSIFICATION_BOUNDARY_INVALID")
+    return lifecycle_boundary, sizing_boundary, activation_window, maximum_gap
+
+
+def _lifecycle_coverage(
+    position: Mapping[str, Any], evaluations: Iterable[Mapping[str, Any]],
+    *, maximum_gap_seconds: float,
+) -> dict[str, Any]:
+    position_id = str(position.get("position_id") or "")
+    token_id = str(position.get("token_id") or "")
+    entry_at = _time(position.get("book_captured_at_utc"))
+    exit_at = _time(_mapping(position.get("tp_exit_evidence")).get("book_captured_at_utc"))
+    clocks = sorted({
+        clock for row in evaluations
+        if str(row.get("position_id") or "") == position_id
+        and str(row.get("token_id") or "") == token_id
+        and row.get("status") == "PROVEN"
+        and (clock := _time(row.get("observed_at_utc"))) is not None
+        and entry_at is not None and clock >= entry_at
+        and (exit_at is None or clock <= exit_at)
+    })
+    gaps: list[float] = []
+    if entry_at is not None and clocks:
+        gaps.append((clocks[0] - entry_at).total_seconds())
+        gaps.extend((right - left).total_seconds() for left, right in zip(clocks, clocks[1:]))
+    if clocks and exit_at is not None:
+        gaps.append((exit_at - clocks[-1]).total_seconds())
+    maximum_observed_gap = max(gaps) if gaps else None
+    proven = bool(clocks) and maximum_observed_gap is not None and maximum_observed_gap <= maximum_gap_seconds
+    return {
+        "status": "PROVEN" if proven else "NEEDS_EVIDENCE",
+        "evaluation_count": len(clocks),
+        "first_evaluation_at_utc": clocks[0].isoformat() if clocks else None,
+        "last_evaluation_at_utc": clocks[-1].isoformat() if clocks else None,
+        "maximum_observed_gap_seconds": maximum_observed_gap,
+        "maximum_allowed_gap_seconds": maximum_gap_seconds,
+    }
+
+
 def build_proof_accounting(
     state: Mapping[str, Any], exclusions: Mapping[str, Any],
+    *, evidence_contract: Mapping[str, Any] | None = None,
+    lifecycle_evaluations: Iterable[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """Summarize paper evidence without treating semantic mismatches as proof.
 
@@ -457,7 +530,7 @@ def build_proof_accounting(
 
     included_rows = [row for key, row in positions.items() if key not in excluded]
     excluded_rows = [row for key, row in positions.items() if key in excluded]
-    return {
+    result = {
         "schema_version": "transition_v2_paper_proof_accounting_v1",
         "exclusion_contract_id": exclusions.get("contract_id"),
         "included": totals(included_rows),
@@ -466,6 +539,105 @@ def build_proof_accounting(
         "paper_state_mutations": 0,
         "live_order_mutations": 0,
     }
+    if evidence_contract is None:
+        return result
+
+    lifecycle_boundary, sizing_boundary, activation_window, maximum_gap = (
+        _validate_evidence_classification_contract(evidence_contract)
+    )
+    evaluation_rows = [dict(row) for row in lifecycle_evaluations if isinstance(row, Mapping)]
+    tiers: dict[str, list[dict[str, Any]]] = {
+        "legacy_partial": [],
+        "lifecycle_forward_pre_1usd": [],
+        "strict_post_boundary": [],
+        "post_boundary_needs_evidence": [],
+    }
+    position_evidence: list[dict[str, Any]] = []
+    for position_id, position in positions.items():
+        realized = _number(position.get("realized_paper_tp_usd"))
+        if realized is None:
+            continue
+        entry_at = _time(position.get("book_captured_at_utc"))
+        exit_evidence = _mapping(position.get("tp_exit_evidence"))
+        exit_at = _time(exit_evidence.get("book_captured_at_utc"))
+        semantic_eligible = position_id not in excluded
+        reasons: list[str] = []
+        coverage = _lifecycle_coverage(
+            position, evaluation_rows, maximum_gap_seconds=maximum_gap,
+        )
+        if entry_at is None or exit_at is None:
+            tier = "post_boundary_needs_evidence"
+            code = "POSITION_CLOCK_IDENTITY_MISSING"
+        elif entry_at < lifecycle_boundary:
+            tier = "legacy_partial"
+            activation_cutoff = lifecycle_boundary.timestamp() + activation_window
+            if exit_at.timestamp() <= activation_cutoff:
+                code = "PRE_LIFECYCLE_ACTIVATION_BATCH"
+            else:
+                code = "LIFECYCLE_START_GAP"
+        elif entry_at < sizing_boundary:
+            tier = "lifecycle_forward_pre_1usd"
+            code = "LIFECYCLE_FORWARD_PRE_MIN_1USD_BOUNDARY"
+            if coverage["status"] != "PROVEN":
+                reasons.append("CONTINUOUS_LIFECYCLE_UNPROVEN")
+        else:
+            if not semantic_eligible:
+                reasons.append("SEMANTIC_PROOF_EXCLUDED")
+            if position.get("entry_safe_minimum_contract") != "GROSS_COST_GTE_1USD_AND_ORDER_MIN_SIZE":
+                reasons.append("ENTRY_MINIMUM_CONTRACT_NOT_PRESERVED")
+            if not position.get("entry_ask_levels_used"):
+                reasons.append("ENTRY_ASK_LEVELS_NOT_PRESERVED")
+            if _number(position.get("gross_book_cost_usd")) is None or float(position.get("gross_book_cost_usd") or 0) < 1.0 - 1e-9:
+                reasons.append("ENTRY_GROSS_BELOW_1USD")
+            if not exit_evidence.get("book_hash") or not exit_evidence.get("levels_used"):
+                reasons.append("EXACT_BID_EXIT_EVIDENCE_INCOMPLETE")
+            if coverage["status"] != "PROVEN":
+                reasons.append("CONTINUOUS_LIFECYCLE_UNPROVEN")
+            if reasons:
+                tier, code = "post_boundary_needs_evidence", reasons[0]
+            else:
+                tier, code = "strict_post_boundary", "STRICT_FORWARD_TP_PROVEN"
+        row = {
+            "position_id": position_id,
+            "station": position.get("station"),
+            "local_date": position.get("local_date"),
+            "entry_at_utc": entry_at.isoformat() if entry_at else None,
+            "exit_at_utc": exit_at.isoformat() if exit_at else None,
+            "realized_paper_tp_usd": realized,
+            "evidence_tier": tier.upper(),
+            "reason_code": code,
+            "additional_reasons": reasons,
+            "semantic_profit_proof_eligible": semantic_eligible,
+            "lifecycle_coverage": coverage,
+        }
+        tiers[tier].append(row)
+        position_evidence.append(row)
+
+    def tier_totals(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
+        values = [float(row.get("realized_paper_tp_usd") or 0.0) for row in rows]
+        without_largest = sum(values) - max(values) if values else 0.0
+        return {
+            "realized_paper_tp_count": len(rows),
+            "realized_paper_tp_usd": sum(values),
+            "realized_paper_tp_without_largest_usd": without_largest,
+        }
+
+    result["evidence_classification"] = {
+        "schema_version": "transition_v2_paper_evidence_classification_report_v1",
+        "contract_id": evidence_contract.get("contract_id"),
+        "lifecycle_activation_boundary_utc": lifecycle_boundary.isoformat(),
+        "minimum_1usd_activation_boundary_utc": sizing_boundary.isoformat(),
+        "legacy_partial_tp": tier_totals(tiers["legacy_partial"]),
+        "lifecycle_forward_pre_1usd_tp": tier_totals(tiers["lifecycle_forward_pre_1usd"]),
+        "strict_post_boundary_tp": tier_totals(tiers["strict_post_boundary"]),
+        "post_boundary_needs_evidence_tp": tier_totals(tiers["post_boundary_needs_evidence"]),
+        "positions": sorted(position_evidence, key=lambda row: (str(row["entry_at_utc"]), row["position_id"])),
+        "strict_profit_claim_allowed": bool(tiers["strict_post_boundary"]),
+        "historical_state_rewritten": False,
+        "paper_state_mutations": 0,
+        "live_order_mutations": 0,
+    }
+    return result
 
 
 def run_disabled_canaries(

@@ -90,6 +90,8 @@ def test_systemd_units_are_bounded_and_use_versioned_contract() -> None:
 
     assert "run_transition_natural_paper_bridge_v1.py" in service
     assert "transition_v2_natural_paper_bridge_multi_v1.json" in service
+    assert "--evidence-classification" in service
+    assert "transition_v2_paper_evidence_classification_v1.json" in service
     assert "MemoryMax=128M" in service
     assert "CPUQuota=10%" in service
     assert "cards.jsonl" in path_unit

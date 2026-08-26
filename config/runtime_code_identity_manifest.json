@@ -23,7 +23,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "3698f9a5facd600f9a63b4e6e2b83dcb7bd83d5f9f1bdeb78ec599b2bb3ddc3c"
+      "sha256": "c5cbf3619ba98d34196a636dc94881208f0696f828902c343fa2f172529362d6"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -92,6 +92,10 @@
     {
       "path": "config/transition_v2_owner_blocked_shadow_v1.json",
       "sha256": "c5c2c85dfcdd8349137d77c586e4539f6775bb83461153a1f0dbaff2fad266f5"
+    },
+    {
+      "path": "config/transition_v2_paper_evidence_classification_v1.json",
+      "sha256": "8730a9936764d629c884fc8665de4e8e1a91d47feff329fe7add60a4cf89122f"
     },
     {
       "path": "config/transition_v2_paper_proof_exclusions_v1.json",
@@ -229,7 +233,7 @@
     },
     {
       "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "d1991107465bee81765a981326fc7f0bfac328ab351fa35a700660f42f125414"
+      "sha256": "cc982f0dede0360b4147007e8ce11d22786d88c1844b4e7fa298a19dc0c98a5a"
     },
     {
       "path": "core/transition_natural_paper_lifecycle_v1.py",
@@ -702,7 +706,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.service",
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
-      "sha256": "ae0a3a635c1ca4d6cc1801c039954fc274781319f5bbdbf4ab78f1a7fe52d20e"
+      "sha256": "ff27542355b926409fec8bde465af53bede7605258285464a5541c48c18678a7"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.timer",
@@ -1204,7 +1208,7 @@
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",
-      "sha256": "fdcf7667e4169c4fce6400b82920d71d7befee8892b05df7b18320c5dcf6acb0"
+      "sha256": "ff88341f30ce8301aad263bd14d999b2b47898ca9d8dfa8c9d629043241530f7"
     },
     {
       "path": "work/run_transition_natural_paper_lifecycle_v1.py",
