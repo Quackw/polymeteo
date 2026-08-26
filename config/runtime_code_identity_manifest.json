@@ -23,7 +23,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "49fb60da5d619d9e08c934c43a1aeda3021e58447350b314a93c470cbc7982b3"
+      "sha256": "0cc29806a1dc547130436d735c06f23fd43780d4fb51beb7d6928507ffd24287"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -562,7 +562,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-source-lead-causal-model-v1.service",
       "path": "deploy/systemd/weather-source-lead-causal-model-v1.service",
-      "sha256": "ca54e6e3845f2de709ed963ce00fafe3c02d1b9ff3e60462d153e9f3fe92ee05"
+      "sha256": "c76356bf4c938a21d05840d57c53d306f5234c0115d45494d7f116e109fdc7c3"
     },
     {
       "installed_path": "/etc/systemd/system/weather-source-lead-causal-model-v1.timer",

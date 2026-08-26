@@ -686,7 +686,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-lead-causal-model-v1.service",
-      "sha256": "ca54e6e3845f2de709ed963ce00fafe3c02d1b9ff3e60462d153e9f3fe92ee05"
+      "sha256": "c76356bf4c938a21d05840d57c53d306f5234c0115d45494d7f116e109fdc7c3"
     },
     {
       "path": "deploy/systemd/weather-source-lead-causal-model-v1.timer",

@@ -20,6 +20,8 @@ def test_causal_model_producer_is_isolated_and_timers_are_deterministic() -> Non
     consumer_timer = (ROOT / "deploy/systemd/weather-source-lead-shadow-v1.timer").read_text()
     assert "atomic_probability_passport/latest.json" in service
     assert "weather_source_authority_audit_v1/latest.json" in service
+    assert "transition_trading_v2_shadow_model_registry_v1.json" in service
+    assert "transition_trading_v2_frozen_history_profiles_v1.json" in service
     assert "source_lead_causal_model_v1" in service
     assert "live" not in service.lower()
     assert "After=" not in service
