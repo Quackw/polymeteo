@@ -1,5 +1,29 @@
 # Current Handoff
 
+## 2026-08-26 — Transition delivery natural proof and post-peak topology repair
+
+- Новая transition identity получила естественное forward-доказательство:
+  `3 atomic -> 3 requests -> 3 cards`, delivery gaps `0`. LLBG `33->34`
+  полностью доказал exact-token, model, causal book и $1 VWAP execution, но
+  был корректно отклонён из-за уже существующего station-day owner. LTFM и
+  UUWW завершились видимыми `NO_EVIDENCE`, а не потерей кандидата.
+- Устранён настоящий topology RED: post-peak observer читал airport journal,
+  но audit ошибочно считал `--journal-dir` его writable output; сам observer и
+  source-lead causal-model также не имели зарегистрированной роли.
+- Boundary: `POST_PEAK_TOPOLOGY_OWNERSHIP_V1_20260826T145000Z`. Server68:
+  topology `119/119 PROVEN`, canonical entrypoints `128/128`, shared writers
+  `0`, runtime identity `282/282`, failed units `0`, BROKEN health invariants
+  `0`. Paper health остаётся честно `NEEDS_EVIDENCE` из-за выборки/settlement.
+- Post-peak shadow: `50 cases / 7 confirmed / 27 executable pre-confirmation /
+  0 settled`; интересный forward signal, прибыль ещё не доказана.
+- Paper state hash неизменен; owners/positions `48/48`, new entries `0`, live
+  mutations `0`. Tests: `58 passed`; full suite `6252 passed`, `29 skipped`,
+  `180` subtests. Backup:
+  `/opt/weather-hunt/backups/post-peak-topology-repair-v1-20260826T145000Z`.
+- Live, orders, risk, Telegram, model, sizing, TP and historical PnL unchanged.
+- Proof: `docs/POST_PEAK_TOPOLOGY_OWNERSHIP_REPAIR_V1_2026-08-26.md` and
+  `docs/TRANSITION_EVENT_DELIVERY_REPAIR_V1_2026-08-26.md`.
+
 ## 2026-08-26 — WeatherBuck legacy portfolio audit V1
 
 - Read-only snapshot proved `1146` ledger rows but only `996` unique position
