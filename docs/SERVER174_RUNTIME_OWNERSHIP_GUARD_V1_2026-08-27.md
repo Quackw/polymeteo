@@ -1,8 +1,10 @@
 # Server174 Runtime Ownership Guard V1 — 2026-08-27
 
 Status: `PROVEN` for code-root orientation and resource-radar ownership;
-`PARTIAL` for whole-host scheduler ownership until the root crontab is covered
-by a canonical topology audit or migrated one job at a time.
+`ACTIVE_RESOURCE_WARNING` for sustained logical reads observed by the first
+natural timer cycle; `PARTIAL` for whole-host scheduler ownership until the
+root crontab is covered by a canonical topology audit or migrated one job at a
+time.
 
 Boundary: `SERVER174_RUNTIME_OWNERSHIP_GUARD_V1_20260827T065600Z`.
 
@@ -56,6 +58,12 @@ No existing runtime file was overwritten.
   `330ec12eda0ac5f2ac3698b4b73e7ecea6059d72d7cdb99f31f729b2abff6f58`.
 - First Server174 radar canary: exit `0/SUCCESS`, report status `ok`, alerts
   `0`; executor active, restarts `0`, memory about `444 MiB`.
+- First natural timer cycle at `2026-08-27T07:02:19Z`: service still
+  `0/SUCCESS`, executor active with restarts `0`, but the radar correctly
+  reported `logical_read_rate_above_15MiB_per_sec` at about `17.76 MiB/s`.
+  This warning is not suppressed or reclassified as green. Memory remained
+  bounded at about `475 MiB`, and the runtime memory-maintenance pass released
+  about `63 MiB` normally.
 - Installed script/service/timer hashes exactly matched Git.
 - Server68 radar timer: `disabled/inactive`; refreshed topology:
   `120/120 PROVEN`, shared writers `0`, retired reactivations `0`, failed-last-run
@@ -77,6 +85,9 @@ No existing runtime file was overwritten.
   enumerated; the new orientation guard prevents treating it as active code.
 - Server68 still has three large evidence journals. Their bounded archive
   policy should be handled separately without touching live station-day data.
+- Server174's sustained logical-read alert needs a separate file/socket-level
+  I/O trace. Do not hide it by raising the radar threshold; identify the read
+  source before changing runtime code.
 - Splitting the 16,586-line executor monolith is deferred until the frozen
   evidence target reaches 3–5 strict completed trades and 30 independent
   station-days.
