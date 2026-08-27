@@ -146,8 +146,7 @@ SERVER68_SCHEDULER_CLOSURE = {
     "deploy/systemd/weather-temperature-ladder-books.service.d/75-station-max-jump-source-bridge.conf",
     "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
     "deploy/systemd/polymeteo-deadman-68.service",
-    "ops/polymeteo/systemd/weather-edge-lab.timer",
-    "ops/polymeteo/systemd/weather-weatherbuck-v2.timer",
+    "deploy/systemd/weather-edge-lab.timer",
 }
 
 

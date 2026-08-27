@@ -42,6 +42,8 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
     sealed = targets["missed_opportunity_sealed_ledgers"]
     assert sealed["glob"] == "ledger.sealed.*.jsonl"
     assert sealed["mode"] == "gzip_in_place"
+    assert targets["degree_transition_accounting_sealed_ledgers"]["glob"] == "journal.sealed.*.jsonl"
+    assert targets["flip_paper_sealed_ledgers"]["glob"] == "flip_paper_journal.sealed.*.jsonl"
     observations = targets["weather_architecture_repair_observations"]
     assert observations["date_regex"].startswith("observations_")
     assert observations["hot_days"] == 1

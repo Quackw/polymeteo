@@ -88,7 +88,10 @@ ALLOWLIST: tuple[str, ...] = (
     "compatibility",
     "schemas",
     "config",
-    "ops/polymeteo/systemd",
+    # All deployable units have one canonical source.  The ops tree contains
+    # only the legacy prod/staging deployment examples and must never shadow
+    # Server68 units from deploy/systemd.
+    "deploy/systemd",
     "scripts/monte_carlo_lite.py",
     "scripts/quant_memory_core.py",
     "scripts/trade_ledger.py",

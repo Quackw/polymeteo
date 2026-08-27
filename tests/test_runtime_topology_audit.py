@@ -7,8 +7,10 @@ from work.audit_runtime_topology import (
     classify,
     effective_exec_lines,
     inspect_unit,
+    inspect_supervisor_graph,
     load_canonical_entrypoints,
     load_retired_units,
+    load_supervisor_entrypoints,
     inferred_source_write_targets,
     load_snapshot,
     owned_write_targets,
@@ -257,9 +259,11 @@ def test_direct_service_row_has_no_fake_timer(monkeypatch) -> None:
             "systemctl", "show", "weather-hunt.service", "-p", "MemoryPeak",
             "-p", "MemoryMax", "-p", "Result", "-p", "ExecMainStatus",
             "-p", "ActiveState", "-p", "SubState", "-p", "NRestarts",
+            "-p", "ControlGroup",
         ): (
             "MemoryPeak=100\nMemoryMax=200\nResult=success\nExecMainStatus=0\n"
             "ActiveState=active\nSubState=running\nNRestarts=0\n"
+            "ControlGroup=/system.slice/weather-hunt.service\n"
         ),
         (
             "systemctl", "show", "weather-hunt.service", "-p", "FragmentPath",
@@ -281,6 +285,79 @@ def test_direct_service_row_has_no_fake_timer(monkeypatch) -> None:
     assert result["timer"] is None
     assert result["active_state"] == "active"
     assert result["restart_count"] == 0
+    assert result["control_group"] == "/system.slice/weather-hunt.service"
+
+
+def test_supervisor_graph_requires_every_literal_child_to_be_registered(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "work").mkdir()
+    controller = tmp_path / "work" / "controller.py"
+    child = tmp_path / "work" / "child.py"
+    controller.write_text('run("child.py")\nrun("missing.py")\n', encoding="utf-8")
+    child.write_text("print('child')\n", encoding="utf-8")
+    graph = {
+        "root_entrypoint": "work/controller.py",
+        "controller_entrypoints": ["work/controller.py"],
+        "entrypoints": {
+            "work/child.py": hashlib.sha256(child.read_bytes()).hexdigest(),
+        },
+    }
+
+    result = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": []},
+        tmp_path,
+        graph,
+    )
+
+    assert result["status"] == "BROKEN"
+    assert result["unresolved_literal_references"] == ["missing.py"]
+
+
+def test_supervisor_graph_detects_runtime_child_hash_drift(tmp_path: Path) -> None:
+    (tmp_path / "work").mkdir()
+    controller = tmp_path / "work" / "controller.py"
+    child = tmp_path / "work" / "child.py"
+    controller.write_text('run("child.py")\n', encoding="utf-8")
+    child.write_text("print('current')\n", encoding="utf-8")
+    graph = {
+        "root_entrypoint": "work/controller.py",
+        "controller_entrypoints": ["work/controller.py"],
+        "entrypoints": {
+            "work/child.py": hashlib.sha256(b"print('expected')\n").hexdigest(),
+        },
+    }
+
+    result = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": [["python3", str(child)]]},
+        tmp_path,
+        graph,
+    )
+
+    assert result["status"] == "BROKEN"
+    assert result["identity_failures"][0]["state"] == "HASH_MISMATCH"
+    assert result["runtime_process_failures"][0]["hash_match"] is False
+
+
+def test_canonical_supervisor_manifest_closes_all_declared_children() -> None:
+    root = Path(__file__).resolve().parents[1]
+    graphs = load_supervisor_entrypoints(
+        root / "config/runtime_supervisor_entrypoints_manifest_v1.json"
+    )
+
+    result = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": []},
+        root,
+        graphs["weather-hunt.service"],
+    )
+
+    assert result["status"] == "PROVEN"
+    assert result["expected_entrypoints"] == 62
+    assert result["matched_entrypoints"] == 62
+    assert result["unresolved_literal_references"] == []
 
 
 def test_forward_score_consumes_v12_journal_without_claiming_writer_ownership() -> None:
@@ -634,7 +711,7 @@ def test_heavy_derived_shadow_jobs_use_separate_minutes() -> None:
         ).read_text(encoding="utf-8"),
         "hybrid": (
             root
-            / "ops/polymeteo/systemd/weather-weatherbuck-market-hybrid.timer"
+            / "deploy/systemd/weather-weatherbuck-market-hybrid.timer"
         ).read_text(encoding="utf-8"),
         "b06": (
             root / "deploy/systemd/weather-b06-source-lag-shadow.timer"
@@ -653,7 +730,7 @@ def test_server68_cpu_relief_keeps_critical_peak_bounded_and_prioritized() -> No
         root / "deploy/systemd/weather-peak-timing-shadow.service"
     ).read_text(encoding="utf-8")
     edge_timer = (
-        root / "ops/polymeteo/systemd/weather-edge-lab.timer"
+        root / "deploy/systemd/weather-edge-lab.timer"
     ).read_text(encoding="utf-8")
 
     assert "CPUQuota=10%" in service

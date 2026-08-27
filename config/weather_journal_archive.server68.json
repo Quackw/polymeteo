@@ -32,6 +32,22 @@
       "min_age_hours": 0.25
     },
     {
+      "name": "degree_transition_accounting_sealed_ledgers",
+      "directory": "outputs/degree_transition_accounting_shadow_v7",
+      "glob": "journal.sealed.*.jsonl",
+      "mode": "gzip_in_place",
+      "preserve_conflicting_source": true,
+      "min_age_hours": 0.25
+    },
+    {
+      "name": "flip_paper_sealed_ledgers",
+      "directory": "outputs",
+      "glob": "flip_paper_journal.sealed.*.jsonl",
+      "mode": "gzip_in_place",
+      "preserve_conflicting_source": true,
+      "min_age_hours": 0.25
+    },
+    {
       "name": "temperature_ladder_books",
       "directory": "outputs/temperature_ladder_books",
       "glob": "books_*.jsonl",

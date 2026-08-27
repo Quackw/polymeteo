@@ -23,6 +23,16 @@ def test_registry_has_canonical_runtime_targets() -> None:
     assert registry["canonical_local_repo"] == "/Users/mac/Projects/polymeteo"
     assert registry["targets"]["server68"]["ssh_host"] == "68.183.9.4"
     assert registry["targets"]["server68"]["runtime_path"] == "/opt/weather-hunt/new-chat"
+    assert registry["targets"]["server68"]["active_code_path"] == "/opt/weather-hunt/new-chat"
+    assert registry["targets"]["server68"]["active_code_parent"] == "/opt/weather-hunt/releases"
+    assert registry["targets"]["server68"]["shared_state_paths"] == [
+        "/opt/weather-hunt/state/server68",
+    ]
+    assert registry["targets"]["server68"]["scheduler_surfaces"] == [
+        "systemd",
+        "supervisor_subprocess_graph",
+    ]
+    assert registry["targets"]["server68"]["pnl_authority"] is True
     assert registry["targets"]["server174"]["ssh_host"] == "174.138.0.113"
     assert registry["targets"]["server174"]["runtime_path"] == "/opt/polymeteo_executor"
     assert registry["targets"]["server174"]["active_code_path"] == "/opt/polymeteo_releases/current"
@@ -67,6 +77,8 @@ def test_probe_is_read_only_and_checks_required_directories() -> None:
 
     assert "test -d /opt/weather-hunt/new-chat" in probe
     assert "test -d /opt/weather-hunt/new-chat/outputs" in probe
+    assert "readlink -f /opt/weather-hunt/new-chat" in probe
+    assert "readlink -f /opt/weather-hunt/state/server68" in probe
     assert "hostname" in probe
     assert all(word not in probe for word in (" rm ", "systemctl restart", "kill ", "reboot"))
 
@@ -89,6 +101,8 @@ def test_verify_target_reports_confirmed_identity(mock_run) -> None:
         "ubuntu-weather-68\n"
         "2026-07-24T11:30:00Z\n"
         "/opt/weather-hunt/new-chat\n"
+        "/opt/weather-hunt/releases/20260817T2022Z\n"
+        "/opt/weather-hunt/state/server68\n"
     )
     mock_run.return_value.stderr = ""
     target = load_registry(REGISTRY_PATH)["targets"]["server68"]
@@ -99,6 +113,11 @@ def test_verify_target_reports_confirmed_identity(mock_run) -> None:
     assert result["ssh_host"] == "68.183.9.4"
     assert result["remote_hostname"] == "ubuntu-weather-68"
     assert result["confirmed_runtime_path"] == "/opt/weather-hunt/new-chat"
+    assert result["resolved_active_code_path"] == "/opt/weather-hunt/releases/20260817T2022Z"
+    assert result["resolved_shared_state_paths"] == [
+        "/opt/weather-hunt/state/server68",
+    ]
+    assert result["pnl_authority"] is True
 
 
 @patch("scripts.verify_runtime_orientation.subprocess.run")

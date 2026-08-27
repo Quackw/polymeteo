@@ -43,6 +43,8 @@ FILE_POLICIES = {
     "runtime/polymeteo_minute_cycles.jsonl": 100 * 1024 * 1024,
     "runtime/polymeteo_minute_alerts.jsonl": 100 * 1024 * 1024,
     "logs/runtime.log": 100 * 1024 * 1024,
+    "reports/analysis/weather_brain_truth_audit.json": 250 * 1024 * 1024,
+    "reports/analysis/weather_brain_truth_audit.csv": 250 * 1024 * 1024,
 }
 
 STATUS_RANK = {"ok": 0, "watch": 1, "warning": 2, "critical": 3}
@@ -182,6 +184,7 @@ def classify_file(row: Mapping[str, Any]) -> tuple[str, list[str]]:
     size = safe_int(row.get("size_bytes"))
     limit = max(1, safe_int(row.get("limit_bytes"), 1))
     growth_day = row.get("projected_growth_bytes_per_day")
+    rewrite_day = row.get("projected_rewrite_bytes_per_day")
     reasons = []
     status = "ok"
     if size >= limit * 2:
@@ -196,6 +199,12 @@ def classify_file(row: Mapping[str, Any]) -> tuple[str, list[str]]:
     elif growth_day is not None and growth_day >= 250 * 1024 * 1024:
         status = max((status, "warning"), key=STATUS_RANK.get)
         reasons.append("projected_growth_above_250MiB_per_day")
+    if rewrite_day is not None and rewrite_day >= 5 * 1024 * 1024 * 1024:
+        status = "critical"
+        reasons.append("projected_rewrite_above_5GiB_per_day")
+    elif rewrite_day is not None and rewrite_day >= 1024 * 1024 * 1024:
+        status = max((status, "warning"), key=STATUS_RANK.get)
+        reasons.append("projected_rewrite_above_1GiB_per_day")
     return status, reasons
 
 
@@ -252,9 +261,17 @@ def collect_files(previous: Mapping[str, Any], elapsed_sec: float) -> list[dict[
     rows = []
     for relative, path, limit in iter_file_targets():
         size = path.stat().st_size if path.exists() else 0
+        mtime_ns = path.stat().st_mtime_ns if path.exists() else 0
         old = previous_files.get(relative) if isinstance(previous_files.get(relative), Mapping) else {}
         slope_elapsed = elapsed_sec if elapsed_sec >= MIN_SLOPE_INTERVAL_SEC else 0.0
         growth_rate = rate_per_second(size, safe_int(old.get("size_bytes")), slope_elapsed)
+        rewritten = bool(
+            slope_elapsed
+            and mtime_ns
+            and safe_int(old.get("mtime_ns"))
+            and mtime_ns != safe_int(old.get("mtime_ns"))
+        )
+        rewrite_rate = (size / slope_elapsed) if rewritten else None
         row = {
             "path": relative,
             "exists": path.exists(),
@@ -262,6 +279,9 @@ def collect_files(previous: Mapping[str, Any], elapsed_sec: float) -> list[dict[
             "limit_bytes": limit,
             "growth_bytes_per_sec": None if growth_rate is None else round(growth_rate, 2),
             "projected_growth_bytes_per_day": None if growth_rate is None else round(growth_rate * 86400, 2),
+            "mtime_ns": mtime_ns,
+            "rewrite_detected": rewritten,
+            "projected_rewrite_bytes_per_day": None if rewrite_rate is None else round(rewrite_rate * 86400, 2),
         }
         row["status"], row["reasons"] = classify_file(row)
         rows.append(row)
@@ -301,16 +321,18 @@ def render_markdown(payload: Mapping[str, Any]) -> str:
             "",
             "## Files",
             "",
-            "| path | status | size MiB | limit MiB | projected MiB/day |",
-            "|---|---|---:|---:|---:|",
+            "| path | status | size MiB | limit MiB | growth MiB/day | rewrite MiB/day |",
+            "|---|---|---:|---:|---:|---:|",
         ]
     )
     for row in payload.get("files") or []:
         growth = row.get("projected_growth_bytes_per_day")
+        rewrite = row.get("projected_rewrite_bytes_per_day")
         lines.append(
             f"| `{row.get('path')}` | {row.get('status')} | {mib(row.get('size_bytes'))} | "
             f"{mib(row.get('limit_bytes'))} | "
-            f"{'' if growth is None else round(float(growth) / 1024 / 1024, 2)} |"
+            f"{'' if growth is None else round(float(growth) / 1024 / 1024, 2)} | "
+            f"{'' if rewrite is None else round(float(rewrite) / 1024 / 1024, 2)} |"
         )
     alerts = payload.get("alerts") or []
     lines.extend(["", "## Alerts", ""])
@@ -333,7 +355,10 @@ def build_state(timestamp: float, units: Iterable[Mapping[str, Any]], files: Ite
             for row in units
         },
         "files": {
-            str(row.get("path")): {"size_bytes": row.get("size_bytes")}
+            str(row.get("path")): {
+                "size_bytes": row.get("size_bytes"),
+                "mtime_ns": row.get("mtime_ns"),
+            }
             for row in files
         },
     }

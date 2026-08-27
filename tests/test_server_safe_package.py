@@ -27,6 +27,8 @@ class ServerSafePackageTests(TestCase):
             self.assertFalse((output_dir / ".git").exists())
             self.assertFalse((output_dir / "project_trading.py").exists())
             self.assertFalse((output_dir / "project_manual_trading_operator_console.py").exists())
+            self.assertTrue((output_dir / "deploy/systemd/weather-paper-evidence-health.service").exists())
+            self.assertFalse((output_dir / "ops/polymeteo/systemd").exists())
             root_markdown = sorted(path.name for path in output_dir.glob("*.md"))
             self.assertEqual(["SERVER_SAFE_MANIFEST.md"], root_markdown)
 

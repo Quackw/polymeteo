@@ -155,6 +155,17 @@ APPROVED_OPERATOR_NOTIFICATION_SERVICES = {
     "weather-paper-operator-digest.service",
 }
 
+
+def sha256_path(path: Path) -> str | None:
+    try:
+        digest = hashlib.sha256()
+        with path.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError:
+        return None
+
 EXECUTOR_CONTRACTS: dict[str, dict[str, Any]] = {
     "weather-degree-transition-prospective-shadow.service": {
         "model_version": "v9",
@@ -181,7 +192,7 @@ EXECUTOR_CONTRACTS: dict[str, dict[str, Any]] = {
 EXTERNAL_ENTRYPOINT_CONTRACTS: dict[str, dict[str, str]] = {
     "polymeteo-resource-growth-radar.service": {
         "path": "/opt/polymeteo_executor/scripts/resource_growth_radar.py",
-        "sha256": "50dd2f9b0761fd1dc90a4c5a0f0167f47279c5eabc2e512269a7decdb0bdfd84",
+        "sha256": "a27d4ffb33c292c6176393dc6fb49e5044ecba6c668caaf038d6e138701b8c52",
         "authority": "READ_ONLY_RESOURCE_OBSERVER",
     },
 }
@@ -249,6 +260,8 @@ def systemd_service_row(
         "SubState",
         "-p",
         "NRestarts",
+        "-p",
+        "ControlGroup",
     ).splitlines():
         key, separator, value = property_line.partition("=")
         if separator:
@@ -277,8 +290,41 @@ def systemd_service_row(
         "restart_count": int(runtime_properties["NRestarts"])
         if runtime_properties.get("NRestarts", "").isdigit()
         else None,
+        "control_group": runtime_properties.get("ControlGroup") or None,
+        "runtime_process_commands": cgroup_process_commands(
+            runtime_properties.get("ControlGroup") or ""
+        ),
         "recent_kernel_oom_events_24h": recent_oom_counts.get(service, 0),
     }
+
+
+def cgroup_process_commands(control_group: str) -> list[list[str]]:
+    """Return argv for every process owned by one systemd service cgroup.
+
+    This closes the supervisor blind spot: validating only ``ExecStart`` does
+    not prove Python entrypoints spawned later with ``subprocess``.
+    """
+
+    if not control_group.startswith("/") or ".." in Path(control_group).parts:
+        return []
+    procs = Path("/sys/fs/cgroup") / control_group.lstrip("/") / "cgroup.procs"
+    try:
+        pids = sorted({int(value) for value in procs.read_text().split()})
+    except (OSError, ValueError):
+        return []
+    commands: list[list[str]] = []
+    for pid in pids:
+        try:
+            argv = [
+                value.decode("utf-8", errors="replace")
+                for value in (Path("/proc") / str(pid) / "cmdline").read_bytes().split(b"\0")
+                if value
+            ]
+        except OSError:
+            continue
+        if argv:
+            commands.append(argv)
+    return commands
 
 
 def systemd_snapshot() -> list[dict[str, Any]]:
@@ -376,6 +422,129 @@ def load_retired_units(path: Path) -> set[str]:
             if unit:
                 retired.add(unit)
     return retired
+
+
+def load_supervisor_entrypoints(path: Path) -> dict[str, dict[str, Any]]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    services = payload.get("services") if isinstance(payload, dict) else None
+    if not isinstance(services, dict):
+        raise ValueError("supervisor entrypoint manifest must contain services")
+    result: dict[str, dict[str, Any]] = {}
+    for service, raw in services.items():
+        if not isinstance(raw, dict):
+            raise ValueError(f"invalid supervisor graph for {service}")
+        entries = raw.get("entrypoints")
+        controllers = raw.get("controller_entrypoints")
+        if not isinstance(entries, list) or not isinstance(controllers, list):
+            raise ValueError(f"supervisor graph {service} lacks entries/controllers")
+        normalized: dict[str, str] = {}
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ValueError(f"invalid supervisor entry for {service}")
+            relative = str(entry.get("path") or "").strip().lstrip("/")
+            digest = str(entry.get("sha256") or "").strip().lower()
+            if not relative or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError(f"invalid supervisor entry identity for {service}")
+            normalized[relative] = digest
+        result[str(service)] = {
+            **raw,
+            "entrypoints": normalized,
+            "controller_entrypoints": [str(value).strip().lstrip("/") for value in controllers],
+        }
+    return result
+
+
+def inspect_supervisor_graph(
+    service: str,
+    row: dict[str, Any],
+    project_root: Path,
+    graph: dict[str, Any],
+) -> dict[str, Any]:
+    expected = graph.get("entrypoints") if isinstance(graph.get("entrypoints"), dict) else {}
+    controllers = graph.get("controller_entrypoints") or []
+    identities: list[dict[str, Any]] = []
+    basename_index: dict[str, list[str]] = defaultdict(list)
+    for relative, expected_digest in sorted(expected.items()):
+        path = project_root / relative
+        actual_digest = sha256_path(path) if path.is_file() else None
+        identities.append(
+            {
+                "path": relative,
+                "present": path.is_file(),
+                "expected_sha256": expected_digest,
+                "actual_sha256": actual_digest,
+                "state": "MATCH" if actual_digest == expected_digest else "MISSING" if actual_digest is None else "HASH_MISMATCH",
+            }
+        )
+        basename_index[Path(relative).name].append(relative)
+
+    literal_refs: set[str] = set()
+    missing_controllers: list[str] = []
+    for relative in controllers:
+        path = project_root / relative
+        if not path.is_file():
+            missing_controllers.append(relative)
+            continue
+        literal_refs.update(re.findall(r"[A-Za-z0-9_]+\.py", path.read_text(encoding="utf-8", errors="replace")))
+    unresolved_literals = sorted(
+        name for name in literal_refs if len(basename_index.get(name, [])) != 1
+    )
+
+    runtime_entrypoints: list[dict[str, Any]] = []
+    root_resolved = project_root.resolve()
+    for argv in row.get("runtime_process_commands") or []:
+        for value in argv:
+            if not str(value).endswith(".py"):
+                continue
+            path = Path(str(value))
+            try:
+                relative = str(path.resolve().relative_to(root_resolved))
+            except (OSError, ValueError):
+                relative = None
+            expected_digest = expected.get(relative or "")
+            if relative == str(graph.get("root_entrypoint") or ""):
+                expected_digest = sha256_path(project_root / relative)
+            actual_digest = sha256_path(path) if path.is_file() else None
+            runtime_entrypoints.append(
+                {
+                    "argv_path": str(value),
+                    "relative_path": relative,
+                    "registered": bool(expected_digest),
+                    "hash_match": bool(expected_digest and actual_digest == expected_digest),
+                    "actual_sha256": actual_digest,
+                }
+            )
+
+    mismatches = [item for item in identities if item["state"] != "MATCH"]
+    runtime_unregistered = [
+        item for item in runtime_entrypoints if not item["registered"] or not item["hash_match"]
+    ]
+    status = "PROVEN" if not (mismatches or missing_controllers or unresolved_literals or runtime_unregistered) else "BROKEN"
+    inferred_targets = sorted(
+        {
+            target
+            for relative in expected
+            for target in inferred_source_write_targets(
+                (project_root / relative).read_text(encoding="utf-8", errors="replace")
+                if (project_root / relative).is_file()
+                else "",
+                f"python {project_root / relative}",
+            )
+        }
+    )
+    return {
+        "service": service,
+        "status": status,
+        "expected_entrypoints": len(expected),
+        "matched_entrypoints": sum(item["state"] == "MATCH" for item in identities),
+        "literal_references": len(literal_refs),
+        "unresolved_literal_references": unresolved_literals,
+        "missing_controllers": missing_controllers,
+        "identity_failures": mismatches,
+        "runtime_process_entrypoints": runtime_entrypoints,
+        "runtime_process_failures": runtime_unregistered,
+        "inferred_write_targets": inferred_targets,
+    }
 
 
 def classify(service: str) -> str:
@@ -511,6 +680,7 @@ def inspect_unit(
     project_root: Path,
     read_source: Callable[[Path], str] | None = None,
     canonical_entrypoints: dict[str, str] | None = None,
+    supervisor_graphs: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     service = str(row.get("service") or "")
     commands = [
@@ -668,6 +838,17 @@ def inspect_unit(
     elif isinstance(exec_main_status, int) and exec_main_status != 0:
         state = "BROKEN"
         reasons.append("last_service_exit_status_nonzero")
+    supervisor_graph = None
+    if supervisor_graphs is not None and service in supervisor_graphs:
+        supervisor_graph = inspect_supervisor_graph(
+            service,
+            row,
+            project_root,
+            supervisor_graphs[service],
+        )
+        if supervisor_graph["status"] != "PROVEN":
+            state = "BROKEN"
+            reasons.append("recursive_supervisor_entrypoint_closure_broken")
     return {
         **row,
         "role": role,
@@ -688,6 +869,7 @@ def inspect_unit(
         "executor_contract": executor_contract,
         "external_side_effects_allowed": unsafe_enabled or approved_notification,
         "telegram_dry_run": dry_run if telegram_named else None,
+        "supervisor_graph": supervisor_graph,
     }
 
 
@@ -696,12 +878,14 @@ def build_report(
     project_root: Path,
     canonical_entrypoints: dict[str, str] | None = None,
     retired_units: set[str] | None = None,
+    supervisor_graphs: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     inspected = [
         inspect_unit(
             row,
             project_root,
             canonical_entrypoints=canonical_entrypoints,
+            supervisor_graphs=supervisor_graphs,
         )
         for row in rows
     ]
@@ -857,6 +1041,21 @@ def build_report(
                 "retired_unit_reactivated" in row.get("reasons", [])
                 for row in inspected
             ),
+            "recursive_supervisor_graphs": sum(
+                row.get("supervisor_graph") is not None for row in inspected
+            ),
+            "recursive_supervisor_entrypoints_expected": sum(
+                int((row.get("supervisor_graph") or {}).get("expected_entrypoints") or 0)
+                for row in inspected
+            ),
+            "recursive_supervisor_entrypoints_matched": sum(
+                int((row.get("supervisor_graph") or {}).get("matched_entrypoints") or 0)
+                for row in inspected
+            ),
+            "recursive_supervisor_graphs_broken": sum(
+                (row.get("supervisor_graph") or {}).get("status") == "BROKEN"
+                for row in inspected
+            ),
         },
         "resource_warnings": {
             "write_targets_over_512mib": large_targets,
@@ -940,6 +1139,7 @@ def main() -> int:
     parser.add_argument("--snapshot", type=Path)
     parser.add_argument("--canonical-entrypoint-manifest", type=Path)
     parser.add_argument("--retired-unit-manifest", type=Path)
+    parser.add_argument("--supervisor-entrypoint-manifest", type=Path)
     parser.add_argument("--output-json", type=Path)
     parser.add_argument("--output-md", type=Path)
     parser.add_argument("--fail-on-broken", action="store_true")
@@ -955,11 +1155,17 @@ def main() -> int:
         if args.retired_unit_manifest
         else None
     )
+    supervisor_graphs = (
+        load_supervisor_entrypoints(args.supervisor_entrypoint_manifest)
+        if args.supervisor_entrypoint_manifest
+        else None
+    )
     report = build_report(
         rows,
         args.project_root,
         canonical_entrypoints,
         retired_units,
+        supervisor_graphs,
     )
     if args.output_json:
         atomic_text(args.output_json, json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n")

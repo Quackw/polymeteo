@@ -14,10 +14,11 @@ def test_daytime_trigger_refreshes_truth_unless_fast_quote_skip_is_allowed() -> 
     text = script_text()
 
     assert 'TRUTH_AUDIT="${ROOT_DIR}/scripts/weather_brain_truth_audit.py"' in text
+    assert 'TRUTH_AUDIT_GATE="${ROOT_DIR}/scripts/run_weather_brain_truth_audit_if_inputs_changed.py"' in text
     assert 'RUN_TRUTH_AUDIT="${POLYMETEO_MARKET_INERTIA_RUN_TRUTH_AUDIT:-auto}"' in text
     assert '[[ "${audit_mode}" == "1" || ( "${audit_mode}" == "auto" && "${mode}" != "fast_quote" ) ]]' in text
     assert 'weather_market_inertia_daytime_trigger truth_audit_skip mode=${mode}' in text
-    assert 'python3 "${truth_audit}"' in text
+    assert 'python3 "${truth_gate}" --audit "${truth_audit}"' in text
     assert 'python3 "${runner}" --mode "${mode}"' in text
     assert "flock -n" in text
     assert 'RUNNER_MODE="${POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE:-full}"' in text

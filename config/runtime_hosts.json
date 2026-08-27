@@ -7,6 +7,16 @@
       "ssh_host": "68.183.9.4",
       "ssh_user": "root",
       "runtime_path": "/opt/weather-hunt/new-chat",
+      "active_code_path": "/opt/weather-hunt/new-chat",
+      "active_code_parent": "/opt/weather-hunt/releases",
+      "shared_state_paths": [
+        "/opt/weather-hunt/state/server68"
+      ],
+      "scheduler_surfaces": [
+        "systemd",
+        "supervisor_subprocess_graph"
+      ],
+      "pnl_authority": true,
       "required_directories": [
         "deploy",
         "outputs",
