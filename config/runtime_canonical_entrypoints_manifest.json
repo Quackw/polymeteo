@@ -262,7 +262,7 @@
     },
     {
       "path": "core/market_source_passports.py",
-      "sha256": "3413b5ea94ecafbe9e6246d0a51fbe2519b997b7998dc04b19d0efa874340323"
+      "sha256": "c753006bf54a4d03e82e8e422c05f2136609acc5832d349ff93b7679cc505805"
     },
     {
       "path": "core/open_meteo_shared_cache.py",
@@ -2660,7 +2660,7 @@
     },
     {
       "path": "work/wu_registry.py",
-      "sha256": "a8d318988fb684e021bf25cb6b5265c0fe56af811a651b2bd9a31af94b710f64"
+      "sha256": "1559546e18e08b92c191a0fafc3c8a543235de65b90d4b75cf81fd58dcd117df"
     }
   ],
   "manifest_id": "server68-terminal-tail-health-contract-v1-20260820T2048Z",

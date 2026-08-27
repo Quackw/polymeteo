@@ -198,3 +198,31 @@ def test_discovered_event_without_exact_event_payload_breaks_coverage(monkeypatc
     assert payload["summary"]["source_contract_coverage_status"] == "BROKEN"
     assert payload["summary"]["discovered_event_missing_count"] == 1
     assert payload["summary"]["discovered_event_missing_events"] == [slugs[1]]
+
+
+def test_jinan_and_zhengzhou_are_source_configured_but_shadow_gated() -> None:
+    stations = audit_module.read_station_assignments()["STATIONS"]
+    target = __import__("datetime").date(2026, 8, 28)
+
+    jinan = build_row(
+        "ZSJN", stations["ZSJN"], target,
+        _discovered_event("highest-temperature-in-jinan-on-august-28-2026"),
+    )
+    zhengzhou_event = _discovered_event(
+        "highest-temperature-in-zhengzhou-on-august-28-2026"
+    )
+    zhengzhou_event["description"] = (
+        "This market resolves to the highest temperature recorded by NOAA at the "
+        "Zhengzhou Xinzheng International Airport Station in degrees Celsius. "
+        "This market is for 28 Aug '26 and resolves from the Temp table."
+    )
+    zhengzhou = build_row("ZHCC", stations["ZHCC"], target, zhengzhou_event)
+
+    assert jinan["source_match_status"] == "match"
+    assert jinan["configured_source_family"] == "WU"
+    assert jinan["strategy_runtime_station_configured"] is True
+    assert stations["ZSJN"]["shadow_mode"] is True
+    assert zhengzhou["source_match_status"] == "match"
+    assert zhengzhou["configured_source_family"] == "NOAA_WRH"
+    assert zhengzhou["strategy_runtime_station_configured"] is True
+    assert stations["ZHCC"]["shadow_mode"] is True

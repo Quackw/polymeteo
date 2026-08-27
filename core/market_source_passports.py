@@ -83,7 +83,7 @@ MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
     ),
 }
 
-NOAA_WRH_SETTLEMENT_STATIONS = frozenset({"UUWW", "LLBG", "LTFM"})
+NOAA_WRH_SETTLEMENT_STATIONS = frozenset({"UUWW", "LLBG", "LTFM", "ZHCC"})
 WU_SETTLEMENT_STATIONS = frozenset(wu_stations())
 
 _CITY_TO_MARKET_STATION: Mapping[str, str] = {

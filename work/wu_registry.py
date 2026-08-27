@@ -84,6 +84,7 @@ WU_META: dict[str, dict[str, str]] = {
     },
     "ZHHH": {"location_id": "ZHHH:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZSPD": {"location_id": "ZSPD:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
+    "ZSJN": {"location_id": "ZSJN:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZSQD": {"location_id": "ZSQD:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZUCK": {"location_id": "ZUCK:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZUUU": {"location_id": "ZUUU:9:CN", "timezone": "Asia/Shanghai", "units": "m"},

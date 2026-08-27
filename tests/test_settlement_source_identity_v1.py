@@ -556,4 +556,6 @@ def test_frozen_47_scope_plus_named_exclusions_covers_current_topology() -> None
         for icao, cfg in stations.items()
         if isinstance(cfg, dict) and cfg.get("polymarket_city")
     }
-    assert current == frozen | {"KAUS", "KDAL"}
+    # Source-only onboarding is intentionally outside the frozen 47-market
+    # trading/UI roster until its observation and model evidence is proven.
+    assert current == frozen | {"KAUS", "KDAL", "ZSJN", "ZHCC"}
