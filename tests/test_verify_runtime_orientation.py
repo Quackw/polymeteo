@@ -25,6 +25,16 @@ def test_registry_has_canonical_runtime_targets() -> None:
     assert registry["targets"]["server68"]["runtime_path"] == "/opt/weather-hunt/new-chat"
     assert registry["targets"]["server174"]["ssh_host"] == "174.138.0.113"
     assert registry["targets"]["server174"]["runtime_path"] == "/opt/polymeteo_executor"
+    assert registry["targets"]["server174"]["active_code_path"] == "/opt/polymeteo_releases/current"
+    assert registry["targets"]["server174"]["shared_state_paths"] == [
+        "/opt/polymeteo_executor/data",
+        "/opt/polymeteo_executor/runtime",
+    ]
+    assert registry["targets"]["server174"]["scheduler_surfaces"] == [
+        "systemd",
+        "root_crontab",
+    ]
+    assert registry["targets"]["server174"]["pnl_authority"] is False
     assert "68.183.216.68" in registry["denied_hosts"]
 
 
@@ -61,6 +71,17 @@ def test_probe_is_read_only_and_checks_required_directories() -> None:
     assert all(word not in probe for word in (" rm ", "systemctl restart", "kill ", "reboot"))
 
 
+def test_server174_probe_distinguishes_active_code_from_shared_state() -> None:
+    target = load_registry(REGISTRY_PATH)["targets"]["server174"]
+
+    probe = build_remote_probe(target)
+
+    assert "test -d /opt/polymeteo_releases/current" in probe
+    assert "readlink -f /opt/polymeteo_releases/current" in probe
+    assert "readlink -f /opt/polymeteo_executor/data" in probe
+    assert "readlink -f /opt/polymeteo_executor/runtime" in probe
+
+
 @patch("scripts.verify_runtime_orientation.subprocess.run")
 def test_verify_target_reports_confirmed_identity(mock_run) -> None:
     mock_run.return_value.returncode = 0
@@ -78,3 +99,47 @@ def test_verify_target_reports_confirmed_identity(mock_run) -> None:
     assert result["ssh_host"] == "68.183.9.4"
     assert result["remote_hostname"] == "ubuntu-weather-68"
     assert result["confirmed_runtime_path"] == "/opt/weather-hunt/new-chat"
+
+
+@patch("scripts.verify_runtime_orientation.subprocess.run")
+def test_server174_identity_requires_resolved_release_and_shared_paths(mock_run) -> None:
+    mock_run.return_value.returncode = 0
+    mock_run.return_value.stdout = (
+        "ubuntu-weather-174\n"
+        "2026-08-27T06:50:00Z\n"
+        "/opt/polymeteo_executor\n"
+        "/opt/polymeteo_releases/20260812T1012Z\n"
+        "/opt/polymeteo_executor/data\n"
+        "/opt/polymeteo_executor/runtime\n"
+    )
+    mock_run.return_value.stderr = ""
+    target = load_registry(REGISTRY_PATH)["targets"]["server174"]
+
+    result = verify_target("server174", target)
+
+    assert result["ok"] is True
+    assert result["resolved_active_code_path"] == "/opt/polymeteo_releases/20260812T1012Z"
+    assert result["resolved_shared_state_paths"] == [
+        "/opt/polymeteo_executor/data",
+        "/opt/polymeteo_executor/runtime",
+    ]
+    assert result["pnl_authority"] is False
+
+
+@patch("scripts.verify_runtime_orientation.subprocess.run")
+def test_server174_identity_rejects_release_outside_canonical_parent(mock_run) -> None:
+    mock_run.return_value.returncode = 0
+    mock_run.return_value.stdout = (
+        "ubuntu-weather-174\n"
+        "2026-08-27T06:50:00Z\n"
+        "/opt/polymeteo_executor\n"
+        "/tmp/unregistered-release\n"
+        "/opt/polymeteo_executor/data\n"
+        "/opt/polymeteo_executor/runtime\n"
+    )
+    mock_run.return_value.stderr = ""
+    target = load_registry(REGISTRY_PATH)["targets"]["server174"]
+
+    result = verify_target("server174", target)
+
+    assert result["ok"] is False

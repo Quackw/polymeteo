@@ -675,6 +675,9 @@ def test_resource_growth_radar_has_versioned_external_hash_contract() -> None:
     assert contract["path"] == "/opt/polymeteo_executor/scripts/resource_growth_radar.py"
     assert len(contract["sha256"]) == 64
     root = Path(__file__).resolve().parents[1]
+    script = root / "scripts/resource_growth_radar.py"
+    assert script.is_file()
+    assert hashlib.sha256(script.read_bytes()).hexdigest() == contract["sha256"]
     unit = (root / "deploy/systemd/polymeteo-resource-growth-radar.service").read_text(
         encoding="utf-8"
     )

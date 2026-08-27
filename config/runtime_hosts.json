@@ -24,6 +24,17 @@
       "ssh_host": "174.138.0.113",
       "ssh_user": "root",
       "runtime_path": "/opt/polymeteo_executor",
+      "active_code_path": "/opt/polymeteo_releases/current",
+      "active_code_parent": "/opt/polymeteo_releases",
+      "shared_state_paths": [
+        "/opt/polymeteo_executor/data",
+        "/opt/polymeteo_executor/runtime"
+      ],
+      "scheduler_surfaces": [
+        "systemd",
+        "root_crontab"
+      ],
+      "pnl_authority": false,
       "required_directories": [
         "scripts",
         "reports"
