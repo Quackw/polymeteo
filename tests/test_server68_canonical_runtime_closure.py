@@ -11,6 +11,7 @@ CANONICAL_MANIFEST = ROOT / "config/runtime_canonical_entrypoints_manifest.json"
 IDENTITY_MANIFEST = ROOT / "config/runtime_code_identity_manifest.json"
 
 SERVER68_CLOSURE = {
+    "core/open_meteo_shared_cache.py",
     "core/atomic_probability_passport.py",
     "core/airport_degree_transition_shadow_v1.py",
     "core/city_weather_adaptation_shadow_v1.py",

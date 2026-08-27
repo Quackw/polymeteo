@@ -47,6 +47,15 @@ FILE_POLICIES = {
     "reports/analysis/weather_brain_truth_audit.csv": 250 * 1024 * 1024,
 }
 
+# Only these compact projections are rewritten as complete files.  JSONL/CSV
+# journals are append-only and an mtime change there must not be charged as a
+# full-file rewrite; their actual byte delta is already measured by the growth
+# slope below.
+REWRITE_TARGETS = {
+    "reports/analysis/weather_brain_truth_audit.json",
+    "reports/analysis/weather_brain_truth_audit.csv",
+}
+
 STATUS_RANK = {"ok": 0, "watch": 1, "warning": 2, "critical": 3}
 MIN_SLOPE_INTERVAL_SEC = 120.0
 
@@ -266,7 +275,8 @@ def collect_files(previous: Mapping[str, Any], elapsed_sec: float) -> list[dict[
         slope_elapsed = elapsed_sec if elapsed_sec >= MIN_SLOPE_INTERVAL_SEC else 0.0
         growth_rate = rate_per_second(size, safe_int(old.get("size_bytes")), slope_elapsed)
         rewritten = bool(
-            slope_elapsed
+            relative in REWRITE_TARGETS
+            and slope_elapsed
             and mtime_ns
             and safe_int(old.get("mtime_ns"))
             and mtime_ns != safe_int(old.get("mtime_ns"))

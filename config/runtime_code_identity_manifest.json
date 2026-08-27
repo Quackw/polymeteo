@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "038b4f5615f1f6f315c67cc384a7e39471f737b87267aa8099e782459b88e9ab"
+      "sha256": "b40bd788c61a3cad41d5e6676b4de98fc61985fa44decdcd531ffbb3e1659662"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -173,6 +173,10 @@
     {
       "path": "core/market_source_passports.py",
       "sha256": "3413b5ea94ecafbe9e6246d0a51fbe2519b997b7998dc04b19d0efa874340323"
+    },
+    {
+      "path": "core/open_meteo_shared_cache.py",
+      "sha256": "0ce35da90f887c284e05d16439679309813bf1defcf4082279b608c265b7287f"
     },
     {
       "path": "core/operational_edge_shadow_v1.py",
@@ -1285,7 +1289,7 @@
     },
     {
       "path": "scripts/resource_growth_radar.py",
-      "sha256": "a27d4ffb33c292c6176393dc6fb49e5044ecba6c668caaf038d6e138701b8c52"
+      "sha256": "61f5dc823c95cf4d0b0395a7960b9c331b9915082a68cdfade875224d037d652"
     },
     {
       "path": "scripts/run_weather_brain_truth_audit_if_inputs_changed.py",
@@ -1309,7 +1313,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "c69cfa5acbf7448c37a50b769aea2a346203c7c05541e73ceee5d20e335c0361"
+      "sha256": "1eaf632738da2eb98627cbdf9532c9f3aa7a25f42f277cd963042ec9c35931ed"
     },
     {
       "path": "work/aviation_weather_enrichment.py",

@@ -192,7 +192,7 @@ EXECUTOR_CONTRACTS: dict[str, dict[str, Any]] = {
 EXTERNAL_ENTRYPOINT_CONTRACTS: dict[str, dict[str, str]] = {
     "polymeteo-resource-growth-radar.service": {
         "path": "/opt/polymeteo_executor/scripts/resource_growth_radar.py",
-        "sha256": "a27d4ffb33c292c6176393dc6fb49e5044ecba6c668caaf038d6e138701b8c52",
+        "sha256": "61f5dc823c95cf4d0b0395a7960b9c331b9915082a68cdfade875224d037d652",
         "authority": "READ_ONLY_RESOURCE_OBSERVER",
     },
 }
