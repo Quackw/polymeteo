@@ -15,6 +15,7 @@ from statistics import median
 from typing import Any, Mapping
 
 from core.operational_edge_shadow_v1 import evaluate_control_entry
+from core.temperature_market_settlement_v1 import EXACT, temperature_bucket_wins
 from core.transition_natural_paper_lifecycle_v1 import evaluate_book
 
 
@@ -352,14 +353,42 @@ def apply_official_closeout(signal: Mapping[str, Any], passport: Mapping[str, An
         return result
     official_max = number(passport.get("official_daily_max_native"))
     target = number(result.get("target"))
-    hit = official_max is not None and target is not None and official_max >= target
+    if official_max is None or target is None:
+        return result
+    hit = temperature_bucket_wins(
+        official_max, market_type=EXACT, exact_value=target,
+    )
     entry = mapping(result.get("entry"))
     shares, cost = number(entry.get("shares")), number(entry.get("total_cost_usd"))
-    result["official_settlement"] = {
+    previous = deepcopy(dict(mapping(result.get("official_settlement"))))
+    corrected = {
         "official_daily_max_native": official_max, "target_hit": hit,
         "official_hold_result_usd": (shares if hit else 0.0) - cost if shares is not None and cost is not None else None,
         "passport_sha256": passport.get("passport_sha256"),
+        "market_type": EXACT,
+        "calculation_version": "temperature_market_settlement_v1",
     }
+    if previous and previous != corrected:
+        correction_id = digest({
+            "signal_id": result.get("signal_id"),
+            "reason_code": "EXACT_BUCKET_THRESHOLD_SETTLEMENT_CORRECTED_V1",
+            "previous": previous,
+            "corrected": corrected,
+        })
+        receipts = result.setdefault("settlement_audit_receipts", [])
+        if not any(
+            mapping(row).get("correction_id") == correction_id for row in receipts
+        ):
+            receipts.append({
+                "schema_version": "source_lead_settlement_correction_receipt_v1",
+                "correction_id": correction_id,
+                "reason_code": "EXACT_BUCKET_THRESHOLD_SETTLEMENT_CORRECTED_V1",
+                "previous_official_settlement": previous,
+                "corrected_official_settlement": deepcopy(corrected),
+                "main_pnl_influence": False,
+                "trading_mutations": 0,
+            })
+    result["official_settlement"] = corrected
     if result.get("status") in {"PAPER_FILLED", "OPEN"}:
         result.update(status="CLOSED_OFFICIAL", open_mark_usd=None)
     return result

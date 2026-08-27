@@ -21,6 +21,7 @@ SERVER68_CLOSURE = {
     "core/operator_paper_portfolio_v1.py",
     "core/operational_edge_shadow_v1.py",
     "core/source_lead_shadow_v1.py",
+    "core/temperature_market_settlement_v1.py",
     "core/source_lead_causal_model_v1.py",
     "core/paper_entry_normalization_v1.py",
     "core/transition_dataset_adapters_v2.py",

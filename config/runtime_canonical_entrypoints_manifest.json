@@ -302,7 +302,11 @@
     },
     {
       "path": "core/source_lead_shadow_v1.py",
-      "sha256": "9f73ebcdc902abc1a12a573838277966dac1070dd090496fa9eeaf9bcd1084ae"
+      "sha256": "b9a4c52930065f1eea927eed4c81675c8a7c05a66022048e4460fd6daca998a6"
+    },
+    {
+      "path": "core/temperature_market_settlement_v1.py",
+      "sha256": "7984a4044d04e16c82ee30ded014ffe0927d40db131f8e3d824ab9209fe6a07f"
     },
     {
       "path": "core/transition_calibration_canary_v1.py",

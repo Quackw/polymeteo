@@ -3,7 +3,8 @@ from __future__ import annotations
 from copy import deepcopy
 
 from core.source_lead_shadow_v1 import (
-    build_report, create_signal, new_state, observe_market, validate_state,
+    apply_official_closeout, build_report, create_signal, new_state,
+    observe_market, validate_state,
 )
 from tests.test_operational_edge_shadow_v1 import pair_fixture
 from work.run_source_lead_shadow_v1 import authoritative_preceded_fast_card
@@ -203,3 +204,73 @@ def test_market_and_official_lags_are_separate_and_overlap_not_double_counted() 
     assert signal["official_to_market_seconds"] == 75
     assert report["overlap_with_normal"] == 1
     assert report["pnl_double_counted"] == 0
+
+
+def _settlement_signal(*, station: str, target: float, shares: float, cost: float) -> dict:
+    return {
+        "signal_id": f"{station}-{target}",
+        "station": station,
+        "local_date": "2026-08-26",
+        "target": target,
+        "status": "CLOSED_OFFICIAL",
+        "entry": {"shares": shares, "total_cost_usd": cost},
+        "realized_tp_usd": None,
+        "official_settlement": {
+            "official_daily_max_native": 26.0,
+            "target_hit": True,
+            "official_hold_result_usd": shares - cost,
+            "passport_sha256": "passport",
+        },
+    }
+
+
+def _passport(station: str) -> dict:
+    return {
+        "status": "PROVEN",
+        "source_finalized": True,
+        "settlement_source_identity_status": "PROVEN",
+        "station": station,
+        "market_date": "2026-08-26",
+        "official_daily_max_native": 26.0,
+        "passport_sha256": "passport",
+    }
+
+
+def test_mexico_yes20_final26_is_exact_loss_and_preserves_old_receipt() -> None:
+    corrected = apply_official_closeout(
+        _settlement_signal(station="MMMX", target=20.0, shares=296.8, cost=1.04983),
+        _passport("MMMX"),
+    )
+    settlement = corrected["official_settlement"]
+    assert settlement["market_type"] == "EXACT"
+    assert settlement["target_hit"] is False
+    assert settlement["official_hold_result_usd"] == -1.04983
+    assert corrected["settlement_audit_receipts"][0][
+        "previous_official_settlement"
+    ]["official_hold_result_usd"] == 295.75017
+    assert corrected["settlement_audit_receipts"][0]["main_pnl_influence"] is False
+
+
+def test_london_yes24_final26_is_exact_loss_and_exact26_is_win() -> None:
+    london = apply_official_closeout(
+        _settlement_signal(station="EGLC", target=24.0, shares=13.125, cost=1.04619),
+        _passport("EGLC"),
+    )
+    assert london["official_settlement"]["target_hit"] is False
+    assert london["official_settlement"]["official_hold_result_usd"] == -1.04619
+
+    exact_winner = apply_official_closeout(
+        _settlement_signal(station="EGLC", target=26.0, shares=4.0, cost=1.2),
+        _passport("EGLC"),
+    )
+    assert exact_winner["official_settlement"]["target_hit"] is True
+    assert exact_winner["official_settlement"]["official_hold_result_usd"] == 2.8
+
+
+def test_official_closeout_keeps_realized_tp_separate() -> None:
+    signal = _settlement_signal(station="EGLC", target=24.0, shares=13.125, cost=1.04619)
+    signal.update(status="CLOSED_TP", realized_tp_usd=0.25)
+    corrected = apply_official_closeout(signal, _passport("EGLC"))
+    assert corrected["status"] == "CLOSED_TP"
+    assert corrected["realized_tp_usd"] == 0.25
+    assert corrected["official_settlement"]["official_hold_result_usd"] == -1.04619
