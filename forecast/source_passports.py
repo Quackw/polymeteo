@@ -17,6 +17,11 @@ AI_AND_ENSEMBLE_SHADOW_MODELS: Sequence[str] = (
     "ecmwf_aifs_single",
     "ecmwf_aifs_ens",
     "gefs",
+    "ncep_hgefs025_ensemble_mean",
+    "ncep_aigefs025",
+    "ncep_gefs025",
+    "ecmwf_aifs025_ensemble",
+    "ecmwf_ifs025_ensemble",
 )
 
 COMMERCIAL_SANITY_SOURCES: Sequence[str] = (

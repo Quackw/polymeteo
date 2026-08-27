@@ -22,6 +22,10 @@
       "sha256": "760b87f7a4d0b2bbd06cadeaa88db3949bd6536e46e0dc3ccb5986ad23d37845"
     },
     {
+      "path": "config/new_tech_ensemble_shadow_v1.json",
+      "sha256": "b02d557453accf9e2af190d1fc8d717c44a7efc1b7beb0929318bebbe66c9d9d"
+    },
+    {
       "path": "config/operational_edge_shadow_v1.json",
       "sha256": "43de05b0731361155c3d579daa954f503f65b5956432afea9577cdad2cd89cb5"
     },
@@ -31,7 +35,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "05b80fd1b6ecbe7c6c213c6354b055adb47ec14356ecb66904bbef19ba55b7af"
+      "sha256": "bf6d6c67ce764304c67fbf786561f09f260b4232105a9444dbc38ca8683635cc"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -177,6 +181,10 @@
     {
       "path": "core/market_source_passports.py",
       "sha256": "c753006bf54a4d03e82e8e422c05f2136609acc5832d349ff93b7679cc505805"
+    },
+    {
+      "path": "core/new_tech_ensemble_shadow_v1.py",
+      "sha256": "be048fa0f2e0246383b37130fc8dba0ac3899512854d12812a50c04ff010836e"
     },
     {
       "path": "core/open_meteo_shared_cache.py",
@@ -601,6 +609,14 @@
       "installed_path": "/etc/systemd/system/weather-missed-opportunity-shadow.timer",
       "path": "deploy/systemd/weather-missed-opportunity-shadow.timer",
       "sha256": "fe014c704492e360be2f9f4f0ccbdf1f70f6b7bfc4d8688c11e85f5eb598b1a0"
+    },
+    {
+      "path": "deploy/systemd/weather-new-tech-ensemble-shadow-v1.service",
+      "sha256": "e7780ee9085f0eec0940ee68726975af1e493602ade8c1c7a83d5dadff80ab92"
+    },
+    {
+      "path": "deploy/systemd/weather-new-tech-ensemble-shadow-v1.timer",
+      "sha256": "aedd66331999b89dc88438081fb1abda049a3ce6a9ab2ce508137ac2119479c1"
     },
     {
       "installed_path": "/etc/systemd/system/weather-next-degree-limit-entry-shadow.timer",
@@ -1266,8 +1282,16 @@
       "sha256": "81ea52a722fd3e3163e43c9485d0c46a2d86ae961fab93f92da028c0f27fc775"
     },
     {
+      "path": "forecast/ensemble_registry.py",
+      "sha256": "e8aad5d97f642841357aa56ce398c383042d7d4d52852e8078f3f1007093e0e5"
+    },
+    {
       "path": "forecast/normal_bucket_probabilities.py",
       "sha256": "5807a67f4eabb2bb628a49420eb28f0c2a5f85f18078ee5aea7f2f940438ab0f"
+    },
+    {
+      "path": "forecast/source_passports.py",
+      "sha256": "f5571b7335187358a54d61c6c0b6f8836aa70040d628858c325df337f9635b7f"
     },
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/run_hot_city_watch_loop.py",
@@ -1864,6 +1888,10 @@
     {
       "path": "work/run_live_preprint_pult_loop.py",
       "sha256": "67268cc22345c6c45004613a073fa6a2bf1665f6ee81670842de76bb326f3460"
+    },
+    {
+      "path": "work/run_new_tech_ensemble_shadow_v1.py",
+      "sha256": "febc881fe97fa392f81c30c19c4a586f1cef5b83e887695da6bf0310dd62df7f"
     },
     {
       "path": "work/run_next_degree_limit_entry_shadow.py",
