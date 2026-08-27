@@ -1,5 +1,26 @@
 # Current Handoff
 
+## 2026-08-27 — Tomorrow research readiness boundary
+
+- New forward boundary:
+  `POLYMETEO_TOMORROW_RESEARCH_READINESS_V1_20260827T190000Z`. Pre-boundary
+  cards remain diagnostic and historical PnL is not replayed.
+- Fresh Server68 delivery before the repair was already healthy:
+  `51 atomic -> 51 requests -> 51 cards`, delivery gaps `0`. The remaining
+  Moscow-style failure was isolated to absent frozen station history, not a
+  lost source event or book.
+- Current Celsius/NOAA strict model coverage is `33/37` per day. `UUWW`,
+  `LTFM`, `MPMG` and `ZHCC` lack prior frozen station history. Strict scoring
+  remains fail-closed; a new separately labelled cold-start estimate is
+  research-only and cannot create a decision, owner or paper entry.
+- Fleet health now exposes model-context coverage, and Canary records the full
+  causal timing chain plus the five-minute SLA. Transitive scoring dependencies
+  are included in canonical Git/runtime hash closure.
+- Model weights, calibration, value policy, exact-next, sizing, fees, TP,
+  owners, positions, PnL and all live/order/risk/Telegram surfaces are
+  unchanged. Proof:
+  `docs/POLYMETEO_TOMORROW_RESEARCH_READINESS_V1_2026-08-27.md`.
+
 ## 2026-08-27 — PnL identity route and freeze handoff synchronized
 
 - Current canonical freeze boundary is
