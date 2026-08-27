@@ -3,6 +3,7 @@
   "host": "server174",
   "role": "read_only_market_inertia_observers",
   "owner": "polymeteo_executor",
+  "working_directory": "/opt/polymeteo_releases/current",
   "expected_entry_count": 9,
   "forbidden_capabilities": [
     "live_trading",

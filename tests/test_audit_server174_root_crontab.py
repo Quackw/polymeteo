@@ -12,7 +12,7 @@ MANIFEST = json.loads((ROOT / "config" / "server174_root_crontab_manifest_v1.jso
 
 def canonical_crontab() -> str:
     return "\n".join(
-        f"{job['schedule']} cd /opt/polymeteo_executor && {job['command_contains']}"
+        f"{job['schedule']} cd {MANIFEST['working_directory']} && {job['command_contains']}"
         for job in MANIFEST["jobs"]
     )
 
@@ -22,6 +22,7 @@ def test_canonical_crontab_is_proven() -> None:
     assert result["status"] == "PROVEN"
     assert result["entry_count"] == 9
     assert result["unregistered_entries"] == []
+    assert MANIFEST["working_directory"] == "/opt/polymeteo_releases/current"
 
 
 def test_duplicate_direct_fast_quote_writer_is_broken() -> None:

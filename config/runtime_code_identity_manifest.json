@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "9a750928a9ef6452effcbcab6cca4dce39a1c82a37dc5cbeae18c30c57c927b6"
+      "sha256": "9977aa99b51f665b25b0a7ca80f67af66268f7b73cd5d9545aeaa46d7fa1bb18"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1315,7 +1315,7 @@
     },
     {
       "path": "scripts/weather_market_inertia_daytime_trigger.sh",
-      "sha256": "91f5ff8bb121eea57f28f5201b27055c6220de2f480601c7deaddd79dab09a82"
+      "sha256": "09a84532514efde51a3688b163e00d38ab5d5fba3b34bce2b542594cc49c194b"
     },
     {
       "path": "work/archive_closed_daily_journals.py",

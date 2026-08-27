@@ -6,7 +6,8 @@ set -euo pipefail
 # before they become after-fact artifacts. It never enables live/TG/risk and
 # never places orders.
 
-ROOT_DIR="${POLYMETEO_MARKET_INERTIA_ROOT_DIR:-/opt/polymeteo_executor}"
+CODE_ROOT="${POLYMETEO_MARKET_INERTIA_ROOT_DIR:-/opt/polymeteo_releases/current}"
+PERSISTENT_ROOT="${POLYMETEO_PERSISTENT_ROOT:-${POLYMETEO_MARKET_INERTIA_ROOT_DIR:-/opt/polymeteo_executor}}"
 PROFILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE:-default}"
 INTERVAL_DEFAULT="600"
 MAX_RUNS_DEFAULT="36"
@@ -37,14 +38,14 @@ INTERVAL_SEC="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_INTERVAL_SEC:-${INTERVAL_
 MAX_RUNS="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_RUNS:-${MAX_RUNS_DEFAULT}}"
 MAX_LOAD_1M="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_LOAD_1M:-${MAX_LOAD_DEFAULT}}"
 export POLYMETEO_MARKET_INERTIA_DAYTIME_RUNNER_MODE="${RUNNER_MODE_DEFAULT}"
-LOG_DIR="${ROOT_DIR}/logs"
+LOG_DIR="${PERSISTENT_ROOT}/logs"
 LOG_FILE="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_LOG:-${LOG_DIR}/weather_market_inertia_early_capture_loop.log}"
-TRIGGER="${ROOT_DIR}/scripts/weather_market_inertia_daytime_trigger.sh"
-TIMING_BOARD="${ROOT_DIR}/scripts/weather_market_inertia_capture_timing_board.py"
+TRIGGER="${CODE_ROOT}/scripts/weather_market_inertia_daytime_trigger.sh"
+TIMING_BOARD="${CODE_ROOT}/scripts/weather_market_inertia_capture_timing_board.py"
 DRY_RUN="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN:-0}"
 WAIT_UNTIL_READY="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_WAIT_UNTIL_READY:-0}"
 GUARD_CHECK_SEC="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_GUARD_CHECK_SEC:-300}"
-READINESS_JSON="${ROOT_DIR}/reports/analysis/weather_market_inertia_preopen_readiness_board.json"
+READINESS_JSON="${CODE_ROOT}/reports/analysis/weather_market_inertia_preopen_readiness_board.json"
 
 timestamp_utc() {
   date -u +%Y-%m-%dT%H:%M:%SZ
@@ -83,7 +84,7 @@ fi
 
 if [[ "${PREOPEN_PROFILE}" == "1" ]]; then
   while true; do
-    python3 "${ROOT_DIR}/scripts/weather_market_inertia_preopen_readiness_board.py" >/dev/null
+    python3 "${CODE_ROOT}/scripts/weather_market_inertia_preopen_readiness_board.py" >/dev/null
     set +e
     guard_output="$(python3 - "${READINESS_JSON}" <<'PY'
 import json

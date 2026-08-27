@@ -19,6 +19,8 @@ def test_early_capture_loop_is_read_only_by_design() -> None:
     assert "weather_market_inertia_daytime_trigger.sh" in text
     assert "never enables live/TG/risk" in text
     assert "never places orders" in text
+    assert 'CODE_ROOT="${POLYMETEO_MARKET_INERTIA_ROOT_DIR:-/opt/polymeteo_releases/current}"' in text
+    assert 'PERSISTENT_ROOT="${POLYMETEO_PERSISTENT_ROOT:-${POLYMETEO_MARKET_INERTIA_ROOT_DIR:-/opt/polymeteo_executor}}"' in text
     assert "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_INTERVAL_SEC" in text
     assert "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_MAX_RUNS" in text
 
@@ -62,7 +64,7 @@ def test_early_capture_loop_has_dry_run_before_trigger_loop() -> None:
     text = script_text()
 
     assert 'DRY_RUN="${POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_DRY_RUN:-0}"' in text
-    assert 'READINESS_JSON="${ROOT_DIR}/reports/analysis/weather_market_inertia_preopen_readiness_board.json"' in text
+    assert 'READINESS_JSON="${CODE_ROOT}/reports/analysis/weather_market_inertia_preopen_readiness_board.json"' in text
     assert 'if [[ "${DRY_RUN}" == "1" ]]; then' in text
     assert "dry_run=1 profile=${PROFILE}" in text
     assert "exit 0" in text

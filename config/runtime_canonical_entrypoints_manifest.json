@@ -1834,7 +1834,7 @@
     },
     {
       "path": "scripts/weather_market_inertia_daytime_trigger.sh",
-      "sha256": "91f5ff8bb121eea57f28f5201b27055c6220de2f480601c7deaddd79dab09a82"
+      "sha256": "09a84532514efde51a3688b163e00d38ab5d5fba3b34bce2b542594cc49c194b"
     },
     {
       "path": "scripts/weather_storm_context_pull.py",
