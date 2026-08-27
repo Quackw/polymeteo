@@ -1354,7 +1354,7 @@
     },
     {
       "path": "deploy/systemd/weather-transition-source-fleet-health-v1.service",
-      "sha256": "aec4ab2f94d7f3a8ea6385c8e3cd0202b0a1ce98b134bd899c86096b26ea486a"
+      "sha256": "7e425dd2da5cabae448af84a4647ec7daf68f96c9b164436ef3667fd59d1caca"
     },
     {
       "path": "deploy/systemd/weather-transition-source-fleet-health-v1.timer",

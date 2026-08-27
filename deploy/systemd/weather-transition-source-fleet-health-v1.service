@@ -17,7 +17,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1 /opt/weather-hunt/state/server68/outputs/station_max_jump_source_bridge_v1 /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1 /opt/weather-hunt/state/server68/outputs/runtime_topology_audit /opt/weather-hunt/state/server68/outputs/runtime_code_identity
-ReadWritePaths=/opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1
+ReadWritePaths=-/opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1
 
 [Install]
 WantedBy=multi-user.target

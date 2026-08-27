@@ -102,5 +102,5 @@ def test_systemd_runs_every_five_minutes_and_is_read_only() -> None:
     timer = (ROOT / "deploy/systemd/weather-transition-source-fleet-health-v1.timer").read_text()
     assert "build_transition_source_fleet_health_v1.py" in service
     assert "ProtectSystem=strict" in service
-    assert "ReadWritePaths=/opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1" in service
+    assert "ReadWritePaths=-/opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1" in service
     assert "OnUnitInactiveSec=5min" in timer

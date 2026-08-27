@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "7d436fa8769d427b588216856e14ff082138d32923afa028f16c0f7e7144eb3e"
+      "sha256": "bfe5253a3be3970ef64c16d740f39c88e8ba819149079be669989fcf779e4163"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1003,7 +1003,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-source-fleet-health-v1.service",
       "path": "deploy/systemd/weather-transition-source-fleet-health-v1.service",
-      "sha256": "aec4ab2f94d7f3a8ea6385c8e3cd0202b0a1ce98b134bd899c86096b26ea486a"
+      "sha256": "7e425dd2da5cabae448af84a4647ec7daf68f96c9b164436ef3667fd59d1caca"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-source-fleet-health-v1.timer",
