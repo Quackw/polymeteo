@@ -81,7 +81,9 @@ def run(
     by_request = {path.parent.name: path for path in paths}
     previous_cards = _card_rows(card_journal_path)
     current_cards = [
-        row for row in previous_cards if row.get("schema_version") == CARD_SCHEMA
+        row for row in previous_cards
+        if row.get("schema_version") == CARD_SCHEMA
+        and row.get("forward_boundary_id") == boundary.get("boundary_id")
     ]
     known_receipts = {
         str(row.get("shadow_observation_id")) for row in current_cards
@@ -195,6 +197,18 @@ def run(
         if isinstance(row, dict)
     ]
     delivery_gaps = downstream_delivery_gaps + upstream_delivery_gaps
+    measured_latencies = [
+        float((row.get("causal_timing") or {})["source_first_seen_to_decision_seconds"])
+        for row in current_cards
+        if isinstance((row.get("causal_timing") or {}).get(
+            "source_first_seen_to_decision_seconds"
+        ), (int, float))
+    ]
+    latency_over_sla = [value for value in measured_latencies if value > 300]
+    cold_start_cards = [
+        row for row in current_cards
+        if row.get("cold_start_research_available") is True
+    ]
     report = {
         "schema_version": REPORT_SCHEMA,
         "generated_at_utc": recorded,
@@ -222,8 +236,24 @@ def run(
             int(source_bridge.get("unsupported_transition_observations") or 0)
             if source_bridge_in_boundary else 0
         ),
+        "causal_latency_measured_cards": len(measured_latencies),
+        "causal_latency_within_300s": sum(
+            value <= 300 for value in measured_latencies
+        ),
+        "causal_latency_over_300s": len(latency_over_sla),
+        "causal_latency_max_seconds": max(measured_latencies, default=None),
+        "causal_latency_status": (
+            "BROKEN" if latency_over_sla else
+            "PROVEN" if measured_latencies else "NEEDS_EVIDENCE"
+        ),
+        "cold_start_research_card_count": len(cold_start_cards),
+        "cold_start_research_probability_output_count": sum(
+            len(((row.get("stages") or {}).get("cold_start_research") or {})
+                .get("evidence", {}).get("probability_outputs", []))
+            for row in cold_start_cards
+        ),
         "forward_canary1_status": "PROVEN" if proven else "WAITING_NATURAL_EVENT",
-        "latest_cards": all_cards[-20:],
+        "latest_cards": current_cards[-20:],
         "diagnostics": diagnostics[-50:],
         "economic_actions": 0,
         "trading_mutations": 0,

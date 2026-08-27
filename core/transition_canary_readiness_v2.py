@@ -77,6 +77,14 @@ def _time(value: Any) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def _elapsed_seconds(start: Any, end: Any) -> float | None:
+    start_clock = _time(start)
+    end_clock = _time(end)
+    if start_clock is None or end_clock is None or end_clock < start_clock:
+        return None
+    return (end_clock - start_clock).total_seconds()
+
+
 def _stage(status: str, reason_code: str, **evidence: Any) -> dict[str, Any]:
     return {"status": status, "reason_code": reason_code, "evidence": evidence}
 
@@ -442,6 +450,33 @@ def build_canary1_card(
     stages["value"] = _value_stage(
         receipt, registry, stages["execution"], stages["fee"], role, value_policy,
     )
+    cold_start_outputs = [
+        dict(row) for row in receipt.get("cold_start_probability_outputs") or []
+        if isinstance(row, Mapping)
+    ]
+    cold_start_ok = (
+        receipt.get("cold_start_status") == "RESEARCH_ESTIMATE_AVAILABLE"
+        and len(cold_start_outputs) == 2
+        and {row.get("model_role") for row in cold_start_outputs} == {
+            "FULL_CONTROL_COLD_START_RESEARCH",
+            "SIMPLIFIED_SHADOW_COLD_START_RESEARCH",
+        }
+        and all(
+            row.get("status") == "SHADOW_COLD_START_RESEARCH_ONLY"
+            and _mapping(row.get("safety")).get("decision_influence") is False
+            and _mapping(row.get("safety")).get("paper_entry_allowed") is False
+            for row in cold_start_outputs
+        )
+    )
+    stages["cold_start_research"] = _stage(
+        "PROVEN" if cold_start_ok else "NOT_APPLICABLE",
+        (
+            "COLD_START_RESEARCH_ESTIMATES_VISIBLE"
+            if cold_start_ok else "STRICT_MODEL_OR_NO_COLD_START_ESTIMATE"
+        ),
+        probability_outputs=cold_start_outputs,
+        economic_action="NONE",
+    )
     stages["candidate_journal"] = _stage(
         "PROVEN", "VISIBLE_CANARY_CARD_CREATED",
         shadow_observation_id=receipt.get("shadow_observation_id"),
@@ -456,6 +491,36 @@ def build_canary1_card(
         "shadow_observation_id": receipt.get("shadow_observation_id"),
         "schema": CARD_SCHEMA,
     })
+    source_observed_at = request.get("observed_at_utc")
+    source_first_seen_at = request.get("source_first_seen_at_utc")
+    atomic_book_at = role.get("captured_at_utc")
+    decision_at = receipt.get("decision_at_utc")
+    causal_timing = {
+        "source_observed_at_utc": source_observed_at,
+        "source_first_seen_at_utc": source_first_seen_at,
+        "request_captured_at_utc": request.get("captured_at_utc"),
+        "atomic_book_at_utc": atomic_book_at,
+        "transition_decision_at_utc": decision_at,
+        "source_observation_to_book_seconds": _elapsed_seconds(
+            source_observed_at, atomic_book_at,
+        ),
+        "source_first_seen_to_book_seconds": _elapsed_seconds(
+            source_first_seen_at, atomic_book_at,
+        ),
+        "source_observation_to_decision_seconds": _elapsed_seconds(
+            source_observed_at, decision_at,
+        ),
+        "source_first_seen_to_decision_seconds": _elapsed_seconds(
+            source_first_seen_at, decision_at,
+        ),
+        "latency_sla_seconds": 300,
+    }
+    measured = causal_timing["source_first_seen_to_decision_seconds"]
+    causal_timing["latency_sla_status"] = (
+        "PROVEN" if measured is not None and measured <= 300
+        else "BROKEN" if measured is not None
+        else "NO_EVIDENCE"
+    )
     return {
         "schema_version": CARD_SCHEMA,
         "canary_card_id": card_id,
@@ -470,6 +535,8 @@ def build_canary1_card(
         "token_id": role.get("token_id"),
         "book_hash": role.get("book_hash"),
         "shadow_observation_id": receipt.get("shadow_observation_id"),
+        "causal_timing": causal_timing,
+        "cold_start_research_available": cold_start_ok,
         "status": "PROVEN" if not failed else "PARTIAL",
         "delivery_status": (
             "READY_FOR_TRANSITION_DECISION" if not failed else "NO_EVIDENCE"

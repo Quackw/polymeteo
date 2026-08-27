@@ -25,7 +25,13 @@ SERVER68_CLOSURE = {
     "core/source_lead_causal_model_v1.py",
     "core/paper_entry_normalization_v1.py",
     "core/transition_dataset_adapters_v2.py",
+    "core/transition_canary_readiness_v2.py",
+    "core/transition_historical_context_v2.py",
+    "core/transition_pnext_feature_vector_v1.py",
     "core/transition_reached_advance_v1.py",
+    "core/transition_shadow_model_registry_v1.py",
+    "core/transition_shadow_observer_v1.py",
+    "core/transition_shadow_probability_v1.py",
     "deploy/bin/run_b05_narrow_daily.py",
     "forecast/normal_bucket_probabilities.py",
     "scripts/build_atomic_probability_passport.py",
@@ -77,6 +83,7 @@ SERVER68_CLOSURE = {
     "work/build_exit_strategy_simulator.py",
     "work/build_early_tail_value_shadow_v1.py",
     "work/build_source_lag_causal_journal.py",
+    "work/build_transition_source_fleet_health_v1.py",
     "work/build_strategy_evidence_scorecard.py",
     "work/build_telegram_portfolio_reconciliation.py",
     "work/polymeteo_deadman_monitor.py",
@@ -87,6 +94,7 @@ SERVER68_CLOSURE = {
     "work/run_operational_edge_shadow_v1.py",
     "work/run_source_lead_shadow_v1.py",
     "work/run_source_lead_causal_model_v1.py",
+    "work/run_transition_canary1_observer_v1.py",
 }
 
 SERVER68_SCHEDULER_CLOSURE = {
@@ -148,6 +156,8 @@ SERVER68_SCHEDULER_CLOSURE = {
     "deploy/systemd/weather-temperature-ladder-books.service.d/80-cpu-priority.conf",
     "deploy/systemd/weather-temperature-ladder-books.service.d/75-station-max-jump-source-bridge.conf",
     "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
+    "deploy/systemd/weather-transition-source-fleet-health-v1.service",
+    "deploy/systemd/weather-transition-source-fleet-health-v1.timer",
     "deploy/systemd/polymeteo-deadman-68.service",
     "deploy/systemd/weather-edge-lab.timer",
 }

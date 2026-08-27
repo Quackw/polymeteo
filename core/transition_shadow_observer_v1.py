@@ -18,7 +18,9 @@ from core.transition_dataset_adapters_v2 import adapt_station_max_jump_bundle
 from core.transition_dataset_v2 import parse_time
 from core.transition_historical_context_v2 import context_for_row
 from core.transition_shadow_model_registry_v1 import validate_registry
-from core.transition_shadow_probability_v1 import score_registered_shadows
+from core.transition_shadow_probability_v1 import (
+    score_cold_start_research, score_registered_shadows,
+)
 from core.transition_pnext_feature_vector_v1 import missing_required_features
 
 
@@ -104,11 +106,13 @@ def _receipt(
     historical_context: Mapping[str, Any] | None = None,
     probability_outputs: Iterable[Mapping[str, Any]] = (),
     feature_diagnostics: Mapping[str, Any] | None = None,
+    cold_start_probability_outputs: Iterable[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     request = bundle.get("request") or {}
     row = dataset_row or {}
     adapter_evidence = row.get("adapter_evidence") or {}
     outputs = [dict(output) for output in probability_outputs]
+    cold_start_outputs = [dict(output) for output in cold_start_probability_outputs]
     receipt_id = hashlib.sha256(canonical(identity).encode("utf-8")).hexdigest()
     generation = adapter_evidence.get("capture_generation_id") or row.get("generation_id")
     reached_event_id = row.get("reached_event_id") or request.get("request_id")
@@ -151,6 +155,12 @@ def _receipt(
             str(output.get("model_role")) for output in outputs
         ),
         "feature_diagnostics": dict(feature_diagnostics or {}),
+        "cold_start_status": (
+            "RESEARCH_ESTIMATE_AVAILABLE" if cold_start_outputs
+            else "NOT_APPLICABLE"
+        ),
+        "cold_start_probability_output_count": len(cold_start_outputs),
+        "cold_start_probability_outputs": cold_start_outputs,
         "safety": dict(SAFETY),
     }
 
@@ -198,6 +208,18 @@ def observe_bundle(
                 "defaults_inserted": False,
                 "late_history_used": False,
             }
+        cold_start_outputs = []
+        if diagnostics and set(diagnostics["missing_required_features"]) <= {
+            "historical_plateau_context.rate",
+            "historical_reheat_context.rate",
+            "historical_reversal_context.rate",
+        }:
+            try:
+                cold_start_outputs = score_cold_start_research(
+                    registry, row, context,
+                )
+            except ValueError as cold_start_error:
+                diagnostics["cold_start_reason_code"] = str(cold_start_error)
         return _receipt(
             identity=identity,
             bundle=bundle,
@@ -207,6 +229,7 @@ def observe_bundle(
             dataset_row=row,
             historical_context=context,
             feature_diagnostics=diagnostics,
+            cold_start_probability_outputs=cold_start_outputs,
         )
     if (
         len(outputs) != 2

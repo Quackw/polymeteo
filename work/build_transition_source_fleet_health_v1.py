@@ -116,6 +116,7 @@ def build_report(
     target_date: str | None = None,
     observations: dict[str, Any] | None = None,
     closeouts: dict[str, Any] | None = None,
+    frozen_profiles: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     dates = _target_dates(contract, target_date)
     rows = [
@@ -137,6 +138,12 @@ def build_report(
         if isinstance((closeouts or {}).get("passports"), dict)
         else {}
     )
+    model_coverage_enabled = frozen_profiles is not None
+    history_stations = {
+        str(item.get("station") or "").upper()
+        for item in (frozen_profiles or {}).get("daily_profiles", [])
+        if isinstance(item, dict) and item.get("station")
+    }
     legacy_mismatches = {
         (str(item.get("station") or "").upper(), str(item.get("market_date") or ""))
         for item in (((closeouts or {}).get("summary") or {}).get(
@@ -152,6 +159,8 @@ def build_report(
     explicit_unsupported = 0
     observation_only = 0
     broken_routes = 0
+    model_context_supported = 0
+    model_context_missing = 0
     provider_counts: dict[str, int] = {}
     unit_counts: dict[str, int] = {}
 
@@ -182,6 +191,20 @@ def build_report(
             observation_only += 1
         else:
             broken_routes += 1
+        if not model_coverage_enabled:
+            model_context_status = "NOT_CHECKED"
+            model_context_reason = "FROZEN_PROFILES_NOT_PROVIDED"
+        elif route_status == "SUPPORTED" and station in history_stations:
+            model_context_status = "PROVEN"
+            model_context_reason = "FROZEN_PRIOR_STATION_HISTORY_AVAILABLE"
+            model_context_supported += 1
+        elif route_status == "SUPPORTED":
+            model_context_status = "NEEDS_COVERAGE"
+            model_context_reason = "NO_PRIOR_CAUSAL_STATION_DAYS"
+            model_context_missing += 1
+        else:
+            model_context_status = "ROUTE_NOT_SUPPORTED"
+            model_context_reason = "TRANSITION_ROUTE_NOT_SUPPORTED"
         passport = closeout_passports.get(f"{station}|{date}")
         expected_closeout_kind = _closeout_kind(provider)
         actual_closeout_kind = (
@@ -219,6 +242,7 @@ def build_report(
                 "atomic": "AWAITING_CAUSAL_STEP",
                 "request": "AWAITING_CAUSAL_STEP",
                 "card": "AWAITING_CAUSAL_STEP",
+                "model": model_context_status,
                 "token_book": "AWAITING_CAUSAL_STEP",
                 "entry": "AWAITING_DECISION",
                 "lifecycle": "NO_POSITION_OR_NOT_JOINED",
@@ -230,6 +254,8 @@ def build_report(
             "closeout_source_binding": closeout_binding,
             "closeout_expected_source_kind": expected_closeout_kind,
             "closeout_actual_source_kind": actual_closeout_kind,
+            "model_context_status": model_context_status,
+            "model_context_reason": model_context_reason,
         })
 
     source_contract_proven = bool(
@@ -240,6 +266,7 @@ def build_report(
     bridge_binding_proven = bridge.get("source_contract_path") == EXPECTED_SOURCE_CONTRACT
     bridge_gaps = int(bridge.get("intake_delivery_gaps") or 0)
     canary_gaps = int(canary.get("delivery_gaps") or 0)
+    canary_latency_over_sla = int(canary.get("causal_latency_over_300s") or 0)
     runtime_topology_proven = topology.get("status") == "PROVEN"
     runtime_identity_proven = identity.get("status") == "PROVEN"
     hard_failures: list[str] = []
@@ -257,6 +284,8 @@ def build_report(
         hard_failures.append("source_bridge_delivery_gap")
     if canary_gaps:
         hard_failures.append("transition_canary_delivery_gap")
+    if canary_latency_over_sla:
+        hard_failures.append("transition_causal_latency_sla_breached")
     if not runtime_topology_proven:
         hard_failures.append("runtime_topology_not_proven")
     if not runtime_identity_proven:
@@ -268,7 +297,7 @@ def build_report(
     if closeout_broken:
         hard_failures.append("closeout_event_source_contract_mismatch")
 
-    uncovered = explicit_unsupported + observation_only
+    uncovered = explicit_unsupported + observation_only + model_context_missing
     if hard_failures:
         status, health = "BROKEN", "RED"
     elif uncovered:
@@ -291,10 +320,14 @@ def build_report(
             "transition_routes_observation_only": observation_only,
             "transition_routes_broken": broken_routes,
             "transition_routes_uncovered_total": uncovered,
+            "model_context_supported": model_context_supported,
+            "model_context_missing": model_context_missing,
             "provider_counts": provider_counts,
             "unit_counts": unit_counts,
             "bridge_intake_delivery_gaps": bridge_gaps,
             "canary_delivery_gaps": canary_gaps,
+            "canary_causal_latency_over_300s": canary_latency_over_sla,
+            "canary_causal_latency_status": canary.get("causal_latency_status"),
             "duplicate_station_days": len(duplicate_keys),
             "dates_checked": {
                 value: sum(row["local_date"] == value for row in market_rows)
@@ -333,16 +366,19 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Supported transition routes: **{summary['transition_routes_supported']}**",
         f"- Explicitly unsupported: **{summary['transition_routes_explicit_unsupported']}**",
         f"- Observation-only provider routes: **{summary['transition_routes_observation_only']}**",
+        f"- Supported routes with frozen station history: **{summary['model_context_supported']}**",
+        f"- Supported routes missing frozen station history: **{summary['model_context_missing']}**",
         f"- Delivery gaps: **{summary['bridge_intake_delivery_gaps'] + summary['canary_delivery_gaps']}**",
         "",
-        "| Date | Station | City | Provider | Unit | Source | Transition route | Closeout | Reason |",
-        "|---|---|---|---:|---:|---:|---:|---:|---|",
+        "| Date | Station | City | Provider | Unit | Source | Transition route | Model context | Closeout | Reason |",
+        "|---|---|---|---:|---:|---:|---:|---:|---:|---|",
     ]
     for row in report["market_rows"]:
         lines.append(
             f"| {row['local_date']} | {row['station']} | {row.get('city') or ''} | {row['provider']} | "
             f"{row['market_unit']} | {row['source_identity']} | "
-            f"{row['transition_route_status']} | {row['closeout_source_binding']} | {row['reason']} |"
+            f"{row['transition_route_status']} | {row['model_context_status']} | "
+            f"{row['closeout_source_binding']} | {row['reason']} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -356,6 +392,7 @@ def main() -> int:
     parser.add_argument("--runtime-identity", type=Path, required=True)
     parser.add_argument("--observations", type=Path)
     parser.add_argument("--official-closeouts", type=Path)
+    parser.add_argument("--frozen-profiles", type=Path)
     parser.add_argument("--target-date")
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--output-md", type=Path, required=True)
@@ -369,6 +406,7 @@ def main() -> int:
         target_date=args.target_date,
         observations=read_json(args.observations) if args.observations else {},
         closeouts=read_json(args.official_closeouts) if args.official_closeouts else {},
+        frozen_profiles=read_json(args.frozen_profiles) if args.frozen_profiles else {},
     )
     atomic_json(args.output_json, report)
     args.output_md.parent.mkdir(parents=True, exist_ok=True)

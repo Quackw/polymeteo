@@ -47,6 +47,13 @@ def proven_runtime() -> tuple[dict, dict, dict, dict]:
     return bridge, {"delivery_gaps": 0}, {"status": "PROVEN"}, {"status": "PROVEN"}
 
 
+def profiles(*stations: str) -> dict:
+    return {"daily_profiles": [
+        {"station": station, "market_date": "2026-08-20"}
+        for station in stations
+    ]}
+
+
 def test_all_celsius_noaa_markets_are_green() -> None:
     bridge, canary, topology, identity = proven_runtime()
     report = build_report(
@@ -56,10 +63,33 @@ def test_all_celsius_noaa_markets_are_green() -> None:
         topology=topology,
         identity=identity,
         target_date="2026-08-27",
+        frozen_profiles=profiles("RKPK", "NZWN"),
     )
     assert report["health"] == "GREEN"
     assert report["summary"]["market_events_checked"] == 2
     assert report["summary"]["transition_routes_supported"] == 2
+    assert report["summary"]["model_context_supported"] == 2
+    assert report["summary"]["model_context_missing"] == 0
+
+
+def test_supported_source_without_station_history_is_visible_amber() -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    report = build_report(
+        contract=contract(row("UUWW", "NOAA_WRH", "C")),
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+        target_date="2026-08-27",
+        frozen_profiles=profiles("RKPK"),
+    )
+
+    assert report["health"] == "AMBER"
+    assert report["status"] == "NEEDS_COVERAGE"
+    assert report["summary"]["model_context_missing"] == 1
+    assert report["market_rows"][0]["model_context_reason"] == (
+        "NO_PRIOR_CAUSAL_STATION_DAYS"
+    )
 
 
 def test_fahrenheit_and_separate_sources_are_visible_amber_not_silent() -> None:
@@ -95,6 +125,28 @@ def test_delivery_gap_or_runtime_identity_failure_is_red() -> None:
     )
     assert report["health"] == "RED"
     assert "transition_canary_delivery_gap" in report["checks"]["hard_failures"]
+
+
+def test_causal_latency_over_five_minutes_is_red() -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    canary.update({
+        "causal_latency_status": "BROKEN",
+        "causal_latency_over_300s": 1,
+    })
+    report = build_report(
+        contract=contract(row("RKPK", "NOAA_WRH", "C")),
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+        target_date="2026-08-27",
+        frozen_profiles=profiles("RKPK"),
+    )
+
+    assert report["health"] == "RED"
+    assert "transition_causal_latency_sla_breached" in report["checks"][
+        "hard_failures"
+    ]
 
 
 def test_default_preflight_checks_today_and_tomorrow(monkeypatch) -> None:
@@ -182,5 +234,6 @@ def test_systemd_runs_every_five_minutes_and_is_read_only() -> None:
     assert "ProtectSystem=strict" in service
     assert "--official-closeouts" in service
     assert "--observations" in service
+    assert "--frozen-profiles" in service
     assert "ReadWritePaths=-/opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1" in service
     assert "OnUnitInactiveSec=5min" in timer

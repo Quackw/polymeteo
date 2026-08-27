@@ -87,6 +87,39 @@ def profiles() -> dict:
     }
 
 
+def profiles_without_station_history() -> dict:
+    value = profiles()
+    value["daily_profiles"] = []
+    return value
+
+
+def test_unseen_station_gets_research_only_cold_start_but_strict_pair_rejects() -> None:
+    source = complete_bundle()
+    receipt = observe_bundle(
+        registry(), profiles_without_station_history(), source,
+        recorded_at_utc="2026-08-21T10:11:00Z",
+    )
+
+    assert receipt["status"] == "REJECTED"
+    assert receipt["reason_code"] == "SHADOW_PROBABILITY_FEATURES_INCOMPLETE"
+    assert receipt["probability_output_count"] == 0
+    assert receipt["cold_start_status"] == "RESEARCH_ESTIMATE_AVAILABLE"
+    assert receipt["cold_start_probability_output_count"] == 2
+    assert {row["model_role"] for row in receipt["cold_start_probability_outputs"]} == {
+        "FULL_CONTROL_COLD_START_RESEARCH",
+        "SIMPLIFIED_SHADOW_COLD_START_RESEARCH",
+    }
+    assert all(
+        row["safety"]["paper_entry_allowed"] is False
+        and row["safety"]["decision_influence"] is False
+        and row["status"] == "SHADOW_COLD_START_RESEARCH_ONLY"
+        and set(row["imputed_features"]) == {
+            "plateau_rate", "reheat_rate", "reversal_rate",
+        }
+        for row in receipt["cold_start_probability_outputs"]
+    )
+
+
 def test_one_frozen_bundle_produces_exactly_two_non_economic_outputs() -> None:
     source = complete_bundle()
     before = deepcopy(source)

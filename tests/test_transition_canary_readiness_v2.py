@@ -8,7 +8,9 @@ from core.transition_canary_readiness_v2 import (
     build_activation_readiness,
     build_canary1_card,
 )
-from tests.test_transition_shadow_observer_v1 import complete_bundle, profiles
+from tests.test_transition_shadow_observer_v1 import (
+    complete_bundle, profiles, profiles_without_station_history,
+)
 from tests.test_transition_shadow_probability_v1 import registry
 from core.transition_shadow_observer_v1 import observe_bundle
 
@@ -169,12 +171,60 @@ def test_unicode_city_preserves_observer_bundle_identity() -> None:
     assert card["stages"]["reached"]["status"] == "PROVEN"
 
 
+def test_card_exposes_source_to_decision_latency_without_changing_decision() -> None:
+    value = executable_bundle()
+    scored = receipt(value)
+    request = value["request"]
+    request["source_first_seen_at_utc"] = "2026-08-21T10:08:00Z"
+    scored["source_bundle_sha256"] = __import__(
+        "core.transition_canary_readiness_v2", fromlist=["_digest"]
+    )._digest(value)
+
+    card = build_canary1_card(value, scored, registry())
+
+    timing = card["causal_timing"]
+    assert timing["source_first_seen_at_utc"] == "2026-08-21T10:08:00Z"
+    assert timing["source_first_seen_to_decision_seconds"] == 150.0
+    assert timing["latency_sla_status"] == "PROVEN"
+
+
+def test_card_marks_latency_over_five_minutes_broken() -> None:
+    value = executable_bundle()
+    scored = receipt(value)
+    value["request"]["source_first_seen_at_utc"] = "2026-08-21T10:00:00Z"
+    scored["source_bundle_sha256"] = __import__(
+        "core.transition_canary_readiness_v2", fromlist=["_digest"]
+    )._digest(value)
+
+    card = build_canary1_card(value, scored, registry())
+
+    assert card["causal_timing"]["source_first_seen_to_decision_seconds"] == 630.0
+    assert card["causal_timing"]["latency_sla_status"] == "BROKEN"
+
+
 def test_missing_explicit_heating_is_visible_and_does_not_block_card_creation() -> None:
     value = executable_bundle()
     card = build_canary1_card(value, receipt(value), registry())
     assert card["stages"]["heating"]["status"] == "NO_EVIDENCE"
     assert card["stages"]["heating"]["reason_code"] == "HEATING_CONFIRMED_RECEIPT_NOT_FOUND"
     assert card["stages"]["candidate_journal"]["status"] == "PROVEN"
+
+
+def test_cold_start_research_is_visible_but_never_proves_strict_card() -> None:
+    value = executable_bundle()
+    rejected = observe_bundle(
+        registry(), profiles_without_station_history(), value,
+        recorded_at_utc="2026-08-21T10:11:00Z",
+    )
+    card = build_canary1_card(value, rejected, registry())
+
+    assert card["status"] == "PARTIAL"
+    assert card["cold_start_research_available"] is True
+    assert card["stages"]["p_next"]["status"] == "NO_EVIDENCE"
+    assert card["stages"]["value"]["status"] == "NO_EVIDENCE"
+    assert card["stages"]["cold_start_research"]["status"] == "PROVEN"
+    assert card["economic_action"] == "NONE"
+    assert card["safety"]["paper_entry_allowed"] is False
 
 
 def test_fee_contract_never_backfills_an_older_book() -> None:

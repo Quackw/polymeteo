@@ -330,7 +330,7 @@
     },
     {
       "path": "core/transition_canary_readiness_v2.py",
-      "sha256": "ce77543e90674cd64d8854559b940a52817ce9cc1f9ed0fbbd64f284949b3196"
+      "sha256": "ae8bf76ea662aa1d63d0ec5a264fedd93d6fe700f29c5096fb21ae6add6b0c6e"
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
@@ -345,6 +345,10 @@
       "sha256": "8859ca0cdca6b5bb54fae6dd09d59689afc86aba3dcd76ba644654740c2ad730"
     },
     {
+      "path": "core/transition_historical_context_v2.py",
+      "sha256": "5c54a6e6b0acf15f84e357a6b53dae19a271b112203a0567feaa8288aabb4a1b"
+    },
+    {
       "path": "core/transition_natural_paper_bridge_v1.py",
       "sha256": "a01bd880e79fa76a191770eed431a26830fe4e8bb9433168e52e8a153e6f241b"
     },
@@ -353,12 +357,24 @@
       "sha256": "790a8d68ab4e9cb0534c2ad64addfe791cf3bca51ee6b104fa188a09ad278cb9"
     },
     {
+      "path": "core/transition_pnext_feature_vector_v1.py",
+      "sha256": "5720980afd424e6e038379de28d8b73fda310b0b1b1c7201062f082b23299cc1"
+    },
+    {
       "path": "core/transition_reached_advance_v1.py",
       "sha256": "9f14c3cbe316c018f86c011d9558423a147198255ec5e64585bbc8fc6c903b19"
     },
     {
+      "path": "core/transition_shadow_model_registry_v1.py",
+      "sha256": "e1817af68c924a62403859b77b28ef0d0d5d8f8a25d3ee94f966d22aa19053ca"
+    },
+    {
       "path": "core/transition_shadow_observer_v1.py",
-      "sha256": "eb7c614e20eea3501b6ed9042b0fe019a6dce7faf7ecdf04409a1b2eebcfb37a"
+      "sha256": "461d3a65300bb2cafa699a8e776e143e1d8105fe53caa781a149812828cfe127"
+    },
+    {
+      "path": "core/transition_shadow_probability_v1.py",
+      "sha256": "bc7c0c17323d749e6b7317c657a69e49cfc30ed01592696f9725fb2b3e49b04b"
     },
     {
       "path": "deploy/bin/cloudflare_status_export.py",
@@ -1358,7 +1374,7 @@
     },
     {
       "path": "deploy/systemd/weather-transition-source-fleet-health-v1.service",
-      "sha256": "d8a7b291a9d7eec252d1d5e8c20997a978f656a05be59370566d371201c6c91d"
+      "sha256": "2110caf90217ea1818b3026e542b68e352afee1cfd686a3d24775220bfde620a"
     },
     {
       "path": "deploy/systemd/weather-transition-source-fleet-health-v1.timer",
@@ -2219,12 +2235,12 @@
       "sha256": "53dc3566e64beaaaee16cab2f422dc84847f1ec779627eedc6b9f70a1c17770a"
     },
     {
-      "path": "work/build_transition_source_fleet_health_v1.py",
-      "sha256": "631439bd8bafef725c7f4ee2d013c64b6dea3d099b8b8a222ca497a12115fa95"
-    },
-    {
       "path": "work/build_transition_shadow_outcomes_v1.py",
       "sha256": "bc376e72d5c128adee275ec430a8ca9f38b75c4b4af2617c7897b0351e651a2b"
+    },
+    {
+      "path": "work/build_transition_source_fleet_health_v1.py",
+      "sha256": "bbb0d64976b893d986c5053636327c7ef3216b4b67796cab83862768c831f61b"
     },
     {
       "path": "work/build_unified_opportunity_lifecycle_v2.py",
@@ -2628,7 +2644,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "2aa5f105bc59c2c2eeb7ccf081eb8bd899570a7761d95f1f2cc1e9351faf16ca"
+      "sha256": "afdd90190ce95a81b0ea5de2a136b25793b12afd7bc99d075267e2cab48a42a9"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",

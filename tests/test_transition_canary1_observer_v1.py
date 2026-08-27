@@ -87,6 +87,47 @@ def test_canary1_systemd_is_separate_bounded_and_has_no_trading_authority() -> N
         assert forbidden not in service.lower()
 
 
+def test_new_boundary_does_not_count_old_boundary_cards(tmp_path: Path) -> None:
+    boundary_path = tmp_path / "boundary.json"
+    _write(boundary_path, {
+        "schema_version": "transition_v2_canary1_forward_boundary_v1",
+        "boundary_id": "new-boundary",
+        "activated_at_utc": "2026-08-27T19:00:00Z",
+        "safety": {"decision_influence": False, "paper_entry_allowed": False},
+    })
+    old_card = {
+        "schema_version": "transition_v2_canary1_card_v2",
+        "canary_card_id": "old-card",
+        "shadow_observation_id": "old-observation",
+        "forward_boundary_id": "old-boundary",
+        "status": "PROVEN",
+    }
+    _write(tmp_path / "cards.jsonl", old_card)
+    for name, value in (
+        ("registry.json", registry_with_value_policy()),
+        ("execution.json", execution_contract()),
+        ("policy.json", value_policy()),
+    ):
+        _write(tmp_path / name, value)
+    report = run(
+        bundle_roots=[tmp_path / "captures"],
+        receipt_journal=tmp_path / "missing-receipts.jsonl",
+        registry_path=tmp_path / "registry.json",
+        execution_contract_path=tmp_path / "execution.json",
+        value_policy_path=tmp_path / "policy.json",
+        boundary_path=boundary_path,
+        weather_journal_path=tmp_path / "weather.jsonl",
+        card_journal_path=tmp_path / "cards.jsonl",
+        report_path=tmp_path / "latest.json",
+        recorded_at_utc="2026-08-27T19:01:00Z",
+    )
+    assert report["journal_card_count"] == 1
+    assert report["current_schema_card_count"] == 0
+    assert report["proven_card_count"] == 0
+    assert report["forward_canary1_status"] == "WAITING_NATURAL_EVENT"
+    assert report["latest_cards"] == []
+
+
 def test_rkpk_two_steps_create_two_cards_and_repeat_is_idempotent(
     tmp_path: Path,
 ) -> None:

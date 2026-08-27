@@ -165,6 +165,20 @@ replay; историческую позицию и PnL он не создаёт.
 
 Forward-проверка: новое событие UUWW после отдельной boundary должно породить карточку Transition V2 с тем же station/date/generation/token/book hash и без fallback. Исторический YES17 не добавлять задним числом.
 
+## Repair follow-up — 2026-08-27
+
+Динамический event-contract bridge теперь включает весь текущий Celsius/NOAA
+fleet. Свежая трасса Server68 дала `51 atomic -> 51 requests -> 51 cards` без
+delivery gap. Поэтому прежний дефект доставки UUWW считается устранённым.
+
+Новый независимый дефект был локализован дальше по цепочке: у UUWW отсутствуют
+три frozen historical rates, поэтому строгие FULL/SIMPLIFIED receipts честно
+завершаются `SHADOW_PROBABILITY_FEATURES_INCOMPLETE`. Это не потеря события и
+не основание ослаблять строгую модель. После boundary
+`POLYMETEO_TOMORROW_RESEARCH_READINESS_V1_20260827T190000Z` строгий путь
+остаётся fail-closed, а отдельно сохраняется только research-only cold-start
+оценка без права входа, owner или PnL.
+
 ## Официальный статус
 
 `NO_EVIDENCE — station_day_registered_closeout_not_due`.
