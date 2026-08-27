@@ -11,15 +11,6 @@
       "state_sha256": "f3439d53e66ffa89348d01e05a807b32caf2c34c8880670476933dbe66cc3d0a"
     },
     {
-      "timer": "weather-noaa-wrh-moscow.timer",
-      "service": "weather-noaa-wrh-moscow.service",
-      "retired_at_utc": "2026-08-07T02:00:00+00:00",
-      "reason": "source unavailable: 5628/5628 captures lacked observations; latest upstream response HTTP 403",
-      "history_preserved": true,
-      "latest_sha256": "93e40b4bbdf87d0afe075a284e02f54fab7f69f3069bb6167bdfd36160eb83bc",
-      "history_sha256": "d74a572072eebc8e5e7733bc5a0ba91584800a1fcb89967da741b669e4c82b94"
-    },
-    {
       "timer": "weather-weatherbuck-early-paper.timer",
       "service": "weather-weatherbuck-early-paper.service",
       "retired_at_utc": "2026-08-26T14:00:03+00:00",

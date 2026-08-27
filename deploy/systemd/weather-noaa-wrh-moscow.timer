@@ -1,0 +1,11 @@
+[Unit]
+Description=Capture Moscow NOAA WRH Timeseries every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+Persistent=true
+RandomizedDelaySec=20
+Unit=weather-noaa-wrh-moscow.service
+
+[Install]
+WantedBy=timers.target

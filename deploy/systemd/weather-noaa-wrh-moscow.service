@@ -1,0 +1,20 @@
+[Unit]
+Description=Polymeteo exact NOAA WRH Timeseries observer for Moscow UUWW
+After=network-online.target
+ConditionPathExists=/etc/weather-hunt/synoptic.env
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+EnvironmentFile=/etc/weather-hunt/synoptic.env
+ExecStart=/usr/bin/python3 -B work/capture_noaa_wrh_timeseries.py --station UUWW --local-day --timezone Europe/Moscow --outputs outputs
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=15%
+MemoryMax=160M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs

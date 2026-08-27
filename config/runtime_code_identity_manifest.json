@@ -27,11 +27,11 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c149890dc13fe61cddbe5e05a46308f0eb82c1bc4a9e1856c1a538f99356dc1d"
+      "sha256": "2a84c644b1b1dbd9f00cea39cab4ead44eabcc8ac4379a4c7621a2eb8bdaa028"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
-      "sha256": "aa671b39f95ca90a8221346a7ee9174440d230fcbc509eb1fc775bcf620138c8"
+      "sha256": "54f8cd3ec7f0c0ba13019fa94e39e8e46c94dc3227fa125e10e37ab4e03883d1"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",
@@ -430,6 +430,16 @@
       "installed_path": "/etc/systemd/system/weather-next-degree-limit-entry-shadow.timer",
       "path": "deploy/systemd/weather-next-degree-limit-entry-shadow.timer",
       "sha256": "95adabf4f1db637f72c83c40e2afbd1630d60ec284cbdd88379a74f7b09816c1"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-noaa-wrh-moscow.service",
+      "path": "deploy/systemd/weather-noaa-wrh-moscow.service",
+      "sha256": "28775271dc0cd73a6b223196dd541ff0bf066aa74c6c36a13391124c25242c3f"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-noaa-wrh-moscow.timer",
+      "path": "deploy/systemd/weather-noaa-wrh-moscow.timer",
+      "sha256": "c5f022ad840e1e5097754107f67168d9b41fa4b0edc865beb23c8e347fbb0ab0"
     },
     {
       "installed_path": "/etc/systemd/system/weather-operational-edge-shadow-v1.service",
@@ -933,7 +943,7 @@
     },
     {
       "path": "work/archive_closed_daily_journals.py",
-      "sha256": "b320f196dbff34bf204f79b2e5c1d5664f5ab38970332c6d7b17f7063aa4e9f9"
+      "sha256": "44896d315def141d3cb057c927c1753fe0ef4b16bcd80a74e935731351ca7ed1"
     },
     {
       "path": "work/audit_runtime_code_identity.py",
@@ -1158,6 +1168,10 @@
     {
       "path": "work/capture_temperature_ladder_books.py",
       "sha256": "5358c9028d665212c07d83c39c53f78394a23ed79b55170d6eebbf280e843068"
+    },
+    {
+      "path": "work/capture_noaa_wrh_timeseries.py",
+      "sha256": "5b87b7e4333d5f1bbfd5a75edd992c835cf68459d2c1b63111ace2f09a5e72c5"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",

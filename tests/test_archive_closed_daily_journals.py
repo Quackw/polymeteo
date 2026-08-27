@@ -247,6 +247,34 @@ def test_gzip_in_place_preserves_generation_and_manifest(tmp_path: Path) -> None
     assert row["archive"] == str(compressed)
 
 
+def test_gzip_in_place_never_recompresses_existing_gzip(tmp_path: Path) -> None:
+    directory = tmp_path / "outputs/archive/corrupt"
+    source = directory / "legacy.json"
+    write_old(source, b'{"legacy":true}\n')
+    with gzip.open(directory / "already.json.gz", "wb") as stream:
+        stream.write(b'{"already":"compressed"}\n')
+    cfg = config(tmp_path)
+    cfg["targets"] = [{
+        "name": "legacy_corrupt",
+        "directory": "outputs/archive/corrupt",
+        "glob": "*.json*",
+        "mode": "gzip_in_place",
+        "min_age_hours": 0,
+    }]
+
+    report = run(
+        cfg,
+        True,
+        today=date(2026, 8, 5),
+        now_timestamp=datetime(2026, 8, 5, tzinfo=timezone.utc).timestamp(),
+    )
+
+    assert report["archived_count"] == 1
+    assert (directory / "legacy.json.gz").exists()
+    assert (directory / "already.json.gz").exists()
+    assert not (directory / "already.json.gz.gz").exists()
+
+
 def test_apply_batch_limit_defers_without_dropping_sources(tmp_path: Path) -> None:
     sources = [tmp_path / f"outputs/atomic/archive/generation-{i}.json" for i in range(3)]
     for source in sources:

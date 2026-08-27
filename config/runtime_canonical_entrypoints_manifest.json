@@ -673,6 +673,14 @@
       "sha256": "95adabf4f1db637f72c83c40e2afbd1630d60ec284cbdd88379a74f7b09816c1"
     },
     {
+      "path": "deploy/systemd/weather-noaa-wrh-moscow.service",
+      "sha256": "28775271dc0cd73a6b223196dd541ff0bf066aa74c6c36a13391124c25242c3f"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-wrh-moscow.timer",
+      "sha256": "c5f022ad840e1e5097754107f67168d9b41fa4b0edc865beb23c8e347fbb0ab0"
+    },
+    {
       "path": "deploy/systemd/weather-operational-edge-shadow-v1.service",
       "sha256": "7cab14a9c85cf0b3b19f6e699605529ad5792e53436c06431cfc251699cb7e25"
     },
@@ -1432,7 +1440,7 @@
     },
     {
       "path": "work/archive_closed_daily_journals.py",
-      "sha256": "b320f196dbff34bf204f79b2e5c1d5664f5ab38970332c6d7b17f7063aa4e9f9"
+      "sha256": "44896d315def141d3cb057c927c1753fe0ef4b16bcd80a74e935731351ca7ed1"
     },
     {
       "path": "work/audit_degree_transition_cohort.py",
@@ -1857,6 +1865,10 @@
     {
       "path": "work/capture_temperature_ladder_books.py",
       "sha256": "5358c9028d665212c07d83c39c53f78394a23ed79b55170d6eebbf280e843068"
+    },
+    {
+      "path": "work/capture_noaa_wrh_timeseries.py",
+      "sha256": "5b87b7e4333d5f1bbfd5a75edd992c835cf68459d2c1b63111ace2f09a5e72c5"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",
