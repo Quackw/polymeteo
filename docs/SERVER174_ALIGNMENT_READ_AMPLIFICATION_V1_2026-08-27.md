@@ -1,8 +1,8 @@
 # Server174 Alignment Read Amplification V1 — 2026-08-27
 
-Status: `PROVEN` root cause; code repair tested and semantically compared;
-runtime activation requires an atomic Server174 release switch and controlled
-collector restart.
+Status: `PROVEN` root cause and runtime repair.
+
+Activation boundary: `SERVER174_ALIGNMENT_READ_AMPLIFICATION_V1_20260827T073952Z`.
 
 ## Root cause
 
@@ -47,10 +47,29 @@ fees, owner, TP, position, settlement or PnL rule changes.
 - Profile tests: 10 passed.
 - Full suite: 6270 passed, 29 skipped.
 
-## Activation rule
+## Runtime activation
 
-Do not edit the active immutable release in place. Create a hard-link clone of
-the current release, replace only `monitoring/alignment_metrics.py` in the new
-release, atomically switch `/opt/polymeteo_releases/current`, and perform one
-controlled collector restart with rollback to `20260812T1012Z` on any health,
-freshness, identity or metric regression.
+The old immutable release was not edited. A hard-link clone was created at
+`/opt/polymeteo_releases/20260827T0739Z_alignment_read_v1`; only
+`monitoring/alignment_metrics.py` received a new inode. The `current` symlink
+was switched atomically and the collector was restarted once. Rollback target
+remains `/opt/polymeteo_releases/20260812T1012Z`.
+
+The first station cycle completed naturally. Day-state floor restoration
+preserved station-day maxima, the collector remained active with
+`NRestarts=0`, and memory settled near 130 MiB after normal maintenance.
+
+A comparable post-repair ten-second kernel trace measured about 1.7 MB from
+the hourly alignment journal instead of about 211 MB: roughly a 99% reduction.
+The complete post-repair traced file volume was below 10 MB per ten seconds;
+the prior dominant read amplification was absent.
+
+After a 180-second same-PID interval, the canonical resource radar measured
+about 1.31 MiB/s of logical reads versus 15–20 MiB/s before repair. Its status
+was `ok`, alerts were empty, executor memory was about 128 MiB, failed units
+were zero and `NRestarts` remained zero after the controlled restart.
+
+Server174 naturally published generation
+`executor-state-2026-08-27T074915Z`; Server68 pulled it successfully at
+07:49:32 UTC with status `ok`, manifest age four seconds,
+`shadow_only=true`, and `live_trading_allowed=false`.
