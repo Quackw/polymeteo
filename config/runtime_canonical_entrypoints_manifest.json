@@ -358,7 +358,7 @@
     },
     {
       "path": "deploy/bin/pull_executor_state.py",
-      "sha256": "c1dcf668ee9e57bc051fdeb20bff726b21f5a12ed3214524cfdaea07ae67cb41"
+      "sha256": "f8e2a53c0ae02cdbf28bd11a3d992ec064ff8e83c9beb12adecac26487ffcc5f"
     },
     {
       "path": "deploy/bin/run_b05_narrow_daily.py",
@@ -586,7 +586,7 @@
     },
     {
       "path": "deploy/systemd/weather-degree-transition-accounting-shadow.service",
-      "sha256": "d1f7295fd71ccb421b85c7dad29b896eb45904d1986134b40508d5fd1bf4dfa2"
+      "sha256": "81820719d3977385844920286f6d7a3f5f6f181fb01513df6718aa7107170932"
     },
     {
       "path": "deploy/systemd/weather-degree-transition-accounting-shadow.timer",
@@ -814,7 +814,7 @@
     },
     {
       "path": "deploy/systemd/weather-journal-archive.timer",
-      "sha256": "32753600244a090a34badc81c40a8471f0a75c4ca19211eb42ae751a04d7f93b"
+      "sha256": "c1b4ccc51f676a06e7afd61b330d5ce9ef2cb5fb1429850893a89d983e03deb5"
     },
     {
       "path": "deploy/systemd/weather-marine-context-shadow.service",
@@ -830,7 +830,7 @@
     },
     {
       "path": "deploy/systemd/weather-missed-opportunity-shadow.timer",
-      "sha256": "a185e1600ecf9262c956960016b63dac1229f37c16532244ef94a553df8bfc65"
+      "sha256": "fe014c704492e360be2f9f4f0ccbdf1f70f6b7bfc4d8688c11e85f5eb598b1a0"
     },
     {
       "path": "deploy/systemd/weather-next-degree-limit-entry-shadow.timer",
@@ -1510,7 +1510,7 @@
     },
     {
       "path": "deploy/systemd/weather-wu-intraday-station-observations.service",
-      "sha256": "aa08d8db8488a1783efe7a6e55fd0d2579c9beec9012411e54aac0bced19d3ef"
+      "sha256": "61bbdea8d266573b5c4fdc577aec555827e63e22f3d43239a1ef325a240d29ce"
     },
     {
       "path": "deploy/systemd/weather-wu-source-reconciliation-v1.service",
@@ -1807,7 +1807,7 @@
     },
     {
       "path": "scripts/verify_temperature_ladder_capture.py",
-      "sha256": "d4cbf1816a4d9ead7587e4d45e8faec891838b2a484d9452cf4f4aa5f65943fe"
+      "sha256": "048cf238a0fb152aa77d84332031303527bcb2bde19ed9377fc8e8c6dea32d1e"
     },
     {
       "path": "scripts/weather_event_shadow.py",
@@ -1864,7 +1864,7 @@
     },
     {
       "path": "work/aviation_weather_enrichment.py",
-      "sha256": "fc2c73c3a91d5a7d469eeb2c00ef705fec67e442d0348228ab38ddf8b39f1202"
+      "sha256": "19f47147927fedf5331f2605821229987baf4185536862dc586b0a780298551c"
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
@@ -2412,7 +2412,7 @@
     },
     {
       "path": "work/build_weatherbuck_market_first.py",
-      "sha256": "99a753dc4752d431dd4761e558c0669f9406c2561a450f721b9cd14f46304aed"
+      "sha256": "6192faa8c1b706f66fa21aae6c592bd63bfd939f0faaf497a65b7bc1e6ad5d2f"
     },
     {
       "path": "work/build_weatherbuck_market_hybrid.py",
@@ -2548,7 +2548,7 @@
     },
     {
       "path": "work/refresh_wu_history_source_snapshot.py",
-      "sha256": "42427dec39bdbb14ce21432d28ee5d17cb89afa7abf5817601ad6af8cd1c7b99"
+      "sha256": "217dbb201ae27ee44e012018eb66d851018c383a0dd20b13f5d8c241b803c12d"
     },
     {
       "path": "work/run_canonical_event_ledger_snapshot_v1.py",
@@ -2560,7 +2560,7 @@
     },
     {
       "path": "work/run_flip_paper_shadow.py",
-      "sha256": "62cc79873d34e25741fadb047df9fbfb69af47dd024bc8c8b1a4ae8113396671"
+      "sha256": "00ad5b80c7e8fe95c72d4acf3c6cda0ffa8de3e92b8d7aa56058a74a24ecbb32"
     },
     {
       "path": "work/run_hot_city_watch_loop.py",

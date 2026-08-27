@@ -2,10 +2,14 @@
 Description=Daily closed weather journal archive
 
 [Timer]
-# Archive shortly after the UTC day boundary, then retry boundedly if a
-# completed journal was still held open by a reader during an earlier pass.
+# The 00:10 pass may still be inside a target's minimum-age guard. Retry
+# shortly after that guard expires so yesterday's large journal is not kept
+# beside today's growing journal until the next broad archive pass.
 OnCalendar=*-*-* 00:10:00 UTC
+OnCalendar=*-*-* 00:40:00 UTC
+OnCalendar=*-*-* 01:10:00 UTC
 OnCalendar=*-*-* 04:10:00 UTC
+OnCalendar=*-*-* 06:10:00 UTC
 OnCalendar=*-*-* 08:10:00 UTC
 OnCalendar=*-*-* 12:10:00 UTC
 OnCalendar=*-*-* 16:10:00 UTC
