@@ -37,13 +37,16 @@ declaring its topology complete:
 - `13` active systemd timers for state publication, dead-man/Cloudflare
   health, bounded forecast compute, context refresh, journal archive, storm
   context and the canonical resource-growth observer;
-- `10` root-crontab entries for the read-only market-inertia quote/passport
+- `9` root-crontab entries for the read-only market-inertia quote/passport
   observers and their bounded regional pre-open loops.
 
-The cron observers use a shared lock and state that they are paper/read-only,
-but they are not yet part of the Server68 systemd topology census. Until they
-are migrated or covered by a Server174 audit, whole-host ownership remains
-`PARTIAL`, not silently `PROVEN`.
+The cron observers are registered in
+`config/server174_root_crontab_manifest_v1.json` and checked by
+`scripts/audit_server174_root_crontab.py`. The former second ten-minute writer
+for `weather_market_inertia_fast_quote_radar` was removed after its wider
+read-only capture arguments were preserved inside the serialized daytime
+runner. Root-crontab ownership is therefore `PROVEN`; this does not silently
+promote the separate systemd scheduler surface or trading readiness.
 
 Guardrails on the active executor:
 

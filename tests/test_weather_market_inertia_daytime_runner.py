@@ -8,10 +8,14 @@ from scripts.weather_market_inertia_daytime_runner import (
     FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT,
     FAST_QUOTE_MODE_MAX_TARGETS,
     FAST_QUOTE_MODE_RAW_WATCH_REPLAY_LIMIT,
+    FULL_MODE_EXPENSIVE_PROBE_LIMIT,
+    FULL_MODE_MAX_TARGETS,
+    FULL_MODE_RAW_WATCH_REPLAY_LIMIT,
     board_runners_for_mode,
     build_payload,
     render_markdown,
     run_weather_market_inertia_fast_quote_radar_with_expensive_probes,
+    run_weather_market_inertia_fast_quote_radar_full_serialized,
     run_weather_market_inertia_daytime_runner,
 )
 
@@ -385,3 +389,30 @@ def test_fast_quote_mode_expands_read_only_book_probes(monkeypatch) -> None:
             "include_bucket_hold_targets": True,
         }
     ]
+
+
+def test_full_mode_preserves_direct_cron_probe_coverage_inside_serialized_runner(monkeypatch) -> None:
+    calls: list[dict[str, Any]] = []
+
+    def fake_radar(**kwargs: Any) -> dict[str, Any]:
+        calls.append(kwargs)
+        return {"read_only": True, "paper_only": True, "summary": {}}
+
+    monkeypatch.setattr(
+        "scripts.weather_market_inertia_daytime_runner.run_weather_market_inertia_fast_quote_radar",
+        fake_radar,
+    )
+
+    run_weather_market_inertia_fast_quote_radar_full_serialized()
+
+    assert calls == [
+        {
+            "max_targets": FULL_MODE_MAX_TARGETS,
+            "include_raw_watch_replay": True,
+            "raw_watch_replay_limit": FULL_MODE_RAW_WATCH_REPLAY_LIMIT,
+            "include_expensive_seed_probes": True,
+            "expensive_probe_limit": FULL_MODE_EXPENSIVE_PROBE_LIMIT,
+        }
+    ]
+    full_runners = dict(board_runners_for_mode("full"))
+    assert full_runners["fast_quote_radar"] is run_weather_market_inertia_fast_quote_radar_full_serialized

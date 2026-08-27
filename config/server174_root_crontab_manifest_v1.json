@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "host": "server174",
+  "role": "read_only_market_inertia_observers",
+  "owner": "polymeteo_executor",
+  "expected_entry_count": 9,
+  "forbidden_capabilities": [
+    "live_trading",
+    "orders",
+    "risk_mutation",
+    "telegram_outbound"
+  ],
+  "jobs": [
+    {
+      "id": "market_inertia_daytime_serialized",
+      "schedule": "*/10 * * * *",
+      "command_contains": "bash scripts/weather_market_inertia_daytime_trigger.sh"
+    },
+    {
+      "id": "asian_preopen",
+      "schedule": "40 22 * * *",
+      "command_contains": "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=asian_preopen"
+    },
+    {
+      "id": "sync_preopen",
+      "schedule": "40 04 * * *",
+      "command_contains": "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=sync_preopen"
+    },
+    {
+      "id": "euro_preopen",
+      "schedule": "40 06 * * *",
+      "command_contains": "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=euro_preopen"
+    },
+    {
+      "id": "latam_preopen",
+      "schedule": "40 10 * * *",
+      "command_contains": "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=latam_preopen"
+    },
+    {
+      "id": "us_east_preopen",
+      "schedule": "40 11 * * *",
+      "command_contains": "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=us_east_preopen"
+    },
+    {
+      "id": "us_central_preopen",
+      "schedule": "40 12 * * *",
+      "command_contains": "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=us_central_preopen"
+    },
+    {
+      "id": "us_mountain_preopen",
+      "schedule": "40 13 * * *",
+      "command_contains": "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=us_mountain_preopen"
+    },
+    {
+      "id": "us_pacific_preopen",
+      "schedule": "40 14 * * *",
+      "command_contains": "POLYMETEO_MARKET_INERTIA_EARLY_CAPTURE_PROFILE=us_pacific_preopen"
+    }
+  ],
+  "prohibited_command_fragments": [
+    "weather_market_inertia_fast_quote_radar.py",
+    "POLYMETEO_LIVE_TRADING_ENABLED=true",
+    "POLYMETEO_AUTO_BOT_ENABLED=true",
+    "POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=true"
+  ]
+}

@@ -2,9 +2,8 @@
 
 Status: `PROVEN` for code-root orientation and resource-radar ownership;
 `ACTIVE_RESOURCE_WARNING` for sustained logical reads observed by the first
-natural timer cycle; `PARTIAL` for whole-host scheduler ownership until the
-root crontab is covered by a canonical topology audit or migrated one job at a
-time.
+natural timer cycle; root-crontab ownership was subsequently made `PROVEN`
+under boundary `SERVER174_ROOT_CRON_SERIALIZATION_V1_20260827T071708Z`.
 
 Boundary: `SERVER174_RUNTIME_OWNERSHIP_GUARD_V1_20260827T065600Z`.
 
@@ -78,8 +77,9 @@ No existing runtime file was overwritten.
 
 ## Remaining architecture debt
 
-- Server174 still has systemd plus ten read-only root-crontab entries. They are
-  visible but not yet included in a canonical whole-host ownership audit.
+- Server174 has systemd plus nine read-only root-crontab entries. The crontab
+  surface is now registered and audited under boundary
+  `SERVER174_ROOT_CRON_SERIALIZATION_V1_20260827T071708Z`.
 - The inactive `/opt/polymeteo_executor/polymeteo_unified.py` differs from the
   active release. It must not be deleted or replaced until consumers are
   enumerated; the new orientation guard prevents treating it as active code.
