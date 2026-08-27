@@ -58,14 +58,24 @@ def atomic_json(path: Path, payload: dict[str, Any]) -> None:
     os.replace(incoming, path)
 
 
-def _target_date(contract: dict[str, Any], requested: str | None) -> str:
+def _target_dates(contract: dict[str, Any], requested: str | None) -> list[str]:
     if requested:
-        return requested
+        return [requested]
     dates = [str(value) for value in contract.get("target_dates") or [] if value]
     today = datetime.now(timezone.utc).date().isoformat()
-    if today in dates:
-        return today
-    return sorted(dates)[-1] if dates else today
+    ordered = sorted(set(dates))
+    current_and_future = [value for value in ordered if value >= today]
+    if current_and_future:
+        return current_and_future[:2]
+    return ordered[-2:] if ordered else [today]
+
+
+def _closeout_kind(provider: str) -> str | None:
+    return {
+        "NOAA_WRH": "noaa_wrh_timeseries",
+        "WU": "wu_daily_history",
+        "HKO": "hko_daily_extract",
+    }.get(provider)
 
 
 def _route(provider: str, unit: str) -> tuple[str, str, str]:
@@ -104,13 +114,36 @@ def build_report(
     topology: dict[str, Any],
     identity: dict[str, Any],
     target_date: str | None = None,
+    observations: dict[str, Any] | None = None,
+    closeouts: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    date = _target_date(contract, target_date)
+    dates = _target_dates(contract, target_date)
     rows = [
         row
         for row in contract.get("rows") or []
-        if isinstance(row, dict) and str(row.get("local_date") or "") == date
+        if isinstance(row, dict) and str(row.get("local_date") or "") in dates
     ]
+    observation_keys = {
+        (
+            str((item.get("weather") or {}).get("settlement_station")
+                or item.get("icao") or "").upper(),
+            str(item.get("local_date") or ""),
+        )
+        for item in (observations or {}).get("events", [])
+        if isinstance(item, dict)
+    }
+    closeout_passports = (
+        (closeouts or {}).get("passports")
+        if isinstance((closeouts or {}).get("passports"), dict)
+        else {}
+    )
+    legacy_mismatches = {
+        (str(item.get("station") or "").upper(), str(item.get("market_date") or ""))
+        for item in (((closeouts or {}).get("summary") or {}).get(
+            "event_source_binding", {}
+        ).get("legacy_finalized_source_mismatches", []))
+        if isinstance(item, dict)
+    }
     market_rows: list[dict[str, Any]] = []
     exact_keys: set[tuple[str, str]] = set()
     duplicate_keys: set[tuple[str, str]] = set()
@@ -124,6 +157,7 @@ def build_report(
 
     for row in sorted(rows, key=lambda item: str(item.get("event_slug") or "")):
         station = str(row.get("icao") or "").upper()
+        date = str(row.get("local_date") or "")
         key = (station, date)
         if key in exact_keys:
             duplicate_keys.add(key)
@@ -148,6 +182,19 @@ def build_report(
             observation_only += 1
         else:
             broken_routes += 1
+        passport = closeout_passports.get(f"{station}|{date}")
+        expected_closeout_kind = _closeout_kind(provider)
+        actual_closeout_kind = (
+            passport.get("source_kind") if isinstance(passport, dict) else None
+        )
+        if passport is None:
+            closeout_binding = "NOT_DUE_OR_NOT_REGISTERED"
+        elif actual_closeout_kind == expected_closeout_kind:
+            closeout_binding = "EXACT_MATCH"
+        elif key in legacy_mismatches:
+            closeout_binding = "LEGACY_PREBOUNDARY_FINAL_PRESERVED"
+        else:
+            closeout_binding = "BROKEN_SOURCE_MISMATCH"
         market_rows.append({
             "station": station,
             "city": row.get("city"),
@@ -159,6 +206,30 @@ def build_report(
             "transition_route": route,
             "transition_route_status": route_status,
             "reason": reason,
+            "chain": {
+                "event": "PROVEN" if authority is not None else "NO_EVIDENCE",
+                "source": "PROVEN" if authority is not None else "NO_EVIDENCE",
+                "observation": (
+                    "PRESENT" if key in observation_keys else "NOT_PRESENT"
+                ),
+                "reached": (
+                    "AWAITING_CAUSAL_STEP"
+                    if route_status == "SUPPORTED" else "ROUTE_NOT_SUPPORTED"
+                ),
+                "atomic": "AWAITING_CAUSAL_STEP",
+                "request": "AWAITING_CAUSAL_STEP",
+                "card": "AWAITING_CAUSAL_STEP",
+                "token_book": "AWAITING_CAUSAL_STEP",
+                "entry": "AWAITING_DECISION",
+                "lifecycle": "NO_POSITION_OR_NOT_JOINED",
+                "settlement": (
+                    str(passport.get("status") or "NO_EVIDENCE")
+                    if isinstance(passport, dict) else "NOT_DUE"
+                ),
+            },
+            "closeout_source_binding": closeout_binding,
+            "closeout_expected_source_kind": expected_closeout_kind,
+            "closeout_actual_source_kind": actual_closeout_kind,
         })
 
     source_contract_proven = bool(
@@ -190,6 +261,12 @@ def build_report(
         hard_failures.append("runtime_topology_not_proven")
     if not runtime_identity_proven:
         hard_failures.append("runtime_identity_not_proven")
+    closeout_broken = sum(
+        row["closeout_source_binding"] == "BROKEN_SOURCE_MISMATCH"
+        for row in market_rows
+    )
+    if closeout_broken:
+        hard_failures.append("closeout_event_source_contract_mismatch")
 
     uncovered = explicit_unsupported + observation_only
     if hard_failures:
@@ -201,7 +278,8 @@ def build_report(
     return {
         "schema_version": SCHEMA_VERSION,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-        "target_date": date,
+        "target_date": dates[0],
+        "target_dates": dates,
         "status": status,
         "health": health,
         "summary": {
@@ -218,6 +296,19 @@ def build_report(
             "bridge_intake_delivery_gaps": bridge_gaps,
             "canary_delivery_gaps": canary_gaps,
             "duplicate_station_days": len(duplicate_keys),
+            "dates_checked": {
+                value: sum(row["local_date"] == value for row in market_rows)
+                for value in dates
+            },
+            "observations_present": sum(
+                row["chain"]["observation"] == "PRESENT" for row in market_rows
+            ),
+            "closeout_source_mismatches": closeout_broken,
+            "legacy_preboundary_closeouts_preserved": sum(
+                row["closeout_source_binding"]
+                == "LEGACY_PREBOUNDARY_FINAL_PRESERVED"
+                for row in market_rows
+            ),
         },
         "checks": {
             "source_contract_proven": source_contract_proven,
@@ -236,7 +327,7 @@ def render_markdown(report: dict[str, Any]) -> str:
     lines = [
         "# Transition source fleet health V1",
         "",
-        f"- Date: `{report['target_date']}`",
+        f"- Dates: `{', '.join(report.get('target_dates') or [report['target_date']])}`",
         f"- Health: **{report['health']} / {report['status']}**",
         f"- Markets checked: **{summary['market_events_checked']}**",
         f"- Supported transition routes: **{summary['transition_routes_supported']}**",
@@ -244,14 +335,14 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Observation-only provider routes: **{summary['transition_routes_observation_only']}**",
         f"- Delivery gaps: **{summary['bridge_intake_delivery_gaps'] + summary['canary_delivery_gaps']}**",
         "",
-        "| Station | City | Provider | Unit | Source | Transition route | Reason |",
-        "|---|---|---:|---:|---:|---:|---|",
+        "| Date | Station | City | Provider | Unit | Source | Transition route | Closeout | Reason |",
+        "|---|---|---|---:|---:|---:|---:|---:|---|",
     ]
     for row in report["market_rows"]:
         lines.append(
-            f"| {row['station']} | {row.get('city') or ''} | {row['provider']} | "
+            f"| {row['local_date']} | {row['station']} | {row.get('city') or ''} | {row['provider']} | "
             f"{row['market_unit']} | {row['source_identity']} | "
-            f"{row['transition_route_status']} | {row['reason']} |"
+            f"{row['transition_route_status']} | {row['closeout_source_binding']} | {row['reason']} |"
         )
     return "\n".join(lines) + "\n"
 
@@ -263,6 +354,8 @@ def main() -> int:
     parser.add_argument("--canary-report", type=Path, required=True)
     parser.add_argument("--runtime-topology", type=Path, required=True)
     parser.add_argument("--runtime-identity", type=Path, required=True)
+    parser.add_argument("--observations", type=Path)
+    parser.add_argument("--official-closeouts", type=Path)
     parser.add_argument("--target-date")
     parser.add_argument("--output-json", type=Path, required=True)
     parser.add_argument("--output-md", type=Path, required=True)
@@ -274,6 +367,8 @@ def main() -> int:
         topology=read_json(args.runtime_topology),
         identity=read_json(args.runtime_identity),
         target_date=args.target_date,
+        observations=read_json(args.observations) if args.observations else {},
+        closeouts=read_json(args.official_closeouts) if args.official_closeouts else {},
     )
     atomic_json(args.output_json, report)
     args.output_md.parent.mkdir(parents=True, exist_ok=True)

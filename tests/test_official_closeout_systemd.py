@@ -21,6 +21,8 @@ def test_official_closeout_and_causal_comparison_are_paper_shadow_units():
     assert closeout.count("--request-manifest") == 2
     assert "/opt/weather-hunt/new-chat/config/station_peak_profile_backfill.json" in closeout
     assert "--observation-board /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json" in closeout
+    assert "--event-source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json" in closeout
+    assert "/opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json" in closeout
     assert "--market-settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json" in closeout
     assert "/opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json" in closeout
     assert closeout.count("--market-replay-report") == 5

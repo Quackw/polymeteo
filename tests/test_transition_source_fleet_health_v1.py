@@ -97,10 +97,90 @@ def test_delivery_gap_or_runtime_identity_failure_is_red() -> None:
     assert "transition_canary_delivery_gap" in report["checks"]["hard_failures"]
 
 
+def test_default_preflight_checks_today_and_tomorrow(monkeypatch) -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    tomorrow = row("NZWN", "NOAA_WRH", "C")
+    tomorrow["local_date"] = "2026-08-28"
+    payload = contract(row("RKPK", "NOAA_WRH", "C"), tomorrow)
+    payload["target_dates"] = ["2026-08-27", "2026-08-28"]
+
+    report = build_report(
+        contract=payload,
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+    )
+
+    assert report["target_dates"] == ["2026-08-27", "2026-08-28"]
+    assert report["summary"]["dates_checked"] == {
+        "2026-08-27": 1,
+        "2026-08-28": 1,
+    }
+
+
+def test_current_closeout_source_mismatch_is_red() -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    report = build_report(
+        contract=contract(row("NZWN", "NOAA_WRH", "C")),
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+        target_date="2026-08-27",
+        closeouts={"passports": {
+            "NZWN|2026-08-27": {
+                "source_kind": "wu_daily_history",
+                "status": "NO_EVIDENCE",
+            }
+        }},
+    )
+
+    assert report["health"] == "RED"
+    assert report["summary"]["closeout_source_mismatches"] == 1
+    assert "closeout_event_source_contract_mismatch" in report["checks"]["hard_failures"]
+
+
+def test_preboundary_finalized_mismatch_is_visible_but_not_red() -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    mismatch = {
+        "station": "NZWN",
+        "market_date": "2026-08-27",
+        "legacy_source_kind": "wu_daily_history",
+        "exact_source_kind": "noaa_wrh_timeseries",
+    }
+    report = build_report(
+        contract=contract(row("NZWN", "NOAA_WRH", "C")),
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+        target_date="2026-08-27",
+        closeouts={
+            "passports": {"NZWN|2026-08-27": {
+                "source_kind": "wu_daily_history",
+                "status": "PROVEN",
+                "source_finalized": True,
+            }},
+            "summary": {"event_source_binding": {
+                "legacy_finalized_source_mismatches": [mismatch],
+            }},
+        },
+    )
+
+    assert report["health"] == "GREEN"
+    assert report["summary"]["legacy_preboundary_closeouts_preserved"] == 1
+    assert report["market_rows"][0]["closeout_source_binding"] == (
+        "LEGACY_PREBOUNDARY_FINAL_PRESERVED"
+    )
+
+
 def test_systemd_runs_every_five_minutes_and_is_read_only() -> None:
     service = (ROOT / "deploy/systemd/weather-transition-source-fleet-health-v1.service").read_text()
     timer = (ROOT / "deploy/systemd/weather-transition-source-fleet-health-v1.timer").read_text()
     assert "build_transition_source_fleet_health_v1.py" in service
     assert "ProtectSystem=strict" in service
+    assert "--official-closeouts" in service
+    assert "--observations" in service
     assert "ReadWritePaths=-/opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1" in service
     assert "OnUnitInactiveSec=5min" in timer

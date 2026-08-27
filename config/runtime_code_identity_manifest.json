@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "084c17795479b41cc06b840cb5650554dd34a0ea293c97a88d63dd25f3d31b55"
+      "sha256": "c75d5fa76f4cf7b20d8899bf5b02d560bd7b20c7eaf71d5f4b35686e5ccb09aa"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -603,7 +603,7 @@
     },
     {
       "path": "deploy/systemd/weather-official-closeout-shadow.service",
-      "sha256": "d081f54dfdedd95e0cf376759b930a47cd6db0292f110351a83e86e995c284c3"
+      "sha256": "37a737367efe5a2bd8d8fa9f95d70861d1c1f62123006a6d574303b6b80ddc39"
     },
     {
       "path": "deploy/systemd/weather-official-closeout-shadow.timer",
@@ -1003,7 +1003,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-source-fleet-health-v1.service",
       "path": "deploy/systemd/weather-transition-source-fleet-health-v1.service",
-      "sha256": "7e425dd2da5cabae448af84a4647ec7daf68f96c9b164436ef3667fd59d1caca"
+      "sha256": "d8a7b291a9d7eec252d1d5e8c20997a978f656a05be59370566d371201c6c91d"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-source-fleet-health-v1.timer",
@@ -1339,7 +1339,7 @@
     },
     {
       "path": "work/build_transition_source_fleet_health_v1.py",
-      "sha256": "fb70405c59e016ff80d5dada3a2fea3387e6ed935a95d68ec14db1bf849fc80d"
+      "sha256": "631439bd8bafef725c7f4ee2d013c64b6dea3d099b8b8a222ca497a12115fa95"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",

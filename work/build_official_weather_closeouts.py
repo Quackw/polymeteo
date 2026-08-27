@@ -443,6 +443,118 @@ def source_kind(position: dict[str, Any]) -> str:
     return "source_unknown"
 
 
+def event_provider_source_kind(provider: Any) -> str | None:
+    """Map one proven event-contract provider to its closeout adapter."""
+
+    return {
+        "NOAA_WRH": "noaa_wrh_timeseries",
+        "WU": "wu_daily_history",
+        "HKO": "hko_daily_extract",
+    }.get(str(provider or "").strip().upper())
+
+
+def bind_requests_to_event_source_contract(
+    requests: list[dict[str, Any]],
+    *,
+    event_source_contract: dict[str, Any] | None,
+    previous_passports: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Make the exact event contract authoritative for current market days.
+
+    Legacy position/station passports remain available only outside the dates
+    published by the supplied event contract.  A previously finalized result
+    is immutable: a newly discovered provider mismatch is reported but never
+    recollected or rewritten.  Non-final requests on published dates fail
+    closed when exact authority cannot be proven.
+    """
+
+    from core.event_source_authority_v1 import exact_event_source_authority
+
+    payload = event_source_contract if isinstance(event_source_contract, dict) else None
+    strict_dates = {
+        str(value)
+        for value in (payload or {}).get("target_dates", [])
+        if str(value)
+    }
+    bound: list[dict[str, Any]] = []
+    exact_bound = 0
+    fail_closed = 0
+    legacy_finalized: list[dict[str, Any]] = []
+    for raw in requests:
+        request = dict(raw)
+        station = str(request.get("station") or "").upper()
+        market_date = str(request.get("market_date") or "")
+        key = f"{station}|{market_date}"
+        authority, reason = exact_event_source_authority(
+            payload, station=station, local_date=market_date,
+        )
+        if authority is not None:
+            exact_kind = event_provider_source_kind(authority.get("provider"))
+            prior = previous_passports.get(key)
+            prior_final = bool(
+                isinstance(prior, dict)
+                and prior.get("status") == "PROVEN"
+                and prior.get("source_finalized") is True
+            )
+            if prior_final and prior.get("source_kind") != exact_kind:
+                legacy_finalized.append({
+                    "station": station,
+                    "market_date": market_date,
+                    "legacy_source_kind": prior.get("source_kind"),
+                    "exact_source_kind": exact_kind,
+                    "event_slug": authority.get("event_slug"),
+                    "reason": "pre_boundary_finalized_closeout_preserved",
+                    "historical_pnl_rewritten": False,
+                })
+                bound.append(request)
+                continue
+            if exact_kind is None:
+                request["source_kind"] = "source_unknown"
+                request["request_error"] = "event_source_provider_adapter_missing"
+                fail_closed += 1
+            else:
+                request.update({
+                    "source_kind": exact_kind,
+                    "settlement_source": authority.get("resolution_source_url")
+                    or authority.get("provider"),
+                    "bucket_rule": authority.get("bucket_rule")
+                    or request.get("bucket_rule"),
+                    "market_temperature_unit": authority.get("market_unit"),
+                    "event_source_authority": authority,
+                    "event_source_authority_status": "PROVEN",
+                    "event_source_authority_reason": reason,
+                    "legacy_source_kind_ignored": raw.get("source_kind"),
+                })
+                origins = set(request.get("request_origins") or [])
+                origins.add("exact_event_source_contract")
+                request["request_origins"] = sorted(origins)
+                request.pop("request_error", None)
+                exact_bound += 1
+        elif market_date in strict_dates:
+            request.update({
+                "source_kind": "source_unknown",
+                "event_source_authority_status": "NO_EVIDENCE",
+                "event_source_authority_reason": reason,
+                "request_error": reason,
+                "legacy_source_kind_ignored": raw.get("source_kind"),
+            })
+            fail_closed += 1
+        else:
+            request["legacy_source_fallback"] = True
+            request["legacy_source_fallback_reason"] = (
+                "station_day_outside_published_event_contract_dates"
+            )
+        bound.append(request)
+    return bound, {
+        "published_target_dates": sorted(strict_dates),
+        "exact_event_authority_bound": exact_bound,
+        "event_authority_fail_closed": fail_closed,
+        "legacy_finalized_source_mismatch_count": len(legacy_finalized),
+        "legacy_finalized_source_mismatches": legacy_finalized,
+        "historical_settlement_or_pnl_rewritten": False,
+    }
+
+
 def required_station_dates(*states: dict[str, Any]) -> list[dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for state in states:
@@ -2667,6 +2779,7 @@ def build(
     additional_requests: list[dict[str, Any]] | None = None,
     market_replay_reports: list[dict[str, Any]] | None = None,
     market_settlement_cache: dict[str, Any] | None = None,
+    event_source_contract: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     collected_at = collected_at or now_utc()
     previous_passports = (
@@ -2751,7 +2864,11 @@ def build(
         requested_by_key.setdefault(
             f"{row['station']}|{row['market_date']}", row
         )
-    requests = [requested_by_key[key] for key in sorted(requested_by_key)]
+    requests, event_source_binding = bind_requests_to_event_source_contract(
+        [requested_by_key[key] for key in sorted(requested_by_key)],
+        event_source_contract=event_source_contract,
+        previous_passports=previous_passports,
+    )
     need_wu = any(row["source_kind"] == "wu_daily_history" for row in requests)
     stations: dict[str, Any] = {}
     wu_source: Any = None
@@ -3095,6 +3212,7 @@ def build(
             "cached_peak_profile_finals": cached_peak_profile_finals,
             "market_settlement_reconciliation": reconciliation,
             "source_kinds": sorted({row.get("source_kind") for row in passports.values()}),
+            "event_source_binding": event_source_binding,
         },
         "previous_board_sha256": (
             canonical_hash(previous) if isinstance(previous, dict) and previous else None
@@ -3135,6 +3253,7 @@ def main() -> int:
     parser.add_argument("--observation-board", type=Path)
     parser.add_argument("--market-replay-report", type=Path, action="append", default=[])
     parser.add_argument("--market-settlement-cache", type=Path)
+    parser.add_argument("--event-source-contract", type=Path)
     parser.add_argument("--executor-root", type=Path, required=True)
     parser.add_argument(
         "--hko-archive",
@@ -3172,6 +3291,11 @@ def main() -> int:
             read_json(args.market_settlement_cache, {})
             if args.market_settlement_cache is not None
             else {}
+        ),
+        event_source_contract=(
+            read_json(args.event_source_contract, {})
+            if args.event_source_contract is not None
+            else None
         ),
         wu_web_opener=urllib.request.urlopen,
     )
