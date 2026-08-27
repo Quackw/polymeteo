@@ -367,6 +367,38 @@ def test_supervisor_graph_ignores_python_paths_used_only_as_child_arguments(
     assert len(result["runtime_process_entrypoints"]) == 1
 
 
+def test_supervisor_graph_accepts_only_hash_pinned_external_child(tmp_path: Path) -> None:
+    external = tmp_path.parent / "external_child.py"
+    external.write_text("print('external')\n", encoding="utf-8")
+    digest = hashlib.sha256(external.read_bytes()).hexdigest()
+    graph = {
+        "root_entrypoint": "work/controller.py",
+        "controller_entrypoints": [],
+        "entrypoints": {},
+        "external_entrypoints": {str(external): digest},
+    }
+
+    proven = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": [["python3", str(external)]]},
+        tmp_path,
+        graph,
+    )
+    assert proven["status"] == "PROVEN"
+    assert proven["matched_external_entrypoints"] == 1
+    assert proven["runtime_process_entrypoints"][0]["identity_scope"] == "external_manifest"
+
+    external.write_text("print('changed')\n", encoding="utf-8")
+    broken = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": [["python3", str(external)]]},
+        tmp_path,
+        graph,
+    )
+    assert broken["status"] == "BROKEN"
+    assert broken["identity_failures"][0]["state"] == "HASH_MISMATCH"
+
+
 def test_canonical_supervisor_manifest_closes_all_declared_children() -> None:
     root = Path(__file__).resolve().parents[1]
     graphs = load_supervisor_entrypoints(

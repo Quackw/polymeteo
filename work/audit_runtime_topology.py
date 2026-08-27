@@ -434,8 +434,13 @@ def load_supervisor_entrypoints(path: Path) -> dict[str, dict[str, Any]]:
         if not isinstance(raw, dict):
             raise ValueError(f"invalid supervisor graph for {service}")
         entries = raw.get("entrypoints")
+        external_entries = raw.get("external_entrypoints") or []
         controllers = raw.get("controller_entrypoints")
-        if not isinstance(entries, list) or not isinstance(controllers, list):
+        if (
+            not isinstance(entries, list)
+            or not isinstance(external_entries, list)
+            or not isinstance(controllers, list)
+        ):
             raise ValueError(f"supervisor graph {service} lacks entries/controllers")
         normalized: dict[str, str] = {}
         for entry in entries:
@@ -446,9 +451,23 @@ def load_supervisor_entrypoints(path: Path) -> dict[str, dict[str, Any]]:
             if not relative or not re.fullmatch(r"[0-9a-f]{64}", digest):
                 raise ValueError(f"invalid supervisor entry identity for {service}")
             normalized[relative] = digest
+        normalized_external: dict[str, str] = {}
+        for entry in external_entries:
+            if not isinstance(entry, dict):
+                raise ValueError(f"invalid external supervisor entry for {service}")
+            absolute = str(entry.get("path") or "").strip()
+            digest = str(entry.get("sha256") or "").strip().lower()
+            if (
+                not absolute
+                or not Path(absolute).is_absolute()
+                or not re.fullmatch(r"[0-9a-f]{64}", digest)
+            ):
+                raise ValueError(f"invalid external supervisor entry identity for {service}")
+            normalized_external[absolute] = digest
         result[str(service)] = {
             **raw,
             "entrypoints": normalized,
+            "external_entrypoints": normalized_external,
             "controller_entrypoints": [str(value).strip().lstrip("/") for value in controllers],
         }
     return result
@@ -461,6 +480,11 @@ def inspect_supervisor_graph(
     graph: dict[str, Any],
 ) -> dict[str, Any]:
     expected = graph.get("entrypoints") if isinstance(graph.get("entrypoints"), dict) else {}
+    expected_external = (
+        graph.get("external_entrypoints")
+        if isinstance(graph.get("external_entrypoints"), dict)
+        else {}
+    )
     controllers = graph.get("controller_entrypoints") or []
     identities: list[dict[str, Any]] = []
     basename_index: dict[str, list[str]] = defaultdict(list)
@@ -490,6 +514,20 @@ def inspect_supervisor_graph(
         name for name in literal_refs if len(basename_index.get(name, [])) != 1
     )
 
+    external_identities: list[dict[str, Any]] = []
+    for absolute, expected_digest in sorted(expected_external.items()):
+        path = Path(absolute)
+        actual_digest = sha256_path(path) if path.is_file() else None
+        external_identities.append(
+            {
+                "path": absolute,
+                "present": path.is_file(),
+                "expected_sha256": expected_digest,
+                "actual_sha256": actual_digest,
+                "state": "MATCH" if actual_digest == expected_digest else "MISSING" if actual_digest is None else "HASH_MISMATCH",
+            }
+        )
+
     runtime_entrypoints: list[dict[str, Any]] = []
     root_resolved = project_root.resolve()
     for argv in row.get("runtime_process_commands") or []:
@@ -505,6 +543,10 @@ def inspect_supervisor_graph(
             except (OSError, ValueError):
                 relative = None
             expected_digest = expected.get(relative or "")
+            identity_scope = "project"
+            if expected_digest is None and str(path) in expected_external:
+                expected_digest = expected_external[str(path)]
+                identity_scope = "external_manifest"
             if relative == str(graph.get("root_entrypoint") or ""):
                 expected_digest = sha256_path(project_root / relative)
             actual_digest = sha256_path(path) if path.is_file() else None
@@ -515,10 +557,13 @@ def inspect_supervisor_graph(
                     "registered": bool(expected_digest),
                     "hash_match": bool(expected_digest and actual_digest == expected_digest),
                     "actual_sha256": actual_digest,
+                    "identity_scope": identity_scope,
                 }
             )
 
-    mismatches = [item for item in identities if item["state"] != "MATCH"]
+    mismatches = [
+        item for item in [*identities, *external_identities] if item["state"] != "MATCH"
+    ]
     runtime_unregistered = [
         item for item in runtime_entrypoints if not item["registered"] or not item["hash_match"]
     ]
@@ -540,6 +585,10 @@ def inspect_supervisor_graph(
         "status": status,
         "expected_entrypoints": len(expected),
         "matched_entrypoints": sum(item["state"] == "MATCH" for item in identities),
+        "expected_external_entrypoints": len(expected_external),
+        "matched_external_entrypoints": sum(
+            item["state"] == "MATCH" for item in external_identities
+        ),
         "literal_references": len(literal_refs),
         "unresolved_literal_references": unresolved_literals,
         "missing_controllers": missing_controllers,
