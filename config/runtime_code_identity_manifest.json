@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "bfe5253a3be3970ef64c16d740f39c88e8ba819149079be669989fcf779e4163"
+      "sha256": "084c17795479b41cc06b840cb5650554dd34a0ea293c97a88d63dd25f3d31b55"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1339,7 +1339,7 @@
     },
     {
       "path": "work/build_transition_source_fleet_health_v1.py",
-      "sha256": "ff7fc98d8185e9692dc1fd3052cd424ca366c870b710c0598628ed869059cf8d"
+      "sha256": "fb70405c59e016ff80d5dada3a2fea3387e6ed935a95d68ec14db1bf849fc80d"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",

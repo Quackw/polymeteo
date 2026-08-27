@@ -279,7 +279,11 @@ def main() -> int:
     args.output_md.parent.mkdir(parents=True, exist_ok=True)
     args.output_md.write_text(render_markdown(report), encoding="utf-8")
     print(json.dumps(report["summary"], sort_keys=True))
-    return 2 if report["status"] == "BROKEN" else 0
+    # Publishing RED is a successful observer action.  Returning non-zero here
+    # would make runtime topology consume this observer's own alarm as a unit
+    # failure, creating a circular RED latch.  Alert consumers must read the
+    # report status; systemd failure remains reserved for inability to publish.
+    return 0
 
 
 if __name__ == "__main__":
