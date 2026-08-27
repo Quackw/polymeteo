@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "e4957f9138f2ac71047f1c7a7e13300968bff9419e997dc68eca7cca43b93625"
+      "sha256": "96defc9ce02046a9c3414bdd93027c85be6a9e2336fb00a5f8bdcda629cb4056"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1098,7 +1098,7 @@
     },
     {
       "path": "deploy/systemd/weather-weatherbuck-market-first.service",
-      "sha256": "3f314c8e036e1ec030fe531d0199d72ec89a6c3546974abc6fdeb4f18891e065"
+      "sha256": "1e94cb15095534e854acf2d43a1f8d7abd0cd2819ded0d4068e574fbf88e8ba9"
     },
     {
       "path": "deploy/systemd/weather-weatherbuck-market-first.timer",
@@ -1681,7 +1681,7 @@
     },
     {
       "path": "work/build_weatherbuck_market_first.py",
-      "sha256": "6192faa8c1b706f66fa21aae6c592bd63bfd939f0faaf497a65b7bc1e6ad5d2f"
+      "sha256": "99a753dc4752d431dd4761e558c0669f9406c2561a450f721b9cd14f46304aed"
     },
     {
       "path": "work/build_weatherbuck_market_hybrid.py",

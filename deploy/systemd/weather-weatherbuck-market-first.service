@@ -1,5 +1,5 @@
 [Unit]
-Description=WeatherBuck market-first isolated paper research layer
+Description=WeatherBuck market-first closeout-only paper research layer
 After=network-online.target weather-temperature-ladder-books.service
 
 [Service]
@@ -7,7 +7,7 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/build_weatherbuck_market_first.py --control-observation
+ExecStart=/usr/bin/python3 /opt/weather-hunt/new-chat/work/build_weatherbuck_market_first.py --control-observation --closeout-only
 Nice=15
 CPUQuota=20%
 MemoryMax=700M
