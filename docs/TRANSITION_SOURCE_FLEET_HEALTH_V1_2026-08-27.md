@@ -35,6 +35,21 @@ transition request.
 - bridge/canary delivery gaps: `0`;
 - итог: `AMBER / NEEDS_COVERAGE`.
 
+## Установка
+
+- Git commit: `68486acf`;
+- Server68 release:
+  `/opt/weather-hunt/releases/20260827T1203Z_transition_source_fleet_health_v1`;
+- timer: `weather-transition-source-fleet-health-v1.timer`, `enabled/active`,
+  период пять минут;
+- runtime topology: `121/121 PROVEN`;
+- runtime identity: `445/445 PROVEN`;
+- `systemctl --failed`: `0`;
+- основной paper health: `NEEDS_EVIDENCE`, без `BROKEN`.
+
+Ежедневный Polymeteo heartbeat обязан читать этот отчёт и не имеет права
+называть fleet полностью готовым, пока статус не `GREEN`.
+
 ## Безопасность
 
 Проверка только читает существующие contract/bridge/canary/topology/identity
