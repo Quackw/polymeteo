@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "32cdaddf2d9ffe37334297282faa34badfb6b863df552e30459c7dfca1e51758"
+      "sha256": "7d436fa8769d427b588216856e14ff082138d32923afa028f16c0f7e7144eb3e"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1001,6 +1001,16 @@
       "sha256": "1d16d555c5b19c68299584655153cdbbf0169682f8e8d570738826bd34ee531d"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-transition-source-fleet-health-v1.service",
+      "path": "deploy/systemd/weather-transition-source-fleet-health-v1.service",
+      "sha256": "aec4ab2f94d7f3a8ea6385c8e3cd0202b0a1ce98b134bd899c86096b26ea486a"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-transition-source-fleet-health-v1.timer",
+      "path": "deploy/systemd/weather-transition-source-fleet-health-v1.timer",
+      "sha256": "602bc5dd33b20c57fada54e314da3fb862b0842e4c233cdd3f1af253c06f52cb"
+    },
+    {
       "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.path",
       "sha256": "598dfe935d95085d38fb056c8d9c557d44eee8842ddc9fbbe0a5688074df9b6f"
     },
@@ -1326,6 +1336,10 @@
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
       "sha256": "13ea5b791059c6b84d9509b55d58e28473034db2cae1b39493c5880f58358155"
+    },
+    {
+      "path": "work/build_transition_source_fleet_health_v1.py",
+      "sha256": "ff7fc98d8185e9692dc1fd3052cd424ca366c870b710c0598628ed869059cf8d"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",

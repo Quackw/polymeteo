@@ -1,0 +1,23 @@
+[Unit]
+Description=Polymeteo event-source to Transition V2 fleet invariant
+After=weather-settlement-source-identity-v1.service weather-transition-v2-canary1-observer-v1.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_transition_source_fleet_health_v1.py --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --source-bridge-state /opt/weather-hunt/state/server68/outputs/station_max_jump_source_bridge_v1/state.json --canary-report /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1/latest.json --runtime-topology /opt/weather-hunt/state/server68/outputs/runtime_topology_audit/latest.json --runtime-identity /opt/weather-hunt/state/server68/outputs/runtime_code_identity/latest.json --output-json /opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1/latest.json --output-md /opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1/latest.md
+TimeoutStartSec=30
+MemoryMax=96M
+CPUQuota=10%
+Nice=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1 /opt/weather-hunt/state/server68/outputs/station_max_jump_source_bridge_v1 /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1 /opt/weather-hunt/state/server68/outputs/runtime_topology_audit /opt/weather-hunt/state/server68/outputs/runtime_code_identity
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/transition_source_fleet_health_v1
+
+[Install]
+WantedBy=multi-user.target

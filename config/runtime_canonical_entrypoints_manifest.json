@@ -1353,6 +1353,14 @@
       "sha256": "1d16d555c5b19c68299584655153cdbbf0169682f8e8d570738826bd34ee531d"
     },
     {
+      "path": "deploy/systemd/weather-transition-source-fleet-health-v1.service",
+      "sha256": "aec4ab2f94d7f3a8ea6385c8e3cd0202b0a1ce98b134bd899c86096b26ea486a"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-source-fleet-health-v1.timer",
+      "sha256": "602bc5dd33b20c57fada54e314da3fb862b0842e4c233cdd3f1af253c06f52cb"
+    },
+    {
       "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.path",
       "sha256": "598dfe935d95085d38fb056c8d9c557d44eee8842ddc9fbbe0a5688074df9b6f"
     },
@@ -2205,6 +2213,10 @@
     {
       "path": "work/build_tomorrow_money_go_no_go.py",
       "sha256": "53dc3566e64beaaaee16cab2f422dc84847f1ec779627eedc6b9f70a1c17770a"
+    },
+    {
+      "path": "work/build_transition_source_fleet_health_v1.py",
+      "sha256": "ff7fc98d8185e9692dc1fd3052cd424ca366c870b710c0598628ed869059cf8d"
     },
     {
       "path": "work/build_transition_shadow_outcomes_v1.py",

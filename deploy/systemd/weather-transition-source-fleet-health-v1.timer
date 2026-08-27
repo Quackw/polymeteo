@@ -1,0 +1,13 @@
+[Unit]
+Description=Continuously verify event-source to Transition V2 fleet coverage
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=20s
+AccuracySec=10s
+Persistent=true
+Unit=weather-transition-source-fleet-health-v1.service
+
+[Install]
+WantedBy=timers.target
