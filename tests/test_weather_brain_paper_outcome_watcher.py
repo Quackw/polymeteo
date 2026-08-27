@@ -14,7 +14,10 @@ def write_json(path: Path, payload: dict) -> None:
 def test_refresh_commands_use_truth_input_change_gate() -> None:
     commands = [" ".join(command) for command in watcher.REFRESH_COMMANDS]
 
-    assert "python3 scripts/run_weather_brain_truth_audit_if_inputs_changed.py" in commands
+    assert (
+        "python3 scripts/run_weather_brain_truth_audit_if_inputs_changed.py "
+        "--audit scripts/weather_brain_truth_audit.py"
+    ) in commands
     assert "python3 scripts/weather_brain_truth_audit.py" not in commands
 
 
