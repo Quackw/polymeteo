@@ -493,10 +493,13 @@ def inspect_supervisor_graph(
     runtime_entrypoints: list[dict[str, Any]] = []
     root_resolved = project_root.resolve()
     for argv in row.get("runtime_process_commands") or []:
-        for value in argv:
-            if not str(value).endswith(".py"):
-                continue
-            path = Path(str(value))
+        candidates: list[str] = []
+        if argv and str(argv[0]).endswith(".py"):
+            candidates = [str(argv[0])]
+        elif argv and Path(str(argv[0])).name.startswith(("python", "pypy")):
+            candidates = [str(value) for value in argv[1:] if str(value).endswith(".py")][:1]
+        for value in candidates:
+            path = Path(value)
             try:
                 relative = str(path.resolve().relative_to(root_resolved))
             except (OSError, ValueError):

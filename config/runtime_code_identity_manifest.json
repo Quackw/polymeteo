@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "38d5865ce823de60c115ca65379fe26b3030729edac47660734c68d36d2038b6"
+      "sha256": "038b4f5615f1f6f315c67cc384a7e39471f737b87267aa8099e782459b88e9ab"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1309,7 +1309,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "2de8c215452132a5dde5c61d7bd75a908e26cdb83eb4c1e4fe7c7a4db54d3b93"
+      "sha256": "c69cfa5acbf7448c37a50b769aea2a346203c7c05541e73ceee5d20e335c0361"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -1801,7 +1801,7 @@
     },
     {
       "path": "work/refresh_wu_history_source_snapshot.py",
-      "sha256": "217dbb201ae27ee44e012018eb66d851018c383a0dd20b13f5d8c241b803c12d"
+      "sha256": "9c3f2128bd4a1566aae1a701ca509b2e9541ca2d2a95a73918e72958a14b7c1f"
     },
     {
       "path": "work/run_compact_portfolio_execution_shadow.py",

@@ -341,6 +341,32 @@ def test_supervisor_graph_detects_runtime_child_hash_drift(tmp_path: Path) -> No
     assert result["runtime_process_failures"][0]["hash_match"] is False
 
 
+def test_supervisor_graph_ignores_python_paths_used_only_as_child_arguments(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "work").mkdir()
+    controller = tmp_path / "work" / "controller.py"
+    child = tmp_path / "work" / "child.py"
+    controller.write_text('run("child.py")\n', encoding="utf-8")
+    child.write_text("print('child')\n", encoding="utf-8")
+    digest = hashlib.sha256(child.read_bytes()).hexdigest()
+    result = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": [[
+            "python3", str(child), "--reference-script",
+            "/Users/example/reference_only.py",
+        ]]},
+        tmp_path,
+        {
+            "root_entrypoint": "work/controller.py",
+            "controller_entrypoints": ["work/controller.py"],
+            "entrypoints": {"work/child.py": digest},
+        },
+    )
+    assert result["status"] == "PROVEN"
+    assert len(result["runtime_process_entrypoints"]) == 1
+
+
 def test_canonical_supervisor_manifest_closes_all_declared_children() -> None:
     root = Path(__file__).resolve().parents[1]
     graphs = load_supervisor_entrypoints(

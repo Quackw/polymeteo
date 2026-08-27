@@ -58,6 +58,16 @@ def test_producer_cli_starts_from_tmp(tmp_path):
     assert result.returncode == 0, result.stderr
     assert "--executor-root" in result.stdout
     assert "--output" in result.stdout
+    assert "--closure-state" in result.stdout
+    assert "--closure-journal" in result.stdout
+
+
+def test_closure_dates_follow_station_local_day() -> None:
+    dates = MODULE.closure_local_dates(
+        {"tz": "America/Los_Angeles"},
+        datetime(2026, 8, 27, 2, 0, tzinfo=timezone.utc),
+    )
+    assert dates == ("2026-08-25", "2026-08-24")
 
 
 def test_normalize_cache_refetches_fahrenheit_in_native_market_units(monkeypatch):
