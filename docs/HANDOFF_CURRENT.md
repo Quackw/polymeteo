@@ -12433,19 +12433,21 @@ TG/live gates.
 - Проверки: полный suite `6215 passed, 29 skipped, 180 subtests`; два safety
   smoke-профиля `40 + 256 passed`; профильный post-manifest набор `74 passed`.
 
-## 2026-08-27 — New Technology Ensemble Shadow V1
+## 2026-08-27 — New Technology Ensemble Shadow unified V2
 
-- Added one isolated observation lane for HGEFS, AIGEFS, GEFS control, ECMWF
-  AIFS ENS v2 and ECMWF IFS ENS control.
-- Boundary: `NEW_TECH_ENSEMBLE_SHADOW_V1_20260827T200000Z` at
-  `2026-08-27T20:00:00Z`.
-- It records real member daily maxima for AIGEFS/GEFS/AIFS/IFS, ensemble versus
-  Gaussian exact-degree probabilities, a fixed-edge baseline and pairwise
-  technology divergence. Public HGEFS is mean-only and is explicitly marked
-  `fixed_sigma_baseline`; no 62-member distribution is claimed.
-- The pre-boundary four-station diagnostic canary produced all five model
-  families with five successful requests and zero trading mutations. It is
-  diagnostic only and must not count as forward evidence.
+- One canonical observation lane owns NOAA direct HGEFS 62 (`31 AIGEFS + 31
+  GEFS`), ECMWF AIFS ENS v2 and ECMWF IFS ENS, plus empirical/Gaussian,
+  fixed-edge and ensemble-disagreement measurements.
+- Unified boundary:
+  `NEW_TECH_ENSEMBLE_SHADOW_UNIFIED_V2_20260827T201500Z` at
+  `2026-08-27T20:15:00Z`.
+- The old mean-only HGEFS lane produced 960 cards. They are preserved as
+  `migration_diagnostics_v1/evidence_mean_only.jsonl` and never enter the new
+  unified evidence journal or sample counts.
+- NOAA compute is a staging-only component on Server174. Server68's existing
+  `NEW_TECH_ENSEMBLE_SHADOW_V1` service remains the sole state/journal/health
+  writer. Unexpected grids, incomplete members and partial local days fail
+  closed.
 - The layer writes only its own state/journal/latest/health. Reached,
   Transition V2, entries, owners, main PnL, live, orders, risk and Telegram are
   unchanged.

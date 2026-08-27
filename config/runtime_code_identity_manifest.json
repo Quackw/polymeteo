@@ -23,7 +23,15 @@
     },
     {
       "path": "config/new_tech_ensemble_shadow_v1.json",
-      "sha256": "b02d557453accf9e2af190d1fc8d717c44a7efc1b7beb0929318bebbe66c9d9d"
+      "sha256": "6dabb935f01afc1ec44099f9be7637ff7e87c8f0ffe914a4672577edfb8e7448"
+    },
+    {
+      "path": "config/new_tech_noaa_hgefs_v1_boundary.json",
+      "sha256": "446b29d9775d07d75f0f4f85151b423a2057a02dc2b6e1cd369e1fd6d585c7ef"
+    },
+    {
+      "path": "config/new_tech_noaa_hgefs_v1_stations.json",
+      "sha256": "658e460c33907785cdd7fcc3090b0da9c1bb36f31b4dee85857496201cd24293"
     },
     {
       "path": "config/operational_edge_shadow_v1.json",
@@ -35,7 +43,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "bf6d6c67ce764304c67fbf786561f09f260b4232105a9444dbc38ca8683635cc"
+      "sha256": "8f09fd0efba04ec64b322f53bbd0d96adb7bb891aa18dff06ce7777432d023b6"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -184,7 +192,7 @@
     },
     {
       "path": "core/new_tech_ensemble_shadow_v1.py",
-      "sha256": "be048fa0f2e0246383b37130fc8dba0ac3899512854d12812a50c04ff010836e"
+      "sha256": "5b60f618e9059d862db6f20f84907ac7d932d2dc16d20c67ea179a289b616d66"
     },
     {
       "path": "core/open_meteo_shared_cache.py",
@@ -363,6 +371,14 @@
       "installed_path": "/etc/systemd/system/polymeteo-deadman-68.timer",
       "path": "deploy/systemd/polymeteo-deadman-68.timer",
       "sha256": "d66042ce74e1e1a77cdf5846e57d11db34ed23840ab7f8472be39459df6366c0"
+    },
+    {
+      "path": "deploy/systemd/polymeteo-new-tech-noaa-hgefs-v1.service",
+      "sha256": "e1330afd3804b945fca875190336beb9b1cfba2ee9f1c69d792b277fd9b73785"
+    },
+    {
+      "path": "deploy/systemd/polymeteo-new-tech-noaa-hgefs-v1.timer",
+      "sha256": "05845363ba48f4699c2626808cfdbe4d0cb3880d74fa73bc89a63ead59773eea"
     },
     {
       "path": "deploy/systemd/weather-aerosol-context-shadow.service",
@@ -612,7 +628,7 @@
     },
     {
       "path": "deploy/systemd/weather-new-tech-ensemble-shadow-v1.service",
-      "sha256": "e7780ee9085f0eec0940ee68726975af1e493602ade8c1c7a83d5dadff80ab92"
+      "sha256": "70e3e1fe7a5322cb3fa11a8819158d0fcbcbc4925c73221c6221bc10791075e9"
     },
     {
       "path": "deploy/systemd/weather-new-tech-ensemble-shadow-v1.timer",
@@ -1320,6 +1336,10 @@
       "sha256": "de6f5f32d4c139c957f1a560d6f2f54786f79bd353b688d0ea8ea8e8ddd1cd37"
     },
     {
+      "path": "scripts/new_tech_noaa_hgefs_v1.py",
+      "sha256": "b558d95f5268646b483198b14b743543bd5a7877338f039105637ee87ae66a4c"
+    },
+    {
       "path": "scripts/paper_signal_accountant.py",
       "sha256": "5edd6727645b000538a0aba2fc99809b961ca63a63080bc5616ba81d1de6210f"
     },
@@ -1891,7 +1911,7 @@
     },
     {
       "path": "work/run_new_tech_ensemble_shadow_v1.py",
-      "sha256": "febc881fe97fa392f81c30c19c4a586f1cef5b83e887695da6bf0310dd62df7f"
+      "sha256": "f0bdcd661980a904d5215f84c32c3138d595c4dd69bab8af387c36009a472fdc"
     },
     {
       "path": "work/run_next_degree_limit_entry_shadow.py",

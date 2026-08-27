@@ -24,6 +24,8 @@ from core.new_tech_ensemble_shadow_v1 import (
     build_comparison_rows,
     build_health,
     build_model_cards,
+    content_sha256,
+    market_bucket_probabilities,
 )
 
 
@@ -127,6 +129,75 @@ def normalized_batch_payloads(payload: Any, station_count: int) -> list[Mapping[
     return rows
 
 
+def direct_noaa_cards(
+    snapshot: Mapping[str, Any], *, fixed_sigma_c: float, fixed_edge: float
+) -> list[dict[str, Any]]:
+    definitions = (
+        ("ncep_gefs025_direct_31", "GEFS", "gefs"),
+        ("ncep_aigefs025_direct_31", "AIGEFS", "aigefs"),
+        ("ncep_hgefs025_direct_62", "HGEFS", "hgefs"),
+    )
+    completed_at = str(snapshot.get("run_completed_at_utc") or "")
+    snapshot_id = str(snapshot.get("snapshot_id") or "")
+    cards: list[dict[str, Any]] = []
+    seen_station_days: set[tuple[str, str]] = set()
+    for event in snapshot.get("events") or []:
+        if not isinstance(event, Mapping):
+            continue
+        station = str(event.get("station") or "")
+        local_date = str(event.get("local_date") or "")
+        if not station or not local_date or (station, local_date) in seen_station_days:
+            continue
+        seen_station_days.add((station, local_date))
+        for model_id, technology, system in definitions:
+            if system == "hgefs":
+                member_rows = [
+                    *(event.get("gefs", {}).get("members") or []),
+                    *(event.get("aigefs", {}).get("members") or []),
+                ]
+            else:
+                member_rows = event.get(system, {}).get("members") or []
+            maxima = [float(row["sampled_tmax_c"]) for row in member_rows if row.get("sampled_tmax_c") is not None]
+            if not maxima:
+                continue
+            hourly: dict[str, Any] = {"time": [f"{local_date}T12:00:00+00:00"], "temperature_2m": [maxima[0]]}
+            for index, value in enumerate(maxima[1:], start=1):
+                hourly[f"temperature_2m_member{index:02d}"] = [value]
+            built = build_model_cards(
+                station=station, timezone_name="UTC", provider="NOAA/NCEP NOMADS",
+                model_id=model_id, technology=technology, payload={"hourly": hourly},
+                fetched_at_utc=completed_at,
+                source_url_redacted="https://nomads.ncep.noaa.gov/pub/data/nccf/com",
+                fixed_sigma_c=fixed_sigma_c, fixed_edge=fixed_edge,
+            )
+            if not built:
+                continue
+            card = built[0]
+            complete = bool(event.get("sampling_window_complete")) and event.get("status") == "OK"
+            card.update({
+                "local_day_coverage_hours": min(24, len(event.get("forecast_lead_hours") or []) * 6),
+                "local_day_complete": complete,
+                "spread_basis": "ensemble_members",
+                "source_snapshot_id": snapshot_id,
+                "source_forecast_cycle_utc": snapshot.get("forecast_cycle_utc"),
+                "source_model_freshness_hours": snapshot.get("model_freshness_hours"),
+                "source_provenance_sha256": (snapshot.get("source_provenance") or {}).get("field_manifest_sha256"),
+                "sampling_method": event.get("sampling_method"),
+                "sampling_limitations": event.get("sampling_limitations"),
+                "station_mapping": event.get("station_mapping"),
+                "market_bucket_probabilities": market_bucket_probabilities(
+                    maxima, event.get("buckets") or [], fixed_edge=fixed_edge
+                ),
+            })
+            card["evidence_id"] = content_sha256({
+                "contract": "NEW_TECH_ENSEMBLE_SHADOW_UNIFIED_V2",
+                "model_id": model_id, "station": station, "local_date": local_date,
+                "snapshot_id": snapshot_id, "member_daily_maxima_c": card["member_daily_maxima_c"],
+            })
+            cards.append(card)
+    return cards
+
+
 def render_report(latest: Mapping[str, Any]) -> str:
     health = latest.get("health") if isinstance(latest.get("health"), Mapping) else {}
     lines = [
@@ -167,7 +238,32 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     all_cards: list[dict[str, Any]] = []
     fetches: list[dict[str, Any]] = []
     station_items = list(stations.items())
-    for model in model_configs:
+    direct_models = [row for row in model_configs if row.get("endpoint") == "direct_noaa_snapshot"]
+    if direct_models:
+        snapshot = load_json(Path(args.noaa_snapshot), {}) if args.noaa_snapshot else {}
+        fetch_row = {
+            "model_id": "NOAA_DIRECT_HGEFS_31_PLUS_31",
+            "endpoint": "direct_noaa_snapshot",
+            "fetched_at_utc": fetched_at,
+            "station_count": len(stations),
+        }
+        try:
+            if snapshot.get("activation_boundary_id") != contract.get("contract_id"):
+                raise RuntimeError("NOAA_SNAPSHOT_OUTSIDE_UNIFIED_BOUNDARY")
+            if snapshot.get("member_contract") != {"gefs": 31, "aigefs": 31, "hgefs": 62}:
+                raise RuntimeError("NOAA_SNAPSHOT_MEMBER_CONTRACT_INVALID")
+            noaa_cards = direct_noaa_cards(
+                snapshot,
+                fixed_sigma_c=float(contract.get("fixed_sigma_c") or 1.5),
+                fixed_edge=float(contract.get("fixed_edge") or 0.05),
+            )
+            all_cards.extend(noaa_cards)
+            fetch_row.update({"status": "OK", "cards_created": len(noaa_cards), "snapshot_id": snapshot.get("snapshot_id")})
+        except Exception as exc:
+            fetch_row.update({"status": "ERROR", "reason": f"{type(exc).__name__}: {exc}"})
+        fetches.append(fetch_row)
+
+    for model in (row for row in model_configs if row.get("endpoint") != "direct_noaa_snapshot"):
         model_id = str(model.get("model_id") or "")
         endpoint_kind = str(model.get("endpoint") or "ensemble")
         url = build_batch_url(
@@ -215,16 +311,18 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
     )
     boundary = parse_instant(contract.get("activated_at_utc"))
     fetched_instant = parse_instant(fetched_at)
-    forward_eligible = bool(boundary and fetched_instant and fetched_instant >= boundary)
     for card in all_cards:
-        card["evidence_scope"] = "FORWARD" if forward_eligible else "DIAGNOSTIC_PRE_BOUNDARY"
+        source_instant = parse_instant(card.get("source_first_seen_at_utc"))
+        forward_eligible = bool(boundary and fetched_instant and fetched_instant >= boundary and source_instant and source_instant >= boundary)
+        card["evidence_scope"] = "FORWARD_UNIFIED_V2" if forward_eligible else "MIGRATION_OR_PRE_BOUNDARY_DIAGNOSTIC"
         card["forward_evidence"] = forward_eligible
     health = build_health(cards=all_cards, comparisons=comparisons, fetches=fetches, expected_models=expected_models)
     health["forward_cards"] = sum(1 for row in all_cards if row.get("forward_evidence"))
     health["diagnostic_pre_boundary_cards"] = sum(
         1 for row in all_cards if not row.get("forward_evidence")
     )
-    if not forward_eligible and health["status"] == "GREEN":
+    health["migration_diagnostic_cards_preserved"] = int(contract.get("migration_diagnostic_cards") or 0)
+    if not health["forward_cards"] and health["status"] == "GREEN":
         health["status"] = "GREEN_PRE_BOUNDARY_DIAGNOSTIC"
     latest = {
         "schema_version": SCHEMA_VERSION,
@@ -273,6 +371,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--stations-source", default=str(DEFAULT_STATIONS_SOURCE))
     parser.add_argument("--stations", default="")
     parser.add_argument("--timeout-seconds", type=int, default=90)
+    parser.add_argument("--noaa-snapshot", default="")
     parser.add_argument("--state", required=True)
     parser.add_argument("--journal", required=True)
     parser.add_argument("--latest", required=True)

@@ -2,22 +2,23 @@
 
 Status: `ACTIVE — FORWARD_RESULT_NEEDS_EVIDENCE`
 
-Forward boundary: `2026-08-27T20:00:00Z`
+Unified forward boundary: `2026-08-27T20:15:00Z`
 
 ## Purpose
 
 One isolated observation layer compares new ensemble technologies without
 changing the Polymeteo strategy:
 
-- NOAA HGEFS ensemble mean;
-- NOAA AIGEFS 31-member ensemble;
-- NOAA GEFS 31-member physics control;
+- direct NOAA HGEFS 62-member ensemble (`31 AIGEFS + 31 GEFS`);
+- direct NOAA AIGEFS 31-member ensemble;
+- direct NOAA GEFS 31-member physics control;
 - ECMWF AIFS ENS v2 51-member AI ensemble;
 - ECMWF IFS 51-member physics control.
 
-The public delivery adapter is Open-Meteo. Provider identity is therefore
-stored explicitly as `NOAA/Open-Meteo` or `ECMWF/Open-Meteo`; the layer does not
-pretend that the adapter is a direct NOAA or ECMWF feed.
+NOAA fields come directly from NCEP NOMADS `.idx` inventories plus byte ranges
+for only the required 2 m TMP records. ECMWF ensemble delivery remains through
+Open-Meteo and is labelled `ECMWF/Open-Meteo`. Provider provenance is never
+collapsed across those routes.
 
 ## Output per station-day
 
@@ -44,10 +45,22 @@ These are research measurements, not entry filters.
 
 ## Important HGEFS limitation
 
-The public HGEFS route currently exposes the ensemble mean, not all 62 members.
-HGEFS therefore receives `spread_basis=fixed_sigma_baseline`; it must not be
-presented as an empirical 62-member probability distribution. AIGEFS, GEFS,
-AIFS ENS and IFS ENS use their actual member series.
+AIGEFS surface products do not publish daily TMAX. Direct NOAA GEFS and AIGEFS
+therefore use the same maximum of 6-hourly instantaneous 2 m TMP samples in the
+station-local date. HGEFS is their raw 62-member union. A cycle initialized
+after local midnight is `MISSING/PARTIAL_LOCAL_DAY_FORECAST_WINDOW`, never
+complete coverage. Probabilities are empirical but uncalibrated and remain
+nearest-grid, without station elevation or bias correction.
+
+## Migration boundary
+
+The previous mean-only implementation produced 960 forward cards. They are
+preserved byte-for-byte under `migration_diagnostics_v1/evidence_mean_only.jsonl`.
+They are not copied into `evidence_unified_v2.jsonl`, do not count toward the
+unified evidence target, and cannot be compared as if they had empirical HGEFS
+member spread. The canonical owner remains this layer's one state/journal/
+health family; the NOAA compute node publishes only a validated staging
+generation and never writes canonical evidence.
 
 ## Safety boundary
 

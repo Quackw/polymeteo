@@ -57,6 +57,38 @@ def exact_bucket_probability(mu: float, sigma: float, bucket_c: int) -> float:
     )
 
 
+def interval_probability(mu: float, sigma: float, low_c: float | None, high_c: float | None) -> float:
+    safe_sigma = max(float(sigma), 0.05)
+    low_probability = 0.0 if low_c is None else _normal_cdf(float(low_c), mu, safe_sigma)
+    high_probability = 1.0 if high_c is None else _normal_cdf(float(high_c), mu, safe_sigma)
+    return max(0.0, min(1.0, high_probability - low_probability))
+
+
+def market_bucket_probabilities(
+    maxima: Iterable[float], buckets: Iterable[Mapping[str, Any]], *, fixed_edge: float
+) -> list[dict[str, Any]]:
+    values = [float(value) for value in maxima]
+    if not values:
+        return []
+    centre = mean(values)
+    spread = pstdev(values) if len(values) >= 2 else 0.05
+    rows = []
+    for bucket in buckets:
+        low = _finite(bucket.get("low_c"))
+        high = _finite(bucket.get("high_c"))
+        count = sum(1 for value in values if (low is None or value >= low) and (high is None or value < high))
+        empirical = count / len(values)
+        gaussian = interval_probability(centre, spread, low, high)
+        rows.append({
+            "label": bucket.get("label"), "low_c": low, "high_c": high,
+            "members": count, "empirical_probability": round(empirical, 8),
+            "gaussian_probability": round(gaussian, 8),
+            "ensemble_minus_gaussian": round(empirical - gaussian, 8),
+            "fixed_edge_max_entry_price": round(max(0.0, gaussian - fixed_edge), 8),
+        })
+    return rows
+
+
 def content_sha256(value: Any) -> str:
     payload = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
@@ -223,8 +255,8 @@ def build_comparison_rows(
                 return None
             return round(float(values[left]) - float(values[right]), 3)
 
-        ai_values = [values[key] for key in ("ncep_aigefs025", "ecmwf_aifs025_ensemble") if key in values]
-        physics_values = [values[key] for key in ("ncep_gefs025", "ecmwf_ifs025_ensemble") if key in values]
+        ai_values = [values[key] for key in ("ncep_aigefs025_direct_31", "ecmwf_aifs025_ensemble") if key in values]
+        physics_values = [values[key] for key in ("ncep_gefs025_direct_31", "ecmwf_ifs025_ensemble") if key in values]
         ai_vs_physics = (
             round(mean(ai_values) - mean(physics_values), 3) if ai_values and physics_values else None
         )
@@ -237,8 +269,8 @@ def build_comparison_rows(
                 "model_count": len(models),
                 "pairwise_mean_deltas": pairwise,
                 "technology_deltas": {
-                    "aigefs_minus_gefs_c": delta("ncep_aigefs025", "ncep_gefs025"),
-                    "hgefs_minus_gefs_c": delta("ncep_hgefs025_ensemble_mean", "ncep_gefs025"),
+                    "aigefs_minus_gefs_c": delta("ncep_aigefs025_direct_31", "ncep_gefs025_direct_31"),
+                    "hgefs_minus_gefs_c": delta("ncep_hgefs025_direct_62", "ncep_gefs025_direct_31"),
                     "aifs_minus_ifs_c": delta("ecmwf_aifs025_ensemble", "ecmwf_ifs025_ensemble"),
                     "ai_consensus_minus_physics_consensus_c": ai_vs_physics,
                 },

@@ -1,0 +1,22 @@
+[Unit]
+Description=Compute NOAA GEFS plus AIGEFS 62-member HGEFS Shadow V1
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/srv/weather-compute/incoming/new_tech_ensemble_shadow_v1/noaa_hgefs/request.json
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/polymeteo_executor
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/opt/polymeteo_executor/.venv/bin/python -B /opt/polymeteo_executor/scripts/new_tech_noaa_hgefs_v1.py compute --request /srv/weather-compute/incoming/new_tech_ensemble_shadow_v1/noaa_hgefs/request.json --stations /opt/polymeteo_executor/config/new_tech_noaa_hgefs_v1_stations.json --cache /opt/polymeteo_executor/data/new_tech_ensemble_shadow_v1/noaa_hgefs/cache --output /opt/polymeteo_executor/runtime/new_tech_ensemble_shadow_v1/noaa_hgefs/latest.json --publish-root /srv/weather-compute/app/new_tech_ensemble_shadow_v1/noaa_hgefs --ready /srv/weather-compute/ready/new_tech_noaa_hgefs_v1.json
+Nice=18
+IOSchedulingClass=idle
+CPUQuota=35%
+MemoryMax=640M
+TimeoutStartSec=2700
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/polymeteo_executor/scripts/new_tech_noaa_hgefs_v1.py /opt/polymeteo_executor/config/new_tech_noaa_hgefs_v1_stations.json /srv/weather-compute/incoming/new_tech_ensemble_shadow_v1/noaa_hgefs/request.json
+ReadWritePaths=/opt/polymeteo_executor/data/new_tech_ensemble_shadow_v1/noaa_hgefs /opt/polymeteo_executor/runtime/new_tech_ensemble_shadow_v1/noaa_hgefs /srv/weather-compute/app/new_tech_ensemble_shadow_v1/noaa_hgefs /srv/weather-compute/ready

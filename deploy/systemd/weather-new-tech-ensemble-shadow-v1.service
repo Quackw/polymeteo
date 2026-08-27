@@ -8,16 +8,17 @@ Type=oneshot
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONPATH=/opt/weather-hunt/new-chat
 RuntimeDirectory=weather-new-tech-ensemble-shadow-v1
-ExecStart=/usr/bin/flock --nonblock /run/weather-new-tech-ensemble-shadow-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_new_tech_ensemble_shadow_v1.py --contract /opt/weather-hunt/new-chat/config/new_tech_ensemble_shadow_v1.json --stations-source /opt/weather-hunt/new-chat/scripts/open_meteo_previous_runs_backfill.py --state /opt/weather-hunt/state/server68/outputs/new_tech_ensemble_shadow_v1/state.json --journal /opt/weather-hunt/state/server68/outputs/new_tech_ensemble_shadow_v1/evidence.jsonl --latest /opt/weather-hunt/new-chat/outputs/new_tech_ensemble_shadow_v1/latest.json --health /opt/weather-hunt/new-chat/outputs/new_tech_ensemble_shadow_v1/health.json --report /opt/weather-hunt/new-chat/outputs/new_tech_ensemble_shadow_v1/latest.md
+ExecStartPre=-/usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/new_tech_noaa_hgefs_v1.py request --ladder /opt/weather-hunt/state/server68/outputs/temperature_ladder_books/latest.json --cards /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1/cards.jsonl --stations /opt/weather-hunt/new-chat/config/new_tech_noaa_hgefs_v1_stations.json --output /opt/weather-hunt/state/server68/outputs/new_tech_ensemble_shadow_v1/noaa_hgefs/request.json --push-host 174.138.0.113 --push-user weather_compute --push-key /etc/weather-hunt/compute_worker_ed25519 --push-known-hosts /etc/weather-hunt/compute_known_hosts --push-path /srv/weather-compute/incoming/new_tech_ensemble_shadow_v1/noaa_hgefs/request.json
+ExecStartPre=-/usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/new_tech_noaa_hgefs_v1.py pull --host 174.138.0.113 --user weather_compute --key /etc/weather-hunt/compute_worker_ed25519 --known-hosts /etc/weather-hunt/compute_known_hosts --output-root /opt/weather-hunt/state/server68/outputs/new_tech_ensemble_shadow_v1/noaa_hgefs
+ExecStart=/usr/bin/flock --nonblock /run/weather-new-tech-ensemble-shadow-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_new_tech_ensemble_shadow_v1.py --contract /opt/weather-hunt/new-chat/config/new_tech_ensemble_shadow_v1.json --stations-source /opt/weather-hunt/new-chat/scripts/open_meteo_previous_runs_backfill.py --noaa-snapshot /opt/weather-hunt/state/server68/outputs/new_tech_ensemble_shadow_v1/noaa_hgefs/latest.json --state /opt/weather-hunt/state/server68/outputs/new_tech_ensemble_shadow_v1/state_unified_v2.json --journal /opt/weather-hunt/state/server68/outputs/new_tech_ensemble_shadow_v1/evidence_unified_v2.jsonl --latest /opt/weather-hunt/new-chat/outputs/new_tech_ensemble_shadow_v1/latest.json --health /opt/weather-hunt/new-chat/outputs/new_tech_ensemble_shadow_v1/health.json --report /opt/weather-hunt/new-chat/outputs/new_tech_ensemble_shadow_v1/latest.md
 Nice=15
 IOSchedulingClass=idle
 CPUQuota=15%
-MemoryMax=256M
+MemoryMax=768M
 NoNewPrivileges=true
 PrivateTmp=true
 PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/weather-hunt/new-chat/config/new_tech_ensemble_shadow_v1.json /opt/weather-hunt/new-chat/scripts/open_meteo_previous_runs_backfill.py
+ReadOnlyPaths=/etc/weather-hunt/compute_worker_ed25519 /etc/weather-hunt/compute_known_hosts /opt/weather-hunt/new-chat/config/new_tech_ensemble_shadow_v1.json /opt/weather-hunt/new-chat/config/new_tech_noaa_hgefs_v1_stations.json /opt/weather-hunt/new-chat/scripts/new_tech_noaa_hgefs_v1.py /opt/weather-hunt/new-chat/scripts/open_meteo_previous_runs_backfill.py /opt/weather-hunt/state/server68/outputs/temperature_ladder_books/latest.json /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1/cards.jsonl
 ReadWritePaths=/opt/weather-hunt/state/server68/outputs/new_tech_ensemble_shadow_v1 /opt/weather-hunt/new-chat/outputs/new_tech_ensemble_shadow_v1
-
