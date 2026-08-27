@@ -54,6 +54,7 @@ def run(
     value_policy_path: Path, boundary_path: Path,
     weather_journal_path: Path, card_journal_path: Path, report_path: Path,
     recorded_at_utc: str | None = None,
+    source_bridge_state_path: Path | None = None,
 ) -> dict[str, Any]:
     registry = read_json(registry_path)
     execution_contract = read_json(execution_contract_path)
@@ -162,7 +163,7 @@ def run(
         for row in current_cards
         if row.get("transition_event_id")
     }
-    delivery_gaps = [
+    downstream_delivery_gaps = [
         {
             **row,
             "reason_code": (
@@ -174,6 +175,26 @@ def run(
         for transition_id, row in sorted(valid_atomic.items())
         if transition_id not in request_ids or transition_id not in card_ids
     ]
+    source_bridge = (
+        read_json(source_bridge_state_path)
+        if source_bridge_state_path is not None else {}
+    )
+    source_bridge_updated = parse_time(source_bridge.get("updated_at_utc"))
+    source_bridge_in_boundary = bool(
+        source_bridge.get("schema_version") == "station_max_jump_source_bridge_v1"
+        and source_bridge_updated is not None
+        and source_bridge_updated >= activated
+    )
+    upstream_delivery_gaps = (
+        source_bridge.get("intake_delivery_gap_rows") or []
+        if source_bridge_in_boundary else []
+    )
+    upstream_delivery_gaps = [
+        {**row, "delivery_stage": "source_bridge_intake"}
+        for row in upstream_delivery_gaps
+        if isinstance(row, dict)
+    ]
+    delivery_gaps = downstream_delivery_gaps + upstream_delivery_gaps
     report = {
         "schema_version": REPORT_SCHEMA,
         "generated_at_utc": recorded,
@@ -191,6 +212,16 @@ def run(
         "transition_cards_created": len(card_ids & set(valid_atomic)),
         "delivery_gaps": len(delivery_gaps),
         "delivery_gap_rows": delivery_gaps[-50:],
+        "source_bridge_in_forward_boundary": source_bridge_in_boundary,
+        "source_transition_candidates_observed": (
+            int(source_bridge.get("source_transition_candidates_observed") or 0)
+            if source_bridge_in_boundary else 0
+        ),
+        "source_bridge_intake_delivery_gaps": len(upstream_delivery_gaps),
+        "unsupported_transition_observations": (
+            int(source_bridge.get("unsupported_transition_observations") or 0)
+            if source_bridge_in_boundary else 0
+        ),
         "forward_canary1_status": "PROVEN" if proven else "WAITING_NATURAL_EVENT",
         "latest_cards": all_cards[-20:],
         "diagnostics": diagnostics[-50:],
@@ -219,6 +250,7 @@ def main() -> int:
     parser.add_argument("--weather-journal", type=Path, required=True)
     parser.add_argument("--card-journal", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--source-bridge-state", type=Path)
     parser.add_argument("--recorded-at-utc")
     args = parser.parse_args()
     report = run(
@@ -228,6 +260,7 @@ def main() -> int:
         weather_journal_path=args.weather_journal,
         card_journal_path=args.card_journal, report_path=args.report,
         recorded_at_utc=args.recorded_at_utc,
+        source_bridge_state_path=args.source_bridge_state,
     )
     print(json.dumps({
         "new_card_count": report["new_card_count"],

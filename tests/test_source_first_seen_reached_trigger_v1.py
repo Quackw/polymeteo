@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import work.check_source_first_seen_reached_trigger_v1 as trigger
+from tests.test_event_source_authority_v1 import contract as source_contract
 
 
 NOW = datetime(2026, 8, 23, 9, 0, tzinfo=timezone.utc)
@@ -116,6 +117,45 @@ def test_adjacent_station_day_is_not_used_as_fallback() -> None:
     )
 
 
+def test_dynamic_event_contract_includes_nzwn_not_legacy_static_list() -> None:
+    direct = station_row(
+        station="NZWN", local_date="2026-08-27",
+        observed="2026-08-27T08:30:00+00:00",
+        first_seen="2026-08-27T08:35:10+00:00",
+    )
+    candidates, diagnostics = trigger.find_trigger_candidates(
+        executor_state={"NZWN": direct},
+        health_state={"NZWN": dict(direct)},
+        ladder_state=ladder(station="NZWN", local_date="2026-08-27", high=31.0),
+        now_utc=datetime(2026, 8, 27, 9, 0, tzinfo=timezone.utc),
+        source_contract=source_contract(station="NZWN", local_date="2026-08-27"),
+    )
+    assert len(candidates) == 1
+    assert diagnostics == []
+    assert candidates[0]["event_source_authority"]["provider"] == "NOAA_WRH"
+
+
+def test_dynamic_fahrenheit_event_is_explicitly_not_scheduled() -> None:
+    direct = station_row(
+        station="KATL", local_date="2026-08-27",
+        observed="2026-08-27T08:30:00+00:00",
+        first_seen="2026-08-27T08:35:10+00:00",
+    )
+    candidates, diagnostics = trigger.find_trigger_candidates(
+        executor_state={"KATL": direct},
+        health_state={"KATL": dict(direct)},
+        ladder_state=ladder(station="KATL", local_date="2026-08-27", high=31.0),
+        now_utc=datetime(2026, 8, 27, 9, 0, tzinfo=timezone.utc),
+        source_contract=source_contract(
+            station="KATL", local_date="2026-08-27", unit="F",
+        ),
+    )
+    assert candidates == []
+    assert diagnostics[0]["reason"] == (
+        "market_unit_not_supported_by_celsius_transition_bridge"
+    )
+
+
 def test_same_source_observation_is_claimed_only_once() -> None:
     candidates, _ = run()
     first, duplicates, state = trigger.claim_new_candidates(
@@ -205,6 +245,7 @@ def test_systemd_contract_only_schedules_existing_ladder_after_pull() -> None:
     assert "--claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json" in service
     assert "StateDirectory=weather-source-first-seen-reached-trigger-v1" in service
     assert "check_source_first_seen_reached_trigger_v1.py" in service
+    assert "settlement_source_identity_runtime_v1/latest.json" in service
     assert "systemctl --no-block start weather-temperature-ladder-books.service" in service
     assert "CPUQuota=20%" in service
     assert "station_max_jump" not in service

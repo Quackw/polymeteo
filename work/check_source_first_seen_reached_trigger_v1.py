@@ -28,6 +28,11 @@ from core.market_source_passports import (  # noqa: E402
     NOAA_WRH_SETTLEMENT_STATIONS,
     market_source_passport,
 )
+from core.event_source_authority_v1 import (  # noqa: E402
+    NOAA_WRH,
+    declared_event_station_dates,
+    exact_event_source_authority,
+)
 from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
 
 
@@ -36,6 +41,10 @@ DEFAULT_EXECUTOR_STATE = Path("/opt/polymeteo_executor/data/day_state.json")
 DEFAULT_HEALTH_STATE = ROOT / "outputs" / "weather_day_state_full_shadow.json"
 DEFAULT_LADDER_STATE = (
     ROOT / "outputs" / "temperature_ladder_books" / "state.json"
+)
+DEFAULT_SOURCE_CONTRACT = Path(
+    "/opt/weather-hunt/state/server68/outputs/"
+    "settlement_source_identity_runtime_v1/latest.json"
 )
 DEFAULT_CLAIM_LIMIT = 512
 
@@ -210,6 +219,7 @@ def find_trigger_candidates(
     health_state: dict[str, Any],
     ladder_state: dict[str, Any],
     now_utc: datetime,
+    source_contract: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Return exact proven advances and bounded diagnostic rejections."""
 
@@ -217,7 +227,19 @@ def find_trigger_candidates(
     ladder_highs = ladder_highs if isinstance(ladder_highs, dict) else {}
     candidates: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
-    for station in sorted(NOAA_WRH_SETTLEMENT_STATIONS):
+    if source_contract is None:
+        # Unit tests and already-queued pre-boundary requests retain the
+        # narrow legacy universe. Production always supplies the published
+        # exact-event contract below.
+        stations = set(NOAA_WRH_SETTLEMENT_STATIONS)
+    else:
+        stations = {
+            station
+            for station, _ in declared_event_station_dates(
+                source_contract, provider=NOAA_WRH,
+            )
+        }
+    for station in sorted(stations):
         direct_row = _station_row(executor_state, station)
         guarded_row = _station_row(health_state, station)
         if not direct_row and not guarded_row:
@@ -225,55 +247,71 @@ def find_trigger_candidates(
         direct = _identity(direct_row)
         guarded = _identity(guarded_row)
         reason = ""
-        passport = market_source_passport(station)
-        if not (
-            passport.market_station == station
-            and passport.settlement_station == station
-            and passport.live_temperature_station == station
-        ):
-            reason = "source_passport_identity_mismatch"
-        elif not direct["local_date"]:
-            reason = "executor_local_date_missing"
-        # Server174 is the canonical owner of the source observation and its
-        # first-seen clock.  The server68 health shadow is a whole-fleet
-        # observation snapshot; it may remain old because an unrelated city
-        # is stale.  Such fleet staleness must not suppress an otherwise exact
-        # station observation.  We retain only the safe station-day parity
-        # check when the contextual row is present.
-        elif guarded["local_date"] and guarded["local_date"] != direct["local_date"]:
-            reason = "executor_health_local_date_mismatch"
-        elif direct["source_station"] != station:
-            reason = "source_station_mismatch"
-        elif direct["source_first_seen_status"] != "PROVEN":
-            reason = "source_first_seen_unproven"
-        elif not direct["source_observation_id"]:
-            reason = "source_observation_id_missing"
-        elif (
-            direct["day_max_c"] is None
-            or direct["current_temp_c"] is None
-            or direct["current_temp_c"] != direct["day_max_c"]
-        ):
-            reason = "latest_observation_not_high_water"
-        elif (
-            direct["observed_at_utc"] is None
-            or direct["source_first_seen_at_utc"] is None
-            or not direct["observed_at_utc"]
-            <= direct["source_first_seen_at_utc"]
-            <= now_utc
-        ):
-            reason = "source_first_seen_clock_invalid"
+        event_authority: dict[str, Any] | None = None
+        if source_contract is not None:
+            event_authority, authority_reason = exact_event_source_authority(
+                source_contract, station=station, local_date=direct["local_date"],
+            )
+            if event_authority is None:
+                reason = authority_reason
+            elif event_authority.get("provider") != NOAA_WRH:
+                reason = "event_source_provider_not_noaa_wrh"
+            elif event_authority.get("market_unit") != "C":
+                # The executor high-water is Celsius. US NOAA markets use
+                # two-degree Fahrenheit buckets, so coercing this value into
+                # a one-degree request would select the wrong token.
+                reason = "market_unit_not_supported_by_celsius_transition_bridge"
         else:
-            timezone_name = str(ICAO_TIMEZONES.get(station) or "")
-            if not timezone_name:
-                reason = "station_timezone_missing"
-            elif (
-                direct["observed_at_utc"]
-                .astimezone(ZoneInfo(timezone_name))
-                .date()
-                .isoformat()
-                != direct["local_date"]
+            passport = market_source_passport(station)
+            if not (
+                passport.market_station == station
+                and passport.settlement_station == station
+                and passport.live_temperature_station == station
             ):
-                reason = "observation_local_date_mismatch"
+                reason = "source_passport_identity_mismatch"
+        if not reason:
+            if not direct["local_date"]:
+                reason = "executor_local_date_missing"
+            # Server174 is the canonical owner of the source observation and
+            # its first-seen clock. The server68 health shadow is contextual;
+            # an unrelated stale city must not suppress this exact station.
+            elif (
+                guarded["local_date"]
+                and guarded["local_date"] != direct["local_date"]
+            ):
+                reason = "executor_health_local_date_mismatch"
+            elif direct["source_station"] != station:
+                reason = "source_station_mismatch"
+            elif direct["source_first_seen_status"] != "PROVEN":
+                reason = "source_first_seen_unproven"
+            elif not direct["source_observation_id"]:
+                reason = "source_observation_id_missing"
+            elif (
+                direct["day_max_c"] is None
+                or direct["current_temp_c"] is None
+                or direct["current_temp_c"] != direct["day_max_c"]
+            ):
+                reason = "latest_observation_not_high_water"
+            elif (
+                direct["observed_at_utc"] is None
+                or direct["source_first_seen_at_utc"] is None
+                or not direct["observed_at_utc"]
+                <= direct["source_first_seen_at_utc"]
+                <= now_utc
+            ):
+                reason = "source_first_seen_clock_invalid"
+            else:
+                timezone_name = str(ICAO_TIMEZONES.get(station) or "")
+                if not timezone_name:
+                    reason = "station_timezone_missing"
+                elif (
+                    direct["observed_at_utc"]
+                    .astimezone(ZoneInfo(timezone_name))
+                    .date()
+                    .isoformat()
+                    != direct["local_date"]
+                ):
+                    reason = "observation_local_date_mismatch"
 
         case_key = f"{station}|{direct['local_date']}"
         prior = ladder_highs.get(case_key)
@@ -298,6 +336,7 @@ def find_trigger_candidates(
             "source_high_water_c": direct["day_max_c"],
             "canonical_ladder_high_water_c": prior_max,
             "reason": reason or "new_proven_high_water",
+            "event_source_authority": event_authority,
             "decision_influence": False,
         }
         (candidates if not reason else diagnostics).append(diagnostic)
@@ -309,6 +348,7 @@ def main() -> int:
     parser.add_argument("--executor-state", type=Path, default=DEFAULT_EXECUTOR_STATE)
     parser.add_argument("--health-state", type=Path, default=DEFAULT_HEALTH_STATE)
     parser.add_argument("--ladder-state", type=Path, default=DEFAULT_LADDER_STATE)
+    parser.add_argument("--source-contract", type=Path, default=DEFAULT_SOURCE_CONTRACT)
     parser.add_argument("--claim-state", type=Path)
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
@@ -317,6 +357,7 @@ def main() -> int:
         health_state=_read(args.health_state),
         ladder_state=_read(args.ladder_state),
         now_utc=now,
+        source_contract=_read(args.source_contract),
     )
     if args.claim_state is not None and candidates:
         candidates, duplicate_diagnostics, claim_state = claim_new_candidates(

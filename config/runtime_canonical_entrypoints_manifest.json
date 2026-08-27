@@ -253,6 +253,10 @@
       "sha256": "fdd61a12ffb67b26b0aa99c6c13b2b4c2b18cbaae56ddfc2d7448da226d91ebe"
     },
     {
+      "path": "core/event_source_authority_v1.py",
+      "sha256": "832a4fc34ec9433277167efda6020ecf70115104b9b40cd1fbcc5478de8eabf7"
+    },
+    {
       "path": "core/fast_causal_heating_v1.py",
       "sha256": "3729a1bd5ae75e5517698d1382fd2569e7582a6ea03ddb5d0ba8475ae149dbce"
     },
@@ -1166,7 +1170,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-first-seen-reached-trigger-v1.service",
-      "sha256": "2e48c7d33960f3a107d56cb2a8b62ed6efdcf5f6d11826c2126c370b556763ff"
+      "sha256": "d6095066d672083b935378c1df1ee4f4648db4d80f46d74682d6c312b56ec61d"
     },
     {
       "path": "deploy/systemd/weather-source-lead-causal-model-v1.service",
@@ -1226,7 +1230,7 @@
     },
     {
       "path": "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
-      "sha256": "4ee0934fcf9917fa02f7b4d184ee27b313d795a8832352f08536a73b16174708"
+      "sha256": "14a540747930ed96d1f1972e9522cc5967d9fdf30b7b72fb802b3df846415911"
     },
     {
       "path": "deploy/systemd/weather-storm-context-pull.service",
@@ -1354,7 +1358,7 @@
     },
     {
       "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.service",
-      "sha256": "0cc5312ce4a2056aa1f0b98cf06642aae5210c443c85984f8e82adeefe8ea8fa"
+      "sha256": "a10a98d4b74c8f0dc6af5597ab800dd637e96126990e1050b9f2203ba66ba89d"
     },
     {
       "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.timer",
@@ -1872,7 +1876,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "c6f0e541184903fac9595d13ead55f12150e187a65d5f447ca72105fa18389b1"
+      "sha256": "13ea5b791059c6b84d9509b55d58e28473034db2cae1b39493c5880f58358155"
     },
     {
       "path": "work/build_adaptive_minimum_receiver_paper_v1.py",
@@ -2456,7 +2460,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "a93436b679eafff37f8ca486a0c0a3adfba1868be50e09349f89ef0bf4e0b9ba"
+      "sha256": "039903ad30ec71691dc310ff5c7f58d12df21d802ac160dc0acff2b6e0df1eac"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
@@ -2484,7 +2488,7 @@
     },
     {
       "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "9183f8324f758a857680a11d9ffccf43562bce20862c69dec4461c0e4fb88008"
+      "sha256": "df79fb9db2f7cf149539123043e5f0ccfa95bfa967498e43ea6ce3c273d844e9"
     },
     {
       "path": "work/check_weather_active_code_syntax.py",
@@ -2608,7 +2612,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "a8250639f1be8982bb3fd42292ed8efd4240757f73b230e8df609da31a229a8a"
+      "sha256": "2aa5f105bc59c2c2eeb7ccf081eb8bd899570a7761d95f1f2cc1e9351faf16ca"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",

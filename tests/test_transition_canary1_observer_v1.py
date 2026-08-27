@@ -186,3 +186,24 @@ def test_rkpk_two_steps_create_two_cards_and_repeat_is_idempotent(
     ]
     assert repeated["new_card_count"] == 0
     assert repeated["transition_cards_created"] == 2
+
+    source_bridge_path = tmp_path / "source-bridge.json"
+    _write(source_bridge_path, {
+        "schema_version": "station_max_jump_source_bridge_v1",
+        "updated_at_utc": "2026-08-26T05:34:00Z",
+        "source_transition_candidates_observed": 1,
+        "unsupported_transition_observations": 0,
+        "intake_delivery_gap_rows": [{
+            "station": "NZWN",
+            "local_date": "2026-08-26",
+            "reason_code": "TRANSITION_REQUEST_NOT_CREATED_AT_INTAKE",
+        }],
+    })
+    with_intake_gap = run(
+        **kwargs, source_bridge_state_path=source_bridge_path,
+    )
+    assert with_intake_gap["delivery_gaps"] == 1
+    assert with_intake_gap["source_bridge_intake_delivery_gaps"] == 1
+    assert with_intake_gap["delivery_gap_rows"][0]["delivery_stage"] == (
+        "source_bridge_intake"
+    )

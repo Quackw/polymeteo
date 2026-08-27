@@ -30,6 +30,12 @@ from core.market_source_passports import (  # noqa: E402
     NOAA_WRH_SETTLEMENT_STATIONS,
     market_source_passport,
 )
+from core.event_source_authority_v1 import (  # noqa: E402
+    NOAA_WRH,
+    declared_event_station_dates,
+    exact_event_source_authority,
+    runtime_source_passport,
+)
 from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
 from core.transition_reached_advance_v1 import build_reached_advance  # noqa: E402
 
@@ -41,6 +47,10 @@ EVIDENCE_SCHEMA_VERSION = "aviation_station_day_high_water_v1"
 TRIGGER_CLAIM_SCHEMA_VERSION = "source_first_seen_reached_trigger_claim_state_v2"
 DEFAULT_TRIGGER_CLAIM_STATE = Path(
     "/var/lib/weather-source-first-seen-reached-trigger-v1/state.json"
+)
+DEFAULT_SOURCE_CONTRACT = Path(
+    "/opt/weather-hunt/state/server68/outputs/"
+    "settlement_source_identity_runtime_v1/latest.json"
 )
 SAFETY = {
     "paper_only": True,
@@ -189,18 +199,37 @@ def build_request(
     *,
     weather_generation_id: str,
     weather_captured_at_utc: str,
+    event_source_authority: dict[str, Any] | None = None,
+    require_event_source_authority: bool = False,
 ) -> tuple[dict[str, Any] | None, str]:
     station = str(row.get("icao") or "").upper()
     local_date = str(row.get("local_date") or "")
-    if station not in NOAA_WRH_SETTLEMENT_STATIONS:
-        return None, "not_noaa_wrh_settlement_station"
-    passport = market_source_passport(station)
-    if not (
-        passport.market_station == station
-        and passport.settlement_station == station
-        and passport.live_temperature_station == station
-    ):
-        return None, "source_passport_identity_mismatch"
+    if event_source_authority is not None:
+        if event_source_authority.get("status") != "PROVEN":
+            return None, "event_source_authority_not_proven"
+        if event_source_authority.get("provider") != NOAA_WRH:
+            return None, "event_source_provider_not_noaa_wrh"
+        if (
+            event_source_authority.get("station") != station
+            or event_source_authority.get("local_date") != local_date
+        ):
+            return None, "event_source_station_date_mismatch"
+        if event_source_authority.get("market_unit") != "C":
+            return None, "market_unit_not_supported_by_celsius_transition_bridge"
+        passport_payload = runtime_source_passport(event_source_authority)
+    elif require_event_source_authority:
+        return None, "event_source_authority_missing"
+    else:
+        if station not in NOAA_WRH_SETTLEMENT_STATIONS:
+            return None, "not_noaa_wrh_settlement_station"
+        passport = market_source_passport(station)
+        if not (
+            passport.market_station == station
+            and passport.settlement_station == station
+            and passport.live_temperature_station == station
+        ):
+            return None, "source_passport_identity_mismatch"
+        passport_payload = passport.to_dict()
     timezone_name = str(ICAO_TIMEZONES.get(station) or "")
     if not timezone_name:
         return None, "station_timezone_missing"
@@ -346,7 +375,12 @@ def build_request(
         ),
         "source_first_seen_status": first_seen_status,
         "bridge_emitted_at_utc": datetime.now(timezone.utc).isoformat(),
-        "source_passport": passport.to_dict(),
+        "source_passport": passport_payload,
+        "event_source_authority": event_source_authority,
+        "event_source_contract_hash": (
+            event_source_authority.get("contract_hash")
+            if event_source_authority else None
+        ),
         "causal_temperature_sequence": causal_sequence,
         "causal_temperature_sequence_status": (
             "PROVEN" if causal_sequence else "NO_EVIDENCE"
@@ -370,6 +404,7 @@ def run_cycle(
     requests: Path,
     state_path: Path,
     trigger_claim_state_path: Path | None = None,
+    source_contract_path: Path | None = None,
 ) -> dict[str, Any]:
     payload = read_json(weather)
     previous = read_json(state_path)
@@ -378,6 +413,12 @@ def run_cycle(
     rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
     trigger_claim_state = (
         read_json(trigger_claim_state_path) if trigger_claim_state_path else {}
+    )
+    source_contract = read_json(source_contract_path) if source_contract_path else None
+    require_event_source_authority = source_contract_path is not None
+    declared_noaa_station_dates = (
+        declared_event_station_dates(source_contract, provider=NOAA_WRH)
+        if require_event_source_authority else set()
     )
     emitted_ids = {
         str(value) for value in previous.get("emitted_request_ids") or [] if value
@@ -389,6 +430,13 @@ def run_cycle(
     }
     requests_to_append: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
+    source_transition_candidates_observed = 0
+    authoritative_high_water_advances_observed = 0
+    unsupported_transition_observations = 0
+    intake_delivery_gaps: list[dict[str, Any]] = []
+    noaa_station_days_seen: set[tuple[str, str]] = set()
+    celsius_station_days_seen: set[tuple[str, str]] = set()
+    fahrenheit_station_days_seen: set[tuple[str, str]] = set()
     if payload.get("schema_version") != WEATHER_SCHEMA_VERSION:
         diagnostics.append({"status": "NO_EVIDENCE", "reason": "weather_schema_mismatch"})
     elif not generation or _time(captured_at) is None:
@@ -412,15 +460,98 @@ def run_cycle(
                     weather_generation_id=generation,
                     weather_captured_at_utc=captured_at,
                 )
+            station = str(raw.get("icao") or "").upper()
+            local_date = str(raw.get("local_date") or "")
+            authority: dict[str, Any] | None = None
+            authority_reason = "legacy_static_authority"
+            if require_event_source_authority:
+                authority, authority_reason = exact_event_source_authority(
+                    source_contract, station=station, local_date=local_date,
+                )
+            is_noaa_authority = bool(
+                authority is not None and authority.get("provider") == NOAA_WRH
+            )
+            is_declared_noaa = (station, local_date) in declared_noaa_station_dates
+            if is_noaa_authority:
+                noaa_station_days_seen.add((station, local_date))
+                if authority.get("market_unit") == "C":
+                    celsius_station_days_seen.add((station, local_date))
+                elif authority.get("market_unit") == "F":
+                    fahrenheit_station_days_seen.add((station, local_date))
+
+            candidate_facts = candidate_row.get("weather_facts")
+            candidate_facts = (
+                candidate_facts if isinstance(candidate_facts, dict) else {}
+            )
+            candidate_evidence = candidate_facts.get(
+                "same_station_aviation_high_water_evidence"
+            )
+            candidate_evidence = (
+                candidate_evidence if isinstance(candidate_evidence, dict) else {}
+            )
+            candidate_previous = _number(
+                candidate_evidence.get("previous_station_day_high_water_c")
+            )
+            candidate_retained = _number(
+                candidate_evidence.get("retained_station_day_high_water_c")
+            )
+            has_authoritative_advance = bool(
+                (is_noaa_authority or not require_event_source_authority)
+                and candidate_evidence.get("schema_version") == EVIDENCE_SCHEMA_VERSION
+                and candidate_evidence.get("status") == "PROVEN"
+                and candidate_previous is not None
+                and candidate_retained is not None
+                and candidate_retained > candidate_previous
+            )
+            has_source_transition = bool(
+                has_authoritative_advance
+                and (
+                    not require_event_source_authority
+                    or authority.get("market_unit") == "C"
+                )
+            )
+            if has_authoritative_advance:
+                authoritative_high_water_advances_observed += 1
+            if has_source_transition:
+                source_transition_candidates_observed += 1
+            elif has_authoritative_advance:
+                unsupported_transition_observations += 1
             request, reason = build_request(
                 candidate_row,
                 weather_generation_id=generation,
                 weather_captured_at_utc=captured_at,
+                event_source_authority=authority,
+                require_event_source_authority=require_event_source_authority,
             )
-            station = str(raw.get("icao") or "").upper()
             if request is None:
-                if station in NOAA_WRH_SETTLEMENT_STATIONS:
-                    diagnostics.append({"station": station, "local_date": raw.get("local_date"), "status": "OBSERVATION_ONLY", "reason": carry_reason or reason})
+                visible = (
+                    is_declared_noaa
+                    if require_event_source_authority
+                    else station in NOAA_WRH_SETTLEMENT_STATIONS
+                )
+                if visible:
+                    display_reason = (
+                        authority_reason
+                        if require_event_source_authority and authority is None
+                        else reason
+                        if reason.startswith("event_source_")
+                        or reason.startswith("market_unit_")
+                        else carry_reason or reason or authority_reason
+                    )
+                    diagnostic = {
+                        "station": station,
+                        "local_date": local_date,
+                        "status": "NO_EVIDENCE" if has_source_transition else "OBSERVATION_ONLY",
+                        "reason": display_reason,
+                        "event_source_provider": authority.get("provider") if authority else None,
+                        "market_unit": authority.get("market_unit") if authority else None,
+                    }
+                    diagnostics.append(diagnostic)
+                    if has_source_transition:
+                        intake_delivery_gaps.append({
+                            **diagnostic,
+                            "reason_code": "TRANSITION_REQUEST_NOT_CREATED_AT_INTAKE",
+                        })
                 continue
             request_id = str(request["request_id"])
             transition_event_id = str(request.get("transition_event_id") or request_id)
@@ -440,6 +571,16 @@ def run_cycle(
         "emitted_transition_event_ids": sorted(emitted_transition_ids),
         "last_emitted": requests_to_append,
         "last_diagnostics": diagnostics,
+        "source_contract_path": str(source_contract_path) if source_contract_path else None,
+        "source_transition_candidates_observed": source_transition_candidates_observed,
+        "authoritative_high_water_advances_observed": authoritative_high_water_advances_observed,
+        "unsupported_transition_observations": unsupported_transition_observations,
+        "transition_requests_created_this_cycle": len(requests_to_append),
+        "intake_delivery_gaps": len(intake_delivery_gaps),
+        "intake_delivery_gap_rows": intake_delivery_gaps[-50:],
+        "noaa_station_days_seen": len(noaa_station_days_seen),
+        "celsius_station_days_seen": len(celsius_station_days_seen),
+        "fahrenheit_station_days_seen": len(fahrenheit_station_days_seen),
         "safety": dict(SAFETY),
     }
     atomic_json(state_path, state)
@@ -447,6 +588,10 @@ def run_cycle(
         "schema_version": SCHEMA_VERSION,
         "source_weather_generation_id": generation or None,
         "emitted": len(requests_to_append),
+        "source_transition_candidates_observed": source_transition_candidates_observed,
+        "authoritative_high_water_advances_observed": authoritative_high_water_advances_observed,
+        "unsupported_transition_observations": unsupported_transition_observations,
+        "intake_delivery_gaps": len(intake_delivery_gaps),
         "diagnostics": diagnostics,
         "safety": dict(SAFETY),
     }
@@ -462,12 +607,18 @@ def main() -> int:
         type=Path,
         default=DEFAULT_TRIGGER_CLAIM_STATE,
     )
+    parser.add_argument(
+        "--source-contract",
+        type=Path,
+        default=DEFAULT_SOURCE_CONTRACT,
+    )
     args = parser.parse_args()
     print(json.dumps(run_cycle(
         weather=args.weather,
         requests=args.requests,
         state_path=args.state,
         trigger_claim_state_path=args.trigger_claim_state,
+        source_contract_path=args.source_contract,
     ), ensure_ascii=False, indent=2, sort_keys=True))
     return 0
 

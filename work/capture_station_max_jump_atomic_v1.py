@@ -237,17 +237,30 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
     captured = _time(request.get("captured_at_utc"))
     if request.get("schema_version") != REQUEST_SCHEMA_VERSION:
         errors.append("request_schema_mismatch")
-    source_passport = market_source_passport(station)
-    supported_source = bool(
-        station != "HKO"
-        and source_passport.market_station == station
-        and source_passport.settlement_station == station
-        and source_passport.live_temperature_station == station
-        and (
-            station in WU_META
-            or station in NOAA_WRH_SETTLEMENT_STATIONS
+    event_authority = request.get("event_source_authority")
+    event_authority = event_authority if isinstance(event_authority, dict) else {}
+    if event_authority:
+        supported_source = bool(
+            event_authority.get("status") == "PROVEN"
+            and event_authority.get("provider") == "NOAA_WRH"
+            and str(event_authority.get("station") or "").upper() == station
+            and str(event_authority.get("local_date") or "") == local_date
+            and event_authority.get("market_unit") == "C"
+            and str(request.get("event_source_contract_hash") or "")
+            == str(event_authority.get("contract_hash") or "")
         )
-    )
+    else:
+        source_passport = market_source_passport(station)
+        supported_source = bool(
+            station != "HKO"
+            and source_passport.market_station == station
+            and source_passport.settlement_station == station
+            and source_passport.live_temperature_station == station
+            and (
+                station in WU_META
+                or station in NOAA_WRH_SETTLEMENT_STATIONS
+            )
+        )
     if not supported_source:
         errors.append("station_not_supported")
     if not local_date:
@@ -259,7 +272,11 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
             errors.append("local_date_invalid")
     if previous_max is None or new_max is None or new_max <= previous_max:
         errors.append("station_max_did_not_advance")
-    expected_unit = "F" if station in WU_META and WU_META[station]["units"] == "e" else "C"
+    expected_unit = (
+        str(event_authority.get("market_unit") or "")
+        if event_authority
+        else "F" if station in WU_META and WU_META[station]["units"] == "e" else "C"
+    )
     if str(request.get("native_unit") or "") != expected_unit:
         errors.append("native_unit_mismatch")
     if str(request.get("market_unit") or "") != expected_unit:

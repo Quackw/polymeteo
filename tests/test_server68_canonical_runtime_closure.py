@@ -17,6 +17,7 @@ SERVER68_CLOSURE = {
     "core/city_weather_adaptation_shadow_v1.py",
     "core/degree_transition_shadow_contract.py",
     "core/early_tail_value_shadow_v1.py",
+    "core/event_source_authority_v1.py",
     "core/operator_paper_portfolio_v1.py",
     "core/operational_edge_shadow_v1.py",
     "core/source_lead_shadow_v1.py",

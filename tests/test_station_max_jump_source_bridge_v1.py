@@ -6,6 +6,7 @@ from pathlib import Path
 
 import work.bridge_station_max_jump_source_v1 as bridge
 import work.capture_station_max_jump_atomic_v1 as atomic
+from tests.test_event_source_authority_v1 import contract as source_contract
 
 
 GENERATION = "weather-generation-uuww-1"
@@ -253,6 +254,134 @@ def test_existing_wu_emitter_ownership_is_not_duplicated(tmp_path: Path) -> None
     assert result["diagnostics"] == []
 
 
+def test_dynamic_noaa_contract_emits_nzwn_request_and_records_authority(
+    tmp_path: Path,
+) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    contract_path = tmp_path / "contract.json"
+    write_weather(weather, [weather_row(station="NZWN", local_date="2026-08-21")])
+    contract_path.write_text(json.dumps(source_contract(
+        station="NZWN", local_date="2026-08-21",
+    )))
+
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=requests,
+        state_path=tmp_path / "state.json",
+        source_contract_path=contract_path,
+    )
+
+    assert result["emitted"] == 1
+    assert result["source_transition_candidates_observed"] == 1
+    assert result["intake_delivery_gaps"] == 0
+    request = json.loads(requests.read_text())
+    assert request["event_source_authority"]["provider"] == "NOAA_WRH"
+    assert request["event_source_contract_hash"] == "a" * 64
+    assert request["source_passport"]["settlement_source"].startswith("NOAA WRH")
+    assert atomic.request_errors(
+        request, datetime(2026, 8, 21, 9, 41, tzinfo=timezone.utc),
+    ) == []
+
+
+def test_declared_but_unproven_noaa_contract_is_visible_and_fail_closed(
+    tmp_path: Path,
+) -> None:
+    weather = tmp_path / "weather.json"
+    contract_path = tmp_path / "contract.json"
+    write_weather(weather, [weather_row(station="NZWN", local_date="2026-08-21")])
+    payload = source_contract(station="NZWN", local_date="2026-08-21")
+    payload["rows"].append(dict(payload["rows"][0]))
+    contract_path.write_text(json.dumps(payload))
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=tmp_path / "requests.jsonl",
+        state_path=tmp_path / "state.json",
+        source_contract_path=contract_path,
+    )
+    assert result["emitted"] == 0
+    assert result["diagnostics"][0]["reason"] == (
+        "event_source_contract_duplicate"
+    )
+    assert not (tmp_path / "requests.jsonl").exists()
+
+
+def test_fahrenheit_noaa_market_is_visible_and_never_coerced_to_celsius_request(
+    tmp_path: Path,
+) -> None:
+    weather = tmp_path / "weather.json"
+    contract_path = tmp_path / "contract.json"
+    write_weather(weather, [weather_row(station="KATL", local_date="2026-08-21")])
+    contract_path.write_text(json.dumps(source_contract(
+        station="KATL", local_date="2026-08-21", unit="F",
+    )))
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=tmp_path / "requests.jsonl",
+        state_path=tmp_path / "state.json",
+        source_contract_path=contract_path,
+    )
+    assert result["emitted"] == 0
+    assert result["authoritative_high_water_advances_observed"] == 1
+    assert result["source_transition_candidates_observed"] == 0
+    assert result["unsupported_transition_observations"] == 1
+    assert result["intake_delivery_gaps"] == 0
+    assert result["diagnostics"][0]["reason"] == (
+        "market_unit_not_supported_by_celsius_transition_bridge"
+    )
+    assert not (tmp_path / "requests.jsonl").exists()
+
+
+def test_dynamic_rkpk_two_reached_steps_are_distinct_and_replay_is_deduplicated(
+    tmp_path: Path,
+) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    state = tmp_path / "state.json"
+    contract_path = tmp_path / "contract.json"
+    contract_path.write_text(json.dumps(source_contract(
+        station="RKPK", local_date="2026-08-21",
+    )))
+
+    first_row = weather_row(
+        station="RKPK", local_date="2026-08-21", previous=32.0, retained=33.0,
+    )
+    first_row["weather_facts"]["same_station_aviation_high_water_evidence"][
+        "high_water_source_observation_id"
+    ] = "rkpk-source-33"
+    write_weather(weather, [first_row])
+    first = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=state,
+        source_contract_path=contract_path,
+    )
+
+    second_row = weather_row(
+        station="RKPK", local_date="2026-08-21", previous=33.0, retained=34.0,
+    )
+    second_row["weather_facts"]["same_station_aviation_high_water_evidence"][
+        "high_water_source_observation_id"
+    ] = "rkpk-source-34"
+    write_weather(weather, [second_row])
+    second = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=state,
+        source_contract_path=contract_path,
+    )
+    replay = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=state,
+        source_contract_path=contract_path,
+    )
+
+    rows = [json.loads(line) for line in requests.read_text().splitlines()]
+    assert first["emitted"] == 1
+    assert second["emitted"] == 1
+    assert replay["emitted"] == 0
+    assert [(row["reached_temperature"], row["target_temperature"]) for row in rows] == [
+        (33.0, 34.0), (34.0, 35.0),
+    ]
+    assert rows[0]["transition_event_id"] != rows[1]["transition_event_id"]
+    assert replay["diagnostics"][0]["status"] == "DUPLICATE_SUPPRESSED"
+
+
 def test_replay_is_idempotent_and_never_duplicates_request(tmp_path: Path) -> None:
     weather = tmp_path / "weather.json"
     requests = tmp_path / "requests.jsonl"
@@ -296,6 +425,7 @@ def test_systemd_bridge_is_post_generation_and_observation_only() -> None:
     assert "bridge_station_max_jump_source_v1.py" in service
     assert "weather_latest.json" in service
     assert "requests.jsonl" in service
+    assert "settlement_source_identity_runtime_v1/latest.json" in service
     assert "polymeteo_executor" not in service
     assert "Telegram" not in service
     assert "orders" not in service.lower()
