@@ -88,6 +88,7 @@ from project_config import (
     get_env_bool,
 )
 from core.source_first_seen_clock_v1 import advance_first_seen_clock
+from core.runtime_memory_guard import maintain_runtime_memory
 from project_paths import BASE_DIR, data_file, runtime_file
 from project_runtime import (
     fetch_text,
@@ -419,6 +420,40 @@ MORNING_CITY_BRIEF_ICAOS = tuple(
     if part.strip()
 )
 PROCESS_PID_FILE   = runtime_file("polymeteo.pid")
+PROCESS_STARTED_MONOTONIC = time.monotonic()
+MEMORY_MAINTENANCE_ENABLED = get_env_bool(
+    "POLYMETEO_MEMORY_MAINTENANCE_ENABLED",
+    False,
+)
+try:
+    MEMORY_RECYCLE_RSS_MIB = float(
+        get_env("POLYMETEO_MEMORY_RECYCLE_RSS_MIB", "2200")
+    )
+except (TypeError, ValueError):
+    MEMORY_RECYCLE_RSS_MIB = 2200.0
+MEMORY_MAINTENANCE_LATEST_FILE = runtime_file(
+    "polymeteo_memory_maintenance_latest.json"
+)
+
+
+def _maintain_collector_memory(reason):
+    result = maintain_runtime_memory(
+        enabled=MEMORY_MAINTENANCE_ENABLED and SERVER_SAFE_COLLECTOR_ONLY,
+        reason=reason,
+        latest_path=MEMORY_MAINTENANCE_LATEST_FILE,
+        recycle_rss_mib=MEMORY_RECYCLE_RSS_MIB,
+        process_started_monotonic=PROCESS_STARTED_MONOTONIC,
+    )
+    if result.get("status") == "recycle_required" or float(
+        result.get("rss_released_mib") or 0.0
+    ) >= 10.0:
+        print(
+            "  🧹 Collector memory maintenance: "
+            f"rss={result.get('rss_before_mib')}→{result.get('rss_after_mib')} MiB "
+            f"released={result.get('rss_released_mib')} MiB "
+            f"status={result.get('status')}"
+        )
+    return result
 
 # ─────────────────────────────────────────────────────────
 # КОНФИГУРАЦИЯ СТАНЦИЙ
@@ -16203,6 +16238,7 @@ def heavy_context_file_refresher():
         result = load_heavy_weather_context_file()
         if result.get("status") == "PROVEN":
             print(f"  🧩 Heavy context merged: {len(result.get('applied') or [])} stations")
+        _maintain_collector_memory("heavy_context_merge")
         time.sleep(60)
 
 
@@ -16277,6 +16313,7 @@ def trade_feed_heartbeat_publisher():
                 trade_feed_payload=trade_feed_payload,
             )
             _refresh_trade_feed_odds_tail()
+            _maintain_collector_memory("trade_feed_heartbeat")
         except Exception as exc:
             log_event_throttled(
                 "TradeFeedHeartbeat",
@@ -16521,6 +16558,18 @@ def main():
         except Exception as exc:
             print(f"  [HOT MARKET FAST PASS] {exc}")
         print_console()
+        memory_result = _maintain_collector_memory("station_cycle_complete")
+        if memory_result.get("recycle_required"):
+            save_day_state()
+            log_event(
+                "RuntimeMemory",
+                "graceful collector recycle requested before cgroup OOM",
+                detail=(
+                    f"rss_after_mib={memory_result.get('rss_after_mib')} "
+                    f"threshold_mib={memory_result.get('recycle_threshold_mib')}"
+                ),
+            )
+            return
         elapsed = time.time() - cycle_started_at
         time.sleep(max(5, POLL_INTERVAL - elapsed))
 
