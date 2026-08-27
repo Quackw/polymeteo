@@ -35,7 +35,7 @@ LOG_JSONL = LOG_DIR / "weather_brain_paper_outcome_watcher.jsonl"
 
 
 REFRESH_COMMANDS = [
-    ["python3", "scripts/weather_brain_truth_audit.py"],
+    ["python3", "scripts/run_weather_brain_truth_audit_if_inputs_changed.py"],
     ["python3", "scripts/weather_brain_paper_trade_simulator.py"],
     ["python3", "scripts/weather_brain_strict_paper_signal_board.py"],
     ["python3", "scripts/weather_brain_go_no_go_control_board.py"],

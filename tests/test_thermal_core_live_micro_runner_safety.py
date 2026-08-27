@@ -78,6 +78,13 @@ def test_live_micro_runner_wraps_steps_with_timeout() -> None:
     assert "run_py scripts/thermal_core_candidate_generator.py" in text
 
 
+def test_live_micro_runner_gates_truth_audit_on_changed_inputs() -> None:
+    text = runner_text()
+
+    assert "run_py scripts/run_weather_brain_truth_audit_if_inputs_changed.py" in text
+    assert "run_py scripts/weather_brain_truth_audit.py" not in text
+
+
 def test_live_micro_runner_refreshes_active_herbie_cities_first() -> None:
     text = runner_text()
 

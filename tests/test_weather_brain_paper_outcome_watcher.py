@@ -11,6 +11,13 @@ def write_json(path: Path, payload: dict) -> None:
     path.write_text(json.dumps(payload), encoding="utf-8")
 
 
+def test_refresh_commands_use_truth_input_change_gate() -> None:
+    commands = [" ".join(command) for command in watcher.REFRESH_COMMANDS]
+
+    assert "python3 scripts/run_weather_brain_truth_audit_if_inputs_changed.py" in commands
+    assert "python3 scripts/weather_brain_truth_audit.py" not in commands
+
+
 def test_watcher_reports_own_supported_closeout_counts(tmp_path: Path, monkeypatch) -> None:
     paper = tmp_path / "paper.json"
     strict = tmp_path / "strict.json"
