@@ -86,6 +86,8 @@ def test_state_pull_uses_canonical_executor_host_and_safe_contract():
 
 def test_release_builder_rejects_every_persistent_top_level_directory():
     builder = read("deploy/bin/build_polymeteo_executor_release.sh")
+    assert "rev-parse --is-inside-work-tree" in builder
+    assert '[[ ! -d "${source_repo}/.git" ]]' not in builder
     for name in (
         "data",
         "reports",
