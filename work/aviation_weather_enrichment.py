@@ -7,6 +7,7 @@ import argparse
 import ast
 import json
 import os
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -15,10 +16,11 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-try:
-    from core.open_meteo_shared_cache import fetch_json as fetch_shared_json
-except ModuleNotFoundError:  # pragma: no cover - server-safe flat deployment
-    from open_meteo_shared_cache import fetch_json as fetch_shared_json
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from core.open_meteo_shared_cache import fetch_json as fetch_shared_json
 
 
 SAFETY = {

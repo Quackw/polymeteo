@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "b40bd788c61a3cad41d5e6676b4de98fc61985fa44decdcd531ffbb3e1659662"
+      "sha256": "e4957f9138f2ac71047f1c7a7e13300968bff9419e997dc68eca7cca43b93625"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1317,7 +1317,7 @@
     },
     {
       "path": "work/aviation_weather_enrichment.py",
-      "sha256": "19f47147927fedf5331f2605821229987baf4185536862dc586b0a780298551c"
+      "sha256": "d31dddce8db155fdad049e62d73fc7ce210eb778f12b64d30a076ef8fdeede26"
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
