@@ -17,6 +17,11 @@
         "supervisor_subprocess_graph"
       ],
       "pnl_authority": true,
+      "authoritative_surfaces": [
+        "daily_pnl",
+        "official_settlement_accounting",
+        "paper_strategy_state"
+      ],
       "required_directories": [
         "deploy",
         "outputs",
@@ -45,6 +50,11 @@
         "root_crontab"
       ],
       "pnl_authority": false,
+      "non_authoritative_surfaces": [
+        "daily_pnl",
+        "official_settlement_accounting",
+        "paper_strategy_state"
+      ],
       "required_directories": [
         "scripts",
         "reports"
@@ -55,6 +65,34 @@
         "orders",
         "risk"
       ]
+    }
+  },
+  "report_routes": {
+    "daily_pnl": {
+      "authority": "paper_strategy_state",
+      "reports": [
+        {
+          "id": "cycle4_reprice_strategy_lab",
+          "kind": "cohort",
+          "path": "outputs/weather_reprice_strategy_lab_v1/latest.json"
+        },
+        {
+          "id": "cycle5_exact_next_degree",
+          "kind": "cohort",
+          "path": "outputs/weather_exact_next_degree_cycle5/latest.json"
+        },
+        {
+          "id": "cycle6_confirmed_transition",
+          "kind": "cohort",
+          "path": "outputs/weather_confirmed_transition_cycle6_v1/latest.json"
+        },
+        {
+          "id": "official_hold_economic_dedup",
+          "kind": "aggregate",
+          "path": "outputs/weather_strategy_economic_dedup_v1/latest.json"
+        }
+      ],
+      "target": "server68"
     }
   },
   "denied_hosts": {

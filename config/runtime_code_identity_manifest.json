@@ -31,11 +31,11 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "972fd8475ffb9da3169c258e1e059f6f5885b7e2f9ae08cfb1e01ffabc8c3d32"
+      "sha256": "5dd5a835080cd77ce6636a1226ca49c7184b672f0b653f648efb0ed1b9cb35ea"
     },
     {
       "path": "config/runtime_hosts.json",
-      "sha256": "380597041bd25dc7c008bceb0510074fd975b75a3dd114cc7b065e5a1a8a5e2c"
+      "sha256": "54a00f1854f4c22055eaefcda09395772ad5a2e4e2a8988f1552990f4a7814dc"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
@@ -1272,6 +1272,10 @@
       "sha256": "51580124b216c03fd37ba8d6af27640ae40b03f4de52513123a408d3aaebdefc"
     },
     {
+      "path": "scripts/build_polymeteo_pnl_source_identity.py",
+      "sha256": "f7542bfae3186abfd0d4d6d48599a2043df28366fed62843bbae3aa08050c60a"
+    },
+    {
       "path": "scripts/build_server_safe_package.py",
       "sha256": "2aeb8f9d405750deb93b96413060c8fbd4f28a89c26b1d874f512485088030c2"
     },
@@ -1312,6 +1316,10 @@
     {
       "path": "scripts/run_weather_brain_truth_audit_if_inputs_changed.py",
       "sha256": "87fef1143f2bd9747d1cc21b239947c09a5e06b438fc4221ec5aef4562dd3ec3"
+    },
+    {
+      "path": "scripts/verify_runtime_orientation.py",
+      "sha256": "f25cd53c8bb3e8781a900936e65f6c603973b4bcd6c37f625b54b93954ce8271"
     },
     {
       "path": "scripts/verify_temperature_ladder_capture.py",

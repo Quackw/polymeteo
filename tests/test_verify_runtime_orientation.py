@@ -9,6 +9,7 @@ import pytest
 from scripts.verify_runtime_orientation import (
     build_remote_probe,
     load_registry,
+    resolve_surface,
     resolve_target,
     verify_target,
 )
@@ -33,6 +34,8 @@ def test_registry_has_canonical_runtime_targets() -> None:
         "supervisor_subprocess_graph",
     ]
     assert registry["targets"]["server68"]["pnl_authority"] is True
+    assert registry["report_routes"]["daily_pnl"]["target"] == "server68"
+    assert registry["report_routes"]["daily_pnl"]["authority"] == "paper_strategy_state"
     assert registry["targets"]["server174"]["ssh_host"] == "174.138.0.113"
     assert registry["targets"]["server174"]["runtime_path"] == "/opt/polymeteo_executor"
     assert registry["targets"]["server174"]["active_code_path"] == "/opt/polymeteo_releases/current"
@@ -53,6 +56,22 @@ def test_unknown_target_is_rejected() -> None:
 
     with pytest.raises(ValueError, match="unknown target"):
         resolve_target(registry, "server216")
+
+
+def test_daily_pnl_surface_resolves_only_to_declared_authority() -> None:
+    registry = load_registry(REGISTRY_PATH)
+
+    target, authority = resolve_surface(registry, "daily_pnl")
+
+    assert target == "server68"
+    assert authority == "paper_strategy_state"
+
+
+def test_unknown_surface_is_rejected() -> None:
+    registry = load_registry(REGISTRY_PATH)
+
+    with pytest.raises(ValueError, match="unknown surface"):
+        resolve_surface(registry, "legacy_pnl")
 
 
 def test_denied_host_is_rejected() -> None:

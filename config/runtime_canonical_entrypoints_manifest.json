@@ -102,7 +102,7 @@
     },
     {
       "path": "config/runtime_hosts.json",
-      "sha256": "380597041bd25dc7c008bceb0510074fd975b75a3dd114cc7b065e5a1a8a5e2c"
+      "sha256": "54a00f1854f4c22055eaefcda09395772ad5a2e4e2a8988f1552990f4a7814dc"
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
@@ -1762,7 +1762,7 @@
     },
     {
       "path": "scripts/build_polymeteo_pnl_source_identity.py",
-      "sha256": "7578d43f31dcfcd14f70590fe56859c43840ebcb469e2cbd61b10bd3226371ee"
+      "sha256": "f7542bfae3186abfd0d4d6d48599a2043df28366fed62843bbae3aa08050c60a"
     },
     {
       "path": "scripts/build_server_safe_package.py",
@@ -1823,7 +1823,7 @@
     },
     {
       "path": "scripts/verify_runtime_orientation.py",
-      "sha256": "963617281c2be2183686d3db0978bb74b2cbf2fdf55f446a751f3f9fe65ef09d"
+      "sha256": "f25cd53c8bb3e8781a900936e65f6c603973b4bcd6c37f625b54b93954ce8271"
     },
     {
       "path": "scripts/verify_temperature_ladder_capture.py",

@@ -1,5 +1,26 @@
 # Current Handoff
 
+## 2026-08-27 — PnL identity route and freeze handoff synchronized
+
+- Current canonical freeze boundary is
+  `POLYMETEO_STABILIZATION_FREEZE_V1_20260827T120000Z`, activated at
+  `2026-08-27T12:00:00Z`. Git and Server68 use the same contract hash; freeze
+  integrity is `13/13 PROVEN`.
+- Restored the missing `daily_pnl -> server68 / paper_strategy_state` route and
+  `verify_runtime_orientation.py --surface daily_pnl`. The PnL identity
+  envelope is now `PROVEN` for Cycle 4, Cycle 5, Cycle 6 and the separately
+  labelled official-HOLD aggregate; Server174 remains explicitly
+  non-authoritative for PnL.
+- The lifecycle `46/46 NEEDS_EVIDENCE` result was classified, not hidden: `39`
+  old/ended exact-token fetches returned 404 and `7` books lacked full-position
+  bid depth. Delivery and fail-closed behavior are working; lifecycle/model/TP
+  code was not changed.
+- Runtime identity after install: `448/448 PROVEN`; failed units `0`; paper
+  state hash unchanged. Full suite: `6330 passed`, `29 skipped`, `182`
+  subtests.
+- Proof:
+  `docs/PNL_IDENTITY_AND_FREEZE_HANDOFF_REPAIR_V1_2026-08-27.md`.
+
 ## 2026-08-26 — Polymeteo stabilization hard freeze V1
 
 - Boundary `POLYMETEO_STABILIZATION_FREEZE_V1_20260826T164000Z` замораживает
