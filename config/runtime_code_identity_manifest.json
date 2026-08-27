@@ -31,7 +31,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "96defc9ce02046a9c3414bdd93027c85be6a9e2336fb00a5f8bdcda629cb4056"
+      "sha256": "051009d0811808bbd209018cf3a21f94b66af067cd437b02a7dcb0baff73e16c"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1293,7 +1293,7 @@
     },
     {
       "path": "scripts/run_weather_brain_truth_audit_if_inputs_changed.py",
-      "sha256": "73a76b0c3c660e7c91ad20c10e0db0b32beccb10b05410c98bff435318ed09b8"
+      "sha256": "87fef1143f2bd9747d1cc21b239947c09a5e06b438fc4221ec5aef4562dd3ec3"
     },
     {
       "path": "scripts/verify_temperature_ladder_capture.py",

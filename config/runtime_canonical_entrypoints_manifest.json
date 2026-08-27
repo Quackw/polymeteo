@@ -1803,7 +1803,7 @@
     },
     {
       "path": "scripts/run_weather_brain_truth_audit_if_inputs_changed.py",
-      "sha256": "73a76b0c3c660e7c91ad20c10e0db0b32beccb10b05410c98bff435318ed09b8"
+      "sha256": "87fef1143f2bd9747d1cc21b239947c09a5e06b438fc4221ec5aef4562dd3ec3"
     },
     {
       "path": "scripts/verify_runtime_orientation.py",
