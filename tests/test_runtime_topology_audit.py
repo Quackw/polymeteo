@@ -396,7 +396,7 @@ def test_supervisor_graph_accepts_only_hash_pinned_external_child(tmp_path: Path
         graph,
     )
     assert broken["status"] == "BROKEN"
-    assert broken["identity_failures"][0]["state"] == "HASH_MISMATCH"
+    assert broken["runtime_process_failures"][0]["hash_match"] is False
 
 
 def test_canonical_supervisor_manifest_closes_all_declared_children() -> None:

@@ -514,20 +514,6 @@ def inspect_supervisor_graph(
         name for name in literal_refs if len(basename_index.get(name, [])) != 1
     )
 
-    external_identities: list[dict[str, Any]] = []
-    for absolute, expected_digest in sorted(expected_external.items()):
-        path = Path(absolute)
-        actual_digest = sha256_path(path) if path.is_file() else None
-        external_identities.append(
-            {
-                "path": absolute,
-                "present": path.is_file(),
-                "expected_sha256": expected_digest,
-                "actual_sha256": actual_digest,
-                "state": "MATCH" if actual_digest == expected_digest else "MISSING" if actual_digest is None else "HASH_MISMATCH",
-            }
-        )
-
     runtime_entrypoints: list[dict[str, Any]] = []
     root_resolved = project_root.resolve()
     for argv in row.get("runtime_process_commands") or []:
@@ -561,9 +547,7 @@ def inspect_supervisor_graph(
                 }
             )
 
-    mismatches = [
-        item for item in [*identities, *external_identities] if item["state"] != "MATCH"
-    ]
+    mismatches = [item for item in identities if item["state"] != "MATCH"]
     runtime_unregistered = [
         item for item in runtime_entrypoints if not item["registered"] or not item["hash_match"]
     ]
@@ -587,7 +571,8 @@ def inspect_supervisor_graph(
         "matched_entrypoints": sum(item["state"] == "MATCH" for item in identities),
         "expected_external_entrypoints": len(expected_external),
         "matched_external_entrypoints": sum(
-            item["state"] == "MATCH" for item in external_identities
+            item["identity_scope"] == "external_manifest" and item["hash_match"]
+            for item in runtime_entrypoints
         ),
         "literal_references": len(literal_refs),
         "unresolved_literal_references": unresolved_literals,
