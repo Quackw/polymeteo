@@ -1,9 +1,9 @@
 # Server174 Root Cron Serialization V1 — 2026-08-27
 
 Status: `PROVEN` for canonical root-crontab registration and single-writer
-delivery of the ten-minute fast-quote radar. Resource-read attribution is
-`PARTIAL`: the traffic is proved to be network/socket I/O from the weather
-collector, but not yet attributed to one exact request family.
+delivery of the ten-minute fast-quote radar. The later kernel-level audit
+supersedes the preliminary resource attribution below: the main amplification
+was local page-cache reading, not network traffic.
 
 Boundary: `SERVER174_ROOT_CRON_SERIALIZATION_V1_20260827T071708Z`.
 
@@ -57,9 +57,10 @@ The exact pre-change runner and root crontab are preserved at:
   of logical reads (down from the first observed 17.76 MiB/s). A separate
   20-second `/proc` sample had shown only about 0.05 MiB/s of physical reads.
 - A focused five-second sample then observed about 92.5 MB added to `rchar`
-  while `read_bytes` stayed exactly unchanged. The only transient data
-  descriptor was socket fd 4; connections during the window went to HTTPS
-  addresses used by the NOAA/AviationWeather collection path. Therefore the
-  warning is network-response volume, not disk-file rereading. The exact
-  request family remains unproven, so the threshold is unchanged and the
-  warning is not reclassified as green.
+  while `read_bytes` stayed exactly unchanged. A transient weather socket was
+  visible during that first sample, but a subsequent simultaneous packet and
+  process measurement disproved it as the main source: only about 58 KB arrived
+  over the interface while process `rchar` grew by about 77 MB.
+- The superseding kernel file trace attributed the amplification to local
+  journals, led by `alignment_metrics_hourly.jsonl`, followed by
+  `day_state.json`. See `SERVER174_ALIGNMENT_READ_AMPLIFICATION_V1_2026-08-27.md`.

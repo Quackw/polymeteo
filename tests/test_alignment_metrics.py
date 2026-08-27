@@ -1,8 +1,10 @@
 import math
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
+from monitoring import alignment_metrics as alignment_module
 from monitoring.alignment_metrics import AlignmentMonitor
 
 
@@ -117,6 +119,56 @@ class AlignmentMetricsTests(unittest.TestCase):
             monitor.log_hourly(metrics)
 
             self.assertEqual(len(monitor.load_hourly_history()), 1)
+
+    def test_hot_path_reads_bounded_tail_and_updates_cache_after_append(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            hourly = Path(tmpdir) / "hourly.jsonl"
+            daily = Path(tmpdir) / "daily.jsonl"
+            old_rows = alignment_module.RECENT_HISTORY_MAX_ROWS + 5
+            with hourly.open("w", encoding="utf-8") as handle:
+                for index in range(old_rows):
+                    handle.write(
+                        json.dumps(
+                            {
+                                "timestamp_utc": "2026-04-01T00:00:00+00:00",
+                                "station": f"OLD{index % 3}",
+                                "agreement_bucket": "strong_agreement",
+                                "unused_large_field": "x" * 200,
+                            }
+                        )
+                        + "\n"
+                    )
+            monitor = AlignmentMonitor(hourly_path=hourly, daily_path=daily)
+
+            recent = monitor.load_recent_hourly_history()
+            self.assertEqual(len(recent), alignment_module.RECENT_HISTORY_MAX_ROWS)
+            self.assertNotIn("unused_large_field", recent[-1])
+
+            metrics = monitor.compute(
+                {"forecast": 20.0},
+                {"consensus_max": 20.2},
+                station="EGLC",
+                local_date="2026-08-27",
+                timestamp_utc="2026-08-27T08:15:00+00:00",
+            )
+            monitor.log_hourly(metrics)
+            cached = monitor.load_recent_hourly_history()
+            self.assertEqual(len(cached), alignment_module.RECENT_HISTORY_MAX_ROWS)
+            self.assertEqual(cached[-1]["station"], "EGLC")
+
+    def test_tail_reader_preserves_exact_last_rows_and_skips_invalid_json(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            path = Path(tmpdir) / "rows.jsonl"
+            path.write_text(
+                "\n".join(
+                    [json.dumps({"row_id": f"row-{index}"}) for index in range(10)]
+                    + ["not-json", json.dumps({"row_id": "last"})]
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            rows = alignment_module._read_jsonl_tail(path, 5)
+            self.assertEqual([row["row_id"] for row in rows], ["row-7", "row-8", "row-9", "last"])
 
 
 if __name__ == "__main__":
