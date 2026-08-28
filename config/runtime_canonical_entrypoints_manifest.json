@@ -122,7 +122,7 @@
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
-      "sha256": "c590d76fb63d999ee08a050190399f38abc056c30bbfe29497e65401b9648fe9"
+      "sha256": "87473106caadc2a921eeb90c3134bd3f063b0e9781936efc4c83aba0bfd31c81"
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
@@ -1908,7 +1908,7 @@
     },
     {
       "path": "scripts/remote_shadow_edge_lab_v1.py",
-      "sha256": "adaf15b69fa1d3ab0b677570550c52e5c09cd4bfe5ee4902fb376b5456fe2d3f"
+      "sha256": "b6e0d753abcf7680eaadebd7a7654cf8cbaaea19638beb36e9faf47afa7e4d29"
     },
     {
       "path": "scripts/resource_growth_radar.py",

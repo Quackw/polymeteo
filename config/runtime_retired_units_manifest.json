@@ -40,6 +40,17 @@
       "history_preserved": true,
       "receipt_generation_id": "B06_LEGACY_RETIREMENT_20260828T093000Z",
       "forward_b06_admissions_allowed": false
+    },
+    {
+      "timer": "weather-edge-lab.timer",
+      "service": "weather-edge-lab.service",
+      "retired_at_utc": "2026-08-28T11:00:00+00:00",
+      "reason": "canonical Edge Lab compute moved to Server174 after two natural immutable-generation canaries matched the Server68 oracle; Server68 remains the only canonical publisher",
+      "history_preserved": true,
+      "replacement_request_timer": "weather-edge-lab-remote-request-v1.timer",
+      "replacement_compute_timer": "polymeteo-edge-lab-remote-compute-v1.timer",
+      "replacement_publish_timer": "weather-edge-lab-remote-pull-v1.timer",
+      "activation_boundary": "EDGE_LAB_REMOTE_CANONICAL_V1_20260828T110000Z"
     }
   ],
   "safety": {

@@ -24,7 +24,7 @@ from typing import Any, Mapping
 
 SCHEMA = "remote_shadow_edge_lab_v1"
 TASK = "edge_lab_remote_v1"
-BOUNDARY = "EDGE_LAB_REMOTE_COMPUTE_CANARY_V1_20260828"
+BOUNDARY = "EDGE_LAB_REMOTE_CANONICAL_V1_20260828T110000Z"
 TAIL_BYTES = 16 * 1024 * 1024
 RESULT_FILES = ("edge_lab_state.json", "EDGE_LAB.json", "EDGE_LAB.md", "edge_lab_events_v2.jsonl")
 CODE_FILES = (
@@ -420,6 +420,7 @@ def publish(local_generation_root: Path, canonical_outputs: Path, manifest: Mapp
         "generation": generation,
         "request_id": manifest["request_id"],
         "published_at_utc": utc_now(),
+        "activation_boundary": BOUNDARY,
         "events_appended": appended,
         "files": [dict(rows[name]) for name in RESULT_FILES if name in rows],
         "result_contract": dict(RESULT_CONTRACT),

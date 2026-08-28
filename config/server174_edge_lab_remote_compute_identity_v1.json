@@ -1,10 +1,11 @@
 {
-  "canonical_base_commit": "3669253b",
+  "activation_boundary": "EDGE_LAB_REMOTE_CANONICAL_V1_20260828T110000Z",
+  "canonical_base_commit": "a19a4470",
   "entries": [
     {
       "installed_path": "/opt/polymeteo_executor/scripts/remote_shadow_edge_lab_v1.py",
       "path": "scripts/remote_shadow_edge_lab_v1.py",
-      "sha256": "adaf15b69fa1d3ab0b677570550c52e5c09cd4bfe5ee4902fb376b5456fe2d3f"
+      "sha256": "b6e0d753abcf7680eaadebd7a7654cf8cbaaea19638beb36e9faf47afa7e4d29"
     },
     {
       "installed_path": "/etc/systemd/system/polymeteo-edge-lab-remote-compute-v1.service",
@@ -22,8 +23,8 @@
       "sha256": "eec7b8149c7ca489d5eeab79189c010a1d5476ca0b61e6d5ed13fe925d2a8f15"
     }
   ],
-  "manifest_id": "server174-edge-lab-remote-compute-v1-20260828",
-  "mode": "paper_shadow_canary",
+  "manifest_id": "server174-edge-lab-remote-canonical-v1-20260828",
+  "mode": "shadow_compute_canonical",
   "safety": {
     "decision_influence": false,
     "live_changed": false,
