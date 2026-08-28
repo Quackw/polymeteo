@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "fbc29620d977a67db06345a766c4d90e43f25bea26fb0660d223ea450ac0a7d5"
+      "sha256": "e28387090b6e514066a612ef20a2ff218bd26f2875658372a5006c1ab2ad36dd"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1100,7 +1100,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-forward-model-context-v1.service",
       "path": "deploy/systemd/weather-transition-forward-model-context-v1.service",
-      "sha256": "20f31ba6dedcb806b92c3b481e0cfd2400d8c7c0c35ebb2a87008219f862ba65"
+      "sha256": "6b515e5fa3b3ea9bcda92e67edf6a2ea9e719f880c3b3e4bff485c4edf8f0c98"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-forward-model-context-v1.timer",

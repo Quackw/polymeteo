@@ -22,5 +22,4 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_transition_forward_model_context_v1.py /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
-ReadWritePaths=/opt/weather-hunt/state/server68/outputs/transition_forward_model_context_v1
-
+ReadWritePaths=-/opt/weather-hunt/state/server68/outputs/transition_forward_model_context_v1
