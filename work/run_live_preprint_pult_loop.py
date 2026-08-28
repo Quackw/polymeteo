@@ -17,8 +17,8 @@ from typing import Any
 # that happened to be active when the loop started.
 ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents[1]))
 PM_CANDIDATES = [
-    Path("/Users/mac/Projects/polymeteo"),
     Path("/opt/polymeteo_executor"),
+    Path("/Users/mac/Projects/polymeteo"),
     ROOT.parent / "polymeteo",
 ]
 PM = next((path for path in PM_CANDIDATES if path.exists()), PM_CANDIDATES[0])

@@ -126,7 +126,7 @@
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "abfc944aac8a97b2125daef300c73a7c2152118ade97cdcabb31ebb65de1b8fc"
+      "sha256": "29b54da91fcd53fce067ed42d535991085a98d9758b4464d109a3fbae08b9826"
     },
     {
       "path": "config/single_owner_lifecycle_v2.json",
@@ -1830,14 +1830,14 @@
       "runtime_paths": [
         "work/run_hot_city_watch_loop.py"
       ],
-      "sha256": "b1d8329ec3748e5c2d2253752bfe42b5490cdc378649963b890f7276f62bf2ed"
+      "sha256": "b032908ee24e68bf546ad62b87f6967f78c7e0af6d728f228f8625555f299cdf"
     },
     {
       "path": "runtime_snapshot/run_live_preprint_pult_loop.py",
       "runtime_paths": [
         "work/run_live_preprint_pult_loop.py"
       ],
-      "sha256": "d798e1edfea7ce29f71966046ce7a9856a21a5b365233136f3a1680ef3ec8d2b"
+      "sha256": "2ef4e2806f2fe5737d9667934654a6aef4eb2656ef68ac692d8dcce403b557e6"
     },
     {
       "path": "scripts/aerosol_context_shadow.py",
@@ -2709,11 +2709,11 @@
     },
     {
       "path": "work/run_hot_city_watch_loop.py",
-      "sha256": "b1d8329ec3748e5c2d2253752bfe42b5490cdc378649963b890f7276f62bf2ed"
+      "sha256": "b032908ee24e68bf546ad62b87f6967f78c7e0af6d728f228f8625555f299cdf"
     },
     {
       "path": "work/run_live_preprint_pult_loop.py",
-      "sha256": "d798e1edfea7ce29f71966046ce7a9856a21a5b365233136f3a1680ef3ec8d2b"
+      "sha256": "2ef4e2806f2fe5737d9667934654a6aef4eb2656ef68ac692d8dcce403b557e6"
     },
     {
       "path": "work/run_new_tech_ensemble_shadow_v1.py",
