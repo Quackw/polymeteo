@@ -8,7 +8,9 @@ def test_service_is_resource_bounded_and_shadow_only() -> None:
     text = (ROOT / "deploy/systemd/weather-transition-v2-shadow-observer-v1.service").read_text()
     assert "run_transition_shadow_observer_v1.py" in text
     assert "transition_v2_shadow_observer_v1/journal.jsonl" in text
-    assert "CPUQuota=25%" in text
+    assert "CPUQuota=40%" in text
+    assert "CPUWeight=800" in text
+    assert "IOSchedulingClass=best-effort" in text
     assert "MemoryMax=256M" in text
     assert "NoNewPrivileges=true" in text
     for forbidden in (

@@ -93,7 +93,9 @@ def test_systemd_units_are_bounded_and_use_versioned_contract() -> None:
     assert "--evidence-classification" in service
     assert "transition_v2_paper_evidence_classification_v1.json" in service
     assert "MemoryMax=128M" in service
-    assert "CPUQuota=10%" in service
+    assert "CPUQuota=20%" in service
+    assert "CPUWeight=700" in service
+    assert "IOSchedulingClass=best-effort" in service
     assert "cards.jsonl" in path_unit
     assert "OnUnitInactiveSec=5min" in timer
     assert "paper_portfolio" not in service

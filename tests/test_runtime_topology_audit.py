@@ -800,7 +800,27 @@ def test_server68_cpu_relief_keeps_critical_peak_bounded_and_prioritized() -> No
         root
         / "deploy/systemd/weather-temperature-ladder-books.service.d/80-cpu-priority.conf"
     ).read_text(encoding="utf-8")
-    assert "CPUQuota=45%" in ladder_priority
+    assert "CPUQuota=70%" in ladder_priority
+    assert "CPUWeight=1000" in ladder_priority
+    assert "Nice=0" in ladder_priority
+    assert "IOSchedulingClass=best-effort" in ladder_priority
+
+
+def test_transition_delivery_chain_is_not_scheduled_as_idle_background_work() -> None:
+    root = Path(__file__).resolve().parents[1]
+    paths = [
+        "weather-source-first-seen-reached-trigger-v1.service",
+        "weather-station-max-jump-source-bridge-v1.service",
+        "weather-station-max-jump-atomic-v1.service",
+        "weather-transition-v2-shadow-observer-v1.service",
+        "weather-transition-v2-canary1-observer-v1.service",
+        "weather-transition-v2-natural-paper-bridge-v1.service",
+    ]
+    for name in paths:
+        unit = (root / "deploy/systemd" / name).read_text(encoding="utf-8")
+        assert "Nice=0" in unit
+        assert "IOSchedulingClass=idle" not in unit
+        assert "CPUWeight=" in unit
 
 
 def test_resource_growth_radar_has_versioned_external_hash_contract() -> None:

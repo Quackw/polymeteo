@@ -13,7 +13,9 @@ def test_event_driven_unit_is_bounded_and_paper_only() -> None:
     assert "--ingest-limit 2048" in service
     assert "--workers 8" in service
     assert "MemoryMax=384M" in service
-    assert "CPUQuota=30%" in service
+    assert "CPUQuota=50%" in service
+    assert "CPUWeight=900" in service
+    assert "Nice=0" in service
     assert "ProtectSystem=strict" in service
     assert "polymarket_connection_quote_cache.json" in service
     assert "--timing /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json" in service

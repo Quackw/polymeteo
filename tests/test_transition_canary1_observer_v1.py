@@ -78,7 +78,9 @@ def test_canary1_systemd_is_separate_bounded_and_has_no_trading_authority() -> N
     ).read_text()
     assert "run_transition_canary1_observer_v1.py" in service
     assert "MemoryMax=192M" in service
-    assert "CPUQuota=20%" in service
+    assert "CPUQuota=35%" in service
+    assert "CPUWeight=800" in service
+    assert "IOSchedulingClass=best-effort" in service
     assert "transition_v2_shadow_observer_v1/journal.jsonl" in path
     for forbidden in (
         "operator_paper_portfolio", "owner_replacement", "--live",
