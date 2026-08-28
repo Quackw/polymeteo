@@ -1923,6 +1923,10 @@
       "sha256": "b6e0d753abcf7680eaadebd7a7654cf8cbaaea19638beb36e9faf47afa7e4d29"
     },
     {
+      "path": "scripts/remote_source_lead_shadow_v1.py",
+      "sha256": "c12bf41cab5703a59f93d76f5ceb20151e14ba7c26635ed4d093dcf4a1eea519"
+    },
+    {
       "path": "scripts/resource_growth_radar.py",
       "sha256": "61f5dc823c95cf4d0b0395a7960b9c331b9915082a68cdfade875224d037d652"
     },
