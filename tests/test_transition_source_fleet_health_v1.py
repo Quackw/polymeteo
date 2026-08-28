@@ -151,10 +151,12 @@ def test_causal_latency_over_five_minutes_is_red() -> None:
 
 def test_default_preflight_checks_today_and_tomorrow(monkeypatch) -> None:
     bridge, canary, topology, identity = proven_runtime()
+    current = row("RKPK", "NOAA_WRH", "C")
+    current["local_date"] = "2099-08-27"
     tomorrow = row("NZWN", "NOAA_WRH", "C")
-    tomorrow["local_date"] = "2026-08-28"
-    payload = contract(row("RKPK", "NOAA_WRH", "C"), tomorrow)
-    payload["target_dates"] = ["2026-08-27", "2026-08-28"]
+    tomorrow["local_date"] = "2099-08-28"
+    payload = contract(current, tomorrow)
+    payload["target_dates"] = ["2099-08-27", "2099-08-28"]
 
     report = build_report(
         contract=payload,
@@ -164,11 +166,44 @@ def test_default_preflight_checks_today_and_tomorrow(monkeypatch) -> None:
         identity=identity,
     )
 
-    assert report["target_dates"] == ["2026-08-27", "2026-08-28"]
+    assert report["target_dates"] == ["2099-08-27", "2099-08-28"]
     assert report["summary"]["dates_checked"] == {
-        "2026-08-27": 1,
-        "2026-08-28": 1,
+        "2099-08-27": 1,
+        "2099-08-28": 1,
     }
+
+
+def test_unpublished_future_event_is_visible_amber_not_false_red(monkeypatch) -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    missing = row("ZSJN", "UNPROVEN", "")
+    missing.update({
+        "local_date": "2099-08-29",
+        "event_found": False,
+        "event_active": False,
+        "settlement_identity_ready": False,
+    })
+    payload = contract(missing)
+    payload["target_dates"] = ["2099-08-29"]
+
+    report = build_report(
+        contract=payload,
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+        target_date="2099-08-29",
+    )
+
+    assert report["health"] == "AMBER"
+    assert report["summary"]["source_identity_unproven"] == 0
+    assert report["summary"]["future_events_not_listed"] == 1
+    assert report["market_rows"][0]["transition_route"] == (
+        "EVENT_NOT_LISTED_YET"
+    )
+    assert report["market_rows"][0]["source_identity"] == "NOT_APPLICABLE"
+    assert "exact_source_identity_unproven" not in report["checks"][
+        "hard_failures"
+    ]
 
 
 def test_current_closeout_source_mismatch_is_red() -> None:

@@ -63,6 +63,7 @@ SAFETY = {
 }
 
 TRANSITION_IDENTITY_SCHEMA_VERSION = "transition_event_identity_v1"
+MAX_TEMPERATURE_ROUNDING_EPSILON_C = 0.001
 
 
 def _time(value: Any) -> datetime | None:
@@ -398,6 +399,70 @@ def build_request(
     return request, "request_created"
 
 
+def expand_transition_requests(request: dict[str, Any]) -> list[dict[str, Any]]:
+    """Expand one observed max jump into every newly reached exact step.
+
+    One source observation can advance the retained maximum by more than one
+    market degree.  Delaying the intermediate steps until later ladder cycles
+    makes their causal clock stale and can lose otherwise valid exact-next
+    candidates.  Every expanded request keeps the same immutable source event
+    and book-trigger generation, while its transition identity is unique by
+    reached/target.
+    """
+
+    previous = _number(request.get("previous_max_native"))
+    new = _number(request.get("new_max_native"))
+    if previous is None or new is None or new <= previous:
+        return []
+    first_step = math.floor(previous + MAX_TEMPERATURE_ROUNDING_EPSILON_C) + 1
+    last_step = math.floor(new + MAX_TEMPERATURE_ROUNDING_EPSILON_C)
+    levels = [float(level) for level in range(first_step, last_step + 1)]
+    if not levels:
+        return [request]
+
+    expanded: list[dict[str, Any]] = []
+    for reached in levels:
+        prior = reached - 1.0
+        target = reached + 1.0
+        transition_identity = {
+            "station": request.get("station"),
+            "local_date": request.get("local_date"),
+            "reached_temperature": reached,
+            "target_temperature": target,
+            "source_event_id": request.get("source_event_id"),
+        }
+        transition_event_id = hashlib.sha256(
+            json.dumps(
+                transition_identity, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+        ).hexdigest()
+        row = dict(request)
+        row.update({
+            "request_id": transition_event_id,
+            "transition_event_id": transition_event_id,
+            "previous_max_native": prior,
+            "new_max_native": reached,
+            "reached_temperature": reached,
+            "target_temperature": target,
+            "jump_native": 1.0,
+            "source_observed_max_native": new,
+            "reason": "REACHED_STEP_FROM_MULTI_DEGREE_ADVANCE"
+            if len(levels) > 1 else request.get("reason"),
+            "reached_advance": build_reached_advance(
+                station=str(request.get("station") or ""),
+                local_date=str(request.get("local_date") or ""),
+                previous_reached=prior,
+                new_reached=reached,
+                native_unit="C",
+                observation_time_utc=str(request.get("observed_at_utc") or ""),
+                source="same_station_aviation_high_water",
+                generation=str(request.get("trigger_generation_id") or ""),
+            ),
+        })
+        expanded.append(row)
+    return expanded
+
+
 def run_cycle(
     *,
     weather: Path,
@@ -512,9 +577,7 @@ def run_cycle(
             )
             if has_authoritative_advance:
                 authoritative_high_water_advances_observed += 1
-            if has_source_transition:
-                source_transition_candidates_observed += 1
-            elif has_authoritative_advance:
+            if not has_source_transition and has_authoritative_advance:
                 unsupported_transition_observations += 1
             request, reason = build_request(
                 candidate_row,
@@ -553,15 +616,23 @@ def run_cycle(
                             "reason_code": "TRANSITION_REQUEST_NOT_CREATED_AT_INTAKE",
                         })
                 continue
-            request_id = str(request["request_id"])
-            transition_event_id = str(request.get("transition_event_id") or request_id)
-            if request_id in emitted_ids or transition_event_id in emitted_transition_ids:
-                diagnostics.append({"station": station, "local_date": raw.get("local_date"), "status": "DUPLICATE_SUPPRESSED", "reason": "request_already_emitted", "request_id": request_id})
-                continue
-            requests_to_append.append(request)
-            emitted_ids.add(request_id)
-            emitted_transition_ids.add(transition_event_id)
-            diagnostics.append({"station": station, "local_date": raw.get("local_date"), "status": "REQUEST_EMITTED", "reason": reason, "request_id": request_id})
+            expanded_requests = expand_transition_requests(request)
+            source_transition_candidates_observed += len(expanded_requests)
+            for expanded in expanded_requests:
+                request_id = str(expanded["request_id"])
+                transition_event_id = str(
+                    expanded.get("transition_event_id") or request_id
+                )
+                if (
+                    request_id in emitted_ids
+                    or transition_event_id in emitted_transition_ids
+                ):
+                    diagnostics.append({"station": station, "local_date": raw.get("local_date"), "status": "DUPLICATE_SUPPRESSED", "reason": "request_already_emitted", "request_id": request_id})
+                    continue
+                requests_to_append.append(expanded)
+                emitted_ids.add(request_id)
+                emitted_transition_ids.add(transition_event_id)
+                diagnostics.append({"station": station, "local_date": raw.get("local_date"), "status": "REQUEST_EMITTED", "reason": expanded.get("reason") or reason, "request_id": request_id})
     append_jsonl(requests, requests_to_append)
     state = {
         "schema_version": SCHEMA_VERSION,

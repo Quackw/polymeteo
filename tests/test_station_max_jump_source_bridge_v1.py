@@ -175,20 +175,35 @@ def test_proven_uuww_jump_emits_one_atomic_request(tmp_path: Path) -> None:
     ) == []
 
 
-def test_noaa_multi_degree_jump_is_one_direct_auditable_request(tmp_path: Path) -> None:
+def test_noaa_multi_degree_jump_emits_every_exact_reached_step_immediately(
+    tmp_path: Path,
+) -> None:
     weather = tmp_path / "weather.json"
     requests = tmp_path / "requests.jsonl"
     write_weather(weather, [weather_row(previous=18.0, retained=21.0)])
     result = bridge.run_cycle(
         weather=weather, requests=requests, state_path=tmp_path / "state.json",
     )
-    assert result["emitted"] == 1
-    request = json.loads(requests.read_text().strip())
-    assert request["reason"] == "REACHED_MULTI_DEGREE_ADVANCE"
-    assert request["previous_max_native"] == 18
-    assert request["new_max_native"] == 21
-    assert request["reached_advance"]["intermediate_levels"] == [19.0, 20.0]
-    assert request["reached_advance"]["intermediate_events_created"] is False
+    assert result["emitted"] == 3
+    assert result["source_transition_candidates_observed"] == 3
+    emitted = [json.loads(line) for line in requests.read_text().splitlines()]
+    assert [
+        (row["previous_max_native"], row["new_max_native"])
+        for row in emitted
+    ] == [(18.0, 19.0), (19.0, 20.0), (20.0, 21.0)]
+    assert [
+        (row["reached_temperature"], row["target_temperature"])
+        for row in emitted
+    ] == [(19.0, 20.0), (20.0, 21.0), (21.0, 22.0)]
+    assert len({row["transition_event_id"] for row in emitted}) == 3
+    assert {row["source_event_id"] for row in emitted} == {
+        "metar-observation-21c"
+    }
+    assert {row["source_observed_max_native"] for row in emitted} == {21.0}
+    assert all(
+        row["reason"] == "REACHED_STEP_FROM_MULTI_DEGREE_ADVANCE"
+        for row in emitted
+    )
 
 
 def test_first_seen_max_is_observation_only_not_a_jump(tmp_path: Path) -> None:

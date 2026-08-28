@@ -159,6 +159,7 @@ def build_report(
     explicit_unsupported = 0
     observation_only = 0
     broken_routes = 0
+    future_events_not_listed = 0
     model_context_supported = 0
     model_context_missing = 0
     provider_counts: dict[str, int] = {}
@@ -171,15 +172,32 @@ def build_report(
         if key in exact_keys:
             duplicate_keys.add(key)
         exact_keys.add(key)
+        event_not_listed = row.get("event_found") is not True
+        is_future_event = date > datetime.now(timezone.utc).date().isoformat()
         authority, authority_reason = exact_event_source_authority(
             contract, station=station, local_date=date,
         )
         provider = str((authority or {}).get("provider") or "UNPROVEN")
         unit = str((authority or {}).get("market_unit") or row.get("market_unit") or "")
-        if authority is None:
+        if event_not_listed and is_future_event:
+            # A configured city without a published tomorrow market is a
+            # visible coverage gap, not a broken source identity.  It becomes
+            # a hard failure if the local market date arrives and the event is
+            # still absent.
+            provider = "NOT_LISTED"
+            source_identity = "NOT_APPLICABLE"
+            route, route_status, reason = (
+                "EVENT_NOT_LISTED_YET",
+                "OBSERVATION_ONLY",
+                "future_market_event_not_published",
+            )
+            future_events_not_listed += 1
+        elif authority is None:
             source_identity_unproven += 1
+            source_identity = "UNPROVEN"
             route, route_status, reason = "UNASSIGNED", "BROKEN", authority_reason
         else:
+            source_identity = "PROVEN"
             route, route_status, reason = _route(provider, unit)
         provider_counts[provider] = provider_counts.get(provider, 0) + 1
         unit_counts[unit or "UNKNOWN"] = unit_counts.get(unit or "UNKNOWN", 0) + 1
@@ -225,7 +243,7 @@ def build_report(
             "event_slug": row.get("event_slug"),
             "provider": provider,
             "market_unit": unit,
-            "source_identity": "PROVEN" if authority is not None else "UNPROVEN",
+            "source_identity": source_identity,
             "transition_route": route,
             "transition_route_status": route_status,
             "reason": reason,
@@ -313,12 +331,15 @@ def build_report(
         "health": health,
         "summary": {
             "market_events_checked": len(rows),
-            "source_identity_proven": len(rows) - source_identity_unproven,
+            "source_identity_proven": (
+                len(rows) - source_identity_unproven - future_events_not_listed
+            ),
             "source_identity_unproven": source_identity_unproven,
             "transition_routes_supported": supported,
             "transition_routes_explicit_unsupported": explicit_unsupported,
             "transition_routes_observation_only": observation_only,
             "transition_routes_broken": broken_routes,
+            "future_events_not_listed": future_events_not_listed,
             "transition_routes_uncovered_total": uncovered,
             "model_context_supported": model_context_supported,
             "model_context_missing": model_context_missing,
