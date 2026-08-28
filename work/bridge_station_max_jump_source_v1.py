@@ -38,6 +38,11 @@ from core.event_source_authority_v1 import (  # noqa: E402
 )
 from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
 from core.transition_reached_advance_v1 import build_reached_advance  # noqa: E402
+from core.transition_market_interval_v1 import (  # noqa: E402
+    SCHEMA_VERSION as MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION,
+    adjacent_market_interval_transition,
+    transition_event_identity as market_interval_event_identity,
+)
 from work.wu_registry import WU_META  # noqa: E402
 
 
@@ -76,6 +81,9 @@ SEPARATE_SOURCE_PROVIDERS = {"WU", "HKO"}
 PROVIDER_ROUTE_BOUNDARY_ID = (
     "HKO_WU_EXACT_SOURCE_TRANSITION_ROUTE_V1_20260828T131600Z"
 )
+FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID = (
+    "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
+)
 
 
 def _time(value: Any) -> datetime | None:
@@ -106,6 +114,12 @@ def read_json(path: Path) -> dict[str, Any]:
     except (OSError, json.JSONDecodeError):
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def _reported_whole_f(value_c: float) -> float:
+    """Match the market contract's positive whole-degree Fahrenheit display."""
+
+    return float(math.floor((value_c * 9.0 / 5.0 + 32.0) + 0.5))
 
 
 def atomic_json(path: Path, payload: Any) -> None:
@@ -505,6 +519,7 @@ def build_request(
     weather_captured_at_utc: str,
     event_source_authority: dict[str, Any] | None = None,
     require_event_source_authority: bool = False,
+    market_rows: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any] | None, str]:
     station = str(row.get("icao") or "").upper()
     local_date = str(row.get("local_date") or "")
@@ -518,8 +533,8 @@ def build_request(
             or event_source_authority.get("local_date") != local_date
         ):
             return None, "event_source_station_date_mismatch"
-        if event_source_authority.get("market_unit") != "C":
-            return None, "market_unit_not_supported_by_celsius_transition_bridge"
+        if event_source_authority.get("market_unit") not in {"C", "F"}:
+            return None, "market_unit_not_supported_by_transition_bridge"
         passport_payload = runtime_source_passport(event_source_authority)
     elif require_event_source_authority:
         return None, "event_source_authority_missing"
@@ -565,11 +580,11 @@ def build_request(
         return None, "high_water_station_identity_mismatch"
     if str(evidence.get("local_date") or "") != local_date:
         return None, "high_water_local_date_mismatch"
-    previous_max = _number(evidence.get("previous_station_day_high_water_c"))
-    new_max = _number(evidence.get("retained_station_day_high_water_c"))
-    if previous_max is None:
+    previous_max_c = _number(evidence.get("previous_station_day_high_water_c"))
+    new_max_c = _number(evidence.get("retained_station_day_high_water_c"))
+    if previous_max_c is None:
         return None, "previous_high_water_missing"
-    if new_max is None or new_max <= previous_max:
+    if new_max_c is None or new_max_c <= previous_max_c:
         return None, "station_max_did_not_advance"
     observed = _time(evidence.get("high_water_observation_utc"))
     captured = _time(evidence.get("capture_utc") or weather_captured_at_utc)
@@ -594,6 +609,9 @@ def build_request(
         evidence.get("recent_observations_c")
         if isinstance(evidence.get("recent_observations_c"), list) else []
     )
+    market_unit = str(
+        (event_source_authority or {}).get("market_unit") or "C"
+    ).upper()
     causal_sequence: list[dict[str, Any]] = []
     for item in raw_sequence:
         if not isinstance(item, dict):
@@ -611,27 +629,57 @@ def build_request(
         causal_sequence.append({
             "observed_at_utc": item_time.isoformat(),
             "observed_at_local": item_time.astimezone(ZoneInfo(timezone_name)).isoformat(),
-            "temp_native": item_temp,
-            "native_unit": "C",
+            "temp_native": (
+                _reported_whole_f(item_temp) if market_unit == "F" else item_temp
+            ),
+            "native_unit": market_unit,
         })
     causal_sequence.sort(key=lambda item: item["observed_at_utc"])
     source_event_id = first_seen_observation_id
     if not source_event_id:
         return None, "source_event_identity_incomplete"
-    reached_temperature = new_max
-    target_temperature = new_max + 1.0
-    transition_identity = {
-        "station": station,
-        "local_date": local_date,
-        "reached_temperature": reached_temperature,
-        "target_temperature": target_temperature,
-        "source_event_id": source_event_id,
-    }
-    transition_event_id = hashlib.sha256(
-        json.dumps(
-            transition_identity, sort_keys=True, separators=(",", ":")
-        ).encode("utf-8")
-    ).hexdigest()
+    previous_max = (
+        _reported_whole_f(previous_max_c) if market_unit == "F" else previous_max_c
+    )
+    new_max = _reported_whole_f(new_max_c) if market_unit == "F" else new_max_c
+    reached_bucket = None
+    target_bucket = None
+    if market_unit == "F":
+        interval_transition, interval_reason = adjacent_market_interval_transition(
+            market_rows or [],
+            previous_max_c=previous_max_c,
+            new_max_c=new_max_c,
+        )
+        if interval_transition is None:
+            return None, interval_reason
+        reached_bucket = interval_transition["reached_bucket"]
+        target_bucket = interval_transition["target_bucket"]
+        reached_temperature = reached_bucket["bucket_market_unit"]
+        target_temperature = target_bucket["bucket_market_unit"]
+        transition_identity, transition_event_id = market_interval_event_identity(
+            station=station,
+            local_date=local_date,
+            source_event_id=source_event_id,
+            reached_bucket=reached_bucket,
+            target_bucket=target_bucket,
+        )
+        transition_identity_schema_version = MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+    else:
+        reached_temperature = new_max
+        target_temperature = new_max + 1.0
+        transition_identity = {
+            "station": station,
+            "local_date": local_date,
+            "reached_temperature": reached_temperature,
+            "target_temperature": target_temperature,
+            "source_event_id": source_event_id,
+        }
+        transition_event_id = hashlib.sha256(
+            json.dumps(
+                transition_identity, sort_keys=True, separators=(",", ":")
+            ).encode("utf-8")
+        ).hexdigest()
+        transition_identity_schema_version = TRANSITION_IDENTITY_SCHEMA_VERSION
     identity = {
         "station": station,
         "local_date": local_date,
@@ -649,7 +697,7 @@ def build_request(
         local_date=local_date,
         previous_reached=previous_max,
         new_reached=new_max,
-        native_unit="C",
+        native_unit=market_unit,
         observation_time_utc=observed.isoformat(),
         source="same_station_aviation_high_water",
         generation=weather_generation_id,
@@ -658,14 +706,14 @@ def build_request(
         "schema_version": REQUEST_SCHEMA_VERSION,
         "request_id": request_id,
         **identity,
-        "transition_identity_schema_version": TRANSITION_IDENTITY_SCHEMA_VERSION,
+        "transition_identity_schema_version": transition_identity_schema_version,
         "transition_event_id": transition_event_id,
         "source_event_id": source_event_id,
         "reached_temperature": reached_temperature,
         "target_temperature": target_temperature,
         "city": row.get("city"),
-        "native_unit": "C",
-        "market_unit": "C",
+        "native_unit": market_unit,
+        "market_unit": market_unit,
         "station_timezone": timezone_name,
         "jump_native": round(new_max - previous_max, 6),
         "trigger_source": "same_station_aviation_high_water",
@@ -694,6 +742,14 @@ def build_request(
             if reached_advance else "proven_same_station_day_max_advanced"
         ),
         "reached_advance": reached_advance,
+        "source_previous_max_c": previous_max_c,
+        "source_new_max_c": new_max_c,
+        "reached_bucket": reached_bucket,
+        "target_bucket": target_bucket,
+        "fahrenheit_interval_route_boundary_id": (
+            FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID
+            if market_unit == "F" else None
+        ),
         **SAFETY,
     }
     trigger_claim = evidence.get("pre_ladder_trigger_claim")
@@ -713,6 +769,15 @@ def expand_transition_requests(request: dict[str, Any]) -> list[dict[str, Any]]:
     reached/target.
     """
 
+    if (
+        request.get("transition_identity_schema_version")
+        == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+    ):
+        # Range markets emit exactly one request when the observed maximum
+        # enters a new listed market interval.  Expanding every Fahrenheit
+        # degree would duplicate a two-degree bucket and invent a nonexistent
+        # X+1 token.
+        return [request]
     previous = _number(request.get("previous_max_native"))
     new = _number(request.get("new_max_native"))
     if previous is None or new is None or new <= previous:
@@ -966,7 +1031,7 @@ def run_cycle(
                 has_authoritative_advance
                 and (
                     not require_event_source_authority
-                    or authority.get("market_unit") == "C"
+                    or authority.get("market_unit") in {"C", "F"}
                 )
             )
             if has_authoritative_advance:
@@ -979,6 +1044,11 @@ def run_cycle(
                 weather_captured_at_utc=captured_at,
                 event_source_authority=authority,
                 require_event_source_authority=require_event_source_authority,
+                market_rows=(
+                    candidate_row.get("market_interval_roster")
+                    if isinstance(candidate_row.get("market_interval_roster"), list)
+                    else []
+                ),
             )
             if request is None:
                 visible = (
@@ -995,16 +1065,24 @@ def run_cycle(
                         or reason.startswith("market_unit_")
                         else carry_reason or reason or authority_reason
                     )
+                    no_transition = reason in {
+                        "market_interval_did_not_advance",
+                        "market_interval_has_no_higher_target",
+                    }
                     diagnostic = {
                         "station": station,
                         "local_date": local_date,
-                        "status": "NO_EVIDENCE" if has_source_transition else "OBSERVATION_ONLY",
+                        "status": (
+                            "NO_TRANSITION" if no_transition else
+                            "NO_EVIDENCE" if has_source_transition else
+                            "OBSERVATION_ONLY"
+                        ),
                         "reason": display_reason,
                         "event_source_provider": authority.get("provider") if authority else None,
                         "market_unit": authority.get("market_unit") if authority else None,
                     }
                     diagnostics.append(diagnostic)
-                    if has_source_transition:
+                    if has_source_transition and not no_transition:
                         intake_delivery_gaps.append({
                             **diagnostic,
                             "reason_code": "TRANSITION_REQUEST_NOT_CREATED_AT_INTAKE",

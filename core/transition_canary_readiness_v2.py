@@ -16,7 +16,11 @@ from typing import Any, Iterable, Mapping
 
 from core.degree_transition_shadow_contract import taker_fee
 from core.paper_entry_normalization_v1 import size_paper_entry_from_ask_levels
-from core.transition_exact_next_semantics_v1 import exact_next_is_adjacent
+from core.transition_exact_next_semantics_v1 import exact_next_matches_request
+from core.transition_market_interval_v1 import (
+    SCHEMA_VERSION as MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION,
+    bucket_identity_matches,
+)
 
 
 CARD_SCHEMA = "transition_v2_canary1_card_v2"
@@ -369,16 +373,29 @@ def build_canary1_card(
         and request.get("local_date") == receipt.get("market_date")
     )
     transition_event_id = str(request.get("transition_event_id") or "")
+    interval_identity = (
+        request.get("transition_identity_schema_version")
+        == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+    )
     transition_identity_ok = (
         not transition_event_id
         or (
             transition_event_id == str(request.get("request_id") or "")
             and transition_event_id == str(receipt.get("transition_event_id") or "")
             and request.get("source_event_id") == receipt.get("source_event_id")
-            and _finite(request.get("reached_temperature"))
-            == _finite(request.get("new_max_native"))
-            and _finite(request.get("target_temperature"))
-            == (_finite(request.get("new_max_native")) or 0.0) + 1.0
+            and (
+                (
+                    bucket_identity_matches(request.get("reached_bucket"), _mapping(_mapping(event.get("ladder_roles")).get("current_yes")))
+                    and bucket_identity_matches(request.get("target_bucket"), role)
+                )
+                if interval_identity else
+                (
+                    _finite(request.get("reached_temperature"))
+                    == _finite(request.get("new_max_native"))
+                    and _finite(request.get("target_temperature"))
+                    == (_finite(request.get("new_max_native")) or 0.0) + 1.0
+                )
+            )
         )
     )
     reached_ok = reached_ok and transition_identity_ok
@@ -400,7 +417,7 @@ def build_canary1_card(
         probability_output_ids=[row.get("probability_output_id") for row in receipt.get("probability_outputs") or []],
     )
 
-    exact_adjacent = exact_next_is_adjacent(request.get("new_max_native"), exact_next)
+    exact_adjacent = exact_next_matches_request(request, exact_next)
     exact_ok = (
         reached_ok and role.get("present") is True and role.get("side") == "YES"
         and exact_adjacent
@@ -437,6 +454,11 @@ def build_canary1_card(
         token_id=role.get("token_id"), bucket_label=role.get("bucket_label"),
         reached_value=request.get("new_max_native"),
         expected_next_value=reached_number + 1.0 if reached_number is not None else None,
+        transition_identity_schema_version=request.get(
+            "transition_identity_schema_version"
+        ),
+        reached_bucket=request.get("reached_bucket"),
+        target_bucket=request.get("target_bucket"),
         capture_generation_id=generation, book_hash=role.get("book_hash"),
         price_used_for_selection=False,
         decision_at_utc=receipt.get("decision_at_utc"),
@@ -531,6 +553,11 @@ def build_canary1_card(
         "source_event_id": request.get("source_event_id"),
         "reached_temperature": request.get("new_max_native"),
         "target_temperature": request.get("target_temperature"),
+        "transition_identity_schema_version": request.get(
+            "transition_identity_schema_version"
+        ),
+        "reached_bucket": request.get("reached_bucket"),
+        "target_bucket": request.get("target_bucket"),
         "generation_id": generation,
         "token_id": role.get("token_id"),
         "book_hash": role.get("book_hash"),

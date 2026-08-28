@@ -1989,6 +1989,7 @@ def write_weather_latest_snapshot(
     grouped: dict[tuple[str, str], dict[str, Any]] = {}
     variants: dict[tuple[str, str], set[str]] = {}
     source_counts: dict[tuple[str, str], int] = {}
+    interval_rosters: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
     for row in rows:
         station = str(row.get("icao") or "").upper()
         local_date = str(row.get("local_date") or "")
@@ -1997,6 +1998,21 @@ def write_weather_latest_snapshot(
             continue
         key = (station, local_date)
         source_counts[key] = source_counts.get(key, 0) + 1
+        if str(row.get("side") or "").upper() == "YES" and row.get("token_id"):
+            interval = row.get("bucket_interval_c")
+            if isinstance(interval, dict):
+                interval_rosters.setdefault(key, {})[str(row.get("token_id"))] = {
+                    "side": "YES",
+                    "bucket_label": row.get("bucket_label"),
+                    "bucket_market_unit": row.get("bucket_c"),
+                    "bucket_interval_c": {
+                        "low": interval.get("low"),
+                        "high": interval.get("high"),
+                    },
+                    "token_id": row.get("token_id"),
+                    "condition_id": row.get("condition_id"),
+                    "market_slug": row.get("market_slug"),
+                }
         compact_facts = peak_weather_facts(facts)
         facts_text = json.dumps(
             compact_facts,
@@ -2036,6 +2052,14 @@ def write_weather_latest_snapshot(
                 "source_row_count": source_counts[key],
                 "weather_variant_count": len(variants[key]),
                 "weather_variant_hashes": sorted(variants[key]),
+                "market_interval_roster": sorted(
+                    interval_rosters.get(key, {}).values(),
+                    key=lambda item: (
+                        item["bucket_interval_c"]["low"] is not None,
+                        item["bucket_interval_c"]["low"]
+                        if item["bucket_interval_c"]["low"] is not None else -999.0,
+                    ),
+                ),
                 "decision_influence": False,
             }
         )

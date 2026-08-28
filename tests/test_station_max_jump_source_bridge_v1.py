@@ -514,12 +514,30 @@ def test_declared_but_unproven_noaa_contract_is_visible_and_fail_closed(
     assert not (tmp_path / "requests.jsonl").exists()
 
 
-def test_fahrenheit_noaa_market_is_visible_and_never_coerced_to_celsius_request(
+def test_fahrenheit_noaa_market_emits_exact_adjacent_interval_request(
     tmp_path: Path,
 ) -> None:
     weather = tmp_path / "weather.json"
     contract_path = tmp_path / "contract.json"
-    write_weather(weather, [weather_row(station="KATL", local_date="2026-08-21")])
+    row = weather_row(station="KATL", local_date="2026-08-21")
+    row["market_interval_roster"] = [
+        {
+            "side": "YES", "bucket_label": "≤69", "bucket_market_unit": 69,
+            "bucket_interval_c": {"low": None, "high": 20.833333},
+            "token_id": "yes-69", "condition_id": "c69", "market_slug": "m69",
+        },
+        {
+            "side": "YES", "bucket_label": "70", "bucket_market_unit": 70,
+            "bucket_interval_c": {"low": 20.833333, "high": 21.944444},
+            "token_id": "yes-70-71", "condition_id": "c70", "market_slug": "m70",
+        },
+        {
+            "side": "YES", "bucket_label": "72", "bucket_market_unit": 72,
+            "bucket_interval_c": {"low": 21.944444, "high": 23.055556},
+            "token_id": "yes-72-73", "condition_id": "c72", "market_slug": "m72",
+        },
+    ]
+    write_weather(weather, [row])
     contract_path.write_text(json.dumps(source_contract(
         station="KATL", local_date="2026-08-21", unit="F",
     )))
@@ -529,15 +547,21 @@ def test_fahrenheit_noaa_market_is_visible_and_never_coerced_to_celsius_request(
         state_path=tmp_path / "state.json",
         source_contract_path=contract_path,
     )
-    assert result["emitted"] == 0
+    assert result["emitted"] == 1
     assert result["authoritative_high_water_advances_observed"] == 1
-    assert result["source_transition_candidates_observed"] == 0
-    assert result["unsupported_transition_observations"] == 1
+    assert result["source_transition_candidates_observed"] == 1
+    assert result["unsupported_transition_observations"] == 0
     assert result["intake_delivery_gaps"] == 0
-    assert result["diagnostics"][0]["reason"] == (
-        "market_unit_not_supported_by_celsius_transition_bridge"
-    )
-    assert not (tmp_path / "requests.jsonl").exists()
+    request = json.loads((tmp_path / "requests.jsonl").read_text())
+    assert request["native_unit"] == "F"
+    assert request["new_max_native"] == 70.0
+    assert request["reached_temperature"] == 70.0
+    assert request["target_temperature"] == 72.0
+    assert request["reached_bucket"]["token_id"] == "yes-70-71"
+    assert request["target_bucket"]["token_id"] == "yes-72-73"
+    assert atomic.request_errors(
+        request, datetime(2026, 8, 21, 9, 41, tzinfo=timezone.utc),
+    ) == []
 
 
 def test_dynamic_rkpk_two_reached_steps_are_distinct_and_replay_is_deduplicated(

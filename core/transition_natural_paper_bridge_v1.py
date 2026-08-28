@@ -14,7 +14,13 @@ import json
 import math
 from typing import Any, Iterable, Mapping
 
-from core.transition_exact_next_semantics_v1 import exact_next_is_adjacent
+from core.transition_exact_next_semantics_v1 import (
+    exact_next_is_adjacent,
+    exact_next_matches_request,
+)
+from core.transition_market_interval_v1 import (
+    SCHEMA_VERSION as MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION,
+)
 
 
 SCHEMA_VERSION = "transition_natural_paper_bridge_v1"
@@ -168,7 +174,17 @@ def _card_candidate(card: Mapping[str, Any], boundary: datetime | None) -> tuple
         or str(reached.get("reached_event_id") or "") != str(card.get("source_request_id") or "")
     ):
         return None, "CARD_ECONOMIC_IDENTITY_MISMATCH"
-    if not exact_next_is_adjacent(reached.get("reached_value"), exact):
+    if card.get("transition_identity_schema_version") == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION:
+        exact_semantics_ok = exact_next_matches_request({
+            "transition_identity_schema_version": card.get(
+                "transition_identity_schema_version"
+            ),
+            "target_bucket": card.get("target_bucket"),
+            "new_max_native": reached.get("reached_value"),
+        }, exact)
+    else:
+        exact_semantics_ok = exact_next_is_adjacent(reached.get("reached_value"), exact)
+    if not exact_semantics_ok:
         return None, "EXACT_NEXT_MARKET_MISSING"
     if (
         generation != str(book.get("capture_generation_id") or "")

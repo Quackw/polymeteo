@@ -18,6 +18,13 @@
       "scope": "SOURCE_IDENTITY_AND_DELIVERY_ONLY",
       "strategy_artifacts_changed": 0,
       "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z",
+      "activated_at_utc": "2026-08-28T14:15:00Z",
+      "scope": "SOURCE_DELIVERY_AND_EXACT_MARKET_INTERVAL_IDENTITY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
     }
   ],
   "evidence_targets": {
@@ -28,10 +35,11 @@
   },
   "protected_artifacts": [
     {"path": "core/transition_weather_decision_v2.py", "category": "MODEL_DECISION", "sha256": "2c346512fa851d07897a5e27fa5f789b8b888e1fe68bf8ea0a5b2479844a4359"},
-    {"path": "core/transition_exact_next_semantics_v1.py", "category": "EXACT_NEXT", "sha256": "8859ca0cdca6b5bb54fae6dd09d59689afc86aba3dcd76ba644654740c2ad730"},
-    {"path": "core/transition_natural_paper_bridge_v1.py", "category": "ENTRY_OWNER_SIZING", "sha256": "a01bd880e79fa76a191770eed431a26830fe4e8bb9433168e52e8a153e6f241b"},
+    {"path": "core/transition_exact_next_semantics_v1.py", "category": "EXACT_NEXT", "sha256": "fe68c446fbf08339ecd74fd65aff1ae1d3c2053ca7aaba613bc8f8d45c6e1783"},
+    {"path": "core/transition_market_interval_v1.py", "category": "EXACT_NEXT_INTERVAL_IDENTITY", "sha256": "da3fd5cfe4d74ccf58527fbf761cd78cdf4f8292a13855d0f59b18a3c3039e4d"},
+    {"path": "core/transition_natural_paper_bridge_v1.py", "category": "ENTRY_OWNER_SIZING", "sha256": "b79b262c3b29f15a79899a55ec89f9d2855dd62b16f7f1a2d0fe52291db512ae"},
     {"path": "core/transition_natural_paper_lifecycle_v1.py", "category": "TP_LIFECYCLE", "sha256": "07f3d17690339ee956e20fe06b6914d694b35b3add595acdfc096cd4939abc60"},
-    {"path": "core/transition_canary_readiness_v2.py", "category": "CAUSAL_READINESS", "sha256": "ae8bf76ea662aa1d63d0ec5a264fedd93d6fe700f29c5096fb21ae6add6b0c6e"},
+    {"path": "core/transition_canary_readiness_v2.py", "category": "CAUSAL_READINESS", "sha256": "19eeecb06de7cd5fc476789d820ffa3018efa6d0ad83674929abb61c06089c0a"},
     {"path": "core/transition_shadow_observer_v1.py", "category": "STRICT_AND_RESEARCH_OBSERVATION", "sha256": "461d3a65300bb2cafa699a8e776e143e1d8105fe53caa781a149812828cfe127"},
     {"path": "core/transition_shadow_probability_v1.py", "category": "STRICT_AND_COLD_START_RESEARCH_SCORING", "sha256": "bc7c0c17323d749e6b7317c657a69e49cfc30ed01592696f9725fb2b3e49b04b"},
     {"path": "work/build_transition_source_fleet_health_v1.py", "category": "SOURCE_AND_MODEL_CONTEXT_HEALTH", "sha256": "6104f319ab6f1c0088674053bf4fb1214f04e7c186f0517f48e491da65357fa0"},
@@ -49,6 +57,7 @@
     "DELIVERY_GAP",
     "SOURCE_IDENTITY",
     "EXACT_BOOK_IDENTITY",
+    "MARKET_INTERVAL_IDENTITY",
     "LIFECYCLE_DELIVERY",
     "TRUE_HEALTH_FAILURE",
     "RESEARCH_ONLY_COLD_START_VISIBILITY"

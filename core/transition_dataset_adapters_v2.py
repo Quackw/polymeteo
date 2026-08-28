@@ -11,7 +11,12 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Mapping
 
-from core.transition_exact_next_semantics_v1 import exact_next_is_adjacent
+from core.transition_exact_next_semantics_v1 import exact_next_matches_request
+from core.transition_market_interval_v1 import (
+    SCHEMA_VERSION as MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION,
+    bucket_identity_matches,
+    value_in_bucket_interval,
+)
 from core.transition_reached_advance_v1 import build_reached_advance
 
 from core.transition_dataset_v2 import DatasetResult, build_dataset_row, parse_time
@@ -395,10 +400,23 @@ def adapt_station_max_jump_bundle(
         event_running_max_c = float(event_running_max_c)
     except (TypeError, ValueError):
         event_running_max_c = None
+    interval_request = (
+        request.get("transition_identity_schema_version")
+        == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+    )
+    reached_superseded = (
+        not value_in_bucket_interval(event_running_max_c, request.get("reached_bucket"))
+        if interval_request and event_running_max_c is not None
+        else (
+            request_reached_c is not None
+            and event_running_max_c is not None
+            and event_running_max_c > request_reached_c + 0.05
+        )
+    )
     if (
         request_reached_c is not None
         and event_running_max_c is not None
-        and event_running_max_c > request_reached_c + 0.05
+        and reached_superseded
     ):
         return _reject("REACHED_SUPERSEDED_BEFORE_ATOMIC_BOOK")
 
@@ -423,14 +441,27 @@ def adapt_station_max_jump_bundle(
     if transition_event_id:
         reached_identity = _finite(request.get("reached_temperature"))
         target_identity = _finite(request.get("target_temperature"))
-        if (
+        interval_identity = (
+            request.get("transition_identity_schema_version")
+            == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+        )
+        identity_mismatch = (
             transition_event_id != str(request.get("request_id") or "")
-            or reached_identity != _finite(request.get("new_max_native"))
             or target_identity is None
             or reached_identity is None
-            or target_identity != reached_identity + 1.0
             or not request.get("source_event_id")
-        ):
+        )
+        if interval_identity:
+            identity_mismatch = identity_mismatch or not (
+                bucket_identity_matches(request.get("reached_bucket"), _mapping(roles.get("current_yes")))
+                and bucket_identity_matches(request.get("target_bucket"), next_role)
+            )
+        else:
+            identity_mismatch = identity_mismatch or (
+                reached_identity != _finite(request.get("new_max_native"))
+                or target_identity != reached_identity + 1.0
+            )
+        if identity_mismatch:
             return _reject("TRANSITION_REQUEST_IDENTITY_MISMATCH")
 
     observed_at = request.get("observed_at_utc")
@@ -480,6 +511,11 @@ def adapt_station_max_jump_bundle(
             "trigger_source": request.get("trigger_source"),
             "native_unit": request.get("native_unit"),
             "provenance": dict(provenance),
+            "transition_identity_schema_version": request.get(
+                "transition_identity_schema_version"
+            ),
+            "reached_bucket": request.get("reached_bucket"),
+            "target_bucket": request.get("target_bucket"),
         },
     }
     exact_next = {
@@ -491,7 +527,7 @@ def adapt_station_max_jump_bundle(
         "side": "YES",
         "bucket_bounds": next_role.get("bucket_interval_c"),
     }
-    if not exact_next_is_adjacent(request.get("new_max_native"), exact_next):
+    if not exact_next_matches_request(request, exact_next):
         return _reject("TRANSITION_EXACT_NEXT_MARKET_MISSING")
     reached_advance = build_reached_advance(
         station=station,

@@ -6,6 +6,11 @@ import math
 import re
 from typing import Any, Mapping
 
+from core.transition_market_interval_v1 import (
+    SCHEMA_VERSION as MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION,
+    bucket_identity_matches,
+)
+
 
 _NUMBER = re.compile(r"[-+]?\d+(?:\.\d+)?")
 _EPSILON = 1e-9
@@ -70,3 +75,16 @@ def exact_next_is_adjacent(
             return expected_inside and not reached_inside
     label_value = _label_first_number(exact_next.get("bucket_label"))
     return label_value is not None and abs(label_value - expected) <= _EPSILON
+
+
+def exact_next_matches_request(
+    request: Mapping[str, Any], exact_next: Mapping[str, Any] | None,
+) -> bool:
+    """Validate exact-next using the request's explicit transition semantics."""
+
+    if (
+        request.get("transition_identity_schema_version")
+        == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+    ):
+        return bucket_identity_matches(request.get("target_bucket"), exact_next)
+    return exact_next_is_adjacent(request.get("new_max_native"), exact_next)

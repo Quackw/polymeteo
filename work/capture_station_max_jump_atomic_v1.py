@@ -44,6 +44,11 @@ from core.market_source_passports import (
 )
 from core.peak_timing_advisory import ICAO_TIMEZONES
 from core.transition_reached_advance_v1 import build_reached_advance
+from core.transition_market_interval_v1 import (
+    SCHEMA_VERSION as MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION,
+    bucket_identity_matches,
+    transition_event_identity as market_interval_event_identity,
+)
 from forecast.normal_bucket_probabilities import (
     load_normal_error_calibration,
     load_run_matched_normal_error_calibration,
@@ -245,7 +250,7 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
             and event_authority.get("provider") in {"NOAA_WRH", "WU", "HKO"}
             and str(event_authority.get("station") or "").upper() == station
             and str(event_authority.get("local_date") or "") == local_date
-            and event_authority.get("market_unit") == "C"
+            and event_authority.get("market_unit") in {"C", "F"}
             and str(request.get("event_source_contract_hash") or "")
             == str(event_authority.get("contract_hash") or "")
         )
@@ -332,22 +337,43 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
         target = _number(request.get("target_temperature"))
         source_event_id = str(request.get("source_event_id") or "")
         transition_event_id = str(request.get("transition_event_id") or "")
-        transition_identity = {
-            "station": station,
-            "local_date": local_date,
-            "reached_temperature": reached,
-            "target_temperature": target,
-            "source_event_id": source_event_id,
-        }
-        expected_transition_id = hashlib.sha256(
-            json.dumps(
-                transition_identity, sort_keys=True, separators=(",", ":")
-            ).encode("utf-8")
-        ).hexdigest()
-        if transition_schema != "transition_event_identity_v1":
-            errors.append("transition_identity_schema_mismatch")
-        if reached != new_max or target != new_max + 1.0:
-            errors.append("transition_reached_target_mismatch")
+        if transition_schema == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION:
+            reached_bucket = request.get("reached_bucket")
+            target_bucket = request.get("target_bucket")
+            if not isinstance(reached_bucket, dict) or not isinstance(target_bucket, dict):
+                errors.append("transition_market_interval_identity_incomplete")
+                expected_transition_id = ""
+            else:
+                _, expected_transition_id = market_interval_event_identity(
+                    station=station,
+                    local_date=local_date,
+                    source_event_id=source_event_id,
+                    reached_bucket=reached_bucket,
+                    target_bucket=target_bucket,
+                )
+                if reached != _number(reached_bucket.get("bucket_market_unit")):
+                    errors.append("transition_reached_bucket_mismatch")
+                if target != _number(target_bucket.get("bucket_market_unit")):
+                    errors.append("transition_target_bucket_mismatch")
+                if str(request.get("market_unit") or "") != "F":
+                    errors.append("transition_market_interval_unit_mismatch")
+        else:
+            transition_identity = {
+                "station": station,
+                "local_date": local_date,
+                "reached_temperature": reached,
+                "target_temperature": target,
+                "source_event_id": source_event_id,
+            }
+            expected_transition_id = hashlib.sha256(
+                json.dumps(
+                    transition_identity, sort_keys=True, separators=(",", ":")
+                ).encode("utf-8")
+            ).hexdigest()
+            if transition_schema != "transition_event_identity_v1":
+                errors.append("transition_identity_schema_mismatch")
+            if reached != new_max or target != new_max + 1.0:
+                errors.append("transition_reached_target_mismatch")
         if not source_event_id:
             errors.append("source_event_id_missing")
         if transition_event_id != expected_transition_id:
@@ -483,6 +509,18 @@ def validate_atomic(
     ):
         reasons.append("atomic_weather_does_not_include_trigger_max")
     roles = event.get("ladder_roles") if isinstance(event.get("ladder_roles"), dict) else {}
+    if (
+        request.get("transition_identity_schema_version")
+        == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+    ):
+        if not bucket_identity_matches(
+            request.get("reached_bucket"), roles.get("current_yes"),
+        ):
+            reasons.append("atomic_reached_market_interval_identity_mismatch")
+        if not bucket_identity_matches(
+            request.get("target_bucket"), roles.get("higher_step_1_yes"),
+        ):
+            reasons.append("atomic_target_market_interval_identity_mismatch")
     expected_sides = {
         "current_yes": "YES",
         "current_no": "NO",

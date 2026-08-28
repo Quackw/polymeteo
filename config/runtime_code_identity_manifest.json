@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "f6ca7f1a27988ffb699e103fbe730b630b277aaf48ef0ee26e8eb7f5ffa5ca52"
+      "sha256": "f49291d3fc6268e657b2bb758b1b19f65aaebef8a76062b4dcf9747373109b4e"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "d3027a1bdb1fc4ec0e03858412b14d9c69ecc044b575727ae931c53757d796af"
+      "sha256": "68cc8d37d43d459134f8f931b602a93a00de3b8453fe4030c6d75cb0c6188e08"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -273,27 +273,31 @@
     },
     {
       "path": "core/transition_canary_readiness_v2.py",
-      "sha256": "ae8bf76ea662aa1d63d0ec5a264fedd93d6fe700f29c5096fb21ae6add6b0c6e"
+      "sha256": "19eeecb06de7cd5fc476789d820ffa3018efa6d0ad83674929abb61c06089c0a"
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
-      "sha256": "cf9badb32635fb247c4e1ab11ea1ca2874f219e5aad3efd5e39a224b8be98c73"
+      "sha256": "1de444632fc529e80e0261c467eb2ccd5480b811cdd56ada2e4b7c910ca6196a"
     },
     {
       "path": "core/transition_dataset_v2.py",
-      "sha256": "bf55fe265b92c4df88fef0bba32f64d40368f0e4fc6e332044476ac0882727e3"
+      "sha256": "d9ec4e053a316ff679f809bf515b3dcceac7abbd2c46e95d2ed51e4c26cf7c8c"
     },
     {
       "path": "core/transition_exact_next_semantics_v1.py",
-      "sha256": "8859ca0cdca6b5bb54fae6dd09d59689afc86aba3dcd76ba644654740c2ad730"
+      "sha256": "fe68c446fbf08339ecd74fd65aff1ae1d3c2053ca7aaba613bc8f8d45c6e1783"
     },
     {
       "path": "core/transition_historical_context_v2.py",
       "sha256": "5c54a6e6b0acf15f84e357a6b53dae19a271b112203a0567feaa8288aabb4a1b"
     },
     {
+      "path": "core/transition_market_interval_v1.py",
+      "sha256": "da3fd5cfe4d74ccf58527fbf761cd78cdf4f8292a13855d0f59b18a3c3039e4d"
+    },
+    {
       "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "a01bd880e79fa76a191770eed431a26830fe4e8bb9433168e52e8a153e6f241b"
+      "sha256": "b79b262c3b29f15a79899a55ec89f9d2855dd62b16f7f1a2d0fe52291db512ae"
     },
     {
       "path": "core/transition_natural_paper_lifecycle_v1.py",
@@ -1466,7 +1470,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "e4eb4ff2a2ef426d6abedff3c4b063cb4e97eba4df42c3ad75b5304f899bb13d"
+      "sha256": "4a60897407b2cdd05ba5125abde155cd48004e22494eb074b968e4a0a3e5fbd8"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",
@@ -1870,11 +1874,11 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "925dc96cdb5bf78acacf275f9bc95dbd8692c8490c038ca7dd7b6e43b262f0db"
+      "sha256": "6d95408aea93e3fdd74841413b68d94589953676570fa187aa1551221f4992cb"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "8cff352605980cafaaa72065f5afcf50ebd2148618a47576796ddf4510886fb3"
+      "sha256": "8b296f427d7398d9884f5c22fb2137af2d3395180f742c38fb4926f163d23cfb"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",
