@@ -96,6 +96,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "cloudflare-status",
             "economic-dedup",
             "transition-evidence",
+            "transition-forward-model-context",
             "natural-paper-bridge",
             "natural-paper-lifecycle",
             "operator-digest",

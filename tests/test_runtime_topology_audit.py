@@ -120,6 +120,10 @@ def test_natural_paper_bridge_is_registered_as_observer() -> None:
     assert classify("weather-transition-v2-natural-paper-bridge-v1.service") == "OBSERVER"
 
 
+def test_forward_model_context_is_registered_as_observer() -> None:
+    assert classify("weather-transition-forward-model-context-v1.service") == "OBSERVER"
+
+
 def test_post_peak_timing_price_is_registered_as_observer() -> None:
     assert classify("weather-post-peak-upper-no-timing-price-v1.service") == "OBSERVER"
 
