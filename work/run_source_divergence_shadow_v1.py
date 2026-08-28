@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -63,11 +64,21 @@ def authority_rows(payload: Mapping[str, Any]) -> dict[tuple[str, str, str], Map
 
 def capture(markets: list[Mapping[str, Any]], *, now: str,
             book_fetcher: Callable[[str], Mapping[str, Any]]) -> list[dict[str, Any]]:
-    books = []
-    for market in markets:
+    if not markets:
+        return []
+
+    # Every divergence checkpoint needs three independent exact-token books.
+    # Fetching them serially made one shadow-only checkpoint consume up to
+    # three network timeouts and allowed the one-minute timer to remain busy
+    # into later causal cycles.  executor.map preserves the canonical market
+    # order, and any failed fetch still raises so the caller remains
+    # fail-closed exactly as before.
+    def fetch_market(market: Mapping[str, Any]) -> dict[str, Any]:
         raw = book_fetcher(str(market["yes_token_id"]))
-        books.append(normalize_book(raw, market, captured_at_utc=now))
-    return books
+        return normalize_book(raw, market, captured_at_utc=now)
+
+    with ThreadPoolExecutor(max_workers=min(3, len(markets))) as pool:
+        return list(pool.map(fetch_market, markets))
 
 
 def run(*, wu_current_path: Path, authority_audit_path: Path, source_contract_path: Path,

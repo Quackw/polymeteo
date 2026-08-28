@@ -7,7 +7,10 @@ from core.source_lead_shadow_v1 import (
     observe_market, validate_state,
 )
 from tests.test_operational_edge_shadow_v1 import pair_fixture
-from work.run_source_lead_shadow_v1 import authoritative_preceded_fast_card
+from work.run_source_lead_shadow_v1 import (
+    authoritative_preceded_fast_card,
+    fetch_signal_books,
+)
 
 
 def contract() -> dict:
@@ -180,6 +183,24 @@ def test_late_or_wrong_exact_authoritative_card_does_not_invalidate_fast() -> No
     proof["model_decision_at_utc"] = proof["model_recorded_at_utc"] = "2026-08-21T10:10:10+00:00"
     proof["exact_token_id"] = "neighbor-token"
     assert authoritative_preceded_fast_card(row, [proof]) is None
+
+
+def test_lifecycle_book_prefetch_is_exact_keyed_and_keeps_individual_failures() -> None:
+    signals = [
+        ("one", {"exact_token_id": "token-one"}),
+        ("two", {"exact_token_id": "token-two"}),
+    ]
+
+    def fetch(token):
+        if token == "token-two":
+            raise RuntimeError("unavailable")
+        return {"asset_id": token, "bids": [], "asks": []}
+
+    fetched = fetch_signal_books(signals, fetch, max_workers=2)
+    assert fetched["one"][0]["asset_id"] == "token-one"
+    assert fetched["one"][1] is None
+    assert fetched["two"][0] is None
+    assert isinstance(fetched["two"][1], RuntimeError)
 
 
 def test_market_and_official_lags_are_separate_and_overlap_not_double_counted() -> None:

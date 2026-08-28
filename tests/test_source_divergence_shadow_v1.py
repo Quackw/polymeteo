@@ -5,7 +5,7 @@ from core.source_divergence_shadow_v1 import (
     advance_event, build_report, comparison_semantics, fast_source_identity, new_state,
     open_event, seal_state, source_identities, validate_state,
 )
-from work.run_source_divergence_shadow_v1 import run
+from work.run_source_divergence_shadow_v1 import capture, run
 
 
 def contract():
@@ -133,6 +133,37 @@ def test_state_integrity_rejects_mutation():
         assert str(exc) == "SOURCE_DIVERGENCE_SHADOW_STATE_INVALID"
     else:
         raise AssertionError("mutated state accepted")
+
+
+def test_exact_three_book_capture_preserves_market_order_and_fails_closed():
+    markets = [
+        {"bucket": value, "yes_token_id": f"t{value}", "condition_id": f"c{value}"}
+        for value in (36, 37, 38)
+    ]
+
+    def book(token):
+        return {
+            "asset_id": token,
+            "bids": [{"price": "0.2", "size": "10"}],
+            "asks": [{"price": "0.3", "size": "8"}],
+            "min_order_size": "5", "tick_size": "0.01", "timestamp": "1",
+        }
+
+    rows = capture(markets, now="2026-08-25T15:02:00Z", book_fetcher=book)
+    assert [row["bucket"] for row in rows] == [36, 37, 38]
+    assert [row["token_id"] for row in rows] == ["t36", "t37", "t38"]
+
+    def broken(token):
+        if token == "t37":
+            raise RuntimeError("book unavailable")
+        return book(token)
+
+    try:
+        capture(markets, now="2026-08-25T15:02:00Z", book_fetcher=broken)
+    except RuntimeError as exc:
+        assert str(exc) == "book unavailable"
+    else:
+        raise AssertionError("partial exact-book set was accepted")
 
 
 def test_pre_gap_event_is_not_counted_as_proof():

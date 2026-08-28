@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import json
 from pathlib import Path
@@ -148,6 +149,35 @@ def passports(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
     } if isinstance(rows, dict) else {}
 
 
+def fetch_signal_books(
+    signals: list[tuple[str, dict[str, Any]]],
+    fetcher,
+    *,
+    max_workers: int = 6,
+) -> dict[str, tuple[Mapping[str, Any] | None, Exception | None]]:
+    """Fetch independent exact-token lifecycle books with bounded concurrency.
+
+    Results remain keyed by the pre-existing signal identity.  A failed fetch
+    is returned as evidence for the existing fail-closed lifecycle receipt;
+    it never falls back to another token or a later shared book.
+    """
+
+    if not signals:
+        return {}
+
+    def fetch_one(item: tuple[str, dict[str, Any]]):
+        signal_id, signal = item
+        try:
+            return signal_id, fetcher(str(signal.get("exact_token_id") or "")), None
+        except Exception as exc:  # preserved and recorded by the caller
+            return signal_id, None, exc
+
+    workers = max(1, min(int(max_workers), len(signals)))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        rows = list(pool.map(fetch_one, signals))
+    return {signal_id: (book, error) for signal_id, book, error in rows}
+
+
 def run(*, divergence_state: Path, card_journal: Path, model_card_state: Path,
         normal_state: Path,
         official_closeouts: Path, contract_path: Path, lifecycle_contract_path: Path,
@@ -216,24 +246,36 @@ def run(*, divergence_state: Path, card_journal: Path, model_card_state: Path,
         str(row.get("event_id") or ""): row for row in events.values() if isinstance(row, dict)
     }
     closeouts = passports(official_closeouts)
-    for signal_id, signal in list((state.get("signals") or {}).items()):
+    signal_rows = [
+        (str(signal_id), signal)
+        for signal_id, signal in list((state.get("signals") or {}).items())
+        if isinstance(signal, dict)
+    ]
+    fetched_books = fetch_signal_books(signal_rows, fetcher)
+    for signal_id, signal in signal_rows:
         event = mapping(current_events.get(str(signal.get("event_id") or "")))
-        try:
-            book = fetcher(str(signal.get("exact_token_id") or ""))
-            signal = observe_market(
-                signal, book, contract, observed_at_utc=now,
-                authoritative_confirmed_at_utc=event.get("authoritative_confirmed_at_utc"),
-                fast_lead_seconds=event.get("fast_lead_seconds"),
-            )
-            signal, evaluation = evaluate_lifecycle(
-                signal, book, lifecycle_contract, observed_at_utc=now,
-            )
-            lifecycle.append({
-                "schema_version": "source_lead_shadow_lifecycle_v1",
-                "signal_id": signal_id, "recorded_at_utc": now,
-                "evaluation": evaluation, "trading_mutations": 0,
-            })
-        except Exception as exc:
+        book, fetch_error = fetched_books.get(signal_id, (None, RuntimeError(
+            "EXACT_TOKEN_BOOK_FETCH_RESULT_MISSING"
+        )))
+        if fetch_error is None and isinstance(book, Mapping):
+            try:
+                signal = observe_market(
+                    signal, book, contract, observed_at_utc=now,
+                    authoritative_confirmed_at_utc=event.get("authoritative_confirmed_at_utc"),
+                    fast_lead_seconds=event.get("fast_lead_seconds"),
+                )
+                signal, evaluation = evaluate_lifecycle(
+                    signal, book, lifecycle_contract, observed_at_utc=now,
+                )
+                lifecycle.append({
+                    "schema_version": "source_lead_shadow_lifecycle_v1",
+                    "signal_id": signal_id, "recorded_at_utc": now,
+                    "evaluation": evaluation, "trading_mutations": 0,
+                })
+            except Exception as exc:
+                fetch_error = exc
+        if fetch_error is not None or not isinstance(book, Mapping):
+            exc = fetch_error or RuntimeError("EXACT_TOKEN_BOOK_FETCH_RESULT_INVALID")
             lifecycle.append({
                 "schema_version": "source_lead_shadow_lifecycle_v1",
                 "signal_id": signal_id, "recorded_at_utc": now,
