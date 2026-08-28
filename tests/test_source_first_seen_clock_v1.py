@@ -48,6 +48,34 @@ def test_new_metar_gets_new_identity_and_first_seen_clock() -> None:
     assert advanced["source_first_seen_at_utc"] == "2026-08-23T07:53:04+00:00"
 
 
+def test_revised_value_at_same_source_timestamp_gets_a_new_clock() -> None:
+    first_payload = {
+        "observed_at_utc": "2026-08-28T12:20:00+00:00",
+        "temp_c": 29.0,
+    }
+    revised_payload = {
+        "observed_at_utc": "2026-08-28T12:20:00+00:00",
+        "temp_c": 30.0,
+    }
+    first = advance_first_seen_clock(
+        previous_observation_id=None,
+        previous_first_seen_at_utc=None,
+        payload=first_payload,
+        received_at_utc="2026-08-28T12:29:09Z",
+    )
+    revised = advance_first_seen_clock(
+        previous_observation_id=first["source_observation_id"],
+        previous_first_seen_at_utc=first["source_first_seen_at_utc"],
+        previous_first_seen_by_id=first["source_first_seen_by_id"],
+        payload=revised_payload,
+        received_at_utc="2026-08-28T12:31:33Z",
+    )
+
+    assert revised["source_observation_id"] != first["source_observation_id"]
+    assert revised["observation_changed"] is True
+    assert revised["source_first_seen_at_utc"] == "2026-08-28T12:31:33+00:00"
+
+
 def test_missing_source_identity_stays_no_evidence() -> None:
     result = advance_first_seen_clock(
         previous_observation_id=None,

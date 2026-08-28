@@ -2902,6 +2902,12 @@ def save_day_state():
                         "day_max_source_persisted_at_utc": state[icao].get(
                             "day_max_source_persisted_at_utc"
                         ),
+                        "day_max_source_provider": state[icao].get("day_max_source_provider"),
+                        "day_max_source_observation": state[icao].get("day_max_source_observation"),
+                        "day_max_source_observation_id": state[icao].get("day_max_source_observation_id"),
+                        "day_max_source_first_seen_at": state[icao].get("day_max_source_first_seen_at"),
+                        "day_max_source_first_seen_status": state[icao].get("day_max_source_first_seen_status"),
+                        "day_max_source_first_seen_by_id": state[icao].get("day_max_source_first_seen_by_id") or {},
                         "peak_lock_first_local": state[icao].get("peak_lock_first_local"),
                         "peak_lock_first_hour_local": state[icao].get("peak_lock_first_hour_local"),
                         "day_max_time_unknown": state[icao].get("day_max_time_unknown", False),
@@ -4853,6 +4859,12 @@ state = {icao: {
     "peak_lock_first_hour_local": None,
     "day_max_time_unknown": False,
     "day_max_source_persisted_at_utc": None,
+    "day_max_source_provider": None,
+    "day_max_source_observation": None,
+    "day_max_source_observation_id": None,
+    "day_max_source_first_seen_at": None,
+    "day_max_source_first_seen_status": "NO_EVIDENCE",
+    "day_max_source_first_seen_by_id": {},
     "day_state_date":   None,
     "last_metar_raw":   "",
     "last_metar":       None,
@@ -8865,6 +8877,16 @@ def init_day_max(icao):
             state[icao]["last_good_metar_first_seen_by_id"] = saved.get(
                 "last_good_metar_first_seen_by_id"
             ) or state[icao].get("last_good_metar_first_seen_by_id") or {}
+            for source_field in (
+                "day_max_source_provider",
+                "day_max_source_observation",
+                "day_max_source_observation_id",
+                "day_max_source_first_seen_at",
+                "day_max_source_first_seen_status",
+                "day_max_source_first_seen_by_id",
+            ):
+                if saved.get(source_field) is not None:
+                    state[icao][source_field] = copy.deepcopy(saved.get(source_field))
             state[icao]["last_source_qc_info"] = saved.get("last_source_qc_info")
             state[icao]["last_source_reliability_info"] = saved.get("last_source_reliability_info")
             state[icao]["verification_counters"] = saved.get("verification_counters") or state[icao].get("verification_counters") or {}
@@ -15266,7 +15288,9 @@ def utc_offset_updater():
 # ОСНОВНОЙ ЦИКЛ ОПРОСА СТАНЦИЙ
 # ─────────────────────────────────────────────────────────
 
-def persist_station_day_max_before_slow_context(icao, temp, *, now_utc=None):
+def persist_station_day_max_before_slow_context(
+    icao, temp, *, now_utc=None, source_receipt=None
+):
     """Persist an observed station-day maximum before slow enrichment.
 
     The authoritative observation and first-seen clock are already complete
@@ -15306,6 +15330,15 @@ def persist_station_day_max_before_slow_context(icao, temp, *, now_utc=None):
     st["day_max_time_unknown"] = False
     persisted_at = observed_now.isoformat(timespec="seconds")
     st["day_max_source_persisted_at_utc"] = persisted_at
+    if isinstance(source_receipt, dict):
+        st["day_max_source_provider"] = source_receipt.get("provider")
+        st["day_max_source_observation"] = copy.deepcopy(source_receipt.get("observation"))
+        st["day_max_source_observation_id"] = source_receipt.get("source_observation_id")
+        st["day_max_source_first_seen_at"] = source_receipt.get("source_first_seen_at_utc")
+        st["day_max_source_first_seen_status"] = source_receipt.get("status")
+        st["day_max_source_first_seen_by_id"] = dict(
+            source_receipt.get("source_first_seen_by_id") or {}
+        )
     save_day_state()
     return {
         "advanced": True,
@@ -15475,13 +15508,20 @@ def poll_station(icao):
         )
         return {"status": "partial", "stage": "parse", "reason": "temperature_missing"}
 
+    day_max_source_receipt = {
+        "provider": metar_source,
+        "observation": copy.deepcopy(d),
+        "source_observation_id": st.get("last_good_metar_observation_id"),
+        "source_first_seen_at_utc": st.get("last_good_metar_first_seen_at"),
+        "status": st.get("last_good_metar_first_seen_status"),
+        "source_first_seen_by_id": dict(st.get("last_good_metar_first_seen_by_id") or {}),
+    }
+
     # ── WU live proxy: для WU-resolution cities держим live temp станции резолюции ──
     # Важно: это live current temp, а не финализированный daily-history max для settlement.
     if cfg.get("wu_location"):
         wu = fetch_wu_current(icao)
         if wu and wu["temp"] is not None:
-            temp   = float(wu["temp"])
-            precise = False
             st["wu_temp"]     = wu["temp"]
             st["wu_time_utc"] = wu["time_utc"]
             st["last_wu_obs"] = wu
@@ -15489,7 +15529,9 @@ def poll_station(icao):
     # Persist the already-known source fact before slow forecast, market and
     # nearby-station enrichment. The later alert block consumes this receipt
     # so its behavior remains unchanged.
-    day_max_advance = persist_station_day_max_before_slow_context(icao, temp)
+    day_max_advance = persist_station_day_max_before_slow_context(
+        icao, temp, source_receipt=day_max_source_receipt
+    )
 
     st["temp_history"].append((datetime.now().strftime("%H:%M"), temp))
     if len(st["temp_history"]) > 48:

@@ -43,6 +43,44 @@ class SourceDayMaxEarlyPersistenceV1Tests(unittest.TestCase):
         self.assertEqual(st["day_max_source_persisted_at_utc"], receipt["persisted_at_utc"])
         save_state.assert_called_once_with()
 
+    def test_new_max_binds_the_exact_source_clock_and_observation(self):
+        fixed_now = datetime(2026, 8, 28, 10, 7, 13, tzinfo=timezone.utc)
+        st = pm.state[self.icao]
+        st["day_max"] = 20.0
+        source_receipt = {
+            "provider": "weather_underground",
+            "observation": {
+                "observed_at_utc": "2026-08-28T10:05:00+00:00",
+                "temp_c": 21.0,
+                "source": "weather_underground",
+            },
+            "source_observation_id": "wu-21",
+            "source_first_seen_at_utc": "2026-08-28T10:07:11+00:00",
+            "status": "PROVEN",
+            "source_first_seen_by_id": {
+                "wu-21": "2026-08-28T10:07:11+00:00"
+            },
+        }
+
+        with patch.object(pm, "_apply_saved_day_max_floor_to_state"), patch.object(
+            pm, "save_day_state"
+        ):
+            pm.persist_station_day_max_before_slow_context(
+                self.icao,
+                21.0,
+                now_utc=fixed_now,
+                source_receipt=source_receipt,
+            )
+
+        self.assertEqual(st["day_max_source_provider"], "weather_underground")
+        self.assertEqual(st["day_max_source_observation"]["temp_c"], 21.0)
+        self.assertEqual(st["day_max_source_observation_id"], "wu-21")
+        self.assertEqual(
+            st["day_max_source_first_seen_at"],
+            "2026-08-28T10:07:11+00:00",
+        )
+        self.assertEqual(st["day_max_source_first_seen_status"], "PROVEN")
+
     def test_equal_or_lower_temperature_does_not_rewrite_state(self):
         st = pm.state[self.icao]
         st["day_max"] = 21.0

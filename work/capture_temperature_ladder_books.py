@@ -228,7 +228,7 @@ def metar_observation_time_utc(
     observation time that was actually available at entry.
     """
 
-    for key in ("obs_dt", "timestamp_utc", "valid_time_utc"):
+    for key in ("obs_dt", "observed_at_utc", "timestamp_utc", "valid_time_utc"):
         direct = parse_time(metar.get(key))
         if direct is not None:
             return direct.astimezone(timezone.utc)
@@ -716,10 +716,15 @@ def overlay_source_first_seen_clocks(
             continue
         if str(target.get("date") or "") != str(source.get("date") or ""):
             continue
-        observation_id = source.get("last_good_metar_observation_id")
-        first_seen_at = source.get("last_good_metar_first_seen_at")
+        observation_id = source.get("day_max_source_observation_id")
+        first_seen_at = source.get("day_max_source_first_seen_at")
+        first_seen_status = source.get("day_max_source_first_seen_status")
+        if not observation_id or not first_seen_at:
+            observation_id = source.get("last_good_metar_observation_id")
+            first_seen_at = source.get("last_good_metar_first_seen_at")
+            first_seen_status = source.get("last_good_metar_first_seen_status")
         if (
-            source.get("last_good_metar_first_seen_status") != "PROVEN"
+            first_seen_status != "PROVEN"
             or not observation_id
             or not first_seen_at
         ):
@@ -730,6 +735,16 @@ def overlay_source_first_seen_clocks(
         target["last_good_metar_first_seen_by_id"] = dict(
             source.get("last_good_metar_first_seen_by_id") or {}
         )
+        for field in (
+            "day_max_source_provider",
+            "day_max_source_observation",
+            "day_max_source_observation_id",
+            "day_max_source_first_seen_at",
+            "day_max_source_first_seen_status",
+            "day_max_source_first_seen_by_id",
+        ):
+            if source.get(field) is not None:
+                target[field] = source.get(field)
     return merged
 
 
@@ -1215,10 +1230,15 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     station = str(target.get("icao") or "").upper()
     state = states.get(station, {})
     metar = state.get("last_good_metar") if isinstance(state.get("last_good_metar"), dict) else {}
+    day_max_source = (
+        state.get("day_max_source_observation")
+        if isinstance(state.get("day_max_source_observation"), dict)
+        else metar
+    )
     phase = state.get("last_day_state_info") if isinstance(state.get("last_day_state_info"), dict) else {}
     qc = state.get("last_source_qc_info") if isinstance(state.get("last_source_qc_info"), dict) else {}
     captured = parse_time(captured_at)
-    observed = metar_observation_time_utc(metar, captured_at)
+    observed = metar_observation_time_utc(day_max_source, captured_at)
     official = (us_official or {}).get(station)
     official_aligned = bool(
         isinstance(official, dict)
@@ -1233,14 +1253,14 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     age_minutes = (
         (captured - evidence_observed).total_seconds() / 60
         if captured and evidence_observed
-        else fnum(metar.get("obs_age_min")) if date_aligned else None
+        else fnum(day_max_source.get("obs_age_min")) if date_aligned else None
     )
     # Keep the frozen v9 eligibility meaning unchanged: an official fallback
     # enriches the passport but does not turn a mismatched day-state fresh.
     fresh = bool(date_aligned and age_minutes is not None and -5 <= age_minutes <= 90)
     guidance = (us_guidance or {}).get((station, str(target.get("local_date") or "")))
     market_unit = str(target.get("market_unit") or "C").upper()
-    current_c = fnum(metar.get("temp_c")) if date_aligned else None
+    current_c = fnum(day_max_source.get("temp_c")) if date_aligned else None
     observed_c = fnum(state.get("day_max")) if date_aligned else None
     official_c = fnum(official.get("freshest_temp_c")) if isinstance(official, dict) else None
     # Immediately after a local-day reset the main state can briefly expose a
@@ -1284,8 +1304,8 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     capture_local_time = station_local_iso(station, captured)
     observation_local_time = station_local_iso(station, evidence_observed)
     evidence_source = (
-        metar.get("source")
-        if date_aligned and metar.get("source")
+        day_max_source.get("source")
+        if date_aligned and day_max_source.get("source")
         else official.get("freshest_source")
         if official_aligned and isinstance(official, dict)
         else None
@@ -1298,13 +1318,22 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         "fresh": fresh,
         "observation_utc": evidence_observed.isoformat(timespec="seconds") if evidence_observed else None,
         "source_first_seen_at_utc": (
-            state.get("last_good_metar_first_seen_at") if date_aligned else None
+            (
+                state.get("day_max_source_first_seen_at")
+                or state.get("last_good_metar_first_seen_at")
+            ) if date_aligned else None
         ),
         "source_observation_id": (
-            state.get("last_good_metar_observation_id") if date_aligned else None
+            (
+                state.get("day_max_source_observation_id")
+                or state.get("last_good_metar_observation_id")
+            ) if date_aligned else None
         ),
         "source_first_seen_status": (
-            state.get("last_good_metar_first_seen_status")
+            (
+                state.get("day_max_source_first_seen_status")
+                or state.get("last_good_metar_first_seen_status")
+            )
             if date_aligned else "NO_EVIDENCE"
         ),
         "observation_local_time": observation_local_time,

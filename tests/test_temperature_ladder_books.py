@@ -296,6 +296,38 @@ def test_source_first_seen_overlay_copies_only_proven_same_station_day() -> None
     assert merged["UUWW"]["temperature_phase"] == "morning_build"
 
 
+def test_source_first_seen_overlay_prefers_exact_day_max_source_receipt() -> None:
+    weather = {"LIMC": {"date": "2026-08-28", "day_max": 29.0}}
+    direct = {
+        "LIMC": {
+            "date": "2026-08-28",
+            "day_max": 30.0,
+            "last_good_metar_observation_id": "metar-29",
+            "last_good_metar_first_seen_at": "2026-08-28T12:29:09+00:00",
+            "last_good_metar_first_seen_status": "PROVEN",
+            "day_max_source_provider": "weather_underground",
+            "day_max_source_observation": {
+                "observed_at_utc": "2026-08-28T12:20:00+00:00",
+                "temp_c": 30.0,
+                "source": "weather_underground",
+            },
+            "day_max_source_observation_id": "wu-30",
+            "day_max_source_first_seen_at": "2026-08-28T12:31:33+00:00",
+            "day_max_source_first_seen_status": "PROVEN",
+            "day_max_source_first_seen_by_id": {
+                "wu-30": "2026-08-28T12:31:33+00:00"
+            },
+        }
+    }
+
+    merged = MODULE.overlay_source_first_seen_clocks(weather, direct)
+
+    assert merged["LIMC"]["last_good_metar_observation_id"] == "wu-30"
+    assert merged["LIMC"]["last_good_metar_first_seen_at"] == "2026-08-28T12:31:33+00:00"
+    assert merged["LIMC"]["day_max_source_provider"] == "weather_underground"
+    assert merged["LIMC"]["day_max_source_observation"]["temp_c"] == 30.0
+
+
 def test_source_first_seen_overlay_rejects_date_mismatch_and_incomplete_clock() -> None:
     weather = {"UUWW": {"date": "2026-08-23", "day_max": 20.0}}
     mismatched = {
