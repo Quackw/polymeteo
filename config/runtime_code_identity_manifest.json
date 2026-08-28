@@ -43,7 +43,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "61da50ea764c497eb0ee70b783406041130dd793dd3d657bdfeafd3239350825"
+      "sha256": "6408c67b3ce7f126797187c8872254ac158b24fe8ef5e5421a7d6b3153b2a1c9"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -55,7 +55,7 @@
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "45c42e50ae1ff1053b0ac5adc14f3625348ba1a1c81680c032f87d36ec36f47c"
+      "sha256": "22cdfd2c73044e7f372360844cc700dbba066a0869e971b84f25ee0cfdf9e4b4"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",
@@ -883,7 +883,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-first-seen-reached-trigger-v1.service",
-      "sha256": "d6095066d672083b935378c1df1ee4f4648db4d80f46d74682d6c312b56ec61d"
+      "sha256": "f14b064530a5717e36fb093408b256c352080112ffb8ebd4364af92859894151"
     },
     {
       "installed_path": "/etc/systemd/system/weather-source-lead-causal-model-v1.service",
@@ -1312,12 +1312,12 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/run_hot_city_watch_loop.py",
       "path": "runtime_snapshot/run_hot_city_watch_loop.py",
-      "sha256": "d94b6cd43adbf90f964ba526a877947e006aa1674d32b667a36ac733a07fa811"
+      "sha256": "b1d8329ec3748e5c2d2253752bfe42b5490cdc378649963b890f7276f62bf2ed"
     },
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/run_live_preprint_pult_loop.py",
       "path": "runtime_snapshot/run_live_preprint_pult_loop.py",
-      "sha256": "67268cc22345c6c45004613a073fa6a2bf1665f6ee81670842de76bb326f3460"
+      "sha256": "d798e1edfea7ce29f71966046ce7a9856a21a5b365233136f3a1680ef3ec8d2b"
     },
     {
       "path": "scripts/build_atomic_probability_passport.py",
@@ -1827,7 +1827,7 @@
     },
     {
       "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "df79fb9db2f7cf149539123043e5f0ccfa95bfa967498e43ea6ce3c273d844e9"
+      "sha256": "37d138a4dc150db781e2136c6a3d1234405a204802adf7e2864950800b09bdeb"
     },
     {
       "path": "work/check_weather_active_code_syntax.py",
@@ -1903,11 +1903,11 @@
     },
     {
       "path": "work/run_hot_city_watch_loop.py",
-      "sha256": "d94b6cd43adbf90f964ba526a877947e006aa1674d32b667a36ac733a07fa811"
+      "sha256": "b1d8329ec3748e5c2d2253752bfe42b5490cdc378649963b890f7276f62bf2ed"
     },
     {
       "path": "work/run_live_preprint_pult_loop.py",
-      "sha256": "67268cc22345c6c45004613a073fa6a2bf1665f6ee81670842de76bb326f3460"
+      "sha256": "d798e1edfea7ce29f71966046ce7a9856a21a5b365233136f3a1680ef3ec8d2b"
     },
     {
       "path": "work/run_new_tech_ensemble_shadow_v1.py",

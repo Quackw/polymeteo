@@ -10,6 +10,7 @@ five-minute timer remains sufficient.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 from datetime import datetime, timezone
 import json
 import math
@@ -47,6 +48,50 @@ DEFAULT_SOURCE_CONTRACT = Path(
     "settlement_source_identity_runtime_v1/latest.json"
 )
 DEFAULT_CLAIM_LIMIT = 512
+
+
+def summary_payload(
+    *,
+    checked_at_utc: datetime,
+    candidates: list[dict[str, Any]],
+    diagnostics: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Return bounded operational output without duplicating fleet contracts.
+
+    Full evidence remains in the canonical source contract and claim state.
+    This projection is only stdout for journald and cannot affect scheduling.
+    """
+
+    reasons = Counter(str(row.get("reason") or "unknown") for row in diagnostics)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "checked_at_utc": checked_at_utc.isoformat(),
+        "trigger": bool(candidates),
+        "candidate_count": len(candidates),
+        "candidate_identities": [
+            {
+                "station": row.get("station"),
+                "local_date": row.get("local_date"),
+                "source_observation_id": row.get("source_observation_id"),
+                "source_high_water_c": row.get("source_high_water_c"),
+                "canonical_ladder_high_water_c": row.get(
+                    "canonical_ladder_high_water_c"
+                ),
+            }
+            for row in candidates
+        ],
+        "diagnostic_count": len(diagnostics),
+        "diagnostic_reason_counts": dict(sorted(reasons.items())),
+        "safety": {
+            "paper_only": True,
+            "shadow_only": True,
+            "decision_influence": False,
+            "orders_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+            "telegram_sent": False,
+        },
+    }
 
 
 def _read(path: Path) -> dict[str, Any]:
@@ -350,6 +395,11 @@ def main() -> int:
     parser.add_argument("--ladder-state", type=Path, default=DEFAULT_LADDER_STATE)
     parser.add_argument("--source-contract", type=Path, default=DEFAULT_SOURCE_CONTRACT)
     parser.add_argument("--claim-state", type=Path)
+    parser.add_argument(
+        "--summary-only",
+        action="store_true",
+        help="print a bounded journald projection; canonical evidence is unchanged",
+    )
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     candidates, diagnostics = find_trigger_candidates(
@@ -368,7 +418,7 @@ def main() -> int:
         )
         diagnostics.extend(duplicate_diagnostics)
         _write_atomic(args.claim_state, claim_state)
-    print(json.dumps({
+    full_payload = {
         "schema_version": SCHEMA_VERSION,
         "checked_at_utc": now.isoformat(),
         "trigger": bool(candidates),
@@ -383,7 +433,17 @@ def main() -> int:
             "risk_changed": False,
             "telegram_sent": False,
         },
-    }, ensure_ascii=False, sort_keys=True))
+    }
+    output = (
+        summary_payload(
+            checked_at_utc=now,
+            candidates=candidates,
+            diagnostics=diagnostics,
+        )
+        if args.summary_only
+        else full_payload
+    )
+    print(json.dumps(output, ensure_ascii=False, sort_keys=True))
     return 0 if candidates else 1
 
 

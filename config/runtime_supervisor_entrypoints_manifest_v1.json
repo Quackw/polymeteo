@@ -265,11 +265,11 @@
         },
         {
           "path": "work/run_hot_city_watch_loop.py",
-          "sha256": "d94b6cd43adbf90f964ba526a877947e006aa1674d32b667a36ac733a07fa811"
+          "sha256": "b1d8329ec3748e5c2d2253752bfe42b5490cdc378649963b890f7276f62bf2ed"
         },
         {
           "path": "work/run_live_preprint_pult_loop.py",
-          "sha256": "67268cc22345c6c45004613a073fa6a2bf1665f6ee81670842de76bb326f3460"
+          "sha256": "d798e1edfea7ce29f71966046ce7a9856a21a5b365233136f3a1680ef3ec8d2b"
         },
         {
           "path": "work/run_peak_shift_watch_cycle.py",

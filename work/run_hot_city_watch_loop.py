@@ -13,7 +13,9 @@ from pathlib import Path
 from typing import Any
 
 
-ROOT = Path(__file__).resolve().parents[1]
+# Preserve the canonical runtime path instead of pinning this long-lived loop
+# and every child it launches to an obsolete immutable release.
+ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents[1]))
 PM_CANDIDATES = [
     Path("/Users/mac/Projects/polymeteo"),
     Path("/opt/polymeteo_executor"),
@@ -23,6 +25,7 @@ PM = next((path for path in PM_CANDIDATES if path.exists()), PM_CANDIDATES[0])
 WORK = ROOT / "work"
 OUT = ROOT / "outputs"
 CHILD_ENV = os.environ.copy()
+CHILD_ENV["WEATHER_HUNT_ROOT"] = str(ROOT)
 CHILD_ENV["PYTHONPATH"] = os.pathsep.join(
     part for part in (str(WORK), CHILD_ENV.get("PYTHONPATH", "")) if part
 )

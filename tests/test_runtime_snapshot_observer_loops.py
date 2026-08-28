@@ -69,6 +69,27 @@ def test_unknown_step_timeout_remains_fatal(monkeypatch, filename: str) -> None:
     assert result["returncode"] is None
 
 
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "run_live_preprint_pult_loop.py",
+        "run_hot_city_watch_loop.py",
+    ],
+)
+def test_long_lived_loop_keeps_canonical_runtime_root(
+    monkeypatch, tmp_path: Path, filename: str,
+) -> None:
+    canonical = tmp_path / "new-chat"
+    monkeypatch.setenv("WEATHER_HUNT_ROOT", str(canonical))
+
+    module = load_runtime_module(filename)
+
+    assert module.ROOT == canonical
+    assert module.WORK == canonical / "work"
+    assert module.OUT == canonical / "outputs"
+    assert module.CHILD_ENV["WEATHER_HUNT_ROOT"] == str(canonical)
+
+
 def test_profit_protection_timeout_is_visible_without_restarting_weather(
     monkeypatch,
 ) -> None:

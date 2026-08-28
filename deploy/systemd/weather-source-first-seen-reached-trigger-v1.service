@@ -9,7 +9,7 @@ WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
 StateDirectory=weather-source-first-seen-reached-trigger-v1
 StateDirectoryMode=0750
-ExecCondition=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/check_source_first_seen_reached_trigger_v1.py --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json
+ExecCondition=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/check_source_first_seen_reached_trigger_v1.py --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json --summary-only
 ExecStart=/usr/bin/systemctl --no-block start weather-temperature-ladder-books.service
 Nice=15
 CPUQuota=20%

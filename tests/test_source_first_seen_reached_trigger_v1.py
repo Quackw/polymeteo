@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import json
 from pathlib import Path
 
 import work.check_source_first_seen_reached_trigger_v1 as trigger
@@ -63,6 +64,22 @@ def test_new_proven_high_water_triggers_existing_causal_ladder() -> None:
     assert candidates[0]["source_high_water_c"] == 32.0
     assert candidates[0]["canonical_ladder_high_water_c"] == 31.0
     assert candidates[0]["decision_influence"] is False
+
+
+def test_summary_projection_is_bounded_and_keeps_trigger_identity() -> None:
+    candidates, diagnostics = run()
+
+    payload = trigger.summary_payload(
+        checked_at_utc=NOW,
+        candidates=candidates,
+        diagnostics=diagnostics,
+    )
+
+    assert payload["trigger"] is True
+    assert payload["candidate_count"] == 1
+    assert payload["candidate_identities"][0]["station"] == "LLBG"
+    assert "event_source_authority" not in json.dumps(payload)
+    assert payload["safety"]["decision_influence"] is False
 
 
 def test_same_or_lower_high_water_does_not_trigger() -> None:
@@ -243,6 +260,7 @@ def test_systemd_contract_only_schedules_existing_ladder_after_pull() -> None:
     ) in deferred_service
     assert "ExecCondition=" in service
     assert "--claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json" in service
+    assert "--summary-only" in service
     assert "StateDirectory=weather-source-first-seen-reached-trigger-v1" in service
     assert "check_source_first_seen_reached_trigger_v1.py" in service
     assert "settlement_source_identity_runtime_v1/latest.json" in service
