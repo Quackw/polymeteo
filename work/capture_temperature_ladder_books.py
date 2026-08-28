@@ -1291,10 +1291,32 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         and parse_time(official.get("day_max_observation_utc")) is not None
         and parse_time(official.get("day_max_first_seen_at_utc")) is not None
     )
+    # AviationWeather exposes the precise T-group temperature (for example
+    # 33.7 C), while the primary METAR day-state can retain the same report as
+    # a rounded whole Celsius value (34.0 C).  Numeric equality is therefore
+    # too strict for identity selection.  Treat the official row as the exact
+    # high-water identity when both paths point at the very same observation
+    # timestamp; this cannot substitute a later/adjacent observation merely
+    # because it falls in the same Fahrenheit market bucket.
+    state_high_water_observation = (
+        state.get("day_max_source_observation")
+        if isinstance(state.get("day_max_source_observation"), dict)
+        else {}
+    )
+    official_matches_state_observation = bool(
+        official_high_water_identity_complete
+        and parse_time(official.get("day_max_observation_utc")) is not None
+        and parse_time(state_high_water_observation.get("obs_dt")) is not None
+        and parse_time(official.get("day_max_observation_utc"))
+        == parse_time(state_high_water_observation.get("obs_dt"))
+    )
     official_high_water_selected = bool(
         official_day_max_c is not None
         and observed_c is not None
-        and abs(official_day_max_c - observed_c) <= 1e-9
+        and (
+            abs(official_day_max_c - observed_c) <= 1e-9
+            or official_matches_state_observation
+        )
         and (
             state_observed_c is None
             or official_day_max_c > state_observed_c + 1e-9

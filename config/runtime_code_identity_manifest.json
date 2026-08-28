@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "cfd15a459ed95291119c32a6f6460e12499163ea744ad27bdc2cc53fef79a327"
+      "sha256": "b918d73a89f25c9c07ec88fa038b7909573d4dc275aeb67a81eace78e2b5b0cc"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1878,7 +1878,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "5ae049a3fe62a6c799d812321172371faf10b7f3b72d88090a9b6f2efab28bed"
+      "sha256": "f023a2ad93ae1ecc8edf837b16979d258b5d96442dd3357ff4dd2b9e11b45dce"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",

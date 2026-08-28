@@ -2491,6 +2491,67 @@ def test_unproven_hotter_us_official_max_cannot_borrow_day_state_identity():
     assert fact["high_water_source_identity_required"] is True
 
 
+def test_precise_us_official_max_owns_identity_for_same_rounded_metar_observation():
+    states = {
+        "KBKF": {
+            "date": "2026-08-28",
+            "day_max": 34.0,
+            "day_max_source_observation": {
+                "obs_dt": "2026-08-28T18:58:00+00:00",
+                "temp_c": 34.0,
+                "source": "aviationweather_metar",
+            },
+            # This legacy clock is deliberately impossible: it predates the
+            # observation and must not survive merely because 33.7 C rounded
+            # to 34 C in the primary day-state.
+            "day_max_source_observation_id": "rounded-awc-34",
+            "day_max_source_first_seen_at": "2026-08-28T18:56:59+00:00",
+            "day_max_source_first_seen_status": "PROVEN",
+            "last_good_metar": {
+                "obs_dt": "2026-08-28T18:58:00+00:00",
+                "temp_c": 34.0,
+                "source": "aviationweather_metar",
+            },
+        }
+    }
+    official = {
+        "KBKF": {
+            "local_date": "2026-08-28",
+            "freshest_temp_c": 33.7,
+            "freshest_source": "aviationweather_metar",
+            "day_max_c": 33.7,
+            "day_max_observation_utc": "2026-08-28T18:58:00+00:00",
+            "day_max_first_seen_at_utc": "2026-08-28T18:58:56+00:00",
+            "day_max_source_observation_id": "precise-awc-1858-33.7",
+            "day_max_source": "aviationweather_metar",
+            "day_max_source_temp_c": 33.7,
+            "day_max_first_seen_status": "PROVEN",
+            "awc": {
+                "observation_utc": "2026-08-28T18:58:00+00:00",
+                "temp_c": 33.7,
+                "temp_precision": "metar_t_group_0.1c",
+            },
+        }
+    }
+
+    fact = MODULE.weather_snapshot(
+        {"icao": "KBKF", "local_date": "2026-08-28", "market_unit": "F"},
+        states,
+        "2026-08-28T19:13:14+00:00",
+        "2026-08-28T19:12:56+00:00",
+        official,
+    )
+
+    assert fact["observed_max_c"] == 34.0
+    assert fact["official_day_max_c"] == 33.7
+    assert fact["observation_utc"] == "2026-08-28T18:58:00+00:00"
+    assert fact["source_first_seen_at_utc"] == "2026-08-28T18:58:56+00:00"
+    assert fact["source_observation_id"] == "precise-awc-1858-33.7"
+    assert fact["source_first_seen_status"] == "PROVEN"
+    assert fact["official_day_max_identity_status"] == "PROVEN"
+    assert fact["high_water_source_identity_required"] is True
+
+
 def test_metar_time_reconstruction_handles_month_boundary():
     observed = MODULE.metar_observation_time_utc(
         {"raw": "METAR WSSS 312330Z 18004KT 9999 FEW018 29/25 Q1008"},
