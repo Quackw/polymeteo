@@ -126,7 +126,7 @@
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "93da2d3c0dea852eaf384921332815be03a918f8b193e00ac1264ad5577720e8"
+      "sha256": "a520e26b1ab658d9ea9f10c8e945019cbf80344d0c6b8d8a08b87893c0d0f8bb"
     },
     {
       "path": "config/single_owner_lifecycle_v2.json",
@@ -2625,7 +2625,7 @@
     },
     {
       "path": "work/check_weather_active_code_syntax.py",
-      "sha256": "26d09c5b0f7d78ce8b73d0356f33696860b3cf8858a931d72595bb352a4b22fc"
+      "sha256": "a5f8acd2960934279c2b9e103d86e9bc41bafcfb6a3c087cdbea3266d905cd77"
     },
     {
       "path": "work/check_weather_timing_layer.py",

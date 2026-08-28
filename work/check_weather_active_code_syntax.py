@@ -24,9 +24,17 @@ def main() -> None:
         if not directory.exists():
             continue
         for path in sorted(directory.glob("*.py")):
+            # macOS may create AppleDouble sidecars (``._name.py``) while a
+            # release is copied to Linux.  They are binary metadata, not
+            # Python entrypoints, and must not make the observer fail its
+            # source-code syntax gate.
+            if path.name.startswith("._"):
+                continue
             checked += 1
             try:
                 ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+            except UnicodeDecodeError as exc:
+                failures.append(f"{path}: invalid UTF-8: {exc}")
             except SyntaxError as exc:
                 failures.append(f"{path}: line {exc.lineno}: {exc.msg}")
 
