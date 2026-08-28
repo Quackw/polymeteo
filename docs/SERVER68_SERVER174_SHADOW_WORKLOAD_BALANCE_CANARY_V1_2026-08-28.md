@@ -2,15 +2,15 @@
 
 ## Verdict
 
-`CANARY PROVEN — CANONICAL SWITCH DEFERRED`
+`CANONICAL REMOTE COMPUTE ACTIVE — SINGLE WRITER PROVEN`
 
 The safe placement pattern is working:
 
 `Server68 immutable request + SHA256 → Server174 compute → immutable generation + SHA256 → Server68 staging`
 
-The canary remains `SHADOW_ONLY`. It does not publish to the canonical Edge Lab
-outputs and cannot affect reached, Transition V2, paper entries, owners, PnL,
-live, orders, risk, or Telegram.
+The contour remains `SHADOW_ONLY`, but its verified generation is now the only
+writer of the canonical Edge Lab outputs on Server68. It cannot affect reached,
+Transition V2, paper entries, owners, PnL, live, orders, risk, or Telegram.
 
 ## Placement decisions
 
@@ -69,30 +69,71 @@ The canonical Edge Lab state SHA256 after the local comparison run was
 The request contained that exact state hash, and the remote pull did not change
 the canonical file.
 
+A second natural pre-cutover cycle confirmed the result independently. The
+Server68 comparison run cost `11.688449 CPU s`; request packaging cost
+`2.702 CPU s`; Server174 compute cost `12.337 CPU s`; Server68 pull cost
+`3.025 CPU s`. Normalized state/report payloads were identical and the Markdown
+and event journal were byte-identical.
+
+## Canonical single-writer activation
+
+Activation boundary:
+`EDGE_LAB_REMOTE_CANONICAL_V1_20260828T110000Z`.
+
+The old `weather-edge-lab.timer` is disabled and inactive. The replacement
+request and pull timers on Server68 and compute timer on Server174 are enabled
+and active. The first post-boundary production-shadow generation was
+`edge-lab-0775f0dfa3c6b1ed3d25a514`:
+
+- request CPU: `2.298 s`;
+- Server174 compute CPU: `13.890 s`;
+- Server68 pull/publish CPU: `3.101 s`;
+- result contract: `state_shadow_only=true`, `report_shadow_only=true`;
+- publish receipt: `published`;
+- events appended: `0` because the generation opened no new event;
+- all three canonical file hashes matched the immutable manifest exactly.
+
+The publisher revalidates request identity, generation, path, byte length and
+SHA256 for every file. It fails closed on a tampered staged file or evidence of
+a second canonical writer. Topology after activation remained `PROVEN` with
+zero shared write targets, zero canonical mismatches and zero reactivated
+retired units.
+
+The first fully natural scheduled cycle after activation also closed end to
+end without operator triggering:
+
+`11:21 request → 11:23 compute → 11:25 publish` UTC.
+
+It published generation `edge-lab-df09ea4d8aed62ebc276e241` for request
+`df09ea4d8aed62ebc276e241a4f2611f0292ebebd4c7102e765999278879bb1f`.
+The receipt carried the exact activation boundary and shadow-only result
+contract. The SHA256 of every canonical output matched its generation manifest.
+
 ## Runtime and safety closure
 
 - Server68 runtime identity: `PROVEN`, `477/477` entries.
 - Server174 Edge Lab compute identity: `PROVEN`, `4/4` entries.
 - Server68 topology: `PROVEN`, `0` canonical mismatches, `0` shared write
   targets, `0` retired units reactivated.
-- Server174 executor: active, `NRestarts=0`.
+- Server174 executor: active after a separate malformed-TAF parser guard. Seven
+  accumulated restarts occurred before that guard; no post-guard restart was
+  observed during the first complete executor cycle.
 - `systemctl --failed`: `0` on both hosts after the natural canary.
+- Paper evidence health: `NEEDS_EVIDENCE`, not `BROKEN`; stabilization freeze
+  integrity is proven, strict completed trades `5`, independent station-days
+  `22/30`, delivery gaps `0`.
 - Scheduled request/compute/pull timers: enabled and active.
-- Full local test suite: `6393 passed`, `29 skipped`, `182 subtests passed`.
+- Full local test suite: `6397 passed`, `29 skipped`, `182 subtests passed`.
 - Trading/economic mutations: `0`.
 
 The release also installs host-specific tmpfiles contracts. They pre-create only
 the Edge Lab request/staging/compute directories and prevent the initial
 `226/NAMESPACE` failure from recurring after a clean deployment.
 
-## Resource effect and next boundary
+## Steady-state resource effect
 
-The current staging canary intentionally retains the canonical Server68 Edge Lab
-writer, so it is not yet counted as steady-state CPU relief. It temporarily adds
-request/pull overhead while equivalence is observed.
-
-If the canonical switch is later approved after additional natural cycles, the
-measured half-hour economics imply approximately:
+The canonical switch is active. The measured half-hour economics imply
+approximately:
 
 - remove about `22.34 CPU s/hour` of canonical Edge Lab compute from Server68;
 - add about `11.01 CPU s/hour` of Server68 request/pull work;
@@ -101,8 +142,10 @@ measured half-hour economics imply approximately:
 - add about `23.65 CPU s/hour` to Server174, where the observed load stayed
   below `1` after the compute phase.
 
-Before any canonical switch, collect at least one more natural scheduled cycle
-with matching generation identity and semantic equality. Then perform a narrow
-single-writer switch: disable the old Server68 canonical Edge Lab timer and
-enable verified generation promotion in one bounded deployment. Never run two
-canonical writers.
+The scheduled end-to-end latency remains about four minutes and is acceptable
+only for this research contour. The causal source→card path remains on Server68.
+After the natural post-boundary cycle, runtime identity was `477/477 PROVEN` on
+Server68 and `4/4 PROVEN` for the Server174 compute overlay. Topology was
+`121/121 PROVEN`, shared writers `0`, retired reactivations `0`, failed-last-run
+units `0`; `systemctl --failed` was empty on both hosts. The executor restart
+counter remained stable at `7` after the TAF guard.
