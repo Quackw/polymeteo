@@ -3,8 +3,8 @@
   "boundary_id": "TRANSITION_MULTISTEP_DELIVERY_V1_20260828T042000Z",
   "activated_at_utc": "2026-08-28T04:20:00Z",
   "causal_latency_evaluation_boundary": {
-    "boundary_id": "US_PRECISE_METAR_IDENTITY_NATURAL_V1_20260828T192600Z",
-    "activated_at_utc": "2026-08-28T19:26:00Z",
+    "boundary_id": "US_EXACT_HIGH_WATER_IDENTITY_NATURAL_V1_20260828T193900Z",
+    "activated_at_utc": "2026-08-28T19:39:00Z",
     "basis": "source_first_seen_at_utc",
     "historical_breaches_preserved": true
   },
