@@ -51,7 +51,7 @@
     },
     {
       "path": "config/runtime_retired_units_manifest.json",
-      "sha256": "54f8cd3ec7f0c0ba13019fa94e39e8e46c94dc3227fa125e10e37ab4e03883d1"
+      "sha256": "84526a473915d595374242e48b82fd701c84148e2ba3588d492f3af47ffc0190"
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",

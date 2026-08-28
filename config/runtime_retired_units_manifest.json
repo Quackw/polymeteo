@@ -20,6 +20,17 @@
       "backup": "/opt/weather-hunt/backups/weatherbuck-retirement-v1-20260826T135907Z",
       "state_sha256": "97da7e5b4704a3b1715cd83033e13d8b081d27f623c9536568a9c6257e68b6c6",
       "journal_sha256": "07564dcd49e64c468fe9875ff77138c136d2b62ce28d3a19d69dff9119b8a7c3"
+    },
+    {
+      "timer": "weather-dynamics-research.timer",
+      "service": "weather-dynamics-research.service",
+      "retired_at_utc": "2026-08-28T09:02:00+00:00",
+      "reason": "active research producer has zero proven machine consumers; retirement removes duplicate historical load without changing causal or economic paths",
+      "history_preserved": true,
+      "backup": "/opt/weather-hunt/state/server68/archive/research_retirement/20260828T090200Z_weather_dynamics_archive_v1",
+      "archive_bytes": 77018637,
+      "archive_file_count": 6,
+      "archive_tree_sha256": "25e87e847ba6b45b898b0399b8172e158bccf05a4b9f8416b204f87a870e6722"
     }
   ],
   "safety": {
