@@ -238,7 +238,7 @@ def test_server174_identity_manifest_covers_compute_runtime() -> None:
     manifest = json.loads(SERVER174_IDENTITY.read_text(encoding="utf-8"))
     entries = {row["path"]: row for row in manifest["entries"]}
 
-    assert manifest["mode"] == "shadow_compute_canonical"
+    assert manifest["mode"] == "paper_shadow_canary"
     assert manifest["activation_boundary"] == MODULE.BOUNDARY
     assert manifest["safety"]["decision_influence"] is False
     assert set(entries) == {

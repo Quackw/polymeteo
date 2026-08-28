@@ -63,7 +63,7 @@
     },
     {
       "path": "config/server174_edge_lab_remote_compute_identity_v1.json",
-      "sha256": "b884438192413b80d2855076c373c32b737eb3a7dd5dac1cdc9aed4874bd87ed"
+      "sha256": "3996e7f208da67caeaa8c773bb3d9d5217fa16ae7042cdbac8a8564c9d4a10cc"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",

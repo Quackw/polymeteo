@@ -24,7 +24,7 @@
     }
   ],
   "manifest_id": "server174-edge-lab-remote-canonical-v1-20260828",
-  "mode": "shadow_compute_canonical",
+  "mode": "paper_shadow_canary",
   "safety": {
     "decision_influence": false,
     "live_changed": false,
