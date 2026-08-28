@@ -111,6 +111,72 @@ def test_us_running_max_is_monotonic_only_within_same_local_day() -> None:
     assert next_rows[0]["day_max_c"] == 30.0
 
 
+def test_us_running_max_retains_the_exact_observation_identity_and_receipt_clock() -> None:
+    first_raw = {
+        "KSEA": {
+            "awc": {
+                "source": "aviationweather_metar",
+                "observation_utc": "2026-08-28T17:53:00+00:00",
+                "temp_c": 17.2,
+            },
+            "nws": None,
+            "synoptic": None,
+        }
+    }
+    first_rows, first_state = build_us_snapshot(
+        first_raw, "2026-08-28T17:56:55+00:00", {}
+    )
+    first_id = first_rows[0]["day_max_source_observation_id"]
+    assert first_rows[0]["day_max_c"] == 17.2
+    assert first_rows[0]["day_max_source"] == "aviationweather_metar"
+    assert first_rows[0]["day_max_observation_utc"] == "2026-08-28T17:53:00+00:00"
+    assert first_rows[0]["day_max_first_seen_at_utc"] == "2026-08-28T17:56:55+00:00"
+    assert first_rows[0]["day_max_first_seen_status"] == "PROVEN"
+    assert first_id
+
+    advanced_raw = {
+        "KSEA": {
+            "awc": first_raw["KSEA"]["awc"],
+            "nws": {
+                "source": "nws_madis_latest",
+                "observation_utc": "2026-08-28T18:20:00+00:00",
+                "temp_c": 18.0,
+            },
+            "synoptic": None,
+        }
+    }
+    advanced_rows, advanced_state = build_us_snapshot(
+        advanced_raw, "2026-08-28T18:22:56+00:00", first_state
+    )
+    advanced = advanced_rows[0]
+    advanced_id = advanced["day_max_source_observation_id"]
+    assert advanced["day_max_c"] == 18.0
+    assert advanced["day_max_source"] == "nws_madis_latest"
+    assert advanced["day_max_observation_utc"] == "2026-08-28T18:20:00+00:00"
+    assert advanced["day_max_first_seen_at_utc"] == "2026-08-28T18:22:56+00:00"
+    assert advanced_id and advanced_id != first_id
+
+    cooler_raw = {
+        "KSEA": {
+            "awc": {
+                "source": "aviationweather_metar",
+                "observation_utc": "2026-08-28T18:53:00+00:00",
+                "temp_c": 17.0,
+            },
+            "nws": None,
+            "synoptic": None,
+        }
+    }
+    cooler_rows, _ = build_us_snapshot(
+        cooler_raw, "2026-08-28T18:56:00+00:00", advanced_state
+    )
+    cooler = cooler_rows[0]
+    assert cooler["day_max_c"] == 18.0
+    assert cooler["day_max_source_observation_id"] == advanced_id
+    assert cooler["day_max_observation_utc"] == "2026-08-28T18:20:00+00:00"
+    assert cooler["day_max_first_seen_at_utc"] == "2026-08-28T18:22:56+00:00"
+
+
 def test_source_provenance_is_observation_only(tmp_path: Path) -> None:
     wu = tmp_path / "wu.json"
     pult = tmp_path / "pult.json"

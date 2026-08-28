@@ -1598,6 +1598,49 @@ def test_new_aviation_high_water_retains_matching_first_seen_identity():
     )
 
 
+def test_required_high_water_identity_fails_closed_when_clock_is_missing():
+    row = {
+        "icao": "KSEA",
+        "local_date": "2026-08-28",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-28T18:25:00+00:00",
+            "market_source_contract_v10": {
+                "market_station": "KSEA",
+                "settlement_station": "KSEA",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "KSEA",
+                    "current_temp_c": 17.2,
+                    "running_daily_max_c": 18.0,
+                    "observation_utc": "2026-08-28T18:20:00+00:00",
+                    "source_first_seen_at_utc": None,
+                    "source_observation_id": None,
+                    "source_first_seen_status": "NO_EVIDENCE",
+                    "high_water_source_identity_required": True,
+                },
+            },
+        },
+    }
+    previous = {
+        "KSEA|2026-08-28": {
+            "station": "KSEA",
+            "local_date": "2026-08-28",
+            "retained_station_day_high_water_c": 17.2,
+            "high_water_observation_utc": "2026-08-28T17:53:00+00:00",
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        }
+    }
+
+    MODULE.enforce_monotonic_aviation_max([row], previous)
+    evidence = row["weather_facts"]["same_station_aviation_high_water_evidence"]
+
+    assert evidence["status"] == "NO_EVIDENCE"
+    assert evidence["reason"] == "high_water_source_identity_unproven"
+    assert evidence["high_water_first_seen_status"] == "NO_EVIDENCE"
+    assert evidence["high_water_source_observation_id"] is None
+
+
 def test_existing_high_water_enriches_missing_clock_only_for_same_observation():
     row = {
         "icao": "UUWW",
@@ -2342,6 +2385,110 @@ def test_us_official_fallback_adds_source_time_without_changing_v9_freshness():
     assert fact["observation_local_time"] == "2026-08-01T02:52:00-04:00"
     assert fact["capture_local_time"] == "2026-08-01T03:14:00-04:00"
     assert fact["observed_max_market_unit"] == 77.0
+
+
+def test_us_official_high_water_uses_its_own_observation_identity_not_awc_clock():
+    states = {
+        "KSEA": {
+            "date": "2026-08-28",
+            "day_max": 17.2,
+            "day_max_source_observation": {
+                "obs_dt": "2026-08-28T17:53:00+00:00",
+                "temp_c": 17.2,
+                "source": "aviationweather_metar",
+            },
+            "day_max_source_observation_id": "awc-1753-17.2",
+            "day_max_source_first_seen_at": "2026-08-28T17:56:35+00:00",
+            "day_max_source_first_seen_status": "PROVEN",
+            "last_good_metar": {
+                "obs_dt": "2026-08-28T17:53:00+00:00",
+                "temp_c": 17.2,
+                "source": "aviationweather_metar",
+            },
+        }
+    }
+    official = {
+        "KSEA": {
+            "local_date": "2026-08-28",
+            "freshest_temp_c": 18.0,
+            "freshest_source": "nws_madis_latest",
+            "day_max_c": 18.0,
+            "day_max_observation_utc": "2026-08-28T18:20:00+00:00",
+            "day_max_first_seen_at_utc": "2026-08-28T18:22:56+00:00",
+            "day_max_source_observation_id": "nws-1820-18.0",
+            "day_max_source": "nws_madis_latest",
+            "day_max_source_temp_c": 18.0,
+            "day_max_first_seen_status": "PROVEN",
+            "nws": {
+                "observation_utc": "2026-08-28T18:20:00+00:00",
+                "temp_c": 18.0,
+                "temp_precision": "nws_decoded",
+            },
+        }
+    }
+
+    fact = MODULE.weather_snapshot(
+        {"icao": "KSEA", "local_date": "2026-08-28", "market_unit": "F"},
+        states,
+        "2026-08-28T18:25:00+00:00",
+        "2026-08-28T18:24:00+00:00",
+        official,
+    )
+
+    assert fact["observed_max_c"] == 18.0
+    assert fact["observation_utc"] == "2026-08-28T18:20:00+00:00"
+    assert fact["source_first_seen_at_utc"] == "2026-08-28T18:22:56+00:00"
+    assert fact["source_observation_id"] == "nws-1820-18.0"
+    assert fact["source"] == "nws_madis_latest"
+    assert fact["source_role"] == "us_official_station_day_high_water"
+    assert fact["official_day_max_identity_status"] == "PROVEN"
+    assert fact["high_water_source_identity_required"] is True
+
+
+def test_unproven_hotter_us_official_max_cannot_borrow_day_state_identity():
+    states = {
+        "KSEA": {
+            "date": "2026-08-28",
+            "day_max": 17.2,
+            "day_max_source_observation": {
+                "obs_dt": "2026-08-28T17:53:00+00:00",
+                "temp_c": 17.2,
+                "source": "aviationweather_metar",
+            },
+            "day_max_source_observation_id": "awc-1753-17.2",
+            "day_max_source_first_seen_at": "2026-08-28T17:56:35+00:00",
+            "day_max_source_first_seen_status": "PROVEN",
+            "last_good_metar": {
+                "obs_dt": "2026-08-28T17:53:00+00:00",
+                "temp_c": 17.2,
+                "source": "aviationweather_metar",
+            },
+        }
+    }
+    official = {
+        "KSEA": {
+            "local_date": "2026-08-28",
+            "freshest_temp_c": 18.0,
+            "freshest_source": "nws_madis_latest",
+            "day_max_c": 18.0,
+            "day_max_first_seen_status": "NO_EVIDENCE",
+        }
+    }
+
+    fact = MODULE.weather_snapshot(
+        {"icao": "KSEA", "local_date": "2026-08-28", "market_unit": "F"},
+        states,
+        "2026-08-28T18:25:00+00:00",
+        "2026-08-28T18:24:00+00:00",
+        official,
+    )
+
+    assert fact["observed_max_c"] == 18.0
+    assert fact["source_observation_id"] is None
+    assert fact["source_first_seen_at_utc"] is None
+    assert fact["source_first_seen_status"] == "NO_EVIDENCE"
+    assert fact["source_role"] == "us_official_station_day_high_water_unproven"
+    assert fact["high_water_source_identity_required"] is True
 
 
 def test_metar_time_reconstruction_handles_month_boundary():

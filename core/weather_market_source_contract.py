@@ -93,6 +93,9 @@ def _context_from_legacy(weather: dict[str, Any]) -> dict[str, Any]:
         "source_first_seen_at_utc": weather.get("source_first_seen_at_utc"),
         "source_observation_id": weather.get("source_observation_id"),
         "source_first_seen_status": weather.get("source_first_seen_status"),
+        "high_water_source_identity_required": weather.get(
+            "high_water_source_identity_required"
+        ) is True,
         "phenomena": deepcopy(weather.get("phenomena") or []),
         "cloud_cover_category": weather.get("cloud_cover_category"),
         "dewpoint_c": weather.get("dewpoint_c"),

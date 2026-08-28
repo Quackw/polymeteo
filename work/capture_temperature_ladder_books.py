@@ -1263,6 +1263,9 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     current_c = fnum(day_max_source.get("temp_c")) if date_aligned else None
     observed_c = fnum(state.get("day_max")) if date_aligned else None
     official_c = fnum(official.get("freshest_temp_c")) if isinstance(official, dict) else None
+    official_day_max_c = (
+        fnum(official.get("day_max_c")) if official_aligned else None
+    )
     # Immediately after a local-day reset the main state can briefly expose a
     # fresh current observation before day_max is initialized. A running
     # maximum can never be below a same-day current observation, so preserve
@@ -1272,13 +1275,56 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         value for value in (observed_c, current_c)
         if value is not None
     ]
-    if (
-        isinstance(official, dict)
-        and str(official.get("local_date") or "") == str(target.get("local_date") or "")
-        and official_c is not None
-    ):
+    state_observed_c = max(observed_floor) if observed_floor else None
+    if official_day_max_c is not None:
+        observed_floor.append(official_day_max_c)
+    elif official_aligned and official_c is not None:
+        # Preserve the legacy observation-only fallback while the v3
+        # collector state has not yet established a station-day maximum.
         observed_floor.append(official_c)
     observed_c = max(observed_floor) if observed_floor else None
+    official_high_water_identity_complete = bool(
+        official_aligned
+        and official_day_max_c is not None
+        and official.get("day_max_first_seen_status") == "PROVEN"
+        and official.get("day_max_source_observation_id")
+        and parse_time(official.get("day_max_observation_utc")) is not None
+        and parse_time(official.get("day_max_first_seen_at_utc")) is not None
+    )
+    official_high_water_selected = bool(
+        official_day_max_c is not None
+        and observed_c is not None
+        and abs(official_day_max_c - observed_c) <= 1e-9
+        and (
+            state_observed_c is None
+            or official_day_max_c > state_observed_c + 1e-9
+            or official_high_water_identity_complete
+        )
+    )
+    official_high_water_proven = bool(
+        official_high_water_selected and official_high_water_identity_complete
+    )
+    if official_high_water_proven:
+        official_high_water_observed = parse_time(
+            official.get("day_max_observation_utc")
+        )
+        official_high_water_first_seen = parse_time(
+            official.get("day_max_first_seen_at_utc")
+        )
+        if not (
+            official_high_water_observed
+            and official_high_water_first_seen
+            and captured
+            and official_high_water_observed <= official_high_water_first_seen <= captured
+        ):
+            official_high_water_proven = False
+    if official_high_water_proven:
+        evidence_observed = official_high_water_observed
+        age_minutes = (
+            (captured - evidence_observed).total_seconds() / 60
+            if captured and evidence_observed
+            else None
+        )
     # A daily maximum can arrive in a SPECI between two routine METARs.  A
     # later routine report may be cooler (for example after TSRA), but it
     # cannot erase the maximum already observed for this market day.
@@ -1304,7 +1350,9 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     capture_local_time = station_local_iso(station, captured)
     observation_local_time = station_local_iso(station, evidence_observed)
     evidence_source = (
-        day_max_source.get("source")
+        official.get("day_max_source")
+        if official_high_water_proven
+        else day_max_source.get("source")
         if date_aligned and day_max_source.get("source")
         else official.get("freshest_source")
         if official_aligned and isinstance(official, dict)
@@ -1318,19 +1366,31 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         "fresh": fresh,
         "observation_utc": evidence_observed.isoformat(timespec="seconds") if evidence_observed else None,
         "source_first_seen_at_utc": (
-            (
+            official.get("day_max_first_seen_at_utc")
+            if official_high_water_proven
+            else None
+            if official_high_water_selected
+            else (
                 state.get("day_max_source_first_seen_at")
                 or state.get("last_good_metar_first_seen_at")
             ) if date_aligned else None
         ),
         "source_observation_id": (
-            (
+            official.get("day_max_source_observation_id")
+            if official_high_water_proven
+            else None
+            if official_high_water_selected
+            else (
                 state.get("day_max_source_observation_id")
                 or state.get("last_good_metar_observation_id")
             ) if date_aligned else None
         ),
         "source_first_seen_status": (
-            (
+            "PROVEN"
+            if official_high_water_proven
+            else "NO_EVIDENCE"
+            if official_high_water_selected
+            else (
                 state.get("day_max_source_first_seen_status")
                 or state.get("last_good_metar_first_seen_status")
             )
@@ -1344,6 +1404,11 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         "current_temp_market_unit": c_to_market_unit(current_c, market_unit),
         "observed_max_market_unit": c_to_market_unit(observed_c, market_unit),
         "official_temp_c_precise": official_c,
+        "official_day_max_c": official_day_max_c,
+        "official_day_max_identity_status": (
+            "PROVEN" if official_high_water_proven else "NO_EVIDENCE"
+        ),
+        "high_water_source_identity_required": official_high_water_selected,
         "official_temp_market_unit_precise": c_to_market_unit(official_c, market_unit),
         "official_temp_precision": precision,
         "temperature_conversion": {
@@ -1377,7 +1442,11 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         ) if date_aligned else None,
         "source": evidence_source,
         "source_role": (
-            "day_state_metar"
+            "us_official_station_day_high_water"
+            if official_high_water_proven
+            else "us_official_station_day_high_water_unproven"
+            if official_high_water_selected
+            else "day_state_metar"
             if date_aligned and metar.get("source")
             else "us_official_fallback"
             if evidence_source
@@ -2458,12 +2527,21 @@ def enforce_monotonic_aviation_max(
             and high_water_source_observation_id
             else "NO_EVIDENCE"
         )
+        exact_identity_required = context.get("high_water_source_identity_required") is True
+        evidence_status = (
+            "NO_EVIDENCE"
+            if regression or (exact_identity_required and first_seen_status != "PROVEN")
+            else "PROVEN"
+        )
         evidence = {
             "schema_version": "aviation_station_day_high_water_v1",
-            "status": "NO_EVIDENCE" if regression else "PROVEN",
+            "status": evidence_status,
             "reason": (
                 "lower_source_observation_retained_below_station_day_high_water"
-                if regression else "same_station_day_high_water_monotonic"
+                if regression
+                else "high_water_source_identity_unproven"
+                if exact_identity_required and first_seen_status != "PROVEN"
+                else "same_station_day_high_water_monotonic"
             ),
             "station": station,
             "settlement_station": settlement_station,

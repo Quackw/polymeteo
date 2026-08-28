@@ -2597,7 +2597,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "8b296f427d7398d9884f5c22fb2137af2d3395180f742c38fb4926f163d23cfb"
+      "sha256": "5ae049a3fe62a6c799d812321172371faf10b7f3b72d88090a9b6f2efab28bed"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",
@@ -2605,7 +2605,7 @@
     },
     {
       "path": "work/capture_us_official_sources.py",
-      "sha256": "fc57e3de36284e7cc678bfb13ab63c42ca22bdceecea9b20e7fce4f907b54e88"
+      "sha256": "90cd2ab33094ddd2885b16b31eb253b22b4f51c6dbedadc01beff67b7aff9181"
     },
     {
       "path": "work/capture_weather_source_provenance_shadow.py",

@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c09a2fed4453da231b5728a29e31c1328c61a43a6135f348b2a9a3f6702e6138"
+      "sha256": "cfd15a459ed95291119c32a6f6460e12499163ea744ad27bdc2cc53fef79a327"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -333,7 +333,7 @@
     },
     {
       "path": "core/weather_market_source_contract.py",
-      "sha256": "64084b56dd725b817d24a7ec0a5e5d80e76da1586d825e507465bd3a929b8308"
+      "sha256": "5bae4493aad624455959b554b6055902abe1a180ac9cfb933220064eb8f61dc3"
     },
     {
       "path": "deploy/bin/publish_compute_worker_manifest.py",
@@ -1878,7 +1878,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "8b296f427d7398d9884f5c22fb2137af2d3395180f742c38fb4926f163d23cfb"
+      "sha256": "5ae049a3fe62a6c799d812321172371faf10b7f3b72d88090a9b6f2efab28bed"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",
@@ -1886,7 +1886,7 @@
     },
     {
       "path": "work/capture_us_official_sources.py",
-      "sha256": "fc57e3de36284e7cc678bfb13ab63c42ca22bdceecea9b20e7fce4f907b54e88"
+      "sha256": "90cd2ab33094ddd2885b16b31eb253b22b4f51c6dbedadc01beff67b7aff9181"
     },
     {
       "path": "work/capture_weather_source_provenance_shadow.py",
