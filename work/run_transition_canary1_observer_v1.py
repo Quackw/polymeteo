@@ -222,6 +222,27 @@ def run(
         ), (int, float))
     ]
     latency_over_sla = [value for value in measured_latencies if value > 300]
+    latency_boundary = boundary.get("causal_latency_evaluation_boundary") or {}
+    latency_activated = parse_time(latency_boundary.get("activated_at_utc"))
+    post_boundary_latency_cards = [
+        row for row in current_cards
+        if latency_activated is not None
+        and (parse_time((row.get("causal_timing") or {}).get(
+            "source_first_seen_at_utc"
+        )) or activated) >= latency_activated
+        and isinstance((row.get("causal_timing") or {}).get(
+            "source_first_seen_to_decision_seconds"
+        ), (int, float))
+    ]
+    post_boundary_latencies = [
+        float((row.get("causal_timing") or {})[
+            "source_first_seen_to_decision_seconds"
+        ])
+        for row in post_boundary_latency_cards
+    ]
+    post_boundary_over_sla = [
+        value for value in post_boundary_latencies if value > 300
+    ]
     cold_start_cards = [
         row for row in current_cards
         if row.get("cold_start_research_available") is True
@@ -265,6 +286,28 @@ def run(
         "causal_latency_status": (
             "BROKEN" if latency_over_sla else
             "PROVEN" if measured_latencies else "NEEDS_EVIDENCE"
+        ),
+        "causal_latency_evaluation_boundary_id": latency_boundary.get(
+            "boundary_id"
+        ),
+        "causal_latency_evaluation_boundary_utc": latency_boundary.get(
+            "activated_at_utc"
+        ),
+        "causal_latency_evaluation_basis": latency_boundary.get("basis"),
+        "pre_latency_boundary_measured_cards": (
+            len(measured_latencies) - len(post_boundary_latencies)
+        ),
+        "post_latency_boundary_measured_cards": len(post_boundary_latencies),
+        "post_latency_boundary_within_300s": sum(
+            value <= 300 for value in post_boundary_latencies
+        ),
+        "post_latency_boundary_over_300s": len(post_boundary_over_sla),
+        "post_latency_boundary_max_seconds": max(
+            post_boundary_latencies, default=None
+        ),
+        "post_latency_boundary_status": (
+            "BROKEN" if post_boundary_over_sla else
+            "PROVEN" if post_boundary_latencies else "NEEDS_EVIDENCE"
         ),
         "cold_start_research_card_count": len(cold_start_cards),
         "cold_start_research_probability_output_count": sum(

@@ -149,6 +149,32 @@ def test_causal_latency_over_five_minutes_is_red() -> None:
     ]
 
 
+def test_latency_health_uses_resource_boundary_without_hiding_history() -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    canary.update({
+        "causal_latency_status": "BROKEN",
+        "causal_latency_over_300s": 7,
+        "causal_latency_evaluation_boundary_id": "resource-priority-boundary",
+        "post_latency_boundary_measured_cards": 1,
+        "post_latency_boundary_over_300s": 0,
+        "post_latency_boundary_status": "PROVEN",
+    })
+    report = build_report(
+        contract=contract(row("RKPK", "NOAA_WRH", "C")),
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+        target_date="2026-08-27",
+        frozen_profiles=profiles("RKPK"),
+    )
+
+    assert report["health"] == "GREEN"
+    assert report["summary"]["canary_causal_latency_over_300s"] == 0
+    assert report["summary"]["canary_historical_latency_over_300s"] == 7
+    assert report["summary"]["canary_post_boundary_measured_cards"] == 1
+
+
 def test_default_preflight_checks_today_and_tomorrow(monkeypatch) -> None:
     bridge, canary, topology, identity = proven_runtime()
     current = row("RKPK", "NOAA_WRH", "C")

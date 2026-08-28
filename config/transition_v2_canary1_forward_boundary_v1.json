@@ -2,6 +2,12 @@
   "schema_version": "transition_v2_canary1_forward_boundary_v1",
   "boundary_id": "TRANSITION_MULTISTEP_DELIVERY_V1_20260828T042000Z",
   "activated_at_utc": "2026-08-28T04:20:00Z",
+  "causal_latency_evaluation_boundary": {
+    "boundary_id": "TRANSITION_DELIVERY_RESOURCE_PRIORITY_V1_20260828T064701Z",
+    "activated_at_utc": "2026-08-28T06:47:01Z",
+    "basis": "source_first_seen_at_utc",
+    "historical_breaches_preserved": true
+  },
   "scope": "READ_ONLY_NATURAL_CANARY1_COLLECTION",
   "historical_cases_counted": false,
   "economic_action": "NONE",

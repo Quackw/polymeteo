@@ -130,6 +130,75 @@ def test_new_boundary_does_not_count_old_boundary_cards(tmp_path: Path) -> None:
     assert report["latest_cards"] == []
 
 
+def test_latency_boundary_preserves_old_breach_but_grades_only_new_events(
+    tmp_path: Path,
+) -> None:
+    boundary_path = tmp_path / "boundary.json"
+    _write(boundary_path, {
+        "schema_version": "transition_v2_canary1_forward_boundary_v1",
+        "boundary_id": "collection-boundary",
+        "activated_at_utc": "2026-08-28T04:20:00Z",
+        "causal_latency_evaluation_boundary": {
+            "boundary_id": "resource-priority-boundary",
+            "activated_at_utc": "2026-08-28T06:47:01Z",
+            "basis": "source_first_seen_at_utc",
+        },
+        "safety": {"decision_influence": False, "paper_entry_allowed": False},
+    })
+    cards = [
+        {
+            "schema_version": "transition_v2_canary1_card_v2",
+            "canary_card_id": "old-slow",
+            "shadow_observation_id": "old-slow-observation",
+            "forward_boundary_id": "collection-boundary",
+            "causal_timing": {
+                "source_first_seen_at_utc": "2026-08-28T06:30:00Z",
+                "source_first_seen_to_decision_seconds": 900,
+            },
+        },
+        {
+            "schema_version": "transition_v2_canary1_card_v2",
+            "canary_card_id": "new-fast",
+            "shadow_observation_id": "new-fast-observation",
+            "forward_boundary_id": "collection-boundary",
+            "causal_timing": {
+                "source_first_seen_at_utc": "2026-08-28T06:50:00Z",
+                "source_first_seen_to_decision_seconds": 120,
+            },
+        },
+    ]
+    card_journal = tmp_path / "cards.jsonl"
+    card_journal.write_text(
+        "".join(json.dumps(row) + "\n" for row in cards), encoding="utf-8"
+    )
+    for name, value in (
+        ("registry.json", registry_with_value_policy()),
+        ("execution.json", execution_contract()),
+        ("policy.json", value_policy()),
+    ):
+        _write(tmp_path / name, value)
+
+    report = run(
+        bundle_roots=[tmp_path / "captures"],
+        receipt_journal=tmp_path / "missing-receipts.jsonl",
+        registry_path=tmp_path / "registry.json",
+        execution_contract_path=tmp_path / "execution.json",
+        value_policy_path=tmp_path / "policy.json",
+        boundary_path=boundary_path,
+        weather_journal_path=tmp_path / "weather.jsonl",
+        card_journal_path=card_journal,
+        report_path=tmp_path / "latest.json",
+        recorded_at_utc="2026-08-28T07:00:00Z",
+    )
+
+    assert report["causal_latency_over_300s"] == 1
+    assert report["pre_latency_boundary_measured_cards"] == 1
+    assert report["post_latency_boundary_measured_cards"] == 1
+    assert report["post_latency_boundary_within_300s"] == 1
+    assert report["post_latency_boundary_over_300s"] == 0
+    assert report["post_latency_boundary_status"] == "PROVEN"
+
+
 def test_rewritten_preboundary_atomic_bundle_is_not_a_delivery_gap(
     tmp_path: Path,
 ) -> None:

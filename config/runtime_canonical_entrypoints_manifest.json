@@ -2284,7 +2284,7 @@
     },
     {
       "path": "work/build_transition_source_fleet_health_v1.py",
-      "sha256": "cf8ce324d688a891064c48dc38ef923b9acf51982cb7ad3a337dced53c4a77f6"
+      "sha256": "4acd5d59f552fa1eb8becd1c3efe18ca25757b87e9a573922feb9796834685c2"
     },
     {
       "path": "work/build_unified_opportunity_lifecycle_v2.py",
@@ -2692,7 +2692,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "26653aed119538f22dfe473fa15de70fb936b6d78f6cbc71d14001652faa0a74"
+      "sha256": "731cf2df180d524c32530eaf5b8a08913d7b4f0e40666e15e084d34caa32b782"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",

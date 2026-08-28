@@ -43,7 +43,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "ec579ecf5c76b73a9237a22bc82a3810182377529a4493d0024f341bd3c1b8de"
+      "sha256": "2872b88aefdf34fcd47a0056c14def14984c63bec349c805339b48a998749904"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -91,7 +91,7 @@
     },
     {
       "path": "config/transition_v2_canary1_forward_boundary_v1.json",
-      "sha256": "befed4fe3ac7d89b2417d1ce1383d372acd397bcd81197682b35140a741e3414"
+      "sha256": "b109075a82493bcd9631cfd981fe4a2dc13b704ac05a45b6d1cc6f3010127bd0"
     },
     {
       "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
@@ -1595,7 +1595,7 @@
     },
     {
       "path": "work/build_transition_source_fleet_health_v1.py",
-      "sha256": "cf8ce324d688a891064c48dc38ef923b9acf51982cb7ad3a337dced53c4a77f6"
+      "sha256": "4acd5d59f552fa1eb8becd1c3efe18ca25757b87e9a573922feb9796834685c2"
     },
     {
       "path": "work/build_us_range_flip_radar.py",
@@ -1943,7 +1943,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "26653aed119538f22dfe473fa15de70fb936b6d78f6cbc71d14001652faa0a74"
+      "sha256": "731cf2df180d524c32530eaf5b8a08913d7b4f0e40666e15e084d34caa32b782"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",

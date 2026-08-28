@@ -284,7 +284,14 @@ def build_report(
     bridge_binding_proven = bridge.get("source_contract_path") == EXPECTED_SOURCE_CONTRACT
     bridge_gaps = int(bridge.get("intake_delivery_gaps") or 0)
     canary_gaps = int(canary.get("delivery_gaps") or 0)
-    canary_latency_over_sla = int(canary.get("causal_latency_over_300s") or 0)
+    canary_historical_latency_over_sla = int(
+        canary.get("causal_latency_over_300s") or 0
+    )
+    latency_boundary_id = canary.get("causal_latency_evaluation_boundary_id")
+    canary_latency_over_sla = int((
+        canary.get("post_latency_boundary_over_300s")
+        if latency_boundary_id else canary_historical_latency_over_sla
+    ) or 0)
     runtime_topology_proven = topology.get("status") == "PROVEN"
     runtime_identity_proven = identity.get("status") == "PROVEN"
     hard_failures: list[str] = []
@@ -348,7 +355,17 @@ def build_report(
             "bridge_intake_delivery_gaps": bridge_gaps,
             "canary_delivery_gaps": canary_gaps,
             "canary_causal_latency_over_300s": canary_latency_over_sla,
-            "canary_causal_latency_status": canary.get("causal_latency_status"),
+            "canary_causal_latency_status": (
+                canary.get("post_latency_boundary_status")
+                if latency_boundary_id else canary.get("causal_latency_status")
+            ),
+            "canary_causal_latency_boundary_id": latency_boundary_id,
+            "canary_post_boundary_measured_cards": int(
+                canary.get("post_latency_boundary_measured_cards") or 0
+            ),
+            "canary_historical_latency_over_300s": (
+                canary_historical_latency_over_sla
+            ),
             "duplicate_station_days": len(duplicate_keys),
             "dates_checked": {
                 value: sum(row["local_date"] == value for row in market_rows)
