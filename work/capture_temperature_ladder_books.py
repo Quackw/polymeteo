@@ -2516,9 +2516,36 @@ def enforce_monotonic_aviation_max(
             and not prior.get("high_water_source_observation_id")
             and context.get("source_first_seen_status") == "PROVEN"
         )
+        exact_identity_required = (
+            context.get("high_water_source_identity_required") is True
+        )
+        context_first_seen_time = parse_time(
+            context.get("source_first_seen_at_utc")
+        )
+        # A precise official row can arrive after a rounded day-state already
+        # retained the same numeric high water.  When the exact identity is
+        # explicitly required, allow the later equal-temperature observation
+        # to replace an invalid/legacy clock with a complete conservative
+        # receipt.  This is identity enrichment only: ``retained`` does not
+        # advance, so it cannot manufacture a new reached step.
+        refresh_exact_prior_identity = bool(
+            exact_identity_required
+            and prior_high_water is not None
+            and abs(source_reported - prior_high_water) <= 1e-9
+            and context.get("source_first_seen_status") == "PROVEN"
+            and context.get("source_observation_id")
+            and observation_time is not None
+            and context_first_seen_time is not None
+            and capture_time is not None
+            and observation_time <= context_first_seen_time <= capture_time
+        )
         high_water_observation_utc = (
             context.get("observation_utc")
-            if prior_high_water is None or source_reported > prior_high_water
+            if (
+                prior_high_water is None
+                or source_reported > prior_high_water
+                or refresh_exact_prior_identity
+            )
             else prior.get("high_water_observation_utc")
         )
         high_water_first_seen_at_utc = (
@@ -2527,6 +2554,7 @@ def enforce_monotonic_aviation_max(
                 prior_high_water is None
                 or source_reported > prior_high_water
                 or enrich_missing_prior_clock
+                or refresh_exact_prior_identity
             )
             else prior.get("high_water_first_seen_at_utc")
         )
@@ -2536,6 +2564,7 @@ def enforce_monotonic_aviation_max(
                 prior_high_water is None
                 or source_reported > prior_high_water
                 or enrich_missing_prior_clock
+                or refresh_exact_prior_identity
             )
             else prior.get("high_water_source_observation_id")
         )
@@ -2549,7 +2578,6 @@ def enforce_monotonic_aviation_max(
             and high_water_source_observation_id
             else "NO_EVIDENCE"
         )
-        exact_identity_required = context.get("high_water_source_identity_required") is True
         evidence_status = (
             "NO_EVIDENCE"
             if regression or (exact_identity_required and first_seen_status != "PROVEN")

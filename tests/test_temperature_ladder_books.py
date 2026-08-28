@@ -1728,6 +1728,56 @@ def test_existing_high_water_does_not_take_clock_from_later_equal_temperature():
     assert evidence["high_water_source_observation_id"] is None
 
 
+def test_required_exact_identity_can_refresh_later_equal_high_water_without_advance():
+    row = {
+        "icao": "KDAL",
+        "local_date": "2026-08-28",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-28T19:30:52+00:00",
+            "market_source_contract_v10": {
+                "market_station": "KDAL",
+                "settlement_station": "KDAL",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "KDAL",
+                    "current_temp_c": 38.0,
+                    "running_daily_max_c": 38.0,
+                    "observation_utc": "2026-08-28T19:10:00+00:00",
+                    "source_first_seen_at_utc": "2026-08-28T19:26:57+00:00",
+                    "source_observation_id": "nws-1910-38.0",
+                    "source_first_seen_status": "PROVEN",
+                    "high_water_source_identity_required": True,
+                },
+            },
+        },
+    }
+    previous = {
+        "KDAL|2026-08-28": {
+            "station": "KDAL",
+            "local_date": "2026-08-28",
+            "retained_station_day_high_water_c": 38.0,
+            "high_water_observation_utc": "2026-08-28T18:53:00+00:00",
+            "high_water_first_seen_at_utc": "2026-08-28T18:56:53+00:00",
+            "high_water_source_observation_id": "legacy-rounded-1853-38",
+            "high_water_first_seen_status": "NO_EVIDENCE",
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        }
+    }
+
+    updated = MODULE.enforce_monotonic_aviation_max([row], previous)
+    evidence = row["weather_facts"]["same_station_aviation_high_water_evidence"]
+
+    assert evidence["previous_station_day_high_water_c"] == 38.0
+    assert evidence["retained_station_day_high_water_c"] == 38.0
+    assert evidence["high_water_observation_utc"] == "2026-08-28T19:10:00+00:00"
+    assert evidence["high_water_first_seen_at_utc"] == "2026-08-28T19:26:57+00:00"
+    assert evidence["high_water_source_observation_id"] == "nws-1910-38.0"
+    assert evidence["high_water_first_seen_status"] == "PROVEN"
+    assert evidence["status"] == "PROVEN"
+    assert updated["KDAL|2026-08-28"]["retained_station_day_high_water_c"] == 38.0
+
+
 def test_source_contract_change_is_part_of_journal_signature():
     base = {
         "fetch_status": "ok",
