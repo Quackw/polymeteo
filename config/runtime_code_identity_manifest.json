@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "a7154def3a3386dfc6b1afe698afecf7df127a4ece81ac10db358795d0e61730"
+      "sha256": "43525dff535e58fc03b19fac9267bad5ad5bc467c8741b0876b2568c6be409b9"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -60,6 +60,10 @@
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
       "sha256": "abfc944aac8a97b2125daef300c73a7c2152118ade97cdcabb31ebb65de1b8fc"
+    },
+    {
+      "path": "config/server174_edge_lab_remote_compute_identity_v1.json",
+      "sha256": "263e544f5dd2296e330480743aef7d5104f92a21c0078eecce4ee09cda840c92"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",
@@ -381,6 +385,14 @@
       "sha256": "d66042ce74e1e1a77cdf5846e57d11db34ed23840ab7f8472be39459df6366c0"
     },
     {
+      "path": "deploy/systemd/polymeteo-edge-lab-remote-compute-v1.service",
+      "sha256": "f74122099727c347356f23e025732a16a73d8761991290c9e16ca1edaa1abb11"
+    },
+    {
+      "path": "deploy/systemd/polymeteo-edge-lab-remote-compute-v1.timer",
+      "sha256": "42f70dc6ea50e0b909701ce3f01940b5b7ad7786436d6cb01cc8c3b5603ae8cc"
+    },
+    {
       "path": "deploy/systemd/polymeteo-new-tech-noaa-hgefs-v1.service",
       "sha256": "e1330afd3804b945fca875190336beb9b1cfba2ee9f1c69d792b277fd9b73785"
     },
@@ -539,6 +551,26 @@
       "installed_path": "/etc/systemd/system/weather-early-tail-value-shadow-v1.timer",
       "path": "deploy/systemd/weather-early-tail-value-shadow-v1.timer",
       "sha256": "2cf90e95fbd83a60d99c32be3734582e0bd368cf550eb0942ad07650aab77809"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-remote-pull-v1.service",
+      "path": "deploy/systemd/weather-edge-lab-remote-pull-v1.service",
+      "sha256": "80f76a1997c377a5e57bfb64c6d1ca150a6e38b0583673613212f59ad144c27c"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-remote-pull-v1.timer",
+      "path": "deploy/systemd/weather-edge-lab-remote-pull-v1.timer",
+      "sha256": "ef2edca630eaf6d48054b8322261bf8450aaf9c97c1e38e83c77f58792948548"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-remote-request-v1.service",
+      "path": "deploy/systemd/weather-edge-lab-remote-request-v1.service",
+      "sha256": "835a2011f6bf521d7ec1168a2cb11cd629ae5c301015a868b0e12b2d8c55f457"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-remote-request-v1.timer",
+      "path": "deploy/systemd/weather-edge-lab-remote-request-v1.timer",
+      "sha256": "21ee9583a0367944c4dd2109fee2869e57e4adade91e0d24cf4f9d2b356913c5"
     },
     {
       "path": "deploy/systemd/weather-edge-lab.timer",
@@ -1372,6 +1404,10 @@
       "installed_path": "/opt/weather-hunt/new-chat/scripts/post_peak_upper_no_timing_price_v1.py",
       "path": "scripts/post_peak_upper_no_timing_price_v1.py",
       "sha256": "b042fcdbc00763435287942adbf6d163fbd6942eb7cdb0e8fcfe8f35ec5f2541"
+    },
+    {
+      "path": "scripts/remote_shadow_edge_lab_v1.py",
+      "sha256": "71f4d30133d556349ef40286139df2757b08f83d42d003d8bfff2ead5bf49ea5"
     },
     {
       "path": "scripts/resource_growth_radar.py",

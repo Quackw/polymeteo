@@ -14,6 +14,10 @@ MODULE = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
 SPEC.loader.exec_module(MODULE)
 
+SERVER174_IDENTITY = (
+    ROOT / "config" / "server174_edge_lab_remote_compute_identity_v1.json"
+)
+
 
 def unit(name: str) -> str:
     return (ROOT / "deploy" / "systemd" / name).read_text(encoding="utf-8")
@@ -151,3 +155,21 @@ def test_scheduled_canary_phases_do_not_overlap() -> None:
     assert "OnCalendar=*:21,51" in unit("weather-edge-lab-remote-request-v1.timer")
     assert "OnCalendar=*:23,53" in unit("polymeteo-edge-lab-remote-compute-v1.timer")
     assert "OnCalendar=*:25,55" in unit("weather-edge-lab-remote-pull-v1.timer")
+
+
+def test_server174_identity_manifest_covers_compute_runtime() -> None:
+    manifest = json.loads(SERVER174_IDENTITY.read_text(encoding="utf-8"))
+    entries = {row["path"]: row for row in manifest["entries"]}
+
+    assert manifest["mode"] == "paper_shadow_canary"
+    assert manifest["safety"]["decision_influence"] is False
+    assert set(entries) == {
+        "scripts/remote_shadow_edge_lab_v1.py",
+        "deploy/systemd/polymeteo-edge-lab-remote-compute-v1.service",
+        "deploy/systemd/polymeteo-edge-lab-remote-compute-v1.timer",
+    }
+    for relative, row in entries.items():
+        assert MODULE.sha256_file(ROOT / relative) == row["sha256"]
+        assert row["installed_path"].startswith(
+            ("/opt/polymeteo_executor/", "/etc/systemd/system/")
+        )

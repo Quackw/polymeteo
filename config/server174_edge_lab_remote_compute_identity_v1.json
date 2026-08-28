@@ -1,0 +1,32 @@
+{
+  "canonical_base_commit": "3669253b",
+  "entries": [
+    {
+      "installed_path": "/opt/polymeteo_executor/scripts/remote_shadow_edge_lab_v1.py",
+      "path": "scripts/remote_shadow_edge_lab_v1.py",
+      "sha256": "71f4d30133d556349ef40286139df2757b08f83d42d003d8bfff2ead5bf49ea5"
+    },
+    {
+      "installed_path": "/etc/systemd/system/polymeteo-edge-lab-remote-compute-v1.service",
+      "path": "deploy/systemd/polymeteo-edge-lab-remote-compute-v1.service",
+      "sha256": "f74122099727c347356f23e025732a16a73d8761991290c9e16ca1edaa1abb11"
+    },
+    {
+      "installed_path": "/etc/systemd/system/polymeteo-edge-lab-remote-compute-v1.timer",
+      "path": "deploy/systemd/polymeteo-edge-lab-remote-compute-v1.timer",
+      "sha256": "42f70dc6ea50e0b909701ce3f01940b5b7ad7786436d6cb01cc8c3b5603ae8cc"
+    }
+  ],
+  "manifest_id": "server174-edge-lab-remote-compute-v1-20260828",
+  "mode": "paper_shadow_canary",
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  },
+  "schema_version": "runtime_code_identity_manifest_v1"
+}
