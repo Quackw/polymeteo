@@ -15,6 +15,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "outputs"
+LEGACY_B06_CONFIG = ROOT / "config" / "b06_legacy_retirement_v1.json"
 
 # This is a measurement policy, not a trading policy. It makes the combined
 # view reproducible when several research lanes observe the same token.
@@ -282,7 +283,67 @@ def load_rows(path: Path) -> list[dict[str, Any]]:
     return [row for row in rows if isinstance(row, dict)]
 
 
-def collect(out: Path, date: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def canonical_sha256(value: Any) -> str:
+    encoded = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def load_legacy_b06_sources(
+    out: Path, date: str, config_path: Path = LEGACY_B06_CONFIG,
+) -> list[tuple[str, str, list[dict[str, Any]]]] | None:
+    """Return sealed B06 rows, or None when retirement is not configured.
+
+    A configured-but-missing receipt is a hard failure.  Falling back to live
+    B06 producers after the retirement boundary would silently reopen the old
+    experiment and make historical PnL mutable again.
+    """
+    if not config_path.exists():
+        return None
+    config = read_json(config_path)
+    if config.get("schema_version") != "b06_legacy_retirement_v1":
+        raise ValueError("B06 retirement config schema mismatch")
+    relative = Path(str(config.get("receipt_relative_path") or ""))
+    if not relative.parts or relative.is_absolute() or ".." in relative.parts:
+        raise ValueError("B06 receipt path is unsafe")
+    path = out / relative
+    if not path.exists():
+        if config.get("receipt_required") is True:
+            raise FileNotFoundError(f"required B06 legacy receipt missing: {path}")
+        return None
+    receipt = read_json(path)
+    if receipt.get("schema_version") != "b06_legacy_receipt_v1":
+        raise ValueError("B06 legacy receipt schema mismatch")
+    if receipt.get("generation_id") != config.get("generation_id"):
+        raise ValueError("B06 legacy receipt generation mismatch")
+    sources = receipt.get("sources")
+    if not isinstance(sources, list):
+        raise ValueError("B06 legacy receipt sources missing")
+    body = {
+        key: value for key, value in receipt.items()
+        if key not in {"receipt_payload_sha256", "sealed_at_utc"}
+    }
+    if canonical_sha256(body) != receipt.get("receipt_payload_sha256"):
+        raise ValueError("B06 legacy receipt payload hash mismatch")
+    result: list[tuple[str, str, list[dict[str, Any]]]] = []
+    for source in sources:
+        if not isinstance(source, dict) or source.get("date") != date:
+            continue
+        rows = [dict(row) for row in source.get("rows", []) if isinstance(row, dict)]
+        if canonical_sha256(rows) != source.get("rows_sha256"):
+            raise ValueError("B06 legacy receipt rows hash mismatch")
+        result.append((
+            str(source.get("cohort") or ""),
+            str(source.get("source_file") or ""),
+            rows,
+        ))
+    return result
+
+
+def collect(
+    out: Path, date: str, legacy_b06_config: Path | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     sources = [
         ("causal_candidate", f"weather_causal_candidates_{date}.json", None),
         ("source_lag", f"weather_source_lag_causal_{date}.json", None),
@@ -330,16 +391,24 @@ def collect(out: Path, date: str) -> tuple[list[dict[str, Any]], list[dict[str, 
             group = fact_pair_group(row, "fact_confirmed_pair_replay.json")
             if group:
                 groups.append(group)
-    b06_name = f"b06_source_lag_recovery_{date}.json"
-    for row in load_rows(out / b06_name):
-        group = b06_group(row, b06_name)
-        if group:
-            groups.append(group)
-    wu_name = f"wu_only_lag_shadow_{date}.json"
-    for row in load_rows(out / wu_name):
-        group = b06_group(row, wu_name, "b06_wu_only_lag")
-        if group:
-            groups.append(group)
+    retirement_config = legacy_b06_config
+    if retirement_config is None and out.resolve() == OUT.resolve():
+        retirement_config = LEGACY_B06_CONFIG
+    legacy_sources = (
+        load_legacy_b06_sources(out, date, retirement_config)
+        if retirement_config is not None else None
+    )
+    if legacy_sources is None:
+        legacy_sources = [
+            ("b06_source_lag", f"b06_source_lag_recovery_{date}.json", load_rows(out / f"b06_source_lag_recovery_{date}.json")),
+            ("b06_wu_only_lag", f"wu_only_lag_shadow_{date}.json", load_rows(out / f"wu_only_lag_shadow_{date}.json")),
+        ]
+    for cohort, source_name, rows in legacy_sources:
+        strategy = "b06_wu_only_lag" if cohort == "b06_wu_only_lag" else "b06_source_lag"
+        for row in rows:
+            group = b06_group(row, source_name, strategy)
+            if group:
+                groups.append(group)
     event_name = f"wu_event_lag_shadow_{date}.json"
     for row in load_rows(out / event_name):
         if row.get("evidence_invalidated") or str(row.get("status") or "").startswith("invalidated_"):

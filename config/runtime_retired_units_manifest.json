@@ -31,6 +31,15 @@
       "archive_bytes": 77018637,
       "archive_file_count": 6,
       "archive_tree_sha256": "25e87e847ba6b45b898b0399b8172e158bccf05a4b9f8416b204f87a870e6722"
+    },
+    {
+      "timer": "weather-b06-source-lag-shadow.timer",
+      "service": "weather-b06-source-lag-shadow.service",
+      "retired_at_utc": "2026-08-28T09:30:00+00:00",
+      "reason": "B-series dependency audit proved no direct Transition V2 or paper/economy consumer; legacy B06 and WU-only cohorts are sealed into an immutable receipt and B11 source alignment is replaced by the exact published event-source contract",
+      "history_preserved": true,
+      "receipt_generation_id": "B06_LEGACY_RETIREMENT_20260828T093000Z",
+      "forward_b06_admissions_allowed": false
     }
   ],
   "safety": {

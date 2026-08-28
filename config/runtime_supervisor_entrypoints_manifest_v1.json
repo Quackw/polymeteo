@@ -69,7 +69,7 @@
         },
         {
           "path": "work/build_settlement_source_alignment_audit.py",
-          "sha256": "8a0ab28345be73e244d376e49be00b7601658447af06f4884b2beff0a86198ab"
+          "sha256": "078dbf479258efe5bf8aca775bc49d4cf15d5396c072f0994aa3277c662f92d4"
         },
         {
           "path": "work/build_source_review_paper_candidates.py",

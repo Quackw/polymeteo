@@ -58,6 +58,9 @@ SERVER68_CLOSURE = {
     "work/build_operator_paper_portfolio_v1.py",
     "work/build_priority_city_comparison.py",
     "work/build_strategy_ledger.py",
+    "work/build_b06_legacy_receipt_v1.py",
+    "work/report_b06_retired_v1.py",
+    "work/build_settlement_source_alignment_audit.py",
     "work/build_us_range_flip_radar.py",
     "work/build_weather_dynamics_research.py",
     "work/build_weather_strategy_arbiter.py",
@@ -98,6 +101,7 @@ SERVER68_CLOSURE = {
 }
 
 SERVER68_SCHEDULER_CLOSURE = {
+    "config/b06_legacy_retirement_v1.json",
     "config/operational_edge_shadow_v1.json",
     "config/source_lead_shadow_v1.json",
     "config/station_model_calibration_run_matched_v1/manifest.json",
@@ -160,6 +164,7 @@ SERVER68_SCHEDULER_CLOSURE = {
     "deploy/systemd/weather-transition-source-fleet-health-v1.timer",
     "deploy/systemd/polymeteo-deadman-68.service",
     "deploy/systemd/weather-edge-lab.timer",
+    "deploy/bin/run_serialized_weather_analysis.py",
 }
 
 

@@ -1,0 +1,16 @@
+{
+  "schema_version": "b06_legacy_retirement_v1",
+  "generation_id": "B06_LEGACY_RETIREMENT_20260828T093000Z",
+  "receipt_relative_path": "b06_legacy_receipts_v1/B06_LEGACY_RETIREMENT_20260828T093000Z/receipt.json",
+  "receipt_required": true,
+  "forward_b06_admissions_allowed": false,
+  "safety": {
+    "paper_only": true,
+    "history_preserved": true,
+    "historical_pnl_rewritten": false,
+    "telegram_sent": false,
+    "orders_sent": false,
+    "risk_changed": false,
+    "live_changed": false
+  }
+}

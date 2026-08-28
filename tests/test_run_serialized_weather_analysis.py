@@ -2,6 +2,8 @@ import fcntl
 import importlib.util
 from pathlib import Path
 
+import pytest
+
 
 MODULE_PATH = (
     Path(__file__).parents[1]
@@ -43,3 +45,13 @@ def test_causal_task_only_runs_its_own_two_reports():
         ("work/build_causal_candidate_journal.py",),
         ("work/build_cheap_exact_yes_cohort.py",),
     )
+
+
+def test_b06_route_is_retirement_status_only():
+    assert MODULE.TASKS["b06_route"] == (("work/report_b06_retired_v1.py",),)
+
+
+def test_task_closure_fails_before_partial_execution(tmp_path, monkeypatch):
+    monkeypatch.setattr(MODULE, "ROOT", tmp_path)
+    with pytest.raises(FileNotFoundError, match="missing runtime dependencies"):
+        MODULE.validate_task_closure("b06_route")

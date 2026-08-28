@@ -15,7 +15,12 @@ ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path.cwd()))
 OUT = ROOT / "outputs"
 RUN_DATE = datetime.now().astimezone().date().isoformat()
 HKO_JSON = OUT / "hko_official_temperature_latest.json"
-B11_CONFIG_JSON = ROOT / "config" / "b11_provisional_official_floor.json"
+EVENT_SOURCE_CONTRACT_JSON = Path(
+    os.environ.get(
+        "WEATHER_SETTLEMENT_SOURCE_CONTRACT_PATH",
+        "/opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json",
+    )
+)
 OUT_CSV = OUT / f"settlement_source_alignment_audit_{RUN_DATE}.csv"
 OUT_JSON = OUT / f"settlement_source_alignment_audit_{RUN_DATE}.json"
 OUT_MD = OUT / f"settlement_source_alignment_audit_{RUN_DATE}.md"
@@ -30,6 +35,7 @@ FIELDS = [
     "settlement_unit", "settlement_precision", "settlement_revision_cutoff",
     "trajectory_role", "trajectory_product", "trajectory_field", "trajectory_unit",
     "trajectory_precision", "forecast_role", "decision_permission",
+    "event_slug", "event_contract_hash", "event_contract_identity_status",
 ]
 
 
@@ -55,40 +61,68 @@ def read_json(path: Path) -> dict[str, Any]:
     return payload if isinstance(payload, dict) else {}
 
 
-def supplement_official_contracts(
-    officials: list[dict[str, str]], config: dict[str, Any], run_date: str
+def provider_name(family: Any) -> str:
+    normalized = str(family or "").upper()
+    if normalized == "NOAA_WRH":
+        return "NOAA"
+    if normalized in {"WU", "WUNDERGROUND"}:
+        return "Wunderground"
+    if normalized in {"HKO", "HONG_KONG_OBSERVATORY"}:
+        return "Hong Kong Observatory"
+    return normalized
+
+
+def officials_from_event_contract(
+    payload: dict[str, Any], run_date: str,
 ) -> list[dict[str, str]]:
-    """Add explicit reviewed contracts that are not yet emitted upstream."""
-    result = list(officials)
-    known = {str(row.get("station") or "").upper() for row in result}
-    stations = config.get("stations") if isinstance(config.get("stations"), dict) else {}
-    for station, spec in stations.items():
-        station = str(station).upper()
-        if station in known or not isinstance(spec, dict) or spec.get("enabled") is not True:
+    """Project the exact published event contract into the legacy report shape.
+
+    No station-level or B11 fallback is allowed: a missing/ambiguous contract
+    must remain visible as missing evidence instead of changing provider.
+    """
+    if payload.get("publication_status") != "PUBLISHED":
+        raise ValueError("event source contract is not published")
+    rows = payload.get("rows")
+    if not isinstance(rows, list):
+        raise ValueError("event source contract rows missing")
+    result: list[dict[str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for raw in rows:
+        if not isinstance(raw, dict) or str(raw.get("local_date") or "") != run_date:
             continue
+        station = str(raw.get("icao") or "").upper()
+        event_slug = str(raw.get("event_slug") or "")
+        key = (station, run_date, event_slug)
+        if not station or not event_slug or key in seen:
+            continue
+        seen.add(key)
+        identity_status = str(raw.get("settlement_identity_status") or "")
+        ready = raw.get("settlement_identity_ready") is True and identity_status == "MATCH"
         result.append({
             "station": station,
-            "city": str(spec.get("city") or station),
+            "city": str(raw.get("city") or station),
             "date": run_date,
-            "official_source_status": "confirmed",
-            "official_source_reason": "versioned B11 station contract; identity checked on every WU payload",
-            "official_provider": "Wunderground",
-            "official_resolution_station": station,
-            "official_resolution_source": f"https://www.wunderground.com/history/daily/cn/guangzhou/{station}",
-            "official_resolution_rule": "highest_temp_whole_degree_after_next_day_datapoint",
-            "official_source_checked_at_utc": "",
-            "official_source_url": "",
+            "official_source_status": "confirmed" if ready else "unproven",
+            "official_source_reason": "exact published event source contract",
+            "official_provider": provider_name(raw.get("polymarket_resolution_family")),
+            "official_resolution_station": str(
+                raw.get("declared_station_code")
+                or raw.get("configured_station_hint") or ""
+            ).upper(),
+            "official_resolution_source": str(raw.get("resolution_source_url") or ""),
+            "official_resolution_rule": " | ".join(
+                value for value in (
+                    str(raw.get("resolution_table_or_field") or ""),
+                    str(raw.get("finalization_rule") or ""),
+                ) if value
+            ),
+            "official_source_checked_at_utc": str(raw.get("contract_fetched_at_utc") or ""),
+            "official_source_url": str(raw.get("event_url") or ""),
+            "event_slug": event_slug,
+            "event_contract_hash": str(raw.get("contract_hash") or ""),
+            "event_contract_identity_status": identity_status,
         })
     return result
-
-
-def b11_evidence_by_station(run_date: str) -> dict[str, dict[str, Any]]:
-    payload = read_json(OUT / f"b11_provisional_official_floor_{run_date}.json")
-    return {
-        str(row.get("station") or "").upper(): row
-        for row in payload.get("rows", [])
-        if isinstance(row, dict) and row.get("station")
-    }
 
 
 def day_state_candidates() -> list[Path]:
@@ -233,7 +267,6 @@ def source_roles(
 
 def classify(
     official: dict[str, str], passport: dict[str, str], state: dict[str, Any], hko: dict[str, Any],
-    provisional: dict[str, Any] | None = None,
 ) -> dict[str, str]:
     station = str(official.get("station", "") or passport.get("station", "")).upper()
     official_station = str(official.get("official_resolution_station", "") or "").upper()
@@ -259,21 +292,6 @@ def classify(
         if hko_verified
         else observed_source or raw_source
     )
-    provisional = provisional or {}
-    provisional_source = provisional.get("source") if isinstance(provisional.get("source"), dict) else {}
-    provisional_identity = provisional_source.get("identity") if isinstance(provisional_source.get("identity"), dict) else {}
-    actual_ids = {str(value).upper() for value in provisional_identity.get("actual_obs_ids", [])}
-    expected_ids = {str(value).upper() for value in provisional_identity.get("expected_obs_ids", [])}
-    b11_identity_verified = (
-        provisional.get("date") == official.get("date")
-        and provisional.get("status") == "shadow_candidate_ready"
-        and station in actual_ids
-        and actual_ids == expected_ids
-        and str(provisional_source.get("official_provider") or "").lower() == "wunderground"
-    )
-    if b11_identity_verified:
-        effective_station = station
-        effective_source = "Wunderground provisional daily history (B11 identity-verified)"
     station_match = bool(official_station and effective_station == official_station)
     provider_match = (
         (official_provider.lower() == "wunderground" and "wu" in effective_source.lower())
@@ -289,7 +307,12 @@ def classify(
         "timeseries" in effective_text and "metar" not in effective_text
     )
 
-    if not official_station:
+    if official.get("event_contract_identity_status") != "MATCH":
+        status, severity, reason = (
+            "critical_event_source_contract_unproven", "critical",
+            "exact event source contract identity is not MATCH",
+        )
+    elif not official_station:
         status, severity, reason = "critical_missing_official_station", "critical", "нет official station в правилах"
     elif not effective_station and passport.get("observed_max_c") not in {None, ""}:
         status, severity, reason = (
@@ -340,30 +363,33 @@ def classify(
         "settlement_source": settlement_source,
         "resolution_rule": resolution_rule,
         "reason": reason,
+        "event_slug": official.get("event_slug", ""),
+        "event_contract_hash": official.get("event_contract_hash", ""),
+        "event_contract_identity_status": official.get(
+            "event_contract_identity_status", ""
+        ),
         **roles,
     }
 
 
-def build() -> tuple[list[dict[str, str]], dict[str, Any]]:
-    officials = supplement_official_contracts(
-        read_csv(latest("polymarket_official_source_check_*.csv")),
-        read_json(B11_CONFIG_JSON),
-        RUN_DATE,
-    )
+def build(
+    event_source_contract_path: Path = EVENT_SOURCE_CONTRACT_JSON,
+    run_date: str = RUN_DATE,
+) -> tuple[list[dict[str, str]], dict[str, Any]]:
+    event_contract = read_json(event_source_contract_path)
+    officials = officials_from_event_contract(event_contract, run_date)
     passports = {
         (row.get("station", ""), row.get("date", "")): row
         for row in read_csv(latest("weather_signal_passport_*.csv"))
     }
     states = read_best_day_state()
     hko = read_json(HKO_JSON)
-    provisional = b11_evidence_by_station(RUN_DATE)
     rows = [
         classify(
             row,
             passports.get((row.get("station", ""), row.get("date", "")), {}),
             states.get(row.get("station", ""), {}),
             hko,
-            provisional.get(str(row.get("station") or "").upper(), {}),
         )
         for row in officials
     ]
@@ -372,7 +398,7 @@ def build() -> tuple[list[dict[str, str]], dict[str, Any]]:
     summary = {
         "schema_version": 2,
         "generated_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
-        "date": RUN_DATE,
+        "date": run_date,
         "city_count": len(rows),
         "counts": dict(sorted(counts.items())),
         "source_role_counts": dict(sorted(role_counts.items())),
@@ -381,6 +407,11 @@ def build() -> tuple[list[dict[str, str]], dict[str, Any]]:
         "warning_count": sum(row["severity"] == "warning" for row in rows),
         "ok_count": sum(row["severity"] == "ok" for row in rows),
         "policy": "settlement truth, live trajectory and forecast evidence have separate permissions; critical station mismatches are quarantined",
+        "event_source_contract_path": str(event_source_contract_path),
+        "event_source_contract_publication_status": event_contract.get(
+            "publication_status"
+        ),
+        "b11_dependency": False,
     }
     return rows, summary
 

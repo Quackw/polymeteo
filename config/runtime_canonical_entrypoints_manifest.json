@@ -5,6 +5,10 @@
       "sha256": "bb711e81a2f255a1fbefdb7596d9b7102803343943e2a26b11f119883e381ea0"
     },
     {
+      "path": "config/b06_legacy_retirement_v1.json",
+      "sha256": "d5f615fb6d276bf620de55ec5869d8df99d5d3a1111acbc56edf3d941831cfe6"
+    },
+    {
       "path": "config/canonical_core_contracts_v1.json",
       "sha256": "33ecbca0a2cce1cc6d06d218fd1fceca50996356a6a21ff5184ea2ae390fedce"
     },
@@ -117,8 +121,12 @@
       "sha256": "54a00f1854f4c22055eaefcda09395772ad5a2e4e2a8988f1552990f4a7814dc"
     },
     {
+      "path": "config/runtime_retired_units_manifest.json",
+      "sha256": "c590d76fb63d999ee08a050190399f38abc056c30bbfe29497e65401b9648fe9"
+    },
+    {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "22cdfd2c73044e7f372360844cc700dbba066a0869e971b84f25ee0cfdf9e4b4"
+      "sha256": "abfc944aac8a97b2125daef300c73a7c2152118ade97cdcabb31ebb65de1b8fc"
     },
     {
       "path": "config/single_owner_lifecycle_v2.json",
@@ -410,7 +418,7 @@
     },
     {
       "path": "deploy/bin/run_serialized_weather_analysis.py",
-      "sha256": "73574eff28ceb986a17a70dcce6054236d02e7626cf99d0115d4d3909a2fb119"
+      "sha256": "ca1a5c0df38c4fe6edb55434a877e05742e1b3966e5a8d46b01c35b96467bc27"
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
@@ -1983,6 +1991,10 @@
       "sha256": "9f8711a448aa348cb46d7ff4bdd8b79d7c66e0dafa6063f6fce835e6473a570d"
     },
     {
+      "path": "work/build_b06_legacy_receipt_v1.py",
+      "sha256": "7a7ad2ce019c0823ec759649fb8e44db668a0362cfebfb93660db1de7488f696"
+    },
+    {
       "path": "work/build_bottom_entry_lab.py",
       "sha256": "56e50eb71e62ab2c6d3c9a2e9b2a1b2ea64f3ed7b8480213de5bbacc4a7a485f"
     },
@@ -2212,7 +2224,7 @@
     },
     {
       "path": "work/build_settlement_source_alignment_audit.py",
-      "sha256": "8a0ab28345be73e244d376e49be00b7601658447af06f4884b2beff0a86198ab"
+      "sha256": "078dbf479258efe5bf8aca775bc49d4cf15d5396c072f0994aa3277c662f92d4"
     },
     {
       "path": "work/build_single_owner_lifecycle_v2.py",
@@ -2256,7 +2268,7 @@
     },
     {
       "path": "work/build_strategy_ledger.py",
-      "sha256": "4db7d42427a087b7f691db3f5b163df42d58b07f200ac9484a11c28aa3daa4bc"
+      "sha256": "ea9c6380161c035bdb3fef6c69ba4986e99ee470ae8ccda25a47466d5ea51e11"
     },
     {
       "path": "work/build_telegram_portfolio_reconciliation.py",
@@ -2633,6 +2645,10 @@
     {
       "path": "work/refresh_wu_history_source_snapshot.py",
       "sha256": "9c3f2128bd4a1566aae1a701ca509b2e9541ca2d2a95a73918e72958a14b7c1f"
+    },
+    {
+      "path": "work/report_b06_retired_v1.py",
+      "sha256": "26b2401aeabeee842b73e5c2c69189141cde94adba3f8e9d425f51117b5ad901"
     },
     {
       "path": "work/run_canonical_event_ledger_snapshot_v1.py",
