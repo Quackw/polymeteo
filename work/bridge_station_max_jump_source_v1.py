@@ -1127,6 +1127,14 @@ def run_cycle(
         "noaa_station_days_seen": len(noaa_station_days_seen),
         "celsius_station_days_seen": len(celsius_station_days_seen),
         "fahrenheit_station_days_seen": len(fahrenheit_station_days_seen),
+        "fahrenheit_interval_route_boundary_id": (
+            FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID
+        ),
+        "fahrenheit_interval_route_status": (
+            "PROVEN"
+            if fahrenheit_station_days_seen and not intake_delivery_gaps
+            else "AWAITING_EVIDENCE"
+        ),
         "safety": dict(SAFETY),
     }
     atomic_json(state_path, state)

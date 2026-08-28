@@ -25,6 +25,9 @@ from core.event_source_authority_v1 import exact_event_source_authority
 
 
 SCHEMA_VERSION = "transition_source_fleet_health_v1"
+FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID = (
+    "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
+)
 EXPECTED_SOURCE_CONTRACT = (
     "/opt/weather-hunt/state/server68/outputs/"
     "settlement_source_identity_runtime_v1/latest.json"
@@ -79,7 +82,11 @@ def _closeout_kind(provider: str) -> str | None:
 
 
 def _route(
-    provider: str, unit: str, supported_providers: set[str],
+    provider: str,
+    unit: str,
+    supported_providers: set[str],
+    *,
+    fahrenheit_interval_route_proven: bool = False,
 ) -> tuple[str, str, str]:
     if provider == "NOAA_WRH" and unit == "C":
         return (
@@ -88,6 +95,12 @@ def _route(
             "dynamic_event_authority_to_station_max_jump_bridge",
         )
     if provider == "NOAA_WRH" and unit == "F":
+        if fahrenheit_interval_route_proven:
+            return (
+                "NOAA_WRH_F_MARKET_INTERVAL_TRANSITION_V2",
+                "SUPPORTED",
+                "proven_market_interval_roster_to_station_max_jump_bridge",
+            )
         return (
             "NOAA_WRH_F_RANGE_TRANSITION",
             "EXPLICIT_UNSUPPORTED",
@@ -182,6 +195,13 @@ def build_report(
         str(value).upper() for value in bridge.get("provider_routes_supported") or []
         if str(value)
     }
+    fahrenheit_interval_route_proven = bool(
+        bridge.get("fahrenheit_interval_route_boundary_id")
+        == FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID
+        and bridge.get("fahrenheit_interval_route_status") == "PROVEN"
+        and int(bridge.get("fahrenheit_station_days_seen") or 0) > 0
+        and int(bridge.get("intake_delivery_gaps") or 0) == 0
+    )
 
     for row in sorted(rows, key=lambda item: str(item.get("event_slug") or "")):
         station = str(row.get("icao") or "").upper()
@@ -217,7 +237,12 @@ def build_report(
         else:
             source_identity = "PROVEN"
             route, route_status, reason = _route(
-                provider, unit, supported_providers,
+                provider,
+                unit,
+                supported_providers,
+                fahrenheit_interval_route_proven=(
+                    fahrenheit_interval_route_proven
+                ),
             )
         provider_counts[provider] = provider_counts.get(provider, 0) + 1
         unit_counts[unit or "UNKNOWN"] = unit_counts.get(unit or "UNKNOWN", 0) + 1
@@ -375,6 +400,12 @@ def build_report(
             "bridge_intake_delivery_gaps": bridge_gaps,
             "provider_route_boundary_id": bridge.get(
                 "provider_route_boundary_id"
+            ),
+            "fahrenheit_interval_route_boundary_id": bridge.get(
+                "fahrenheit_interval_route_boundary_id"
+            ),
+            "fahrenheit_interval_route_status": bridge.get(
+                "fahrenheit_interval_route_status"
             ),
             "canary_delivery_gaps": canary_gaps,
             "canary_causal_latency_over_300s": canary_latency_over_sla,

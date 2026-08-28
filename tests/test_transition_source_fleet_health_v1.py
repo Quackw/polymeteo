@@ -112,6 +112,54 @@ def test_fahrenheit_and_separate_sources_are_visible_amber_not_silent() -> None:
     assert {item["station"] for item in report["market_rows"]} == {"KATL", "RCSS", "HKO"}
 
 
+def test_fahrenheit_route_is_supported_only_after_exact_runtime_proof() -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    bridge.update({
+        "fahrenheit_interval_route_boundary_id": (
+            "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
+        ),
+        "fahrenheit_interval_route_status": "PROVEN",
+        "fahrenheit_station_days_seen": 3,
+    })
+    report = build_report(
+        contract=contract(row("KATL", "NOAA_WRH", "F")),
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+        target_date="2026-08-27",
+        frozen_profiles=profiles("KATL"),
+    )
+    assert report["health"] == "GREEN"
+    assert report["summary"]["transition_routes_supported"] == 1
+    assert report["summary"]["transition_routes_explicit_unsupported"] == 0
+    assert report["market_rows"][0]["transition_route"] == (
+        "NOAA_WRH_F_MARKET_INTERVAL_TRANSITION_V2"
+    )
+
+
+def test_fahrenheit_route_does_not_promote_on_boundary_alone() -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    bridge.update({
+        "fahrenheit_interval_route_boundary_id": (
+            "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
+        ),
+        "fahrenheit_interval_route_status": "AWAITING_EVIDENCE",
+        "fahrenheit_station_days_seen": 0,
+    })
+    report = build_report(
+        contract=contract(row("KATL", "NOAA_WRH", "F")),
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+        target_date="2026-08-27",
+        frozen_profiles=profiles("KATL"),
+    )
+    assert report["health"] == "AMBER"
+    assert report["summary"]["transition_routes_explicit_unsupported"] == 1
+
+
 def test_deployed_provider_bridge_promotes_wu_and_hko_routes_to_supported() -> None:
     bridge, canary, topology, identity = proven_runtime()
     bridge["provider_routes_supported"] = ["NOAA_WRH", "WU", "HKO"]
