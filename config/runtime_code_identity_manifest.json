@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "5680c5fad326582434130b67134481e2bdf6e5b2609d74522af21c450867770f"
+      "sha256": "b141c87eecb209405a0adbe4c20453381150de2974f5305344489d88e1ae8a65"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "93547e5bfa39a8323b1579407fead0b494d45ad0e0d687e7463afd658482f933"
+      "sha256": "f15f9974c390f945c256b245b1bfb5eace5e69f9525cffe1dd1ec81b0d300317"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1470,7 +1470,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "cadc0ed18abb7e992375968dfdf8433cbf61c6569a2899ebb8f56660a72c2831"
+      "sha256": "54b1fc8515d6447c0373ff4583c911e57a494cfe3d9c024cc9129bc30f0ee8a9"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",

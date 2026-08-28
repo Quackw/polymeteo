@@ -144,6 +144,37 @@ def append_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
             handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
 
 
+def fahrenheit_forward_station_days_from_requests(
+    path: Path,
+) -> set[tuple[str, str]]:
+    """Recover durable forward route proof from immutable request receipts."""
+
+    station_days: set[tuple[str, str]] = set()
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError:
+        return station_days
+    with handle:
+        for line in handle:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(row, dict) or row.get("market_unit") != "F":
+                continue
+            first_seen = _time(row.get("source_first_seen_at_utc"))
+            station = str(row.get("station") or "").upper()
+            local_date = str(row.get("local_date") or "")
+            if (
+                first_seen is not None
+                and first_seen >= FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_UTC
+                and station
+                and local_date
+            ):
+                station_days.add((station, local_date))
+    return station_days
+
+
 def _sha256(value: Any) -> str:
     return hashlib.sha256(
         json.dumps(
@@ -882,7 +913,9 @@ def run_cycle(
     noaa_station_days_seen: set[tuple[str, str]] = set()
     celsius_station_days_seen: set[tuple[str, str]] = set()
     fahrenheit_station_days_seen: set[tuple[str, str]] = set()
-    fahrenheit_forward_station_days_seen: set[tuple[str, str]] = set()
+    fahrenheit_forward_station_days_seen = (
+        fahrenheit_forward_station_days_from_requests(requests)
+    )
     fahrenheit_preboundary_source_events = 0
     if payload.get("schema_version") != WEATHER_SCHEMA_VERSION:
         diagnostics.append({"status": "NO_EVIDENCE", "reason": "weather_schema_mismatch"})
@@ -1170,6 +1203,10 @@ def run_cycle(
         "fahrenheit_forward_station_days_seen": len(
             fahrenheit_forward_station_days_seen
         ),
+        "fahrenheit_forward_station_day_ids": [
+            f"{station}|{local_date}"
+            for station, local_date in sorted(fahrenheit_forward_station_days_seen)
+        ],
         "fahrenheit_interval_route_status": (
             "PROVEN"
             if fahrenheit_forward_station_days_seen and not intake_delivery_gaps

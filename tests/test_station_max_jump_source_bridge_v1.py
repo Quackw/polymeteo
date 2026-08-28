@@ -576,6 +576,31 @@ def test_fahrenheit_noaa_market_emits_exact_adjacent_interval_request(
     assert atomic.request_errors(
         request, datetime(2026, 8, 28, 14, 23, tzinfo=timezone.utc),
     ) == []
+    first_state = json.loads((tmp_path / "state.json").read_text())
+    assert first_state["fahrenheit_interval_route_status"] == "PROVEN"
+    assert first_state["fahrenheit_forward_station_day_ids"] == [
+        "KATL|2026-08-28"
+    ]
+
+    # A later generation without a new high-water must retain proof from the
+    # immutable request journal rather than regress the fleet route.
+    evidence["previous_station_day_high_water_c"] = 21.0
+    evidence["retained_station_day_high_water_c"] = 21.0
+    write_weather(weather, [row])
+    payload = json.loads(weather.read_text())
+    payload["captured_at_utc"] = "2026-08-28T14:27:00+00:00"
+    weather.write_text(json.dumps(payload))
+    bridge.run_cycle(
+        weather=weather,
+        requests=tmp_path / "requests.jsonl",
+        state_path=tmp_path / "state.json",
+        source_contract_path=contract_path,
+    )
+    second_state = json.loads((tmp_path / "state.json").read_text())
+    assert second_state["fahrenheit_interval_route_status"] == "PROVEN"
+    assert second_state["fahrenheit_forward_station_day_ids"] == [
+        "KATL|2026-08-28"
+    ]
 
 
 def test_fahrenheit_preboundary_source_event_is_diagnostic_not_request_or_gap(

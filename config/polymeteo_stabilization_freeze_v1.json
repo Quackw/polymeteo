@@ -60,6 +60,13 @@
       "scope": "SOURCE_DELIVERY_SCHEDULING_ONLY",
       "strategy_artifacts_changed": 0,
       "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_ROUTE_PROOF_DURABILITY_V1_20260828T164900Z",
+      "activated_at_utc": "2026-08-28T16:49:00Z",
+      "scope": "SOURCE_ROUTE_HEALTH_EVIDENCE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
     }
   ],
   "evidence_targets": {
