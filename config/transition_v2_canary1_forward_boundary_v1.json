@@ -3,8 +3,8 @@
   "boundary_id": "TRANSITION_MULTISTEP_DELIVERY_V1_20260828T042000Z",
   "activated_at_utc": "2026-08-28T04:20:00Z",
   "causal_latency_evaluation_boundary": {
-    "boundary_id": "CAUSAL_CAPTURE_DEPENDENCY_WAIT_REMOVAL_V1_20260828T073140Z",
-    "activated_at_utc": "2026-08-28T07:31:40Z",
+    "boundary_id": "SOURCE_DAY_MAX_EARLY_PERSISTENCE_V1_20260828T121000Z",
+    "activated_at_utc": "2026-08-28T12:10:00Z",
     "basis": "source_first_seen_at_utc",
     "historical_breaches_preserved": true
   },
