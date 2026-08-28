@@ -38,6 +38,49 @@ from core.wu_market_units import (
 SCHEMA_VERSION = "wu_history_source_snapshot_producer_v1"
 
 
+def wu_stations_from_event_contract(payload: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Project proven WU event identities into the collector registry."""
+
+    if (
+        payload.get("schema_version") != 1
+        or payload.get("publication_status") != "PUBLISHED"
+    ):
+        return {}
+    stations: dict[str, dict[str, Any]] = {}
+    for row in payload.get("rows") or []:
+        if not isinstance(row, dict):
+            continue
+        station = str(row.get("icao") or "").strip().upper()
+        provider = str(row.get("polymarket_resolution_family") or "").upper()
+        unit = str(row.get("market_unit") or "").upper()
+        timezone_name = str(row.get("configured_timezone") or "").strip()
+        source_url = str(row.get("resolution_source_url") or "").strip()
+        identities = {
+            str(row.get(key) or "").strip().upper()
+            for key in ("icao", "declared_station_code", "polymarket_station_hint")
+        }
+        if (
+            provider != "WU"
+            or not station
+            or unit not in {"C", "F"}
+            or not timezone_name
+            or "wunderground.com/history/daily" not in source_url.lower()
+            or identities != {station}
+            or row.get("event_found") is not True
+            or row.get("settlement_identity_ready") is not True
+            or str(row.get("settlement_identity_status") or "").upper() != "MATCH"
+            or str(row.get("source_match_status") or "").lower() != "match"
+        ):
+            continue
+        stations[station] = {
+            "name": row.get("city") or row.get("declared_station_name") or station,
+            "tz": timezone_name,
+            "source_url": source_url,
+            "market_temperature_unit": unit,
+        }
+    return stations
+
+
 def atomic_json(path: Path, payload: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     handle, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
@@ -277,6 +320,7 @@ def refresh(
     executor_root: Path,
     output: Path,
     *,
+    event_source_contract: Path | None = None,
     closure_state: Path | None = None,
     closure_journal: Path | None = None,
     closure_limit: int = 12,
@@ -294,8 +338,14 @@ def refresh(
         sys.path.insert(0, str(executor_root))
         unified = importlib.import_module("polymeteo_unified")
         source = importlib.import_module("project_wu_history_confirm")
+        stations = dict(unified.STATIONS)
+        if event_source_contract is not None:
+            for station, config in wu_stations_from_event_contract(
+                read_json(event_source_contract)
+            ).items():
+                stations.setdefault(station, config)
         cache = source.refresh_wu_history_confirm_cache(
-            unified.STATIONS,
+            stations,
             state={},
             force_refresh=True,
             cache_ttl_minutes=0,
@@ -305,7 +355,7 @@ def refresh(
         if set(cache) != set(raw.get("cities") or {}):
             raise ValueError("returned WU cache differs from published temporary cache")
         normalized_cities = normalize_cache_market_units(
-            dict(raw.get("cities") or {}), unified.STATIONS, source
+            dict(raw.get("cities") or {}), stations, source
         )
         raw["cities"] = normalized_cities
         summary = validate_cache(raw)
@@ -328,7 +378,7 @@ def refresh(
         atomic_json(output, payload)
         if closure_state is not None and closure_journal is not None:
             payload["closing_history"] = refresh_closing_history(
-                stations=unified.STATIONS,
+                stations=stations,
                 source=source,
                 state_path=closure_state,
                 journal_path=closure_journal,
@@ -350,6 +400,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--executor-root", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--event-source-contract", type=Path)
     parser.add_argument("--closure-state", type=Path)
     parser.add_argument("--closure-journal", type=Path)
     parser.add_argument("--closure-limit", type=int, default=12)
@@ -357,6 +408,7 @@ def main() -> int:
     payload = refresh(
         args.executor_root,
         args.output,
+        event_source_contract=args.event_source_contract,
         closure_state=args.closure_state,
         closure_journal=args.closure_journal,
         closure_limit=max(0, args.closure_limit),

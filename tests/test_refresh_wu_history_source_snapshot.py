@@ -36,6 +36,51 @@ def test_validate_cache_preserves_missing_rows_as_statuses():
     assert summary["source_confirmed_intraday"] == 1
 
 
+def test_event_contract_adds_only_proven_wu_station_identities():
+    rows = MODULE.wu_stations_from_event_contract({
+        "schema_version": 1,
+        "publication_status": "PUBLISHED",
+        "rows": [
+            {
+                "icao": "ZSJN",
+                "declared_station_code": "ZSJN",
+                "polymarket_station_hint": "ZSJN",
+                "polymarket_resolution_family": "WU",
+                "market_unit": "C",
+                "configured_timezone": "Asia/Shanghai",
+                "resolution_source_url": "https://www.wunderground.com/history/daily/cn/jinan/ZSJN",
+                "city": "Jinan",
+                "event_found": True,
+                "settlement_identity_ready": True,
+                "settlement_identity_status": "MATCH",
+                "source_match_status": "match",
+            },
+            {
+                "icao": "BAD",
+                "declared_station_code": "OTHER",
+                "polymarket_station_hint": "BAD",
+                "polymarket_resolution_family": "WU",
+                "market_unit": "C",
+                "configured_timezone": "UTC",
+                "resolution_source_url": "https://www.wunderground.com/history/daily/x/BAD",
+                "event_found": True,
+                "settlement_identity_ready": True,
+                "settlement_identity_status": "MATCH",
+                "source_match_status": "match",
+            },
+        ],
+    })
+
+    assert rows == {
+        "ZSJN": {
+            "name": "Jinan",
+            "tz": "Asia/Shanghai",
+            "source_url": "https://www.wunderground.com/history/daily/cn/jinan/ZSJN",
+            "market_temperature_unit": "C",
+        }
+    }
+
+
 def test_atomic_publish_leaves_no_temporary_file(tmp_path):
     path = tmp_path / "wu.json"
     MODULE.atomic_json(path, {"cities": {"SAEZ": {}}})

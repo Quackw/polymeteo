@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "48dde2bd43e582ee8e1ca1babb1d35288645877c4cb0192de7e09af0beea153d"
+      "sha256": "1f182df99ffe13fc668ccefb13d502d3c9fbfb886cdd85f501a81a66333cd898"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1247,7 +1247,7 @@
     },
     {
       "path": "deploy/systemd/weather-wu-history-source-shadow.service",
-      "sha256": "909fd1724f67a8d17547edcc126545ff621ebb2e29458ea130357ba5dc7dce4f"
+      "sha256": "7510e7e9164bf1791301190cf870a5c6dce74a6c7ea7c17c0942bed6c1185580"
     },
     {
       "path": "deploy/systemd/weather-wu-history-source-shadow.timer",
@@ -1948,7 +1948,7 @@
     },
     {
       "path": "work/refresh_wu_history_source_snapshot.py",
-      "sha256": "9c3f2128bd4a1566aae1a701ca509b2e9541ca2d2a95a73918e72958a14b7c1f"
+      "sha256": "0fee57059bf6f95c4918fedf4eb422097b7c81e668f4dad129d15fac766a9759"
     },
     {
       "path": "work/report_b06_retired_v1.py",
