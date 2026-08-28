@@ -128,6 +128,52 @@ def test_new_boundary_does_not_count_old_boundary_cards(tmp_path: Path) -> None:
     assert report["latest_cards"] == []
 
 
+def test_rewritten_preboundary_atomic_bundle_is_not_a_delivery_gap(
+    tmp_path: Path,
+) -> None:
+    bundle = executable_bundle()
+    bundle["request"]["captured_at_utc"] = "2026-08-27T18:59:00Z"
+    capture = (
+        tmp_path / "captures" / bundle["request"]["request_id"]
+        / "evidence_bundle.json"
+    )
+    _write(capture, bundle)
+    scored = observe_bundle(
+        registry_with_value_policy(), profiles(), bundle,
+        recorded_at_utc="2026-08-27T18:59:30Z",
+    )
+    _write(tmp_path / "shadow.jsonl", scored)
+    for name, value in (
+        ("registry.json", registry_with_value_policy()),
+        ("execution.json", execution_contract()),
+        ("policy.json", value_policy()),
+        ("boundary.json", {
+            "schema_version": "transition_v2_canary1_forward_boundary_v1",
+            "boundary_id": "request-time-boundary",
+            "activated_at_utc": "2026-08-27T19:00:00Z",
+            "safety": {"decision_influence": False, "paper_entry_allowed": False},
+        }),
+    ):
+        _write(tmp_path / name, value)
+
+    report = run(
+        bundle_roots=[tmp_path / "captures"],
+        receipt_journal=tmp_path / "shadow.jsonl",
+        registry_path=tmp_path / "registry.json",
+        execution_contract_path=tmp_path / "execution.json",
+        value_policy_path=tmp_path / "policy.json",
+        boundary_path=tmp_path / "boundary.json",
+        weather_journal_path=tmp_path / "weather.jsonl",
+        card_journal_path=tmp_path / "cards.jsonl",
+        report_path=tmp_path / "latest.json",
+        recorded_at_utc="2026-08-27T19:01:00Z",
+    )
+
+    assert report["atomic_bundles_excluded_by_request_boundary"] == 1
+    assert report["valid_atomic_transitions"] == 0
+    assert report["delivery_gaps"] == 0
+
+
 def test_rkpk_two_steps_create_two_cards_and_repeat_is_idempotent(
     tmp_path: Path,
 ) -> None:

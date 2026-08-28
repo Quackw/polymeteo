@@ -77,7 +77,24 @@ def run(
         if row.get("status") in {"SCORED", "REJECTED"}
         and (parse_time(row.get("observer_recorded_at_utc")) or activated) >= activated
     ]
-    paths = discover(bundle_roots, source_mtime_after_utc=boundary["activated_at_utc"])
+    discovered_paths = discover(
+        bundle_roots, source_mtime_after_utc=boundary["activated_at_utc"],
+    )
+    paths: list[Path] = []
+    atomic_bundles_excluded_by_request_boundary = 0
+    for path in discovered_paths:
+        request = (read_bundle(path).get("request") or {})
+        request_captured = parse_time(
+            request.get("request_captured_at_utc")
+            or request.get("captured_at_utc")
+        )
+        # File mtime is only a discovery hint.  A pre-boundary request may be
+        # rewritten by a later validation cycle and must not become forward
+        # evidence merely because the bundle file is fresh.
+        if request_captured is None or request_captured < activated:
+            atomic_bundles_excluded_by_request_boundary += 1
+            continue
+        paths.append(path)
     by_request = {path.parent.name: path for path in paths}
     previous_cards = _card_rows(card_journal_path)
     current_cards = [
@@ -222,6 +239,9 @@ def run(
         "superseded_schema_card_count": len(all_cards) - len(current_cards),
         "proven_card_count": len(proven),
         "valid_atomic_transitions": len(valid_atomic),
+        "atomic_bundles_excluded_by_request_boundary": (
+            atomic_bundles_excluded_by_request_boundary
+        ),
         "transition_requests_created": len(request_ids & set(valid_atomic)),
         "transition_cards_created": len(card_ids & set(valid_atomic)),
         "delivery_gaps": len(delivery_gaps),
