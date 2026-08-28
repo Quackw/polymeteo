@@ -322,8 +322,36 @@ def pull(
 
 
 def publish(local_generation_root: Path, canonical_outputs: Path, manifest: Mapping[str, Any]) -> dict[str, Any]:
+    if (
+        manifest.get("schema_version") != SCHEMA
+        or manifest.get("task") != TASK
+        or manifest.get("status") not in {"ready", "unchanged"}
+        or manifest.get("safety") != SAFETY
+    ):
+        raise ValueError("EDGE_LAB_PUBLISH_MANIFEST_INVALID")
     generation = str(manifest["generation"])
+    if not generation.startswith("edge-lab-") or "/" in generation:
+        raise ValueError("EDGE_LAB_PUBLISH_GENERATION_INVALID")
     source_root = local_generation_root / "generations" / generation
+    rows: dict[str, Mapping[str, Any]] = {}
+    for row in manifest.get("files") or []:
+        name = str(row.get("name") or "")
+        if name not in RESULT_FILES or name in rows:
+            raise ValueError(f"EDGE_LAB_PUBLISH_FILE_INVALID:{name}")
+        expected_path = f"edge_lab_remote_v1/generations/{generation}/{name}"
+        if row.get("path") != expected_path:
+            raise ValueError(f"EDGE_LAB_PUBLISH_PATH_INVALID:{name}")
+        source = source_root / name
+        if (
+            not source.is_file()
+            or source.stat().st_size != int(row.get("bytes") or -1)
+            or sha256_file(source) != row.get("sha256")
+        ):
+            raise ValueError(f"EDGE_LAB_PUBLISH_HASH_MISMATCH:{name}")
+        rows[name] = row
+    for required in ("edge_lab_state.json", "EDGE_LAB.json", "EDGE_LAB.md"):
+        if required not in rows:
+            raise ValueError(f"EDGE_LAB_PUBLISH_FILE_MISSING:{required}")
     state = read_json(source_root / "edge_lab_state.json")
     report = read_json(source_root / "EDGE_LAB.json")
     if state.get("shadow_only") is not True or report.get("summary", {}).get("shadow_only") is not True:
@@ -332,6 +360,10 @@ def publish(local_generation_root: Path, canonical_outputs: Path, manifest: Mapp
     if receipt_path.is_file():
         previous = read_json(receipt_path)
         if previous.get("generation") == generation and previous.get("request_id") == manifest.get("request_id"):
+            for name in ("edge_lab_state.json", "EDGE_LAB.json", "EDGE_LAB.md"):
+                canonical = canonical_outputs / name
+                if not canonical.is_file() or sha256_file(canonical) != rows[name]["sha256"]:
+                    raise ValueError(f"EDGE_LAB_CANONICAL_CHANGED_AFTER_PUBLISH:{name}")
             return {**previous, "status": "unchanged", "events_appended": 0}
     canonical_outputs.mkdir(parents=True, exist_ok=True)
     for name in ("edge_lab_state.json", "EDGE_LAB.json", "EDGE_LAB.md"):
@@ -341,7 +373,7 @@ def publish(local_generation_root: Path, canonical_outputs: Path, manifest: Mapp
         os.replace(incoming, canonical_outputs / name)
     event_source = source_root / "edge_lab_events_v2.jsonl"
     appended = 0
-    if event_source.exists():
+    if "edge_lab_events_v2.jsonl" in rows:
         journal = canonical_outputs / "edge_lab_events_v2.jsonl"
         known: set[str] = set()
         if journal.exists():
@@ -357,7 +389,16 @@ def publish(local_generation_root: Path, canonical_outputs: Path, manifest: Mapp
                 if identity and identity not in known:
                     output.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
                     known.add(identity); appended += 1
-    receipt = {"schema_version": SCHEMA, "status": "published", "generation": generation, "request_id": manifest["request_id"], "published_at_utc": utc_now(), "events_appended": appended, "safety": dict(SAFETY)}
+    receipt = {
+        "schema_version": SCHEMA,
+        "status": "published",
+        "generation": generation,
+        "request_id": manifest["request_id"],
+        "published_at_utc": utc_now(),
+        "events_appended": appended,
+        "files": [dict(rows[name]) for name in RESULT_FILES if name in rows],
+        "safety": dict(SAFETY),
+    }
     atomic_json(receipt_path, receipt)
     return receipt
 

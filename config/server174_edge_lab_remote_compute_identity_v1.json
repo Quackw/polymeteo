@@ -4,7 +4,7 @@
     {
       "installed_path": "/opt/polymeteo_executor/scripts/remote_shadow_edge_lab_v1.py",
       "path": "scripts/remote_shadow_edge_lab_v1.py",
-      "sha256": "71f4d30133d556349ef40286139df2757b08f83d42d003d8bfff2ead5bf49ea5"
+      "sha256": "7066ec3c8c6be68de384e87549bc2b0297989d5623f3cf8bf63eae567f01acbd"
     },
     {
       "installed_path": "/etc/systemd/system/polymeteo-edge-lab-remote-compute-v1.service",

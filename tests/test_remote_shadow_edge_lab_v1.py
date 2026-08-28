@@ -80,13 +80,73 @@ def test_publish_keeps_server68_as_only_canonical_writer(tmp_path: Path) -> None
     (source / "EDGE_LAB.json").write_text(json.dumps({"summary": {"shadow_only": True}}), encoding="utf-8")
     (source / "EDGE_LAB.md").write_text("shadow", encoding="utf-8")
     (source / "edge_lab_events_v2.jsonl").write_text(json.dumps({"opportunity_id": "one"}) + "\n", encoding="utf-8")
-    manifest = {"generation": generation, "request_id": "r"}
+    files = []
+    for name in MODULE.RESULT_FILES:
+        path = source / name
+        files.append(
+            {
+                "path": f"edge_lab_remote_v1/generations/{generation}/{name}",
+                "name": name,
+                "bytes": path.stat().st_size,
+                "sha256": MODULE.sha256_file(path),
+            }
+        )
+    manifest = {
+        "schema_version": MODULE.SCHEMA,
+        "task": MODULE.TASK,
+        "status": "ready",
+        "generation": generation,
+        "request_id": "r",
+        "files": files,
+        "safety": MODULE.SAFETY,
+    }
     first = MODULE.publish(root, canonical, manifest)
     second = MODULE.publish(root, canonical, manifest)
     assert first["events_appended"] == 1
     assert second["events_appended"] == 0
     assert second["status"] == "unchanged"
     assert len((canonical / "edge_lab_events_v2.jsonl").read_text().splitlines()) == 1
+
+
+def test_publish_rejects_tampered_staged_file(tmp_path: Path) -> None:
+    root = tmp_path / "staging"; canonical = tmp_path / "outputs"; generation = "edge-lab-abc"
+    source = root / "generations" / generation; source.mkdir(parents=True)
+    payloads = {
+        "edge_lab_state.json": json.dumps({"shadow_only": True}),
+        "EDGE_LAB.json": json.dumps({"summary": {"shadow_only": True}}),
+        "EDGE_LAB.md": "shadow",
+    }
+    files = []
+    for name, payload in payloads.items():
+        path = source / name; path.write_text(payload, encoding="utf-8")
+        files.append({"path": f"edge_lab_remote_v1/generations/{generation}/{name}", "name": name, "bytes": path.stat().st_size, "sha256": MODULE.sha256_file(path)})
+    manifest = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": generation, "request_id": "r", "files": files, "safety": MODULE.SAFETY}
+    (source / "EDGE_LAB.md").write_text("tampered", encoding="utf-8")
+    try:
+        MODULE.publish(root, canonical, manifest)
+    except ValueError as exc:
+        assert "PUBLISH_HASH_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("tampered staged output must fail closed")
+
+
+def test_publish_detects_second_writer_after_receipt(tmp_path: Path) -> None:
+    root = tmp_path / "staging"; canonical = tmp_path / "outputs"; generation = "edge-lab-abc"
+    source = root / "generations" / generation; source.mkdir(parents=True)
+    payloads = {"edge_lab_state.json": json.dumps({"shadow_only": True}), "EDGE_LAB.json": json.dumps({"summary": {"shadow_only": True}}), "EDGE_LAB.md": "shadow"}
+    files = []
+    for name, payload in payloads.items():
+        path = source / name; path.write_text(payload, encoding="utf-8")
+        files.append({"path": f"edge_lab_remote_v1/generations/{generation}/{name}", "name": name, "bytes": path.stat().st_size, "sha256": MODULE.sha256_file(path)})
+    manifest = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": generation, "request_id": "r", "files": files, "safety": MODULE.SAFETY}
+    MODULE.publish(root, canonical, manifest)
+    (canonical / "EDGE_LAB.md").write_text("other writer", encoding="utf-8")
+    try:
+        MODULE.publish(root, canonical, manifest)
+    except ValueError as exc:
+        assert "CANONICAL_CHANGED_AFTER_PUBLISH" in str(exc)
+    else:
+        raise AssertionError("a second canonical writer must be detected")
 
 
 def test_compute_reuses_verified_identical_request(tmp_path: Path) -> None:

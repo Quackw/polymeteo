@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "113897ed8ea0f0b7b16432696feeb68363b67e30d33e945703e2d70ea63a775b"
+      "sha256": "c283f3cb345baf071cbb918f49229c4ce9f98f60771789e14289f9adedf32264"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -63,7 +63,7 @@
     },
     {
       "path": "config/server174_edge_lab_remote_compute_identity_v1.json",
-      "sha256": "7dbe935c90d1b289219d2cdca81b52bb1a523a9af6cda6fb84039c80c6aa8ba3"
+      "sha256": "07cdb76919ea8b92e55ff56e75322b31f8e1cd12f0e0c9546eb070e4bbafd77a"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",
@@ -1416,7 +1416,7 @@
     },
     {
       "path": "scripts/remote_shadow_edge_lab_v1.py",
-      "sha256": "71f4d30133d556349ef40286139df2757b08f83d42d003d8bfff2ead5bf49ea5"
+      "sha256": "7066ec3c8c6be68de384e87549bc2b0297989d5623f3cf8bf63eae567f01acbd"
     },
     {
       "path": "scripts/resource_growth_radar.py",
