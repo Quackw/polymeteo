@@ -48,6 +48,18 @@ def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def parse_utc(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        return None
+    return parsed.astimezone(timezone.utc)
+
+
 def iso_now() -> str:
     return now_utc().replace(microsecond=0).isoformat()
 
@@ -482,6 +494,7 @@ def disk_projection_probe(
     patterns: tuple[str, ...],
     *,
     now: datetime,
+    prior_anchor: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Project filesystem use at the next UTC day boundary.
 
@@ -496,6 +509,7 @@ def disk_projection_probe(
         "warning_percent": warning,
         "critical_percent": critical,
         "projection_boundary": "next_utc_midnight",
+        "pattern_templates": list(patterns),
     }
     try:
         usage = shutil.disk_usage(path)
@@ -538,7 +552,45 @@ def disk_projection_probe(
     if elapsed < 3600:
         return {**row, "status": "NO_EVIDENCE", "reason": "disk_projection_warmup"}
 
-    bytes_per_second = current_bytes / elapsed
+    current_sample = {
+        "sampled_at_utc": now.astimezone(timezone.utc).isoformat(),
+        "utc_date": midnight.date().isoformat(),
+        "matched_bytes": current_bytes,
+    }
+    anchor = prior_anchor if isinstance(prior_anchor, dict) else {}
+    anchor_time = parse_utc(anchor.get("sampled_at_utc"))
+    anchor_date = str(anchor.get("utc_date") or "")
+    anchor_bytes = anchor.get("matched_bytes")
+    try:
+        anchor_bytes = int(anchor_bytes)
+    except (TypeError, ValueError):
+        anchor_bytes = None
+    sample_elapsed = (
+        (now - anchor_time).total_seconds()
+        if anchor_time is not None and anchor_time <= now else -1.0
+    )
+    recent_window_proven = bool(
+        anchor_date == midnight.date().isoformat()
+        and anchor_bytes is not None
+        and anchor_bytes >= 0
+        and sample_elapsed >= 300.0
+    )
+    if recent_window_proven:
+        observed_growth = max(0, current_bytes - anchor_bytes)
+        bytes_per_second = observed_growth / sample_elapsed
+        sample_anchor = current_sample
+        rate_basis = "recent_sample_window"
+    else:
+        bytes_per_second = current_bytes / elapsed
+        sample_anchor = (
+            anchor
+            if anchor_date == midnight.date().isoformat()
+            and anchor_bytes is not None
+            and anchor_bytes >= 0
+            and 0.0 <= sample_elapsed < 300.0
+            else current_sample
+        )
+        rate_basis = "utc_day_average_pending_recent_window"
     projected_growth = round(bytes_per_second * remaining)
     projected_used = min(usage.total, usage.used + projected_growth)
     projected_percent = (
@@ -547,6 +599,11 @@ def disk_projection_probe(
     row.update(
         {
             "observed_growth_bytes_per_hour": round(bytes_per_second * 3600),
+            "rate_basis": rate_basis,
+            "sample_window_seconds": (
+                round(sample_elapsed, 3) if recent_window_proven else None
+            ),
+            "sample_anchor": sample_anchor,
             "projected_additional_bytes": projected_growth,
             "projected_used_bytes": projected_used,
             "projected_free_bytes": max(0, usage.total - projected_used),
@@ -801,10 +858,35 @@ def run(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
         disk_probe(path, warning, critical)
         for path, warning, critical in getattr(args, "disk", [])
     )
-    checks.extend(
-        disk_projection_probe(path, warning, critical, patterns, now=checked_at)
-        for path, warning, critical, patterns in getattr(args, "disk_projection", [])
-    )
+    previous_checks = previous.get("checks")
+    previous_checks = previous_checks if isinstance(previous_checks, list) else []
+    for path, warning, critical, patterns in getattr(args, "disk_projection", []):
+        prior_anchor = None
+        for previous_check in previous_checks:
+            if not isinstance(previous_check, dict):
+                continue
+            if (
+                previous_check.get("name") == "disk_capacity_projection"
+                and str(previous_check.get("path") or "") == str(path)
+                and (
+                    previous_check.get("pattern_templates") is None
+                    or previous_check.get("pattern_templates") == list(patterns)
+                )
+            ):
+                prior_anchor = previous_check.get("sample_anchor")
+                break
+        checks.append(
+            disk_projection_probe(
+                path,
+                warning,
+                critical,
+                patterns,
+                now=checked_at,
+                prior_anchor=(
+                    prior_anchor if isinstance(prior_anchor, dict) else None
+                ),
+            )
+        )
     local_only = getattr(args, "local_only", False) is True
     if not local_only:
         checks.append(telegram_route_probe(args.env_file))

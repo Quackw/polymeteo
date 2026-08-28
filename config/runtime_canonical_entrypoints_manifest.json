@@ -2661,7 +2661,7 @@
     },
     {
       "path": "work/polymeteo_deadman_monitor.py",
-      "sha256": "ff41b6872b676d2a5d9cfea42617aa3466f235e4f86ec927811f406142f317fe"
+      "sha256": "c1c0ff65e8385af23523c159e21e09c2e331989f8f3b5226cfd2c48fc2703ddd"
     },
     {
       "path": "work/probe_peak_shift_wu_watch.py",

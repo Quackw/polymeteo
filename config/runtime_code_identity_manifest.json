@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "5fda0c7dad781df8f6450c5b93fa503669379c13d960ad1999ea000ab6c49bb1"
+      "sha256": "a7d3342d5a6a5c25dd36e00136a4e196ea8208e4c9fd2822c175f51f294aa743"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "6791f20637bb76aa96dab14e4cc3e94e7cb80abd378c1d89d74af2ab9c967a67"
+      "sha256": "b63c39253eeed0ec4a0a8e0d6d051f42760ee073206a4a286ef675e7cff9f6e0"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1938,7 +1938,7 @@
     },
     {
       "path": "work/polymeteo_deadman_monitor.py",
-      "sha256": "ff41b6872b676d2a5d9cfea42617aa3466f235e4f86ec927811f406142f317fe"
+      "sha256": "c1c0ff65e8385af23523c159e21e09c2e331989f8f3b5226cfd2c48fc2703ddd"
     },
     {
       "path": "work/probe_peak_shift_wu_watch.py",
