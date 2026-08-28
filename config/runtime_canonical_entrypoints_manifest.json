@@ -745,6 +745,11 @@
       "sha256": "21ee9583a0367944c4dd2109fee2869e57e4adade91e0d24cf4f9d2b356913c5"
     },
     {
+      "installed_path": "/etc/tmpfiles.d/weather-edge-lab-remote-staging-v1.conf",
+      "path": "deploy/tmpfiles.d/weather-edge-lab-remote-staging-v1.conf",
+      "sha256": "995e612c09e39e20a143671306cbafb87cf82dd162e09ac755ff43f0ab1a960f"
+    },
+    {
       "path": "deploy/systemd/weather-edge-lab.timer",
       "sha256": "e8008357b314be8a3c77fd3ab34762787aff351a6ccb1e7ad60bb2b0c40de812"
     },

@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "43525dff535e58fc03b19fac9267bad5ad5bc467c8741b0876b2568c6be409b9"
+      "sha256": "113897ed8ea0f0b7b16432696feeb68363b67e30d33e945703e2d70ea63a775b"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -63,7 +63,7 @@
     },
     {
       "path": "config/server174_edge_lab_remote_compute_identity_v1.json",
-      "sha256": "263e544f5dd2296e330480743aef7d5104f92a21c0078eecce4ee09cda840c92"
+      "sha256": "7dbe935c90d1b289219d2cdca81b52bb1a523a9af6cda6fb84039c80c6aa8ba3"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",
@@ -393,6 +393,10 @@
       "sha256": "42f70dc6ea50e0b909701ce3f01940b5b7ad7786436d6cb01cc8c3b5603ae8cc"
     },
     {
+      "path": "deploy/tmpfiles.d/polymeteo-edge-lab-remote-compute-v1.conf",
+      "sha256": "eec7b8149c7ca489d5eeab79189c010a1d5476ca0b61e6d5ed13fe925d2a8f15"
+    },
+    {
       "path": "deploy/systemd/polymeteo-new-tech-noaa-hgefs-v1.service",
       "sha256": "e1330afd3804b945fca875190336beb9b1cfba2ee9f1c69d792b277fd9b73785"
     },
@@ -571,6 +575,11 @@
       "installed_path": "/etc/systemd/system/weather-edge-lab-remote-request-v1.timer",
       "path": "deploy/systemd/weather-edge-lab-remote-request-v1.timer",
       "sha256": "21ee9583a0367944c4dd2109fee2869e57e4adade91e0d24cf4f9d2b356913c5"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-edge-lab-remote-staging-v1.conf",
+      "path": "deploy/tmpfiles.d/weather-edge-lab-remote-staging-v1.conf",
+      "sha256": "995e612c09e39e20a143671306cbafb87cf82dd162e09ac755ff43f0ab1a960f"
     },
     {
       "path": "deploy/systemd/weather-edge-lab.timer",

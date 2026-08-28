@@ -23,6 +23,10 @@ def unit(name: str) -> str:
     return (ROOT / "deploy" / "systemd" / name).read_text(encoding="utf-8")
 
 
+def tmpfiles(name: str) -> str:
+    return (ROOT / "deploy" / "tmpfiles.d" / name).read_text(encoding="utf-8")
+
+
 def test_request_is_bounded_and_hashes_every_member(tmp_path: Path) -> None:
     repo = tmp_path / "repo"; outputs = tmp_path / "outputs"
     for relative in MODULE.CODE_FILES:
@@ -167,9 +171,22 @@ def test_server174_identity_manifest_covers_compute_runtime() -> None:
         "scripts/remote_shadow_edge_lab_v1.py",
         "deploy/systemd/polymeteo-edge-lab-remote-compute-v1.service",
         "deploy/systemd/polymeteo-edge-lab-remote-compute-v1.timer",
+        "deploy/tmpfiles.d/polymeteo-edge-lab-remote-compute-v1.conf",
     }
     for relative, row in entries.items():
         assert MODULE.sha256_file(ROOT / relative) == row["sha256"]
         assert row["installed_path"].startswith(
-            ("/opt/polymeteo_executor/", "/etc/systemd/system/")
+            ("/opt/polymeteo_executor/", "/etc/systemd/system/", "/etc/tmpfiles.d/")
         )
+
+
+def test_tmpfiles_contracts_precreate_only_edge_lab_runtime_paths() -> None:
+    server68 = tmpfiles("weather-edge-lab-remote-staging-v1.conf")
+    server174 = tmpfiles("polymeteo-edge-lab-remote-compute-v1.conf")
+
+    assert "/outputs/edge_lab_remote_v1 0750 502 50" in server68
+    assert "/outputs/edge_lab_remote_v1/staging 0750 502 50" in server68
+    assert "/runtime/edge_lab_remote_v1 0750 weather_compute weather_compute" in server174
+    assert "/app/edge_lab_remote_v1 0750 weather_compute weather_compute" in server174
+    assert "outputs/edge_lab_state.json" not in server68
+    assert "/opt/weather-hunt" not in server174
