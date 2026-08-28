@@ -378,7 +378,7 @@
     },
     {
       "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "b79b262c3b29f15a79899a55ec89f9d2855dd62b16f7f1a2d0fe52291db512ae"
+      "sha256": "2ab70fa55645f1d99dbf298ad77cf2e66bb40ac5c36d94e91a31c9d5b10d2e0f"
     },
     {
       "path": "core/transition_owner_blocked_shadow_v1.py",

@@ -175,13 +175,20 @@ def _card_candidate(card: Mapping[str, Any], boundary: datetime | None) -> tuple
     ):
         return None, "CARD_ECONOMIC_IDENTITY_MISMATCH"
     if card.get("transition_identity_schema_version") == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION:
+        # Canary cards retain the immutable market-interval identity inside
+        # ``exact_next.evidence.target_bucket``.  The flat fields alongside it
+        # are execution conveniences and intentionally do not repeat the
+        # interval bounds/native market value.  Validate the nested identity
+        # when present so two-degree Fahrenheit ranges are not incorrectly
+        # reinterpreted as missing one-degree exact buckets.
+        actual_target = _mapping(exact.get("target_bucket")) or exact
         exact_semantics_ok = exact_next_matches_request({
             "transition_identity_schema_version": card.get(
                 "transition_identity_schema_version"
             ),
             "target_bucket": card.get("target_bucket"),
             "new_max_native": reached.get("reached_value"),
-        }, exact)
+        }, actual_target)
     else:
         exact_semantics_ok = exact_next_is_adjacent(reached.get("reached_value"), exact)
     if not exact_semantics_ok:

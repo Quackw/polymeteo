@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "15b558b7134b1a10dc202c5e652e880b467fe9730aa2d8dbc7a9c84bfb279770"
+      "sha256": "c1e5ee1f88134df477ed2c87f4de5363379ad95fee38aaa90ecbd4276dd2325f"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -297,7 +297,7 @@
     },
     {
       "path": "core/transition_natural_paper_bridge_v1.py",
-      "sha256": "b79b262c3b29f15a79899a55ec89f9d2855dd62b16f7f1a2d0fe52291db512ae"
+      "sha256": "2ab70fa55645f1d99dbf298ad77cf2e66bb40ac5c36d94e91a31c9d5b10d2e0f"
     },
     {
       "path": "core/transition_natural_paper_lifecycle_v1.py",

@@ -248,6 +248,67 @@ def test_amsterdam_far_bucket_cannot_create_paper_owner() -> None:
     assert state["positions"] == {}
 
 
+def test_fahrenheit_market_interval_card_uses_nested_exact_target_identity() -> None:
+    card = proven_card()
+    reached_bucket = {
+        "bucket_label": "94", "bucket_market_unit": 94.0,
+        "bucket_interval_c": {"low": 34.166667, "high": 35.277778},
+        "token_id": "austin-94-95-token", "condition_id": "reached-condition",
+        "market_slug": "austin-94-95f", "side": "YES",
+    }
+    target_bucket = {
+        "bucket_label": "96", "bucket_market_unit": 96.0,
+        "bucket_interval_c": {"low": 35.277778, "high": 36.388889},
+        "token_id": "austin-96-97-token", "condition_id": "target-condition",
+        "market_slug": "austin-96-97f", "side": "YES",
+    }
+    card.update({
+        "transition_identity_schema_version": "transition_market_interval_identity_v1",
+        "reached_temperature": 95.0,
+        "target_temperature": 96.0,
+        "reached_bucket": reached_bucket,
+        "target_bucket": target_bucket,
+        "token_id": target_bucket["token_id"],
+    })
+    card["stages"]["reached"]["evidence"]["reached_value"] = 95.0
+    card["stages"]["exact_next"]["evidence"].update({
+        "expected_next_value": 96.0,
+        "target_bucket": target_bucket,
+        "token_id": target_bucket["token_id"],
+    })
+    card["stages"]["book"]["evidence"]["token_id"] = target_bucket["token_id"]
+
+    state, receipt_row = process_card(card, new_state(), multi_contract())
+
+    assert receipt_row["status"] == "ENTRY"
+    assert receipt_row["reason_code"] == "MULTI_STATION_DAY_PAPER_FILLED"
+    assert next(iter(state["positions"].values()))["token_id"] == target_bucket["token_id"]
+
+
+def test_fahrenheit_market_interval_card_rejects_nested_target_mismatch() -> None:
+    card = proven_card()
+    expected = {
+        "bucket_label": "96", "bucket_market_unit": 96.0,
+        "bucket_interval_c": {"low": 35.277778, "high": 36.388889},
+        "token_id": "austin-96-97-token", "condition_id": "target-condition",
+        "market_slug": "austin-96-97f", "side": "YES",
+    }
+    actual = deepcopy(expected)
+    actual["token_id"] = "wrong-neighbor-token"
+    card.update({
+        "transition_identity_schema_version": "transition_market_interval_identity_v1",
+        "target_bucket": expected,
+    })
+    card["stages"]["reached"]["evidence"]["reached_value"] = 95.0
+    card["stages"]["exact_next"]["evidence"]["target_bucket"] = actual
+
+    state, receipt_row = process_card(card, new_state(), multi_contract())
+
+    assert receipt_row["status"] == "REJECTED"
+    assert receipt_row["reason_code"] == "EXACT_NEXT_MARKET_MISSING"
+    assert state["positions"] == {}
+
+
 def test_token_or_book_hash_mismatch_has_no_fallback() -> None:
     for field, value in (("token_id", "other"), ("book_hash", "other")):
         card = proven_card()
