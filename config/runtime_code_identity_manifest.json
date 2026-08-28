@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "fdf31c4433d33fef898bb0646d64ecdbc662bdcb0ab2d7f59fd230a0c402f481"
+      "sha256": "095d4e33a0e6695239a0fbaa00c968340924e71fa0e20abfe3596f5c1ec69835"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "f69c5352b42d8dd04ebbc7f32dfb261a9871e6d2e97c400b906f0742cb807542"
+      "sha256": "7b2ea5cd666010da4e75fb20a4a96508470f743094509ea38d9679adc596edbe"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -2022,7 +2022,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "1cf7e0324970d68cfb04f32d985f5ff4c0fde231bc3f7b2ffcc53f3cb554058b"
+      "sha256": "72c7e7f9b8678914cd20688afe344d37ca2f29d63e1a0fb55a38f2f2d915b9df"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",

@@ -46,6 +46,13 @@
       "scope": "SOURCE_DELIVERY_BOUNDARY_AND_TRUE_HEALTH_FAILURE_ONLY",
       "strategy_artifacts_changed": 0,
       "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_PREBOUNDARY_LATENCY_CLASSIFICATION_V1_20260828T163500Z",
+      "activated_at_utc": "2026-08-28T16:35:00Z",
+      "scope": "TRUE_HEALTH_FAILURE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
     }
   ],
   "evidence_targets": {
@@ -66,7 +73,7 @@
     {"path": "work/build_transition_source_fleet_health_v1.py", "category": "SOURCE_AND_MODEL_CONTEXT_HEALTH", "sha256": "d23a255779d4a87fe58233d48508329cfc6609241012a739954abdf4c92d7c9d"},
     {"path": "work/capture_station_max_jump_atomic_v1.py", "category": "ATOMIC_AUTHORITATIVE_SOURCE_AND_BOOK_BINDING", "sha256": "3b8de2896bfaf6421faa161ad32d1893c85c17671a440420ff742ad85145082e"},
     {"path": "work/polymeteo_deadman_monitor.py", "category": "INFRASTRUCTURE_HEALTH_ONLY", "sha256": "32799f11ce6892bac79f0eb099452ca3f511490f4ff8dc9af527fab693f12bd9"},
-    {"path": "work/run_transition_canary1_observer_v1.py", "category": "CAUSAL_DELIVERY", "sha256": "1cf7e0324970d68cfb04f32d985f5ff4c0fde231bc3f7b2ffcc53f3cb554058b"},
+    {"path": "work/run_transition_canary1_observer_v1.py", "category": "CAUSAL_DELIVERY", "sha256": "72c7e7f9b8678914cd20688afe344d37ca2f29d63e1a0fb55a38f2f2d915b9df"},
     {"path": "work/run_transition_natural_paper_bridge_v1.py", "category": "PAPER_ENTRY_RUNNER", "sha256": "b82dfa3c2a85528fa0edd63efdb81a866116394973cd0602f1160f2d4d0cbcd7"},
     {"path": "work/run_transition_natural_paper_lifecycle_v1.py", "category": "PAPER_LIFECYCLE_RUNNER", "sha256": "ed640db95b1d33a81639f539647f389c0808c4fa9850ca26837d4aef17ad2d9b"},
     {"path": "config/transition_trading_v2_shadow_model_registry_v1.json", "category": "MODEL_REGISTRY", "sha256": "c29f37a6a59954e3867fb875621e68fa8ae04fc7e63a989dd489171bf77bda77"},

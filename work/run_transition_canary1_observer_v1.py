@@ -238,10 +238,13 @@ def run(
         if latency_activated is None or source_first_seen is None:
             return False
         effective_boundary = latency_activated
-        if (
+        is_fahrenheit_interval_card = (
             row.get("fahrenheit_interval_route_boundary_id")
             == FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID
-        ):
+            or row.get("transition_identity_schema_version")
+            == "transition_market_interval_identity_v1"
+        )
+        if is_fahrenheit_interval_card:
             effective_boundary = max(
                 effective_boundary, FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_UTC,
             )

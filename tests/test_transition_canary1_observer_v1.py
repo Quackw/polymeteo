@@ -220,8 +220,10 @@ def test_fahrenheit_card_before_route_boundary_is_diagnostic_for_latency(
             "canary_card_id": "f-preboundary-slow",
             "shadow_observation_id": "f-preboundary-observation",
             "forward_boundary_id": "collection-boundary",
-            "fahrenheit_interval_route_boundary_id": (
-                "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
+            # Cards written before the route release lack the explicit boundary
+            # field, but retain the immutable interval identity schema.
+            "transition_identity_schema_version": (
+                "transition_market_interval_identity_v1"
             ),
             "causal_timing": {
                 "source_first_seen_at_utc": "2026-08-28T13:54:25Z",
