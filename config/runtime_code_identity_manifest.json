@@ -43,7 +43,7 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "a7d3342d5a6a5c25dd36e00136a4e196ea8208e4c9fd2822c175f51f294aa743"
+      "sha256": "fdf31c4433d33fef898bb0646d64ecdbc662bdcb0ab2d7f59fd230a0c402f481"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
