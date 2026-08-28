@@ -2590,6 +2590,7 @@ _DAY_MAX_PRESERVE_FIELDS = (
     "day_max_time_local",
     "day_max_hour_local",
     "day_max_time_unknown",
+    "day_max_source_persisted_at_utc",
     "peak_lock_first_local",
     "peak_lock_first_hour_local",
     "last_day_state_info",
@@ -2898,6 +2899,9 @@ def save_day_state():
                         "date": date,
                         "day_max_time_local": state[icao].get("day_max_time_local"),
                         "day_max_hour_local": state[icao].get("day_max_hour_local"),
+                        "day_max_source_persisted_at_utc": state[icao].get(
+                            "day_max_source_persisted_at_utc"
+                        ),
                         "peak_lock_first_local": state[icao].get("peak_lock_first_local"),
                         "peak_lock_first_hour_local": state[icao].get("peak_lock_first_hour_local"),
                         "day_max_time_unknown": state[icao].get("day_max_time_unknown", False),
@@ -4848,6 +4852,7 @@ state = {icao: {
     "peak_lock_first_local": None,
     "peak_lock_first_hour_local": None,
     "day_max_time_unknown": False,
+    "day_max_source_persisted_at_utc": None,
     "day_state_date":   None,
     "last_metar_raw":   "",
     "last_metar":       None,
@@ -8895,6 +8900,9 @@ def init_day_max(icao):
                     state[icao]["day_max_time_local"] = saved.get("day_max_time_local")
                     state[icao]["day_max_hour_local"] = saved.get("day_max_hour_local")
                     state[icao]["day_max_time_unknown"] = saved.get("day_max_hour_local") is None
+                    state[icao]["day_max_source_persisted_at_utc"] = saved.get(
+                        "day_max_source_persisted_at_utc"
+                    )
                     state[icao]["peak_lock_first_local"] = saved.get("peak_lock_first_local")
                     state[icao]["peak_lock_first_hour_local"] = saved.get("peak_lock_first_hour_local")
                     state[icao]["last_day_state_info"] = saved.get("last_day_state_info")
@@ -15258,6 +15266,56 @@ def utc_offset_updater():
 # ОСНОВНОЙ ЦИКЛ ОПРОСА СТАНЦИЙ
 # ─────────────────────────────────────────────────────────
 
+def persist_station_day_max_before_slow_context(icao, temp, *, now_utc=None):
+    """Persist an observed station-day maximum before slow enrichment.
+
+    The authoritative observation and first-seen clock are already complete
+    at this point. Forecast, market and nearby-station calls may take minutes,
+    so delaying the existing day-max write behind them creates avoidable
+    source-to-transition latency. This helper changes only write ordering; it
+    performs no model, market, paper, owner or order action.
+    """
+
+    numeric_temp = _safe_float_or_none(temp)
+    if numeric_temp is None:
+        return {
+            "advanced": False,
+            "old_max": state[icao].get("day_max"),
+            "new_max": None,
+            "persisted_at_utc": None,
+        }
+
+    local_today, _ = get_station_local_day(icao, now_utc=now_utc)
+    _apply_saved_day_max_floor_to_state(icao, local_today)
+    st = state[icao]
+    old_max = _safe_float_or_none(st.get("day_max"))
+    if old_max is not None and numeric_temp <= old_max:
+        return {
+            "advanced": False,
+            "old_max": old_max,
+            "new_max": old_max,
+            "persisted_at_utc": None,
+        }
+
+    observed_now = now_utc or datetime.now(timezone.utc)
+    cfg = STATIONS[icao]
+    max_local_dt = observed_now + timedelta(hours=cfg["utc_offset"])
+    st["day_max"] = numeric_temp
+    st["day_max_time_local"] = max_local_dt.strftime("%H:%M")
+    st["day_max_hour_local"] = max_local_dt.hour + max_local_dt.minute / 60
+    st["day_max_time_unknown"] = False
+    persisted_at = observed_now.isoformat(timespec="seconds")
+    st["day_max_source_persisted_at_utc"] = persisted_at
+    save_day_state()
+    return {
+        "advanced": True,
+        "old_max": old_max,
+        "new_max": numeric_temp,
+        "local_date": local_today,
+        "persisted_at_utc": persisted_at,
+    }
+
+
 def poll_station(icao):
     cfg = STATIONS[icao]
     st  = state[icao]
@@ -15428,6 +15486,11 @@ def poll_station(icao):
             st["wu_time_utc"] = wu["time_utc"]
             st["last_wu_obs"] = wu
 
+    # Persist the already-known source fact before slow forecast, market and
+    # nearby-station enrichment. The later alert block consumes this receipt
+    # so its behavior remains unchanged.
+    day_max_advance = persist_station_day_max_before_slow_context(icao, temp)
+
     st["temp_history"].append((datetime.now().strftime("%H:%M"), temp))
     if len(st["temp_history"]) > 48:
         st["temp_history"].pop(0)
@@ -15510,21 +15573,11 @@ def poll_station(icao):
                 print(f"  🌤 {icao} precip ended; Telegram weather-change alert suppressed")
     st["prev_has_rain"] = has_rain
 
-    # Перед проверкой нового MAX поднимаем in-memory state до уже сохранённого
-    # максимума этого же локального дня. Это защищает truth path после рестарта:
-    # текущий METAR вечером не должен занизить уже виденный дневной пик.
-    local_today_for_floor, _ = get_station_local_day(icao)
-    _apply_saved_day_max_floor_to_state(icao, local_today_for_floor)
-
-    # Новый дневной MAX — только если рост >= 0.5°C и кулдаун 10 минут
-    if st["day_max"] is None or temp > st["day_max"]:
-        old_max = st["day_max"]
-        st["day_max"] = temp
-        max_local_dt = datetime.now(timezone.utc) + timedelta(hours=cfg["utc_offset"])
-        st["day_max_time_local"] = max_local_dt.strftime("%H:%M")
-        st["day_max_hour_local"] = max_local_dt.hour + max_local_dt.minute / 60
-        st["day_max_time_unknown"] = False
-        save_day_state()  # сохраняем пик — переживёт рестарт
+    # The day maximum was persisted immediately after source acquisition.
+    # Continue the existing alert/model behavior using the preserved old max.
+    if day_max_advance["advanced"]:
+        old_max = day_max_advance["old_max"]
+        local_today_for_floor = day_max_advance["local_date"]
         # Уведомление только если реальный скачок >= 0.5°C и не было алерта последние 10 мин
         last_max_alert = st.get("last_max_alert_time", 0)
         alert_temp = round(float(temp), 1)
