@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "71849a731194f7962c7d9b290bcc4b22ac7f9cab56a0bf38b949fbd40d87d922"
+      "sha256": "f9946a719797aca2af38faf462adbfcc4d63afea7ee5c7b4e2509c9ea22c4efd"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -996,7 +996,7 @@
     },
     {
       "path": "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
-      "sha256": "891d70546d9206c1cce36eaab6f74a64bced1885c3f796cafc3c4b234f0266ad"
+      "sha256": "152715fbed9d6d96b73189f646bc97e9a8e2fb5a6d12b50b021ac72b385ee688"
     },
     {
       "path": "deploy/systemd/weather-storm-context-pull.service",
@@ -1456,7 +1456,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "af8ca1dcf5ff37ad8c90482f10670f98001088c3531cb1daaa45e4b1eb905fa2"
+      "sha256": "e4eb4ff2a2ef426d6abedff3c4b063cb4e97eba4df42c3ad75b5304f899bb13d"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",
@@ -1652,7 +1652,7 @@
     },
     {
       "path": "work/build_transition_source_fleet_health_v1.py",
-      "sha256": "4acd5d59f552fa1eb8becd1c3efe18ca25757b87e9a573922feb9796834685c2"
+      "sha256": "6104f319ab6f1c0088674053bf4fb1214f04e7c186f0517f48e491da65357fa0"
     },
     {
       "path": "work/build_us_range_flip_radar.py",
@@ -1856,7 +1856,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "039903ad30ec71691dc310ff5c7f58d12df21d802ac160dc0acff2b6e0df1eac"
+      "sha256": "925dc96cdb5bf78acacf275f9bc95dbd8692c8490c038ca7dd7b6e43b262f0db"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",

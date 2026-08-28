@@ -78,7 +78,9 @@ def _closeout_kind(provider: str) -> str | None:
     }.get(provider)
 
 
-def _route(provider: str, unit: str) -> tuple[str, str, str]:
+def _route(
+    provider: str, unit: str, supported_providers: set[str],
+) -> tuple[str, str, str]:
     if provider == "NOAA_WRH" and unit == "C":
         return (
             "NOAA_WRH_C_EXACT_NEXT_TRANSITION_V2",
@@ -91,11 +93,23 @@ def _route(provider: str, unit: str) -> tuple[str, str, str]:
             "EXPLICIT_UNSUPPORTED",
             "fahrenheit_range_semantics_not_implemented",
         )
+    if provider == "WU" and provider in supported_providers and unit == "C":
+        return (
+            "WU_EXACT_SETTLEMENT_SOURCE_TRANSITION_V2",
+            "SUPPORTED",
+            "exact_event_authority_to_wu_intraday_high_water_bridge",
+        )
     if provider == "WU":
         return (
             "WU_SEPARATE_SOURCE_CONTOUR",
             "OBSERVATION_ONLY",
             "not_connected_to_noaa_station_max_jump_transition_bridge",
+        )
+    if provider == "HKO" and provider in supported_providers and unit == "C":
+        return (
+            "HKO_OFFICIAL_RUNNING_MAX_TRANSITION_V2",
+            "SUPPORTED",
+            "exact_event_authority_to_hko_official_high_water_bridge",
         )
     if provider == "HKO":
         return (
@@ -164,6 +178,10 @@ def build_report(
     model_context_missing = 0
     provider_counts: dict[str, int] = {}
     unit_counts: dict[str, int] = {}
+    supported_providers = {
+        str(value).upper() for value in bridge.get("provider_routes_supported") or []
+        if str(value)
+    }
 
     for row in sorted(rows, key=lambda item: str(item.get("event_slug") or "")):
         station = str(row.get("icao") or "").upper()
@@ -198,7 +216,9 @@ def build_report(
             route, route_status, reason = "UNASSIGNED", "BROKEN", authority_reason
         else:
             source_identity = "PROVEN"
-            route, route_status, reason = _route(provider, unit)
+            route, route_status, reason = _route(
+                provider, unit, supported_providers,
+            )
         provider_counts[provider] = provider_counts.get(provider, 0) + 1
         unit_counts[unit or "UNKNOWN"] = unit_counts.get(unit or "UNKNOWN", 0) + 1
         if route_status == "SUPPORTED":
@@ -353,6 +373,9 @@ def build_report(
             "provider_counts": provider_counts,
             "unit_counts": unit_counts,
             "bridge_intake_delivery_gaps": bridge_gaps,
+            "provider_route_boundary_id": bridge.get(
+                "provider_route_boundary_id"
+            ),
             "canary_delivery_gaps": canary_gaps,
             "canary_causal_latency_over_300s": canary_latency_over_sla,
             "canary_causal_latency_status": (

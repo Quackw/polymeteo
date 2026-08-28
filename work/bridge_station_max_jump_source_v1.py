@@ -38,6 +38,7 @@ from core.event_source_authority_v1 import (  # noqa: E402
 )
 from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
 from core.transition_reached_advance_v1 import build_reached_advance  # noqa: E402
+from work.wu_registry import WU_META  # noqa: E402
 
 
 SCHEMA_VERSION = "station_max_jump_source_bridge_v1"
@@ -52,6 +53,13 @@ DEFAULT_SOURCE_CONTRACT = Path(
     "/opt/weather-hunt/state/server68/outputs/"
     "settlement_source_identity_runtime_v1/latest.json"
 )
+DEFAULT_WU_INTRADAY_STATE = Path(
+    "/opt/weather-hunt/new-chat/outputs/"
+    "wu_intraday_station_observations/state.json"
+)
+DEFAULT_HKO_OFFICIAL_SNAPSHOT = Path(
+    "/opt/weather-hunt/new-chat/outputs/hko_official_temperature_latest.json"
+)
 SAFETY = {
     "paper_only": True,
     "shadow_only": True,
@@ -64,6 +72,10 @@ SAFETY = {
 
 TRANSITION_IDENTITY_SCHEMA_VERSION = "transition_event_identity_v1"
 MAX_TEMPERATURE_ROUNDING_EPSILON_C = 0.001
+SEPARATE_SOURCE_PROVIDERS = {"WU", "HKO"}
+PROVIDER_ROUTE_BOUNDARY_ID = (
+    "HKO_WU_EXACT_SOURCE_TRANSITION_ROUTE_V1_20260828T131600Z"
+)
 
 
 def _time(value: Any) -> datetime | None:
@@ -113,6 +125,297 @@ def append_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
     with path.open("a", encoding="utf-8") as handle:
         for row in rows:
             handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def _sha256(value: Any) -> str:
+    return hashlib.sha256(
+        json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8")
+    ).hexdigest()
+
+
+def _market_reached(raw_max: float, authority: dict[str, Any]) -> float:
+    """Project a source maximum into the exact event bucket semantics."""
+
+    provider = str(authority.get("provider") or "").upper()
+    bucket_rule = str(authority.get("bucket_rule") or "").lower()
+    if provider == "HKO" and bucket_rule == "one_decimal_floor":
+        return float(math.floor(raw_max + 1e-9))
+    if provider == "WU" and bucket_rule == "reported_whole_degree":
+        if abs(raw_max - round(raw_max)) > MAX_TEMPERATURE_ROUNDING_EPSILON_C:
+            raise ValueError("wu_reported_whole_degree_not_integral")
+        return float(round(raw_max))
+    raise ValueError("provider_bucket_semantics_not_supported")
+
+
+def _wu_receipt(
+    authority: dict[str, Any], payload: dict[str, Any], captured: datetime,
+) -> tuple[dict[str, Any] | None, str]:
+    station = str(authority.get("station") or "").upper()
+    local_date = str(authority.get("local_date") or "")
+    if payload.get("schema_version") != "wu_intraday_station_observations_state_v1":
+        return None, "wu_intraday_state_schema_mismatch"
+    safety = payload.get("safety") if isinstance(payload.get("safety"), dict) else {}
+    if not (
+        safety.get("paper_only") is True
+        and safety.get("shadow_only") is True
+        and safety.get("decision_influence") is False
+        and safety.get("orders_sent") is False
+        and safety.get("telegram_sent") is False
+        and safety.get("live_changed") is False
+        and safety.get("risk_changed") is False
+    ):
+        return None, "wu_intraday_state_safety_invalid"
+    rows = payload.get("station_days")
+    rows = rows if isinstance(rows, dict) else {}
+    row = rows.get(f"{station}|{local_date}")
+    if not isinstance(row, dict):
+        matches = [
+            value for value in rows.values()
+            if isinstance(value, dict)
+            and str(value.get("station") or "").upper() == station
+            and str(value.get("local_date") or "") == local_date
+        ]
+        if len(matches) != 1:
+            return None, "wu_exact_station_day_missing_or_duplicate"
+        row = matches[0]
+    evidence = row.get("station_day_high_water_evidence")
+    evidence = evidence if isinstance(evidence, dict) else row
+    expected_id = str(evidence.get("expected_observation_id") or "").upper()
+    observed_ids = {
+        str(value or "").upper() for value in evidence.get("observation_ids") or []
+        if str(value or "")
+    }
+    raw_max = _number(evidence.get("station_day_max_native"))
+    observed = _time(evidence.get("station_day_max_observed_at_utc"))
+    first_seen = _time(evidence.get("station_day_max_first_seen_at_utc"))
+    payload_hash = str(
+        evidence.get("station_day_max_source_payload_sha256") or ""
+    ).lower()
+    reasons: list[str] = []
+    if row.get("status") != "PROVEN":
+        reasons.append("wu_station_day_not_proven")
+    if str(evidence.get("station") or "").upper() != station:
+        reasons.append("wu_station_mismatch")
+    if str(evidence.get("local_date") or "") != local_date:
+        reasons.append("wu_local_date_mismatch")
+    if str(evidence.get("native_unit") or "").upper() != "C":
+        reasons.append("wu_unit_mismatch")
+    if evidence.get("query_role") != "settlement":
+        reasons.append("wu_query_role_not_settlement")
+    if evidence.get("settlement_source_identity_status") != "PROVEN":
+        reasons.append("wu_source_identity_not_proven")
+    if evidence.get("settlement_query_matches_registry") is not True:
+        reasons.append("wu_registry_identity_not_proven")
+    if not expected_id or expected_id != station or observed_ids != {station}:
+        reasons.append("wu_observation_identity_not_exact")
+    if raw_max is None or observed is None or first_seen is None:
+        reasons.append("wu_high_water_receipt_incomplete")
+    elif not observed <= first_seen <= captured:
+        reasons.append("wu_high_water_clock_invalid")
+    try:
+        timezone_name = str(
+            (WU_META.get(station) or {}).get("timezone")
+            or ICAO_TIMEZONES.get(station) or ""
+        )
+        if not timezone_name or observed is None or (
+            observed.astimezone(ZoneInfo(timezone_name)).date().isoformat()
+            != local_date
+        ):
+            reasons.append("wu_observation_local_date_mismatch")
+    except (KeyError, ValueError):
+        reasons.append("wu_observation_local_date_mismatch")
+    if len(payload_hash) != 64 or any(c not in "0123456789abcdef" for c in payload_hash):
+        reasons.append("wu_source_payload_hash_invalid")
+    if reasons:
+        return None, sorted(set(reasons))[0]
+    sequence: list[dict[str, Any]] = []
+    for value in row.get("normalized_observations") or []:
+        if not isinstance(value, dict):
+            continue
+        item_time = _time(value.get("observed_at_utc"))
+        item_temp = _number(value.get("temp_native"))
+        if item_time is not None and item_temp is not None and item_time <= captured:
+            sequence.append({
+                "observed_at_utc": item_time.isoformat(),
+                "observed_at_local": value.get("observed_at_local"),
+                "temp_native": item_temp,
+                "native_unit": "C",
+            })
+    source_event_id = _sha256({
+        "provider": "WU", "station": station, "local_date": local_date,
+        "raw_max_native": raw_max, "observed_at_utc": observed.isoformat(),
+        "source_payload_sha256": payload_hash,
+    })
+    return {
+        "provider": "WU", "station": station, "local_date": local_date,
+        "raw_max_native": raw_max,
+        "reached_native": _market_reached(raw_max, authority),
+        "observed_at_utc": observed.isoformat(),
+        "first_seen_at_utc": first_seen.isoformat(),
+        "source_observation_id": expected_id,
+        "source_event_id": source_event_id,
+        "source_payload_sha256": payload_hash,
+        "causal_temperature_sequence": sequence,
+        "trigger_source": "wu_intraday_settlement_station_high_water",
+    }, "provider_source_receipt_proven"
+
+
+def _hko_receipt(
+    authority: dict[str, Any], payload: dict[str, Any], captured: datetime,
+) -> tuple[dict[str, Any] | None, str]:
+    station = str(authority.get("station") or "").upper()
+    local_date = str(authority.get("local_date") or "")
+    raw_max = _number(payload.get("hko_running_daily_max_c"))
+    observed = _time(payload.get("observed_at_utc"))
+    first_seen = _time(payload.get("generated_at_utc"))
+    reasons: list[str] = []
+    if payload.get("schema_version") != "hko_official_temperature_v5":
+        reasons.append("hko_snapshot_schema_mismatch")
+    if station != "HKO" or str(payload.get("station") or "").upper() != station:
+        reasons.append("hko_station_mismatch")
+    if str(payload.get("actual_observation_station") or "").upper() != station:
+        reasons.append("hko_observation_station_mismatch")
+    if str(payload.get("date") or "") != local_date:
+        reasons.append("hko_local_date_mismatch")
+    if payload.get("settlement_source_status") != "verified_live_provisional":
+        reasons.append("hko_live_settlement_source_not_verified")
+    if payload.get("live_source_status") != "live_provisional_available":
+        reasons.append("hko_live_source_unavailable")
+    if raw_max is None or observed is None or first_seen is None:
+        reasons.append("hko_high_water_receipt_incomplete")
+    elif not observed <= first_seen <= captured:
+        reasons.append("hko_high_water_clock_invalid")
+    elif observed.astimezone(ZoneInfo("Asia/Hong_Kong")).date().isoformat() != local_date:
+        reasons.append("hko_observation_local_date_mismatch")
+    safety = payload.get("safety") if isinstance(payload.get("safety"), dict) else {}
+    if not (
+        safety.get("paper_only") is True
+        and safety.get("orders_sent") is False
+        and safety.get("telegram_sent") is False
+        and safety.get("live_enabled") is False
+        and safety.get("risk_changed") is False
+    ):
+        reasons.append("hko_safety_contract_invalid")
+    if reasons:
+        return None, sorted(set(reasons))[0]
+    source_payload_hash = _sha256({
+        key: payload.get(key) for key in (
+            "schema_version", "collector_sha256", "station", "date",
+            "observed_at_utc", "hko_current_temp_c", "hko_running_daily_max_c",
+            "live_source", "live_source_url", "settlement_source_status",
+        )
+    })
+    source_event_id = _sha256({
+        "provider": "HKO", "station": station, "local_date": local_date,
+        "raw_max_native": raw_max, "observed_at_utc": observed.isoformat(),
+        "source_payload_sha256": source_payload_hash,
+    })
+    return {
+        "provider": "HKO", "station": station, "local_date": local_date,
+        "raw_max_native": raw_max,
+        "reached_native": _market_reached(raw_max, authority),
+        "observed_at_utc": observed.isoformat(),
+        "first_seen_at_utc": first_seen.isoformat(),
+        "source_observation_id": "HKO",
+        "source_event_id": source_event_id,
+        "source_payload_sha256": source_payload_hash,
+        "causal_temperature_sequence": [{
+            "observed_at_utc": observed.isoformat(),
+            "observed_at_local": observed.astimezone(
+                ZoneInfo("Asia/Hong_Kong")
+            ).isoformat(),
+            "temp_native": raw_max,
+            "native_unit": "C",
+        }],
+        "trigger_source": "hko_official_running_daily_max",
+    }, "provider_source_receipt_proven"
+
+
+def provider_source_receipt(
+    authority: dict[str, Any], *, wu_state: dict[str, Any],
+    hko_snapshot: dict[str, Any], captured: datetime,
+) -> tuple[dict[str, Any] | None, str]:
+    provider = str(authority.get("provider") or "").upper()
+    if authority.get("status") != "PROVEN":
+        return None, "event_source_authority_not_proven"
+    if authority.get("market_unit") != "C":
+        return None, "market_unit_not_supported_by_celsius_transition_bridge"
+    try:
+        if provider == "WU":
+            return _wu_receipt(authority, wu_state, captured)
+        if provider == "HKO":
+            return _hko_receipt(authority, hko_snapshot, captured)
+    except ValueError as exc:
+        return None, str(exc)
+    return None, "provider_source_route_not_supported"
+
+
+def build_provider_request(
+    row: dict[str, Any], *, authority: dict[str, Any], receipt: dict[str, Any],
+    previous_reached: float, weather_generation_id: str,
+    weather_captured_at_utc: str,
+) -> dict[str, Any]:
+    station = str(authority["station"]).upper()
+    local_date = str(authority["local_date"])
+    reached = float(receipt["reached_native"])
+    target = reached + 1.0
+    transition_identity = {
+        "station": station, "local_date": local_date,
+        "reached_temperature": reached, "target_temperature": target,
+        "source_event_id": receipt["source_event_id"],
+    }
+    transition_event_id = _sha256(transition_identity)
+    reached_advance = build_reached_advance(
+        station=station, local_date=local_date,
+        previous_reached=previous_reached, new_reached=reached,
+        native_unit="C", observation_time_utc=receipt["observed_at_utc"],
+        source=receipt["trigger_source"], generation=weather_generation_id,
+    )
+    return {
+        "schema_version": REQUEST_SCHEMA_VERSION,
+        "request_id": transition_event_id,
+        "station": station,
+        "local_date": local_date,
+        "previous_max_native": float(previous_reached),
+        "new_max_native": reached,
+        "observed_at_utc": receipt["observed_at_utc"],
+        "captured_at_utc": weather_captured_at_utc,
+        "transition_identity_schema_version": TRANSITION_IDENTITY_SCHEMA_VERSION,
+        "transition_event_id": transition_event_id,
+        "source_event_id": receipt["source_event_id"],
+        "reached_temperature": reached,
+        "target_temperature": target,
+        "city": row.get("city"),
+        "native_unit": "C",
+        "market_unit": "C",
+        "station_timezone": str(
+            (WU_META.get(station) or {}).get("timezone")
+            or ICAO_TIMEZONES.get(station) or ""
+        ),
+        "jump_native": round(reached - previous_reached, 6),
+        "trigger_source": receipt["trigger_source"],
+        "trigger_source_role": "authoritative_event_source",
+        "trigger_generation_id": weather_generation_id,
+        "source_first_seen_at_utc": receipt["first_seen_at_utc"],
+        "source_observation_id": receipt["source_observation_id"],
+        "observed_observation_id": receipt["source_observation_id"],
+        "causal_reached_source_identity_status": "PROVEN",
+        "source_first_seen_status": "PROVEN",
+        "source_payload_sha256": receipt["source_payload_sha256"],
+        "bridge_emitted_at_utc": datetime.now(timezone.utc).isoformat(),
+        "source_passport": runtime_source_passport(authority),
+        "event_source_authority": authority,
+        "event_source_contract_hash": authority["contract_hash"],
+        "causal_temperature_sequence": receipt["causal_temperature_sequence"],
+        "causal_temperature_sequence_status": "PROVEN",
+        "reason": reached_advance.get("reason_code") if reached_advance else (
+            "proven_provider_station_day_max_advanced"
+        ),
+        "reached_advance": reached_advance,
+        **SAFETY,
+    }
 
 
 def apply_exact_trigger_claim(
@@ -455,7 +758,7 @@ def expand_transition_requests(request: dict[str, Any]) -> list[dict[str, Any]]:
                 new_reached=reached,
                 native_unit="C",
                 observation_time_utc=str(request.get("observed_at_utc") or ""),
-                source="same_station_aviation_high_water",
+                source=str(request.get("trigger_source") or ""),
                 generation=str(request.get("trigger_generation_id") or ""),
             ),
         })
@@ -470,6 +773,8 @@ def run_cycle(
     state_path: Path,
     trigger_claim_state_path: Path | None = None,
     source_contract_path: Path | None = None,
+    wu_state_path: Path | None = None,
+    hko_snapshot_path: Path | None = None,
 ) -> dict[str, Any]:
     payload = read_json(weather)
     previous = read_json(state_path)
@@ -480,6 +785,8 @@ def run_cycle(
         read_json(trigger_claim_state_path) if trigger_claim_state_path else {}
     )
     source_contract = read_json(source_contract_path) if source_contract_path else None
+    wu_state = read_json(wu_state_path) if wu_state_path else {}
+    hko_snapshot = read_json(hko_snapshot_path) if hko_snapshot_path else {}
     require_event_source_authority = source_contract_path is not None
     declared_noaa_station_dates = (
         declared_event_station_dates(source_contract, provider=NOAA_WRH)
@@ -492,6 +799,11 @@ def run_cycle(
         str(value)
         for value in previous.get("emitted_transition_event_ids") or []
         if value
+    }
+    provider_baselines = {
+        str(key): dict(value)
+        for key, value in (previous.get("provider_high_water_baselines") or {}).items()
+        if isinstance(value, dict)
     }
     requests_to_append: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
@@ -537,6 +849,88 @@ def run_cycle(
                 authority is not None and authority.get("provider") == NOAA_WRH
             )
             is_declared_noaa = (station, local_date) in declared_noaa_station_dates
+            if authority is not None and authority.get("provider") in SEPARATE_SOURCE_PROVIDERS:
+                captured = _time(captured_at)
+                if captured is None:
+                    diagnostics.append({
+                        "station": station, "local_date": local_date,
+                        "status": "NO_EVIDENCE", "reason": "weather_causal_clock_missing",
+                    })
+                    continue
+                receipt, receipt_reason = provider_source_receipt(
+                    authority, wu_state=wu_state, hko_snapshot=hko_snapshot,
+                    captured=captured,
+                )
+                if receipt is None:
+                    diagnostics.append({
+                        "station": station, "local_date": local_date,
+                        "status": "NO_EVIDENCE", "reason": receipt_reason,
+                        "event_source_provider": authority.get("provider"),
+                        "market_unit": authority.get("market_unit"),
+                    })
+                    continue
+                baseline_key = f"{authority['provider']}|{station}|{local_date}"
+                prior = provider_baselines.get(baseline_key)
+                prior_reached = _number((prior or {}).get("reached_native"))
+                new_reached = float(receipt["reached_native"])
+                provider_baselines[baseline_key] = {
+                    "provider": authority["provider"], "station": station,
+                    "local_date": local_date, "reached_native": new_reached,
+                    "raw_max_native": receipt["raw_max_native"],
+                    "source_event_id": receipt["source_event_id"],
+                    "source_first_seen_at_utc": receipt["first_seen_at_utc"],
+                    "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+                    "decision_influence": False,
+                }
+                if prior_reached is None:
+                    diagnostics.append({
+                        "station": station, "local_date": local_date,
+                        "status": "BASELINE_INITIALIZED",
+                        "reason": "forward_only_provider_high_water_baseline",
+                        "event_source_provider": authority["provider"],
+                        "reached_native": new_reached,
+                    })
+                    continue
+                if new_reached <= prior_reached:
+                    diagnostics.append({
+                        "station": station, "local_date": local_date,
+                        "status": "OBSERVATION_ONLY",
+                        "reason": "provider_high_water_did_not_advance",
+                        "event_source_provider": authority["provider"],
+                        "reached_native": new_reached,
+                    })
+                    continue
+                request = build_provider_request(
+                    raw, authority=authority, receipt=receipt,
+                    previous_reached=prior_reached,
+                    weather_generation_id=generation,
+                    weather_captured_at_utc=captured_at,
+                )
+                expanded_requests = expand_transition_requests(request)
+                authoritative_high_water_advances_observed += 1
+                source_transition_candidates_observed += len(expanded_requests)
+                for expanded in expanded_requests:
+                    request_id = str(expanded["request_id"])
+                    transition_event_id = str(
+                        expanded.get("transition_event_id") or request_id
+                    )
+                    if request_id in emitted_ids or transition_event_id in emitted_transition_ids:
+                        diagnostics.append({
+                            "station": station, "local_date": local_date,
+                            "status": "DUPLICATE_SUPPRESSED",
+                            "reason": "request_already_emitted", "request_id": request_id,
+                        })
+                        continue
+                    requests_to_append.append(expanded)
+                    emitted_ids.add(request_id)
+                    emitted_transition_ids.add(transition_event_id)
+                    diagnostics.append({
+                        "station": station, "local_date": local_date,
+                        "status": "REQUEST_EMITTED",
+                        "reason": expanded.get("reason"), "request_id": request_id,
+                        "event_source_provider": authority["provider"],
+                    })
+                continue
             if is_noaa_authority:
                 noaa_station_days_seen.add((station, local_date))
                 if authority.get("market_unit") == "C":
@@ -640,6 +1034,9 @@ def run_cycle(
         "source_weather_generation_id": generation or None,
         "emitted_request_ids": sorted(emitted_ids),
         "emitted_transition_event_ids": sorted(emitted_transition_ids),
+        "provider_high_water_baselines": provider_baselines,
+        "provider_routes_supported": ["HKO", "NOAA_WRH", "WU"],
+        "provider_route_boundary_id": PROVIDER_ROUTE_BOUNDARY_ID,
         "last_emitted": requests_to_append,
         "last_diagnostics": diagnostics,
         "source_contract_path": str(source_contract_path) if source_contract_path else None,
@@ -683,6 +1080,10 @@ def main() -> int:
         type=Path,
         default=DEFAULT_SOURCE_CONTRACT,
     )
+    parser.add_argument("--wu-state", type=Path, default=DEFAULT_WU_INTRADAY_STATE)
+    parser.add_argument(
+        "--hko-snapshot", type=Path, default=DEFAULT_HKO_OFFICIAL_SNAPSHOT,
+    )
     args = parser.parse_args()
     print(json.dumps(run_cycle(
         weather=args.weather,
@@ -690,6 +1091,8 @@ def main() -> int:
         state_path=args.state,
         trigger_claim_state_path=args.trigger_claim_state,
         source_contract_path=args.source_contract,
+        wu_state_path=args.wu_state,
+        hko_snapshot_path=args.hko_snapshot,
     ), ensure_ascii=False, indent=2, sort_keys=True))
     return 0
 

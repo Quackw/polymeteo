@@ -112,6 +112,29 @@ def test_fahrenheit_and_separate_sources_are_visible_amber_not_silent() -> None:
     assert {item["station"] for item in report["market_rows"]} == {"KATL", "RCSS", "HKO"}
 
 
+def test_deployed_provider_bridge_promotes_wu_and_hko_routes_to_supported() -> None:
+    bridge, canary, topology, identity = proven_runtime()
+    bridge["provider_routes_supported"] = ["NOAA_WRH", "WU", "HKO"]
+    bridge["provider_route_boundary_id"] = "provider-route-boundary"
+    report = build_report(
+        contract=contract(
+            row("RCSS", "WU", "C"), row("HKO", "HKO", "C"),
+        ),
+        bridge=bridge,
+        canary=canary,
+        topology=topology,
+        identity=identity,
+        target_date="2026-08-27",
+        frozen_profiles=profiles("RCSS", "HKO"),
+    )
+    assert report["health"] == "GREEN"
+    assert report["summary"]["transition_routes_supported"] == 2
+    assert report["summary"]["transition_routes_observation_only"] == 0
+    assert report["summary"]["provider_route_boundary_id"] == (
+        "provider-route-boundary"
+    )
+
+
 def test_delivery_gap_or_runtime_identity_failure_is_red() -> None:
     bridge, canary, topology, identity = proven_runtime()
     canary["delivery_gaps"] = 1

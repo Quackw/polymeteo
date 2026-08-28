@@ -93,6 +93,69 @@ def write_trigger_claim(path: Path, **overrides) -> None:
     }))
 
 
+def write_wu_state(path: Path, *, station: str, maximum: float, observed: str) -> None:
+    payload_hash = "b" * 64
+    local_date = "2026-08-21"
+    row = {
+        "status": "PROVEN",
+        "station": station,
+        "local_date": local_date,
+        "native_unit": "C",
+        "query_role": "settlement",
+        "expected_observation_id": station,
+        "observation_ids": [station],
+        "settlement_source_identity_status": "PROVEN",
+        "settlement_query_matches_registry": True,
+        "station_day_max_native": maximum,
+        "station_day_max_observed_at_utc": observed,
+        "station_day_max_first_seen_at_utc": "2026-08-21T09:31:00+00:00",
+        "station_day_max_source_payload_sha256": payload_hash,
+        "normalized_observations": [{
+            "observed_at_utc": observed,
+            "observed_at_local": "2026-08-21T17:30:00+08:00",
+            "temp_native": maximum,
+        }],
+    }
+    row["station_day_high_water_evidence"] = {
+        key: row[key] for key in (
+            "station", "local_date", "native_unit", "query_role",
+            "expected_observation_id", "observation_ids",
+            "settlement_source_identity_status",
+            "settlement_query_matches_registry", "station_day_max_native",
+            "station_day_max_observed_at_utc",
+            "station_day_max_first_seen_at_utc",
+            "station_day_max_source_payload_sha256",
+        )
+    }
+    path.write_text(json.dumps({
+        "schema_version": "wu_intraday_station_observations_state_v1",
+        "station_days": {f"{station}|{local_date}": row},
+        "safety": dict(bridge.SAFETY),
+    }))
+
+
+def write_hko_snapshot(path: Path, *, maximum: float, observed: str) -> None:
+    path.write_text(json.dumps({
+        "schema_version": "hko_official_temperature_v5",
+        "collector_sha256": "c" * 64,
+        "station": "HKO",
+        "actual_observation_station": "HKO",
+        "date": "2026-08-21",
+        "observed_at_utc": observed,
+        "generated_at_utc": "2026-08-21T09:31:00+00:00",
+        "hko_current_temp_c": maximum,
+        "hko_running_daily_max_c": maximum,
+        "settlement_source_status": "verified_live_provisional",
+        "live_source_status": "live_provisional_available",
+        "live_source": "Hong Kong Observatory Regional Weather",
+        "live_source_url": "https://www.weather.gov.hk/example",
+        "safety": {
+            "paper_only": True, "live_enabled": False, "orders_sent": False,
+            "telegram_sent": False, "risk_changed": False,
+        },
+    }))
+
+
 def test_pre_ladder_trigger_claim_survives_canonical_high_water_update(
     tmp_path: Path,
 ) -> None:
@@ -299,6 +362,136 @@ def test_dynamic_noaa_contract_emits_nzwn_request_and_records_authority(
     ) == []
 
 
+def test_wu_route_sets_forward_baseline_then_emits_exact_new_step(
+    tmp_path: Path,
+) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    state = tmp_path / "state.json"
+    contract_path = tmp_path / "contract.json"
+    wu_path = tmp_path / "wu.json"
+    write_weather(weather, [weather_row(
+        station="ZSJN", local_date="2026-08-21",
+    )])
+    contract_path.write_text(json.dumps(source_contract(
+        station="ZSJN", local_date="2026-08-21", provider="WU",
+    )))
+    write_wu_state(
+        wu_path, station="ZSJN", maximum=20.0,
+        observed="2026-08-21T09:30:00+00:00",
+    )
+    first = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=state,
+        source_contract_path=contract_path, wu_state_path=wu_path,
+    )
+    assert first["emitted"] == 0
+    assert first["diagnostics"][0]["status"] == "BASELINE_INITIALIZED"
+    assert json.loads(state.read_text())["provider_route_boundary_id"] == (
+        bridge.PROVIDER_ROUTE_BOUNDARY_ID
+    )
+
+    write_wu_state(
+        wu_path, station="ZSJN", maximum=21.0,
+        observed="2026-08-21T09:30:00+00:00",
+    )
+    second = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=state,
+        source_contract_path=contract_path, wu_state_path=wu_path,
+    )
+    request = json.loads(requests.read_text().strip())
+    assert second["emitted"] == 1
+    assert request["event_source_authority"]["provider"] == "WU"
+    assert request["trigger_source"] == "wu_intraday_settlement_station_high_water"
+    assert request["reached_temperature"] == 21.0
+    assert request["target_temperature"] == 22.0
+    assert request["observed_observation_id"] == "ZSJN"
+    assert atomic.request_errors(
+        request, datetime(2026, 8, 21, 9, 41, tzinfo=timezone.utc),
+    ) == []
+
+
+def test_hko_route_floors_tenths_and_emits_only_after_bucket_advance(
+    tmp_path: Path,
+) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    state = tmp_path / "state.json"
+    contract_path = tmp_path / "contract.json"
+    hko_path = tmp_path / "hko.json"
+    write_weather(weather, [weather_row(
+        station="HKO", local_date="2026-08-21",
+    )])
+    contract_payload = source_contract(
+        station="HKO", local_date="2026-08-21", provider="HKO",
+    )
+    contract_payload["rows"][0]["passport_bucket_rule"] = "one_decimal_floor"
+    contract_path.write_text(json.dumps(contract_payload))
+    write_hko_snapshot(
+        hko_path, maximum=32.2, observed="2026-08-21T09:30:00+00:00",
+    )
+    first = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=state,
+        source_contract_path=contract_path, hko_snapshot_path=hko_path,
+    )
+    assert first["emitted"] == 0
+
+    write_hko_snapshot(
+        hko_path, maximum=32.9, observed="2026-08-21T09:30:00+00:00",
+    )
+    same_bucket = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=state,
+        source_contract_path=contract_path, hko_snapshot_path=hko_path,
+    )
+    assert same_bucket["emitted"] == 0
+
+    write_hko_snapshot(
+        hko_path, maximum=33.1, observed="2026-08-21T09:30:00+00:00",
+    )
+    advanced = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=state,
+        source_contract_path=contract_path, hko_snapshot_path=hko_path,
+    )
+    request = json.loads(requests.read_text().strip())
+    assert advanced["emitted"] == 1
+    assert request["event_source_authority"]["provider"] == "HKO"
+    assert request["reached_temperature"] == 33.0
+    assert request["target_temperature"] == 34.0
+    assert request["trigger_source"] == "hko_official_running_daily_max"
+    assert atomic.request_errors(
+        request, datetime(2026, 8, 21, 9, 41, tzinfo=timezone.utc),
+    ) == []
+
+
+def test_separate_source_route_fails_closed_on_wrong_station_identity(
+    tmp_path: Path,
+) -> None:
+    weather = tmp_path / "weather.json"
+    contract_path = tmp_path / "contract.json"
+    wu_path = tmp_path / "wu.json"
+    write_weather(weather, [weather_row(
+        station="RCSS", local_date="2026-08-21",
+    )])
+    contract_path.write_text(json.dumps(source_contract(
+        station="RCSS", local_date="2026-08-21", provider="WU",
+    )))
+    write_wu_state(
+        wu_path, station="RCSS", maximum=35.0,
+        observed="2026-08-21T09:30:00+00:00",
+    )
+    payload = json.loads(wu_path.read_text())
+    payload["station_days"]["RCSS|2026-08-21"][
+        "station_day_high_water_evidence"
+    ]["station"] = "RCTP"
+    wu_path.write_text(json.dumps(payload))
+    result = bridge.run_cycle(
+        weather=weather, requests=tmp_path / "requests.jsonl",
+        state_path=tmp_path / "state.json",
+        source_contract_path=contract_path, wu_state_path=wu_path,
+    )
+    assert result["emitted"] == 0
+    assert result["diagnostics"][0]["reason"] == "wu_station_mismatch"
+
+
 def test_declared_but_unproven_noaa_contract_is_visible_and_fail_closed(
     tmp_path: Path,
 ) -> None:
@@ -441,6 +634,8 @@ def test_systemd_bridge_is_post_generation_and_observation_only() -> None:
     assert "weather_latest.json" in service
     assert "requests.jsonl" in service
     assert "settlement_source_identity_runtime_v1/latest.json" in service
+    assert "wu_intraday_station_observations/state.json" in service
+    assert "hko_official_temperature_latest.json" in service
     assert "polymeteo_executor" not in service
     assert "Telegram" not in service
     assert "orders" not in service.lower()

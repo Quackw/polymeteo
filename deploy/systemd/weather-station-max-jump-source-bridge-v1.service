@@ -8,7 +8,7 @@ ConditionPathExists=/opt/weather-hunt/new-chat/outputs/temperature_ladder_books/
 Type=oneshot
 WorkingDirectory=/opt/weather-hunt/new-chat
 ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/station_max_jump_source_bridge_v1 /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1
-ExecStart=/usr/bin/flock --wait 5 /run/weather-station-max-jump-source-bridge-v1/run.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/bridge_station_max_jump_source_v1.py --weather /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/weather_latest.json --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --requests /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl --state /opt/weather-hunt/new-chat/outputs/station_max_jump_source_bridge_v1/state.json
+ExecStart=/usr/bin/flock --wait 5 /run/weather-station-max-jump-source-bridge-v1/run.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/bridge_station_max_jump_source_v1.py --weather /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/weather_latest.json --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --wu-state /opt/weather-hunt/new-chat/outputs/wu_intraday_station_observations/state.json --hko-snapshot /opt/weather-hunt/new-chat/outputs/hko_official_temperature_latest.json --requests /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl --state /opt/weather-hunt/new-chat/outputs/station_max_jump_source_bridge_v1/state.json
 TimeoutStartSec=30
 MemoryMax=128M
 CPUQuota=30%
@@ -23,7 +23,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/weather_latest.json /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/weather_latest.json /opt/weather-hunt/new-chat/outputs/wu_intraday_station_observations/state.json /opt/weather-hunt/new-chat/outputs/hko_official_temperature_latest.json /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/station_max_jump_source_bridge_v1 /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1
 
 [Install]

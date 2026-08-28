@@ -242,7 +242,7 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
     if event_authority:
         supported_source = bool(
             event_authority.get("status") == "PROVEN"
-            and event_authority.get("provider") == "NOAA_WRH"
+            and event_authority.get("provider") in {"NOAA_WRH", "WU", "HKO"}
             and str(event_authority.get("station") or "").upper() == station
             and str(event_authority.get("local_date") or "") == local_date
             and event_authority.get("market_unit") == "C"
