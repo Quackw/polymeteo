@@ -1,0 +1,26 @@
+[Unit]
+Description=Compute immutable Edge Lab shadow generation on Server174
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/srv/weather-compute/incoming/edge_lab_remote_v1/request.tar.gz
+
+[Service]
+Type=oneshot
+User=weather_compute
+WorkingDirectory=/opt/polymeteo_executor
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=polymeteo-edge-lab-remote-compute-v1
+ExecStart=/usr/bin/flock --nonblock /run/polymeteo-edge-lab-remote-compute-v1/runner.lock /usr/bin/python3 -B /opt/polymeteo_executor/scripts/remote_shadow_edge_lab_v1.py compute --archive /srv/weather-compute/incoming/edge_lab_remote_v1/request.tar.gz --publish-root /srv/weather-compute/app/edge_lab_remote_v1 --ready /srv/weather-compute/ready/edge_lab_remote_v1.json --runtime-root /opt/polymeteo_executor/runtime/edge_lab_remote_v1
+Nice=18
+IOSchedulingClass=idle
+CPUQuota=35%
+MemoryMax=640M
+TimeoutStartSec=900
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/polymeteo_executor/scripts/remote_shadow_edge_lab_v1.py /srv/weather-compute/incoming/edge_lab_remote_v1/request.tar.gz
+ReadWritePaths=/srv/weather-compute/app/edge_lab_remote_v1 /srv/weather-compute/ready /opt/polymeteo_executor/runtime/edge_lab_remote_v1
+

@@ -1,0 +1,24 @@
+[Unit]
+Description=Package and push immutable Edge Lab shadow request to Server174
+After=network-online.target weather-temperature-ladder-books.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-edge-lab-remote-request-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-edge-lab-remote-request-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/remote_shadow_edge_lab_v1.py request --repo /opt/weather-hunt/new-chat --outputs /opt/weather-hunt/new-chat/outputs --archive /opt/weather-hunt/state/server68/outputs/edge_lab_remote_v1/request.tar.gz --push-host 174.138.0.113 --push-user weather_compute --push-key /etc/weather-hunt/compute_worker_ed25519 --push-known-hosts /etc/weather-hunt/compute_known_hosts --push-path /srv/weather-compute/incoming/edge_lab_remote_v1/request.tar.gz
+Nice=18
+IOSchedulingClass=idle
+CPUQuota=15%
+MemoryMax=192M
+TimeoutStartSec=240
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/weather-hunt/compute_worker_ed25519 /etc/weather-hunt/compute_known_hosts /opt/weather-hunt/new-chat /opt/weather-hunt/new-chat/outputs
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/edge_lab_remote_v1
+

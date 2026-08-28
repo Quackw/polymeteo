@@ -1,0 +1,12 @@
+[Unit]
+Description=Compute staged Edge Lab requests after Server68 push
+
+[Timer]
+OnCalendar=*:23,53
+AccuracySec=10s
+Persistent=true
+Unit=polymeteo-edge-lab-remote-compute-v1.service
+
+[Install]
+WantedBy=timers.target
+
