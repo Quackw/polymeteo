@@ -358,6 +358,103 @@ def test_native_fahrenheit_rounding_does_not_create_false_source_lag() -> None:
     assert "atomic_weather_does_not_include_trigger_max" not in reasons
 
 
+def test_fahrenheit_interval_atomic_binds_proven_noaa_high_water() -> None:
+    source = {
+        "capture_generation_id": "generation-1",
+        "rows": [
+            {
+                "icao": "KATL",
+                "local_date": "2026-08-28",
+                "captured_at_utc": "2026-08-28T14:16:24+00:00",
+                "weather_facts": {
+                    "market_source_contract_v10": {
+                        "market_reference_max_c": 27.2222,
+                        "market_reference_source": "wu_fast_station_day_high_water",
+                        "aviation_context": {
+                            "station": "KATL",
+                            "retained_station_day_high_water_c": 28.0,
+                        },
+                    }
+                },
+            },
+            {
+                "icao": "RKPK",
+                "local_date": "2026-08-28",
+                "weather_facts": {
+                    "market_source_contract_v10": {
+                        "market_reference_max_c": 34.0,
+                    }
+                },
+            },
+        ],
+    }
+    req = {
+        "station": "KATL",
+        "local_date": "2026-08-28",
+        "transition_identity_schema_version": (
+            module.MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+        ),
+        "event_source_authority": {"provider": "NOAA_WRH"},
+        "source_new_max_c": 28.0,
+        "new_max_native": 82.0,
+        "observed_at_utc": "2026-08-28T13:52:00+00:00",
+        "source_event_id": "source-event",
+        "request_id": "request-id",
+    }
+
+    derived, receipt = module.bind_request_source_for_atomic(source, req)
+
+    assert receipt["status"] == "PROVEN"
+    assert receipt["matched_row_count"] == 1
+    original = source["rows"][0]["weather_facts"]["market_source_contract_v10"]
+    bound = derived["rows"][0]["weather_facts"]["market_source_contract_v10"]
+    assert original["market_reference_max_c"] == 27.2222
+    assert bound["market_reference_max_c"] == 28.0
+    assert bound["market_reference_max_market_unit"] == 82.0
+    assert bound["request_bound_source_evidence"]["source_event_id"] == "source-event"
+    assert (
+        derived["rows"][1]["weather_facts"]["market_source_contract_v10"]
+        ["market_reference_max_c"]
+        == 34.0
+    )
+
+
+def test_fahrenheit_interval_atomic_refuses_unproven_noaa_high_water() -> None:
+    source = {
+        "rows": [{
+            "icao": "KATL",
+            "local_date": "2026-08-28",
+            "weather_facts": {"market_source_contract_v10": {
+                "market_reference_max_c": 27.2222,
+                "aviation_context": {
+                    "station": "KATL",
+                    "retained_station_day_high_water_c": 27.0,
+                },
+            }},
+        }],
+    }
+    req = {
+        "station": "KATL",
+        "local_date": "2026-08-28",
+        "transition_identity_schema_version": (
+            module.MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+        ),
+        "event_source_authority": {"provider": "NOAA_WRH"},
+        "source_new_max_c": 28.0,
+        "new_max_native": 82.0,
+    }
+
+    derived, receipt = module.bind_request_source_for_atomic(source, req)
+
+    assert receipt["status"] == "NO_EVIDENCE"
+    assert derived is source
+    assert (
+        source["rows"][0]["weather_facts"]["market_source_contract_v10"]
+        ["market_reference_max_c"]
+        == 27.2222
+    )
+
+
 def test_wrong_date_future_or_unit_request_is_broken_before_capture(tmp_path: Path) -> None:
     calls = []
 

@@ -10,6 +10,7 @@ position, sends Telegram, changes risk, or places an order.
 from __future__ import annotations
 
 import argparse
+import copy
 from datetime import datetime, timezone
 import gzip
 import hashlib
@@ -463,6 +464,117 @@ def build_atomic(source: dict[str, Any], reference: datetime) -> dict[str, Any]:
     )
 
 
+def bind_request_source_for_atomic(
+    source: dict[str, Any], request: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Bind an interval request to its proven authoritative high-water.
+
+    The shared ladder may also carry faster observational sources.  Those are
+    useful shadow evidence, but they must not anchor the request-specific
+    current/next roles when the event contract names NOAA/WRH.  This function
+    derives an in-memory atomic input only after the request's same-station
+    aviation high-water proves the value.  The immutable ladder snapshot is
+    still stored separately in the evidence bundle.
+    """
+
+    if (
+        request.get("transition_identity_schema_version")
+        != MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+    ):
+        return source, {
+            "status": "NOT_APPLICABLE",
+            "reason": "request_is_not_market_interval_transition",
+            "decision_influence": False,
+        }
+    station = str(request.get("station") or "").upper()
+    local_date = str(request.get("local_date") or "")
+    authority = request.get("event_source_authority")
+    authority = authority if isinstance(authority, dict) else {}
+    provider = str(authority.get("provider") or "").upper()
+    request_max_c = _number(request.get("source_new_max_c"))
+    request_max_native = _number(request.get("new_max_native"))
+    if provider != "NOAA_WRH" or request_max_c is None:
+        return source, {
+            "status": "NO_EVIDENCE",
+            "reason": "request_authoritative_noaa_high_water_not_proven",
+            "station": station,
+            "local_date": local_date,
+            "provider": provider or None,
+            "decision_influence": False,
+        }
+
+    derived = copy.deepcopy(source)
+    matched_rows = 0
+    for row in derived.get("rows") or []:
+        if not isinstance(row, dict):
+            continue
+        if (
+            str(row.get("icao") or "").upper() != station
+            or str(row.get("local_date") or "") != local_date
+        ):
+            continue
+        facts = row.get("weather_facts")
+        facts = facts if isinstance(facts, dict) else {}
+        contract = facts.get("market_source_contract_v10")
+        contract = contract if isinstance(contract, dict) else {}
+        aviation = contract.get("aviation_context")
+        aviation = aviation if isinstance(aviation, dict) else {}
+        evidence_max = _number(
+            aviation.get("retained_station_day_high_water_c")
+            if aviation.get("retained_station_day_high_water_c") is not None
+            else aviation.get("running_daily_max_c")
+        )
+        if (
+            str(aviation.get("station") or "").upper() != station
+            or evidence_max is None
+            or abs(evidence_max - request_max_c)
+            > MAX_TEMPERATURE_ROUNDING_EPSILON_C
+        ):
+            continue
+        original_reference = contract.get("market_reference_max_c")
+        contract["market_reference_max_c"] = request_max_c
+        if request_max_native is not None:
+            contract["market_reference_max_market_unit"] = request_max_native
+        contract["market_reference_source"] = (
+            "request_bound_noaa_wrh_station_day_high_water"
+        )
+        contract["source_status"] = "proven_request_bound_authoritative_high_water"
+        contract["source_observed_at_utc"] = request.get("observed_at_utc")
+        contract["source_snapshot_utc"] = row.get("captured_at_utc")
+        contract["request_bound_source_evidence"] = {
+            "schema_version": "atomic_request_source_binding_v1",
+            "station": station,
+            "local_date": local_date,
+            "provider": provider,
+            "source_event_id": request.get("source_event_id"),
+            "source_request_id": request.get("request_id"),
+            "original_market_reference_max_c": original_reference,
+            "authoritative_request_max_c": request_max_c,
+            "aviation_high_water_c": evidence_max,
+            "decision_influence": False,
+        }
+        matched_rows += 1
+
+    receipt = {
+        "schema_version": "atomic_request_source_binding_v1",
+        "status": "PROVEN" if matched_rows else "NO_EVIDENCE",
+        "reason": (
+            "same_station_noaa_high_water_bound_to_atomic_generation"
+            if matched_rows else
+            "same_station_noaa_high_water_missing_from_atomic_generation"
+        ),
+        "station": station,
+        "local_date": local_date,
+        "provider": provider,
+        "source_event_id": request.get("source_event_id"),
+        "source_request_id": request.get("request_id"),
+        "authoritative_request_max_c": request_max_c,
+        "matched_row_count": matched_rows,
+        "decision_influence": False,
+    }
+    return (derived if matched_rows else source), receipt
+
+
 def validate_atomic(
     atomic: dict[str, Any], request: dict[str, Any],
 ) -> tuple[str, list[str], dict[str, Any] | None]:
@@ -619,7 +731,11 @@ def process_request(
             source = json.loads(
                 (books_dir / "latest.json").read_text(encoding="utf-8")
             )
-            atomic = atomic_builder(source, attempt_reference)
+            atomic_source, source_binding = bind_request_source_for_atomic(
+                source, request,
+            )
+            atomic = atomic_builder(atomic_source, attempt_reference)
+            atomic["request_source_binding"] = source_binding
             city_context = city_passport_causal_context(
                 city_passport_report,
                 station=station,
@@ -703,6 +819,7 @@ def process_request(
             "ladder_summary": ladder_summary,
             "ladder_latest": source,
             "atomic_probability_passport": atomic,
+            "request_source_binding": atomic.get("request_source_binding"),
             "peak_timing_snapshot": timing_snapshot,
             "city_passport_v2_context": city_context,
             "capture_attempts": capture_attempts,

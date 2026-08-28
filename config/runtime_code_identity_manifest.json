@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "01cc8ee1db89031bc5524c9567cb785fb16519cc3a504c5b127bf992a9059973"
+      "sha256": "6791f20637bb76aa96dab14e4cc3e94e7cb80abd378c1d89d74af2ab9c967a67"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1874,7 +1874,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "6d95408aea93e3fdd74841413b68d94589953676570fa187aa1551221f4992cb"
+      "sha256": "3b8de2896bfaf6421faa161ad32d1893c85c17671a440420ff742ad85145082e"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
