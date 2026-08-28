@@ -152,7 +152,7 @@ def test_dynamic_event_contract_includes_nzwn_not_legacy_static_list() -> None:
     assert candidates[0]["event_source_authority"]["provider"] == "NOAA_WRH"
 
 
-def test_dynamic_fahrenheit_event_is_explicitly_not_scheduled() -> None:
+def test_dynamic_fahrenheit_event_before_trigger_boundary_is_diagnostic() -> None:
     direct = station_row(
         station="KATL", local_date="2026-08-27",
         observed="2026-08-27T08:30:00+00:00",
@@ -168,8 +168,32 @@ def test_dynamic_fahrenheit_event_is_explicitly_not_scheduled() -> None:
         ),
     )
     assert candidates == []
-    assert diagnostics[0]["reason"] == (
-        "market_unit_not_supported_by_celsius_transition_bridge"
+    assert diagnostics[0]["reason"] == "fahrenheit_trigger_preboundary_source_event"
+
+
+def test_dynamic_fahrenheit_event_after_trigger_boundary_schedules_ladder() -> None:
+    direct = station_row(
+        station="KATL", local_date="2026-08-28", day_max=30.0, current=30.0,
+        observed="2026-08-28T16:40:00+00:00",
+        first_seen="2026-08-28T16:46:00+00:00",
+        observation_id="katl-30c-forward",
+    )
+    candidates, diagnostics = trigger.find_trigger_candidates(
+        executor_state={"KATL": direct},
+        health_state={"KATL": dict(direct)},
+        ladder_state=ladder(
+            station="KATL", local_date="2026-08-28", high=29.0,
+        ),
+        now_utc=datetime(2026, 8, 28, 16, 47, tzinfo=timezone.utc),
+        source_contract=source_contract(
+            station="KATL", local_date="2026-08-28", unit="F",
+        ),
+    )
+    assert diagnostics == []
+    assert len(candidates) == 1
+    assert candidates[0]["station"] == "KATL"
+    assert candidates[0]["fahrenheit_trigger_boundary_id"] == (
+        "FAHRENHEIT_SOURCE_FIRST_TRIGGER_V1_20260828T164500Z"
     )
 
 

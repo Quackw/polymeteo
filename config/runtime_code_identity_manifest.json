@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "095d4e33a0e6695239a0fbaa00c968340924e71fa0e20abfe3596f5c1ec69835"
+      "sha256": "5680c5fad326582434130b67134481e2bdf6e5b2609d74522af21c450867770f"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "7b2ea5cd666010da4e75fb20a4a96508470f743094509ea38d9679adc596edbe"
+      "sha256": "93547e5bfa39a8323b1579407fead0b494d45ad0e0d687e7463afd658482f933"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1902,7 +1902,7 @@
     },
     {
       "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "37d138a4dc150db781e2136c6a3d1234405a204802adf7e2864950800b09bdeb"
+      "sha256": "178d7038ed5b855cc038cf9e61e3dd1b0eb7f354719c61f31a154a815f0a5f7b"
     },
     {
       "path": "work/check_weather_active_code_syntax.py",

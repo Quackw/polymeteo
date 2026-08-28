@@ -38,6 +38,12 @@ from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
 
 
 SCHEMA_VERSION = "source_first_seen_reached_trigger_v1"
+FAHRENHEIT_TRIGGER_BOUNDARY_ID = (
+    "FAHRENHEIT_SOURCE_FIRST_TRIGGER_V1_20260828T164500Z"
+)
+FAHRENHEIT_TRIGGER_BOUNDARY_UTC = datetime(
+    2026, 8, 28, 16, 45, tzinfo=timezone.utc,
+)
 DEFAULT_EXECUTOR_STATE = Path("/opt/polymeteo_executor/data/day_state.json")
 DEFAULT_HEALTH_STATE = ROOT / "outputs" / "weather_day_state_full_shadow.json"
 DEFAULT_LADDER_STATE = (
@@ -301,11 +307,21 @@ def find_trigger_candidates(
                 reason = authority_reason
             elif event_authority.get("provider") != NOAA_WRH:
                 reason = "event_source_provider_not_noaa_wrh"
-            elif event_authority.get("market_unit") != "C":
-                # The executor high-water is Celsius. US NOAA markets use
-                # two-degree Fahrenheit buckets, so coercing this value into
-                # a one-degree request would select the wrong token.
-                reason = "market_unit_not_supported_by_celsius_transition_bridge"
+            elif event_authority.get("market_unit") not in {"C", "F"}:
+                reason = "market_unit_not_supported_by_transition_bridge"
+            elif (
+                event_authority.get("market_unit") == "F"
+                and (
+                    direct["source_first_seen_at_utc"] is None
+                    or direct["source_first_seen_at_utc"]
+                    < FAHRENHEIT_TRIGGER_BOUNDARY_UTC
+                )
+            ):
+                # The scheduler may accelerate Fahrenheit markets only after
+                # the exact interval route and atomic source binding are both
+                # deployed. Older observations remain diagnostic and continue
+                # through the normal five-minute collector without backfill.
+                reason = "fahrenheit_trigger_preboundary_source_event"
         else:
             passport = market_source_passport(station)
             if not (
@@ -382,6 +398,12 @@ def find_trigger_candidates(
             "canonical_ladder_high_water_c": prior_max,
             "reason": reason or "new_proven_high_water",
             "event_source_authority": event_authority,
+            "fahrenheit_trigger_boundary_id": (
+                FAHRENHEIT_TRIGGER_BOUNDARY_ID
+                if event_authority
+                and event_authority.get("market_unit") == "F"
+                else None
+            ),
             "decision_influence": False,
         }
         (candidates if not reason else diagnostics).append(diagnostic)
