@@ -553,6 +553,9 @@ def build_canary1_card(
         "source_event_id": request.get("source_event_id"),
         "reached_temperature": request.get("new_max_native"),
         "target_temperature": request.get("target_temperature"),
+        "fahrenheit_interval_route_boundary_id": request.get(
+            "fahrenheit_interval_route_boundary_id"
+        ),
         "transition_identity_schema_version": request.get(
             "transition_identity_schema_version"
         ),

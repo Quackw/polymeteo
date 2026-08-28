@@ -31,6 +31,12 @@ from work.run_transition_shadow_observer_v1 import (
 
 
 REPORT_SCHEMA = "transition_v2_canary1_observer_report_v1"
+FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID = (
+    "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
+)
+FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_UTC = datetime(
+    2026, 8, 28, 14, 15, tzinfo=timezone.utc,
+)
 
 
 def _card_rows(path: Path) -> list[dict[str, Any]]:
@@ -224,12 +230,26 @@ def run(
     latency_over_sla = [value for value in measured_latencies if value > 300]
     latency_boundary = boundary.get("causal_latency_evaluation_boundary") or {}
     latency_activated = parse_time(latency_boundary.get("activated_at_utc"))
+
+    def _latency_card_is_forward(row: dict[str, Any]) -> bool:
+        source_first_seen = parse_time((row.get("causal_timing") or {}).get(
+            "source_first_seen_at_utc"
+        ))
+        if latency_activated is None or source_first_seen is None:
+            return False
+        effective_boundary = latency_activated
+        if (
+            row.get("fahrenheit_interval_route_boundary_id")
+            == FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID
+        ):
+            effective_boundary = max(
+                effective_boundary, FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_UTC,
+            )
+        return source_first_seen >= effective_boundary
+
     post_boundary_latency_cards = [
         row for row in current_cards
-        if latency_activated is not None
-        and (parse_time((row.get("causal_timing") or {}).get(
-            "source_first_seen_at_utc"
-        )) or activated) >= latency_activated
+        if _latency_card_is_forward(row)
         and isinstance((row.get("causal_timing") or {}).get(
             "source_first_seen_to_decision_seconds"
         ), (int, float))

@@ -354,7 +354,7 @@
     },
     {
       "path": "core/transition_canary_readiness_v2.py",
-      "sha256": "19eeecb06de7cd5fc476789d820ffa3018efa6d0ad83674929abb61c06089c0a"
+      "sha256": "6b81dbca7ec2460bcc67fd85cc3ed944d8249e6a3fe0bf27cce7faec70c17cca"
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
@@ -1997,7 +1997,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "16fce33f432fbb21fc72e75686d84e2e84b556f9b80475c917fc45b2d9f6ba09"
+      "sha256": "cadc0ed18abb7e992375968dfdf8433cbf61c6569a2899ebb8f56660a72c2831"
     },
     {
       "path": "work/build_adaptive_minimum_receiver_paper_v1.py",
@@ -2661,7 +2661,7 @@
     },
     {
       "path": "work/polymeteo_deadman_monitor.py",
-      "sha256": "c1c0ff65e8385af23523c159e21e09c2e331989f8f3b5226cfd2c48fc2703ddd"
+      "sha256": "32799f11ce6892bac79f0eb099452ca3f511490f4ff8dc9af527fab693f12bd9"
     },
     {
       "path": "work/probe_peak_shift_wu_watch.py",
@@ -2753,7 +2753,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "731cf2df180d524c32530eaf5b8a08913d7b4f0e40666e15e084d34caa32b782"
+      "sha256": "1cf7e0324970d68cfb04f32d985f5ff4c0fde231bc3f7b2ffcc53f3cb554058b"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",

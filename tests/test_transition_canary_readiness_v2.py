@@ -188,6 +188,23 @@ def test_card_exposes_source_to_decision_latency_without_changing_decision() -> 
     assert timing["latency_sla_status"] == "PROVEN"
 
 
+def test_card_propagates_fahrenheit_interval_route_boundary() -> None:
+    value = executable_bundle()
+    value["request"]["fahrenheit_interval_route_boundary_id"] = (
+        "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
+    )
+    scored = receipt(value)
+    scored["source_bundle_sha256"] = __import__(
+        "core.transition_canary_readiness_v2", fromlist=["_digest"]
+    )._digest(value)
+
+    card = build_canary1_card(value, scored, registry())
+
+    assert card["fahrenheit_interval_route_boundary_id"] == (
+        "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
+    )
+
+
 def test_card_marks_latency_over_five_minutes_broken() -> None:
     value = executable_bundle()
     scored = receipt(value)

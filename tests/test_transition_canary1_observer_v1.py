@@ -199,6 +199,77 @@ def test_latency_boundary_preserves_old_breach_but_grades_only_new_events(
     assert report["post_latency_boundary_status"] == "PROVEN"
 
 
+def test_fahrenheit_card_before_route_boundary_is_diagnostic_for_latency(
+    tmp_path: Path,
+) -> None:
+    boundary_path = tmp_path / "boundary.json"
+    _write(boundary_path, {
+        "schema_version": "transition_v2_canary1_forward_boundary_v1",
+        "boundary_id": "collection-boundary",
+        "activated_at_utc": "2026-08-28T04:20:00Z",
+        "causal_latency_evaluation_boundary": {
+            "boundary_id": "resource-priority-boundary",
+            "activated_at_utc": "2026-08-28T06:47:01Z",
+            "basis": "source_first_seen_at_utc",
+        },
+        "safety": {"decision_influence": False, "paper_entry_allowed": False},
+    })
+    cards = [
+        {
+            "schema_version": "transition_v2_canary1_card_v2",
+            "canary_card_id": "f-preboundary-slow",
+            "shadow_observation_id": "f-preboundary-observation",
+            "forward_boundary_id": "collection-boundary",
+            "fahrenheit_interval_route_boundary_id": (
+                "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
+            ),
+            "causal_timing": {
+                "source_first_seen_at_utc": "2026-08-28T13:54:25Z",
+                "source_first_seen_to_decision_seconds": 2905,
+            },
+        },
+        {
+            "schema_version": "transition_v2_canary1_card_v2",
+            "canary_card_id": "celsius-forward-fast",
+            "shadow_observation_id": "celsius-forward-observation",
+            "forward_boundary_id": "collection-boundary",
+            "causal_timing": {
+                "source_first_seen_at_utc": "2026-08-28T14:00:00Z",
+                "source_first_seen_to_decision_seconds": 120,
+            },
+        },
+    ]
+    card_journal = tmp_path / "cards.jsonl"
+    card_journal.write_text(
+        "".join(json.dumps(row) + "\n" for row in cards), encoding="utf-8"
+    )
+    for name, value in (
+        ("registry.json", registry_with_value_policy()),
+        ("execution.json", execution_contract()),
+        ("policy.json", value_policy()),
+    ):
+        _write(tmp_path / name, value)
+
+    report = run(
+        bundle_roots=[tmp_path / "captures"],
+        receipt_journal=tmp_path / "missing-receipts.jsonl",
+        registry_path=tmp_path / "registry.json",
+        execution_contract_path=tmp_path / "execution.json",
+        value_policy_path=tmp_path / "policy.json",
+        boundary_path=boundary_path,
+        weather_journal_path=tmp_path / "weather.jsonl",
+        card_journal_path=card_journal,
+        report_path=tmp_path / "latest.json",
+        recorded_at_utc="2026-08-28T14:30:00Z",
+    )
+
+    assert report["causal_latency_over_300s"] == 1
+    assert report["pre_latency_boundary_measured_cards"] == 1
+    assert report["post_latency_boundary_measured_cards"] == 1
+    assert report["post_latency_boundary_over_300s"] == 0
+    assert report["post_latency_boundary_status"] == "PROVEN"
+
+
 def test_rewritten_preboundary_atomic_bundle_is_not_a_delivery_gap(
     tmp_path: Path,
 ) -> None:

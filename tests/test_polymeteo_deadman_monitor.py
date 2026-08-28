@@ -244,7 +244,47 @@ def test_disk_projection_uses_recent_window_after_journal_repair(
     assert result["rate_basis"] == "recent_sample_window"
     assert result["sample_window_seconds"] == 600.0
     assert result["observed_growth_bytes_per_hour"] == 60
+    assert result["sample_anchor"]["recent_growth_bytes_per_hour"] == 60
     assert result["status"] == "PROVEN"
+
+
+def test_disk_projection_carries_last_proven_recent_rate_between_windows(
+    tmp_path, monkeypatch
+) -> None:
+    Usage = namedtuple("Usage", "total used free")
+    monkeypatch.setattr(
+        monitor.shutil,
+        "disk_usage",
+        lambda _path: Usage(total=100_000, used=81_000, free=19_000),
+    )
+    journal = tmp_path / "books_2026-08-09.jsonl"
+    journal.write_bytes(b"x" * 10_010)
+    proven = monitor.disk_projection_probe(
+        tmp_path,
+        88.0,
+        92.0,
+        (str(tmp_path / "books_{date}.jsonl"),),
+        now=datetime(2026, 8, 9, 12, 10, tzinfo=timezone.utc),
+        prior_anchor={
+            "sampled_at_utc": "2026-08-09T12:00:00+00:00",
+            "utc_date": "2026-08-09",
+            "matched_bytes": 10_000,
+        },
+    )
+    journal.write_bytes(b"x" * 10_012)
+    carried = monitor.disk_projection_probe(
+        tmp_path,
+        88.0,
+        92.0,
+        (str(tmp_path / "books_{date}.jsonl"),),
+        now=datetime(2026, 8, 9, 12, 12, tzinfo=timezone.utc),
+        prior_anchor=proven["sample_anchor"],
+    )
+
+    assert carried["rate_basis"] == "recent_sample_window_carried"
+    assert carried["observed_growth_bytes_per_hour"] == 60
+    assert carried["sample_anchor"] == proven["sample_anchor"]
+    assert carried["status"] == "PROVEN"
 
 
 def test_disk_projection_carries_anchor_until_recent_window_is_long_enough(

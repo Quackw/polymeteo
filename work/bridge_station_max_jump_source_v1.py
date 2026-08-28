@@ -84,6 +84,9 @@ PROVIDER_ROUTE_BOUNDARY_ID = (
 FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID = (
     "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
 )
+FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_UTC = datetime(
+    2026, 8, 28, 14, 15, tzinfo=timezone.utc,
+)
 
 
 def _time(value: Any) -> datetime | None:
@@ -879,6 +882,8 @@ def run_cycle(
     noaa_station_days_seen: set[tuple[str, str]] = set()
     celsius_station_days_seen: set[tuple[str, str]] = set()
     fahrenheit_station_days_seen: set[tuple[str, str]] = set()
+    fahrenheit_forward_station_days_seen: set[tuple[str, str]] = set()
+    fahrenheit_preboundary_source_events = 0
     if payload.get("schema_version") != WEATHER_SCHEMA_VERSION:
         diagnostics.append({"status": "NO_EVIDENCE", "reason": "weather_schema_mismatch"})
     elif not generation or _time(captured_at) is None:
@@ -1088,6 +1093,32 @@ def run_cycle(
                             "reason_code": "TRANSITION_REQUEST_NOT_CREATED_AT_INTAKE",
                         })
                 continue
+            if authority and authority.get("market_unit") == "F":
+                source_first_seen = _time(request.get("source_first_seen_at_utc"))
+                if (
+                    source_first_seen is None
+                    or source_first_seen < FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_UTC
+                ):
+                    fahrenheit_preboundary_source_events += 1
+                    diagnostics.append({
+                        "station": station,
+                        "local_date": local_date,
+                        "status": "PREBOUNDARY_DIAGNOSTIC",
+                        "reason": "FAHRENHEIT_ROUTE_PREBOUNDARY_SOURCE_EVENT",
+                        "event_source_provider": authority.get("provider"),
+                        "market_unit": "F",
+                        "source_first_seen_at_utc": request.get(
+                            "source_first_seen_at_utc"
+                        ),
+                        "fahrenheit_interval_route_boundary_id": (
+                            FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID
+                        ),
+                        "fahrenheit_interval_route_boundary_utc": (
+                            FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_UTC.isoformat()
+                        ),
+                    })
+                    continue
+                fahrenheit_forward_station_days_seen.add((station, local_date))
             expanded_requests = expand_transition_requests(request)
             source_transition_candidates_observed += len(expanded_requests)
             for expanded in expanded_requests:
@@ -1130,9 +1161,18 @@ def run_cycle(
         "fahrenheit_interval_route_boundary_id": (
             FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID
         ),
+        "fahrenheit_interval_route_boundary_utc": (
+            FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_UTC.isoformat()
+        ),
+        "fahrenheit_preboundary_source_events": (
+            fahrenheit_preboundary_source_events
+        ),
+        "fahrenheit_forward_station_days_seen": len(
+            fahrenheit_forward_station_days_seen
+        ),
         "fahrenheit_interval_route_status": (
             "PROVEN"
-            if fahrenheit_station_days_seen and not intake_delivery_gaps
+            if fahrenheit_forward_station_days_seen and not intake_delivery_gaps
             else "AWAITING_EVIDENCE"
         ),
         "safety": dict(SAFETY),

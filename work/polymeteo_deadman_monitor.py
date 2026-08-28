@@ -565,6 +565,11 @@ def disk_projection_probe(
         anchor_bytes = int(anchor_bytes)
     except (TypeError, ValueError):
         anchor_bytes = None
+    anchor_rate = anchor.get("recent_growth_bytes_per_hour")
+    try:
+        anchor_rate = float(anchor_rate)
+    except (TypeError, ValueError):
+        anchor_rate = None
     sample_elapsed = (
         (now - anchor_time).total_seconds()
         if anchor_time is not None and anchor_time <= now else -1.0
@@ -578,8 +583,22 @@ def disk_projection_probe(
     if recent_window_proven:
         observed_growth = max(0, current_bytes - anchor_bytes)
         bytes_per_second = observed_growth / sample_elapsed
+        current_sample["recent_growth_bytes_per_hour"] = round(
+            bytes_per_second * 3600
+        )
         sample_anchor = current_sample
         rate_basis = "recent_sample_window"
+    elif (
+        anchor_date == midnight.date().isoformat()
+        and anchor_bytes is not None
+        and anchor_bytes >= 0
+        and anchor_rate is not None
+        and anchor_rate >= 0
+        and 0.0 <= sample_elapsed < 300.0
+    ):
+        bytes_per_second = anchor_rate / 3600.0
+        sample_anchor = anchor
+        rate_basis = "recent_sample_window_carried"
     else:
         bytes_per_second = current_bytes / elapsed
         sample_anchor = (
