@@ -99,7 +99,7 @@
     },
     {
       "path": "config/transition_v2_canary1_forward_boundary_v1.json",
-      "sha256": "eeff49fd563dd476edea2e457fff6fe6346a95359658119b48a52bc97c1e9508"
+      "sha256": "d7c88780996eb907773fe046532e53a4de49145573f3e4df4bbe1c680a6bbfde"
     },
     {
       "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
