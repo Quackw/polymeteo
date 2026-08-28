@@ -503,8 +503,82 @@ def bind_request_source_for_atomic(
             "decision_influence": False,
         }
 
+    request_captured = _time(request.get("captured_at_utc"))
+    source_first_seen = _time(request.get("source_first_seen_at_utc"))
+    source_observed = _time(request.get("observed_at_utc"))
+    sequence = [
+        value for value in request.get("causal_temperature_sequence") or []
+        if isinstance(value, dict)
+    ]
+    source_event_id = str(request.get("source_event_id") or "")
+    source_observation_id = str(request.get("source_observation_id") or "")
+    contract_hash = str(authority.get("contract_hash") or "")
+    proof_errors: list[str] = []
+    if str(authority.get("status") or "") != "PROVEN":
+        proof_errors.append("event_source_authority_not_proven")
+    if str(authority.get("station") or "").upper() != station:
+        proof_errors.append("event_source_authority_station_mismatch")
+    if str(authority.get("local_date") or "") != local_date:
+        proof_errors.append("event_source_authority_date_mismatch")
+    if str(authority.get("market_unit") or "").upper() != "F":
+        proof_errors.append("event_source_authority_unit_mismatch")
+    if (
+        str(request.get("native_unit") or "").upper() != "F"
+        or str(request.get("market_unit") or "").upper() != "F"
+    ):
+        proof_errors.append("request_market_unit_mismatch")
+    if not contract_hash or contract_hash != str(
+        request.get("event_source_contract_hash") or ""
+    ):
+        proof_errors.append("event_source_contract_hash_mismatch")
+    if request.get("source_first_seen_status") != "PROVEN":
+        proof_errors.append("source_first_seen_not_proven")
+    if request.get("causal_temperature_sequence_status") != "PROVEN":
+        proof_errors.append("causal_temperature_sequence_not_proven")
+    if (
+        len(source_event_id) != 64
+        or source_event_id != source_observation_id
+    ):
+        proof_errors.append("source_event_identity_not_proven")
+    if request_captured is None or source_first_seen is None or source_observed is None:
+        proof_errors.append("request_source_clock_missing")
+    elif not source_observed <= source_first_seen <= request_captured:
+        proof_errors.append("request_source_clock_order_invalid")
+    sequence_values = [
+        parsed for parsed in (
+            _number(value.get("temp_native")) for value in sequence
+        ) if parsed is not None
+    ]
+    sequence_max = max(sequence_values, default=None)
+    sequence_observations = {
+        str(value.get("observed_at_utc") or "") for value in sequence
+    }
+    if (
+        not sequence
+        or sequence_max is None
+        or request_max_native is None
+        or abs(sequence_max - request_max_native)
+        > MAX_TEMPERATURE_ROUNDING_EPSILON_C
+        or str(request.get("observed_at_utc") or "") not in sequence_observations
+    ):
+        proof_errors.append("causal_temperature_sequence_max_mismatch")
+    converted_request_max_c = (
+        (request_max_native - 32.0) * 5.0 / 9.0
+        if request_max_native is not None else None
+    )
+    if (
+        converted_request_max_c is None
+        or abs(converted_request_max_c - request_max_c)
+        > MAX_TEMPERATURE_ROUNDING_EPSILON_C
+    ):
+        proof_errors.append("request_native_to_celsius_mismatch")
+
     derived = copy.deepcopy(source)
     matched_rows = 0
+    binding_basis_counts = {
+        "ladder_aviation_high_water": 0,
+        "causal_request_high_water": 0,
+    }
     for row in derived.get("rows") or []:
         if not isinstance(row, dict):
             continue
@@ -524,13 +598,29 @@ def bind_request_source_for_atomic(
             if aviation.get("retained_station_day_high_water_c") is not None
             else aviation.get("running_daily_max_c")
         )
-        if (
-            str(aviation.get("station") or "").upper() != station
-            or evidence_max is None
-            or abs(evidence_max - request_max_c)
-            > MAX_TEMPERATURE_ROUNDING_EPSILON_C
-        ):
+        ladder_high_water_matches = bool(
+            str(aviation.get("station") or "").upper() == station
+            and evidence_max is not None
+            and abs(evidence_max - request_max_c)
+            <= MAX_TEMPERATURE_ROUNDING_EPSILON_C
+        )
+        row_captured = _time(row.get("captured_at_utc"))
+        causal_request_can_advance_stale_ladder = bool(
+            not proof_errors
+            and str(aviation.get("station") or "").upper() == station
+            and evidence_max is not None
+            and evidence_max <= request_max_c + MAX_TEMPERATURE_ROUNDING_EPSILON_C
+            and request_captured is not None
+            and row_captured is not None
+            and request_captured <= row_captured
+        )
+        if not ladder_high_water_matches and not causal_request_can_advance_stale_ladder:
             continue
+        binding_basis = (
+            "ladder_aviation_high_water"
+            if ladder_high_water_matches else
+            "causal_request_high_water"
+        )
         original_reference = contract.get("market_reference_max_c")
         contract["market_reference_max_c"] = request_max_c
         if request_max_native is not None:
@@ -551,15 +641,18 @@ def bind_request_source_for_atomic(
             "original_market_reference_max_c": original_reference,
             "authoritative_request_max_c": request_max_c,
             "aviation_high_water_c": evidence_max,
+            "binding_basis": binding_basis,
+            "request_proof_errors": [],
             "decision_influence": False,
         }
         matched_rows += 1
+        binding_basis_counts[binding_basis] += 1
 
     receipt = {
         "schema_version": "atomic_request_source_binding_v1",
         "status": "PROVEN" if matched_rows else "NO_EVIDENCE",
         "reason": (
-            "same_station_noaa_high_water_bound_to_atomic_generation"
+            "same_station_noaa_or_causal_request_high_water_bound_to_atomic_generation"
             if matched_rows else
             "same_station_noaa_high_water_missing_from_atomic_generation"
         ),
@@ -570,6 +663,8 @@ def bind_request_source_for_atomic(
         "source_request_id": request.get("request_id"),
         "authoritative_request_max_c": request_max_c,
         "matched_row_count": matched_rows,
+        "binding_basis_counts": binding_basis_counts,
+        "request_proof_errors": sorted(set(proof_errors)),
         "decision_influence": False,
     }
     return (derived if matched_rows else source), receipt

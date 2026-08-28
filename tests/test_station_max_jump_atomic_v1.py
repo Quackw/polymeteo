@@ -455,6 +455,70 @@ def test_fahrenheit_interval_atomic_refuses_unproven_noaa_high_water() -> None:
     )
 
 
+def test_fahrenheit_interval_atomic_uses_strict_causal_request_before_ladder_catches_up() -> None:
+    source = {
+        "rows": [{
+            "icao": "KDAL",
+            "local_date": "2026-08-28",
+            "captured_at_utc": "2026-08-28T16:59:34+00:00",
+            "weather_facts": {"market_source_contract_v10": {
+                "market_reference_max_c": 34.0,
+                "aviation_context": {
+                    "station": "KDAL",
+                    "retained_station_day_high_water_c": 34.0,
+                },
+            }},
+        }],
+    }
+    source_id = "9" * 64
+    contract_hash = "7" * 64
+    req = {
+        "station": "KDAL",
+        "local_date": "2026-08-28",
+        "transition_identity_schema_version": (
+            module.MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+        ),
+        "event_source_authority": {
+            "provider": "NOAA_WRH",
+            "status": "PROVEN",
+            "station": "KDAL",
+            "local_date": "2026-08-28",
+            "market_unit": "F",
+            "contract_hash": contract_hash,
+        },
+        "event_source_contract_hash": contract_hash,
+        "source_new_max_c": 35.0,
+        "new_max_native": 95.0,
+        "native_unit": "F",
+        "market_unit": "F",
+        "observed_at_utc": "2026-08-28T16:53:00+00:00",
+        "source_first_seen_at_utc": "2026-08-28T16:56:55+00:00",
+        "captured_at_utc": "2026-08-28T16:59:02+00:00",
+        "source_first_seen_status": "PROVEN",
+        "causal_temperature_sequence_status": "PROVEN",
+        "causal_temperature_sequence": [{
+            "observed_at_utc": "2026-08-28T16:53:00+00:00",
+            "temp_native": 95.0,
+            "native_unit": "F",
+        }],
+        "source_event_id": source_id,
+        "source_observation_id": source_id,
+        "request_id": "request-id",
+    }
+
+    derived, receipt = module.bind_request_source_for_atomic(source, req)
+
+    assert receipt["status"] == "PROVEN"
+    assert receipt["request_proof_errors"] == []
+    assert receipt["binding_basis_counts"]["causal_request_high_water"] == 1
+    contract = derived["rows"][0]["weather_facts"]["market_source_contract_v10"]
+    assert contract["market_reference_max_c"] == 35.0
+    assert (
+        contract["request_bound_source_evidence"]["binding_basis"]
+        == "causal_request_high_water"
+    )
+
+
 def test_wrong_date_future_or_unit_request_is_broken_before_capture(tmp_path: Path) -> None:
     calls = []
 

@@ -74,6 +74,13 @@
       "scope": "RUNTIME_IDENTITY_AND_OBSERVER_TOPOLOGY_ONLY",
       "strategy_artifacts_changed": 0,
       "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "CAUSAL_REQUEST_ATOMIC_SOURCE_BINDING_V1_20260828T171500Z",
+      "activated_at_utc": "2026-08-28T17:15:00Z",
+      "scope": "ATOMIC_AUTHORITATIVE_SOURCE_AND_CAUSAL_DELIVERY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
     }
   ],
   "evidence_targets": {
@@ -92,7 +99,7 @@
     {"path": "core/transition_shadow_observer_v1.py", "category": "STRICT_AND_RESEARCH_OBSERVATION", "sha256": "461d3a65300bb2cafa699a8e776e143e1d8105fe53caa781a149812828cfe127"},
     {"path": "core/transition_shadow_probability_v1.py", "category": "STRICT_AND_COLD_START_RESEARCH_SCORING", "sha256": "bc7c0c17323d749e6b7317c657a69e49cfc30ed01592696f9725fb2b3e49b04b"},
     {"path": "work/build_transition_source_fleet_health_v1.py", "category": "SOURCE_AND_MODEL_CONTEXT_HEALTH", "sha256": "d23a255779d4a87fe58233d48508329cfc6609241012a739954abdf4c92d7c9d"},
-    {"path": "work/capture_station_max_jump_atomic_v1.py", "category": "ATOMIC_AUTHORITATIVE_SOURCE_AND_BOOK_BINDING", "sha256": "3b8de2896bfaf6421faa161ad32d1893c85c17671a440420ff742ad85145082e"},
+    {"path": "work/capture_station_max_jump_atomic_v1.py", "category": "ATOMIC_AUTHORITATIVE_SOURCE_AND_BOOK_BINDING", "sha256": "d986faffaf70425712a2301303d5a12dc888b2123bdf8b5f040959d93a626689"},
     {"path": "work/polymeteo_deadman_monitor.py", "category": "INFRASTRUCTURE_HEALTH_ONLY", "sha256": "32799f11ce6892bac79f0eb099452ca3f511490f4ff8dc9af527fab693f12bd9"},
     {"path": "work/run_transition_canary1_observer_v1.py", "category": "CAUSAL_DELIVERY", "sha256": "72c7e7f9b8678914cd20688afe344d37ca2f29d63e1a0fb55a38f2f2d915b9df"},
     {"path": "work/run_transition_natural_paper_bridge_v1.py", "category": "PAPER_ENTRY_RUNNER", "sha256": "b82dfa3c2a85528fa0edd63efdb81a866116394973cd0602f1160f2d4d0cbcd7"},
