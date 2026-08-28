@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "15590b1aed3490c31186cd4e7e02bca87404935b2150d4fce9e7ec48a02ba24f"
+      "sha256": "abc06f6b0d9bea0db38a71d3305d84a70174d62dcfba7b3edb59a02ee8798e45"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -2014,7 +2014,7 @@
     },
     {
       "path": "work/run_source_lead_shadow_v1.py",
-      "sha256": "5ada617f183c9964783f4289dbeb39eaaff98ca97884f0524c85469c717f915a"
+      "sha256": "4a0feaa7ab07dc223a6721159f603254ed8f68340c25bac17eeb4bb5e1521aeb"
     },
     {
       "path": "work/run_transition_calibration_edge_v1.py",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from typing import Mapping
 
 from core.source_lead_shadow_v1 import (
     apply_official_closeout, build_report, create_signal, new_state,
@@ -11,6 +12,7 @@ from work.run_source_lead_shadow_v1 import (
     authoritative_preceded_fast_card,
     fetch_signal_books,
 )
+import work.run_source_lead_shadow_v1 as source_lead_runner
 
 
 def contract() -> dict:
@@ -201,6 +203,11 @@ def test_lifecycle_book_prefetch_is_exact_keyed_and_keeps_individual_failures() 
     assert fetched["one"][1] is None
     assert fetched["two"][0] is None
     assert isinstance(fetched["two"][1], RuntimeError)
+
+
+def test_runtime_lifecycle_book_mapping_guard_is_bound() -> None:
+    """Regression for the runtime-only Mapping NameError in the lifecycle loop."""
+    assert source_lead_runner.Mapping is Mapping
 
 
 def test_market_and_official_lags_are_separate_and_overlap_not_double_counted() -> None:
