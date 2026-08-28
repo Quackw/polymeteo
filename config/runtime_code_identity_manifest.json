@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "48dde2bd43e582ee8e1ca1babb1d35288645877c4cb0192de7e09af0beea153d"
+      "sha256": "841e4d9ff6b6ed16c010d7c5a15c41b4037ced1feece928acb66aaf18af8ffc7"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1247,7 +1247,7 @@
     },
     {
       "path": "deploy/systemd/weather-wu-history-source-shadow.service",
-      "sha256": "909fd1724f67a8d17547edcc126545ff621ebb2e29458ea130357ba5dc7dce4f"
+      "sha256": "fd23b1156e0429d9a64f6dc36a8619b1ebffa1c5e66ba81d48ea2b5384121c03"
     },
     {
       "path": "deploy/systemd/weather-wu-history-source-shadow.timer",

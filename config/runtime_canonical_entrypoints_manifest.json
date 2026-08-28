@@ -1603,7 +1603,7 @@
     },
     {
       "path": "deploy/systemd/weather-wu-history-source-shadow.service",
-      "sha256": "909fd1724f67a8d17547edcc126545ff621ebb2e29458ea130357ba5dc7dce4f"
+      "sha256": "fd23b1156e0429d9a64f6dc36a8619b1ebffa1c5e66ba81d48ea2b5384121c03"
     },
     {
       "path": "deploy/systemd/weather-wu-history-source-shadow.timer",
