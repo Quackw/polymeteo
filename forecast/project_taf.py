@@ -13,6 +13,30 @@ TAF_PHENOM = [
 ]
 
 
+def _taf_marker_day_hour(marker_str, time_str, taf_day):
+    """Return a validated marker day/hour, or None for malformed markers."""
+    if marker_str.startswith("FM"):
+        if len(time_str) == 6:
+            marker_day = int(time_str[:2])
+            marker_hour_text = time_str[2:4]
+        elif len(time_str) >= 2:
+            # Preserve compatibility with abbreviated legacy input.
+            marker_day = taf_day
+            marker_hour_text = time_str[:2]
+        else:
+            return None
+    else:
+        if len(time_str) != 4:
+            return None
+        marker_day = int(time_str[:2])
+        marker_hour_text = time_str[2:4]
+
+    marker_hour = int(marker_hour_text)
+    if not 1 <= marker_day <= 31 or not 0 <= marker_hour <= 23:
+        return None
+    return marker_day, marker_hour
+
+
 def parse_taf(raw, today_utc_day=None):
     r = {}
     if not raw:
@@ -64,15 +88,13 @@ def parse_taf(raw, today_utc_day=None):
     header_m = re.search(r'TAF\s+\w+\s+(\d{2})\d{4}Z', raw)
     if header_m:
         taf_day = int(header_m.group(1))
-        for marker_m in re.finditer(r'(?:FM|TEMPO|BECMG)\s*(\d{2,4})(?:/(\d{4}))?', raw):
+        for marker_m in re.finditer(r'(?:FM|TEMPO|BECMG)\s*(\d{2,6})(?:/(\d{4}))?', raw):
             marker_str = marker_m.group(0)
             time_str = marker_m.group(1)
-            if 'FM' in marker_str:
-                marker_hour = int(time_str[:2])
-                marker_day = taf_day
-            else:
-                marker_day = int(time_str[:2])
-                marker_hour = int(time_str[2:4])
+            marker_time = _taf_marker_day_hour(marker_str, time_str, taf_day)
+            if marker_time is None:
+                continue
+            marker_day, marker_hour = marker_time
             start_pos = marker_m.end()
             next_marker = re.search(r'(?:FM|TEMPO|BECMG)', raw[start_pos:])
             end_pos = start_pos + next_marker.start() if next_marker else len(raw)
@@ -86,15 +108,13 @@ def parse_taf(raw, today_utc_day=None):
     ts_codes_set = {'TS', 'TSRA', 'TSSN', 'TSGS'}
     if header_m:
         taf_day = int(header_m.group(1))
-        for marker_m in re.finditer(r'(?:FM|TEMPO|BECMG)\s*(\d{2,4})(?:/(\d{4}))?', raw):
+        for marker_m in re.finditer(r'(?:FM|TEMPO|BECMG)\s*(\d{2,6})(?:/(\d{4}))?', raw):
             marker_str = marker_m.group(0)
             time_str = marker_m.group(1)
-            if 'FM' in marker_str:
-                marker_hour = int(time_str[:2])
-                marker_day = taf_day
-            else:
-                marker_day = int(time_str[:2])
-                marker_hour = int(time_str[2:4])
+            marker_time = _taf_marker_day_hour(marker_str, time_str, taf_day)
+            if marker_time is None:
+                continue
+            marker_day, marker_hour = marker_time
             start_pos = marker_m.end()
             next_marker = re.search(r'(?:FM|TEMPO|BECMG)', raw[start_pos:])
             end_pos = start_pos + next_marker.start() if next_marker else len(raw)
