@@ -81,6 +81,13 @@
       "scope": "ATOMIC_AUTHORITATIVE_SOURCE_AND_CAUSAL_DELIVERY_ONLY",
       "strategy_artifacts_changed": 0,
       "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_PAPER_BRIDGE_INTERVAL_IDENTITY_V1_20260828T181100Z",
+      "activated_at_utc": "2026-08-28T18:11:00Z",
+      "scope": "EXACT_MARKET_INTERVAL_IDENTITY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
     }
   ],
   "evidence_targets": {
@@ -93,7 +100,7 @@
     {"path": "core/transition_weather_decision_v2.py", "category": "MODEL_DECISION", "sha256": "2c346512fa851d07897a5e27fa5f789b8b888e1fe68bf8ea0a5b2479844a4359"},
     {"path": "core/transition_exact_next_semantics_v1.py", "category": "EXACT_NEXT", "sha256": "fe68c446fbf08339ecd74fd65aff1ae1d3c2053ca7aaba613bc8f8d45c6e1783"},
     {"path": "core/transition_market_interval_v1.py", "category": "EXACT_NEXT_INTERVAL_IDENTITY", "sha256": "da3fd5cfe4d74ccf58527fbf761cd78cdf4f8292a13855d0f59b18a3c3039e4d"},
-    {"path": "core/transition_natural_paper_bridge_v1.py", "category": "ENTRY_OWNER_SIZING", "sha256": "b79b262c3b29f15a79899a55ec89f9d2855dd62b16f7f1a2d0fe52291db512ae"},
+    {"path": "core/transition_natural_paper_bridge_v1.py", "category": "ENTRY_OWNER_SIZING", "sha256": "2ab70fa55645f1d99dbf298ad77cf2e66bb40ac5c36d94e91a31c9d5b10d2e0f"},
     {"path": "core/transition_natural_paper_lifecycle_v1.py", "category": "TP_LIFECYCLE", "sha256": "07f3d17690339ee956e20fe06b6914d694b35b3add595acdfc096cd4939abc60"},
     {"path": "core/transition_canary_readiness_v2.py", "category": "CAUSAL_READINESS", "sha256": "6b81dbca7ec2460bcc67fd85cc3ed944d8249e6a3fe0bf27cce7faec70c17cca"},
     {"path": "core/transition_shadow_observer_v1.py", "category": "STRICT_AND_RESEARCH_OBSERVATION", "sha256": "461d3a65300bb2cafa699a8e776e143e1d8105fe53caa781a149812828cfe127"},
