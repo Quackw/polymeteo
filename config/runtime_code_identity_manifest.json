@@ -43,7 +43,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "02be33c9a309acedc36aea39a172ff3db0ec28530170346823b5802cdde671fc"
+      "sha256": "6554f663a79712fb1cd8564b753d9fdc564e67301bc169ca1e21e48d143c7cf0"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -420,7 +420,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-atomic-probability-passport.service",
       "path": "deploy/systemd/weather-atomic-probability-passport.service",
-      "sha256": "bbb6f85615c5657c685bac955f9ec4ad3ad14e8fdd97d5e0179177c7ce66923b"
+      "sha256": "beadea5e3dca97e1ec250002cb98a72dbc1b29cbf920bda9ad6df44eb8460dfb"
     },
     {
       "installed_path": "/etc/systemd/system/weather-atomic-probability-passport.timer",
@@ -928,7 +928,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-station-max-jump-atomic-v1.service",
       "path": "deploy/systemd/weather-station-max-jump-atomic-v1.service",
-      "sha256": "da378c78d5fad18274c85ab2b1f8ba481088965b8cffaf1b8dfc1f3483aad98a"
+      "sha256": "db2304af6c484b0bc96ba7b2e7f49875412300f2a19fd31f2edcb6b5496538bf"
     },
     {
       "installed_path": "/etc/systemd/system/weather-station-max-jump-forward-cohort-v1.path",

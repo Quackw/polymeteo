@@ -1,6 +1,9 @@
 [Unit]
 Description=Polymeteo event-driven one-city atomic capture (paper/shadow only)
-After=network-online.target weather-wu-fast-current.service weather-peak-timing-shadow.service weather-city-passport-v2.service
+# Causal exact-book capture must not wait for unrelated research refreshes.
+# Their latest durable snapshots are optional evidence and fail closed when
+# stale; waiting behind their active jobs caused multi-minute gaps.
+After=network-online.target
 Wants=network-online.target
 ConditionPathExists=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl
 ConditionPathExists=/opt/polymeteo_executor/data/polymarket_connection_quote_cache.json

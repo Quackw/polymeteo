@@ -19,7 +19,8 @@ def test_event_driven_unit_is_bounded_and_paper_only() -> None:
     assert "ProtectSystem=strict" in service
     assert "polymarket_connection_quote_cache.json" in service
     assert "--timing /opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json" in service
-    assert "After=network-online.target weather-wu-fast-current.service weather-peak-timing-shadow.service weather-city-passport-v2.service" in service
+    assert "After=network-online.target" in service
+    assert "After=network-online.target weather-wu-fast-current.service" not in service
     assert "ConditionPathExists=/opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json" in service
     assert "/opt/weather-hunt/new-chat/outputs/peak_timing_shadow_v2/state.json" in next(
         line for line in service.splitlines() if line.startswith("ReadOnlyPaths=")
