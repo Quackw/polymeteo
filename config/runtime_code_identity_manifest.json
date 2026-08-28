@@ -43,7 +43,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "2872b88aefdf34fcd47a0056c14def14984c63bec349c805339b48a998749904"
+      "sha256": "02be33c9a309acedc36aea39a172ff3db0ec28530170346823b5802cdde671fc"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1727,7 +1727,7 @@
     },
     {
       "path": "work/build_weather_reprice_strategy_lab_v1.py",
-      "sha256": "813d9a4edbc58ba08db4aa9c32021fc21f7bdba5bb5c7471b4f515318606ab53"
+      "sha256": "2c196063b54c540745310808508e458f199758d38c714f4e94c754ebfb28eb51"
     },
     {
       "path": "work/build_weather_scout_scorecard.py",

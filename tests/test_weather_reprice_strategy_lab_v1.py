@@ -478,6 +478,38 @@ def test_non_green_source_authority_blocks_new_paper_entry_but_keeps_retry() -> 
     )
 
 
+def test_closeout_only_does_not_require_entry_generation_alignment() -> None:
+    state, cfg, digest = initialized()
+    snapshot = atomic(
+        generation="new-generation",
+        captured="2026-08-10T00:05:00+00:00",
+        mean=31.2,
+        probabilities=(0.10, 0.32, 0.20),
+    )
+    authority = source_authority(snapshot)
+    authority["capture_generation_id"] = "older-generation"
+    authority["rows"][0]["capture_generation_id"] = "older-generation"
+
+    next_state, report, _, actions = module.process_cycle(
+        atomic=snapshot,
+        timing=timing(generated="2026-08-10T00:04:00+00:00"),
+        source_authority=authority,
+        settlements={}, state=state, contract=cfg,
+        contract_sha256=digest,
+        reference=datetime(2026, 8, 10, 0, 5, 30, tzinfo=timezone.utc),
+        new_entries_allowed=False,
+    )
+
+    assert next_state["entry_mode"] == "CLOSEOUT_ONLY_CYCLE5_CUTOFF"
+    assert next_state["active_positions"] == {}
+    assert actions == []
+    diagnostics = report["summary"]["closeout_only_input_diagnostics"]
+    assert diagnostics["source_authority_reasons"] == [
+        "source_authority_generation_mismatch"
+    ]
+    assert diagnostics["entry_influence"] is False
+
+
 def test_cycle2_family_disposition_migration_is_prospective_and_preserves_books() -> None:
     state, _, _ = initialized()
     for key in (

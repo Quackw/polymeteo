@@ -3478,6 +3478,9 @@ def build_report(
         ),
         "summary": {
             "entry_mode": state.get("entry_mode") or "FORWARD_ENTRIES_ENABLED",
+            "closeout_only_input_diagnostics": state.get(
+                "closeout_only_input_diagnostics"
+            ),
             "strategy_lines": len(SIGNAL_FAMILIES) * len(EXIT_POLICIES),
             "signal_families": len(SIGNAL_FAMILIES),
             "exit_policies": len(EXIT_POLICIES),
@@ -3756,7 +3759,7 @@ def process_cycle(
         atomic, reference=reference,
         max_age_seconds=float(contract["entry"]["maximum_atomic_age_seconds"]),
     )
-    if atomic_reasons:
+    if atomic_reasons and new_entries_allowed:
         raise ValueError("atomic input not proven: " + ",".join(atomic_reasons))
     atomic_generation = str(atomic.get("capture_generation_id") or "")
     atomic_captured_at = parse_time(atomic.get("captured_at_utc"))
@@ -3766,7 +3769,7 @@ def process_cycle(
         atomic_captured_at=atomic_captured_at,
         reference=reference,
     )
-    if authority_reasons:
+    if authority_reasons and new_entries_allowed:
         raise ValueError(
             "source authority input not proven: " + ",".join(authority_reasons)
         )
@@ -4206,6 +4209,13 @@ def process_cycle(
             "FORWARD_ENTRIES_ENABLED" if new_entries_allowed
             else "CLOSEOUT_ONLY_CYCLE5_CUTOFF"
         ),
+        "closeout_only_input_diagnostics": {
+            "atomic_reasons": atomic_reasons if not new_entries_allowed else [],
+            "source_authority_reasons": (
+                authority_reasons if not new_entries_allowed else []
+            ),
+            "entry_influence": False,
+        },
         "last_event_contexts": current_contexts,
         "known_timing_state": next_known_timing,
         "pending_triggers": pending,
