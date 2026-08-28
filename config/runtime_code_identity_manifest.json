@@ -47,11 +47,11 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "63043775f1f6f1e311a48a4e912bb963c06652345f1d1cdf89209fe8197adf3f"
+      "sha256": "a7154def3a3386dfc6b1afe698afecf7df127a4ece81ac10db358795d0e61730"
     },
     {
       "path": "config/runtime_hosts.json",
-      "sha256": "54a00f1854f4c22055eaefcda09395772ad5a2e4e2a8988f1552990f4a7814dc"
+      "sha256": "2cb4949ebe736ab232c2350ceb8968ecf0afdaee4a1265967ad93c7d92497b85"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",

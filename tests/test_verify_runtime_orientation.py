@@ -48,6 +48,14 @@ def test_registry_has_canonical_runtime_targets() -> None:
         "root_crontab",
     ]
     assert registry["targets"]["server174"]["pnl_authority"] is False
+    assert registry["targets"]["server174"]["authoritative_surfaces"] == [
+        "executor_health",
+        "shadow_compute_generation",
+    ]
+    assert registry["report_routes"]["executor_health"] == {
+        "authority": "executor_health",
+        "target": "server174",
+    }
     assert "68.183.216.68" in registry["denied_hosts"]
 
 
@@ -65,6 +73,15 @@ def test_daily_pnl_surface_resolves_only_to_declared_authority() -> None:
 
     assert target == "server68"
     assert authority == "paper_strategy_state"
+
+
+def test_executor_health_surface_resolves_only_to_server174() -> None:
+    registry = load_registry(REGISTRY_PATH)
+
+    target, authority = resolve_surface(registry, "executor_health")
+
+    assert target == "server174"
+    assert authority == "executor_health"
 
 
 def test_unknown_surface_is_rejected() -> None:

@@ -118,7 +118,7 @@
     },
     {
       "path": "config/runtime_hosts.json",
-      "sha256": "54a00f1854f4c22055eaefcda09395772ad5a2e4e2a8988f1552990f4a7814dc"
+      "sha256": "2cb4949ebe736ab232c2350ceb8968ecf0afdaee4a1265967ad93c7d92497b85"
     },
     {
       "path": "config/runtime_retired_units_manifest.json",

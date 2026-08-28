@@ -50,6 +50,10 @@
         "root_crontab"
       ],
       "pnl_authority": false,
+      "authoritative_surfaces": [
+        "executor_health",
+        "shadow_compute_generation"
+      ],
       "non_authoritative_surfaces": [
         "daily_pnl",
         "official_settlement_accounting",
@@ -68,6 +72,10 @@
     }
   },
   "report_routes": {
+    "executor_health": {
+      "authority": "executor_health",
+      "target": "server174"
+    },
     "daily_pnl": {
       "authority": "paper_strategy_state",
       "reports": [
