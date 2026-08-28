@@ -4,6 +4,15 @@
   "status": "ACTIVE_HARD_FREEZE",
   "activated_at_utc": "2026-08-27T19:00:00Z",
   "purpose": "Freeze the proven Transition V2 paper chain while collecting strict forward evidence",
+  "permitted_repair_revisions": [
+    {
+      "boundary_id": "POST_REPAIR_CAUSAL_LATENCY_HEALTH_V1_20260828T071100Z",
+      "activated_at_utc": "2026-08-28T07:11:00Z",
+      "scope": "TRUE_HEALTH_FAILURE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    }
+  ],
   "evidence_targets": {
     "minimum_strict_completed_trades": 3,
     "preferred_strict_completed_trades": 5,
@@ -18,8 +27,8 @@
     {"path": "core/transition_canary_readiness_v2.py", "category": "CAUSAL_READINESS", "sha256": "ae8bf76ea662aa1d63d0ec5a264fedd93d6fe700f29c5096fb21ae6add6b0c6e"},
     {"path": "core/transition_shadow_observer_v1.py", "category": "STRICT_AND_RESEARCH_OBSERVATION", "sha256": "461d3a65300bb2cafa699a8e776e143e1d8105fe53caa781a149812828cfe127"},
     {"path": "core/transition_shadow_probability_v1.py", "category": "STRICT_AND_COLD_START_RESEARCH_SCORING", "sha256": "bc7c0c17323d749e6b7317c657a69e49cfc30ed01592696f9725fb2b3e49b04b"},
-    {"path": "work/build_transition_source_fleet_health_v1.py", "category": "SOURCE_AND_MODEL_CONTEXT_HEALTH", "sha256": "cf8ce324d688a891064c48dc38ef923b9acf51982cb7ad3a337dced53c4a77f6"},
-    {"path": "work/run_transition_canary1_observer_v1.py", "category": "CAUSAL_DELIVERY", "sha256": "26653aed119538f22dfe473fa15de70fb936b6d78f6cbc71d14001652faa0a74"},
+    {"path": "work/build_transition_source_fleet_health_v1.py", "category": "SOURCE_AND_MODEL_CONTEXT_HEALTH", "sha256": "4acd5d59f552fa1eb8becd1c3efe18ca25757b87e9a573922feb9796834685c2"},
+    {"path": "work/run_transition_canary1_observer_v1.py", "category": "CAUSAL_DELIVERY", "sha256": "731cf2df180d524c32530eaf5b8a08913d7b4f0e40666e15e084d34caa32b782"},
     {"path": "work/run_transition_natural_paper_bridge_v1.py", "category": "PAPER_ENTRY_RUNNER", "sha256": "b82dfa3c2a85528fa0edd63efdb81a866116394973cd0602f1160f2d4d0cbcd7"},
     {"path": "work/run_transition_natural_paper_lifecycle_v1.py", "category": "PAPER_LIFECYCLE_RUNNER", "sha256": "ed640db95b1d33a81639f539647f389c0808c4fa9850ca26837d4aef17ad2d9b"},
     {"path": "config/transition_trading_v2_shadow_model_registry_v1.json", "category": "MODEL_REGISTRY", "sha256": "c29f37a6a59954e3867fb875621e68fa8ae04fc7e63a989dd489171bf77bda77"},
