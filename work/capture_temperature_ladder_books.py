@@ -2599,6 +2599,54 @@ def operational_weather_journal_signal(weather: dict[str, Any]) -> dict[str, Any
     }
 
 
+def causal_weather_journal_signal(weather: dict[str, Any]) -> dict[str, Any]:
+    """Return only durable weather state that merits duplicating every token.
+
+    The complete current weather payload remains in ``latest.json`` and in
+    every row written because its book/model changed.  The append-only ladder
+    journal must not duplicate all market tokens merely because a collector
+    refreshed an observation timestamp, wind field, or raw payload hash.  A
+    new reached maximum or a source-contract/physical-bucket change is causal
+    and therefore still forces an immediate journal row.
+    """
+
+    contract = weather.get("market_source_contract_v10")
+    if not isinstance(contract, dict):
+        contract = {}
+    physical = contract.get("physical_bucket_state")
+    if not isinstance(physical, dict):
+        physical = {}
+    intraday = weather.get("wu_intraday_settlement_station_observation")
+    if not isinstance(intraday, dict):
+        intraday = {}
+    return {
+        "observed_max_c": weather.get("observed_max_c"),
+        "observed_max_market_unit": weather.get("observed_max_market_unit"),
+        "source_conflict_flags": weather.get("source_conflict_flags"),
+        "station_day_max_native": intraday.get("station_day_max_native"),
+        "source_contract": {
+            key: contract.get(key)
+            for key in (
+                "market_station", "settlement_station", "bucket_rule",
+                "market_temperature_unit", "authorized_max_c",
+                "operational_max_c", "market_running_daily_max_c",
+                "source_conflict", "new_money_authorized",
+                "event_source_contract_status",
+                "event_source_contract_provider",
+                "event_source_contract_hash",
+                "event_source_contract_event_slug",
+            )
+        },
+        "physical_bucket_state": {
+            key: physical.get(key)
+            for key in (
+                "state", "reached_bucket_c", "exact_next_bucket_c",
+                "crossing_status",
+            )
+        },
+    }
+
+
 def compact_signature(row: dict[str, Any]) -> str:
     fill = row.get("fill_1usd") if isinstance(row.get("fill_1usd"), dict) else {}
     features = row.get("model_features") if isinstance(row.get("model_features"), dict) else {}
@@ -2608,10 +2656,10 @@ def compact_signature(row: dict[str, Any]) -> str:
         model_signal.extend([item.get("relation"), item.get("adjusted_tmax_c") if model == "herbie" else item.get("tmax_c"), item.get("cycle_utc")])
     model_signal.append(features.get("exact_bucket_probability"))
     weather = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
-    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow")]
-    weather_signal.append(operational_weather_journal_signal(weather))
-    # Level sizes fluctuate constantly. Price/model changes trigger an immediate
-    # snapshot; the hourly heartbeat preserves unchanged full depth.
+    weather_signal = causal_weather_journal_signal(weather)
+    # Level sizes and receipt bookkeeping fluctuate constantly. Price/model,
+    # reached-maximum, or source-contract changes trigger an immediate row;
+    # the periodic heartbeat preserves an unchanged complete generation.
     values = [row.get("fetch_status"), row.get("best_ask"), row.get("best_bid"), fill.get("fully_filled"), fill.get("avg_price"), model_signal, weather_signal]
     return json.dumps(values, separators=(",", ":"))
 

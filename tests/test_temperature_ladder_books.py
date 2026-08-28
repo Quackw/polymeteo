@@ -113,7 +113,7 @@ def test_compact_signature_ignores_receipt_refresh_without_causal_change():
     assert MODULE.compact_signature(refreshed) == MODULE.compact_signature(row)
 
 
-def test_compact_signature_keeps_temperature_and_source_payload_changes():
+def test_compact_signature_keeps_reached_temperature_changes():
     row = _signature_row()
     advanced = json.loads(json.dumps(row))
     advanced["weather_facts"]["current_temp_c"] = 31.0
@@ -122,11 +122,26 @@ def test_compact_signature_keeps_temperature_and_source_payload_changes():
     advanced["weather_facts"]["wu_fast_current"]["running_daily_max_c"] = 31.0
     source_changed = json.loads(json.dumps(row))
     source_changed["weather_facts"]["wu_intraday_settlement_station_observation"][
-        "source_payload_sha256"
-    ] = "b" * 64
+        "station_day_max_native"
+    ] = 31.0
 
     assert MODULE.compact_signature(advanced) != MODULE.compact_signature(row)
     assert MODULE.compact_signature(source_changed) != MODULE.compact_signature(row)
+
+
+def test_compact_signature_ignores_noncausal_weather_refresh():
+    row = _signature_row()
+    refreshed = json.loads(json.dumps(row))
+    weather = refreshed["weather_facts"]
+    weather["observation_utc"] = "2026-08-20T10:05:00+00:00"
+    weather["current_temp_c"] = 29.5
+    weather["wind_speed_knots"] = 12
+    weather["dewpoint_c"] = 24.0
+    weather["wu_intraday_settlement_station_observation"][
+        "source_payload_sha256"
+    ] = "b" * 64
+
+    assert MODULE.compact_signature(refreshed) == MODULE.compact_signature(row)
 
 
 def test_target_map_deduplicates_token_and_keeps_both_real_sides(tmp_path):

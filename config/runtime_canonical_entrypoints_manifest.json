@@ -2593,7 +2593,7 @@
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "121480bb5dc49bc24cd0d38a1b19c66bda4da0a5a8790d8306843764e333e5f4"
+      "sha256": "8cff352605980cafaaa72065f5afcf50ebd2148618a47576796ddf4510886fb3"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",
