@@ -73,6 +73,17 @@ def test_extract_rejects_request_identity_mismatch(tmp_path: Path) -> None:
         raise AssertionError("request identity mismatch must fail closed")
 
 
+def test_result_contract_rejects_non_shadow_output(tmp_path: Path) -> None:
+    (tmp_path / "edge_lab_state.json").write_text(json.dumps({"shadow_only": True}), encoding="utf-8")
+    (tmp_path / "EDGE_LAB.json").write_text(json.dumps({"summary": {"shadow_only": False}}), encoding="utf-8")
+    try:
+        MODULE.verify_result_contract(tmp_path)
+    except ValueError as exc:
+        assert "RESULT_NOT_SHADOW_ONLY" in str(exc)
+    else:
+        raise AssertionError("non-shadow output must fail closed before publication")
+
+
 def test_publish_keeps_server68_as_only_canonical_writer(tmp_path: Path) -> None:
     root = tmp_path / "staging"; canonical = tmp_path / "outputs"; generation = "edge-lab-abc"
     source = root / "generations" / generation; source.mkdir(parents=True)
@@ -99,6 +110,7 @@ def test_publish_keeps_server68_as_only_canonical_writer(tmp_path: Path) -> None
         "request_id": "r",
         "files": files,
         "safety": MODULE.SAFETY,
+        "result_contract": MODULE.RESULT_CONTRACT,
     }
     first = MODULE.publish(root, canonical, manifest)
     second = MODULE.publish(root, canonical, manifest)
@@ -120,7 +132,7 @@ def test_publish_rejects_tampered_staged_file(tmp_path: Path) -> None:
     for name, payload in payloads.items():
         path = source / name; path.write_text(payload, encoding="utf-8")
         files.append({"path": f"edge_lab_remote_v1/generations/{generation}/{name}", "name": name, "bytes": path.stat().st_size, "sha256": MODULE.sha256_file(path)})
-    manifest = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": generation, "request_id": "r", "files": files, "safety": MODULE.SAFETY}
+    manifest = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": generation, "request_id": "r", "files": files, "safety": MODULE.SAFETY, "result_contract": MODULE.RESULT_CONTRACT}
     (source / "EDGE_LAB.md").write_text("tampered", encoding="utf-8")
     try:
         MODULE.publish(root, canonical, manifest)
@@ -138,7 +150,7 @@ def test_publish_detects_second_writer_after_receipt(tmp_path: Path) -> None:
     for name, payload in payloads.items():
         path = source / name; path.write_text(payload, encoding="utf-8")
         files.append({"path": f"edge_lab_remote_v1/generations/{generation}/{name}", "name": name, "bytes": path.stat().st_size, "sha256": MODULE.sha256_file(path)})
-    manifest = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": generation, "request_id": "r", "files": files, "safety": MODULE.SAFETY}
+    manifest = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": generation, "request_id": "r", "files": files, "safety": MODULE.SAFETY, "result_contract": MODULE.RESULT_CONTRACT}
     MODULE.publish(root, canonical, manifest)
     (canonical / "EDGE_LAB.md").write_text("other writer", encoding="utf-8")
     try:
@@ -163,7 +175,7 @@ def test_compute_reuses_verified_identical_request(tmp_path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True); path.write_text(name, encoding="utf-8")
         files.append({"path": f"edge_lab_remote_v1/generations/{generation}/{name}", "name": name, "bytes": path.stat().st_size, "sha256": MODULE.sha256_file(path)})
     ready = tmp_path / "ready.json"
-    ready.write_text(json.dumps({"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": generation, "request_id": request["request_id"], "completed_at_utc": datetime.now(timezone.utc).isoformat(), "files": files, "safety": MODULE.SAFETY}), encoding="utf-8")
+    ready.write_text(json.dumps({"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": generation, "request_id": request["request_id"], "completed_at_utc": datetime.now(timezone.utc).isoformat(), "files": files, "safety": MODULE.SAFETY, "result_contract": MODULE.RESULT_CONTRACT}), encoding="utf-8")
     result = MODULE.compute(archive, publish_root, ready, tmp_path / "runtime")
     assert result["status"] == "unchanged"
 
@@ -174,7 +186,7 @@ def test_pull_rejects_result_for_another_request(tmp_path: Path, monkeypatch) ->
         path = repo / relative; path.parent.mkdir(parents=True, exist_ok=True); path.write_text(relative, encoding="utf-8")
     archive = tmp_path / "request.tar.gz"
     MODULE.build_request(repo, outputs, archive, now=datetime.now(timezone.utc))
-    remote = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": "edge-lab-other", "request_id": "other", "completed_at_utc": datetime.now(timezone.utc).isoformat(), "files": [], "safety": MODULE.SAFETY}
+    remote = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": "edge-lab-other", "request_id": "other", "completed_at_utc": datetime.now(timezone.utc).isoformat(), "files": [], "safety": MODULE.SAFETY, "result_contract": MODULE.RESULT_CONTRACT}
 
     def fake_run(*args, **kwargs):
         return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(remote), stderr="")
@@ -190,7 +202,7 @@ def test_pull_rejects_result_for_another_request(tmp_path: Path, monkeypatch) ->
 
 def test_pull_rejects_stale_result(tmp_path: Path, monkeypatch) -> None:
     old = datetime(2020, 1, 1, tzinfo=timezone.utc).isoformat()
-    remote = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": "edge-lab-old", "request_id": "old", "completed_at_utc": old, "files": [], "safety": MODULE.SAFETY}
+    remote = {"schema_version": MODULE.SCHEMA, "task": MODULE.TASK, "status": "ready", "generation": "edge-lab-old", "request_id": "old", "completed_at_utc": old, "files": [], "safety": MODULE.SAFETY, "result_contract": MODULE.RESULT_CONTRACT}
 
     def fake_run(*args, **kwargs):
         return subprocess.CompletedProcess(args[0], 0, stdout=json.dumps(remote), stderr="")
@@ -204,15 +216,16 @@ def test_pull_rejects_stale_result(tmp_path: Path, monkeypatch) -> None:
         raise AssertionError("a stale result must fail closed")
 
 
-def test_scheduled_canary_has_three_phases_and_no_canonical_publish() -> None:
+def test_scheduled_remote_pipeline_has_three_phases_and_server68_only_publish() -> None:
     request_service = unit("weather-edge-lab-remote-request-v1.service")
     compute_service = unit("polymeteo-edge-lab-remote-compute-v1.service")
     pull_service = unit("weather-edge-lab-remote-pull-v1.service")
     assert " request " in request_service and "--push-path /srv/weather-compute/incoming/edge_lab_remote_v1/request.tar.gz" in request_service
     assert "User=weather_compute" in compute_service and " compute " in compute_service
     assert " pull " in pull_service and "--expected-request-archive" in pull_service
-    assert "--canonical-outputs" not in pull_service
-    assert "/opt/weather-hunt/new-chat/outputs/edge_lab_state.json" not in pull_service
+    assert "--canonical-outputs /opt/weather-hunt/new-chat/outputs" in pull_service
+    assert "ReadWritePaths=/opt/weather-hunt/state/server68/outputs/edge_lab_remote_v1/staging /opt/weather-hunt/new-chat/outputs" in pull_service
+    assert "--canonical-outputs" not in compute_service
 
 
 def test_scheduled_canary_phases_do_not_overlap() -> None:

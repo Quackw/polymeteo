@@ -48,6 +48,10 @@ SAFETY = {
     "risk_influence": False,
     "telegram_influence": False,
 }
+RESULT_CONTRACT = {
+    "state_shadow_only": True,
+    "report_shadow_only": True,
+}
 
 
 def utc_now() -> str:
@@ -78,6 +82,22 @@ def read_json(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ValueError(f"JSON_OBJECT_REQUIRED:{path}")
     return value
+
+
+def verify_result_contract(outputs: Path) -> dict[str, bool]:
+    state = read_json(outputs / "edge_lab_state.json")
+    state_shadow_only = state.get("shadow_only") is True
+    del state
+    report = read_json(outputs / "EDGE_LAB.json")
+    report_shadow_only = report.get("summary", {}).get("shadow_only") is True
+    del report
+    result = {
+        "state_shadow_only": state_shadow_only,
+        "report_shadow_only": report_shadow_only,
+    }
+    if result != RESULT_CONTRACT:
+        raise ValueError("EDGE_LAB_RESULT_NOT_SHADOW_ONLY")
+    return result
 
 
 def request_manifest(request_archive: Path) -> dict[str, Any]:
@@ -205,6 +225,7 @@ def compute(request_archive: Path, publish_root: Path, ready: Path, runtime_root
             and previous.get("status") in {"ready", "unchanged"}
             and previous.get("request_id") == expected_request["request_id"]
             and previous.get("safety") == SAFETY
+            and previous.get("result_contract") == RESULT_CONTRACT
         ):
             valid = bool(previous.get("files"))
             for row in previous.get("files") or []:
@@ -234,6 +255,7 @@ def compute(request_archive: Path, publish_root: Path, ready: Path, runtime_root
         )
         if completed.returncode != 0:
             raise RuntimeError(f"EDGE_LAB_WORKER_FAILED:{completed.returncode}:{(completed.stderr or completed.stdout)[-2000:]}")
+        result_contract = verify_result_contract(outputs)
         generation = f"edge-lab-{request['request_id'][:24]}"
         destination = publish_root / "generations" / generation
         destination.mkdir(parents=True, exist_ok=True)
@@ -253,6 +275,7 @@ def compute(request_archive: Path, publish_root: Path, ready: Path, runtime_root
             "schema_version": SCHEMA, "task": TASK, "status": "ready", "generation": generation,
             "request_id": request["request_id"], "completed_at_utc": utc_now(), "files": files,
             "worker_stdout": completed.stdout[-1000:], "safety": dict(SAFETY),
+            "result_contract": result_contract,
         }
         atomic_json(ready, result)
         return result
@@ -286,7 +309,12 @@ def pull(
     target = f"{user}@{host}"
     raw = subprocess.run(["ssh", *options, target, "cat", remote_ready], text=True, capture_output=True, check=True, timeout=30).stdout
     manifest = json.loads(raw)
-    if manifest.get("schema_version") != SCHEMA or manifest.get("task") != TASK or manifest.get("safety") != SAFETY:
+    if (
+        manifest.get("schema_version") != SCHEMA
+        or manifest.get("task") != TASK
+        or manifest.get("safety") != SAFETY
+        or manifest.get("result_contract") != RESULT_CONTRACT
+    ):
         raise ValueError("REMOTE_RESULT_MANIFEST_INVALID")
     generation = str(manifest.get("generation") or "")
     if not generation.startswith("edge-lab-") or "/" in generation:
@@ -327,6 +355,7 @@ def publish(local_generation_root: Path, canonical_outputs: Path, manifest: Mapp
         or manifest.get("task") != TASK
         or manifest.get("status") not in {"ready", "unchanged"}
         or manifest.get("safety") != SAFETY
+        or manifest.get("result_contract") != RESULT_CONTRACT
     ):
         raise ValueError("EDGE_LAB_PUBLISH_MANIFEST_INVALID")
     generation = str(manifest["generation"])
@@ -352,10 +381,6 @@ def publish(local_generation_root: Path, canonical_outputs: Path, manifest: Mapp
     for required in ("edge_lab_state.json", "EDGE_LAB.json", "EDGE_LAB.md"):
         if required not in rows:
             raise ValueError(f"EDGE_LAB_PUBLISH_FILE_MISSING:{required}")
-    state = read_json(source_root / "edge_lab_state.json")
-    report = read_json(source_root / "EDGE_LAB.json")
-    if state.get("shadow_only") is not True or report.get("summary", {}).get("shadow_only") is not True:
-        raise ValueError("EDGE_LAB_RESULT_NOT_SHADOW_ONLY")
     receipt_path = local_generation_root / "publish_receipt.json"
     if receipt_path.is_file():
         previous = read_json(receipt_path)
@@ -397,6 +422,7 @@ def publish(local_generation_root: Path, canonical_outputs: Path, manifest: Mapp
         "published_at_utc": utc_now(),
         "events_appended": appended,
         "files": [dict(rows[name]) for name in RESULT_FILES if name in rows],
+        "result_contract": dict(RESULT_CONTRACT),
         "safety": dict(SAFETY),
     }
     atomic_json(receipt_path, receipt)

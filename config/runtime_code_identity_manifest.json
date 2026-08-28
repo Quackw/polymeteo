@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c283f3cb345baf071cbb918f49229c4ce9f98f60771789e14289f9adedf32264"
+      "sha256": "f95073eab2b6e52c7484f38b6a0726c2da07a14a3c907557dc99aaaf9f66bd29"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -63,7 +63,7 @@
     },
     {
       "path": "config/server174_edge_lab_remote_compute_identity_v1.json",
-      "sha256": "07cdb76919ea8b92e55ff56e75322b31f8e1cd12f0e0c9546eb070e4bbafd77a"
+      "sha256": "2e7f5c7be00265dec1bb9e1c49f0121d81b5aa2aa71f953463196a62a990f7cd"
     },
     {
       "path": "config/source_divergence_shadow_v1.json",
@@ -559,7 +559,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-edge-lab-remote-pull-v1.service",
       "path": "deploy/systemd/weather-edge-lab-remote-pull-v1.service",
-      "sha256": "80f76a1997c377a5e57bfb64c6d1ca150a6e38b0583673613212f59ad144c27c"
+      "sha256": "dd55769c6272277d9fb2df6c0633b84c437f45e43e123df56838775a8d4047e4"
     },
     {
       "installed_path": "/etc/systemd/system/weather-edge-lab-remote-pull-v1.timer",
@@ -1416,7 +1416,7 @@
     },
     {
       "path": "scripts/remote_shadow_edge_lab_v1.py",
-      "sha256": "7066ec3c8c6be68de384e87549bc2b0297989d5623f3cf8bf63eae567f01acbd"
+      "sha256": "adaf15b69fa1d3ab0b677570550c52e5c09cd4bfe5ee4902fb376b5456fe2d3f"
     },
     {
       "path": "scripts/resource_growth_radar.py",
