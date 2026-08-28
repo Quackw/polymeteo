@@ -22,6 +22,11 @@ PM_CANDIDATES = [
     ROOT.parent / "polymeteo",
 ]
 PM = next((path for path in PM_CANDIDATES if path.exists()), PM_CANDIDATES[0])
+TOPOLOGY_ROOT = (
+    ROOT
+    if (ROOT / "scripts" / "polymarket_weather_topology_watchdog.py").is_file()
+    else PM
+)
 WORK = ROOT / "work"
 OUT = ROOT / "outputs"
 CHILD_ENV = os.environ.copy()
@@ -281,7 +286,7 @@ def main() -> None:
                 steps.append(
                     run_step(
                         "refresh_market_topology",
-                        [str(PM / "scripts/polymarket_weather_topology_watchdog.py")],
+                        [str(TOPOLOGY_ROOT / "scripts/polymarket_weather_topology_watchdog.py")],
                         timeout=120,
                     )
                 )

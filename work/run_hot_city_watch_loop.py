@@ -22,6 +22,11 @@ PM_CANDIDATES = [
     ROOT.parent / "polymeteo",
 ]
 PM = next((path for path in PM_CANDIDATES if path.exists()), PM_CANDIDATES[0])
+TOPOLOGY_ROOT = (
+    ROOT
+    if (ROOT / "scripts" / "polymarket_weather_topology_watchdog.py").is_file()
+    else PM
+)
 WORK = ROOT / "work"
 OUT = ROOT / "outputs"
 CHILD_ENV = os.environ.copy()
@@ -279,7 +284,7 @@ def main() -> None:
                         ),
                         ("build_weather_decision_cockpit", [str(WORK / "build_weather_decision_cockpit.py")], 60),
                         ("build_weather_city_product_layer", [str(WORK / "build_weather_city_product_layer.py")], 60),
-                        ("refresh_market_topology", [str(PM / "scripts/polymarket_weather_topology_watchdog.py")], 120),
+                        ("refresh_market_topology", [str(TOPOLOGY_ROOT / "scripts/polymarket_weather_topology_watchdog.py")], 120),
                         ("refresh_market_quotes", [str(PM / "scripts/polymarket_connection_hub.py")], 120),
                         ("build_live_preprint_pult", [str(WORK / "build_live_preprint_pult.py")], 60),
                         ("build_money_hunt_board_early", [str(WORK / "build_weather_money_hunt_board.py")], 30),

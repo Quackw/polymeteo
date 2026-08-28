@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "b141c87eecb209405a0adbe4c20453381150de2974f5305344489d88e1ae8a65"
+      "sha256": "8dfe70b45d7fda95a26f1be220ac329919d99376cf10cd353cc5fc6d99864f9a"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "f15f9974c390f945c256b245b1bfb5eace5e69f9525cffe1dd1ec81b0d300317"
+      "sha256": "55476005b8e0dcd429d6fe3eeef4f1f2dc47352d3159d82f22ea9c0b302c77d7"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -59,7 +59,7 @@
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "29b54da91fcd53fce067ed42d535991085a98d9758b4464d109a3fbae08b9826"
+      "sha256": "93da2d3c0dea852eaf384921332815be03a918f8b193e00ac1264ad5577720e8"
     },
     {
       "path": "config/server174_edge_lab_remote_compute_identity_v1.json",
@@ -1375,12 +1375,12 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/run_hot_city_watch_loop.py",
       "path": "runtime_snapshot/run_hot_city_watch_loop.py",
-      "sha256": "b032908ee24e68bf546ad62b87f6967f78c7e0af6d728f228f8625555f299cdf"
+      "sha256": "c8bd2dc0f05c3de38e6b5f7a8d1f60e1f39de45b637160911484909f0e2a5923"
     },
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/run_live_preprint_pult_loop.py",
       "path": "runtime_snapshot/run_live_preprint_pult_loop.py",
-      "sha256": "2ef4e2806f2fe5737d9667934654a6aef4eb2656ef68ac692d8dcce403b557e6"
+      "sha256": "19686a1dcbc977b513070eb881f3420f65417ab9969e29f3dd6a6e1a6369ba91"
     },
     {
       "path": "scripts/build_atomic_probability_passport.py",
@@ -1982,11 +1982,11 @@
     },
     {
       "path": "work/run_hot_city_watch_loop.py",
-      "sha256": "b032908ee24e68bf546ad62b87f6967f78c7e0af6d728f228f8625555f299cdf"
+      "sha256": "c8bd2dc0f05c3de38e6b5f7a8d1f60e1f39de45b637160911484909f0e2a5923"
     },
     {
       "path": "work/run_live_preprint_pult_loop.py",
-      "sha256": "2ef4e2806f2fe5737d9667934654a6aef4eb2656ef68ac692d8dcce403b557e6"
+      "sha256": "19686a1dcbc977b513070eb881f3420f65417ab9969e29f3dd6a6e1a6369ba91"
     },
     {
       "path": "work/run_new_tech_ensemble_shadow_v1.py",

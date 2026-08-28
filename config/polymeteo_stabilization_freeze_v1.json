@@ -67,6 +67,13 @@
       "scope": "SOURCE_ROUTE_HEALTH_EVIDENCE_ONLY",
       "strategy_artifacts_changed": 0,
       "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "CANONICAL_TOPOLOGY_CHILD_ROOT_V1_20260828T170000Z",
+      "activated_at_utc": "2026-08-28T17:00:00Z",
+      "scope": "RUNTIME_IDENTITY_AND_OBSERVER_TOPOLOGY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
     }
   ],
   "evidence_targets": {
