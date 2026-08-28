@@ -1,0 +1,26 @@
+[Unit]
+Description=Polymeteo forward-only Transition model-context evidence
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/state/server68/outputs/transition_forward_model_context_v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-transition-forward-model-context-v1/build.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_transition_forward_model_context_v1.py --requests /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --output /opt/weather-hunt/state/server68/outputs/transition_forward_model_context_v1/latest.json
+TimeoutStartSec=60
+MemoryMax=192M
+CPUQuota=20%
+CPUWeight=50
+IOWeight=50
+Nice=15
+IOSchedulingClass=idle
+RuntimeDirectory=weather-transition-forward-model-context-v1
+RuntimeDirectoryMode=0755
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work/build_transition_forward_model_context_v1.py /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/requests.jsonl /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/transition_forward_model_context_v1
+

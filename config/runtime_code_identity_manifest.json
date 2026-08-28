@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "f9946a719797aca2af38faf462adbfcc4d63afea7ee5c7b4e2509c9ea22c4efd"
+      "sha256": "fbc29620d977a67db06345a766c4d90e43f25bea26fb0660d223ea450ac0a7d5"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1098,6 +1098,16 @@
       "sha256": "1d16d555c5b19c68299584655153cdbbf0169682f8e8d570738826bd34ee531d"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-transition-forward-model-context-v1.service",
+      "path": "deploy/systemd/weather-transition-forward-model-context-v1.service",
+      "sha256": "20f31ba6dedcb806b92c3b481e0cfd2400d8c7c0c35ebb2a87008219f862ba65"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-transition-forward-model-context-v1.timer",
+      "path": "deploy/systemd/weather-transition-forward-model-context-v1.timer",
+      "sha256": "fc12b5d552e16db0e0e7bcec05fc84bcb19916a7d9af4cb562f73594c2e7cf0d"
+    },
+    {
       "installed_path": "/etc/systemd/system/weather-transition-source-fleet-health-v1.service",
       "path": "deploy/systemd/weather-transition-source-fleet-health-v1.service",
       "sha256": "2110caf90217ea1818b3026e542b68e352afee1cfd686a3d24775220bfde620a"
@@ -1649,6 +1659,10 @@
     {
       "path": "work/build_tomorrow_money_go_no_go.py",
       "sha256": "53dc3566e64beaaaee16cab2f422dc84847f1ec779627eedc6b9f70a1c17770a"
+    },
+    {
+      "path": "work/build_transition_forward_model_context_v1.py",
+      "sha256": "d7dca754c263af3bc0ae5e145329fc4034c4062def40d4b9cf7f80996b9973ae"
     },
     {
       "path": "work/build_transition_source_fleet_health_v1.py",

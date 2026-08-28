@@ -1438,6 +1438,14 @@
       "sha256": "1d16d555c5b19c68299584655153cdbbf0169682f8e8d570738826bd34ee531d"
     },
     {
+      "path": "deploy/systemd/weather-transition-forward-model-context-v1.service",
+      "sha256": "20f31ba6dedcb806b92c3b481e0cfd2400d8c7c0c35ebb2a87008219f862ba65"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-forward-model-context-v1.timer",
+      "sha256": "fc12b5d552e16db0e0e7bcec05fc84bcb19916a7d9af4cb562f73594c2e7cf0d"
+    },
+    {
       "path": "deploy/systemd/weather-transition-source-fleet-health-v1.service",
       "sha256": "2110caf90217ea1818b3026e542b68e352afee1cfd686a3d24775220bfde620a"
     },
@@ -2322,6 +2330,10 @@
     {
       "path": "work/build_transition_shadow_outcomes_v1.py",
       "sha256": "bc376e72d5c128adee275ec430a8ca9f38b75c4b4af2617c7897b0351e651a2b"
+    },
+    {
+      "path": "work/build_transition_forward_model_context_v1.py",
+      "sha256": "d7dca754c263af3bc0ae5e145329fc4034c4062def40d4b9cf7f80996b9973ae"
     },
     {
       "path": "work/build_transition_source_fleet_health_v1.py",
