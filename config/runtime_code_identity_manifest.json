@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c1e5ee1f88134df477ed2c87f4de5363379ad95fee38aaa90ecbd4276dd2325f"
+      "sha256": "c09a2fed4453da231b5728a29e31c1328c61a43a6135f348b2a9a3f6702e6138"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -704,7 +704,7 @@
     },
     {
       "path": "deploy/systemd/weather-official-closeout-shadow.service",
-      "sha256": "37a737367efe5a2bd8d8fa9f95d70861d1c1f62123006a6d574303b6b80ddc39"
+      "sha256": "f27c1fcecc4136f922b131d6f3d83c382c93b9f464a8e7d1b95dc840f6c0ba85"
     },
     {
       "path": "deploy/systemd/weather-official-closeout-shadow.timer",

@@ -2,6 +2,10 @@
 Description=Collect station/date official weather maxima for paper closeouts
 After=network-online.target weather-wu-history-source-shadow.service
 Wants=network-online.target
+# A newly proven official result is the causal input that can mature a
+# forward-only model-context profile. Refresh it immediately instead of
+# leaving health stale until the hourly fallback timer.
+OnSuccess=weather-transition-forward-model-context-v1.service
 
 [Service]
 Type=oneshot
