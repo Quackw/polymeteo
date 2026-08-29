@@ -1347,6 +1347,10 @@
       "sha256": "152715fbed9d6d96b73189f646bc97e9a8e2fb5a6d12b50b021ac72b385ee688"
     },
     {
+      "path": "deploy/systemd/weather-station-max-jump-source-fast-bridge-v1.service",
+      "sha256": "2ad4730b00af8da12e7722bf13644159aa4d955af2a8715344fdada766b9e097"
+    },
+    {
       "path": "deploy/systemd/weather-storm-context-pull.service",
       "sha256": "a7dcdbea25b7fd981a1bb23389fd077a5672bec82bc0660ae11a90fdf3d8540f"
     },
@@ -1389,6 +1393,14 @@
     {
       "path": "deploy/systemd/weather-temperature-ladder-books.service.d/75-station-max-jump-source-bridge.conf",
       "sha256": "4680f1b7db21c6561745e8336ef190913c3d0eb80daa7ffd681236f41ed86a4a"
+    },
+    {
+      "path": "deploy/systemd/weather-temperature-ladder-source-fast-path-v1.service",
+      "sha256": "43272d5e0efe6cd856b8781d5cc3c3472400ac8886767935d916763614c317fc"
+    },
+    {
+      "path": "deploy/systemd/weather-us-official-sources.service.d/75-temperature-ladder-source-fast-path-v1.conf",
+      "sha256": "6f1536df993db0409b9e1dc90e086173d98db743edbe868138ce518d94b8c14a"
     },
     {
       "path": "deploy/systemd/weather-temperature-ladder-books.service.d/80-cpu-priority.conf",
@@ -2627,6 +2639,10 @@
     {
       "path": "work/capture_temperature_ladder_books.py",
       "sha256": "f8b0df8044e8fdbbdb1d14ad53407077cfecac1d4639139fe202dfa7dd9765b7"
+    },
+    {
+      "path": "work/capture_temperature_ladder_source_fast_path_v1.py",
+      "sha256": "e69f4f612a2f407baf60cbad413e4e106e3a0ab64f6f25dd0200d958b4e9c505"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",
