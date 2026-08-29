@@ -96,6 +96,14 @@
       "strategy_artifacts_changed": 0,
       "historical_evidence_boundary_unchanged": true,
       "causal_latency_evaluation_boundary_changed": true
+    },
+    {
+      "boundary_id": "EXACT_CAUSAL_METAR_CLOCK_V1_20260829T074800Z",
+      "activated_at_utc": "2026-08-29T07:48:00Z",
+      "scope": "SOURCE_OBSERVATION_CLOCK_RECOVERY_AND_CAUSAL_DELIVERY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true,
+      "causal_latency_evaluation_boundary_changed": true
     }
   ],
   "evidence_targets": {

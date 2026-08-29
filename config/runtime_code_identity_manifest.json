@@ -43,7 +43,7 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "6ab1d42cbcd59eefb33d16d899b6b8936a67b8974cc7f7ca01b61c9f7a02d07d"
+      "sha256": "8baf1c9ed7594228eb687d021ab5fb32481b364ffba320f097d8ad9d7da65114"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
@@ -99,7 +99,7 @@
     },
     {
       "path": "config/transition_v2_canary1_forward_boundary_v1.json",
-      "sha256": "ef52a75ded8867c3f1bfd6132fe1d44e037a04b537a730a0f868705dc444fbac"
+      "sha256": "ff7367f85f66631cf8085dcec68d32f2678ba318ffbc7de9cfacc496756279d8"
     },
     {
       "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
