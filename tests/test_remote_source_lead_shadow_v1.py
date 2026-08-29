@@ -116,7 +116,7 @@ def test_server68_publish_is_hash_checked_and_idempotent(tmp_path: Path) -> None
     source.mkdir(parents=True)
     payloads = {
         "state.json": json.dumps({"schema_version": "source_lead_shadow_state_v1"}),
-        "receipts.jsonl": '{"receipt_id":"one"}\n',
+        "receipts.jsonl": "",
         "lifecycle.jsonl": '{"event_id":"one"}\n',
         "latest.json": json.dumps({
             "schema_version": "source_lead_shadow_report_v1", "pnl_double_counted": 0,
@@ -145,7 +145,7 @@ def test_server68_publish_is_hash_checked_and_idempotent(tmp_path: Path) -> None
     assert first["status"] == "published"
     assert first["publish_safety"]["server68_only"] is True
     assert second["status"] == "unchanged"
-    assert (state_root / "receipts.jsonl").read_text().count("receipt_id") == 1
+    assert (state_root / "receipts.jsonl").read_text() == ""
     assert (state_root / "lifecycle.jsonl").read_text().count("event_id") == 1
     assert json.loads((state_root / "state.json").read_text())["schema_version"] == \
         "source_lead_shadow_state_v1"

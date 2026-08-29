@@ -445,7 +445,7 @@ def publish(local_root: Path, state_root: Path, report_root: Path,
         source = source_root / name
         if (
             not source.is_file()
-            or source.stat().st_size != int(row.get("bytes") or -1)
+            or source.stat().st_size != int(row.get("bytes", -1))
             or sha256_file(source) != row.get("sha256")
         ):
             raise ValueError(f"SOURCE_LEAD_PUBLISH_HASH_MISMATCH:{name}")
