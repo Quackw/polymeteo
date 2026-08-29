@@ -136,18 +136,22 @@ def test_observer_publishes_and_single_bridge_writer_applies_mark_once(tmp_path:
         card_journal=card_journal, contract_path=bridge_path,
         state_path=state_path, receipt_journal=tmp_path / "receipts.jsonl",
         lifecycle_journal=journal, report_path=tmp_path / "bridge-latest.json",
+        lifecycle_projection_path=tmp_path / "lifecycle-projection.sqlite3",
     )
     replay_report = run_bridge(
         card_journal=card_journal, contract_path=bridge_path,
         state_path=state_path, receipt_journal=tmp_path / "receipts.jsonl",
         lifecycle_journal=journal, report_path=tmp_path / "bridge-latest.json",
+        lifecycle_projection_path=tmp_path / "lifecycle-projection.sqlite3",
     )
     updated = json.loads(state_path.read_text())
     current = next(iter(updated["positions"].values()))
     assert first["mark_events"] == second["mark_events"] == 1
     assert first["paper_state_mutations"] == second["paper_state_mutations"] == 0
     assert bridge_report["new_open_marks"] == 1
+    assert bridge_report["lifecycle_projection"]["rows_scanned"] == 2
     assert replay_report["new_lifecycle_receipt_count"] == 0
+    assert replay_report["lifecycle_projection"]["rows_scanned"] == 0
     assert current["status"] == "OPEN"
     assert len(current["lifecycle_event_ids"]) == 1
     assert current["last_mark_evidence"]["book_hash"] == "current-book"

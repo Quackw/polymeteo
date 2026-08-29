@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "f7e985cddc9f5d1f7321b84dc4c62d54aa0f2f848d441bf24206ca0bd1c122e5"
+      "sha256": "61c2b2edfbdaeca626f3db8e686293f3d54dfbd8a4b331d22df6b1015f3a64d1"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "84c030146834f5f2fe02b96b1a2f4d36e78cf7b1358e9bcb442d9f84e1406dca"
+      "sha256": "fa11ab07c71adf76bf306a221c69ec8fad5655a6266b75e40daeaf0d0a8acae3"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1178,7 +1178,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.service",
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
-      "sha256": "49ba14581998ff9a13a052ad705753ca4410f71c63e1584621bdb9de9200b5ec"
+      "sha256": "3438005b403c1c3adceca3a96b2effb3cf41bce9b035cb54b1684b8cf3f2f64c"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.timer",
@@ -2067,7 +2067,7 @@
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",
-      "sha256": "b82dfa3c2a85528fa0edd63efdb81a866116394973cd0602f1160f2d4d0cbcd7"
+      "sha256": "f05e63a11c420c12c72acc86f2d93d613872e207f22c5660f655da0403177850"
     },
     {
       "path": "work/run_transition_natural_paper_lifecycle_v1.py",

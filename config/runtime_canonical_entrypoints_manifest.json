@@ -1500,7 +1500,7 @@
     },
     {
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
-      "sha256": "49ba14581998ff9a13a052ad705753ca4410f71c63e1584621bdb9de9200b5ec"
+      "sha256": "3438005b403c1c3adceca3a96b2effb3cf41bce9b035cb54b1684b8cf3f2f64c"
     },
     {
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.timer",
@@ -2786,7 +2786,7 @@
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",
-      "sha256": "b82dfa3c2a85528fa0edd63efdb81a866116394973cd0602f1160f2d4d0cbcd7"
+      "sha256": "f05e63a11c420c12c72acc86f2d93d613872e207f22c5660f655da0403177850"
     },
     {
       "path": "work/run_transition_natural_paper_lifecycle_v1.py",

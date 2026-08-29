@@ -15311,7 +15311,10 @@ def persist_source_high_water_receipt(
     observation_id = str(source_receipt.get("source_observation_id") or "")
     first_seen = str(source_receipt.get("source_first_seen_at_utc") or "")
     observation = source_receipt.get("observation")
-    observation = observation if isinstance(observation, dict) else {}
+    observation = (
+        _json_safe(copy.deepcopy(observation))
+        if isinstance(observation, dict) else {}
+    )
     if (
         not station or not local_date or not observation_id or not first_seen
         or source_receipt.get("status") != "PROVEN"
