@@ -1,6 +1,6 @@
 [Unit]
 Description=Package and push immutable Source Lead shadow request to Server174
-After=network-online.target weather-source-divergence-shadow-v1.service weather-source-lead-causal-model-v1.service
+After=network-online.target
 Wants=network-online.target
 
 [Service]

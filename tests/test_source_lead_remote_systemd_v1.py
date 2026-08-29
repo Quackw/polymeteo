@@ -13,6 +13,8 @@ def test_remote_source_lead_has_immutable_three_phase_route() -> None:
     compute = unit("polymeteo-source-lead-remote-compute-v1.service")
     pull = unit("weather-source-lead-remote-pull-v1.service")
     assert " request " in request
+    assert "After=network-online.target\n" in request
+    assert "After=network-online.target weather-" not in request
     assert "--push-path /srv/weather-compute/incoming/source_lead_remote_v1/request.tar.gz" in request
     assert "User=weather_compute" in compute and " compute " in compute
     assert " pull " in pull and "--max-age-seconds 180" in pull
