@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import work.capture_station_max_jump_atomic_v1 as module
+import work.capture_temperature_ladder_books as ladder_module
 
 
 NOW = datetime(2026, 8, 9, 6, 10, tzinfo=timezone.utc)
@@ -176,6 +177,70 @@ def test_empty_cycle_does_not_wake_transition_observer(tmp_path: Path) -> None:
 
     assert result["last_results"] == []
     assert not (output / "observer_trigger.json").exists()
+
+
+def test_active_worker_drains_request_appended_during_quiet_window(
+    tmp_path: Path,
+) -> None:
+    requests = tmp_path / "requests.jsonl"
+    requests.write_text("")
+    appended = False
+
+    def append_during_quiet(_: float) -> None:
+        nonlocal appended
+        if not appended:
+            with requests.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(request()) + "\n")
+            appended = True
+
+    result = module.run_until_request_journal_quiet(
+        requests=requests,
+        state_path=tmp_path / "state.json",
+        output_dir=tmp_path / "out",
+        cache=tmp_path / "cache.json",
+        reference=NOW,
+        ladder_capture=fake_ladder,
+        atomic_builder=lambda source, reference: atomic_payload(),
+        quiet_seconds=5,
+        max_passes=3,
+        sleep_fn=append_during_quiet,
+    )
+
+    assert result["status_counts"]["PROVEN"] == 1
+    assert result["queue_health"]["journal_drain_passes"] == 2
+    assert result["queue_health"]["journal_race_closed"] is True
+    assert result["request_journal_offset"] == requests.stat().st_size
+
+
+def test_exact_next_is_first_without_neighbor_fallback() -> None:
+    targets = [
+        {"icao": "UUWW", "local_date": "2026-08-09", "side": "NO", "bucket_c": 19, "token_id": "no19"},
+        {"icao": "UUWW", "local_date": "2026-08-09", "side": "YES", "bucket_c": 18, "token_id": "yes18"},
+        {"icao": "UUWW", "local_date": "2026-08-09", "side": "YES", "bucket_c": 19, "token_id": "yes19"},
+        {"icao": "UUWW", "local_date": "2026-08-09", "side": "YES", "bucket_c": 20, "token_id": "yes20"},
+    ]
+    priority = {
+        "station": "UUWW", "local_date": "2026-08-09",
+        "target_temperature": 19, "side": "YES",
+    }
+
+    ordered = ladder_module.prioritize_exact_target(targets, priority)
+    missing = ladder_module.prioritize_exact_target(
+        targets, {**priority, "target_temperature": 21},
+    )
+
+    assert ordered[0]["token_id"] == "yes19"
+    assert [row["token_id"] for row in missing] == [
+        "no19", "yes18", "yes19", "yes20",
+    ]
+    fahrenheit = ladder_module.prioritize_exact_target(
+        targets,
+        {
+            "station": "UUWW", "local_date": "2026-08-09",
+            "target_temperature": 72, "token_id": "yes20", "side": "YES",
+        },
+    )
+    assert fahrenheit[0]["token_id"] == "yes20"
 
 
 def test_source_sync_lag_gets_bounded_fresh_atomic_retry(tmp_path: Path) -> None:

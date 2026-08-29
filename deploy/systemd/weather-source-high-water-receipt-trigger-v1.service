@@ -1,0 +1,26 @@
+[Unit]
+Description=Claim transported high-water receipt in the canonical source bridge
+After=weather-source-high-water-receipt-pull.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/latest.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=weather-source-first-seen-reached-trigger-v1
+StateDirectoryMode=0750
+ExecCondition=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/check_source_first_seen_reached_trigger_v1.py --source-receipt /opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/latest.json --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json --summary-only
+ExecStart=/usr/bin/systemctl start weather-station-max-jump-source-bridge-v1.service
+ExecStart=/usr/bin/systemctl --no-block start weather-temperature-ladder-books.service
+Nice=0
+CPUQuota=50%
+CPUWeight=1000
+IOWeight=1000
+MemoryMax=64M
+TimeoutStartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/latest.json /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/state.json /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json

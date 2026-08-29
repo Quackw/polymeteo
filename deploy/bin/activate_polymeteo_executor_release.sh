@@ -21,6 +21,8 @@ units=(
   "polymeteo-executor-174.service:polymeteo-executor.service"
   "polymeteo-executor-state-publish.service:polymeteo-executor-state-publish.service"
   "polymeteo-executor-state-publish.timer:polymeteo-executor-state-publish.timer"
+  "polymeteo-source-high-water-receipt-publish.service:polymeteo-source-high-water-receipt-publish.service"
+  "polymeteo-source-high-water-receipt-publish.path:polymeteo-source-high-water-receipt-publish.path"
   "polymeteo-heavy-context-refresh.service:polymeteo-heavy-context-refresh.service"
   "polymeteo-heavy-context-refresh.timer:polymeteo-heavy-context-refresh.timer"
 )
@@ -78,14 +80,16 @@ done
 ln -sfn "$release_dir" "${current_link}.new"
 mv -Tf "${current_link}.new" "$current_link"
 systemctl daemon-reload
-systemctl enable polymeteo-executor.service polymeteo-executor-state-publish.timer polymeteo-heavy-context-refresh.timer
+systemctl enable polymeteo-executor.service polymeteo-executor-state-publish.timer polymeteo-source-high-water-receipt-publish.path polymeteo-heavy-context-refresh.timer
 systemctl restart polymeteo-executor.service
 systemctl restart polymeteo-executor-state-publish.timer
+systemctl restart polymeteo-source-high-water-receipt-publish.path
 systemctl restart polymeteo-heavy-context-refresh.timer
 systemctl start polymeteo-executor-state-publish.service
 
 systemctl is-active --quiet polymeteo-executor.service
 systemctl is-active --quiet polymeteo-executor-state-publish.timer
+systemctl is-active --quiet polymeteo-source-high-water-receipt-publish.path
 systemctl is-active --quiet polymeteo-heavy-context-refresh.timer
 safe_environment=$(systemctl show polymeteo-executor.service --property=Environment --value)
 grep -q 'POLYMETEO_AUTO_BOT_ENABLED=false' <<<"$safe_environment"

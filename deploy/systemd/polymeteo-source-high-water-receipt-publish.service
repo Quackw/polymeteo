@@ -1,0 +1,18 @@
+[Unit]
+Description=Publish one immutable source high-water receipt for Server68
+After=network-online.target polymeteo-executor.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/polymeteo_releases/current/deploy/bin/publish_source_high_water_receipt.py
+Nice=0
+CPUQuota=20%
+CPUWeight=900
+MemoryMax=48M
+TimeoutStartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/polymeteo_releases/current
+ReadWritePaths=/srv/weather-compute/app/source_high_water_receipts /srv/weather-compute/ready

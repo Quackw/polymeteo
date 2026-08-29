@@ -1,4 +1,6 @@
 import copy
+from pathlib import Path
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from unittest.mock import patch
@@ -62,15 +64,20 @@ class SourceDayMaxEarlyPersistenceV1Tests(unittest.TestCase):
             },
         }
 
-        with patch.object(pm, "_apply_saved_day_max_floor_to_state"), patch.object(
-            pm, "save_day_state"
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            pm, "_apply_saved_day_max_floor_to_state"
+        ), patch.object(pm, "save_day_state"), patch.object(
+            pm, "SOURCE_HIGH_WATER_RECEIPT_LATEST_FILE",
+            Path(temporary) / "latest.json",
+        ), patch.object(
+            pm, "SOURCE_HIGH_WATER_RECEIPT_JOURNAL_FILE",
+            Path(temporary) / "receipts.jsonl",
         ):
-            pm.persist_station_day_max_before_slow_context(
-                self.icao,
-                21.0,
-                now_utc=fixed_now,
+            result = pm.persist_station_day_max_before_slow_context(
+                self.icao, 21.0, now_utc=fixed_now,
                 source_receipt=source_receipt,
             )
+            self.assertTrue(result["source_high_water_receipt_id"])
 
         self.assertEqual(st["day_max_source_provider"], "weather_underground")
         self.assertEqual(st["day_max_source_observation"]["temp_c"], 21.0)

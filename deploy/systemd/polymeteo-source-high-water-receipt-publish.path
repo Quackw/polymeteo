@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch immutable source high-water receipt publication
+
+[Path]
+PathChanged=/opt/polymeteo_releases/current/data/source_high_water_receipt_v1.latest.json
+Unit=polymeteo-source-high-water-receipt-publish.service
+
+[Install]
+WantedBy=multi-user.target

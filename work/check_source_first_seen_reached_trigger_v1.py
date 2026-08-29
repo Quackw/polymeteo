@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import math
 import os
@@ -462,12 +463,101 @@ def find_trigger_candidates(
     return candidates, diagnostics
 
 
+def find_receipt_trigger_candidate(
+    *, receipt: dict[str, Any], ladder_state: dict[str, Any],
+    now_utc: datetime, source_contract: dict[str, Any],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Validate one transported immutable high-water receipt fail-closed."""
+
+    station = str(receipt.get("station") or "").upper()
+    local_date = str(receipt.get("local_date") or "")
+    old_max = _number(receipt.get("previous_max_c"))
+    new_max = _number(receipt.get("new_max_c"))
+    observation_id = str(receipt.get("source_observation_id") or "")
+    first_seen = _time(receipt.get("source_first_seen_at_utc"))
+    persisted = _time(receipt.get("source_persisted_at_utc"))
+    observation = receipt.get("source_observation")
+    observation = observation if isinstance(observation, dict) else {}
+    observed = _metar_observed_at(observation, first_seen_at_utc=first_seen)
+    reasons: list[str] = []
+    if receipt.get("schema_version") != "source_high_water_receipt_v1":
+        reasons.append("source_receipt_schema_mismatch")
+    identity = {
+        "station": station,
+        "local_date": local_date,
+        "previous_max_c": old_max,
+        "new_max_c": new_max,
+        "source_observation_id": observation_id,
+        "source_first_seen_at_utc": str(receipt.get("source_first_seen_at_utc") or ""),
+        "source_persisted_at_utc": str(receipt.get("source_persisted_at_utc") or ""),
+    }
+    expected_id = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    if str(receipt.get("receipt_id") or "") != expected_id:
+        reasons.append("source_receipt_identity_hash_mismatch")
+    if str(observation.get("icao") or station).upper() != station:
+        reasons.append("source_receipt_station_mismatch")
+    if receipt.get("source_first_seen_status") != "PROVEN":
+        reasons.append("source_receipt_first_seen_not_proven")
+    if (
+        old_max is None or new_max is None or new_max <= old_max
+        or not station or not local_date or not observation_id
+    ):
+        reasons.append("source_receipt_transition_invalid")
+    if (
+        observed is None or first_seen is None or persisted is None
+        or not observed <= first_seen <= persisted <= now_utc
+    ):
+        reasons.append("source_receipt_causal_clock_invalid")
+    authority, authority_reason = exact_event_source_authority(
+        source_contract, station=station, local_date=local_date,
+    )
+    if authority is None:
+        reasons.append(authority_reason)
+    elif authority.get("provider") != NOAA_WRH:
+        reasons.append("event_source_provider_not_noaa_wrh")
+    elif authority.get("market_unit") == "F" and (
+        first_seen is None or first_seen < FAHRENHEIT_TRIGGER_BOUNDARY_UTC
+    ):
+        reasons.append("fahrenheit_trigger_preboundary_source_event")
+    ladder_highs = ladder_state.get("aviation_max_by_case")
+    ladder_highs = ladder_highs if isinstance(ladder_highs, dict) else {}
+    prior = ladder_highs.get(f"{station}|{local_date}")
+    prior = prior if isinstance(prior, dict) else {}
+    ladder_max = _number(prior.get("retained_station_day_high_water_c"))
+    if ladder_max is None:
+        reasons.append("canonical_ladder_high_water_missing")
+    elif old_max is not None and ladder_max != old_max:
+        reasons.append(
+            "canonical_ladder_already_current"
+            if new_max is not None and ladder_max >= new_max
+            else "source_receipt_ladder_high_water_mismatch"
+        )
+    row = {
+        "station": station,
+        "local_date": local_date,
+        "source_observation_id": observation_id,
+        "source_first_seen_at_utc": first_seen.isoformat() if first_seen else None,
+        "source_observed_at_utc": observed.isoformat() if observed else None,
+        "source_high_water_c": new_max,
+        "canonical_ladder_high_water_c": old_max,
+        "source_receipt_id": receipt.get("receipt_id"),
+        "source_persisted_at_utc": persisted.isoformat() if persisted else None,
+        "reason": sorted(set(reasons))[0] if reasons else "new_proven_high_water_receipt",
+        "event_source_authority": authority,
+        "decision_influence": False,
+    }
+    return ([row], []) if not reasons else ([], [row])
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--executor-state", type=Path, default=DEFAULT_EXECUTOR_STATE)
     parser.add_argument("--health-state", type=Path, default=DEFAULT_HEALTH_STATE)
     parser.add_argument("--ladder-state", type=Path, default=DEFAULT_LADDER_STATE)
     parser.add_argument("--source-contract", type=Path, default=DEFAULT_SOURCE_CONTRACT)
+    parser.add_argument("--source-receipt", type=Path)
     parser.add_argument("--claim-state", type=Path)
     parser.add_argument(
         "--summary-only",
@@ -476,13 +566,21 @@ def main() -> int:
     )
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
-    candidates, diagnostics = find_trigger_candidates(
-        executor_state=_read(args.executor_state),
-        health_state=_read(args.health_state),
-        ladder_state=_read(args.ladder_state),
-        now_utc=now,
-        source_contract=_read(args.source_contract),
-    )
+    if args.source_receipt is not None:
+        candidates, diagnostics = find_receipt_trigger_candidate(
+            receipt=_read(args.source_receipt),
+            ladder_state=_read(args.ladder_state),
+            now_utc=now,
+            source_contract=_read(args.source_contract),
+        )
+    else:
+        candidates, diagnostics = find_trigger_candidates(
+            executor_state=_read(args.executor_state),
+            health_state=_read(args.health_state),
+            ladder_state=_read(args.ladder_state),
+            now_utc=now,
+            source_contract=_read(args.source_contract),
+        )
     if args.claim_state is not None and candidates:
         candidates, duplicate_diagnostics, claim_state = claim_new_candidates(
             candidates,

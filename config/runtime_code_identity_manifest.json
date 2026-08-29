@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "cd00f12831b7881e1a2b1c7b38a89c5259dd9f946b16f352c3b713a39865a0c7"
+      "sha256": "7a0dfd0cd0f356d858559d690b7f7db2b48956b3a17a9f51f8d951492696d522"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1915,11 +1915,11 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "92395bad81f62aff6c82af898b48fd168bc2b1ff8a2da1f6a6c96aa6ce11f2f7"
+      "sha256": "823a5e49f74cf86bd0fd9eb187d8fdd1a4045d3f2f9d795bc9f991014b6c3d2f"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "05d69d1b056d1051fe6f2c1c9d7538c21358bf939615168d55b8e8579d413553"
+      "sha256": "f8b0df8044e8fdbbdb1d14ad53407077cfecac1d4639139fe202dfa7dd9765b7"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",
@@ -1943,7 +1943,7 @@
     },
     {
       "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "d9c7fd84ff447f6e5b116a7a3654db3ac39ba0eef8e001892cd417d0e380340d"
+      "sha256": "73e2ba318843872bd02c545700094df2482f71566d7328a0440456e37d18f835"
     },
     {
       "path": "work/check_weather_active_code_syntax.py",
@@ -2096,6 +2096,31 @@
     {
       "path": "work/wu_registry.py",
       "sha256": "1559546e18e08b92c191a0fafc3c8a543235de65b90d4b75cf81fd58dcd117df"
+    },
+    {
+      "path": "deploy/bin/pull_source_high_water_receipt.py",
+      "sha256": "c3071f2b71525f4bfe94d929955d12a323b9a667e9052fd63d32a9db0012e202",
+      "installed_path": "/opt/weather-hunt/new-chat/deploy/bin/pull_source_high_water_receipt.py"
+    },
+    {
+      "path": "deploy/systemd/weather-source-high-water-receipt-pull.timer",
+      "sha256": "7f48bda047ab094cb553eb0f99e9cfa2356948a5a1564a393f26c50fa4c3c49f",
+      "installed_path": "/etc/systemd/system/weather-source-high-water-receipt-pull.timer"
+    },
+    {
+      "path": "deploy/systemd/weather-source-high-water-receipt-pull.service",
+      "sha256": "d841d3ce2c6f6a1456c203342d7714c446cfb7a5b6b29ac7d85bf597b3db04ef",
+      "installed_path": "/etc/systemd/system/weather-source-high-water-receipt-pull.service"
+    },
+    {
+      "path": "deploy/systemd/weather-source-high-water-receipt-pull.service.d/60-trigger.conf",
+      "sha256": "412e281fbf6a87dbe250e34d6cf66800ba014670d66afcabd476dbdad68f5c74",
+      "installed_path": "/etc/systemd/system/weather-source-high-water-receipt-pull.service.d/60-trigger.conf"
+    },
+    {
+      "path": "deploy/systemd/weather-source-high-water-receipt-trigger-v1.service",
+      "sha256": "a6431f48199b120fa29f3d7eb702818094714a30a56c9f45e8f4b23e1786e453",
+      "installed_path": "/etc/systemd/system/weather-source-high-water-receipt-trigger-v1.service"
     }
   ],
   "manifest_id": "server68-portfolio-repair-shadow-v1-20260814",

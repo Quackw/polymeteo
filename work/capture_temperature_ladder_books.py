@@ -2816,6 +2816,46 @@ def compact_signature(row: dict[str, Any]) -> str:
     return json.dumps(values, separators=(",", ":"))
 
 
+def target_matches_priority(
+    target: dict[str, Any], priority_target: dict[str, Any] | None,
+) -> bool:
+    priority = priority_target if isinstance(priority_target, dict) else {}
+    priority_station = str(priority.get("station") or "").upper()
+    priority_date = str(priority.get("local_date") or "")
+    priority_side = str(priority.get("side") or "YES").upper()
+    priority_bucket = fnum(priority.get("target_temperature"))
+    priority_token = str(priority.get("token_id") or "")
+
+    identity_matches = bool(
+        priority_token and str(target.get("token_id") or "") == priority_token
+    ) or bool(
+        not priority_token
+        and priority_date
+        and priority_bucket is not None
+        and str(target.get("side") or "").upper() == priority_side
+        and fnum(target.get("bucket_c")) == priority_bucket
+    )
+    return bool(
+        priority_station
+        and str(target.get("icao") or "").upper() == priority_station
+        and str(target.get("local_date") or "") == priority_date
+        and identity_matches
+    )
+
+
+def prioritize_exact_target(
+    targets: list[dict[str, Any]], priority_target: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Return a stable exact-next-first order without nearest-bucket fallback."""
+
+    def priority_rank(item: tuple[int, dict[str, Any]]) -> tuple[int, int]:
+        index, target = item
+        exact = target_matches_priority(target, priority_target)
+        return (0 if exact else 1, index)
+
+    return [target for _, target in sorted(enumerate(targets), key=priority_rank)]
+
+
 def capture(
     cache: Path,
     out_dir: Path,
@@ -2825,6 +2865,7 @@ def capture(
     stations: set[str] | None = None,
     active_position_state: Path | None = ACTIVE_POSITION_STATE,
     tracked_position_state: Path | None = V12_OBSERVER_STATE,
+    priority_target: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     state_path = out_dir / "state.json"
     state = read_state(state_path)
@@ -2843,6 +2884,10 @@ def capture(
         market_targets, [*active_targets, *tracked_targets],
     )
     targets = enrich_targets(merge_targets(market_targets, observation_targets))
+    # Fetch exact-next first inside the existing writer. The complete ladder
+    # is still captured and validated before a card can be published. Missing
+    # exact buckets remain missing; no adjacent-token fallback is introduced.
+    targets = prioritize_exact_target(targets, priority_target)
     market_max_by_case = enforce_monotonic_market_max(
         targets,
         state.get("market_max_by_case", {})
@@ -2855,19 +2900,55 @@ def capture(
         if isinstance(state.get("aviation_max_by_case"), dict)
         else {},
     )
+    generation_id = str(uuid.uuid4())
+    builder_sha256 = code_sha256()
     rows = []
+    priority_snapshot: dict[str, Any] | None = None
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = [pool.submit(fetch, target, timeout) for target in targets]
+        futures = {
+            pool.submit(fetch, target, timeout): target for target in targets
+        }
         for future in as_completed(futures):
-            rows.append(future.result())
+            row = future.result()
+            rows.append(row)
+            if priority_snapshot is None and target_matches_priority(
+                futures[future], priority_target,
+            ):
+                add_generation_metadata(
+                    [row], generation_id=generation_id,
+                    builder_sha256=builder_sha256,
+                )
+                row_sha256 = hashlib.sha256(json.dumps(
+                    row, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")).hexdigest()
+                priority_snapshot = {
+                    "schema_version": "temperature_ladder_priority_exact_snapshot_v1",
+                    "capture_generation_id": generation_id,
+                    "evidence_builder_sha256": builder_sha256,
+                    "received_at_utc": row.get("received_at_utc"),
+                    "token_id": row.get("token_id"),
+                    "row_sha256": row_sha256,
+                    "row": row,
+                    "safety": {
+                        "paper_only": True,
+                        "decision_influence": False,
+                        "orders_sent": False,
+                        "live_enabled": False,
+                        "risk_changed": False,
+                        "telegram_sent": False,
+                    },
+                }
+                atomic_json(
+                    out_dir / "priority_exact_snapshot.json",
+                    priority_snapshot,
+                )
     rows.sort(key=lambda row: (str(row.get("local_date")), str(row.get("icao")), fnum(row.get("bucket_c")) or -999, str(row.get("side"))))
     date = datetime.now(timezone.utc).date().isoformat()
     previous = state.get("signatures", {}) if isinstance(state.get("signatures"), dict) else {}
     cycle = int(state.get("cycle", 0)) + 1
     heartbeat = cycle % journal_heartbeat_cycles() == 0
     captured_at = now_utc()
-    generation_id = str(uuid.uuid4())
-    builder_sha256 = code_sha256()
     add_generation_metadata(
         rows,
         generation_id=generation_id,
@@ -2903,6 +2984,18 @@ def capture(
     active_rows = [row for row in rows if row.get("active_paper_position") is True]
     tracked_rows = [row for row in rows if row.get("tracked_shadow_position") is True]
     summary = {"schema_version": CAPTURE_SCHEMA_VERSION, "captured_at_utc": captured_at, "capture_generation_id": generation_id, "evidence_builder_sha256": builder_sha256, "cache": str(cache), "targets": len(targets), "active_position_targets": len(active_targets), "active_position_books_ok": sum(row["fetch_status"] == "ok" for row in active_rows), "active_position_books_missing": sum(row["fetch_status"] != "ok" for row in active_rows), "tracked_shadow_position_targets": len(tracked_targets), "tracked_shadow_position_books_ok": sum(row["fetch_status"] == "ok" for row in tracked_rows), "tracked_shadow_position_books_missing": sum(row["fetch_status"] != "ok" for row in tracked_rows), "ok": sum(row["fetch_status"] == "ok" for row in rows), "market_day_elapsed": sum(row["fetch_status"] == "market_day_elapsed" for row in rows), "errors": sum(row["fetch_status"] == "error" for row in rows), "written": len(changed), "heartbeat": heartbeat, "cities": len({row.get("icao") for row in rows}), "events": len({row.get("event_slug") for row in rows}), "dates": sorted({str(row.get("local_date")) for row in rows}), "journal": str(out_dir / f"books_{date}.jsonl"), "latest_snapshot": str(out_dir / "latest.json"), "latest_snapshot_rows": len(rows), "safety": {"paper_only": True, "live_enabled": False, "orders_sent": False, "telegram_sent": False, "risk_changed": False}}
+    summary["priority_exact_snapshot"] = (
+        str(out_dir / "priority_exact_snapshot.json")
+        if priority_snapshot is not None else None
+    )
+    summary["priority_exact_token_id"] = (
+        priority_snapshot.get("token_id")
+        if isinstance(priority_snapshot, dict) else None
+    )
+    summary["priority_exact_received_at_utc"] = (
+        priority_snapshot.get("received_at_utc")
+        if isinstance(priority_snapshot, dict) else None
+    )
     atomic_json(out_dir / "status.json", summary)
     return summary
 

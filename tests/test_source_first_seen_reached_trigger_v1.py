@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
 from pathlib import Path
 
@@ -229,6 +230,74 @@ def test_dynamic_fahrenheit_event_after_trigger_boundary_schedules_ladder() -> N
     assert candidates[0]["fahrenheit_trigger_boundary_id"] == (
         "FAHRENHEIT_SOURCE_FIRST_TRIGGER_V1_20260828T164500Z"
     )
+
+
+def test_immutable_receipt_bypasses_full_executor_snapshot() -> None:
+    identity = {
+        "station": "UUWW",
+        "local_date": "2026-08-29",
+        "previous_max_c": 16.0,
+        "new_max_c": 17.0,
+        "source_observation_id": "uuww-290730z-17c",
+        "source_first_seen_at_utc": "2026-08-29T07:35:04+00:00",
+        "source_persisted_at_utc": "2026-08-29T07:35:05+00:00",
+    }
+    receipt = {
+        "schema_version": "source_high_water_receipt_v1",
+        "receipt_id": hashlib.sha256(
+            json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
+        **identity,
+        "source_first_seen_status": "PROVEN",
+        "source_observation": {
+            "icao": "UUWW",
+            "raw": "UUWW 290730Z 21003MPS CAVOK 17/12 Q1026 NOSIG",
+        },
+    }
+
+    candidates, diagnostics = trigger.find_receipt_trigger_candidate(
+        receipt=receipt,
+        ladder_state=ladder(
+            station="UUWW", local_date="2026-08-29", high=16.0,
+        ),
+        now_utc=datetime(2026, 8, 29, 7, 36, tzinfo=timezone.utc),
+        source_contract=source_contract(
+            station="UUWW", local_date="2026-08-29",
+        ),
+    )
+
+    assert diagnostics == []
+    assert len(candidates) == 1
+    assert candidates[0]["source_observed_at_utc"] == "2026-08-29T07:30:00+00:00"
+    assert candidates[0]["canonical_ladder_high_water_c"] == 16.0
+
+
+def test_receipt_identity_change_fails_closed() -> None:
+    candidates, diagnostics = trigger.find_receipt_trigger_candidate(
+        receipt={
+            "schema_version": "source_high_water_receipt_v1",
+            "receipt_id": "0" * 64,
+            "station": "UUWW", "local_date": "2026-08-29",
+            "previous_max_c": 16.0, "new_max_c": 17.0,
+            "source_observation_id": "changed",
+            "source_first_seen_at_utc": "2026-08-29T07:35:04+00:00",
+            "source_persisted_at_utc": "2026-08-29T07:35:05+00:00",
+            "source_first_seen_status": "PROVEN",
+            "source_observation": {
+                "icao": "UUWW", "raw": "UUWW 290730Z 17/12 Q1026",
+            },
+        },
+        ladder_state=ladder(
+            station="UUWW", local_date="2026-08-29", high=16.0,
+        ),
+        now_utc=datetime(2026, 8, 29, 7, 36, tzinfo=timezone.utc),
+        source_contract=source_contract(
+            station="UUWW", local_date="2026-08-29",
+        ),
+    )
+
+    assert candidates == []
+    assert diagnostics[0]["reason"] == "source_receipt_identity_hash_mismatch"
 
 
 def test_same_source_observation_is_claimed_only_once() -> None:

@@ -834,8 +834,21 @@ def process_request(
                 {station},
                 None,
                 None,
+                priority_target={
+                    "station": station,
+                    "local_date": local_date,
+                    "target_temperature": request.get("target_temperature"),
+                    "token_id": (
+                        (request.get("target_bucket") or {}).get("token_id")
+                        if isinstance(request.get("target_bucket"), dict) else None
+                    ),
+                    "side": "YES",
+                },
             )
             capture_completed = clock().astimezone(timezone.utc)
+            priority_exact_received = _time(
+                ladder_summary.get("priority_exact_received_at_utc")
+            ) or capture_completed
             source = json.loads(
                 (books_dir / "latest.json").read_text(encoding="utf-8")
             )
@@ -877,19 +890,24 @@ def process_request(
             )
             causal_stage_timing.update({
                 "exact_capture_started_at_utc": attempt_reference.isoformat(),
-                "exact_book_fetch_completed_at_utc": capture_completed.isoformat(),
+                "exact_book_fetch_completed_at_utc": (
+                    priority_exact_received.isoformat()
+                ),
                 # Event lookup, token selection and book fetch are one
                 # bounded capture call.  We record the common completion
                 # clock instead of inventing finer timestamps the collector
                 # cannot independently prove.
-                "exact_event_resolved_at_utc": capture_completed.isoformat(),
-                "exact_token_resolved_at_utc": capture_completed.isoformat(),
+                "exact_event_resolved_at_utc": priority_exact_received.isoformat(),
+                "exact_token_resolved_at_utc": priority_exact_received.isoformat(),
                 "resolution_granularity": "combined_event_token_book_capture",
                 "exact_event_slug": (
                     event.get("event_slug") or event.get("slug")
                     if isinstance(event, dict) else None
                 ),
                 "exact_token_id": target_role.get("token_id"),
+                "priority_exact_snapshot": ladder_summary.get(
+                    "priority_exact_snapshot"
+                ),
                 "book_snapshot_at_utc": (
                     target_role.get("captured_at_utc")
                     or target_role.get("book_timestamp")
@@ -1245,6 +1263,89 @@ def run_cycle(
     return state
 
 
+def run_until_request_journal_quiet(
+    *,
+    requests: Path,
+    state_path: Path,
+    output_dir: Path,
+    cache: Path,
+    quiet_seconds: float = 5.0,
+    max_passes: int = 3,
+    sleep_fn: Callable[[float], None] = time.sleep,
+    **cycle_kwargs: Any,
+) -> dict[str, Any]:
+    """Drain requests appended while the canonical oneshot is already active.
+
+    systemd path events are coalesced while a triggered oneshot is running. A
+    quote-cache replacement can therefore start this worker just before the
+    source bridge appends the reached request. One bounded quiet recheck of the
+    durable journal closes that race without a second writer or worker.
+    """
+
+    bounded_passes = max(1, min(int(max_passes), 5))
+    bounded_quiet = max(0.0, min(float(quiet_seconds), 10.0))
+    aggregate_results: list[dict[str, Any]] = []
+    completed_bundles: list[dict[str, Any]] = []
+    state: dict[str, Any] = {}
+    passes = 0
+    for pass_index in range(bounded_passes):
+        passes += 1
+        state = run_cycle(
+            requests=requests,
+            state_path=state_path,
+            output_dir=output_dir,
+            cache=cache,
+            **cycle_kwargs,
+        )
+        rows = [
+            row for row in state.get("last_results") or []
+            if isinstance(row, dict)
+        ]
+        aggregate_results.extend(rows)
+        completed_bundles.extend(
+            {
+                "request_id": row.get("request_id"),
+                "artifact": row.get("artifact"),
+                "status": row.get("status"),
+            }
+            for row in rows
+            if row.get("request_id") and row.get("artifact")
+        )
+        if pass_index + 1 >= bounded_passes:
+            break
+        if bounded_quiet:
+            sleep_fn(bounded_quiet)
+        offset = int(state.get("request_journal_offset") or 0)
+        newly_appended, _, malformed = read_request_tail(requests, offset, 1)
+        if not newly_appended and not malformed and not state.get("queued_request_count"):
+            break
+
+    state["last_results"] = aggregate_results
+    state["status_counts"] = {
+        status: sum(row.get("status") == status for row in aggregate_results)
+        for status in ("PROVEN", "NO_EVIDENCE", "BROKEN", "DUPLICATE_SUPPRESSED")
+    }
+    queue_health = dict(state.get("queue_health") or {})
+    queue_health.update({
+        "journal_drain_policy": "bounded_quiet_recheck_same_canonical_worker",
+        "journal_drain_passes": passes,
+        "journal_drain_quiet_seconds": bounded_quiet,
+        "journal_race_closed": True,
+    })
+    state["queue_health"] = queue_health
+    atomic_json(state_path, state)
+    atomic_json(output_dir / "latest.json", state)
+    if completed_bundles:
+        atomic_json(output_dir / "observer_trigger.json", {
+            "schema_version": "station_max_jump_atomic_observer_trigger_v1",
+            "generated_at_utc": utc_now().isoformat(),
+            "completed_bundles": completed_bundles,
+            "decision_influence": False,
+            "safety": dict(SAFETY),
+        })
+    return state
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1282,8 +1383,10 @@ def main() -> int:
         "--source-sync-retry-delay-seconds", type=float,
         default=SOURCE_SYNC_RETRY_DELAY_SECONDS,
     )
+    parser.add_argument("--journal-drain-quiet-seconds", type=float, default=5.0)
+    parser.add_argument("--journal-drain-max-passes", type=int, default=3)
     args = parser.parse_args()
-    result = run_cycle(
+    result = run_until_request_journal_quiet(
         requests=args.requests,
         state_path=args.state,
         output_dir=args.output_dir,
@@ -1296,6 +1399,8 @@ def main() -> int:
         timeout=args.timeout,
         source_sync_retry_attempts=args.source_sync_retry_attempts,
         source_sync_retry_delay_seconds=args.source_sync_retry_delay_seconds,
+        quiet_seconds=args.journal_drain_quiet_seconds,
+        max_passes=args.journal_drain_max_passes,
     )
     print(json.dumps({
         "status_counts": result["status_counts"],

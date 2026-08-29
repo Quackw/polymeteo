@@ -396,6 +396,7 @@ else:
 _stats_log_lock = threading.Lock()
 _backtest_snapshot_lock = threading.Lock()
 _day_state_save_lock = threading.Lock()
+_source_high_water_receipt_lock = threading.Lock()
 
 # ─────────────────────────────────────────────────────────
 # НАСТРОЙКИ
@@ -2538,6 +2539,12 @@ METEO_MODELS = ["gfs_seamless", "ecmwf_ifs025", "icon_seamless"]
 
 STATS_FILE     = data_file("forecast_history.json")
 DAY_STATE_FILE = data_file("day_state.json")
+SOURCE_HIGH_WATER_RECEIPT_LATEST_FILE = data_file(
+    "source_high_water_receipt_v1.latest.json"
+)
+SOURCE_HIGH_WATER_RECEIPT_JOURNAL_FILE = data_file(
+    "source_high_water_receipts_v1.jsonl"
+)
 HEAVY_WEATHER_CONTEXT_FILE = data_file("executor_heavy_context.json")
 DAY_STATE_FLOOR_FILE = data_file("day_state_floor.json")
 DAY_STATE_REGRESSION_AUDIT_FILE = data_file("day_max_regression_audit.jsonl")
@@ -15288,6 +15295,83 @@ def utc_offset_updater():
 # ОСНОВНОЙ ЦИКЛ ОПРОСА СТАНЦИЙ
 # ─────────────────────────────────────────────────────────
 
+def persist_source_high_water_receipt(
+    icao, *, local_date, old_max, new_max, persisted_at_utc, source_receipt
+):
+    """Append one immutable high-water receipt and update its tiny pointer.
+
+    This artifact contains only the already-proven source observation. It is
+    not a reached/model decision and cannot create a paper entry. A dedicated
+    transport can publish it without waiting for the full executor snapshot.
+    """
+
+    if not isinstance(source_receipt, dict):
+        return None
+    station = str(icao or "").upper()
+    observation_id = str(source_receipt.get("source_observation_id") or "")
+    first_seen = str(source_receipt.get("source_first_seen_at_utc") or "")
+    observation = source_receipt.get("observation")
+    observation = observation if isinstance(observation, dict) else {}
+    if (
+        not station or not local_date or not observation_id or not first_seen
+        or source_receipt.get("status") != "PROVEN"
+    ):
+        return None
+    identity = {
+        "station": station,
+        "local_date": str(local_date),
+        "previous_max_c": old_max,
+        "new_max_c": new_max,
+        "source_observation_id": observation_id,
+        "source_first_seen_at_utc": first_seen,
+        "source_persisted_at_utc": str(persisted_at_utc),
+    }
+    receipt_id = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    payload = {
+        "schema_version": "source_high_water_receipt_v1",
+        "receipt_id": receipt_id,
+        **identity,
+        "provider": source_receipt.get("provider"),
+        "source_first_seen_status": source_receipt.get("status"),
+        "source_observation": copy.deepcopy(observation),
+        "source_observation_sha256": hashlib.sha256(
+            json.dumps(
+                observation, ensure_ascii=False, sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest(),
+        "safety": {
+            "paper_only": True,
+            "decision_influence": False,
+            "orders_sent": False,
+            "live_changed": False,
+            "risk_changed": False,
+            "telegram_sent": False,
+        },
+    }
+    with _source_high_water_receipt_lock:
+        SOURCE_HIGH_WATER_RECEIPT_JOURNAL_FILE.parent.mkdir(
+            parents=True, exist_ok=True,
+        )
+        with SOURCE_HIGH_WATER_RECEIPT_JOURNAL_FILE.open(
+            "a", encoding="utf-8",
+        ) as handle:
+            handle.write(json.dumps(payload, ensure_ascii=False, sort_keys=True) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        temporary = SOURCE_HIGH_WATER_RECEIPT_LATEST_FILE.with_name(
+            SOURCE_HIGH_WATER_RECEIPT_LATEST_FILE.name + ".incoming"
+        )
+        temporary.write_text(
+            json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+            encoding="utf-8",
+        )
+        os.replace(temporary, SOURCE_HIGH_WATER_RECEIPT_LATEST_FILE)
+    return payload
+
+
 def persist_station_day_max_before_slow_context(
     icao, temp, *, now_utc=None, source_receipt=None
 ):
@@ -15340,12 +15424,23 @@ def persist_station_day_max_before_slow_context(
             source_receipt.get("source_first_seen_by_id") or {}
         )
     save_day_state()
+    receipt = persist_source_high_water_receipt(
+        icao,
+        local_date=local_today,
+        old_max=old_max,
+        new_max=numeric_temp,
+        persisted_at_utc=persisted_at,
+        source_receipt=source_receipt,
+    )
     return {
         "advanced": True,
         "old_max": old_max,
         "new_max": numeric_temp,
         "local_date": local_today,
         "persisted_at_utc": persisted_at,
+        "source_high_water_receipt_id": (
+            receipt.get("receipt_id") if isinstance(receipt, dict) else None
+        ),
     }
 
 
