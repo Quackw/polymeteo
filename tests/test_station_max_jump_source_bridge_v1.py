@@ -206,6 +206,44 @@ def test_pre_ladder_fast_path_emits_before_ladder_high_water_update(
     assert request["captured_at_utc"] >= request["pre_ladder_trigger_claim"]["claimed_at_utc"]
 
 
+def test_canonical_bridge_drains_claim_arriving_while_worker_is_active(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    claim_state = tmp_path / "claim.json"
+    claim_state.write_text(json.dumps({"claims": {"first": {"value": 1}}}))
+    seen: list[str] = []
+
+    def fake_cycle(**kwargs):
+        seen.append(bridge._claim_generation(claim_state))
+        return {"emitted": 1 if len(seen) == 2 else 0, "safety": dict(bridge.SAFETY)}
+
+    sleeps = 0
+
+    def fake_sleep(_seconds: float) -> None:
+        nonlocal sleeps
+        sleeps += 1
+        if sleeps == 1:
+            claim_state.write_text(json.dumps({
+                "claims": {"first": {"value": 1}, "second": {"value": 2}},
+            }))
+
+    monkeypatch.setattr(bridge, "run_cycle", fake_cycle)
+    monkeypatch.setattr(bridge.time, "sleep", fake_sleep)
+    result = bridge.run_until_claim_queue_quiet(
+        weather=tmp_path / "weather.json",
+        requests=tmp_path / "requests.jsonl",
+        state_path=tmp_path / "state.json",
+        trigger_claim_state_path=claim_state,
+        quiet_checks=1,
+        max_cycles=4,
+    )
+
+    assert result["claim_queue_quiet"] is True
+    assert result["drain_cycles"] == 2
+    assert result["emitted_total"] == 1
+    assert seen[0] != seen[1]
+
+
 def test_pre_ladder_trigger_claim_requires_exact_identity_and_clock(
     tmp_path: Path,
 ) -> None:

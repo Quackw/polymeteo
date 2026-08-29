@@ -339,6 +339,24 @@ def test_exact_pending_claim_can_reschedule_until_ladder_catches_up() -> None:
     assert unchanged["claims"] == state["claims"]
 
 
+def test_transported_receipt_duplicate_is_idempotent_not_retriggered() -> None:
+    candidates, _ = run()
+    _, _, state = trigger.claim_new_candidates(
+        candidates, claim_state={}, claimed_at_utc=NOW,
+    )
+
+    retried, diagnostics, unchanged = trigger.claim_new_candidates(
+        candidates,
+        claim_state=state,
+        claimed_at_utc=NOW,
+        retry_claimed_pending=False,
+    )
+
+    assert retried == []
+    assert diagnostics[0]["reason"] == "source_observation_already_claimed"
+    assert unchanged["claims"] == state["claims"]
+
+
 def test_changed_pending_claim_is_not_rescheduled() -> None:
     candidates, _ = run()
     _, _, state = trigger.claim_new_candidates(

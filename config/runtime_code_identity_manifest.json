@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "8baf1c9ed7594228eb687d021ab5fb32481b364ffba320f097d8ad9d7da65114"
+      "sha256": "f7e985cddc9f5d1f7321b84dc4c62d54aa0f2f848d441bf24206ca0bd1c122e5"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "cd875dfa8ad316e31d167319cf83a8248a7d13143da479a76eb2923391bff61a"
+      "sha256": "c842d00b68d28a2d179c795b6f78492d89ed2756bc633ed4d073cd812cead580"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1511,7 +1511,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "a1cb63045fccaa582cc904ce216054ae437aa72beab350d30b4c383bf7e2051b"
+      "sha256": "caab060374b211ed4fc94253782cc180fbb620e694d659396d06dd4dc3d6ba20"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",
@@ -1915,7 +1915,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "823a5e49f74cf86bd0fd9eb187d8fdd1a4045d3f2f9d795bc9f991014b6c3d2f"
+      "sha256": "232ac4a93e5d12c016c66649927ae5f256b3a5e62129666027afc3bec9923f02"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
@@ -1943,7 +1943,7 @@
     },
     {
       "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "73e2ba318843872bd02c545700094df2482f71566d7328a0440456e37d18f835"
+      "sha256": "1ed7d01265423d91c1450327f471016b398774957fde86f5dec4b8f9e9f8af01"
     },
     {
       "path": "work/check_weather_active_code_syntax.py",

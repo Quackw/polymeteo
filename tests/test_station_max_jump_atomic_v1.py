@@ -159,6 +159,32 @@ def test_jump_request_builds_exact_four_role_atomic_artifact(tmp_path: Path) -> 
     assert trigger["decision_influence"] is False
 
 
+def test_priority_exact_token_must_match_validated_target_role(tmp_path: Path) -> None:
+    def mismatched_priority_ladder(*args, **kwargs) -> dict:
+        result = fake_ladder(*args, **kwargs)
+        result["priority_exact_token_id"] = "priority-token"
+        return result
+
+    payload = atomic_payload()
+    payload["events"][0]["ladder_roles"]["higher_step_1_yes"]["token_id"] = (
+        "validated-target-token"
+    )
+    result = module.process_request(
+        request(),
+        cache=tmp_path / "cache.json",
+        output_dir=tmp_path / "out",
+        reference=NOW,
+        workers=1,
+        timeout=1,
+        ladder_capture=mismatched_priority_ladder,
+        atomic_builder=lambda source, reference: payload,
+        source_sync_retry_attempts=1,
+    )
+
+    assert result["status"] == "NO_EVIDENCE"
+    assert "priority_exact_token_identity_mismatch" in result["reasons"]
+
+
 def test_empty_cycle_does_not_wake_transition_observer(tmp_path: Path) -> None:
     requests = tmp_path / "requests.jsonl"
     requests.write_text("")
@@ -590,6 +616,85 @@ def test_fahrenheit_interval_atomic_uses_strict_causal_request_before_ladder_cat
         contract["request_bound_source_evidence"]["binding_basis"]
         == "causal_request_high_water"
     )
+
+
+def test_celsius_exact_atomic_uses_strict_causal_request_before_ladder_catches_up() -> None:
+    source = {
+        "rows": [{
+            "icao": "EHAM",
+            "local_date": "2026-08-29",
+            "captured_at_utc": "2026-08-29T09:28:10+00:00",
+            "weather_facts": {"market_source_contract_v10": {
+                "market_reference_max_c": 19.0,
+                "aviation_context": {
+                    "station": "EHAM",
+                    "retained_station_day_high_water_c": 19.0,
+                },
+            }},
+        }],
+    }
+    source_id = "8" * 64
+    contract_hash = "6" * 64
+    req = {
+        "station": "EHAM",
+        "local_date": "2026-08-29",
+        "transition_identity_schema_version": "transition_event_identity_v1",
+        "event_source_authority": {
+            "provider": "NOAA_WRH",
+            "status": "PROVEN",
+            "station": "EHAM",
+            "local_date": "2026-08-29",
+            "market_unit": "C",
+            "contract_hash": contract_hash,
+        },
+        "event_source_contract_hash": contract_hash,
+        "source_new_max_c": 20.0,
+        "new_max_native": 20.0,
+        "native_unit": "C",
+        "market_unit": "C",
+        "observed_at_utc": "2026-08-29T09:25:00+00:00",
+        "source_first_seen_at_utc": "2026-08-29T09:27:30+00:00",
+        "captured_at_utc": "2026-08-29T09:27:47+00:00",
+        "source_first_seen_status": "PROVEN",
+        "causal_temperature_sequence_status": "PROVEN",
+        "causal_temperature_sequence": [{
+            "observed_at_utc": "2026-08-29T09:25:00+00:00",
+            "temp_native": 20.0,
+            "native_unit": "C",
+        }],
+        "source_event_id": source_id,
+        "source_observation_id": source_id,
+        "request_id": "request-id",
+    }
+
+    derived, receipt = module.bind_request_source_for_atomic(source, req)
+
+    assert receipt["status"] == "PROVEN"
+    assert receipt["request_proof_errors"] == []
+    assert receipt["binding_basis_counts"]["causal_request_high_water"] == 1
+    contract = derived["rows"][0]["weather_facts"]["market_source_contract_v10"]
+    assert contract["market_reference_max_c"] == 20.0
+    assert contract["market_reference_max_market_unit"] == 20.0
+
+
+def test_celsius_exact_transition_requires_reached_and_exact_next_roles() -> None:
+    value = request(
+        transition_identity_schema_version="transition_event_identity_v1",
+        reached_temperature=31.0,
+        target_temperature=32.0,
+    )
+    payload = atomic_payload()
+
+    status, reasons, _ = module.validate_atomic(payload, value)
+    assert status == "PROVEN"
+    assert reasons == []
+
+    payload["events"][0]["ladder_roles"]["higher_step_1_yes"][
+        "bucket_market_unit"
+    ] = 33.0
+    status, reasons, _ = module.validate_atomic(payload, value)
+    assert status == "NO_EVIDENCE"
+    assert "atomic_target_exact_bucket_identity_mismatch" in reasons
 
 
 def test_wrong_date_future_or_unit_request_is_broken_before_capture(tmp_path: Path) -> None:

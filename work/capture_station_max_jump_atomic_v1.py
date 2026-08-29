@@ -477,15 +477,6 @@ def bind_request_source_for_atomic(
     still stored separately in the evidence bundle.
     """
 
-    if (
-        request.get("transition_identity_schema_version")
-        != MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
-    ):
-        return source, {
-            "status": "NOT_APPLICABLE",
-            "reason": "request_is_not_market_interval_transition",
-            "decision_influence": False,
-        }
     station = str(request.get("station") or "").upper()
     local_date = str(request.get("local_date") or "")
     authority = request.get("event_source_authority")
@@ -493,6 +484,7 @@ def bind_request_source_for_atomic(
     provider = str(authority.get("provider") or "").upper()
     request_max_c = _number(request.get("source_new_max_c"))
     request_max_native = _number(request.get("new_max_native"))
+    market_unit = str(authority.get("market_unit") or "").upper()
     if provider != "NOAA_WRH" or request_max_c is None:
         return source, {
             "status": "NO_EVIDENCE",
@@ -520,11 +512,11 @@ def bind_request_source_for_atomic(
         proof_errors.append("event_source_authority_station_mismatch")
     if str(authority.get("local_date") or "") != local_date:
         proof_errors.append("event_source_authority_date_mismatch")
-    if str(authority.get("market_unit") or "").upper() != "F":
+    if market_unit not in {"C", "F"}:
         proof_errors.append("event_source_authority_unit_mismatch")
     if (
-        str(request.get("native_unit") or "").upper() != "F"
-        or str(request.get("market_unit") or "").upper() != "F"
+        str(request.get("native_unit") or "").upper() != market_unit
+        or str(request.get("market_unit") or "").upper() != market_unit
     ):
         proof_errors.append("request_market_unit_mismatch")
     if not contract_hash or contract_hash != str(
@@ -564,7 +556,8 @@ def bind_request_source_for_atomic(
         proof_errors.append("causal_temperature_sequence_max_mismatch")
     converted_request_max_c = (
         (request_max_native - 32.0) * 5.0 / 9.0
-        if request_max_native is not None else None
+        if request_max_native is not None and market_unit == "F"
+        else request_max_native
     )
     if (
         converted_request_max_c is None
@@ -728,6 +721,28 @@ def validate_atomic(
             request.get("target_bucket"), roles.get("higher_step_1_yes"),
         ):
             reasons.append("atomic_target_market_interval_identity_mismatch")
+    elif request.get("transition_identity_schema_version") == "transition_event_identity_v1":
+        reached = _number(request.get("reached_temperature"))
+        target = _number(request.get("target_temperature"))
+        current = roles.get("current_yes") if isinstance(roles.get("current_yes"), dict) else {}
+        next_yes = (
+            roles.get("higher_step_1_yes")
+            if isinstance(roles.get("higher_step_1_yes"), dict) else {}
+        )
+        if (
+            reached is None
+            or _number(current.get("bucket_market_unit")) is None
+            or abs(_number(current.get("bucket_market_unit")) - reached)
+            > MAX_TEMPERATURE_ROUNDING_EPSILON_C
+        ):
+            reasons.append("atomic_reached_exact_bucket_identity_mismatch")
+        if (
+            target is None
+            or _number(next_yes.get("bucket_market_unit")) is None
+            or abs(_number(next_yes.get("bucket_market_unit")) - target)
+            > MAX_TEMPERATURE_ROUNDING_EPSILON_C
+        ):
+            reasons.append("atomic_target_exact_bucket_identity_mismatch")
     expected_sides = {
         "current_yes": "YES",
         "current_no": "NO",
@@ -888,6 +903,19 @@ def process_request(
                 roles.get("higher_step_1_yes")
                 if isinstance(roles.get("higher_step_1_yes"), dict) else {}
             )
+            priority_token_id = str(
+                ladder_summary.get("priority_exact_token_id") or ""
+            )
+            validated_target_token_id = str(target_role.get("token_id") or "")
+            if (
+                priority_token_id
+                and validated_target_token_id
+                and priority_token_id != validated_target_token_id
+            ):
+                reasons = sorted(set(reasons) | {
+                    "priority_exact_token_identity_mismatch",
+                })
+                status = "NO_EVIDENCE"
             causal_stage_timing.update({
                 "exact_capture_started_at_utc": attempt_reference.isoformat(),
                 "exact_book_fetch_completed_at_utc": (
@@ -904,7 +932,9 @@ def process_request(
                     event.get("event_slug") or event.get("slug")
                     if isinstance(event, dict) else None
                 ),
-                "exact_token_id": target_role.get("token_id"),
+                "exact_token_id": validated_target_token_id or None,
+                "priority_exact_token_id": priority_token_id or None,
+                "validated_target_token_id": validated_target_token_id or None,
                 "priority_exact_snapshot": ladder_summary.get(
                     "priority_exact_snapshot"
                 ),

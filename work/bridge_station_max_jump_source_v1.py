@@ -18,6 +18,7 @@ import math
 import os
 from pathlib import Path
 import sys
+import time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -1276,6 +1277,70 @@ def run_cycle(
     }
 
 
+def _claim_generation(path: Path | None) -> str:
+    """Return a stable identity for the durable trigger-claim queue."""
+
+    if path is None:
+        return ""
+    payload = read_json(path)
+    claims = payload.get("claims") if isinstance(payload.get("claims"), dict) else {}
+    return hashlib.sha256(
+        json.dumps(claims, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+        .encode("utf-8")
+    ).hexdigest()
+
+
+def run_until_claim_queue_quiet(
+    *,
+    weather: Path,
+    requests: Path,
+    state_path: Path,
+    trigger_claim_state_path: Path | None = None,
+    source_contract_path: Path | None = None,
+    wu_state_path: Path | None = None,
+    hko_snapshot_path: Path | None = None,
+    quiet_checks: int = 2,
+    quiet_seconds: float = 1.0,
+    max_cycles: int = 4,
+) -> dict[str, Any]:
+    """Drain claims which arrive while this canonical writer is active.
+
+    systemd deliberately serializes this bridge.  A second ``start`` while a
+    run is active is therefore a no-op, so the existing worker must observe a
+    quiet durable claim queue before it exits.  ``run_cycle`` remains the only
+    writer and request identities keep every rerun idempotent.
+    """
+
+    cycles: list[dict[str, Any]] = []
+    last_generation = _claim_generation(trigger_claim_state_path)
+    stable = 0
+    while len(cycles) < max(1, max_cycles):
+        result = run_cycle(
+            weather=weather,
+            requests=requests,
+            state_path=state_path,
+            trigger_claim_state_path=trigger_claim_state_path,
+            source_contract_path=source_contract_path,
+            wu_state_path=wu_state_path,
+            hko_snapshot_path=hko_snapshot_path,
+        )
+        cycles.append(result)
+        time.sleep(max(0.0, quiet_seconds))
+        current_generation = _claim_generation(trigger_claim_state_path)
+        if current_generation == last_generation:
+            stable += 1
+        else:
+            stable = 0
+            last_generation = current_generation
+        if stable >= max(1, quiet_checks):
+            break
+    final = dict(cycles[-1])
+    final["drain_cycles"] = len(cycles)
+    final["claim_queue_quiet"] = stable >= max(1, quiet_checks)
+    final["emitted_total"] = sum(int(row.get("emitted") or 0) for row in cycles)
+    return final
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--weather", type=Path, required=True)
@@ -1296,7 +1361,7 @@ def main() -> int:
         "--hko-snapshot", type=Path, default=DEFAULT_HKO_OFFICIAL_SNAPSHOT,
     )
     args = parser.parse_args()
-    print(json.dumps(run_cycle(
+    print(json.dumps(run_until_claim_queue_quiet(
         weather=args.weather,
         requests=args.requests,
         state_path=args.state,

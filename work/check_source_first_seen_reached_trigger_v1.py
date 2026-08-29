@@ -586,7 +586,13 @@ def main() -> int:
             candidates,
             claim_state=_read(args.claim_state),
             claimed_at_utc=now,
-            retry_claimed_pending=True,
+            # An immutable transported receipt is delivered repeatedly as the
+            # current manifest until the next high-water.  Retrying that same
+            # receipt on every pull turns one source event into an unbounded
+            # stream of systemd starts.  The periodic executor-state control
+            # path keeps its bounded pending retry; direct receipts are
+            # idempotent after their first durable claim.
+            retry_claimed_pending=args.source_receipt is None,
         )
         diagnostics.extend(duplicate_diagnostics)
         _write_atomic(args.claim_state, claim_state)
