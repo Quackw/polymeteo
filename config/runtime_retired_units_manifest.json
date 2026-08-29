@@ -51,6 +51,19 @@
       "replacement_compute_timer": "polymeteo-edge-lab-remote-compute-v1.timer",
       "replacement_publish_timer": "weather-edge-lab-remote-pull-v1.timer",
       "activation_boundary": "EDGE_LAB_REMOTE_CANONICAL_V1_20260828T110000Z"
+    },
+    {
+      "timer": "weather-missed-opportunity-shadow.timer",
+      "service": "weather-missed-opportunity-shadow.service",
+      "retired_at_utc": "2026-08-29T10:05:00+00:00",
+      "reason": "research-only full replay exceeded its 120-second bound as causal journals grew; the only consumer treats the report as optional research with decision_influence=false, while immutable source journals remain available for separate offline reconstruction",
+      "history_preserved": true,
+      "forward_runtime_admissions_allowed": false,
+      "backup": "/opt/weather-hunt/backups/missed-opportunity-runtime-retirement-v1-20260829T100500Z",
+      "state_sha256": "81db8a819b7016c7e82b62fe8df4d23ffa00d999df2cb42d794132fbb5180cb4",
+      "ledger_sha256": "4ed0e41d40b9d06be814603ba1d7cb80dab913fb37af47b927584790a22d58b7",
+      "projection_sha256": "a0372292d8878d34b88b181bb2b4bba76f46164a973c567ad8067ff7b8013829",
+      "latest_sha256": "6018d0bf556c8fa71d5daa16e8f23dee4deaa460c687839815e035f4d7731484"
     }
   ],
   "safety": {
