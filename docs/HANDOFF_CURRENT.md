@@ -1,5 +1,26 @@
 # Current Handoff
 
+## 2026-08-29 — Atomic pending retry bound V1, 16:35Z
+
+- Boundary `ATOMIC_PENDING_RETRY_BOUND_V1_20260829T163356Z` removes redundant
+  retry work inside the single canonical atomic worker. Fresh requests retain
+  all existing priority and three inner sync attempts; each quote-cache
+  generation now retries one old pending request once and rotates it to the
+  back if evidence is still incomplete.
+- Before: two pending requests kept the worker active about `52-56 s` and used
+  about `7.7-8.8 CPU-s` per cache generation. Two natural post-change cycles
+  completed in `9-10 s`, used `2.176/2.210 CPU-s`, processed one pending each,
+  rotated both requests and reported `BROKEN=0`.
+- Production backup:
+  `/opt/weather-hunt/backups/atomic-pending-retry-bound-v1-20260829T163500Z`.
+  Freeze and runtime identity are `PROVEN`; topology has `0 BROKEN`, shared
+  writers `0`; full suite `6483 passed, 29 skipped, 182 subtests passed`.
+- End-to-end acceptance is not yet claimed. The fresh fleet report still has
+  only pre-boundary source clocks and remains cumulative `BROKEN`, `15/46`
+  over `300s`, delivery gaps `0`, identities/routes `102/102`. Wait for new
+  independent natural cards after this boundary.
+- Full proof: `docs/ATOMIC_PENDING_RETRY_BOUND_V1_2026-08-29.md`.
+
 ## 2026-08-29 — Runtime topology identity closure, 16:22Z
 
 - A fresh Server68 audit found the already-running executor copy of

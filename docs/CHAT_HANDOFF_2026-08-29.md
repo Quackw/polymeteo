@@ -1,5 +1,19 @@
 # Polymeteo — переходный handoff для нового чата, 2026-08-29
 
+## Atomic pending retry repair — 16:35Z
+
+- Boundary `ATOMIC_PENDING_RETRY_BOUND_V1_20260829T163356Z` keeps fresh exact
+  requests unchanged but bounds old pending work to one request and one
+  capture attempt per quote-cache generation, with fair queue rotation.
+- Two natural cache canaries fell from about `52-56s / 7.7-8.8 CPU-s` to
+  `9-10s / 2.176-2.210 CPU-s`; both pending requests remain explicit,
+  `BROKEN=0`.
+- Freeze and identity are `PROVEN`; topology `0 BROKEN`, shared writers `0`.
+  Full suite: `6483 passed, 29 skipped, 182 subtests passed`.
+- Do not call latency repaired yet. Fleet remains cumulative `BROKEN`, `15/46`
+  over `300s`; no natural card has a source-first-seen clock after this new
+  boundary yet. Wait for forward evidence without resetting history.
+
 ## Runtime stabilization update — 16:22Z
 
 - Implementation checkpoint is commit
