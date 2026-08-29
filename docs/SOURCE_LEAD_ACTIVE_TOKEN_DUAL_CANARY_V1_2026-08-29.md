@@ -2,7 +2,10 @@
 
 ## Verdict
 
-`PARTIAL — SEMANTIC_EQUALITY_PROVEN, CLOCK_DEFECT_FOUND_AND_REPAIRED_IN_GIT`.
+`PROVEN — ACTIVE_TOKEN_SEMANTIC_EQUALITY_AND_CLOCK_REPAIR`.
+
+Production scheduler migration remains `PARTIAL`: the compute result is still
+staging-only and no canonical writer has been switched.
 
 The same immutable Source Lead request was computed concurrently on Server68
 and Server174.  Canonical Source Lead state, paper state and production timers
@@ -57,3 +60,23 @@ Tests after repair: focused `34 passed`; full suite `6449 passed, 29 skipped,
 Production compute migration remains forbidden until the repaired code is
 installed and the same active-token dual canary returns a causal lifecycle
 result without `CURRENT_BOOK_CLOCK_INVALID`.
+
+## Post-repair dual canary
+
+- request id:
+  `b07d8ec079964fa60cf7623d5040eb973910ec92d616388e280f95829af0b5c2`;
+- request archive SHA256:
+  `68a35717f40312794193f237a46ac4122a5c4ac710d42b1c8d65a5638970ad9b`;
+- Server68: `6.07 s`, peak RSS `367,008 KB`;
+- Server174: `3.86 s`, peak RSS `367,000 KB`;
+- normalized `state.json` and `latest.json`: semantically identical;
+- ZGGG: identical honest `CURRENT_BOOK_FULL_BID_DEPTH_INSUFFICIENT` on both
+  hosts; the false clock rejection disappeared;
+- CYYZ: identical `PROVEN / EXECUTABLE_TP25_REACHED`, shadow-only PnL
+  `+$3.95475` on both hosts;
+- main PnL influence and all trading mutations: `0`.
+
+The active-token proof gate is closed.  The remaining work is operational:
+install request/compute/pull timers using the existing immutable remote-worker
+pattern, then disable the local heavy Source Lead timer only after one natural
+scheduled generation is verified and published by the sole Server68 writer.
