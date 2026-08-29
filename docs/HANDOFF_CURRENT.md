@@ -48,11 +48,15 @@
   `/opt/polymeteo_cold_archive/server174/operations/20260829T2005Z_inactive_release_dedup_v2`.
 - Server68 then projected `88.132%` at rollover against its `88%` warning.
   Active journals and the 1.7-GiB historical rollback tree were left intact.
-  The same proof-gated pruner removed only `15,158` SHA256-identical files
-  (`295,340,181` bytes) from five 2026-08-17 inactive releases; their unique
+  The same proof-gated pruner removed only `15,157` SHA256-identical files
+  (`295,327,818` bytes) from five 2026-08-17 inactive releases; their unique
   files, active `1015Z`, and recent rollback releases remain. Recoverable
   audits/receipts:
   `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`.
+  The topology audit found one legacy unit pinned to a duplicate file in
+  `20260817T2022Z`; that exact 12,363-byte file was restored from the retained
+  active copy (SHA256 `4fb9ec68...`). Fresh topology returned to
+  `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`.
   The next natural deadman cycle was `PROVEN`: current `84.154%`, rollover
   projection `87.66%`, active incidents `0`. Server174 also recovered after
   its required two clean cycles with alert closed.

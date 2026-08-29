@@ -44,10 +44,14 @@
   `/opt/polymeteo_cold_archive/server174/operations/20260829T2005Z_inactive_release_dedup_v2`.
 - Server68 затем дал rollover projection `88.132%` при warning `88%`.
   Active journals и 1.7-GiB historical rollback tree не тронуты. Тем же
-  proof-gated pruner удалены только `15,158` SHA256-identical files
-  (`295,340,181` bytes) из пяти старых 2026-08-17 inactive releases; unique,
+  proof-gated pruner удалены только `15,157` SHA256-identical files
+  (`295,327,818` bytes) из пяти старых 2026-08-17 inactive releases; unique,
   active `1015Z` и свежие rollback releases сохранены. Recoverable receipts:
   `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`.
+  Topology audit обнаружил один legacy unit, pinned на duplicate-файл внутри
+  `20260817T2022Z`; точный файл 12,363 bytes восстановлен из active retained
+  copy (`4fb9ec68...`). Fresh topology снова
+  `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`.
   Следующий natural deadman Server68 `PROVEN`: current `84.154%`, projection
   `87.66%`, incidents `0`. Server174 также прошёл требуемые два clean cycle,
   `PROVEN`, alert закрыт.

@@ -85,11 +85,15 @@ steps, additional failed steps, stale loops and source failures remain fatal.
   Disk returned below the 80% warning boundary.
 - Server68 subsequently projected `88.132%` at UTC rollover against its 88%
   warning. Current-day journals and the 1.7-GiB historical rollback tree were
-  preserved. The same proof-gated process removed only `15,158`
-  SHA256-identical files (`295,340,181` bytes) from five old 2026-08-17
+  preserved. The same proof-gated process removed only `15,157`
+  SHA256-identical files (`295,327,818` bytes) from five old 2026-08-17
   inactive releases. Unique files, active `1015Z`, and recent rollback
   releases remain; recoverable receipts are under
-  `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`. The
+  `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`. A
+  topology rebuild found one legacy unit pinned to a duplicate file inside
+  `20260817T2022Z`; the exact 12,363-byte file was restored from its retained
+  active copy (SHA256 prefix `4fb9ec68`). Fresh topology returned to
+  `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`. The
   next natural Server68 deadman cycle was `PROVEN` at `84.154%` current and
   `87.66%` projected usage with no active incident. Server174 completed its
   two required clean recovery cycles and closed the disk alert.
