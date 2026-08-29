@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "2e639c0289457c0ea5139aacddbdea793c54b30d179854164ec9e2ed280856e6"
+      "sha256": "afdc8f7b997a706e21e9dfa5988859d316a4c0f73619b4154790c3e06823132e"
     },
     {
       "path": "config/runtime_hosts.json",
