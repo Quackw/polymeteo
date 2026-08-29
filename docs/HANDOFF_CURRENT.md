@@ -1,5 +1,30 @@
 # Current Handoff
 
+## 2026-08-29 — Chat transition checkpoint and Server68 load proof
+
+- Canonical compact continuation point:
+  `docs/CHAT_HANDOFF_2026-08-29.md`. Новый чат должен прочитать его первым,
+  затем этот handoff и перечисленные там доказательные отчёты.
+- Server68 causal latency after boundary
+  `EXACT_CAUSAL_METAR_CLOCK_V1_20260829T074800Z` is `17/17 <=300s`, with
+  bridge/canary delivery gaps `0`. Exact HTTP is short; the main bottleneck is
+  `source_first_seen -> request_created` (p50 `165.8s`, p95 `220.6s`).
+- CPU contention is proven on Server68: 2 vCPU saturated, CPU PSI about 99%,
+  active swap and up to 66 weather service starts per minute. LIMC 27->28
+  directly proved a `119.629s` request-to-worker delay after the previous
+  atomic run hit its 120-second timeout.
+- Fleet remains honestly `AMBER / NEEDS_COVERAGE`: source identities/routes
+  are `102/102`, but 12 rows are expected frozen-model cold starts, not lost
+  evidence (`TRUE_COVERAGE_GAP=0`). Do not backfill the frozen model.
+- Next repair is resource/latency-only: serialize critical atomic work, move
+  proven research readers to Server174 through immutable SHA256 generations,
+  and replace full journal rereads. Model, Transition V2, exact-next, sizing,
+  TP, owners, positions and PnL remain frozen.
+- Full proofs:
+  `docs/SERVER68_CRITICAL_PATH_LOAD_AUDIT_2026-08-29.md` and
+  `docs/MODEL_CONTEXT_12_EVENT_AUDIT_2026-08-29.md`.
+- Live, orders, risk and Telegram remain off.
+
 ## 2026-08-27 — Tomorrow research readiness boundary
 
 - New forward boundary:
@@ -84,6 +109,30 @@
 - Live, orders, risk, Telegram, model, sizing, TP and historical PnL unchanged.
 - Proof: `docs/POST_PEAK_TOPOLOGY_OWNERSHIP_REPAIR_V1_2026-08-26.md` and
   `docs/TRANSITION_EVENT_DELIVERY_REPAIR_V1_2026-08-26.md`.
+
+## 2026-08-26 — WeatherBuck fully retired on Server68
+
+- WeatherBuck is retired as an entry strategy and runtime.  Its last cycle
+  again timed out at 180 seconds while processing a 73 MB state and 377 MB
+  journal, so the user explicitly chose zero runtime cost/noise over continued
+  settlement accounting for 884 unresolved paper-only positions.
+- On confirmed Server68, only `weather-weatherbuck-early-paper.timer` was
+  disabled.  Post-state: timer `disabled/inactive`, service `inactive`, its
+  failed flag cleared and no WeatherBuck Python process.
+- Frozen evidence and both installed unit files were copied to
+  `/opt/weather-hunt/backups/weatherbuck-retirement-v1-20260826T135907Z`.
+  All six backup checks are `OK`; live evidence hashes are unchanged.
+- The unit is recorded in `config/runtime_retired_units_manifest.json`.  The
+  temporary Codex retirement heartbeat is paused.  Full proof:
+  `docs/WEATHERBUCK_CONTROLLED_RETIREMENT_V1_2026-08-26.md`.
+- Server68 manifest hashes match the repository.  Focused retirement/topology/
+  identity tests: `61 passed`; full suite: `6247 passed`, `29 skipped`, `180`
+  subtests.
+- Two unrelated pre-existing failed units remain and were not touched:
+  `weather-hunt-healthcheck.service` and
+  `weather-reprice-strategy-lab-v1.service`.
+- Live, orders, risk, Telegram, TP, sizing, model and Transition V2 are
+  unchanged.
 
 ## 2026-08-26 — WeatherBuck legacy portfolio audit V1
 

@@ -1,0 +1,147 @@
+# Polymeteo — переходный handoff для нового чата, 2026-08-29
+
+Этот файл — компактная точка входа. Новый агент сначала должен полностью
+прочитать:
+
+1. `docs/CHAT_HANDOFF_2026-08-29.md`;
+2. `docs/HANDOFF_CURRENT.md`;
+3. `docs/SERVER68_CRITICAL_PATH_LOAD_AUDIT_2026-08-29.md`;
+4. `docs/MODEL_CONTEXT_12_EVENT_AUDIT_2026-08-29.md`;
+5. `docs/SERVER68_SERVER174_BALANCE_CLOSURE_V2_2026-08-29.md`.
+
+После этого обязательно выполнить read-only ориентацию:
+
+```bash
+python3 -B scripts/verify_runtime_orientation.py --surface daily_pnl
+python3 -B scripts/verify_runtime_orientation.py --surface executor_health
+```
+
+Не выбирать сервер из памяти или старого отчёта.
+
+## Каноническая архитектура
+
+- Server68 — единственный authoritative owner для observation/reached,
+  causal/atomic capture, Transition V2, cards, paper owners, lifecycle,
+  settlement и PnL.
+- Server174 — bounded compute для forecast/shadow/research. Он публикует
+  immutable generations с SHA256, которые Server68 проверяет и потребляет.
+- Shared writers: `0` по последней доказанной balance closure.
+- Текущая Git-ветка: `codex/missed-ledger-projection-v1`.
+- Canonical remote: `https://github.com/Quackw/polymeteo.git`.
+- Финальный hash переходного commit надо получать через `git rev-parse HEAD`;
+  сам handoff намеренно не хранит циклическую ссылку на содержащий его commit.
+
+## Что доказано к переходу
+
+### Source → exact book → card
+
+- Актуальная latency boundary:
+  `EXACT_CAUSAL_METAR_CLOCK_V1_20260829T074800Z`.
+- После неё: `17/17` измеримых естественных карточек получили causal book не
+  позднее 300 секунд; over-SLA `0`.
+- Bridge delivery gaps `0`, canary delivery gaps `0`.
+- Exact HTTP/CLOB не является главным bottleneck: после старта capture его
+  p50 около `3.3 s`, p95 около `27.2 s`.
+- Главный устойчивый bottleneck:
+  `source_first_seen → request_created`, p50 `165.8 s`, p95 `220.6 s`.
+- LIMC `27→28` доказал настоящий локальный tail: request ждал atomic worker
+  `119.629 s`, предыдущий worker исчерпал 120-second timeout, а sysstat в
+  окне показал run queue `21` и load `26.90`.
+
+### Server68 resources
+
+- Server68 имеет `2 vCPU / 3.8 GiB RAM`.
+- CPU PSI `some` около `99%`; оба CPU практически полностью заняты.
+- Текущий load в canary был около `12–14`, queue значительно выше двух CPU.
+- Активен swap; memory/IO pressure усиливает scheduler latency.
+- После latency boundary systemd запускал до `66 weather-* jobs/minute`.
+- Это доказанный thundering herd, а не просто косметический load average.
+
+### Fleet/model context
+
+- Fleet source identity и transition routes: `102/102` доказаны.
+- Fleet health: `AMBER / NEEDS_COVERAGE`, а не GREEN.
+- Причина AMBER — `12` строк model-context = шесть cold-start stations × две
+  market dates. Это `EXPECTED_MISSING`, не потерянные cards и не runtime gap.
+- Классификация 12 строк:
+  `EXPECTED_MISSING=12`, `TRUE_COVERAGE_GAP=0`,
+  `RECOVERABLE_EVIDENCE=0`.
+- Frozen profiles нельзя backfill задним числом. Legitimate путь — новая
+  versioned model-history boundary после накопления causal station-days.
+- ZSJN имеет отдельный upstream хвост
+  `atomic_event_source_incomplete`; его не смешивать с cold-start context.
+
+### Placement/retention
+
+- Edge Lab и Source Lead compute уже остаются на Server174 через immutable
+  generations.
+- Retention удалил более 2 GiB проверенных старых generations, не меняя ready
+  outputs.
+- Server68 authoritative causality/economy не переносилась.
+- Следующий offload разрешён только для отдельно доказанного immutable-input
+  research-кандидата.
+
+## Главный следующий ремонт
+
+Модель не менять. Нужен отдельный узкий resource/latency repair:
+
+1. устранить thundering herd вокруг единственного canonical atomic worker;
+2. сохранить exact atomic как единственного writer;
+3. по одному вынести C-контуры на Server174 через
+   `immutable generation + SHA256 → Server68 consume`;
+4. первые кандидаты: Source Divergence, Owner Blocked research,
+   Reprice/Flip reporting;
+5. full ladder не удалять — развести его с event-driven exact atomic;
+6. заменить полные перечитывания card journals инкрементальными projections;
+7. после каждого шага ждать natural canary и сравнивать p50/p95/max,
+   delivery gaps, shared writers и paper-state hash.
+
+Реалистичный первый резерв: `60–120 s` в latency tail. Покупка CPU до
+завершения этой разгрузки не доказана необходимой.
+
+## Что нельзя смешивать или менять
+
+- Model formulas, calibration, Transition V2, reached semantics, exact-next,
+  filters, $1 sizing, fee, TP и owner rules заморожены.
+- Не переписывать исторические позиции или PnL.
+- TP realized, open mark и official settlement показывать раздельно.
+- Source Lead/Operational Edge/Source Divergence/new-tech ensemble — shadow,
+  не основной PnL.
+- Не создавать shared writers и не передавать causal capture через mutable
+  `latest.json`.
+- Live trading, orders, risk и Telegram остаются выключенными.
+
+## Открытые хвосты
+
+- Server68 в конце read-only resource audit показывал один failed unit:
+  `polymeteo-deadman-68.service`. Не маскировать; сначала диагностировать.
+- Synoptic trial наблюдается только в shadow до конца `2026-09-02` по Киеву;
+  токен запрещено выводить или коммитить. Цель — доказать возможность
+  бесплатной замены публичным NOAA/WRH + AviationWeather.
+- В документации есть WeatherBuck retirement/closeout материалы. Перед любым
+  новым действием по WeatherBuck заново проверить фактически активные timers:
+  resource audit видел `weather-weatherbuck-v2.timer`, поэтому не полагаться
+  только на старое слово «retired».
+- Не объявлять систему готовой к live до минимум 3–5 полностью строгих
+  завершённых paper TP и 30 независимых station-day.
+
+## Новые отчёты в переходном commit
+
+- `docs/SERVER68_CRITICAL_PATH_LOAD_AUDIT_2026-08-29.md`
+- `docs/MODEL_CONTEXT_12_EVENT_AUDIT_2026-08-29.md`
+- `docs/SOURCE_LEAD_SHADOW_307_83_FORENSIC_AUDIT_2026-08-27.md`
+- `docs/SYNOPTIC_CURRENT_ACCESS_47_STATION_AUDIT_2026-08-26.md`
+- `docs/WEATHERBUCK_DEEP_DIVE_V1_2026-08-26.md`
+- `docs/WEATHERBUCK_CONTROLLED_RETIREMENT_V1_2026-08-26.md`
+- новые PSF control cases и обновлённый screenshot registry.
+
+## Проверки локального переходного пакета
+
+- secret-pattern scan новых файлов: совпадений credentials не найдено;
+- `market_screenshot_cases.json`: valid JSON;
+- новые Python scripts: `py_compile` passed;
+- `tests/test_weatherbuck_deep_dive_v1.py` и
+  `tests/test_weatherbuck_retirement_readiness.py`: `8 passed`.
+
+Создание этого handoff и resource audit не меняли runtime, модель, paper state
+или PnL. Сервисы не перезапускались. Live/orders/risk/Telegram не включались.
