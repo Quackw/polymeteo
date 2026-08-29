@@ -178,6 +178,19 @@ def fetch_signal_books(
     return {signal_id: (book, error) for signal_id, book, error in rows}
 
 
+def causal_book_clock(book: Mapping[str, Any]) -> str:
+    """Return the exact receive clock frozen with this fetched book.
+
+    The run-level clock is captured before the concurrent network requests and
+    therefore cannot be used to evaluate their later causal snapshots.  Do not
+    add a grace period here: a missing or malformed per-book clock must still
+    fail closed in ``evaluate_book``.
+    """
+
+    value = book.get("captured_at_utc")
+    return str(value) if instant(value) is not None else ""
+
+
 def run(*, divergence_state: Path, card_journal: Path, model_card_state: Path,
         normal_state: Path,
         official_closeouts: Path, contract_path: Path, lifecycle_contract_path: Path,
@@ -259,17 +272,18 @@ def run(*, divergence_state: Path, card_journal: Path, model_card_state: Path,
         )))
         if fetch_error is None and isinstance(book, Mapping):
             try:
+                book_clock = causal_book_clock(book)
                 signal = observe_market(
-                    signal, book, contract, observed_at_utc=now,
+                    signal, book, contract, observed_at_utc=book_clock,
                     authoritative_confirmed_at_utc=event.get("authoritative_confirmed_at_utc"),
                     fast_lead_seconds=event.get("fast_lead_seconds"),
                 )
                 signal, evaluation = evaluate_lifecycle(
-                    signal, book, lifecycle_contract, observed_at_utc=now,
+                    signal, book, lifecycle_contract, observed_at_utc=book_clock,
                 )
                 lifecycle.append({
                     "schema_version": "source_lead_shadow_lifecycle_v1",
-                    "signal_id": signal_id, "recorded_at_utc": now,
+                    "signal_id": signal_id, "recorded_at_utc": book_clock,
                     "evaluation": evaluation, "trading_mutations": 0,
                 })
             except Exception as exc:

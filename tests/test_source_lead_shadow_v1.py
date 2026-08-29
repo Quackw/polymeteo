@@ -10,6 +10,7 @@ from core.source_lead_shadow_v1 import (
 from tests.test_operational_edge_shadow_v1 import pair_fixture
 from work.run_source_lead_shadow_v1 import (
     authoritative_preceded_fast_card,
+    causal_book_clock,
     fetch_signal_books,
 )
 import work.run_source_lead_shadow_v1 as source_lead_runner
@@ -203,6 +204,15 @@ def test_lifecycle_book_prefetch_is_exact_keyed_and_keeps_individual_failures() 
     assert fetched["one"][1] is None
     assert fetched["two"][0] is None
     assert isinstance(fetched["two"][1], RuntimeError)
+
+
+def test_lifecycle_uses_each_exact_books_causal_receive_clock() -> None:
+    book = {
+        "captured_at_utc": "2026-08-29T03:07:07.030489+00:00",
+        "exchange_timestamp": None,
+    }
+    assert causal_book_clock(book) == book["captured_at_utc"]
+    assert causal_book_clock({"captured_at_utc": "not-a-clock"}) == ""
 
 
 def test_runtime_lifecycle_book_mapping_guard_is_bound() -> None:
