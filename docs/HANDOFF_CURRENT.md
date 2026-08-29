@@ -1,5 +1,65 @@
 # Current Handoff
 
+## 2026-08-29 — Runtime resource stabilization checkpoint v3
+
+- Git implementation commit:
+  `3ea8618a7b60a341a78da57ac9a6905f972d6a9e` on
+  `codex/server68-resource-latency-v1`.
+- Server68 natural paper bridge no longer fully rereads the approximately
+  71 MiB lifecycle journal every five minutes. A SQLite byte-offset
+  projection stores only proof clocks and consumes complete appended JSONL
+  rows. The initial production build scanned `129425` rows under the unchanged
+  `MemoryMax=128M`; subsequent no-op canary scanned `0` rows and used
+  `0.740 CPU-s` versus `4.530 CPU-s` for the initial build. Three later natural
+  timer cycles completed successfully in `1.186-1.462 CPU-s`; the latest
+  scanned only `264` appended rows. Owners/positions stayed `115/115`, new
+  entries and live mutations stayed `0`, and no new bridge OOM occurred.
+- Server68 deployment backup:
+  `/opt/weather-hunt/backups/paper-lifecycle-incremental-projection-v1-20260829T154800Z`.
+  Freeze validation is `20/20 PROVEN`; runtime identity is `495/495 PROVEN`;
+  topology has `121 PROVEN`, `2 NO_EVIDENCE`, `0 BROKEN`, shared writers `0`.
+  Paper health completed successfully with `BROKEN=0`. Deadman is `PROVEN`;
+  disk is about `85%`, with current-day growth projected near `87.3%` at UTC
+  rollover, below the `88%` warning boundary. Active current-day journals were
+  not truncated; closed-day archive remains the safe rollover path.
+- Server174 had a separate chronic disk alarm: `81.347%` against the `80%`
+  warning threshold. The inactive release
+  `/opt/polymeteo_releases/20260731T182500Z` was audited against retained
+  `/opt/polymeteo_executor` and current-release copies. Only `35605`
+  SHA256-identical files (`6527841881` bytes) were pruned; `503` unique files
+  (`3584507683` bytes) remain. Audit and recoverable receipt:
+  `/opt/polymeteo_cold_archive/server174/operations/20260829T160000Z_inactive_release_dedup_v1/`;
+  audit SHA256
+  `b159d2104934ee5b7c180dffdd8c63c1a3cf42178fecdbd5a15544bfa328a416`.
+  Disk recovered to about `74-75%` with about `20 GiB` free; deadman reached
+  `PROVEN` with four consecutive clean cycles.
+- During the storage audit, Server174 exposed an independent real executor
+  crash: a source high-water observation containing Python `datetime` reached
+  `json.dumps` and raised `TypeError`. The receipt now reuses the existing
+  recursive `_json_safe` normalization. Immutable release
+  `/opt/polymeteo_releases/20260829T1611Z` is active from commit `3ea8618a`;
+  rollback remains `20260829T0920Z`. Installed `polymeteo_unified.py` SHA256 is
+  `cc3614e23b92b8edae2c415195e44308b44d948a6d5b21258205ff1d9edfe976`.
+  A production-function synthetic canary wrote a nested datetime as exact ISO
+  strings, one receipt, orders `false`, live `false`. Executor is active with
+  `NRestarts=0` after the controlled activation; all 51 day-state stations and
+  the 51-station floor are present.
+- Full local suite after all code changes:
+  `6481 passed, 29 skipped, 182 subtests passed`; focused cleanup/projection/
+  crash suites also passed. Live, orders, risk, Telegram, model formulas,
+  Transition V2, exact-next, sizing, fees, owner and TP semantics were not
+  changed.
+- The system is not globally green. Latest fleet report remains `BROKEN`:
+  delivery gaps are `0`, identities/routes are `102/102`, but `11/42`
+  post-boundary cards exceed `300s`; the dominant tail is still
+  `source_first_seen -> request_created`. The `12` model-context rows remain
+  classified `EXPECTED_MISSING`, not a runtime repair target.
+- Next repair: measure and serialize the Server68 timer storm/pre-request
+  contour around the single canonical source-trigger and atomic writer.
+  Do not install a speculative aggregate slice or activate another offload
+  without a before/after natural latency canary. Model/trading semantics remain
+  frozen.
+
 ## 2026-08-29 — Checkpoint identity reconciliation and extended natural result
 
 - Canonical continuation branch is now

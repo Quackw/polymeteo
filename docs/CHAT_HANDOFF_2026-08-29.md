@@ -1,5 +1,34 @@
 # Polymeteo — переходный handoff для нового чата, 2026-08-29
 
+## Runtime stabilization update — 16:15Z
+
+- Implementation checkpoint is commit
+  `3ea8618a7b60a341a78da57ac9a6905f972d6a9e` on
+  `codex/server68-resource-latency-v1`.
+- Server68 paper lifecycle full-reread/OOM is repaired with an incremental
+  byte-offset SQLite projection. Initial build scanned `129425` rows; a no-op
+  canary scanned `0`; later natural cycles used about `1.2-1.5 CPU-s`, with no
+  new OOM, no new entries and no live mutations. Runtime identity is
+  `495/495 PROVEN`; topology has `0 BROKEN`; deadman is `PROVEN`.
+- Server68 disk is still about `85%`, but current projection is about `87.3%`
+  by UTC rollover, below warning. Do not truncate active current-day journals;
+  let the closed-day archiver handle rollover.
+- Server174 disk duplicate debt was repaired using SHA256-retained-copy proof:
+  `6.53 GB` pruned from inactive release `20260731T182500Z`, unique files kept,
+  disk now about `74-75%`, deadman `PROVEN`. Audit/receipt live under
+  `/opt/polymeteo_cold_archive/server174/operations/20260829T160000Z_inactive_release_dedup_v1/`.
+- A real Server174 executor crash was also repaired: nested `datetime` values
+  in source high-water observations are normalized to ISO before JSON hashing
+  and persistence. Active immutable release is `20260829T1611Z`; executor is
+  active with `NRestarts=0`; synthetic production-function canary passed.
+- Full suite: `6481 passed, 29 skipped, 182 subtests passed`.
+- Do not call the whole fleet green: latest fleet health is still `BROKEN`
+  because `11/42` post-boundary cards exceed `300s`. Delivery gaps remain `0`;
+  exact request-to-event is short; the remaining tail is before request.
+  Next work is a measured Server68 timer-storm/pre-request serialization
+  repair. Do not change the model, Transition V2, exact-next, sizing, fees,
+  TP, owners, positions, historical PnL, live, orders, risk or Telegram.
+
 Этот файл — компактная точка входа. Новый агент сначала должен полностью
 прочитать:
 
