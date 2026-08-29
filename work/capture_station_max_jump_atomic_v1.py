@@ -62,6 +62,7 @@ SCHEMA_VERSION = "station_max_jump_atomic_v1"
 REQUEST_SCHEMA_VERSION = "station_max_jump_atomic_request_v1"
 MAX_REQUESTS_PER_RUN = 4
 MAX_REQUESTS_INGEST_PER_RUN = 2048
+MAX_PENDING_RETRIES_PER_RUN = 1
 CAPTURE_START_SLA_SECONDS = 5 * 60
 SOURCE_SYNC_RETRY_ATTEMPTS = 3
 SOURCE_SYNC_RETRY_DELAY_SECONDS = 8.0
@@ -1138,8 +1139,15 @@ def run_cycle(
     fresh_now = fresh_candidates[:run_limit]
     fresh_later = fresh_candidates[run_limit:]
     remaining_slots = max(0, run_limit - len(fresh_now))
-    pending_now = pending_rows[:remaining_slots]
-    next_pending = list(pending_rows[remaining_slots:])
+    # Quote-cache replacement wakes this worker. Retrying every pending row
+    # with the fresh-request inner retry loop made the canonical worker almost
+    # permanently active under an incomplete upstream generation. Process one
+    # pending row per cache generation and rotate it to the back when it still
+    # needs evidence. Fresh requests keep all slots and their bounded inner
+    # source-sync retries.
+    pending_slots = min(remaining_slots, MAX_PENDING_RETRIES_PER_RUN)
+    pending_now = pending_rows[:pending_slots]
+    next_pending = list(pending_rows[pending_slots:])
     queue = [
         (value["request"], 0, now.isoformat(), "FRESH_UNATTEMPTED", [])
         for value in fresh_now
@@ -1191,7 +1199,10 @@ def run_cycle(
             city_passport=city_passport,
             ladder_capture=ladder_capture,
             atomic_builder=atomic_builder,
-            source_sync_retry_attempts=source_sync_retry_attempts,
+            source_sync_retry_attempts=(
+                source_sync_retry_attempts
+                if queue_class == "FRESH_UNATTEMPTED" else 1
+            ),
             source_sync_retry_delay_seconds=source_sync_retry_delay_seconds,
             sleep_fn=sleep_fn,
             clock=clock,
@@ -1264,6 +1275,10 @@ def run_cycle(
             "pending_retries_processed": pending_retries_processed,
             "queued_request_count": len(fresh_later),
             "pending_retry_count": len(next_pending),
+            "pending_retry_limit_per_cache_generation": (
+                MAX_PENDING_RETRIES_PER_RUN
+            ),
+            "pending_retry_inner_source_sync_attempts": 1,
         },
         "safety": dict(SAFETY),
     }

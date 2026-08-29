@@ -817,6 +817,62 @@ def test_fresh_request_precedes_full_pending_retry_backlog(tmp_path: Path) -> No
     assert result["queue_health"]["pending_retries_processed"] == 0
 
 
+def test_pending_retries_rotate_one_per_cache_generation_without_inner_waits(
+    tmp_path: Path,
+) -> None:
+    requests = tmp_path / "requests.jsonl"
+    requests.write_text("")
+    state = tmp_path / "state.json"
+    pending = [
+        {
+            "request": request_at(minute),
+            "attempt_count": 1,
+            "first_pending_at_utc": "2026-08-09T06:00:00+00:00",
+            "last_attempt_at_utc": "2026-08-09T06:01:00+00:00",
+        }
+        for minute in (1, 2)
+    ]
+    state.write_text(json.dumps({
+        "request_journal_offset": 0,
+        "processed_request_ids": [],
+        "pending_requests": pending,
+    }))
+    retry_attempts = []
+
+    def incomplete_ladder(*args, **kwargs):
+        retry_attempts.append(True)
+        return fake_ladder(*args, **kwargs)
+
+    result = module.run_cycle(
+        requests=requests,
+        state_path=state,
+        output_dir=tmp_path / "out",
+        cache=tmp_path / "cache.json",
+        reference=NOW,
+        ladder_capture=incomplete_ladder,
+        atomic_builder=lambda source, reference: atomic_payload(
+            running_max_c=30.0,
+        ),
+        source_sync_retry_attempts=3,
+        source_sync_retry_delay_seconds=8,
+        sleep_fn=lambda seconds: (_ for _ in ()).throw(
+            AssertionError(f"pending retry must not sleep: {seconds}")
+        ),
+    )
+
+    assert len(retry_attempts) == 1
+    assert result["queue_health"]["pending_retries_processed"] == 1
+    assert result["queue_health"]["pending_retry_count"] == 2
+    assert result["queue_health"]["pending_retry_limit_per_cache_generation"] == 1
+    assert result["queue_health"]["pending_retry_inner_source_sync_attempts"] == 1
+    assert result["pending_requests"][0]["request"]["request_id"] == (
+        pending[1]["request"]["request_id"]
+    )
+    assert result["pending_requests"][1]["request"]["request_id"] == (
+        pending[0]["request"]["request_id"]
+    )
+
+
 def test_burst_is_ingested_without_loss_and_newest_events_run_first(
     tmp_path: Path,
 ) -> None:
