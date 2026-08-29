@@ -766,7 +766,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-source-lead-remote-request-v1.service",
       "path": "deploy/systemd/weather-source-lead-remote-request-v1.service",
-      "sha256": "78548907070d1bdc41789b9f3349707037f496ac360fef2d95aa6cfa87411064"
+      "sha256": "5c0eb8f24cf5aba34682770459f545cd58500ee2b85cefeb2e7889e267cef713"
     },
     {
       "installed_path": "/etc/systemd/system/weather-source-lead-remote-request-v1.timer",
