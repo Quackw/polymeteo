@@ -90,5 +90,6 @@ def test_systemd_transport_is_targeted_and_keeps_one_bridge_writer() -> None:
     assert "OnUnitActiveSec=10s" in pull_timer
     assert "weather-station-max-jump-source-bridge-v1.service" in trigger_unit
     assert "weather-station-max-jump-atomic-v1.service" not in trigger_unit
+    assert "weather-temperature-ladder-books.service" not in trigger_unit
     assert "orders" not in trigger_unit.lower()
     assert "telegram" not in trigger_unit.lower()

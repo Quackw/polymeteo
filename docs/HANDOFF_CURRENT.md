@@ -1,5 +1,29 @@
 # Current Handoff
 
+## 2026-08-29 — Source-trigger / full-ladder decouple V1
+
+- Boundary `SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_20260829T114800Z` убрала
+  event-driven запуск полного 1,760-token ladder из двух source-trigger units.
+  Canonical bridge и exact atomic остались единственными writers; full ladder
+  продолжает работать по своему пятиминутному timer.
+- После установки десятки trigger checks не дали дополнительных full-ladder
+  starts; ближайший штатный timer дал ровно один successful cycle. Paper-state
+  hash неизменен, shared writers `0`, topology `PROVEN 123/123`, identity
+  `PROVEN`.
+- Deadman восстановился `BROKEN -> PROVEN`; disk projection снизилась примерно
+  `93.97% -> 86.03%`. Paper health `NEEDS_EVIDENCE`, broken checks `0`, failed
+  units `0`.
+- Старый LIMC miss `349.514s` произошёл до новой boundary и остаётся в
+  историческом denominator. Natural acceptance новой boundary честно `0/2`.
+  До двух новых independent station-day следующий offload не активировать.
+- Tests: focused `106 passed`; full `6476 passed`, `29 skipped`, `182`
+  subtests. Backup:
+  `/opt/weather-hunt/backups/source-trigger-full-ladder-decouple-v1-20260829T114800Z`.
+- Proof:
+  `docs/SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_2026-08-29.md`.
+- Model, Transition V2, exact-next, sizing, TP, owners, positions, PnL,
+  live/orders/risk/Telegram unchanged.
+
 ## 2026-08-29 — Chat transition checkpoint and Server68 load proof
 
 - Canonical compact continuation point:

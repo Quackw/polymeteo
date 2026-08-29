@@ -11,8 +11,10 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 StateDirectory=weather-source-first-seen-reached-trigger-v1
 StateDirectoryMode=0750
 ExecCondition=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/check_source_first_seen_reached_trigger_v1.py --source-receipt /opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/latest.json --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json --summary-only
+# The canonical bridge writes the exact request.  The full ladder stays on its
+# independent five-minute audit timer and must not be launched for every
+# transported high-water receipt.
 ExecStart=/usr/bin/systemctl start weather-station-max-jump-source-bridge-v1.service
-ExecStart=/usr/bin/systemctl --no-block start weather-temperature-ladder-books.service
 Nice=0
 CPUQuota=50%
 CPUWeight=1000

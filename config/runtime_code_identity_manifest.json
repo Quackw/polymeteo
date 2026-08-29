@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c842d00b68d28a2d179c795b6f78492d89ed2756bc633ed4d073cd812cead580"
+      "sha256": "84c030146834f5f2fe02b96b1a2f4d36e78cf7b1358e9bcb442d9f84e1406dca"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -973,7 +973,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-first-seen-reached-trigger-v1.service",
-      "sha256": "2818a0cfbd589bacd84c2cf5a28a9bf946f346765a055f2606a74b19734913c7"
+      "sha256": "b93bea7a522f3bbe91853260e52eb2a2883c141d045de0549481019ac15d0ab4"
     },
     {
       "installed_path": "/etc/systemd/system/weather-source-lead-causal-model-v1.service",
@@ -2119,7 +2119,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-trigger-v1.service",
-      "sha256": "a6431f48199b120fa29f3d7eb702818094714a30a56c9f45e8f4b23e1786e453",
+      "sha256": "cc6eb2d6a3920e9a105c05457027fb4fd0ca61f9889ca2867e428332eabedac4",
       "installed_path": "/etc/systemd/system/weather-source-high-water-receipt-trigger-v1.service"
     }
   ],

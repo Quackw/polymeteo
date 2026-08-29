@@ -83,6 +83,15 @@ python3 -B scripts/verify_runtime_orientation.py --surface executor_health
 
 ## Главный следующий ремонт
 
+Первый технический шаг уже установлен отдельной boundary
+`SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_20260829T114800Z`: два source-trigger
+unit больше не запускают полный 1,760-token ladder после canonical bridge.
+Full ladder остаётся на пятиминутном timer; exact atomic и request writer
+остаются единственными. Technical canary PROVEN, natural latency acceptance
+после новой boundary пока `0/2`. До двух новых natural station-day не
+активировать следующий offload. Proof:
+`docs/SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_2026-08-29.md`.
+
 Модель не менять. Нужен отдельный узкий resource/latency repair:
 
 1. устранить thundering herd вокруг единственного canonical atomic worker;
