@@ -66,10 +66,18 @@ def intentional_live_hardening_block(payload: dict) -> bool:
     for step in payload.get("last_steps") or []:
         if not isinstance(step, dict) or step.get("name") != INTENTIONAL_LIVE_HARDENING_STEP:
             continue
-        evidence = f"{step.get('stdout_tail') or ''}\n{step.get('stderr_tail') or ''}"
+        if int(step.get("returncode") or 0) != 2:
+            return False
+        stdout_tail = str(step.get("stdout_tail") or "")
+        try:
+            result = json.loads(stdout_tail.strip().splitlines()[-1])
+        except (IndexError, json.JSONDecodeError):
+            return False
+        blockers = result.get("blockers") if isinstance(result, dict) else None
         return (
-            int(step.get("returncode") or 0) == 2
-            and "hardening guard is block" in evidence
+            str(result.get("status") or "").lower() == "block"
+            and isinstance(blockers, list)
+            and {str(value) for value in blockers} == {"hardening guard is block"}
         )
     return False
 

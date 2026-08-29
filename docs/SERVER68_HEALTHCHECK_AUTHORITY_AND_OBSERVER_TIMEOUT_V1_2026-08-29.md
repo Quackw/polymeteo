@@ -35,7 +35,19 @@ steps, additional failed steps, stale loops and source failures remain fatal.
   `build_execution_timing_proof_board` and `error` for an unknown required
   step. One controlled observer restart loaded the new classification; the
   main service stayed active afterwards.
-- Runtime identity is `501/501 PROVEN`. Paper evidence is
+- The next natural generation exposed four transient AppleDouble `._*.py`
+  files to the integrity scanner. The four 163-byte metadata files were moved
+  recoverably into the rollback backup; a fresh integrity audit has
+  `bad_python=0` and only the expected `hardening guard is block`. The event
+  also proved that the old hardening classifier could hide an additional
+  blocker. It now fails closed unless the structured blocker list is exactly
+  `hardening guard is block`.
+- The restricted storm-context pull had repeat SSH `255` failures on its only
+  attempt. It now has two bounded attempts with a one-second retry delay,
+  preserves the previous output on total failure, and still rejects invalid
+  schema/safety payloads without retry. The canonical and installed unit are
+  identical; the first canary completed successfully with 50 rows.
+- Runtime identity is `502/502 PROVEN`. Paper evidence is
   `NEEDS_EVIDENCE`, not false green. Both deadmen are `PROVEN`; Server174
   executor is active with `NRestarts=0`.
 
@@ -53,7 +65,7 @@ steps, additional failed steps, stale loops and source failures remain fatal.
 - Server68 deadman is `PROVEN`; disk was `83.928%`, projected `85.225%` at UTC
   rollover, below the `88%` warning boundary. Server174 deadman is `PROVEN`,
   executor cycle fresh, `51` cities present and no stale city/source.
-- Full local suite: `6496 passed, 29 skipped, 182 subtests passed`.
+- Full local suite: `6500 passed, 29 skipped, 182 subtests passed`.
 
 ## Remaining honest blocker
 
@@ -71,4 +83,5 @@ changed. Backups:
 
 - `/opt/weather-hunt/backups/20260829T1935Z_healthcheck_authority_v1`
 - `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`
-
+- `/opt/weather-hunt/backups/20260829T1947Z_integrity_classifier_v1`
+- `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`

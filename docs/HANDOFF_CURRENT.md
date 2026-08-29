@@ -11,9 +11,17 @@
   now nonfatal warning evidence in both loops; unknown/combined failures,
   source failures and stale loops remain fatal. Production-function canary:
   known derived timeout `warning`, unknown required timeout `error`.
+- The first natural generation also caught transient AppleDouble `._*.py`
+  transfer metadata. Four 163-byte files were moved recoverably to backup; a
+  fresh integrity audit has `bad_python=0` and only the expected hardening
+  block. The guard was hardened so that block cannot mask another blocker.
+- Restricted storm-context pull also had repeat one-shot SSH `255` failures.
+  It now uses two bounded attempts with a one-second delay and remains
+  fail-closed after the budget. Canonical/installed unit paths are aligned;
+  the first canary succeeded with 50 rows.
 - Post-repair healthchecks exit `0`; failed units `0`; topology is
   `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`, monitor alarms `0`, shared writers
-  `0`; runtime identity `501/501 PROVEN`. Full suite: `6496 passed, 29 skipped,
+  `0`; runtime identity `502/502 PROVEN`. Full suite: `6500 passed, 29 skipped,
   182 subtests`.
 - E2E is intact: new natural latency cohort `4/4 <=300s`, max about `25.42s`,
   gaps `0`, identities/routes `102/102`; Transition has `345` valid atomic
@@ -28,7 +36,10 @@
   the window before it expires naturally after `2026-08-30T15:18:15Z`.
 - Backups:
   `/opt/weather-hunt/backups/20260829T1935Z_healthcheck_authority_v1` and
-  `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`.
+  `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`;
+  integrity-classifier backup:
+  `/opt/weather-hunt/backups/20260829T1947Z_integrity_classifier_v1`; storm
+  retry backup: `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`.
   Full proof:
   `docs/SERVER68_HEALTHCHECK_AUTHORITY_AND_OBSERVER_TIMEOUT_V1_2026-08-29.md`.
   Frozen: model, Transition semantics, exact-next, filters, sizing, fees, TP,

@@ -426,7 +426,7 @@
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
-      "sha256": "55caec6b7ce5a6aecd9026b493dc3f5ca75c15f4268f7eab9e9352ddb63e0126"
+      "sha256": "23aa222cb5f8b70449dd011279d6775131b1b73fb47bc02b343168ed62403e2b"
     },
     {
       "path": "deploy/bin/weather_hunt_supervisor.py",
@@ -1356,7 +1356,7 @@
     },
     {
       "path": "deploy/systemd/weather-storm-context-pull.service",
-      "sha256": "a7dcdbea25b7fd981a1bb23389fd077a5672bec82bc0660ae11a90fdf3d8540f"
+      "sha256": "56aeb0beb87f3179907f83bd15c2371ccf18c347be7c42b1bb4ff2b5f36f229a"
     },
     {
       "path": "deploy/systemd/weather-storm-context-pull.timer",
@@ -2003,7 +2003,7 @@
       "runtime_paths": [
         "work/weather_storm_context_pull.py"
       ],
-      "sha256": "25b0b9096980163e9c8edb14aba7351d15c3aee76aa8787f0d7341766219596c"
+      "sha256": "f5c5c9b20f8343e088e850fd8cfc88ec78f395ad4f8f8a4a2a3359b09a9ce911"
     },
     {
       "path": "scripts/world_cloud_shadow.py",

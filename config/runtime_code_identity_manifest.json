@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "214b949542b7130f6c6e152ffc13d66f4807e7f763c1f3442ea2d7486be12bc6"
+      "sha256": "6b4501388127dd79970a3d7348075b8c5fd5fd58f13fa6e2cc816cb840ed6d4b"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -357,7 +357,7 @@
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
-      "sha256": "55caec6b7ce5a6aecd9026b493dc3f5ca75c15f4268f7eab9e9352ddb63e0126"
+      "sha256": "23aa222cb5f8b70449dd011279d6775131b1b73fb47bc02b343168ed62403e2b"
     },
     {
       "path": "deploy/bin/weather_hunt_supervisor.py",
@@ -1050,8 +1050,9 @@
       "sha256": "d1d236fe313c3b6a38c235ed94ac5aed1b78308497f80bc73b7b14fda363b1b7"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-storm-context-pull.service",
       "path": "deploy/systemd/weather-storm-context-pull.service",
-      "sha256": "a7dcdbea25b7fd981a1bb23389fd077a5672bec82bc0660ae11a90fdf3d8540f"
+      "sha256": "56aeb0beb87f3179907f83bd15c2371ccf18c347be7c42b1bb4ff2b5f36f229a"
     },
     {
       "path": "deploy/systemd/weather-storm-context-pull.timer",
@@ -1517,6 +1518,11 @@
     {
       "path": "scripts/weather_market_inertia_daytime_trigger.sh",
       "sha256": "09a84532514efde51a3688b163e00d38ab5d5fba3b34bce2b542594cc49c194b"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/scripts/weather_storm_context_pull.py",
+      "path": "scripts/weather_storm_context_pull.py",
+      "sha256": "f5c5c9b20f8343e088e850fd8cfc88ec78f395ad4f8f8a4a2a3359b09a9ce911"
     },
     {
       "path": "work/archive_closed_daily_journals.py",

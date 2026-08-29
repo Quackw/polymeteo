@@ -11,9 +11,17 @@
   observer. Только этот derived step переведён в warning; unknown/combined
   failures, source failure и stale loop остаются fatal. Production canary:
   derived timeout `warning`, unknown required timeout `error`.
+- Первый natural generation увидел временные AppleDouble `._*.py` metadata.
+  Четыре 163-byte файла recoverably перенесены в backup; fresh integrity audit
+  имеет `bad_python=0` и только ожидаемый hardening block. Guard ужесточён и
+  больше не может скрыть никакой дополнительный blocker.
+- Restricted storm pull повторно ловил SSH `255` на единственной попытке.
+  Теперь есть две bounded attempts с задержкой 1s и прежний fail-closed после
+  исчерпания budget; canonical/installed unit совпадают. Первый canary успешен,
+  50 rows.
 - Healthcheck canary и natural cycles exit `0`; failed units `0`; topology
   `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`, alarms `0`, shared writers `0`;
-  identity `501/501 PROVEN`. Full suite `6496 passed, 29 skipped, 182 subtests`.
+  identity `502/502 PROVEN`. Full suite `6500 passed, 29 skipped, 182 subtests`.
 - E2E: post-boundary latency `4/4 <=300s`, max около `25.42s`, gaps `0`,
   source/routes `102/102`; Transition `345` valid atomic transitions/cards,
   `399` eligible receipts, trading mutations `0`. Airport accounting:
@@ -26,7 +34,9 @@
   стать доказанным только после `2026-08-30T15:18:15Z`.
 - Rollback:
   `/opt/weather-hunt/backups/20260829T1935Z_healthcheck_authority_v1`,
-  `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`.
+  `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`,
+  `/opt/weather-hunt/backups/20260829T1947Z_integrity_classifier_v1`,
+  `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`.
   Proof:
   `docs/SERVER68_HEALTHCHECK_AUTHORITY_AND_OBSERVER_TIMEOUT_V1_2026-08-29.md`.
   Строго не менять model, Transition semantics, exact-next, filters, sizing,
