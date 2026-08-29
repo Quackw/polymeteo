@@ -1,0 +1,23 @@
+[Unit]
+Description=Bound immutable Source Lead generations on Server174
+After=polymeteo-source-lead-remote-compute-v1.service
+ConditionPathExists=/srv/weather-compute/ready/source_lead_remote_v1.json
+
+[Service]
+Type=oneshot
+User=weather_compute
+WorkingDirectory=/opt/polymeteo_executor
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B /opt/polymeteo_executor/scripts/prune_source_lead_generations_v1.py --root /srv/weather-compute/app/source_lead_remote_canary_v1/generations --ready /srv/weather-compute/ready/source_lead_remote_v1.json --receipt /opt/polymeteo_executor/runtime/source_lead_remote_v1/retention_latest.json --keep 30 --apply
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=128M
+TimeoutStartSec=300
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/polymeteo_executor/scripts/prune_source_lead_generations_v1.py /srv/weather-compute/ready/source_lead_remote_v1.json
+ReadWritePaths=/srv/weather-compute/app/source_lead_remote_canary_v1/generations /opt/polymeteo_executor/runtime/source_lead_remote_v1
