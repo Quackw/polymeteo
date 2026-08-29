@@ -143,17 +143,17 @@ def build_request(
 ) -> dict[str, Any]:
     if set(inputs) != set(INPUT_NAMES):
         raise ValueError("SOURCE_LEAD_REQUEST_INPUT_SET_INVALID")
-    payloads: list[tuple[str, bytes]] = []
+    payloads: list[tuple[str, Path]] = []
     for relative in CODE_FILES:
         source = repo / relative
         if not source.is_file():
             raise FileNotFoundError(source)
-        payloads.append((f"code/{relative}", source.read_bytes()))
+        payloads.append((f"code/{relative}", source))
     for name in INPUT_NAMES:
         source = inputs[name]
         if not source.is_file():
             raise FileNotFoundError(source)
-        payloads.append((f"inputs/{name}", source.read_bytes()))
+        payloads.append((f"inputs/{name}", source))
     core: dict[str, Any] = {
         "schema_version": SCHEMA,
         "task": TASK,
@@ -161,16 +161,22 @@ def build_request(
         "created_at_utc": (now or datetime.now(timezone.utc)).replace(microsecond=0).isoformat(),
         "safety": dict(SAFETY),
         "files": [
-            {"path": name, "bytes": len(data), "sha256": sha256_bytes(data)}
-            for name, data in payloads
+            {"path": name, "bytes": source.stat().st_size, "sha256": sha256_file(source)}
+            for name, source in payloads
         ],
     }
     manifest = {**core, "request_id": canonical_id(core)}
     destination.parent.mkdir(parents=True, exist_ok=True)
     incoming = destination.with_name(destination.name + ".incoming")
     with tarfile.open(incoming, "w:gz", compresslevel=3) as archive:
-        for name, data in payloads:
+        expected = {row["path"]: row for row in manifest["files"]}
+        for name, source in payloads:
+            data = source.read_bytes()
+            row = expected[name]
+            if len(data) != row["bytes"] or sha256_bytes(data) != row["sha256"]:
+                raise ValueError(f"SOURCE_LEAD_REQUEST_INPUT_CHANGED:{name}")
             _add(archive, name, data)
+            del data
         _add(archive, "request.json", (
             json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
         ).encode())
