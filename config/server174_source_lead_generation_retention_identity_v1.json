@@ -1,0 +1,33 @@
+{
+  "activation_boundary": "SOURCE_LEAD_GENERATION_RETENTION_V1_20260829T100000Z",
+  "canonical_base_commit": "068a5d50",
+  "entries": [
+    {
+      "installed_path": "/opt/polymeteo_executor/scripts/prune_source_lead_generations_v1.py",
+      "path": "scripts/prune_source_lead_generations_v1.py",
+      "sha256": "9782f2bda8218920f4ba427e0ffc566ce8f62b8a783dffaafc6cb38c35a78faa"
+    },
+    {
+      "installed_path": "/etc/systemd/system/polymeteo-source-lead-generation-retention-v1.service",
+      "path": "deploy/systemd/polymeteo-source-lead-generation-retention-v1.service",
+      "sha256": "d230ceb1d93e791ac876b3c47f8fe294024bd06d55fbccaa4fb40838b88f16eb"
+    },
+    {
+      "installed_path": "/etc/systemd/system/polymeteo-source-lead-generation-retention-v1.timer",
+      "path": "deploy/systemd/polymeteo-source-lead-generation-retention-v1.timer",
+      "sha256": "020336385571da0b56b851eae409d4c7af7e70277cf964337d8b9741753ad56a"
+    }
+  ],
+  "manifest_id": "server174-source-lead-generation-retention-v1-20260829",
+  "mode": "paper_shadow_maintenance",
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  },
+  "schema_version": "runtime_code_identity_manifest_v1"
+}

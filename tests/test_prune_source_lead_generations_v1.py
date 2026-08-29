@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 
 from scripts.prune_source_lead_generations_v1 import apply_plan, build_plan
@@ -57,3 +58,15 @@ def test_systemd_retention_is_low_priority_and_bounded() -> None:
     assert "IOSchedulingClass=idle" in service
     assert "CPUQuota=20%" in service
     assert "OnCalendar=*-*-* *:10,40:00" in timer
+
+
+def test_server174_identity_manifest_covers_retention_runtime() -> None:
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads(
+        (root / "config/server174_source_lead_generation_retention_identity_v1.json")
+        .read_text(encoding="utf-8")
+    )
+    assert manifest["schema_version"] == "runtime_code_identity_manifest_v1"
+    assert manifest["safety"]["decision_influence"] is False
+    for row in manifest["entries"]:
+        assert hashlib.sha256((root / row["path"]).read_bytes()).hexdigest() == row["sha256"]
