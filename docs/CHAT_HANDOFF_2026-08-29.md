@@ -1,5 +1,34 @@
 # Polymeteo — переходный handoff для нового чата, 2026-08-29
 
+## NOAA source→request fast path closure — 19:24Z
+
+- Главный pre-request ремонт закрыт. Новый bounded source-only projection
+  запускается после двухминутного official US collector, повторно использует
+  canonical ladder builder/state baseline, делает `0` CLOB book fetches и
+  пишет только отдельный shadow snapshot. Canonical bridge/request writer и
+  atomic book writer остались единственными и используют прежний lock.
+- Boundary:
+  `SERVER68_NOAA_SOURCE_FAST_PATH_V1_20260829T191600Z`. Два независимых
+  natural события KATL/KAUS: source→request `19.776461s/21.120125s`,
+  request→book `3.548522s/3.608761s`, total `23.324983s/25.0s`.
+  Canary `2/2 <=300s`, `0 >300s`, max `25.0s`, gaps `0`, trading mutations
+  `0`. Старые breaches сохранены до boundary.
+- Full-ladder equivalence: interval rosters `77/77`; canonical state SHA не
+  менялся; fast cycle `0` CLOB fetches. Requests `7481→7483`, обе новые
+  карточки `PROVEN`. Runtime identity `500/500 PROVEN`.
+- Полный suite: `6491 passed, 29 skipped, 182 subtests`; boundary/fleet tests
+  `30 passed`. Backup:
+  `/opt/weather-hunt/backups/20260829T1918Z_source_fast_path_v1`.
+- Latency repair зелёный, но весь fleet пока честно `BROKEN`: topology gate
+  сохраняет три старых OOM в 24-hour окне и видит посторонние failed units.
+  Не сбрасывать это доказательство. Оба deadman `PROVEN`; Server174 executor
+  active, `NRestarts=0`.
+- Полное доказательство:
+  `docs/SERVER68_NOAA_SOURCE_FAST_PATH_V1_2026-08-29.md`.
+- Следующий ход: накапливать post-boundary natural cards; отдельно разбирать
+  topology/legacy failed-unit хвосты. Model, Transition semantics, exact-next,
+  filters, sizing, TP, owners, PnL, live, orders, risk и Telegram не менять.
+
 ## Owner-blocked C-contour closure — 18:35Z
 
 - Full-journal reread в `transition_v2_owner_blocked_shadow_v1` закрыт

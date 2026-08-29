@@ -1,5 +1,37 @@
 # Current Handoff
 
+## 2026-08-29 — NOAA source→request fast path V1, 19:24Z
+
+- The pre-request latency repair is closed. A bounded source-only projection
+  now runs after the existing two-minute official US collector, reuses the
+  canonical ladder builder and read-only high-water baseline, performs `0`
+  CLOB book fetches, and writes a separate shadow snapshot. The existing
+  bridge remains the only request writer under the same lock; the atomic
+  worker remains the only exact-book writer.
+- Evidence boundary:
+  `SERVER68_NOAA_SOURCE_FAST_PATH_V1_20260829T191600Z`. Natural KATL and KAUS
+  cards measured source→request `19.776461s/21.120125s`, request→book
+  `3.548522s/3.608761s`, and total decision latency `23.324983s/25.0s`.
+  Post-boundary result is `2/2 <=300s`, `0` breaches, max `25.0s`, gaps `0`,
+  trading mutations `0`. Historical breaches remain preserved.
+- Offline/production proof: all `77/77` interval rosters matched full ladder;
+  canonical state SHA stayed unchanged; requests advanced exactly
+  `7481→7483`; both atomic cards are `PROVEN`. Runtime identity is
+  `500/500 PROVEN`.
+- Full suite before the evidence-only boundary: `6491 passed, 29 skipped,
+  182 subtests`; boundary/fleet focused tests: `30 passed`. Backup:
+  `/opt/weather-hunt/backups/20260829T1918Z_source_fast_path_v1`.
+- The latency repair is green, but aggregate fleet health remains honestly
+  `BROKEN` because runtime topology is not yet `PROVEN`: its 24-hour window
+  retains three older OOM events and unrelated failed units. Both deadmen are
+  `PROVEN`; Server174 executor is active with `NRestarts=0`.
+- Full proof:
+  `docs/SERVER68_NOAA_SOURCE_FAST_PATH_V1_2026-08-29.md`.
+- Next: accumulate more independent post-boundary natural cards and treat the
+  topology/legacy failed-unit tail as a separate repair. Keep model,
+  Transition semantics, exact-next, filters, sizing, TP, owners, PnL, live,
+  orders, risk and Telegram frozen.
+
 ## 2026-08-29 — Owner-blocked lifecycle incremental projection, 18:35Z
 
 - The `transition_v2_owner_blocked_shadow_v1` full-journal C-contour is closed.
