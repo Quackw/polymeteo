@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "4da9b15f7054ca953e64b635b2dc19f1ef54d7987e8b201edf06d5212e9dc7da"
+      "sha256": "2e639c0289457c0ea5139aacddbdea793c54b30d179854164ec9e2ed280856e6"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -615,7 +615,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-source-lead-remote-request-v1.timer",
       "path": "deploy/systemd/weather-source-lead-remote-request-v1.timer",
-      "sha256": "4f25a3e15d1b1bb82c98cda71515399798540db2b18c5dcf0dd1767336a9f241"
+      "sha256": "fbb57a412ab61661259dea88b81adf68a23f2b298ca45875becba60b49fe724f"
     },
     {
       "installed_path": "/etc/tmpfiles.d/weather-source-lead-remote-staging-v1.conf",

@@ -29,7 +29,7 @@ def test_remote_source_lead_has_immutable_three_phase_route() -> None:
 
 
 def test_remote_source_lead_phases_do_not_overlap() -> None:
-    assert "OnCalendar=*-*-* *:*:25" in unit("weather-source-lead-remote-request-v1.timer")
+    assert "OnCalendar=*-*-* *:*:05" in unit("weather-source-lead-remote-request-v1.timer")
     assert "OnCalendar=*-*-* *:*:35" in unit("polymeteo-source-lead-remote-compute-v1.timer")
     assert "OnCalendar=*-*-* *:*:50" in unit("weather-source-lead-remote-pull-v1.timer")
 
