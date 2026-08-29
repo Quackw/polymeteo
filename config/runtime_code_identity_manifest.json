@@ -397,12 +397,10 @@
       "sha256": "42f70dc6ea50e0b909701ce3f01940b5b7ad7786436d6cb01cc8c3b5603ae8cc"
     },
     {
-      "installed_path": "/etc/systemd/system/polymeteo-source-lead-remote-compute-v1.service",
       "path": "deploy/systemd/polymeteo-source-lead-remote-compute-v1.service",
       "sha256": "d1fcb7f6741aa1e3c3c45b25ea1cbf9686765767540c88f3869fab156ce848df"
     },
     {
-      "installed_path": "/etc/systemd/system/polymeteo-source-lead-remote-compute-v1.timer",
       "path": "deploy/systemd/polymeteo-source-lead-remote-compute-v1.timer",
       "sha256": "1375b068d2282c479a69f2b842f2145223d9bb18333774b7918b32402cd5f2b4"
     },
@@ -411,7 +409,6 @@
       "sha256": "eec7b8149c7ca489d5eeab79189c010a1d5476ca0b61e6d5ed13fe925d2a8f15"
     },
     {
-      "installed_path": "/etc/tmpfiles.d/polymeteo-source-lead-remote-compute-v1.conf",
       "path": "deploy/tmpfiles.d/polymeteo-source-lead-remote-compute-v1.conf",
       "sha256": "d28cc78a7f646df195b4a4e875acdfa54b77b907948e46c3d8e5c3996c01061e"
     },
