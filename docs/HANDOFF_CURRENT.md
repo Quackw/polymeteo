@@ -1,6 +1,6 @@
 # Current Handoff
 
-## 2026-08-29 — Healthcheck authority and observer-timeout closure, 19:42Z
+## 2026-08-29 — Healthcheck authority and observer-timeout closure, 20:10Z
 
 - Server68 legacy failed-unit tail is closed. The collector healthcheck now
   owns observer-loop liveness; downstream paper/fleet verdicts remain visible
@@ -18,19 +18,44 @@
 - Restricted storm-context pull also had repeat one-shot SSH `255` failures.
   It now uses two bounded attempts with a one-second delay and remains
   fail-closed after the budget. Canonical/installed unit paths are aligned;
-  the first canary succeeded with 50 rows.
+  the canary and two subsequent natural pulls succeeded with 50 rows.
+- A separate temperature-capture health failure was a verifier-clock bug, not
+  corrupt evidence or OOM: the US snapshot was fresh at read start, but aged
+  from about 7.9 to `10.028` minutes while the 90-MB primary snapshot was
+  scanned under `CPUQuota=5%`. Freshness is now measured at per-file read
+  start; a concurrent atomic replacement still switches to the post-read
+  clock. Canary `PASS`, ages `2.067/4.642` minutes; the next independent
+  timer cycle also passed under the unchanged 100-MiB limit.
 - Post-repair healthchecks exit `0`; failed units `0`; topology is
   `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`, monitor alarms `0`, shared writers
-  `0`; runtime identity `502/502 PROVEN`. Full suite: `6500 passed, 29 skipped,
+  `0`; runtime identity `502/502 PROVEN`. Full suite: `6501 passed, 29 skipped,
   182 subtests`.
-- E2E is intact: new natural latency cohort `4/4 <=300s`, max about `25.42s`,
-  gaps `0`, identities/routes `102/102`; Transition has `345` valid atomic
-  transitions/cards and `399` eligible shadow receipts, trading mutations `0`.
+- E2E is intact: new natural latency cohort `8/8 <=300s`, max about `155.35s`,
+  gaps `0`, identities/routes `102/102`; Transition has `349` valid atomic
+  transitions/cards and `403` eligible shadow receipts, trading mutations `0`.
   Canonical airport accounting retains `39` proven settled positions and
   realized PnL `1.81208278`; legacy epochs remain quarantined.
 - Both deadmen are `PROVEN`. Server68 disk `83.928%`, projected `85.225%` by
   rollover; Server174 executor active, `NRestarts=0`, `51` cities and no stale
   city/source.
+- During final audit, Server174 crossed its disk warning by only `0.072%`
+  after receiving several GiB of retained Server68 cold evidence. Those
+  backups and the active/rollback releases were preserved. The existing
+  proof-gated pruner removed only `25,294` twice-hashed duplicate files
+  (`450,039,813` bytes) from eight older inactive releases; all unique files
+  remain and every receipt is recoverable from its retained copy. Disk fell
+  below the 80% warning boundary; receipt directory:
+  `/opt/polymeteo_cold_archive/server174/operations/20260829T2005Z_inactive_release_dedup_v2`.
+- Server68 then projected `88.132%` at rollover against its `88%` warning.
+  Active journals and the 1.7-GiB historical rollback tree were left intact.
+  The same proof-gated pruner removed only `15,158` SHA256-identical files
+  (`295,340,181` bytes) from five 2026-08-17 inactive releases; their unique
+  files, active `1015Z`, and recent rollback releases remain. Recoverable
+  audits/receipts:
+  `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`.
+  The next natural deadman cycle was `PROVEN`: current `84.154%`, rollover
+  projection `87.66%`, active incidents `0`. Server174 also recovered after
+  its required two clean cycles with alert closed.
 - Fleet remains honestly `BROKEN/RED` only for the unchanged 24-hour OOM
   stability gate. Latest retained OOM is `2026-08-29T15:18:15Z`; do not reset
   the window before it expires naturally after `2026-08-30T15:18:15Z`.
@@ -39,7 +64,9 @@
   `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`;
   integrity-classifier backup:
   `/opt/weather-hunt/backups/20260829T1947Z_integrity_classifier_v1`; storm
-  retry backup: `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`.
+  retry backup: `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`;
+  verifier-clock backup:
+  `/opt/weather-hunt/backups/20260829T1957Z_temperature_health_clock_v1`.
   Full proof:
   `docs/SERVER68_HEALTHCHECK_AUTHORITY_AND_OBSERVER_TIMEOUT_V1_2026-08-29.md`.
   Frozen: model, Transition semantics, exact-next, filters, sizing, fees, TP,

@@ -126,6 +126,8 @@ def test_each_snapshot_uses_a_post_read_clock_during_concurrent_rotation(
             datetime(2026, 8, 1, 7, 1, tzinfo=timezone.utc),
             datetime(2026, 8, 1, 7, 4, tzinfo=timezone.utc),
             datetime(2026, 8, 1, 7, 5, tzinfo=timezone.utc),
+            datetime(2026, 8, 1, 7, 6, tzinfo=timezone.utc),
+            datetime(2026, 8, 1, 7, 7, tzinfo=timezone.utc),
         )
     )
     monkeypatch.setattr(
@@ -145,8 +147,38 @@ def test_each_snapshot_uses_a_post_read_clock_during_concurrent_rotation(
     )
 
     assert result["status"] == "PASS"
-    assert [item["age_minutes"] for item in result["snapshots"]] == [1.0, 1.0]
-    assert result["generated_at_utc"] == "2026-08-01T07:05:00+00:00"
+    assert [item["age_minutes"] for item in result["snapshots"]] == [1.0, 2.0]
+    assert result["generated_at_utc"] == "2026-08-01T07:07:00+00:00"
+
+
+def test_slow_scan_does_not_age_a_fresh_snapshot_past_the_limit(
+    tmp_path, monkeypatch
+):
+    path = snapshot(tmp_path, "generation-a")
+    clock = iter(
+        (
+            datetime(2026, 8, 1, 7, 9, tzinfo=timezone.utc),
+            datetime(2026, 8, 1, 7, 11, tzinfo=timezone.utc),
+        )
+    )
+    monkeypatch.setattr(
+        MODULE,
+        "datetime",
+        type(
+            "SlowReadDateTime",
+            (datetime,),
+            {"now": classmethod(lambda cls, tz=None: next(clock))},
+        ),
+    )
+
+    result = MODULE.inspect_snapshot(
+        path,
+        max_age_minutes=10,
+        include_role_observations=False,
+    )
+
+    assert result["status"] == "PASS"
+    assert result["age_minutes"] == 9.0
 
 
 def test_missing_role_is_saved_as_warning_not_a_scan_filter(tmp_path):

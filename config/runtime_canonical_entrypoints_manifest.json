@@ -1985,7 +1985,7 @@
     },
     {
       "path": "scripts/verify_temperature_ladder_capture.py",
-      "sha256": "048cf238a0fb152aa77d84332031303527bcb2bde19ed9377fc8e8c6dea32d1e"
+      "sha256": "043aec5622bc20065299a33c5e7cf0207356ab1e2e456f28812a8a277194bc52"
     },
     {
       "path": "scripts/weather_event_shadow.py",

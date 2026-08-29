@@ -46,17 +46,27 @@ steps, additional failed steps, stale loops and source failures remain fatal.
   attempt. It now has two bounded attempts with a one-second retry delay,
   preserves the previous output on total failure, and still rejects invalid
   schema/safety payloads without retry. The canonical and installed unit are
-  identical; the first canary completed successfully with 50 rows.
+  identical; the canary and two subsequent natural pulls completed
+  successfully with 50 rows.
+- The temperature-ladder capture verifier then failed one cycle with only
+  `snapshot_stale`: its US snapshot was about 7.9 minutes old when the check
+  started, but crossed the 10-minute limit while the 90-MB primary snapshot
+  was scanned under `CPUQuota=5%`. This was neither invalid JSON nor OOM.
+  Freshness now uses the start of each individual file read; if an atomic
+  replacement has a capture time newer than that clock, it still uses the
+  post-read clock. The canary passed with ages `2.067/4.642` minutes and a
+  roughly 52-MiB memory peak. The next independent timer cycle also passed
+  under the unchanged 100-MiB service limit.
 - Runtime identity is `502/502 PROVEN`. Paper evidence is
   `NEEDS_EVIDENCE`, not false green. Both deadmen are `PROVEN`; Server174
   executor is active with `NRestarts=0`.
 
 ## End-to-end and resource audit
 
-- Natural post-latency-boundary sample is `4/4 <=300s`, max about `25.42s`,
+- Natural post-latency-boundary sample is `8/8 <=300s`, max about `155.35s`,
   delivery/bridge gaps `0`, source identities and routes `102/102`.
-- Transition canary has `345` valid atomic transitions and `345` transition
-  cards/requests, `399` eligible shadow receipts, no trading mutations.
+- Transition canary has `349` valid atomic transitions and `349` transition
+  cards/requests, `403` eligible shadow receipts, no trading mutations.
 - Airport paper accounting has `39` proven entry receipts and position
   passports, `39` officially settled positions, `0` active positions and
   canonical realized PnL `1.81208278`; quarantined legacy epochs remain
@@ -65,7 +75,25 @@ steps, additional failed steps, stale loops and source failures remain fatal.
 - Server68 deadman is `PROVEN`; disk was `83.928%`, projected `85.225%` at UTC
   rollover, below the `88%` warning boundary. Server174 deadman is `PROVEN`,
   executor cycle fresh, `51` cities present and no stale city/source.
-- Full local suite: `6500 passed, 29 skipped, 182 subtests passed`.
+- The final audit caught a new Server174 disk warning at `80.072%` after
+  several GiB of Server68 cold evidence had been retained there. Neither that
+  evidence nor active release `1611Z` nor rollback `0920Z` was touched. The
+  existing SHA256-gated inactive-release pruner removed only `25,294` exact
+  duplicates (`450,039,813` bytes) from eight older releases, retained every
+  unique file, and emitted recoverable audit/receipt pairs under
+  `/opt/polymeteo_cold_archive/server174/operations/20260829T2005Z_inactive_release_dedup_v2`.
+  Disk returned below the 80% warning boundary.
+- Server68 subsequently projected `88.132%` at UTC rollover against its 88%
+  warning. Current-day journals and the 1.7-GiB historical rollback tree were
+  preserved. The same proof-gated process removed only `15,158`
+  SHA256-identical files (`295,340,181` bytes) from five old 2026-08-17
+  inactive releases. Unique files, active `1015Z`, and recent rollback
+  releases remain; recoverable receipts are under
+  `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`. The
+  next natural Server68 deadman cycle was `PROVEN` at `84.154%` current and
+  `87.66%` projected usage with no active incident. Server174 completed its
+  two required clean recovery cycles and closed the disk alert.
+- Full local suite: `6501 passed, 29 skipped, 182 subtests passed`.
 
 ## Remaining honest blocker
 
@@ -85,3 +113,5 @@ changed. Backups:
 - `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`
 - `/opt/weather-hunt/backups/20260829T1947Z_integrity_classifier_v1`
 - `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`
+- `/opt/weather-hunt/backups/20260829T1957Z_temperature_health_clock_v1`
+- `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`

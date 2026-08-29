@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "6b4501388127dd79970a3d7348075b8c5fd5fd58f13fa6e2cc816cb840ed6d4b"
+      "sha256": "0378879271e03e313e98ff16aa99f56750ffe8d67e65374f6f2e628f2f66c816"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1513,7 +1513,7 @@
     },
     {
       "path": "scripts/verify_temperature_ladder_capture.py",
-      "sha256": "048cf238a0fb152aa77d84332031303527bcb2bde19ed9377fc8e8c6dea32d1e"
+      "sha256": "043aec5622bc20065299a33c5e7cf0207356ab1e2e456f28812a8a277194bc52"
     },
     {
       "path": "scripts/weather_market_inertia_daytime_trigger.sh",

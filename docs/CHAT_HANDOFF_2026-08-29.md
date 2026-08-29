@@ -1,6 +1,6 @@
 # Polymeteo — переходный handoff для нового чата, 2026-08-29
 
-## Healthcheck authority + observer-timeout closure — 19:42Z
+## Healthcheck authority + observer-timeout closure — 20:10Z
 
 - Legacy failed-unit tail Server68 закрыт без false green. Healthcheck теперь
   отвечает только за liveness двух observer-loop; paper/fleet `BROKEN` или
@@ -17,18 +17,40 @@
   больше не может скрыть никакой дополнительный blocker.
 - Restricted storm pull повторно ловил SSH `255` на единственной попытке.
   Теперь есть две bounded attempts с задержкой 1s и прежний fail-closed после
-  исчерпания budget; canonical/installed unit совпадают. Первый canary успешен,
-  50 rows.
+  исчерпания budget; canonical/installed unit совпадают. Canary и два
+  последующих natural pull успешны, по 50 rows.
+- Отдельный failed unit temperature-capture оказался clock-bug verifier, а не
+  corrupt snapshot/OOM: свежий US snapshot старел примерно с 7.9 до `10.028`
+  минут, пока 90-MB primary читался под `CPUQuota=5%`. Freshness теперь
+  считается на начало чтения каждого файла, но atomic replacement по-прежнему
+  использует post-read clock. Canary `PASS`, age `2.067/4.642` min; следующий
+  независимый timer cycle также `PASS` при неизменном `MemoryMax=100M`.
 - Healthcheck canary и natural cycles exit `0`; failed units `0`; topology
   `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`, alarms `0`, shared writers `0`;
-  identity `502/502 PROVEN`. Full suite `6500 passed, 29 skipped, 182 subtests`.
-- E2E: post-boundary latency `4/4 <=300s`, max около `25.42s`, gaps `0`,
-  source/routes `102/102`; Transition `345` valid atomic transitions/cards,
-  `399` eligible receipts, trading mutations `0`. Airport accounting:
+  identity `502/502 PROVEN`. Full suite `6501 passed, 29 skipped, 182 subtests`.
+- E2E: post-boundary latency `8/8 <=300s`, max около `155.35s`, gaps `0`,
+  source/routes `102/102`; Transition `349` valid atomic transitions/cards,
+  `403` eligible receipts, trading mutations `0`. Airport accounting:
   `39` proven settled positions, canonical realized PnL `1.81208278`, legacy
   epochs quarantined.
 - Оба deadman `PROVEN`; Server68 disk `83.928%`, rollover projection `85.225%`;
   Server174 executor active, `NRestarts=0`, 51 city, stale city/source `0`.
+- Финальный audit поймал новый disk warning Server174 `80.072%`: причиной
+  оказался приём нескольких GiB сохранённого cold evidence Server68. Evidence,
+  active `1611Z` и rollback `0920Z` не тронуты. Existing proof-gated pruner
+  удалил только `25,294` повторно SHA256-проверенных duplicates
+  (`450,039,813` bytes) из восьми старых inactive releases; unique сохранены,
+  все receipts recoverable. Disk снова ниже 80%. Audit/receipts:
+  `/opt/polymeteo_cold_archive/server174/operations/20260829T2005Z_inactive_release_dedup_v2`.
+- Server68 затем дал rollover projection `88.132%` при warning `88%`.
+  Active journals и 1.7-GiB historical rollback tree не тронуты. Тем же
+  proof-gated pruner удалены только `15,158` SHA256-identical files
+  (`295,340,181` bytes) из пяти старых 2026-08-17 inactive releases; unique,
+  active `1015Z` и свежие rollback releases сохранены. Recoverable receipts:
+  `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`.
+  Следующий natural deadman Server68 `PROVEN`: current `84.154%`, projection
+  `87.66%`, incidents `0`. Server174 также прошёл требуемые два clean cycle,
+  `PROVEN`, alert закрыт.
 - Fleet остаётся честно `BROKEN/RED` только из-за 24-hour OOM evidence window.
   Последний старый OOM `2026-08-29T15:18:15Z`; окно не сбрасывать, оно может
   стать доказанным только после `2026-08-30T15:18:15Z`.
@@ -36,7 +58,8 @@
   `/opt/weather-hunt/backups/20260829T1935Z_healthcheck_authority_v1`,
   `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`,
   `/opt/weather-hunt/backups/20260829T1947Z_integrity_classifier_v1`,
-  `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`.
+  `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`,
+  `/opt/weather-hunt/backups/20260829T1957Z_temperature_health_clock_v1`.
   Proof:
   `docs/SERVER68_HEALTHCHECK_AUTHORITY_AND_OBSERVER_TIMEOUT_V1_2026-08-29.md`.
   Строго не менять model, Transition semantics, exact-next, filters, sizing,
