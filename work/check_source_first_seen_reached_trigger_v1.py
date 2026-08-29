@@ -11,11 +11,12 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
 from pathlib import Path
+import re
 import sys
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -239,6 +240,54 @@ def _station_row(state: dict[str, Any], station: str) -> dict[str, Any]:
     return row if isinstance(row, dict) else {}
 
 
+def _metar_observed_at(
+    metar: dict[str, Any], *, first_seen_at_utc: datetime | None,
+) -> datetime | None:
+    """Recover the observation clock carried by the causal METAR row.
+
+    The executor parser can retain the canonical ``DDHHMMZ`` group while
+    leaving ``obs_dt`` null.  This is still source evidence, not fetch-time
+    inference: resolve that group against the already-proven first-seen clock
+    and choose the nearest matching calendar date.  Fail closed when neither
+    an ISO clock nor a canonical METAR clock exists.
+    """
+
+    for key in ("obs_dt", "observed_at_utc", "timestamp_utc", "valid_time_utc"):
+        direct = _time(metar.get(key))
+        if direct is not None:
+            return direct
+    if first_seen_at_utc is None:
+        return None
+    raw = str(metar.get("raw") or metar.get("_source_raw") or "")
+    match = re.search(r"(?:^|\s)(\d{2})(\d{2})(\d{2})Z(?:\s|$)", raw)
+    candidates: list[datetime] = []
+    if match:
+        day, hour, minute = (int(part) for part in match.groups())
+        for delta in range(-31, 32):
+            candidate_date = (first_seen_at_utc + timedelta(days=delta)).date()
+            if candidate_date.day != day:
+                continue
+            candidates.append(datetime(
+                candidate_date.year, candidate_date.month, candidate_date.day,
+                hour, minute, tzinfo=timezone.utc,
+            ))
+    else:
+        clock = re.fullmatch(
+            r"\s*(\d{1,2}):(\d{2})Z?\s*", str(metar.get("time_utc") or ""),
+        )
+        if clock:
+            hour, minute = (int(part) for part in clock.groups())
+            for delta in (-1, 0, 1):
+                candidate_date = (first_seen_at_utc + timedelta(days=delta)).date()
+                candidates.append(datetime(
+                    candidate_date.year, candidate_date.month, candidate_date.day,
+                    hour, minute, tzinfo=timezone.utc,
+                ))
+    if not candidates:
+        return None
+    return min(candidates, key=lambda value: abs(value - first_seen_at_utc))
+
+
 def _identity(row: dict[str, Any]) -> dict[str, Any]:
     metar = row.get("last_good_metar")
     metar = metar if isinstance(metar, dict) else {}
@@ -250,13 +299,16 @@ def _identity(row: dict[str, Any]) -> dict[str, Any]:
     first_seen = first_seen_by_id.get(observation_id)
     if not first_seen:
         first_seen = row.get("last_good_metar_first_seen_at")
+    first_seen_at_utc = _time(first_seen)
     return {
         "local_date": str(row.get("date") or ""),
         "day_max_c": _number(row.get("day_max")),
         "current_temp_c": _number(metar.get("temp_c")),
-        "observed_at_utc": _time(metar.get("obs_dt")),
+        "observed_at_utc": _metar_observed_at(
+            metar, first_seen_at_utc=first_seen_at_utc,
+        ),
         "source_observation_id": observation_id,
-        "source_first_seen_at_utc": _time(first_seen),
+        "source_first_seen_at_utc": first_seen_at_utc,
         "source_first_seen_status": str(
             row.get("last_good_metar_first_seen_status") or ""
         ),

@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "a3d6ec4dd02e902ef253b70363f553433948a23e58fceafd38b7bd2abb1f5bf8"
+      "sha256": "cd00f12831b7881e1a2b1c7b38a89c5259dd9f946b16f352c3b713a39865a0c7"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1943,7 +1943,7 @@
     },
     {
       "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "178d7038ed5b855cc038cf9e61e3dd1b0eb7f354719c61f31a154a815f0a5f7b"
+      "sha256": "d9c7fd84ff447f6e5b116a7a3654db3ac39ba0eef8e001892cd417d0e380340d"
     },
     {
       "path": "work/check_weather_active_code_syntax.py",

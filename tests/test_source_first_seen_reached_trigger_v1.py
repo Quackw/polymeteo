@@ -123,6 +123,40 @@ def test_invalid_first_seen_clock_does_not_trigger() -> None:
     )
 
 
+def test_null_obs_dt_uses_canonical_metar_clock_before_first_seen() -> None:
+    row = station_row(
+        station="UUWW",
+        observed="",
+        first_seen="2026-08-29T07:35:04+00:00",
+        observation_id="uuww-290730z-17c",
+        local_date="2026-08-29",
+        day_max=17.0,
+        current=17.0,
+    )
+    row["last_good_metar"].update({
+        "obs_dt": None,
+        "raw": "UUWW 290730Z 21003MPS CAVOK 17/12 Q1026 NOSIG",
+        "time_utc": "07:30Z",
+    })
+    candidates, diagnostics = trigger.find_trigger_candidates(
+        executor_state={"UUWW": row},
+        health_state={"UUWW": dict(row)},
+        ladder_state=ladder(
+            station="UUWW", local_date="2026-08-29", high=16.0,
+        ),
+        now_utc=datetime(2026, 8, 29, 7, 36, tzinfo=timezone.utc),
+        source_contract=source_contract(
+            station="UUWW", local_date="2026-08-29",
+        ),
+    )
+
+    assert diagnostics == []
+    assert len(candidates) == 1
+    assert candidates[0]["source_observed_at_utc"] == (
+        "2026-08-29T07:30:00+00:00"
+    )
+
+
 def test_adjacent_station_day_is_not_used_as_fallback() -> None:
     candidates, diagnostics = run(
         ladder_state=ladder(local_date="2026-08-22", high=31.0)
