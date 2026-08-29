@@ -1,5 +1,27 @@
 # Current Handoff
 
+## 2026-08-29 — Runtime topology identity closure, 16:22Z
+
+- A fresh Server68 audit found the already-running executor copy of
+  `polymarket_connection_hub.py` outside the supervisor identity manifest.
+  Its installed SHA256
+  `7c31184f60dd4121642d61bd16a3d48514ca9c216b9c54a3dc950c94dd69fd28`
+  is now pinned as an external entrypoint. This was identity-only: neither the
+  hub nor its supervisor was restarted, and runtime behavior was not replaced.
+- Deployment backup:
+  `/opt/weather-hunt/backups/topology-external-hub-identity-v1-20260829T162200Z`.
+  Fresh Server68 proof has runtime identity `495/495 PROVEN`, topology
+  `119 PROVEN`, `4 NO_EVIDENCE`, `0 BROKEN`, shared writers `0`, failed
+  last-run units `0`; paper health has no broken checks.
+- The fleet is still not green. Latest measured sample has `45` post-boundary
+  cards, `14 >300s`, delivery gaps `0`, identities/routes `102/102`. The
+  remaining dominant tail is before request creation. The `12` model-context
+  rows remain expected cold starts.
+- Server68 disk is about `86%`; projected rollover usage `88.046%` crosses the
+  `88%` warning threshold but remains below the `92%` critical threshold.
+  Do not truncate current-day journals. Any pre-rollover sealing must pass the
+  existing writer-lock and complete-projection proof contract.
+
 ## 2026-08-29 — Runtime resource stabilization checkpoint v3
 
 - Git implementation commit:

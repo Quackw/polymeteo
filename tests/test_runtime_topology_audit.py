@@ -1,4 +1,5 @@
 import hashlib
+import json
 from pathlib import Path
 
 from work.audit_runtime_topology import (
@@ -429,6 +430,20 @@ def test_canonical_supervisor_manifest_closes_all_declared_children() -> None:
     assert result["expected_entrypoints"] == 62
     assert result["matched_entrypoints"] == 62
     assert result["unresolved_literal_references"] == []
+
+
+def test_supervisor_manifest_pins_executor_connection_hub_runtime() -> None:
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((
+        root / "config/runtime_supervisor_entrypoints_manifest_v1.json"
+    ).read_text(encoding="utf-8"))
+    external = {
+        row["path"]: row["sha256"]
+        for row in manifest["services"]["weather-hunt.service"]["external_entrypoints"]
+    }
+    assert external["/opt/polymeteo_executor/scripts/polymarket_connection_hub.py"] == (
+        "7c31184f60dd4121642d61bd16a3d48514ca9c216b9c54a3dc950c94dd69fd28"
+    )
 
 
 def test_forward_score_consumes_v12_journal_without_claiming_writer_ownership() -> None:

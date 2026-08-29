@@ -1,6 +1,6 @@
 # Polymeteo — переходный handoff для нового чата, 2026-08-29
 
-## Runtime stabilization update — 16:15Z
+## Runtime stabilization update — 16:22Z
 
 - Implementation checkpoint is commit
   `3ea8618a7b60a341a78da57ac9a6905f972d6a9e` on
@@ -10,9 +10,15 @@
   canary scanned `0`; later natural cycles used about `1.2-1.5 CPU-s`, with no
   new OOM, no new entries and no live mutations. Runtime identity is
   `495/495 PROVEN`; topology has `0 BROKEN`; deadman is `PROVEN`.
-- Server68 disk is still about `85%`, but current projection is about `87.3%`
-  by UTC rollover, below warning. Do not truncate active current-day journals;
-  let the closed-day archiver handle rollover.
+- A later topology audit found only an identity-registration gap for the
+  already-running executor connection hub. Its exact installed SHA is now
+  pinned as an external supervisor entrypoint; no service was restarted and
+  no runtime behavior changed. Fresh identity is `495/495 PROVEN`; topology is
+  `119 PROVEN`, `4 NO_EVIDENCE`, `0 BROKEN`, shared writers `0`.
+- Server68 disk is about `86%`; current projection `88.046%` is just over the
+  `88%` warning boundary but below the `92%` critical boundary. Do not truncate
+  active current-day journals. Use only the existing proof-gated sealer or the
+  closed-day rollover archive.
 - Server174 disk duplicate debt was repaired using SHA256-retained-copy proof:
   `6.53 GB` pruned from inactive release `20260731T182500Z`, unique files kept,
   disk now about `74-75%`, deadman `PROVEN`. Audit/receipt live under
@@ -23,7 +29,7 @@
   active with `NRestarts=0`; synthetic production-function canary passed.
 - Full suite: `6481 passed, 29 skipped, 182 subtests passed`.
 - Do not call the whole fleet green: latest fleet health is still `BROKEN`
-  because `11/42` post-boundary cards exceed `300s`. Delivery gaps remain `0`;
+  because `14/45` post-boundary cards exceed `300s`. Delivery gaps remain `0`;
   exact request-to-event is short; the remaining tail is before request.
   Next work is a measured Server68 timer-storm/pre-request serialization
   repair. Do not change the model, Transition V2, exact-next, sizing, fees,

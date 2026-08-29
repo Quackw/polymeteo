@@ -22,6 +22,10 @@
       ],
       "external_entrypoints": [
         {
+          "path": "/opt/polymeteo_executor/scripts/polymarket_connection_hub.py",
+          "sha256": "7c31184f60dd4121642d61bd16a3d48514ca9c216b9c54a3dc950c94dd69fd28"
+        },
+        {
           "path": "/Users/mac/Documents/Codex/2026-06-19/conformal-tail-calibrator/outputs/conformal_tail_calibrator_min.py",
           "sha256": "9e6d46fa91f341823c5fdebe55bc79563545ce9a0a74d53bd2d15544e3251852"
         }

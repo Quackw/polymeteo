@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "fa11ab07c71adf76bf306a221c69ec8fad5655a6266b75e40daeaf0d0a8acae3"
+      "sha256": "81364ffafa28ccf3259c9d23e6b0a0a1560531ef939b39390e286c82ac552061"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -59,7 +59,7 @@
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "a520e26b1ab658d9ea9f10c8e945019cbf80344d0c6b8d8a08b87893c0d0f8bb"
+      "sha256": "ff76d5504c3593a15b1171dbe8a86af0febf5f896d7367340fb62324588a9889"
     },
     {
       "path": "config/server174_edge_lab_remote_compute_identity_v1.json",

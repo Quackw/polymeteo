@@ -126,7 +126,7 @@
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "a520e26b1ab658d9ea9f10c8e945019cbf80344d0c6b8d8a08b87893c0d0f8bb"
+      "sha256": "ff76d5504c3593a15b1171dbe8a86af0febf5f896d7367340fb62324588a9889"
     },
     {
       "path": "config/single_owner_lifecycle_v2.json",
