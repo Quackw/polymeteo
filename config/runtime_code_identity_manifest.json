@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "d39daa4905fb370c3449e8278a4f171737230efc9a69d2592e81beb677e12559"
+      "sha256": "cc17cca4a53977e4fc1d0d9d8382d676e0dab0e465e8d6783f3c063eecf41ac0"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1406,6 +1406,11 @@
       "installed_path": "/etc/tmpfiles.d/weather-station-max-jump-forward-cohort-v1.conf",
       "path": "deploy/tmpfiles/weather-station-max-jump-forward-cohort-v1.conf",
       "sha256": "d3e651d63a0cd14a9aad7d9d2fe62ae1f7a95d5cfd8ce47da110271d01c895aa"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-temperature-ladder-source-fast-path-v1.conf",
+      "path": "deploy/tmpfiles/weather-temperature-ladder-source-fast-path-v1.conf",
+      "sha256": "d833872c081913c5ae9884606e8aeb4e7e5aea9e17578f3e6939d067a2340a4f"
     },
     {
       "installed_path": "/etc/tmpfiles.d/weather-wu-intraday-station-observations.conf",

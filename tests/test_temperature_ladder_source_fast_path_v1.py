@@ -118,10 +118,15 @@ def test_fast_path_is_chained_from_noaa_collector_and_has_no_live_surface() -> N
         root / "deploy/systemd/weather-us-official-sources.service.d"
         / "75-temperature-ladder-source-fast-path-v1.conf"
     ).read_text()
+    tmpfiles = (
+        root
+        / "deploy/tmpfiles/weather-temperature-ladder-source-fast-path-v1.conf"
+    ).read_text()
     assert "OnSuccess=weather-temperature-ladder-source-fast-path-v1.service" in drop_in
     assert "capture_temperature_ladder_source_fast_path_v1.py" in service
     assert "temperature_ladder_books/state.json" in service
     assert "polymarket_connection_quote_cache.json" in service
+    assert "/opt/weather-hunt/new-chat/outputs/temperature_ladder_source_fast_path_v1" in tmpfiles
     assert "live_enabled" not in service
     assert "Telegram" not in service
     assert "orders" not in service.lower()

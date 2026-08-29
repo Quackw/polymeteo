@@ -164,6 +164,7 @@ SERVER68_SCHEDULER_CLOSURE = {
     "deploy/systemd/weather-temperature-ladder-source-fast-path-v1.service",
     "deploy/systemd/weather-station-max-jump-source-fast-bridge-v1.service",
     "deploy/systemd/weather-us-official-sources.service.d/75-temperature-ladder-source-fast-path-v1.conf",
+    "deploy/tmpfiles/weather-temperature-ladder-source-fast-path-v1.conf",
     "deploy/bin/pull_source_high_water_receipt.py",
     "deploy/systemd/weather-source-high-water-receipt-pull.service",
     "deploy/systemd/weather-source-high-water-receipt-pull.service.d/60-trigger.conf",
