@@ -106,7 +106,10 @@ def test_fast_bridge_and_full_bridge_share_one_lock_and_writer_paths() -> None:
     ):
         assert required in canonical
         assert required in fast_bridge
-    assert "temperature_ladder_source_fast_path_v1/weather_latest.json" in fast_bridge
+    assert (
+        "/opt/weather-hunt/state/server68/outputs/"
+        "temperature_ladder_source_fast_path_v1/weather_latest.json"
+    ) in fast_bridge
 
 
 def test_fast_path_is_chained_from_noaa_collector_and_has_no_live_surface() -> None:
@@ -126,7 +129,10 @@ def test_fast_path_is_chained_from_noaa_collector_and_has_no_live_surface() -> N
     assert "capture_temperature_ladder_source_fast_path_v1.py" in service
     assert "temperature_ladder_books/state.json" in service
     assert "polymarket_connection_quote_cache.json" in service
-    assert "/opt/weather-hunt/new-chat/outputs/temperature_ladder_source_fast_path_v1" in tmpfiles
+    assert (
+        "/opt/weather-hunt/state/server68/outputs/"
+        "temperature_ladder_source_fast_path_v1"
+    ) in tmpfiles
     assert "live_enabled" not in service
     assert "Telegram" not in service
     assert "orders" not in service.lower()
