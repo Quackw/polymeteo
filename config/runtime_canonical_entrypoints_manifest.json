@@ -1949,7 +1949,7 @@
     },
     {
       "path": "scripts/remote_source_lead_shadow_v1.py",
-      "sha256": "c703bc6a87430a41341de1b0f854664d377235282c29ae0c15faf05822497f3c"
+      "sha256": "34e59ab0b070de0cb11762df2b62b5abf29646f0a18120f84637244aed4ae627"
     },
     {
       "path": "scripts/resource_growth_radar.py",

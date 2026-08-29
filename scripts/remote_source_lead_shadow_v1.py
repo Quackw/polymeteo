@@ -134,6 +134,28 @@ def _add(archive: tarfile.TarFile, name: str, data: bytes) -> dict[str, Any]:
     return {"path": name, "bytes": len(data), "sha256": sha256_bytes(data)}
 
 
+def _snapshot_file(source: Path, target: Path) -> dict[str, Any]:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha256()
+    size = 0
+    with source.open("rb") as reader, target.open("wb") as writer:
+        for chunk in iter(lambda: reader.read(1024 * 1024), b""):
+            writer.write(chunk)
+            digest.update(chunk)
+            size += len(chunk)
+    return {"bytes": size, "sha256": digest.hexdigest()}
+
+
+def _add_path(archive: tarfile.TarFile, name: str, source: Path) -> None:
+    _safe(name)
+    info = tarfile.TarInfo(name)
+    info.size = source.stat().st_size
+    info.mode = 0o440
+    info.mtime = 0
+    with source.open("rb") as handle:
+        archive.addfile(info, handle)
+
+
 def build_request(
     repo: Path,
     destination: Path,
@@ -143,44 +165,46 @@ def build_request(
 ) -> dict[str, Any]:
     if set(inputs) != set(INPUT_NAMES):
         raise ValueError("SOURCE_LEAD_REQUEST_INPUT_SET_INVALID")
-    payloads: list[tuple[str, Path]] = []
+    sources: list[tuple[str, Path]] = []
     for relative in CODE_FILES:
         source = repo / relative
         if not source.is_file():
             raise FileNotFoundError(source)
-        payloads.append((f"code/{relative}", source))
+        sources.append((f"code/{relative}", source))
     for name in INPUT_NAMES:
         source = inputs[name]
         if not source.is_file():
             raise FileNotFoundError(source)
-        payloads.append((f"inputs/{name}", source))
-    core: dict[str, Any] = {
-        "schema_version": SCHEMA,
-        "task": TASK,
-        "boundary": BOUNDARY,
-        "created_at_utc": (now or datetime.now(timezone.utc)).replace(microsecond=0).isoformat(),
-        "safety": dict(SAFETY),
-        "files": [
-            {"path": name, "bytes": source.stat().st_size, "sha256": sha256_file(source)}
-            for name, source in payloads
-        ],
-    }
-    manifest = {**core, "request_id": canonical_id(core)}
+        sources.append((f"inputs/{name}", source))
     destination.parent.mkdir(parents=True, exist_ok=True)
-    incoming = destination.with_name(destination.name + ".incoming")
-    with tarfile.open(incoming, "w:gz", compresslevel=3) as archive:
-        expected = {row["path"]: row for row in manifest["files"]}
-        for name, source in payloads:
-            data = source.read_bytes()
-            row = expected[name]
-            if len(data) != row["bytes"] or sha256_bytes(data) != row["sha256"]:
-                raise ValueError(f"SOURCE_LEAD_REQUEST_INPUT_CHANGED:{name}")
-            _add(archive, name, data)
-            del data
-        _add(archive, "request.json", (
-            json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
-        ).encode())
-    os.replace(incoming, destination)
+    with tempfile.TemporaryDirectory(
+        prefix="source-lead-request-snapshot-", dir=destination.parent
+    ) as temporary:
+        snapshot_root = Path(temporary)
+        payloads: list[tuple[str, Path]] = []
+        files = []
+        for name, source in sources:
+            snapshot = snapshot_root / name
+            receipt = _snapshot_file(source, snapshot)
+            payloads.append((name, snapshot))
+            files.append({"path": name, **receipt})
+        core: dict[str, Any] = {
+            "schema_version": SCHEMA,
+            "task": TASK,
+            "boundary": BOUNDARY,
+            "created_at_utc": (now or datetime.now(timezone.utc)).replace(microsecond=0).isoformat(),
+            "safety": dict(SAFETY),
+            "files": files,
+        }
+        manifest = {**core, "request_id": canonical_id(core)}
+        incoming = destination.with_name(destination.name + ".incoming")
+        with tarfile.open(incoming, "w:gz", compresslevel=3) as archive:
+            for name, snapshot in payloads:
+                _add_path(archive, name, snapshot)
+            _add(archive, "request.json", (
+                json.dumps(manifest, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+            ).encode())
+        os.replace(incoming, destination)
     return {
         **manifest,
         "archive": {"bytes": destination.stat().st_size, "sha256": sha256_file(destination)},
