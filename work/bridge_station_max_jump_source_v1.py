@@ -472,6 +472,7 @@ def apply_exact_trigger_claim(
     trigger_claim_state: dict[str, Any],
     weather_generation_id: str,
     weather_captured_at_utc: str,
+    bridge_captured_at_utc: str | None = None,
 ) -> tuple[dict[str, Any], str]:
     """Carry a pre-ladder reached transition into its post-ladder row.
 
@@ -489,11 +490,27 @@ def apply_exact_trigger_claim(
     evidence = evidence if isinstance(evidence, dict) else {}
     station = str(row.get("icao") or "").upper()
     local_date = str(row.get("local_date") or "")
-    observation_id = str(evidence.get("high_water_source_observation_id") or "")
-    claim_key = f"{station}|{local_date}|{observation_id}"
     claims = trigger_claim_state.get("claims")
     claims = claims if isinstance(claims, dict) else {}
+    observation_id = str(evidence.get("high_water_source_observation_id") or "")
+    claim_key = f"{station}|{local_date}|{observation_id}"
     claim = claims.get(claim_key)
+    # Before the full ladder catches up, its row still names the previous
+    # observation.  Select one exact immutable pending claim by station/date
+    # and the row's retained high-water.  Ambiguity fails closed and the full
+    # ladder remains the fallback path.
+    retained = _number(evidence.get("retained_station_day_high_water_c"))
+    if not isinstance(claim, dict) and retained is not None:
+        pending = [
+            (key, value) for key, value in claims.items()
+            if isinstance(value, dict)
+            and str(value.get("station") or "").upper() == station
+            and str(value.get("local_date") or "") == local_date
+            and _number(value.get("canonical_ladder_high_water_c")) == retained
+            and (_number(value.get("source_high_water_c")) or retained) > retained
+        ]
+        if len(pending) == 1:
+            claim_key, claim = pending[0]
     if not isinstance(claim, dict):
         return row, "exact_trigger_claim_missing"
 
@@ -505,27 +522,35 @@ def apply_exact_trigger_claim(
     claim_observed = _time(claim.get("source_observed_at_utc"))
     previous_max = _number(claim.get("canonical_ladder_high_water_c"))
     source_high = _number(claim.get("source_high_water_c"))
-    retained = _number(evidence.get("retained_station_day_high_water_c"))
+    bridge_captured = _time(bridge_captured_at_utc or weather_captured_at_utc)
     if str(row.get("capture_generation_id") or "") != weather_generation_id:
         return row, "trigger_claim_weather_generation_mismatch"
     if str(claim.get("station") or "").upper() != station:
         return row, "trigger_claim_station_mismatch"
     if str(claim.get("local_date") or "") != local_date:
         return row, "trigger_claim_local_date_mismatch"
-    if str(claim.get("source_observation_id") or "") != observation_id:
+    claim_observation_id = str(claim.get("source_observation_id") or "")
+    if observation_id and retained == source_high and claim_observation_id != observation_id:
         return row, "trigger_claim_observation_id_mismatch"
     if previous_max is None or source_high is None or source_high <= previous_max:
         return row, "trigger_claim_transition_invalid"
-    if retained is None or retained != source_high:
+    if retained is None or retained not in {previous_max, source_high}:
         return row, "trigger_claim_high_water_mismatch"
     if (
         captured is None
         or claimed is None
         or first_seen is None
         or observed is None
-        or claim_first_seen != first_seen
-        or claim_observed != observed
-        or not observed <= first_seen <= claimed <= captured
+        or (
+            retained == source_high
+            and (
+                claim_first_seen != first_seen
+                or claim_observed != observed
+                or claimed > captured
+            )
+        )
+        or bridge_captured is None
+        or not observed <= claim_observed <= claim_first_seen <= claimed <= bridge_captured
     ):
         return row, "trigger_claim_causal_clock_mismatch"
 
@@ -534,6 +559,26 @@ def apply_exact_trigger_claim(
         "same_station_aviation_high_water_evidence"
     ]
     carried_evidence["previous_station_day_high_water_c"] = previous_max
+    carried_evidence["retained_station_day_high_water_c"] = source_high
+    carried_evidence["high_water_observation_utc"] = claim_observed.isoformat()
+    carried_evidence["high_water_first_seen_at_utc"] = claim_first_seen.isoformat()
+    carried_evidence["high_water_source_observation_id"] = claim_observation_id
+    carried_evidence["high_water_first_seen_status"] = "PROVEN"
+    carried_evidence["capture_utc"] = bridge_captured.isoformat()
+    sequence = [
+        value for value in carried_evidence.get("recent_observations_c") or []
+        if isinstance(value, dict)
+    ]
+    if not any(
+        str(value.get("observed_at_utc") or "") == claim_observed.isoformat()
+        for value in sequence
+    ):
+        sequence.append({
+            "observed_at_utc": claim_observed.isoformat(),
+            "temp_c": source_high,
+        })
+    carried_evidence["recent_observations_c"] = sequence
+    carried["captured_at_utc"] = bridge_captured.isoformat()
     carried_evidence["pre_ladder_trigger_claim"] = {
         "schema_version": TRIGGER_CLAIM_SCHEMA_VERSION,
         "claim_key": claim_key,
@@ -541,6 +586,7 @@ def apply_exact_trigger_claim(
         "previous_station_day_high_water_c": previous_max,
         "new_station_day_high_water_c": source_high,
         "weather_generation_id": weather_generation_id,
+        "fast_path": retained == previous_max,
         "decision_influence": False,
     }
     return carried, "exact_pre_ladder_trigger_claim_carried"
@@ -875,6 +921,7 @@ def run_cycle(
     wu_state_path: Path | None = None,
     hko_snapshot_path: Path | None = None,
 ) -> dict[str, Any]:
+    bridge_captured_at = datetime.now(timezone.utc).isoformat()
     payload = read_json(weather)
     previous = read_json(state_path)
     generation = str(payload.get("capture_generation_id") or "")
@@ -939,6 +986,7 @@ def run_cycle(
                     trigger_claim_state=trigger_claim_state,
                     weather_generation_id=generation,
                     weather_captured_at_utc=captured_at,
+                    bridge_captured_at_utc=bridge_captured_at,
                 )
             station = str(raw.get("icao") or "").upper()
             local_date = str(raw.get("local_date") or "")

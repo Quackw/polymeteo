@@ -354,7 +354,7 @@
     },
     {
       "path": "core/transition_canary_readiness_v2.py",
-      "sha256": "6b81dbca7ec2460bcc67fd85cc3ed944d8249e6a3fe0bf27cce7faec70c17cca"
+      "sha256": "e05065e02b01d3bc1e1a668c655718f67147565f9d9b2b27b403b28ea6e9921c"
     },
     {
       "path": "core/transition_dataset_adapters_v2.py",
@@ -1284,7 +1284,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-first-seen-reached-trigger-v1.service",
-      "sha256": "ef3c319c13bcede13ed48709f46898fbe74329acb981acf9954bea484082304c"
+      "sha256": "2818a0cfbd589bacd84c2cf5a28a9bf946f346765a055f2606a74b19734913c7"
     },
     {
       "path": "deploy/systemd/weather-source-lead-causal-model-v1.service",
@@ -2026,7 +2026,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "54b1fc8515d6447c0373ff4583c911e57a494cfe3d9c024cc9129bc30f0ee8a9"
+      "sha256": "a1cb63045fccaa582cc904ce216054ae437aa72beab350d30b4c383bf7e2051b"
     },
     {
       "path": "work/build_adaptive_minimum_receiver_paper_v1.py",
@@ -2622,7 +2622,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "d986faffaf70425712a2301303d5a12dc888b2123bdf8b5f040959d93a626689"
+      "sha256": "92395bad81f62aff6c82af898b48fd168bc2b1ff8a2da1f6a6c96aa6ce11f2f7"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",

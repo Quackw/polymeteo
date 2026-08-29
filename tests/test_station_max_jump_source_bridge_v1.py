@@ -181,6 +181,31 @@ def test_pre_ladder_trigger_claim_survives_canonical_high_water_update(
     assert request["pre_ladder_trigger_claim"]["decision_influence"] is False
 
 
+def test_pre_ladder_fast_path_emits_before_ladder_high_water_update(
+    tmp_path: Path,
+) -> None:
+    weather = tmp_path / "weather.json"
+    requests = tmp_path / "requests.jsonl"
+    claim_state = tmp_path / "claim.json"
+    write_weather(weather, [weather_row(previous=20.0, retained=20.0)])
+    write_trigger_claim(claim_state)
+
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=requests,
+        state_path=tmp_path / "state.json",
+        trigger_claim_state_path=claim_state,
+    )
+
+    assert result["emitted"] == 1
+    request = json.loads(requests.read_text().strip())
+    assert request["previous_max_native"] == 20.0
+    assert request["new_max_native"] == 21.0
+    assert request["source_observation_id"] == "metar-observation-21c"
+    assert request["pre_ladder_trigger_claim"]["fast_path"] is True
+    assert request["captured_at_utc"] >= request["pre_ladder_trigger_claim"]["claimed_at_utc"]
+
+
 def test_pre_ladder_trigger_claim_requires_exact_identity_and_clock(
     tmp_path: Path,
 ) -> None:

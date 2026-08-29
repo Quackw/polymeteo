@@ -173,6 +173,16 @@ def test_unicode_city_preserves_observer_bundle_identity() -> None:
 
 def test_card_exposes_source_to_decision_latency_without_changing_decision() -> None:
     value = executable_bundle()
+    value["causal_stage_timing"] = {
+        "request_created_at_utc": "2026-08-21T10:08:05Z",
+        "exact_event_resolved_at_utc": "2026-08-21T10:08:08Z",
+        "exact_token_resolved_at_utc": "2026-08-21T10:08:08Z",
+        "exact_book_fetch_completed_at_utc": "2026-08-21T10:08:09Z",
+        "exact_event_slug": "event-1",
+        "exact_token_id": "token-next",
+        "book_snapshot_sha256": "a" * 64,
+        "resolution_granularity": "combined_event_token_book_capture",
+    }
     scored = receipt(value)
     request = value["request"]
     request["source_first_seen_at_utc"] = "2026-08-21T10:08:00Z"
@@ -186,6 +196,14 @@ def test_card_exposes_source_to_decision_latency_without_changing_decision() -> 
     assert timing["source_first_seen_at_utc"] == "2026-08-21T10:08:00Z"
     assert timing["source_first_seen_to_decision_seconds"] == 150.0
     assert timing["latency_sla_status"] == "PROVEN"
+    assert timing["request_created_at_utc"] == "2026-08-21T10:08:05Z"
+    assert timing["exact_event_slug"] == "event-1"
+    assert timing["exact_token_id"] == "token-next"
+    assert timing["book_snapshot_sha256"] == "a" * 64
+    assert timing["source_first_seen_to_request_seconds"] == 5.0
+    assert timing["request_to_exact_event_seconds"] == 3.0
+    assert timing["exact_event_to_exact_token_seconds"] == 0.0
+    assert timing["exact_token_to_book_seconds"] == 1.0
 
 
 def test_card_propagates_fahrenheit_interval_route_boundary() -> None:

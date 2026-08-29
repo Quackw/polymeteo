@@ -517,12 +517,38 @@ def build_canary1_card(
     source_first_seen_at = request.get("source_first_seen_at_utc")
     atomic_book_at = role.get("captured_at_utc")
     decision_at = receipt.get("decision_at_utc")
+    exact_stages = _mapping(bundle.get("causal_stage_timing"))
     causal_timing = {
         "source_observed_at_utc": source_observed_at,
         "source_first_seen_at_utc": source_first_seen_at,
         "request_captured_at_utc": request.get("captured_at_utc"),
         "atomic_book_at_utc": atomic_book_at,
         "transition_decision_at_utc": decision_at,
+        "request_created_at_utc": exact_stages.get("request_created_at_utc"),
+        "exact_event_resolved_at_utc": exact_stages.get("exact_event_resolved_at_utc"),
+        "exact_token_resolved_at_utc": exact_stages.get("exact_token_resolved_at_utc"),
+        "exact_book_fetch_completed_at_utc": exact_stages.get(
+            "exact_book_fetch_completed_at_utc"
+        ),
+        "exact_event_slug": exact_stages.get("exact_event_slug"),
+        "exact_token_id": exact_stages.get("exact_token_id"),
+        "book_snapshot_sha256": exact_stages.get("book_snapshot_sha256"),
+        "resolution_granularity": exact_stages.get("resolution_granularity"),
+        "source_first_seen_to_request_seconds": _elapsed_seconds(
+            source_first_seen_at, exact_stages.get("request_created_at_utc"),
+        ),
+        "request_to_exact_event_seconds": _elapsed_seconds(
+            exact_stages.get("request_created_at_utc"),
+            exact_stages.get("exact_event_resolved_at_utc"),
+        ),
+        "exact_event_to_exact_token_seconds": _elapsed_seconds(
+            exact_stages.get("exact_event_resolved_at_utc"),
+            exact_stages.get("exact_token_resolved_at_utc"),
+        ),
+        "exact_token_to_book_seconds": _elapsed_seconds(
+            exact_stages.get("exact_token_resolved_at_utc"),
+            exact_stages.get("exact_book_fetch_completed_at_utc"),
+        ),
         "source_observation_to_book_seconds": _elapsed_seconds(
             source_observed_at, atomic_book_at,
         ),

@@ -10,6 +10,10 @@ Environment=PYTHONDONTWRITEBYTECODE=1
 StateDirectory=weather-source-first-seen-reached-trigger-v1
 StateDirectoryMode=0750
 ExecCondition=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/check_source_first_seen_reached_trigger_v1.py --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json --summary-only
+# First ask the existing canonical bridge to materialize this one immutable
+# claim.  The shared bridge lock/state/request journal preserve one writer.
+# The full ladder remains a non-blocking fallback and updates fleet context.
+ExecStart=/usr/bin/systemctl start weather-station-max-jump-source-bridge-v1.service
 ExecStart=/usr/bin/systemctl --no-block start weather-temperature-ladder-books.service
 Nice=0
 CPUQuota=50%

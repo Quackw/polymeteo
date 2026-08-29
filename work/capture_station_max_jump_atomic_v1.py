@@ -802,6 +802,18 @@ def process_request(
         status = "NO_EVIDENCE"
         reasons: list[str] = []
         city_context: dict[str, Any] = {}
+        causal_stage_timing: dict[str, Any] = {
+            "schema_version": "transition_exact_capture_stage_timing_v1",
+            "source_first_seen_at_utc": request.get("source_first_seen_at_utc"),
+            "source_claimed_at_utc": (
+                (request.get("pre_ladder_trigger_claim") or {}).get("claimed_at_utc")
+                if isinstance(request.get("pre_ladder_trigger_claim"), dict)
+                else None
+            ),
+            "request_created_at_utc": request.get("bridge_emitted_at_utc"),
+            "atomic_worker_received_at_utc": reference.isoformat(),
+            "decision_influence": False,
+        }
         for attempt_index in range(attempts):
             attempt_reference = reference if attempt_index == 0 else clock()
             if attempt_reference.tzinfo is None:
@@ -823,6 +835,7 @@ def process_request(
                 None,
                 None,
             )
+            capture_completed = clock().astimezone(timezone.utc)
             source = json.loads(
                 (books_dir / "latest.json").read_text(encoding="utf-8")
             )
@@ -853,6 +866,43 @@ def process_request(
             }
             atomic_json(capture_dir / "atomic.json", atomic)
             status, reasons, event = validate_atomic(atomic, request)
+            roles = (
+                event.get("ladder_roles")
+                if isinstance(event, dict) and isinstance(event.get("ladder_roles"), dict)
+                else {}
+            )
+            target_role = (
+                roles.get("higher_step_1_yes")
+                if isinstance(roles.get("higher_step_1_yes"), dict) else {}
+            )
+            causal_stage_timing.update({
+                "exact_capture_started_at_utc": attempt_reference.isoformat(),
+                "exact_book_fetch_completed_at_utc": capture_completed.isoformat(),
+                # Event lookup, token selection and book fetch are one
+                # bounded capture call.  We record the common completion
+                # clock instead of inventing finer timestamps the collector
+                # cannot independently prove.
+                "exact_event_resolved_at_utc": capture_completed.isoformat(),
+                "exact_token_resolved_at_utc": capture_completed.isoformat(),
+                "resolution_granularity": "combined_event_token_book_capture",
+                "exact_event_slug": (
+                    event.get("event_slug") or event.get("slug")
+                    if isinstance(event, dict) else None
+                ),
+                "exact_token_id": target_role.get("token_id"),
+                "book_snapshot_at_utc": (
+                    target_role.get("captured_at_utc")
+                    or target_role.get("book_timestamp")
+                ),
+                "book_snapshot_sha256": (
+                    hashlib.sha256(json.dumps(
+                        target_role, ensure_ascii=False, sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode("utf-8")).hexdigest()
+                    if target_role else None
+                ),
+                "validation_status": status,
+            })
             capture_attempts.append({
                 "attempt": attempt_index + 1,
                 "captured_at_utc": attempt_reference.isoformat(),
@@ -915,6 +965,7 @@ def process_request(
             "ladder_latest": source,
             "atomic_probability_passport": atomic,
             "request_source_binding": atomic.get("request_source_binding"),
+            "causal_stage_timing": causal_stage_timing,
             "peak_timing_snapshot": timing_snapshot,
             "city_passport_v2_context": city_context,
             "capture_attempts": capture_attempts,
@@ -967,6 +1018,7 @@ def process_request(
         "artifact": str(bundle_path),
         "artifact_compression": "gzip",
         "capture_attempt_count": len(capture_attempts),
+        "causal_stage_timing": causal_stage_timing,
         "request_attempt_history": request_attempt_history,
         "request_attempt_lineage_complete": lineage_complete,
         "first_valid_request_attempt": first_valid_request_attempt,

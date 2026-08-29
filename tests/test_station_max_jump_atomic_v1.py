@@ -144,6 +144,14 @@ def test_jump_request_builds_exact_four_role_atomic_artifact(tmp_path: Path) -> 
     assert bundle["peak_timing_snapshot"]["status"] == "PROVEN"
     assert bundle["peak_timing_snapshot"]["phase"] == "BEFORE_EXPECTED_WINDOW"
     assert bundle["peak_timing_snapshot"]["decision_influence"] is False
+    stages = bundle["causal_stage_timing"]
+    assert stages["schema_version"] == "transition_exact_capture_stage_timing_v1"
+    assert stages["request_created_at_utc"] is None
+    assert stages["exact_event_resolved_at_utc"]
+    assert stages["exact_token_resolved_at_utc"]
+    assert stages["exact_book_fetch_completed_at_utc"]
+    assert stages["book_snapshot_sha256"]
+    assert stages["decision_influence"] is False
     trigger = json.loads((tmp_path / "out" / "observer_trigger.json").read_text())
     assert trigger["schema_version"] == "station_max_jump_atomic_observer_trigger_v1"
     assert trigger["completed_bundles"][0]["request_id"] == request()["request_id"]
