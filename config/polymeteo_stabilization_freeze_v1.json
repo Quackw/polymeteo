@@ -131,7 +131,7 @@
     {"path": "core/transition_shadow_observer_v1.py", "category": "STRICT_AND_RESEARCH_OBSERVATION", "sha256": "461d3a65300bb2cafa699a8e776e143e1d8105fe53caa781a149812828cfe127"},
     {"path": "core/transition_shadow_probability_v1.py", "category": "STRICT_AND_COLD_START_RESEARCH_SCORING", "sha256": "bc7c0c17323d749e6b7317c657a69e49cfc30ed01592696f9725fb2b3e49b04b"},
     {"path": "work/build_transition_source_fleet_health_v1.py", "category": "SOURCE_AND_MODEL_CONTEXT_HEALTH", "sha256": "d23a255779d4a87fe58233d48508329cfc6609241012a739954abdf4c92d7c9d"},
-    {"path": "work/capture_station_max_jump_atomic_v1.py", "category": "ATOMIC_AUTHORITATIVE_SOURCE_AND_BOOK_BINDING", "sha256": "03461f652a0d587d3435c32df7344e5e04ecf13b1abb30e419a73d5bd7551e24"},
+    {"path": "work/capture_station_max_jump_atomic_v1.py", "category": "ATOMIC_AUTHORITATIVE_SOURCE_AND_BOOK_BINDING", "sha256": "3e21d813eec6569b6658a9a37e359665e8c14a79a9c806dd26d622c43f6d0a69"},
     {"path": "work/polymeteo_deadman_monitor.py", "category": "INFRASTRUCTURE_HEALTH_ONLY", "sha256": "32799f11ce6892bac79f0eb099452ca3f511490f4ff8dc9af527fab693f12bd9"},
     {"path": "work/run_transition_canary1_observer_v1.py", "category": "CAUSAL_DELIVERY", "sha256": "72c7e7f9b8678914cd20688afe344d37ca2f29d63e1a0fb55a38f2f2d915b9df"},
     {"path": "work/run_transition_natural_paper_bridge_v1.py", "category": "PAPER_ENTRY_RUNNER", "sha256": "f05e63a11c420c12c72acc86f2d93d613872e207f22c5660f655da0403177850"},

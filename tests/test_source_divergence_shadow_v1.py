@@ -5,7 +5,7 @@ from core.source_divergence_shadow_v1 import (
     advance_event, build_report, comparison_semantics, fast_source_identity, new_state,
     open_event, seal_state, source_identities, validate_state,
 )
-from work.run_source_divergence_shadow_v1 import capture, run
+from work.run_source_divergence_shadow_v1 import capture, compact_terminal_events, run
 
 
 def contract():
@@ -173,3 +173,37 @@ def test_pre_gap_event_is_not_counted_as_proof():
     }}, generated_at_utc="2026-08-25T15:10:00Z")
     assert report["event_count"] == 0
     assert report["diagnostic_event_count"] == 1
+
+
+def test_terminal_event_compaction_is_lossless_and_idempotent(tmp_path: Path):
+    books = [{"bucket": value, "token_id": str(value), "book_hash": str(value)}
+             for value in (36, 37, 38)]
+    event = open_event(
+        fast=fast(), authority=authority(), source_contract=source_contract(),
+        snapshots=books, opened_at_utc="2026-08-25T15:02:00Z",
+    )
+    event = advance_event(
+        event, authority(37), books, observed_at_utc="2026-08-25T15:06:00Z",
+    )
+    event = advance_event(
+        event, authority(37), books, observed_at_utc="2026-08-25T15:22:00Z",
+    )
+    assert event["post_confirmation_complete"] is True
+    original = json.loads(json.dumps(event))
+    state = {"events": {event["event_id"]: event}}
+
+    first = compact_terminal_events(state, tmp_path / "archive")
+    compact = state["events"][event["event_id"]]
+    archive = compact["terminal_event_archive"]
+
+    assert first["archived_terminal_events"] == 1
+    assert first["hot_state_bytes_removed"] >= 0
+    assert len(compact["snapshots"]) == 1
+    assert compact["snapshots"][0]["checkpoint"] == "FAST_OPEN"
+    assert archive["archived_snapshot_count"] == 2
+    import gzip
+    with gzip.open(archive["path"], "rt", encoding="utf-8") as handle:
+        assert json.load(handle) == original
+    second = compact_terminal_events(state, tmp_path / "archive")
+    assert second["archived_terminal_events"] == 0
+    assert second["already_compact_terminal_events"] == 1

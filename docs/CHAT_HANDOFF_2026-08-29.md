@@ -1,5 +1,30 @@
 # Polymeteo — переходный handoff для нового чата, 2026-08-29
 
+## Closure update — 17:55Z
+
+- Fahrenheit atomic mismatch закрыт interval-aware validation. Естественные
+  KORD и KAUS requests стали `PROVEN`, exact book около `3.45s/3.06s`, pending
+  queue вернулась к `0`.
+- Source-divergence C-контур сжат без потери evidence: hot state
+  `54.75MB -> 4.55MB`, natural cycle `472s / 42.8 CPU-s -> 19s / 1.893 CPU-s`,
+  report semantics равны, trading mutations `0`.
+- Boundary
+  `SERVER68_ATOMIC_INTERVAL_AND_C_COMPACTION_V1_20260829T173124Z`: первая
+  независимая карточка `1/1 <=300s`, source-to-book `164.427406s`, gaps `0`.
+  Runtime identity `495/495`, source identities/routes `102/102`.
+- Fleet всё ещё честно `BROKEN/RED`: единственный hard failure — topology
+  `NO_EVIDENCE` из-за обязательного 24-часового stability window после двух
+  исторических kernel OOM. Текущих failed units `0`; окно не сбрасывать.
+- Server68 deadman `PROVEN`, disk около `82.207%`, projection `83.537%`.
+  Ошибка retention-аудита с internal symlink dependency полностью откатана из
+  проверенного cold archive; последующие atomic/reprice/healthcheck успешны.
+- Финальный suite: `6486 passed, 29 skipped`. Следующий ремонт — измеряемый
+  `transition_v2_owner_blocked_shadow_v1`/full-journal C-контур. Строго не
+  менять model, Transition semantics, sizing, TP, owners, PnL, live, orders,
+  risk и Telegram.
+- Полное доказательство:
+  `docs/SERVER68_ATOMIC_INTERVAL_AND_C_COMPACTION_CLOSURE_V1_2026-08-29.md`.
+
 ## Atomic pending retry repair — 16:35Z
 
 - Boundary `ATOMIC_PENDING_RETRY_BOUND_V1_20260829T163356Z` keeps fresh exact

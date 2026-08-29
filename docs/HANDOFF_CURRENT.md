@@ -1,5 +1,34 @@
 # Current Handoff
 
+## 2026-08-29 — Atomic interval and source-divergence C-contour closure, 17:55Z
+
+- Fahrenheit strict atomic validation now uses reached market-interval
+  identity instead of invalid displayed-F/exact-C equality. Natural KORD and
+  KAUS requests are `PROVEN`; exact books arrived in about `3.45s` and `3.06s`,
+  pending returned to `0`, and paper-only safety remained intact.
+- The source-divergence terminal-event archive reduced hot state from
+  `54,751,698` to `4,549,400` bytes. A natural cycle fell from
+  `472s / 42.8 CPU-s` to `19s / 1.893 CPU-s` with equal report semantics and
+  trading mutations `0`.
+- New evidence boundary:
+  `SERVER68_ATOMIC_INTERVAL_AND_C_COMPACTION_V1_20260829T173124Z`. First fresh
+  natural card is `1/1 <=300s`, `source -> book = 164.427406s`, delivery and
+  bridge gaps `0`. Identity is `495/495`; identities/routes are `102/102`.
+- Fleet remains `BROKEN/RED` only because topology is `NO_EVIDENCE` while
+  atomic-probability-passport and natural-paper-bridge accumulate an honest
+  24-hour post-OOM stability window. Current failed units are `0`; do not reset
+  or bypass this evidence window.
+- Server68 deadman is `PROVEN`, disk about `82.207%`, rollover projection
+  `83.537%`. A retention audit briefly missed internal active-release symlinks;
+  the required rollback tree was restored completely from its verified cold
+  archive and subsequent atomic, reprice and healthcheck runs succeeded.
+- Final local suite: `6486 passed, 29 skipped`. Next measured C-contour is
+  `transition_v2_owner_blocked_shadow_v1`/full-journal re-read. Model,
+  Transition, sizing, TP, owners, PnL, live, orders, risk and Telegram remain
+  frozen.
+- Full proof:
+  `docs/SERVER68_ATOMIC_INTERVAL_AND_C_COMPACTION_CLOSURE_V1_2026-08-29.md`.
+
 ## 2026-08-29 — Atomic pending retry bound V1, 16:35Z
 
 - Boundary `ATOMIC_PENDING_RETRY_BOUND_V1_20260829T163356Z` removes redundant

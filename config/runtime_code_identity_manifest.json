@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "9168e4802d3da144184a879d328da2b4fbf947f563161600ca3c7fe72f19edde"
+      "sha256": "4c969c792e7e29b5af39635d3f9621f36067b0b8cf0f3b887b83a35098f2bd0d"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "05b0a5e4e93634d5c378f14f209bdb9063fa26069bc772c7f02c2785e79e2490"
+      "sha256": "18745cf98b5400b2b641f2741b1e9f92d81752159e0bfe7b3bab0c02c220f29f"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -99,7 +99,7 @@
     },
     {
       "path": "config/transition_v2_canary1_forward_boundary_v1.json",
-      "sha256": "ff7367f85f66631cf8085dcec68d32f2678ba318ffbc7de9cfacc496756279d8"
+      "sha256": "140a5408af7066670a196c02ff6535c2e3b1bde2e8a4d2be00b347ad7951b947"
     },
     {
       "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
@@ -960,7 +960,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.service",
       "path": "deploy/systemd/weather-source-divergence-shadow-v1.service",
-      "sha256": "e66ab435c58ed259ca658169573215c5464ca2eb3037ca4dd185e5e7025afe76"
+      "sha256": "abf60ec01e0371eee56966a267cfc9e4f28e1855c205eac3a740b432bb8952b7"
     },
     {
       "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.timer",
@@ -1915,7 +1915,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "03461f652a0d587d3435c32df7344e5e04ecf13b1abb30e419a73d5bd7551e24"
+      "sha256": "3e21d813eec6569b6658a9a37e359665e8c14a79a9c806dd26d622c43f6d0a69"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
@@ -2047,7 +2047,7 @@
     },
     {
       "path": "work/run_source_divergence_shadow_v1.py",
-      "sha256": "141a44ce4ee87845ecd3d1e11647501b4476d0940e504d4a06d0b406d3e423cf"
+      "sha256": "114d06b27e3d1430167b26f4bf231587fbd2f6651684f19e9fd8d14e917715cc"
     },
     {
       "path": "work/run_source_lead_causal_model_v1.py",
