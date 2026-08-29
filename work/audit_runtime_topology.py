@@ -54,6 +54,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "wu-intraday-station-observations",
             "source-shadow",
             "source-provenance",
+            "source-high-water-receipt",
             "context-shadow",
             "context-pull",
             "executor-state-pull",

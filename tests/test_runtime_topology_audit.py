@@ -117,6 +117,10 @@ def test_source_lead_remote_units_are_registered_observers() -> None:
     assert classify("weather-source-lead-remote-pull-v1.service") == "OBSERVER"
 
 
+def test_source_high_water_receipt_transport_is_registered_source() -> None:
+    assert classify("weather-source-high-water-receipt-pull.service") == "SOURCE"
+
+
 def test_reprice_selector_is_registered_as_observer() -> None:
     assert classify("weather-reprice-selector-v2.service") == "OBSERVER"
 
