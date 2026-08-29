@@ -52,6 +52,7 @@ def test_systemd_retention_is_low_priority_and_bounded() -> None:
         root / "deploy/systemd/polymeteo-source-lead-generation-retention-v1.timer"
     ).read_text(encoding="utf-8")
     assert "--keep 30 --apply" in service
+    assert "User=root" in service
     assert "Nice=19" in service
     assert "IOSchedulingClass=idle" in service
     assert "CPUQuota=20%" in service
