@@ -1,5 +1,37 @@
 # Current Handoff
 
+## 2026-08-29 — Checkpoint identity reconciliation and extended natural result
+
+- Canonical continuation branch is now
+  `codex/server68-resource-latency-v1`; its parent checkpoint is
+  `codex/missed-ledger-projection-v1` at
+  `ec17dcf60e6f1563cf244d7d7a930f71b7985261`. The stable handoff reference is
+  tag `checkpoint/polymeteo-2026-08-29-handoff-v2`; resolve the exact commit
+  from Git instead of embedding a cyclic self-hash in this file.
+- Fresh orientation at `14:46Z` proved Server68 as `daily_pnl` authority and
+  Server174 as `executor_health` authority/non-PnL compute owner.
+- Extended post-decouple natural sample at `14:43Z` has `10` strict measurable
+  cards: `6 <=300s`, `4 >300s`, max `443s`, delivery gaps `0`. The misses are
+  dominated by `source_first_seen -> request_created` up to `436.5s`; exact
+  request-to-event capture remained about `3-12s`. Natural latency acceptance
+  is therefore `CONTRADICTED`, not `2/2`.
+- Server68 is not healthy enough for the next offload: fleet health is
+  `RED / BROKEN`; topology is `BROKEN 118/123` because two Edge Lab transfer
+  units have failed last runs; healthcheck reflects broken paper evidence;
+  deadman reports projected disk `92.892%` by UTC rollover. CPU PSI remains
+  about `98%`, swap used about `1.4 GiB`.
+- Two memory-cgroup OOM events killed
+  `weather-atomic-probability-passport.service` and
+  `weather-transition-v2-natural-paper-bridge-v1.service`. Edge Lab request
+  also had transient SCP `255`; pull then failed closed on
+  `REMOTE_RESULT_REQUEST_ID_MISMATCH`. Server174 executor itself remained
+  active, `NRestarts=0`.
+- This reconciliation is documentation/Git only. Do not label the runtime
+  GREEN, clear failed units, activate another offload, or change model/trading
+  semantics until the resource, disk and immutable-transfer failures receive
+  a separate narrow repair and fresh natural proof.
+- Live, orders, risk and Telegram remain unchanged.
+
 ## 2026-08-29 — Source-trigger / full-ladder decouple V1
 
 - Boundary `SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_20260829T114800Z` убрала

@@ -3,7 +3,8 @@
 Дата установки: `2026-08-29`  
 Boundary: `SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_20260829T114800Z`  
 Режим: `PAPER/SHADOW ONLY`  
-Вердикт: `TECHNICAL PROVEN / NATURAL LATENCY 0 OF 2`
+Вердикт установки: `TECHNICAL PROVEN / NATURAL LATENCY 0 OF 2`
+Расширенный natural verdict: `CONTRADICTED`
 
 ## Причина
 
@@ -65,6 +66,25 @@ Natural acceptance после новой boundary: `0/2`. Требуются д�
 независимых station-day с delivery gaps `0`, exact identities и
 `source_first_seen -> exact book <=300s`. До этого следующий resource offload
 не активировать.
+
+## Расширенная natural-проверка 14:43Z
+
+Первоначальные `0/2` выше являются корректным состоянием в момент установки,
+но больше не являются текущим результатом. Read-only повторная проверка
+`latest.json` на Server68 нашла после boundary `11:48Z` десять строгих
+измеримых cards: `6 <=300s`, `4 >300s`, max `443s`, delivery gaps `0`.
+
+Нарушения: SAEZ `440s` и `354.133s`, OEJN `317s`, LEMD `443s`. Exact
+request-to-event часть во всей выборке оставалась короткой (`3.459-11.543s`),
+тогда как `source_first_seen -> request_created` вырос до `436.505s`.
+Следовательно, удаление event-driven full-ladder дублей доказанно сохранило
+writer topology, но само по себе не закрыло основной pre-request resource
+tail. Natural acceptance ремонта классифицируется `CONTRADICTED`.
+
+В том же свежем окне Server68 имел CPU PSI около `98%`, swap около `1.4 GiB`,
+два memory-cgroup OOM, четыре failed units и disk projection до `92.892%` к
+UTC rollover. Следующий offload запрещён до отдельного resource/disk/transfer
+ремонта и нового natural proof.
 
 ## Backup и rollback
 

@@ -26,7 +26,12 @@ python3 -B scripts/verify_runtime_orientation.py --surface executor_health
 - Server174 — bounded compute для forecast/shadow/research. Он публикует
   immutable generations с SHA256, которые Server68 проверяет и потребляет.
 - Shared writers: `0` по последней доказанной balance closure.
-- Текущая Git-ветка: `codex/missed-ledger-projection-v1`.
+- Текущая Git-ветка: `codex/server68-resource-latency-v1`.
+- Родительская переходная точка:
+  `codex/missed-ledger-projection-v1` / `ec17dcf60e6f1563cf244d7d7a930f71b7985261`.
+- Канонический checkpoint-tag после reconciliation:
+  `checkpoint/polymeteo-2026-08-29-handoff-v2`. Точный commit всегда получать
+  через `git rev-list -n 1 checkpoint/polymeteo-2026-08-29-handoff-v2`.
 - Canonical remote: `https://github.com/Quackw/polymeteo.git`.
 - Финальный hash переходного commit надо получать через `git rev-parse HEAD`;
   сам handoff намеренно не хранит циклическую ссылку на содержащий его commit.
@@ -87,9 +92,14 @@ python3 -B scripts/verify_runtime_orientation.py --surface executor_health
 `SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_20260829T114800Z`: два source-trigger
 unit больше не запускают полный 1,760-token ladder после canonical bridge.
 Full ladder остаётся на пятиминутном timer; exact atomic и request writer
-остаются единственными. Technical canary PROVEN, natural latency acceptance
-после новой boundary пока `0/2`. До двух новых natural station-day не
-активировать следующий offload. Proof:
+остаются единственными. Installation technical canary был `PROVEN`, но
+расширенная natural-выборка к `2026-08-29T14:43Z` опровергла latency
+acceptance: `10` строгих измеримых cards, `6 <=300s`, `4 >300s`, max `443s`,
+delivery gaps `0`. Главный хвост снова находится до request; exact capture
+после request остаётся коротким. Fleet health сейчас `RED / BROKEN`, topology
+`BROKEN`, а Server68 также зафиксировал два memory-cgroup OOM и критическую
+disk projection. Следующий offload не активировать до отдельного ремонта и
+нового natural proof. Proof:
 `docs/SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_2026-08-29.md`.
 
 Модель не менять. Нужен отдельный узкий resource/latency repair:
