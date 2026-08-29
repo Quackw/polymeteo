@@ -1,0 +1,25 @@
+[Unit]
+Description=Verify and publish immutable Source Lead result from Server174
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/request.tar.gz
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-source-lead-remote-pull-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-source-lead-remote-pull-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/remote_source_lead_shadow_v1.py pull --host 174.138.0.113 --user weather_compute --key /etc/weather-hunt/compute_worker_ed25519 --known-hosts /etc/weather-hunt/compute_known_hosts --remote-app /srv/weather-compute/app --remote-ready /srv/weather-compute/ready/source_lead_remote_v1.json --local-root /opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/staging --expected-archive /opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/request.tar.gz --max-age-seconds 180 --state-root /opt/weather-hunt/state/server68/outputs/source_lead_shadow_v1 --report-root /opt/weather-hunt/new-chat/outputs/source_lead_shadow_v1
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUQuota=15%
+MemoryMax=160M
+TimeoutStartSec=180
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/weather-hunt/compute_worker_ed25519 /etc/weather-hunt/compute_known_hosts /opt/weather-hunt/new-chat/scripts/remote_source_lead_shadow_v1.py /opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/request.tar.gz
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/staging /opt/weather-hunt/state/server68/outputs/source_lead_shadow_v1 /opt/weather-hunt/new-chat/outputs/source_lead_shadow_v1

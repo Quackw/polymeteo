@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Immutable Server68 -> Server174 Source Lead shadow compute canary.
+"""Immutable Server68 -> Server174 Source Lead shadow compute route.
 
 The worker may fetch fresh exact-token books, but it can only publish a
-checksum-sealed shadow result.  There is deliberately no canonical publish
-command: Server68 remains the sole owner of Source Lead state and all economy.
+checksum-sealed shadow generation. Server68 verifies every file and remains
+the sole writer of canonical Source Lead state; economy state is never writable.
 """
 from __future__ import annotations
 
@@ -75,6 +75,16 @@ RESULT_FILES = (
     "latest.json",
     "daily_latest.md",
 )
+PUBLISH_SAFETY = {
+    "server68_only": True,
+    "shadow_state_only": True,
+    "paper_state_write_allowed": False,
+    "pnl_accounting_influence": False,
+    "live_trading_allowed": False,
+    "orders_allowed": False,
+    "risk_influence": False,
+    "telegram_influence": False,
+}
 
 
 def utc_now() -> str:
@@ -318,12 +328,165 @@ def verify_result(manifest_path: Path, result_root: Path, expected_archive: Path
     return receipt
 
 
+def _ssh_options(key: Path, known_hosts: Path) -> list[str]:
+    return [
+        "-i", str(key), "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes",
+        "-o", f"UserKnownHostsFile={known_hosts}", "-o", "StrictHostKeyChecking=yes",
+    ]
+
+
+def push(archive: Path, host: str, user: str, key: Path,
+         known_hosts: Path, remote_path: str) -> None:
+    options = _ssh_options(key, known_hosts)
+    target = f"{user}@{host}"
+    subprocess.run(
+        ["scp", "-q", *options, str(archive), f"{target}:{remote_path}.incoming"],
+        check=True, timeout=180,
+    )
+    subprocess.run(
+        ["ssh", *options, target, "mv", f"{remote_path}.incoming", remote_path],
+        check=True, timeout=30,
+    )
+
+
+def pull(host: str, user: str, key: Path, known_hosts: Path, remote_app: str,
+         remote_ready: str, local_root: Path, expected_archive: Path,
+         *, max_age_seconds: int = 600) -> dict[str, Any]:
+    local_root.mkdir(parents=True, exist_ok=True)
+    options = _ssh_options(key, known_hosts)
+    target = f"{user}@{host}"
+    raw = subprocess.run(
+        ["ssh", *options, target, "cat", remote_ready], text=True,
+        capture_output=True, check=True, timeout=30,
+    ).stdout
+    manifest = json.loads(raw)
+    with tempfile.TemporaryDirectory(prefix="source-lead-pull-request-") as temporary:
+        request = extract_verified(expected_archive, Path(temporary))
+    if (
+        manifest.get("schema_version") != SCHEMA
+        or manifest.get("task") != TASK
+        or manifest.get("status") != "ready"
+        or manifest.get("safety") != SAFETY
+        or manifest.get("request_id") != request.get("request_id")
+    ):
+        raise ValueError("REMOTE_RESULT_MANIFEST_INVALID")
+    completed = datetime.fromisoformat(
+        str(manifest.get("completed_at_utc") or "").replace("Z", "+00:00")
+    )
+    if completed.tzinfo is None:
+        completed = completed.replace(tzinfo=timezone.utc)
+    age = (datetime.now(timezone.utc) - completed.astimezone(timezone.utc)).total_seconds()
+    if age < -60 or age > max_age_seconds:
+        raise ValueError(f"REMOTE_RESULT_STALE:{age:.0f}")
+    generation = str(manifest.get("generation") or "")
+    if not generation.startswith("source-lead-") or "/" in generation:
+        raise ValueError("REMOTE_RESULT_GENERATION_INVALID")
+    destination = local_root / "generations" / generation
+    destination.mkdir(parents=True, exist_ok=True)
+    seen = set()
+    for row in manifest.get("files") or []:
+        name = str(row.get("name") or "")
+        expected = f"source_lead_remote_canary_v1/generations/{generation}/{name}"
+        if name not in RESULT_FILES or name in seen or row.get("path") != expected:
+            raise ValueError(f"REMOTE_RESULT_FILE_INVALID:{name}")
+        with tempfile.TemporaryDirectory(prefix="source-lead-pull-", dir=local_root) as temporary:
+            staged = Path(temporary) / name
+            subprocess.run(
+                ["scp", "-q", *options, f"{target}:{remote_app}/{expected}", str(staged)],
+                check=True, timeout=180,
+            )
+            if staged.stat().st_size != int(row["bytes"]) or sha256_file(staged) != row["sha256"]:
+                raise ValueError(f"REMOTE_RESULT_HASH_MISMATCH:{name}")
+            shutil.copy2(staged, destination / name)
+        seen.add(name)
+    if seen != set(RESULT_FILES):
+        raise ValueError("REMOTE_RESULT_FILE_SET_INCOMPLETE")
+    atomic_json(local_root / "sync_status.json", {**manifest, "synced_at_utc": utc_now()})
+    return manifest
+
+
+def _append_unique(source: Path, destination: Path) -> int:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    known = set(destination.read_text(encoding="utf-8", errors="replace").splitlines()) \
+        if destination.exists() else set()
+    appended = 0
+    with destination.open("a", encoding="utf-8") as output:
+        for line in source.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line and line not in known:
+                output.write(line + "\n")
+                known.add(line)
+                appended += 1
+    return appended
+
+
+def publish(local_root: Path, state_root: Path, report_root: Path,
+            manifest: Mapping[str, Any]) -> dict[str, Any]:
+    generation = str(manifest.get("generation") or "")
+    if (
+        manifest.get("schema_version") != SCHEMA
+        or manifest.get("task") != TASK
+        or manifest.get("status") != "ready"
+        or manifest.get("safety") != SAFETY
+        or not generation.startswith("source-lead-")
+        or "/" in generation
+    ):
+        raise ValueError("SOURCE_LEAD_PUBLISH_MANIFEST_INVALID")
+    source_root = local_root / "generations" / generation
+    rows = {str(row.get("name")): row for row in manifest.get("files") or []}
+    if set(rows) != set(RESULT_FILES):
+        raise ValueError("SOURCE_LEAD_PUBLISH_FILE_SET_INVALID")
+    for name, row in rows.items():
+        source = source_root / name
+        if (
+            not source.is_file()
+            or source.stat().st_size != int(row.get("bytes") or -1)
+            or sha256_file(source) != row.get("sha256")
+        ):
+            raise ValueError(f"SOURCE_LEAD_PUBLISH_HASH_MISMATCH:{name}")
+    state = json.loads((source_root / "state.json").read_text(encoding="utf-8"))
+    report = json.loads((source_root / "latest.json").read_text(encoding="utf-8"))
+    if (
+        state.get("schema_version") != "source_lead_shadow_state_v1"
+        or report.get("schema_version") != "source_lead_shadow_report_v1"
+        or report.get("pnl_double_counted") != 0
+    ):
+        raise ValueError("SOURCE_LEAD_PUBLISH_RESULT_CONTRACT_INVALID")
+    receipt_path = local_root / "publish_receipt.json"
+    if receipt_path.exists():
+        previous = json.loads(receipt_path.read_text(encoding="utf-8"))
+        if previous.get("generation") == generation and previous.get("request_id") == manifest.get("request_id"):
+            return {**previous, "status": "unchanged", "journal_rows_appended": 0}
+    state_root.mkdir(parents=True, exist_ok=True)
+    report_root.mkdir(parents=True, exist_ok=True)
+    for source_name, destination in (
+        ("state.json", state_root / "state.json"),
+        ("latest.json", report_root / "latest.json"),
+        ("daily_latest.md", report_root / "daily_latest.md"),
+    ):
+        incoming = destination.with_name(destination.name + ".incoming")
+        shutil.copy2(source_root / source_name, incoming)
+        os.replace(incoming, destination)
+    appended = _append_unique(source_root / "receipts.jsonl", state_root / "receipts.jsonl")
+    appended += _append_unique(source_root / "lifecycle.jsonl", state_root / "lifecycle.jsonl")
+    receipt = {
+        "schema_version": SCHEMA, "status": "published", "generation": generation,
+        "request_id": manifest["request_id"], "published_at_utc": utc_now(),
+        "journal_rows_appended": appended, "publish_safety": dict(PUBLISH_SAFETY),
+        "compute_safety": dict(SAFETY), "files": [dict(rows[name]) for name in RESULT_FILES],
+    }
+    atomic_json(receipt_path, receipt)
+    return receipt
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     sub = parser.add_subparsers(dest="command", required=True)
     request = sub.add_parser("request")
     request.add_argument("--repo", type=Path, required=True)
     request.add_argument("--archive", type=Path, required=True)
+    request.add_argument("--push-host"); request.add_argument("--push-user")
+    request.add_argument("--push-key", type=Path); request.add_argument("--push-known-hosts", type=Path)
+    request.add_argument("--push-path")
     for name in INPUT_NAMES:
         request.add_argument("--" + name.replace("_", "-").removesuffix(".json").removesuffix(".jsonl"), type=Path, required=True)
     worker = sub.add_parser("compute")
@@ -335,6 +498,13 @@ def main() -> int:
     verify.add_argument("--manifest", type=Path, required=True)
     verify.add_argument("--result-root", type=Path, required=True)
     verify.add_argument("--expected-archive", type=Path, required=True)
+    pull_parser = sub.add_parser("pull")
+    pull_parser.add_argument("--host", required=True); pull_parser.add_argument("--user", required=True)
+    pull_parser.add_argument("--key", type=Path, required=True); pull_parser.add_argument("--known-hosts", type=Path, required=True)
+    pull_parser.add_argument("--remote-app", required=True); pull_parser.add_argument("--remote-ready", required=True)
+    pull_parser.add_argument("--local-root", type=Path, required=True); pull_parser.add_argument("--expected-archive", type=Path, required=True)
+    pull_parser.add_argument("--state-root", type=Path); pull_parser.add_argument("--report-root", type=Path)
+    pull_parser.add_argument("--max-age-seconds", type=int, default=600)
     args = parser.parse_args()
     if args.command == "request":
         values = vars(args)
@@ -343,10 +513,20 @@ def main() -> int:
             key = name.replace(".jsonl", "").replace(".json", "")
             inputs[name] = values[key]
         result = build_request(args.repo, args.archive, inputs)
+        if args.push_host:
+            push(args.archive, args.push_host, args.push_user, args.push_key, args.push_known_hosts, args.push_path)
     elif args.command == "compute":
         result = compute(args.archive, args.publish_root, args.ready, args.runtime_root)
-    else:
+    elif args.command == "verify":
         result = verify_result(args.manifest, args.result_root, args.expected_archive)
+    else:
+        result = pull(args.host, args.user, args.key, args.known_hosts, args.remote_app,
+                      args.remote_ready, args.local_root, args.expected_archive,
+                      max_age_seconds=args.max_age_seconds)
+        if args.state_root or args.report_root:
+            if not args.state_root or not args.report_root:
+                raise ValueError("SOURCE_LEAD_PUBLISH_ROOTS_INCOMPLETE")
+            result = publish(args.local_root, args.state_root, args.report_root, result)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 

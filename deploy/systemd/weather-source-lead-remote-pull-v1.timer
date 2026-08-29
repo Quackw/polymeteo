@@ -1,0 +1,11 @@
+[Unit]
+Description=Pull verified Source Lead remote generation every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:50
+AccuracySec=2s
+Persistent=true
+Unit=weather-source-lead-remote-pull-v1.service
+
+[Install]
+WantedBy=timers.target

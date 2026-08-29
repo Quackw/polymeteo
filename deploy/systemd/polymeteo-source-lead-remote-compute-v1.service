@@ -1,0 +1,26 @@
+[Unit]
+Description=Compute immutable Source Lead shadow generation on Server174
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/srv/weather-compute/incoming/source_lead_remote_v1/request.tar.gz
+
+[Service]
+Type=oneshot
+User=weather_compute
+WorkingDirectory=/opt/polymeteo_executor
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=polymeteo-source-lead-remote-compute-v1
+ExecStart=/usr/bin/flock --nonblock /run/polymeteo-source-lead-remote-compute-v1/runner.lock /usr/bin/python3 -B /opt/polymeteo_executor/scripts/remote_source_lead_shadow_v1.py compute --archive /srv/weather-compute/incoming/source_lead_remote_v1/request.tar.gz --publish-root /srv/weather-compute/app/source_lead_remote_canary_v1 --ready /srv/weather-compute/ready/source_lead_remote_v1.json --runtime-root /opt/polymeteo_executor/runtime/source_lead_remote_v1
+Nice=15
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+CPUQuota=50%
+MemoryMax=512M
+TimeoutStartSec=300
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/polymeteo_executor/scripts/remote_source_lead_shadow_v1.py /srv/weather-compute/incoming/source_lead_remote_v1/request.tar.gz
+ReadWritePaths=/srv/weather-compute/app/source_lead_remote_canary_v1 /srv/weather-compute/ready /opt/polymeteo_executor/runtime/source_lead_remote_v1

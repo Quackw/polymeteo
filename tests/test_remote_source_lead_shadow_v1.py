@@ -107,3 +107,45 @@ def test_verify_rejects_wrong_request(tmp_path: Path, monkeypatch) -> None:
     ready.write_text(json.dumps(manifest), encoding="utf-8")
     with pytest.raises(ValueError, match="REMOTE_RESULT_MANIFEST_INVALID"):
         remote.verify_result(ready, publish, archive)
+
+
+def test_server68_publish_is_hash_checked_and_idempotent(tmp_path: Path) -> None:
+    local = tmp_path / "staging"
+    generation = "source-lead-test-generation"
+    source = local / "generations" / generation
+    source.mkdir(parents=True)
+    payloads = {
+        "state.json": json.dumps({"schema_version": "source_lead_shadow_state_v1"}),
+        "receipts.jsonl": '{"receipt_id":"one"}\n',
+        "lifecycle.jsonl": '{"event_id":"one"}\n',
+        "latest.json": json.dumps({
+            "schema_version": "source_lead_shadow_report_v1", "pnl_double_counted": 0,
+        }),
+        "daily_latest.md": "# current\n",
+    }
+    files = []
+    for name, body in payloads.items():
+        path = source / name
+        path.write_text(body, encoding="utf-8")
+        files.append({
+            "name": name,
+            "path": f"source_lead_remote_canary_v1/generations/{generation}/{name}",
+            "bytes": path.stat().st_size,
+            "sha256": remote.sha256_file(path),
+        })
+    manifest = {
+        "schema_version": remote.SCHEMA, "task": remote.TASK, "status": "ready",
+        "generation": generation, "request_id": "request-one",
+        "safety": dict(remote.SAFETY), "files": files,
+    }
+    state_root = tmp_path / "canonical-state"
+    report_root = tmp_path / "canonical-report"
+    first = remote.publish(local, state_root, report_root, manifest)
+    second = remote.publish(local, state_root, report_root, manifest)
+    assert first["status"] == "published"
+    assert first["publish_safety"]["server68_only"] is True
+    assert second["status"] == "unchanged"
+    assert (state_root / "receipts.jsonl").read_text().count("receipt_id") == 1
+    assert (state_root / "lifecycle.jsonl").read_text().count("event_id") == 1
+    assert json.loads((state_root / "state.json").read_text())["schema_version"] == \
+        "source_lead_shadow_state_v1"
