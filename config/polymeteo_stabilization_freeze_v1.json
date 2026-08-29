@@ -113,6 +113,15 @@
       "historical_evidence_boundary_unchanged": true,
       "paper_state_rewritten": false,
       "model_or_economic_semantics_changed": false
+    },
+    {
+      "boundary_id": "OWNER_BLOCKED_LIFECYCLE_INCREMENTAL_PROJECTION_V1_20260829T182000Z",
+      "activated_at_utc": "2026-08-29T18:20:00Z",
+      "scope": "LIFECYCLE_DELIVERY_AND_TRUE_HEALTH_FAILURE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true,
+      "paper_state_rewritten": false,
+      "model_or_economic_semantics_changed": false
     }
   ],
   "evidence_targets": {

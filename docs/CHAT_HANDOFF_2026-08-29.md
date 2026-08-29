@@ -1,5 +1,27 @@
 # Polymeteo — переходный handoff для нового чата, 2026-08-29
 
+## Owner-blocked C-contour closure — 18:35Z
+
+- Full-journal reread в `transition_v2_owner_blocked_shadow_v1` закрыт
+  durable byte-offset projection. Baseline: `391,473` rows / `205.3 MB`,
+  `557s / 51.171 CPU-s`, `723 MB` swap. Natural catch-up: `660` rows,
+  `121s / 12.021 CPU-s`, `84.7 MB`, swap `0`, то есть CPU ниже примерно на
+  `76.5%`.
+- Offline replay дал byte-equal state и semantically equal report. Production
+  projection `PROVEN`; main owner/position/PnL и live-order mutations `0`.
+- Новая latency boundary:
+  `SERVER68_OWNER_BLOCKED_INCREMENTAL_PROJECTION_V1_20260829T183200Z`.
+  Старый CYYZ breach `363.062499s` сохранён в истории; новый cohort пока
+  `0` карточек, поэтому статус честно `NEEDS_EVIDENCE`, gaps `0`.
+- Identity `495/495 PROVEN`, source/routes `102/102`. Fleet остаётся RED только
+  из-за обязательного 24-hour post-OOM topology window. Failed units `0` на
+  обоих серверах, оба deadman `PROVEN`.
+- Full suite: `6488 passed, 29 skipped`. Rollback:
+  `/opt/weather-hunt/backups/owner-blocked-lifecycle-incremental-projection-v1-20260829T1822Z`.
+- Дальше: дождаться независимых natural cards после boundary и только затем
+  брать следующий отдельно измеренный C-контур. Model, Transition semantics,
+  sizing, TP, owners, PnL, live, orders, risk и Telegram не менять.
+
 ## Closure update — 17:55Z
 
 - Fahrenheit atomic mismatch закрыт interval-aware validation. Естественные

@@ -1524,7 +1524,7 @@
     },
     {
       "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.service",
-      "sha256": "c41567ca4fb73ad56e288edd162156e6dc8e3278d612478e48f720d9b7dba5ec"
+      "sha256": "583a5d4bc5de208f05f6bd5e450a7cc6c21bbffea5e6822ee8c81d62a76ba39d"
     },
     {
       "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.timer",
@@ -2798,7 +2798,7 @@
     },
     {
       "path": "work/run_transition_owner_blocked_shadow_v1.py",
-      "sha256": "b7b70a23c6533161d9697cee764264a1cf9737b2eb480437244529da1587d74d"
+      "sha256": "7af9baf46e4926e3e5d7c6d24cfcda723912a4be508f896979ad430f795c47e3"
     },
     {
       "path": "work/run_transition_shadow_observer_v1.py",

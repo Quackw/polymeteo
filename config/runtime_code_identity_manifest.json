@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "4c969c792e7e29b5af39635d3f9621f36067b0b8cf0f3b887b83a35098f2bd0d"
+      "sha256": "478c39dd6abd1ed66b46601e96cfc6c3b354fc3f135872bbc9a460afd1a04693"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "18745cf98b5400b2b641f2741b1e9f92d81752159e0bfe7b3bab0c02c220f29f"
+      "sha256": "715090920630cd329ae41d4f911e62c17e29793e9ceb8619d352af5e9f093561"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -99,7 +99,7 @@
     },
     {
       "path": "config/transition_v2_canary1_forward_boundary_v1.json",
-      "sha256": "140a5408af7066670a196c02ff6535c2e3b1bde2e8a4d2be00b347ad7951b947"
+      "sha256": "8ff0cc01c3f4b8f17c2636cb51e78da734ce76ceaf270bb30d0329c83cc88487"
     },
     {
       "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
@@ -1208,7 +1208,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-v1.service",
       "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.service",
-      "sha256": "c41567ca4fb73ad56e288edd162156e6dc8e3278d612478e48f720d9b7dba5ec"
+      "sha256": "583a5d4bc5de208f05f6bd5e450a7cc6c21bbffea5e6822ee8c81d62a76ba39d"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-v1.timer",
@@ -2079,7 +2079,7 @@
     },
     {
       "path": "work/run_transition_owner_blocked_shadow_v1.py",
-      "sha256": "b7b70a23c6533161d9697cee764264a1cf9737b2eb480437244529da1587d74d"
+      "sha256": "7af9baf46e4926e3e5d7c6d24cfcda723912a4be508f896979ad430f795c47e3"
     },
     {
       "path": "work/run_transition_shadow_observer_v1.py",

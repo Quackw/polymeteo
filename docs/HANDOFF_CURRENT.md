@@ -1,5 +1,34 @@
 # Current Handoff
 
+## 2026-08-29 — Owner-blocked lifecycle incremental projection, 18:35Z
+
+- The `transition_v2_owner_blocked_shadow_v1` full-journal C-contour is closed.
+  Before, each cycle reread `205,315,533` bytes / `391,473` rows and used
+  `557s / 51.171 CPU-s`, `128 MB` plus `723 MB` swap. The runner now consumes
+  only complete appended rows using a durable inode/device/byte-offset
+  projection with fail-closed rotation, truncation and partial-tail handling.
+- Offline production-snapshot rehearsal produced byte-equal state and a
+  semantically equal report. The scheduled natural catch-up scanned `660`
+  rows, used `121s / 12.021 CPU-s`, `84.7 MB`, swap `0`: about `76.5%` less CPU
+  and no swap. Main owner/position/PnL and live-order mutations stayed `0`.
+- New evidence-only latency boundary:
+  `SERVER68_OWNER_BLOCKED_INCREMENTAL_PROJECTION_V1_20260829T183200Z`.
+  Historical CYYZ `363.062499s` remains preserved; it was `357.393995s`
+  source-to-request and `5.668504s` request-to-book while the old heavy cycle
+  ran. The new cohort is currently `0` cards and therefore `NEEDS_EVIDENCE`,
+  with delivery and bridge gaps `0`.
+- Runtime identity is `495/495 PROVEN`; source identity/routes are `102/102`.
+  Fleet is still `BROKEN/RED` only for the honest 24-hour post-OOM topology
+  window. Server68 and Server174 deadmen are `PROVEN`; current failed units are
+  `0` on both. Full suite: `6488 passed, 29 skipped`.
+- Rollback:
+  `/opt/weather-hunt/backups/owner-blocked-lifecycle-incremental-projection-v1-20260829T1822Z`.
+  Full proof:
+  `docs/SERVER68_OWNER_BLOCKED_LIFECYCLE_INCREMENTAL_PROJECTION_V1_2026-08-29.md`.
+- Next: wait for independent natural post-boundary cards, then evaluate the
+  next separately proven C-contour. Model/economic/trading surfaces remain
+  frozen.
+
 ## 2026-08-29 — Atomic interval and source-divergence C-contour closure, 17:55Z
 
 - Fahrenheit strict atomic validation now uses reached market-interval

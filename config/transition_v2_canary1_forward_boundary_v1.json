@@ -3,12 +3,12 @@
   "boundary_id": "TRANSITION_MULTISTEP_DELIVERY_V1_20260828T042000Z",
   "activated_at_utc": "2026-08-28T04:20:00Z",
   "causal_latency_evaluation_boundary": {
-    "boundary_id": "SERVER68_ATOMIC_INTERVAL_AND_C_COMPACTION_V1_20260829T173124Z",
-    "activated_at_utc": "2026-08-29T17:31:24Z",
+    "boundary_id": "SERVER68_OWNER_BLOCKED_INCREMENTAL_PROJECTION_V1_20260829T183200Z",
+    "activated_at_utc": "2026-08-29T18:32:00Z",
     "basis": "source_first_seen_at_utc",
     "historical_breaches_preserved": true,
     "change_scope": "EVIDENCE_EVALUATION_ONLY",
-    "implementation_release": "20260829T173124Z_atomic_interval_and_source_divergence_compaction_v1"
+    "implementation_release": "20260829T183200Z_owner_blocked_lifecycle_incremental_projection_v1"
   },
   "scope": "READ_ONLY_NATURAL_CANARY1_COLLECTION",
   "historical_cases_counted": false,
