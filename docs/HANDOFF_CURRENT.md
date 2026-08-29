@@ -1,5 +1,39 @@
 # Current Handoff
 
+## 2026-08-29 — Healthcheck authority and observer-timeout closure, 19:42Z
+
+- Server68 legacy failed-unit tail is closed. The collector healthcheck now
+  owns observer-loop liveness; downstream paper/fleet verdicts remain visible
+  warnings and retain authority in their own artifacts/deadmen instead of
+  recursively triggering collector recovery.
+- A natural 30-second timeout in the derived execution-timing proof board was
+  separately observed to restart the whole observer. That one derived step is
+  now nonfatal warning evidence in both loops; unknown/combined failures,
+  source failures and stale loops remain fatal. Production-function canary:
+  known derived timeout `warning`, unknown required timeout `error`.
+- Post-repair healthchecks exit `0`; failed units `0`; topology is
+  `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`, monitor alarms `0`, shared writers
+  `0`; runtime identity `501/501 PROVEN`. Full suite: `6496 passed, 29 skipped,
+  182 subtests`.
+- E2E is intact: new natural latency cohort `4/4 <=300s`, max about `25.42s`,
+  gaps `0`, identities/routes `102/102`; Transition has `345` valid atomic
+  transitions/cards and `399` eligible shadow receipts, trading mutations `0`.
+  Canonical airport accounting retains `39` proven settled positions and
+  realized PnL `1.81208278`; legacy epochs remain quarantined.
+- Both deadmen are `PROVEN`. Server68 disk `83.928%`, projected `85.225%` by
+  rollover; Server174 executor active, `NRestarts=0`, `51` cities and no stale
+  city/source.
+- Fleet remains honestly `BROKEN/RED` only for the unchanged 24-hour OOM
+  stability gate. Latest retained OOM is `2026-08-29T15:18:15Z`; do not reset
+  the window before it expires naturally after `2026-08-30T15:18:15Z`.
+- Backups:
+  `/opt/weather-hunt/backups/20260829T1935Z_healthcheck_authority_v1` and
+  `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`.
+  Full proof:
+  `docs/SERVER68_HEALTHCHECK_AUTHORITY_AND_OBSERVER_TIMEOUT_V1_2026-08-29.md`.
+  Frozen: model, Transition semantics, exact-next, filters, sizing, fees, TP,
+  owners, positions, PnL, live, orders, risk and Telegram.
+
 ## 2026-08-29 — NOAA source→request fast path V1, 19:24Z
 
 - The pre-request latency repair is closed. A bounded source-only projection

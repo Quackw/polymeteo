@@ -1,5 +1,37 @@
 # Polymeteo — переходный handoff для нового чата, 2026-08-29
 
+## Healthcheck authority + observer-timeout closure — 19:42Z
+
+- Legacy failed-unit tail Server68 закрыт без false green. Healthcheck теперь
+  отвечает только за liveness двух observer-loop; paper/fleet `BROKEN` или
+  `NEEDS_EVIDENCE` остаётся явным warning и сохраняет собственную authority в
+  артефактах и deadman, но больше не вызывает рекурсивный collector recovery.
+- Отдельно пойман natural timeout derived
+  `build_execution_timing_proof_board` на 30s, ранее перезапускавший весь
+  observer. Только этот derived step переведён в warning; unknown/combined
+  failures, source failure и stale loop остаются fatal. Production canary:
+  derived timeout `warning`, unknown required timeout `error`.
+- Healthcheck canary и natural cycles exit `0`; failed units `0`; topology
+  `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`, alarms `0`, shared writers `0`;
+  identity `501/501 PROVEN`. Full suite `6496 passed, 29 skipped, 182 subtests`.
+- E2E: post-boundary latency `4/4 <=300s`, max около `25.42s`, gaps `0`,
+  source/routes `102/102`; Transition `345` valid atomic transitions/cards,
+  `399` eligible receipts, trading mutations `0`. Airport accounting:
+  `39` proven settled positions, canonical realized PnL `1.81208278`, legacy
+  epochs quarantined.
+- Оба deadman `PROVEN`; Server68 disk `83.928%`, rollover projection `85.225%`;
+  Server174 executor active, `NRestarts=0`, 51 city, stale city/source `0`.
+- Fleet остаётся честно `BROKEN/RED` только из-за 24-hour OOM evidence window.
+  Последний старый OOM `2026-08-29T15:18:15Z`; окно не сбрасывать, оно может
+  стать доказанным только после `2026-08-30T15:18:15Z`.
+- Rollback:
+  `/opt/weather-hunt/backups/20260829T1935Z_healthcheck_authority_v1`,
+  `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`.
+  Proof:
+  `docs/SERVER68_HEALTHCHECK_AUTHORITY_AND_OBSERVER_TIMEOUT_V1_2026-08-29.md`.
+  Строго не менять model, Transition semantics, exact-next, filters, sizing,
+  fees, TP, owners, positions, PnL, live, orders, risk и Telegram.
+
 ## NOAA source→request fast path closure — 19:24Z
 
 - Главный pre-request ремонт закрыт. Новый bounded source-only projection

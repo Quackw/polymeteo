@@ -110,6 +110,7 @@ def check(
     outputs: Path = OUTPUTS,
     *,
     include_paper_evidence: bool = True,
+    paper_evidence_warning_only: bool = False,
 ) -> tuple[list[str], list[str]]:
     problems: list[str] = []
     warnings: list[str] = []
@@ -151,22 +152,25 @@ def check(
     if not include_paper_evidence:
         return problems, warnings
 
+    evidence_findings = warnings if paper_evidence_warning_only else problems
     evidence_path = outputs / PAPER_EVIDENCE_HEALTH
     if not evidence_path.exists():
-        problems.append(f"{PAPER_EVIDENCE_HEALTH}:missing")
+        evidence_findings.append(f"{PAPER_EVIDENCE_HEALTH}:missing")
         return problems, warnings
     evidence_age = now - evidence_path.stat().st_mtime
     if evidence_age > max_age_sec:
-        problems.append(f"{PAPER_EVIDENCE_HEALTH}:stale:{evidence_age:.0f}s")
+        evidence_findings.append(f"{PAPER_EVIDENCE_HEALTH}:stale:{evidence_age:.0f}s")
         return problems, warnings
     try:
         evidence = json.loads(evidence_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
-        problems.append(f"{PAPER_EVIDENCE_HEALTH}:invalid_json:{type(exc).__name__}")
+        evidence_findings.append(
+            f"{PAPER_EVIDENCE_HEALTH}:invalid_json:{type(exc).__name__}"
+        )
         return problems, warnings
     evidence_status = str(evidence.get("overall_status", "")).lower()
     if evidence_status not in ACCEPTABLE_PAPER_EVIDENCE_STATUSES:
-        problems.append(
+        evidence_findings.append(
             f"{PAPER_EVIDENCE_HEALTH}:overall_status:{evidence_status or 'missing'}"
         )
     return problems, warnings
@@ -214,11 +218,27 @@ def main() -> int:
             "restart an otherwise fresh collector."
         ),
     )
+    parser.add_argument(
+        "--paper-evidence-warning-only",
+        action="store_true",
+        help=(
+            "Keep paper-evidence findings visible as warnings while using the "
+            "service exit status only for observer-loop liveness. The owned "
+            "paper-evidence health artifact and deadman retain alarm authority."
+        ),
+    )
     args = parser.parse_args()
+
+    if args.recovery_if_runtime_broken and args.paper_evidence_warning_only:
+        parser.error(
+            "--recovery-if-runtime-broken and --paper-evidence-warning-only "
+            "are mutually exclusive"
+        )
 
     observed, warnings = check(
         args.max_age_sec,
         include_paper_evidence=not args.recovery_if_runtime_broken,
+        paper_evidence_warning_only=args.paper_evidence_warning_only,
     )
     if args.recovery_if_runtime_broken:
         if observed:
@@ -234,7 +254,7 @@ def main() -> int:
         print("WARN transient status error; waiting for confirmation: " + ", ".join(observed))
         return 0
     if warnings:
-        print("WARN noncritical runtime evidence gaps: " + ", ".join(warnings))
+        print("WARN observer runtime is fresh; evidence alarms: " + ", ".join(warnings))
         return 0
     print("OK weather hunt loops and paper evidence health are fresh")
     return 0

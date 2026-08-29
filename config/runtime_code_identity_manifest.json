@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "d826dae962363159c38fad684c86f80003b324e390f97f9ae3c0ce5becb582c8"
+      "sha256": "214b949542b7130f6c6e152ffc13d66f4807e7f763c1f3442ea2d7486be12bc6"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -59,7 +59,7 @@
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "ff76d5504c3593a15b1171dbe8a86af0febf5f896d7367340fb62324588a9889"
+      "sha256": "b00ca535eee8c958f022611a03a1d01a5a26491dc85aeade9984c052928da074"
     },
     {
       "path": "config/server174_edge_lab_remote_compute_identity_v1.json",
@@ -357,7 +357,7 @@
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
-      "sha256": "db10efd37feeed5a7babde46640ef08f292fcc728b1b548b13b490dcd63ad638"
+      "sha256": "55caec6b7ce5a6aecd9026b493dc3f5ca75c15f4268f7eab9e9352ddb63e0126"
     },
     {
       "path": "deploy/bin/weather_hunt_supervisor.py",
@@ -677,6 +677,11 @@
       "installed_path": "/etc/systemd/system/weather-hunt-recover.service",
       "path": "deploy/systemd/weather-hunt-recover.service",
       "sha256": "105b0dbf70d5b08503a585235a524d6ea05aa7c08e940b6ba2f28da061b3e0d6"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-hunt-healthcheck.service.d/70-paper-evidence-warning-only.conf",
+      "path": "deploy/systemd/weather-hunt-healthcheck.service.d/70-paper-evidence-warning-only.conf",
+      "sha256": "b6ae0a5c3daae94a2414c14fba0ee7498569683d0e24bef621a2b7e0d9a95372"
     },
     {
       "installed_path": "/etc/systemd/system/weather-hunt.service",
@@ -1432,12 +1437,12 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/run_hot_city_watch_loop.py",
       "path": "runtime_snapshot/run_hot_city_watch_loop.py",
-      "sha256": "c8bd2dc0f05c3de38e6b5f7a8d1f60e1f39de45b637160911484909f0e2a5923"
+      "sha256": "31706c82b52c4c587c0f7646fbe68b9574250e5a09c6d871cb748889ec589846"
     },
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/run_live_preprint_pult_loop.py",
       "path": "runtime_snapshot/run_live_preprint_pult_loop.py",
-      "sha256": "19686a1dcbc977b513070eb881f3420f65417ab9969e29f3dd6a6e1a6369ba91"
+      "sha256": "21de5a0a9d520f05e62b6e7f1d751907e79ef96535e9044c06fa7a85517c140c"
     },
     {
       "path": "scripts/build_atomic_probability_passport.py",
@@ -2048,11 +2053,11 @@
     },
     {
       "path": "work/run_hot_city_watch_loop.py",
-      "sha256": "c8bd2dc0f05c3de38e6b5f7a8d1f60e1f39de45b637160911484909f0e2a5923"
+      "sha256": "31706c82b52c4c587c0f7646fbe68b9574250e5a09c6d871cb748889ec589846"
     },
     {
       "path": "work/run_live_preprint_pult_loop.py",
-      "sha256": "19686a1dcbc977b513070eb881f3420f65417ab9969e29f3dd6a6e1a6369ba91"
+      "sha256": "21de5a0a9d520f05e62b6e7f1d751907e79ef96535e9044c06fa7a85517c140c"
     },
     {
       "path": "work/run_new_tech_ensemble_shadow_v1.py",

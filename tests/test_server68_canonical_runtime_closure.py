@@ -33,6 +33,7 @@ SERVER68_CLOSURE = {
     "core/transition_shadow_observer_v1.py",
     "core/transition_shadow_probability_v1.py",
     "deploy/bin/run_b05_narrow_daily.py",
+    "deploy/bin/weather_hunt_freshness_guard.py",
     "forecast/normal_bucket_probabilities.py",
     "scripts/build_atomic_probability_passport.py",
     "scripts/build_station_model_run_matched_calibration_v1.py",
@@ -173,6 +174,7 @@ SERVER68_SCHEDULER_CLOSURE = {
     "deploy/systemd/weather-transition-source-fleet-health-v1.service",
     "deploy/systemd/weather-transition-source-fleet-health-v1.timer",
     "deploy/systemd/polymeteo-deadman-68.service",
+    "deploy/systemd/weather-hunt-healthcheck.service.d/70-paper-evidence-warning-only.conf",
     "deploy/systemd/weather-edge-lab.timer",
     "deploy/bin/run_serialized_weather_analysis.py",
 }
