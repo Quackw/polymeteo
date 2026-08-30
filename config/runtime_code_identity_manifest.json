@@ -2168,6 +2168,10 @@
       "sha256": "b45dc3bcd32cd5f488014107afb3f7a3af542ad850136579bf8fc6c845a58f1e"
     },
     {
+      "path": "core/all_city_source_fast_check_v1.py",
+      "sha256": "bb708e18d0963517866b6485ba427668f7c8472faa3224143d2c17bfbd0a5e15"
+    },
+    {
       "path": "work/run_noaa_direct_intake_v1.py",
       "sha256": "3682ba77719219f67182fedff73a242639dcbc7d5afd83d02e406267233679ed"
     },

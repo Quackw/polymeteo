@@ -127,3 +127,22 @@ def test_unit_defaults_to_shadow_without_trigger() -> None:
     assert "POLYMETEO_NOAA_DIRECT_INTAKE_MODE=shadow" in unit
     assert "OnSuccess=" not in unit
     assert "orders" not in unit.lower()
+
+
+def test_direct_intake_runtime_closure_is_manifested() -> None:
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads(
+        (root / "config/runtime_code_identity_manifest.json").read_text()
+    )
+    paths = {str(row.get("path") or "") for row in manifest["entries"]}
+    assert {
+        "core/all_city_source_fast_check_v1.py",
+        "core/noaa_direct_intake_v1.py",
+        "core/event_source_authority_v1.py",
+        "core/peak_timing_advisory.py",
+        "core/source_first_seen_clock_v1.py",
+        "work/run_noaa_direct_intake_v1.py",
+        "deploy/systemd/weather-noaa-direct-intake-v1.service",
+        "deploy/systemd/weather-noaa-direct-intake-v1.timer",
+        "deploy/systemd/weather-noaa-direct-intake-trigger-v1.service",
+    } <= paths
