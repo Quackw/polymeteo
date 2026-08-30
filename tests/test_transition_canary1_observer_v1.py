@@ -82,11 +82,73 @@ def test_canary1_systemd_is_separate_bounded_and_has_no_trading_authority() -> N
     assert "CPUWeight=800" in service
     assert "IOSchedulingClass=best-effort" in service
     assert "transition_v2_shadow_observer_v1/journal.jsonl" in path
+    assert "--incremental-state" in service
     for forbidden in (
         "operator_paper_portfolio", "owner_replacement", "--live",
         "telegram", "place-order", "risk",
     ):
         assert forbidden not in service.lower()
+
+
+def test_incremental_bundle_index_skips_unchanged_bundle_reads(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    bundle = executable_bundle()
+    capture = (
+        tmp_path / "captures" / bundle["request"]["request_id"]
+        / "evidence_bundle.json"
+    )
+    _write(capture, bundle)
+    scored = observe_bundle(
+        registry_with_value_policy(), profiles(), bundle,
+        recorded_at_utc="2026-08-21T10:11:00Z",
+    )
+    _write(tmp_path / "shadow.jsonl", scored)
+    for name, value in (
+        ("registry.json", registry_with_value_policy()),
+        ("execution.json", execution_contract()),
+        ("policy.json", value_policy()),
+        ("boundary.json", {
+            "schema_version": "transition_v2_canary1_forward_boundary_v1",
+            "boundary_id": "incremental-boundary",
+            "activated_at_utc": "2026-08-20T00:00:00Z",
+            "safety": {"decision_influence": False, "paper_entry_allowed": False},
+        }),
+    ):
+        _write(tmp_path / name, value)
+    kwargs = {
+        "bundle_roots": [tmp_path / "captures"],
+        "receipt_journal": tmp_path / "shadow.jsonl",
+        "registry_path": tmp_path / "registry.json",
+        "execution_contract_path": tmp_path / "execution.json",
+        "value_policy_path": tmp_path / "policy.json",
+        "boundary_path": tmp_path / "boundary.json",
+        "weather_journal_path": tmp_path / "weather.jsonl",
+        "card_journal_path": tmp_path / "cards.jsonl",
+        "report_path": tmp_path / "latest.json",
+        "incremental_state_path": tmp_path / "incremental.json",
+        "recorded_at_utc": "2026-08-21T10:12:00Z",
+    }
+    first = run(**kwargs)
+    assert first["bundle_index_cache_hits"] == 0
+    assert first["bundle_index_cache_misses"] == 1
+
+    import work.run_transition_canary1_observer_v1 as observer
+    original = observer.read_bundle
+    reads = []
+
+    def tracked(path: Path) -> dict:
+        reads.append(path)
+        return original(path)
+
+    monkeypatch.setattr(observer, "read_bundle", tracked)
+    second = run(**kwargs)
+    assert second["new_card_count"] == 0
+    assert second["bundle_index_cache_hits"] == 1
+    assert second["bundle_index_cache_misses"] == 0
+    assert reads == []
+    assert second["valid_atomic_transitions"] == first["valid_atomic_transitions"]
+    assert second["delivery_gaps"] == first["delivery_gaps"]
 
 
 def test_new_boundary_does_not_count_old_boundary_cards(tmp_path: Path) -> None:

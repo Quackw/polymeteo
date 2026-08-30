@@ -1508,7 +1508,7 @@
     },
     {
       "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.service",
-      "sha256": "604e67579ef6847cb79d9844f2553d644c87116e3dbf38f117fb2d0fd1999719"
+      "sha256": "78164dc2c6151071f3ca08f575f553e678380dff6d560a0aab17b017673e8aa8"
     },
     {
       "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.timer",
@@ -2810,7 +2810,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "72c7e7f9b8678914cd20688afe344d37ca2f29d63e1a0fb55a38f2f2d915b9df"
+      "sha256": "a8e21c555625b470101970aedc657dd6f3851043bab0370b4b5da778afedbe9b"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",

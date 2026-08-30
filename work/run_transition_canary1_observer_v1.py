@@ -31,6 +31,7 @@ from work.run_transition_shadow_observer_v1 import (
 
 
 REPORT_SCHEMA = "transition_v2_canary1_observer_report_v1"
+INCREMENTAL_STATE_SCHEMA = "transition_v2_canary1_incremental_state_v1"
 FAHRENHEIT_INTERVAL_ROUTE_BOUNDARY_ID = (
     "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z"
 )
@@ -54,6 +55,119 @@ def _card_rows(path: Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _load_incremental_state(
+    path: Path | None, *, boundary_id: str, boundary_utc: str,
+) -> dict[str, Any]:
+    if path is None or not path.exists():
+        return {}
+    try:
+        value = read_json(path)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return {}
+    if (
+        value.get("schema_version") != INCREMENTAL_STATE_SCHEMA
+        or value.get("forward_boundary_id") != boundary_id
+        or value.get("forward_boundary_utc") != boundary_utc
+        or not isinstance(value.get("bundle_index"), dict)
+    ):
+        return {}
+    return value
+
+
+def _index_atomic_bundles(
+    *, bundle_roots: Iterable[Path], boundary: dict[str, Any],
+    state_path: Path | None,
+) -> tuple[
+    list[Path], dict[str, Path], list[dict[str, Any]], int,
+    dict[str, Any], dict[Path, dict[str, Any]], int, int,
+]:
+    discovered = discover(
+        bundle_roots, source_mtime_after_utc=boundary["activated_at_utc"],
+    )
+    previous = _load_incremental_state(
+        state_path,
+        boundary_id=str(boundary.get("boundary_id") or ""),
+        boundary_utc=str(boundary.get("activated_at_utc") or ""),
+    )
+    previous_index = previous.get("bundle_index") or {}
+    current_index: dict[str, Any] = {}
+    fresh_bundles: dict[Path, dict[str, Any]] = {}
+    paths: list[Path] = []
+    by_request: dict[str, Path] = {}
+    valid_atomic_rows: list[dict[str, Any]] = []
+    excluded = 0
+    cache_hits = 0
+    cache_misses = 0
+    activated = parse_time(boundary.get("activated_at_utc"))
+    for path in discovered:
+        stat = path.stat()
+        key = str(path.resolve())
+        cached = previous_index.get(key)
+        if (
+            isinstance(cached, dict)
+            and cached.get("mtime_ns") == stat.st_mtime_ns
+            and cached.get("size_bytes") == stat.st_size
+        ):
+            row = cached
+            cache_hits += 1
+        else:
+            bundle = read_bundle(path)
+            fresh_bundles[path] = bundle
+            request = bundle.get("request") or {}
+            validation = bundle.get("validation") or {}
+            request_captured = parse_time(
+                request.get("request_captured_at_utc")
+                or request.get("captured_at_utc")
+            )
+            eligible = bool(
+                request_captured is not None
+                and activated is not None
+                and request_captured >= activated
+            )
+            valid_atomic_row = None
+            if (
+                eligible
+                and validation.get("status") == "PROVEN"
+                and not validation.get("reasons")
+                and request.get("transition_event_id")
+            ):
+                valid_atomic_row = {
+                    "transition_event_id": str(request.get("transition_event_id")),
+                    "source_request_id": str(request.get("request_id") or ""),
+                    "station": request.get("station"),
+                    "local_date": request.get("local_date"),
+                    "reached_temperature": request.get("reached_temperature"),
+                    "target_temperature": request.get("target_temperature"),
+                }
+            row = {
+                "mtime_ns": stat.st_mtime_ns,
+                "size_bytes": stat.st_size,
+                "eligible": eligible,
+                "lookup_request_id": path.parent.name,
+                "valid_atomic_row": valid_atomic_row,
+            }
+            cache_misses += 1
+        current_index[key] = row
+        if not row.get("eligible"):
+            excluded += 1
+            continue
+        paths.append(path)
+        by_request[str(row.get("lookup_request_id") or path.parent.name)] = path
+        valid_row = row.get("valid_atomic_row")
+        if isinstance(valid_row, dict):
+            valid_atomic_rows.append(valid_row)
+    state = {
+        "schema_version": INCREMENTAL_STATE_SCHEMA,
+        "forward_boundary_id": boundary.get("boundary_id"),
+        "forward_boundary_utc": boundary.get("activated_at_utc"),
+        "bundle_index": current_index,
+    }
+    return (
+        paths, by_request, valid_atomic_rows, excluded, state,
+        fresh_bundles, cache_hits, cache_misses,
+    )
+
+
 def run(
     *, bundle_roots: Iterable[Path], receipt_journal: Path,
     registry_path: Path, execution_contract_path: Path,
@@ -61,6 +175,7 @@ def run(
     weather_journal_path: Path, card_journal_path: Path, report_path: Path,
     recorded_at_utc: str | None = None,
     source_bridge_state_path: Path | None = None,
+    incremental_state_path: Path | None = None,
 ) -> dict[str, Any]:
     registry = read_json(registry_path)
     execution_contract = read_json(execution_contract_path)
@@ -83,25 +198,14 @@ def run(
         if row.get("status") in {"SCORED", "REJECTED"}
         and (parse_time(row.get("observer_recorded_at_utc")) or activated) >= activated
     ]
-    discovered_paths = discover(
-        bundle_roots, source_mtime_after_utc=boundary["activated_at_utc"],
+    (
+        paths, by_request, valid_atomic_rows,
+        atomic_bundles_excluded_by_request_boundary, incremental_state,
+        fresh_bundles, bundle_index_cache_hits, bundle_index_cache_misses,
+    ) = _index_atomic_bundles(
+        bundle_roots=bundle_roots, boundary=boundary,
+        state_path=incremental_state_path,
     )
-    paths: list[Path] = []
-    atomic_bundles_excluded_by_request_boundary = 0
-    for path in discovered_paths:
-        request = (read_bundle(path).get("request") or {})
-        request_captured = parse_time(
-            request.get("request_captured_at_utc")
-            or request.get("captured_at_utc")
-        )
-        # File mtime is only a discovery hint.  A pre-boundary request may be
-        # rewritten by a later validation cycle and must not become forward
-        # evidence merely because the bundle file is fresh.
-        if request_captured is None or request_captured < activated:
-            atomic_bundles_excluded_by_request_boundary += 1
-            continue
-        paths.append(path)
-    by_request = {path.parent.name: path for path in paths}
     previous_cards = _card_rows(card_journal_path)
     current_cards = [
         row for row in previous_cards
@@ -126,7 +230,7 @@ def run(
                 "reason_code": "CANARY1_SOURCE_BUNDLE_PATH_NOT_FOUND",
             })
             continue
-        bundle = read_bundle(path)
+        bundle = fresh_bundles.get(path) or read_bundle(path)
         adapted = adapt_station_max_jump_bundle(bundle)
         decisions = []
         try:
@@ -157,24 +261,6 @@ def run(
     all_cards = previous_cards + cards
     current_cards = current_cards + cards
     proven = [row for row in current_cards if row.get("status") == "PROVEN"]
-    valid_atomic_rows: list[dict[str, Any]] = []
-    for path in paths:
-        bundle = read_bundle(path)
-        request = bundle.get("request") or {}
-        validation = bundle.get("validation") or {}
-        if (
-            validation.get("status") == "PROVEN"
-            and not validation.get("reasons")
-            and request.get("transition_event_id")
-        ):
-            valid_atomic_rows.append({
-                "transition_event_id": str(request.get("transition_event_id")),
-                "source_request_id": str(request.get("request_id") or ""),
-                "station": request.get("station"),
-                "local_date": request.get("local_date"),
-                "reached_temperature": request.get("reached_temperature"),
-                "target_temperature": request.get("target_temperature"),
-            })
     valid_atomic = {
         row["transition_event_id"]: row for row in valid_atomic_rows
     }
@@ -286,6 +372,8 @@ def run(
         "atomic_bundles_excluded_by_request_boundary": (
             atomic_bundles_excluded_by_request_boundary
         ),
+        "bundle_index_cache_hits": bundle_index_cache_hits,
+        "bundle_index_cache_misses": bundle_index_cache_misses,
         "transition_requests_created": len(request_ids & set(valid_atomic)),
         "transition_cards_created": len(card_ids & set(valid_atomic)),
         "delivery_gaps": len(delivery_gaps),
@@ -352,6 +440,12 @@ def run(
         },
     }
     atomic_json(report_path, report)
+    if incremental_state_path is not None:
+        incremental_state["updated_at_utc"] = recorded
+        incremental_state["bundle_count"] = len(
+            incremental_state.get("bundle_index") or {}
+        )
+        atomic_json(incremental_state_path, incremental_state)
     return report
 
 
@@ -367,6 +461,7 @@ def main() -> int:
     parser.add_argument("--card-journal", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--source-bridge-state", type=Path)
+    parser.add_argument("--incremental-state", type=Path)
     parser.add_argument("--recorded-at-utc")
     args = parser.parse_args()
     report = run(
@@ -377,6 +472,7 @@ def main() -> int:
         card_journal_path=args.card_journal, report_path=args.report,
         recorded_at_utc=args.recorded_at_utc,
         source_bridge_state_path=args.source_bridge_state,
+        incremental_state_path=args.incremental_state,
     )
     print(json.dumps({
         "new_card_count": report["new_card_count"],
