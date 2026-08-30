@@ -1,5 +1,27 @@
 # Current Handoff
 
+## 2026-08-30 — Source receipt fast path decoupled from Temperature Ladder
+
+- Active Server68 release:
+  `20260830T0804Z_receipt_fast_path_ladder_decouple_v1`; rollback is
+  `20260830T0757Z_lossless_receipt_queue_v1`.
+- The immutable receipt path no longer waits for the background Temperature
+  Ladder to repeat its previous high water. Raw METAR `DDHHMMZ` now takes
+  precedence over a conflicting rounded executor `obs_dt`.
+- Two post-release natural events (UUWW and FACT) both produced request and an
+  explicit card: `SILENT_DROP=0`, bridge/canary delivery gaps `0`, semantic
+  comparison `5/5 MATCH`, mismatch `0`.
+- `source_first_seen -> request` is now `11.66–12.28s`; first exact token/book
+  snapshots were `21.02–30.52s`. Strict validated book latency is not yet
+  fully closed: UUWW required retries and reached `194.70s`; card observation
+  also remains delayed under Server68 CPU pressure.
+- Full suite: `6523 passed`, `29 skipped`, `182` subtests. Runtime identity is
+  `503/503 PROVEN`, shared writers `0`. Model/Transition/sizing/TP/owners/PnL
+  are unchanged; both canaries ended explicit `PARTIAL / NO_EVIDENCE` with no
+  paper entry.
+- Verdict is `PARTIAL`; do not start Stage 2 implicitly. Proof:
+  `docs/SOURCE_RECEIPT_FAST_PATH_LADDER_DECOUPLE_V1_2026-08-30.md`.
+
 ## 2026-08-30 — Edge Lab fail-open V1, 07:27Z
 
 - Edge Lab is now fully asynchronous and fail-open relative to the Server68
