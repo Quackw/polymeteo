@@ -95,6 +95,7 @@ def main() -> int:
         atomic_json(args.receipt, plan)
     else:
         plan["status"] = "DRY_RUN"
+        atomic_json(args.receipt, plan)
     print(json.dumps(plan, sort_keys=True))
     return 0
 

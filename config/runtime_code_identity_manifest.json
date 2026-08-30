@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "fe99aa8fe36f29a298279ac745fb3d0f058f0cbe3e540fd4aa1ebed332ccaea9"
+      "sha256": "183a80dbd8db6c6a304a4ab9f19492916fa240641fc1750bceaa5261724c4f97"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -99,7 +99,7 @@
     },
     {
       "path": "config/transition_v2_canary1_forward_boundary_v1.json",
-      "sha256": "bee38a06eda93d6bc76f389a13140da34a055eec4455fd1efefa417bccfb47e8"
+      "sha256": "837a941eed3d6f5508f5f5baaa677cfee43b28a8ae6a863cf7bef4204f724966"
     },
     {
       "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
@@ -2199,7 +2199,7 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/scripts/prune_edge_lab_generations_v1.py",
       "path": "scripts/prune_edge_lab_generations_v1.py",
-      "sha256": "4cddff2f3df604eeff88011d7c1ce0832d158a01a1f6d4a5ce6b70256eab65a2"
+      "sha256": "d5f15e97cef170b59ed9dc9049b103f2293f77f0a0e4d2aabef98bb204e7c2f7"
     },
     {
       "installed_path": "/opt/weather-hunt/new-chat/scripts/prune_source_lead_generations_v1.py",

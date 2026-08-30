@@ -1,0 +1,24 @@
+[Unit]
+Description=Bound immutable Edge Lab generations on Server174
+After=polymeteo-edge-lab-remote-compute-v1.service
+ConditionPathExists=/srv/weather-compute/ready/edge_lab_remote_v1.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/polymeteo_executor
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=polymeteo-edge-lab-generation-retention-v1
+ExecStart=/usr/bin/flock --nonblock /run/polymeteo-edge-lab-generation-retention-v1/runner.lock /usr/bin/python3 -B /opt/polymeteo_executor/scripts/prune_edge_lab_generations_v1.py --root /srv/weather-compute/app/edge_lab_remote_v1/generations --ready /srv/weather-compute/ready/edge_lab_remote_v1.json --receipt /opt/polymeteo_executor/runtime/edge_lab_remote_v1/retention_latest.json --keep 8 --apply
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=128M
+TimeoutStartSec=300
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/polymeteo_executor/scripts/prune_edge_lab_generations_v1.py /srv/weather-compute/ready/edge_lab_remote_v1.json
+ReadWritePaths=/srv/weather-compute/app/edge_lab_remote_v1/generations /opt/polymeteo_executor/runtime/edge_lab_remote_v1
