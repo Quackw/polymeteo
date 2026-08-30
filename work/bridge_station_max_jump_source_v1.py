@@ -969,6 +969,43 @@ def _request_rows_by_id(path: Path) -> dict[str, dict[str, Any]]:
     return rows
 
 
+def claimed_source_receipts(
+    *, trigger_claim_state: dict[str, Any], receipt_dir: Path | None,
+    single_receipt: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Load every immutable receipt referenced by the durable claim queue.
+
+    A collector batch may contain several station transitions. ``latest.json``
+    represents only one and is not a lossless queue. The durable claims carry
+    each immutable ``source_receipt_id``; the canonical bridge resolves those
+    IDs without introducing another writer.
+    """
+
+    by_id: dict[str, dict[str, Any]] = {}
+    claims = trigger_claim_state.get("claims")
+    claims = claims if isinstance(claims, dict) else {}
+    if receipt_dir is not None:
+        ordered_claims = sorted(
+            (row for row in claims.values() if isinstance(row, dict)),
+            key=lambda row: (
+                str(row.get("claimed_at_utc") or ""),
+                str(row.get("source_receipt_id") or ""),
+            ),
+        )
+        for claim in ordered_claims:
+            receipt_id = str(claim.get("source_receipt_id") or "")
+            if not receipt_id or receipt_id in by_id:
+                continue
+            receipt = read_json(receipt_dir / f"{receipt_id}.json")
+            if str(receipt.get("receipt_id") or "") == receipt_id:
+                by_id[receipt_id] = receipt
+    if isinstance(single_receipt, dict) and single_receipt:
+        receipt_id = str(single_receipt.get("receipt_id") or "")
+        if receipt_id:
+            by_id.setdefault(receipt_id, single_receipt)
+    return list(by_id.values())
+
+
 def build_requests_from_source_receipt(
     *, receipt: dict[str, Any], trigger_claim_state: dict[str, Any],
     weather_payload: dict[str, Any], source_contract: dict[str, Any],
@@ -1172,6 +1209,7 @@ def run_cycle(
     wu_state_path: Path | None = None,
     hko_snapshot_path: Path | None = None,
     source_receipt_path: Path | None = None,
+    source_receipt_dir_path: Path | None = None,
     fast_path_state_path: Path | None = None,
     fast_path_mode: str = "off",
 ) -> dict[str, Any]:
@@ -1188,6 +1226,11 @@ def run_cycle(
     wu_state = read_json(wu_state_path) if wu_state_path else {}
     hko_snapshot = read_json(hko_snapshot_path) if hko_snapshot_path else {}
     source_receipt = read_json(source_receipt_path) if source_receipt_path else {}
+    source_receipts = claimed_source_receipts(
+        trigger_claim_state=trigger_claim_state,
+        receipt_dir=source_receipt_dir_path,
+        single_receipt=source_receipt,
+    )
     fast_path_state = (
         read_json(fast_path_state_path) if fast_path_state_path else {}
     )
@@ -1223,60 +1266,69 @@ def run_cycle(
     }
     direct_requests: list[dict[str, Any]] = []
     fast_path_reason = "fast_path_off"
-    if fast_path_mode in {"shadow", "active"} and source_receipt:
-        direct_requests, fast_path_reason = build_requests_from_source_receipt(
-            receipt=source_receipt,
-            trigger_claim_state=trigger_claim_state,
-            weather_payload=payload,
-            source_contract=source_contract or {},
-            captured_at_utc=bridge_captured_at,
-        )
+    if fast_path_mode in {"shadow", "active"} and source_receipts:
+        reason_counts: dict[str, int] = {}
         existing_requests = _request_rows_by_id(requests)
-        for direct in direct_requests:
-            request_id = str(direct.get("request_id") or "")
-            projection = _semantic_request_projection(direct)
-            fast_candidates[request_id] = {
-                "request_id": request_id,
-                "receipt_id": source_receipt.get("receipt_id"),
-                "created_at_utc": bridge_captured_at,
-                "projection": projection,
-                "mode": fast_path_mode,
-                "decision_influence": False,
-            }
-            old = existing_requests.get(request_id)
-            if old is not None:
-                old_projection = _semantic_request_projection(old)
-                match = projection == old_projection
-                fast_comparisons[request_id] = {
+        for receipt in source_receipts:
+            receipt_requests, reason = build_requests_from_source_receipt(
+                receipt=receipt,
+                trigger_claim_state=trigger_claim_state,
+                weather_payload=payload,
+                source_contract=source_contract or {},
+                captured_at_utc=bridge_captured_at,
+            )
+            reason_counts[reason] = reason_counts.get(reason, 0) + 1
+            direct_requests.extend(receipt_requests)
+            for direct in receipt_requests:
+                request_id = str(direct.get("request_id") or "")
+                projection = _semantic_request_projection(direct)
+                fast_candidates[request_id] = {
                     "request_id": request_id,
-                    "status": "MATCH" if match else "MISMATCH",
-                    "compared_at_utc": bridge_captured_at,
-                    "fast_projection_sha256": _sha256(projection),
-                    "ladder_projection_sha256": _sha256(old_projection),
+                    "receipt_id": receipt.get("receipt_id"),
+                    "created_at_utc": bridge_captured_at,
+                    "projection": projection,
+                    "mode": fast_path_mode,
                     "decision_influence": False,
                 }
-                if not match:
+                old = existing_requests.get(request_id)
+                if old is not None:
+                    old_projection = _semantic_request_projection(old)
+                    match = projection == old_projection
+                    fast_comparisons[request_id] = {
+                        "request_id": request_id,
+                        "status": "MATCH" if match else "MISMATCH",
+                        "compared_at_utc": bridge_captured_at,
+                        "fast_projection_sha256": _sha256(projection),
+                        "ladder_projection_sha256": _sha256(old_projection),
+                        "decision_influence": False,
+                    }
+                    if not match:
+                        diagnostics.append({
+                            "station": direct.get("station"),
+                            "local_date": direct.get("local_date"),
+                            "status": "NO_EVIDENCE",
+                            "reason": "fast_path_ladder_semantic_mismatch",
+                            "request_id": request_id,
+                        })
+                        continue
+                if fast_path_mode == "active" and request_id not in emitted_ids:
+                    requests_to_append.append(direct)
+                    emitted_ids.add(request_id)
+                    emitted_transition_ids.add(str(
+                        direct.get("transition_event_id") or request_id
+                    ))
                     diagnostics.append({
                         "station": direct.get("station"),
                         "local_date": direct.get("local_date"),
-                        "status": "NO_EVIDENCE",
-                        "reason": "fast_path_ladder_semantic_mismatch",
+                        "status": "REQUEST_EMITTED",
+                        "reason": "immutable_source_receipt_fast_path",
                         "request_id": request_id,
                     })
-                    continue
-            if fast_path_mode == "active" and request_id not in emitted_ids:
-                requests_to_append.append(direct)
-                emitted_ids.add(request_id)
-                emitted_transition_ids.add(str(
-                    direct.get("transition_event_id") or request_id
-                ))
-                diagnostics.append({
-                    "station": direct.get("station"),
-                    "local_date": direct.get("local_date"),
-                    "status": "REQUEST_EMITTED",
-                    "reason": "immutable_source_receipt_fast_path",
-                    "request_id": request_id,
-                })
+        fast_path_reason = ",".join(
+            f"{reason}:{count}" for reason, count in sorted(reason_counts.items())
+        )
+    elif fast_path_mode in {"shadow", "active"}:
+        fast_path_reason = "fast_path_claimed_receipts_missing"
     source_transition_candidates_observed = 0
     authoritative_high_water_advances_observed = 0
     unsupported_transition_observations = 0
@@ -1609,6 +1661,7 @@ def run_cycle(
         "fast_path_mode": fast_path_mode,
         "fast_path_reason": fast_path_reason,
         "fast_path_direct_candidates": len(direct_requests),
+        "fast_path_receipts_loaded": len(source_receipts),
         "intake_delivery_gap_rows": intake_delivery_gaps[-50:],
         "noaa_station_days_seen": len(noaa_station_days_seen),
         "celsius_station_days_seen": len(celsius_station_days_seen),
@@ -1648,6 +1701,7 @@ def run_cycle(
         "fast_path_mode": fast_path_mode,
         "fast_path_reason": fast_path_reason,
         "fast_path_direct_candidates": len(direct_requests),
+        "fast_path_receipts_loaded": len(source_receipts),
         "diagnostics": diagnostics,
         "safety": dict(SAFETY),
     }
@@ -1676,6 +1730,7 @@ def run_until_claim_queue_quiet(
     wu_state_path: Path | None = None,
     hko_snapshot_path: Path | None = None,
     source_receipt_path: Path | None = None,
+    source_receipt_dir_path: Path | None = None,
     fast_path_state_path: Path | None = None,
     fast_path_mode: str = "off",
     quiet_checks: int = 2,
@@ -1703,6 +1758,7 @@ def run_until_claim_queue_quiet(
             wu_state_path=wu_state_path,
             hko_snapshot_path=hko_snapshot_path,
             source_receipt_path=source_receipt_path,
+            source_receipt_dir_path=source_receipt_dir_path,
             fast_path_state_path=fast_path_state_path,
             fast_path_mode=fast_path_mode,
         )
@@ -1745,6 +1801,7 @@ def main() -> int:
     parser.add_argument(
         "--source-receipt", type=Path, default=DEFAULT_SOURCE_RECEIPT,
     )
+    parser.add_argument("--source-receipt-dir", type=Path)
     parser.add_argument(
         "--fast-path-state", type=Path, default=DEFAULT_FAST_PATH_STATE,
     )
@@ -1762,6 +1819,7 @@ def main() -> int:
         wu_state_path=args.wu_state,
         hko_snapshot_path=args.hko_snapshot,
         source_receipt_path=args.source_receipt,
+        source_receipt_dir_path=args.source_receipt_dir,
         fast_path_state_path=args.fast_path_state,
         fast_path_mode=args.fast_path_mode,
     ), ensure_ascii=False, indent=2, sort_keys=True))

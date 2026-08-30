@@ -1352,7 +1352,7 @@
     },
     {
       "path": "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
-      "sha256": "2d948cdae644d0410db7e382a779e66d931f750587af9c78855275a195b8032f"
+      "sha256": "279d0823eb6594bc7fc6620655134f0c2dd019d5d2accdb0779a61633db3b0c5"
     },
     {
       "path": "deploy/systemd/weather-station-max-jump-source-fast-bridge-v1.service",
@@ -2050,7 +2050,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "353484fbf9e2713a386d2a42cb1a92f6f0580a7cb664ce40e821a8fdaef4b82b"
+      "sha256": "db50af91bcc834d92ee54f251f2cb84ad6ef98c1bc88210eea8cba904c826f28"
     },
     {
       "path": "work/build_adaptive_minimum_receiver_paper_v1.py",

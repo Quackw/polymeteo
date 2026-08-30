@@ -390,6 +390,100 @@ def test_receipt_active_mode_emits_once_from_same_canonical_writer(tmp_path: Pat
     )
 
 
+def test_active_bridge_drains_every_immutable_receipt_in_claim_queue(
+    tmp_path: Path,
+) -> None:
+    contract = source_contract(station="UUWW", local_date="2026-08-21")
+    authority, _ = bridge.exact_event_source_authority(
+        contract, station="UUWW", local_date="2026-08-21",
+    )
+    assert authority is not None
+    weather = tmp_path / "weather.json"
+    write_weather(weather, [weather_row(previous=20.0, retained=20.0)])
+    receipt_dir = tmp_path / "receipts"
+    receipt_dir.mkdir()
+    claims: dict[str, dict] = {}
+    for reached, observed_minute in ((21.0, 30), (22.0, 31)):
+        previous = reached - 1.0
+        observation_id = f"metar-observation-{int(reached)}c"
+        first_seen = f"2026-08-21T09:{observed_minute + 1:02d}:05+00:00"
+        persisted = f"2026-08-21T09:{observed_minute + 1:02d}:06+00:00"
+        observed = f"2026-08-21T09:{observed_minute:02d}:00+00:00"
+        observation = {
+            "icao": "UUWW", "temp_c": reached,
+            "raw": f"UUWW receipt {int(reached)}C",
+        }
+        identity = {
+            "station": "UUWW",
+            "local_date": "2026-08-21",
+            "previous_max_c": previous,
+            "new_max_c": reached,
+            "source_observation_id": observation_id,
+            "source_first_seen_at_utc": first_seen,
+            "source_persisted_at_utc": persisted,
+        }
+        receipt_id = bridge._sha256(identity)
+        receipt = {
+            "schema_version": "source_high_water_receipt_v1",
+            "receipt_id": receipt_id,
+            **identity,
+            "provider": "metar_noaa",
+            "source_first_seen_status": "PROVEN",
+            "source_observation": observation,
+            "source_observation_sha256": bridge._sha256(observation),
+            "safety": {
+                "paper_only": True, "decision_influence": False,
+                "orders_sent": False, "live_changed": False,
+                "risk_changed": False, "telegram_sent": False,
+            },
+        }
+        (receipt_dir / f"{receipt_id}.json").write_text(json.dumps(receipt))
+        claims[f"UUWW|2026-08-21|{observation_id}"] = {
+            "station": "UUWW",
+            "local_date": "2026-08-21",
+            "source_observation_id": observation_id,
+            "source_first_seen_at_utc": first_seen,
+            "source_observed_at_utc": observed,
+            "source_high_water_c": reached,
+            "canonical_ladder_high_water_c": previous,
+            "claimed_at_utc": f"2026-08-21T09:{observed_minute + 1:02d}:07+00:00",
+            "source_receipt_id": receipt_id,
+            "event_source_authority": authority,
+            "decision_influence": False,
+        }
+    claim_path = tmp_path / "claims.json"
+    claim_path.write_text(json.dumps({
+        "schema_version": bridge.TRIGGER_CLAIM_SCHEMA_VERSION,
+        "claims": claims,
+    }))
+    contract_path = tmp_path / "contract.json"
+    contract_path.write_text(json.dumps(contract))
+    requests = tmp_path / "requests.jsonl"
+
+    first = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=tmp_path / "state.json",
+        trigger_claim_state_path=claim_path, source_contract_path=contract_path,
+        source_receipt_path=None, source_receipt_dir_path=receipt_dir,
+        fast_path_state_path=tmp_path / "fast.json", fast_path_mode="active",
+    )
+    second = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=tmp_path / "state.json",
+        trigger_claim_state_path=claim_path, source_contract_path=contract_path,
+        source_receipt_path=None, source_receipt_dir_path=receipt_dir,
+        fast_path_state_path=tmp_path / "fast.json", fast_path_mode="active",
+    )
+
+    rows = [json.loads(line) for line in requests.read_text().splitlines()]
+    assert first["fast_path_receipts_loaded"] == 2
+    assert first["fast_path_direct_candidates"] == 2
+    assert first["emitted"] == 2
+    assert second["emitted"] == 0
+    assert len({row["request_id"] for row in rows}) == 2
+    assert [(row["reached_temperature"], row["target_temperature"]) for row in rows] == [
+        (21.0, 22.0), (22.0, 23.0),
+    ]
+
+
 def test_canonical_bridge_drains_claim_arriving_while_worker_is_active(
     tmp_path: Path, monkeypatch,
 ) -> None:
@@ -992,6 +1086,8 @@ def test_systemd_bridge_is_post_generation_and_observation_only() -> None:
     assert "wu_intraday_station_observations/state.json" in service
     assert "hko_official_temperature_latest.json" in service
     assert "noaa_direct_intake_v1/latest.json" in service
+    assert "--source-receipt-dir" in service
+    assert "noaa_direct_intake_v1/receipts" in service
     assert "source_high_water_receipt_v1/latest.json" not in service
     assert "--fast-path-mode active" in service
     assert "fast_path_state.json" in service

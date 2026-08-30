@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "9e107086e36f65bccb22df4ae23de3de9d9c664224b3e608ce484968c4635873"
+      "sha256": "c7b0b53647a8301ade70bbaac9819ab6f427f58ba9f8ec68b2096181e8a4d5f5"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1047,7 +1047,7 @@
     },
     {
       "path": "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
-      "sha256": "2d948cdae644d0410db7e382a779e66d931f750587af9c78855275a195b8032f",
+      "sha256": "279d0823eb6594bc7fc6620655134f0c2dd019d5d2accdb0779a61633db3b0c5",
       "installed_path": "/etc/systemd/system/weather-station-max-jump-source-bridge-v1.service"
     },
     {
@@ -1548,7 +1548,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "353484fbf9e2713a386d2a42cb1a92f6f0580a7cb664ce40e821a8fdaef4b82b"
+      "sha256": "db50af91bcc834d92ee54f251f2cb84ad6ef98c1bc88210eea8cba904c826f28"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",
