@@ -1,5 +1,37 @@
 # Current Handoff
 
+## 2026-08-30 — Current latency boundary closed; Server174 Edge Lab retention
+
+- Commit `a0efd736` and active Server68 release
+  `20260830T1415Z_latency_boundary_v1` close the stale latency alarm without
+  weakening the five-minute SLA. The canonical post-direct-intake canary has
+  40 measured natural cards, 0 over 300 seconds, max 211.574 seconds and 0
+  bridge/canary delivery gaps.
+- Fleet improved from `BROKEN/RED` to `NEEDS_COVERAGE/AMBER`: 102/102 exact
+  source identities and routes are supported; the only remaining uncovered
+  class is 12 missing model-context cases. Runtime identity is 516/516
+  `PROVEN`; topology is 126/126 `PROVEN`, canonical mismatch 0, shared writers
+  0. Paper positions/owners remain 153/153 and there is no BROKEN paper-health
+  invariant.
+- Server174 now retains only the ready plus newest Edge Lab immutable
+  generations through a low-priority hash-verified single-writer timer. The
+  first apply deleted 58 recomputable generations / 4,956,623,512 bytes, moved
+  disk from 86% to 80%, and preserved the ready generation. The next natural
+  compute succeeded at 14:23Z and published a new existing ready generation;
+  executor stayed active with NRestarts=0 and failed units 0.
+- Server68 CPU pressure remains a separate real issue: proof-window load peaked
+  at 21 and CPU PSI stayed near 98–99% while the full Canary1 evidence rebuild
+  overlapped with closeout/peak/atomic/research timers. Next repair should make
+  that evidence projection incremental, then stagger only proven background
+  collisions. Do not change the critical trading semantics for this.
+- Backups/receipts:
+  `/opt/weather-hunt/backups/20260830T1415Z_latency_boundary_v1` and
+  `/opt/polymeteo_backups/edge-lab-generation-retention-v1-20260830T1415Z`.
+  Full proof:
+  `docs/SERVER_LATENCY_AND_EDGE_LAB_RETENTION_REPAIR_2026-08-30.md`.
+- Frozen and unchanged: model, ensemble semantics, Transition V2, exact basket,
+  sizing, TP, owners/PnL, live, orders, risk and Telegram.
+
 ## 2026-08-30 — NOAA critical intake independent of Server174
 
 - Boundary `SERVER68_NOAA_DIRECT_CRITICAL_INTAKE_V1_20260830T093645Z`
