@@ -40,6 +40,7 @@ from core.peak_timing_advisory import ICAO_TIMEZONES  # noqa: E402
 
 
 SCHEMA_VERSION = "source_first_seen_reached_trigger_v1"
+PULL_BATCH_SCHEMA_VERSION = "source_high_water_receipt_pull_batch_v1"
 FAHRENHEIT_TRIGGER_BOUNDARY_ID = (
     "FAHRENHEIT_SOURCE_FIRST_TRIGGER_V1_20260828T164500Z"
 )
@@ -558,6 +559,8 @@ def main() -> int:
     parser.add_argument("--ladder-state", type=Path, default=DEFAULT_LADDER_STATE)
     parser.add_argument("--source-contract", type=Path, default=DEFAULT_SOURCE_CONTRACT)
     parser.add_argument("--source-receipt", type=Path)
+    parser.add_argument("--source-receipt-batch", type=Path)
+    parser.add_argument("--source-receipt-dir", type=Path)
     parser.add_argument("--claim-state", type=Path)
     parser.add_argument(
         "--summary-only",
@@ -566,7 +569,35 @@ def main() -> int:
     )
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
-    if args.source_receipt is not None:
+    if args.source_receipt_batch is not None:
+        batch = _read(args.source_receipt_batch)
+        receipt_ids = batch.get("receipt_ids") if isinstance(batch, dict) else []
+        if not (
+            batch.get("schema_version") == PULL_BATCH_SCHEMA_VERSION
+            and isinstance(receipt_ids, list)
+            and args.source_receipt_dir is not None
+        ):
+            candidates, diagnostics = [], [{"reason": "source_receipt_batch_invalid"}]
+        else:
+            candidates, diagnostics = [], []
+            ladder_state = _read(args.ladder_state)
+            source_contract = _read(args.source_contract)
+            for receipt_id in receipt_ids:
+                receipt_id = str(receipt_id or "")
+                if len(receipt_id) != 64 or any(
+                    char not in "0123456789abcdef" for char in receipt_id
+                ):
+                    diagnostics.append({"reason": "source_receipt_batch_id_invalid"})
+                    continue
+                found, rejected = find_receipt_trigger_candidate(
+                    receipt=_read(args.source_receipt_dir / f"{receipt_id}.json"),
+                    ladder_state=ladder_state,
+                    now_utc=now,
+                    source_contract=source_contract,
+                )
+                candidates.extend(found)
+                diagnostics.extend(rejected)
+    elif args.source_receipt is not None:
         candidates, diagnostics = find_receipt_trigger_candidate(
             receipt=_read(args.source_receipt),
             ladder_state=_read(args.ladder_state),
@@ -592,7 +623,10 @@ def main() -> int:
             # stream of systemd starts.  The periodic executor-state control
             # path keeps its bounded pending retry; direct receipts are
             # idempotent after their first durable claim.
-            retry_claimed_pending=args.source_receipt is None,
+            retry_claimed_pending=(
+                args.source_receipt is None
+                and args.source_receipt_batch is None
+            ),
         )
         diagnostics.extend(duplicate_diagnostics)
         _write_atomic(args.claim_state, claim_state)

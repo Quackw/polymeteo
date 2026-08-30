@@ -88,6 +88,10 @@ from project_config import (
     get_env_bool,
 )
 from core.source_first_seen_clock_v1 import advance_first_seen_clock
+from core.all_city_source_fast_check_v1 import (
+    AdaptiveAllCityScheduler,
+    utc_time as fast_check_utc_time,
+)
 from core.runtime_memory_guard import maintain_runtime_memory
 from project_paths import BASE_DIR, data_file, runtime_file
 from project_runtime import (
@@ -397,12 +401,30 @@ _stats_log_lock = threading.Lock()
 _backtest_snapshot_lock = threading.Lock()
 _day_state_save_lock = threading.Lock()
 _source_high_water_receipt_lock = threading.Lock()
+_station_source_state_lock = threading.RLock()
 
 # ─────────────────────────────────────────────────────────
 # НАСТРОЙКИ
 # ─────────────────────────────────────────────────────────
 
 POLL_INTERVAL      = 60     # секунд между опросами
+ALL_CITY_SOURCE_FAST_CHECK_ENABLED = get_env_bool(
+    "POLYMETEO_ALL_CITY_SOURCE_FAST_CHECK_ENABLED", False,
+)
+ALL_CITY_SOURCE_FAST_CHECK_SWEEP_SEC = float(get_env(
+    "POLYMETEO_ALL_CITY_SOURCE_FAST_CHECK_SWEEP_SEC", "15",
+))
+ALL_CITY_SOURCE_FAST_CHECK_HOT_SEC = float(get_env(
+    "POLYMETEO_ALL_CITY_SOURCE_FAST_CHECK_HOT_SEC", "5",
+))
+ALL_CITY_SOURCE_FAST_CHECK_EXCLUDED = frozenset(
+    part.strip().upper()
+    for part in get_env(
+        "POLYMETEO_ALL_CITY_SOURCE_FAST_CHECK_EXCLUDED_ICAOS",
+        "HKO,RCSS,ZSJN",
+    ).replace(";", ",").split(",")
+    if part.strip()
+)
 SUMMARY_INTERVAL   = 14400  # 4 часа — авто-сводка (6 раз в день)
 MORNING_BRIEF_UTC  = 7      # 07:00 UTC = 10:00 мск
 MORNING_BRIEF_SEND_WINDOW_MIN = 15
@@ -2544,6 +2566,12 @@ SOURCE_HIGH_WATER_RECEIPT_LATEST_FILE = data_file(
 )
 SOURCE_HIGH_WATER_RECEIPT_JOURNAL_FILE = data_file(
     "source_high_water_receipts_v1.jsonl"
+)
+ALL_CITY_SOURCE_FAST_CHECK_LATEST_FILE = runtime_file(
+    "all_city_source_fast_check_v1.latest.json"
+)
+ALL_CITY_SOURCE_FAST_CHECK_JOURNAL_FILE = runtime_file(
+    "all_city_source_fast_check_v1.jsonl"
 )
 HEAVY_WEATHER_CONTEXT_FILE = data_file("executor_heavy_context.json")
 DAY_STATE_FLOOR_FILE = data_file("day_state_floor.json")
@@ -8568,6 +8596,204 @@ def fetch_avwx(icao):
         return None
 
 
+def _all_city_fast_check_metar(icao, observation, *, now_utc):
+    """Project one AWC batch row into the existing source identity shape."""
+
+    if not isinstance(observation, dict):
+        return None
+    station = str(observation.get("icaoId") or "").upper()
+    if station != icao:
+        return None
+    raw = str(observation.get("rawOb") or observation.get("raw") or "").strip()
+    parsed = parse_metar(raw, icao) if raw else None
+    payload = parsed if isinstance(parsed, dict) else {
+        "raw": raw,
+        "icao": icao,
+        "sky": [],
+        "phenomena": [],
+        "cavok": False,
+    }
+    temp = observation.get("temp")
+    dewpoint = observation.get("dewp")
+    if temp is not None:
+        payload["temp_c_precise"] = float(temp)
+        payload["temp_c"] = round(float(temp))
+    if dewpoint is not None:
+        payload["dewpoint_c_precise"] = float(dewpoint)
+        payload["dewpoint_c"] = round(float(dewpoint))
+    observed_at = fast_check_utc_time(observation.get("reportTime"))
+    if observed_at is not None:
+        payload["obs_dt"] = observed_at.isoformat()
+        payload["time_utc"] = observed_at.strftime("%H:%MZ")
+        payload["obs_age_min"] = max(
+            0, int((now_utc - observed_at).total_seconds() / 60),
+        )
+    payload["icao"] = icao
+    payload["source"] = "AviationWeather batch / NOAA"
+    payload["_source_raw"] = raw
+    return payload
+
+
+def _record_all_city_fast_check(payload):
+    _write_json_atomic(ALL_CITY_SOURCE_FAST_CHECK_LATEST_FILE, payload)
+    try:
+        ALL_CITY_SOURCE_FAST_CHECK_JOURNAL_FILE.parent.mkdir(
+            parents=True, exist_ok=True,
+        )
+        with ALL_CITY_SOURCE_FAST_CHECK_JOURNAL_FILE.open(
+            "a", encoding="utf-8",
+        ) as handle:
+            handle.write(json.dumps(payload, sort_keys=True) + "\n")
+    except Exception as exc:
+        print(f"  [ALL CITY SOURCE FAST CHECK JOURNAL] {exc}")
+
+
+def all_city_source_fast_check_loop():
+    """Run one cheap adaptive batch source check, independent of enrichment."""
+
+    stations = tuple(
+        icao for icao in STATIONS
+        if icao not in ALL_CITY_SOURCE_FAST_CHECK_EXCLUDED
+    )
+    scheduler = AdaptiveAllCityScheduler(
+        stations,
+        full_sweep_seconds=max(5.0, ALL_CITY_SOURCE_FAST_CHECK_SWEEP_SEC),
+        hot_check_seconds=max(2.0, ALL_CITY_SOURCE_FAST_CHECK_HOT_SEC),
+    )
+    while True:
+        checked_at = datetime.now(timezone.utc)
+        due = scheduler.due(checked_at)
+        if not due:
+            time.sleep(0.25)
+            continue
+        started = time.monotonic()
+        url = (
+            "https://aviationweather.gov/api/data/metar?ids="
+            + ",".join(due)
+            + "&format=json&taf=false&hours=2"
+        )
+        raw = fetch(
+            url, timeout=4, retries=0, retry_delay=0,
+            source="AllCitySourceFastCheck",
+        )
+        received = []
+        if raw:
+            try:
+                value = json.loads(raw)
+                received = value if isinstance(value, list) else []
+            except json.JSONDecodeError:
+                received = []
+        by_station = {
+            str(row.get("icaoId") or "").upper(): row
+            for row in received if isinstance(row, dict)
+        }
+        new_events = []
+        advances = []
+        errors = []
+        now_utc = datetime.now(timezone.utc)
+        for icao in due:
+            observation = by_station.get(icao)
+            try:
+                metar = _all_city_fast_check_metar(
+                    icao, observation, now_utc=now_utc,
+                )
+                if metar is None:
+                    continue
+                incoming_observed = fast_check_utc_time(metar.get("obs_dt"))
+                with _station_source_state_lock:
+                    previous_metar = state[icao].get("last_good_metar") or {}
+                    previous_observed = fast_check_utc_time(
+                        previous_metar.get("obs_dt"),
+                    )
+                    if (
+                        incoming_observed is not None
+                        and previous_observed is not None
+                        and incoming_observed < previous_observed
+                    ):
+                        continue
+                    previous_id = state[icao].get(
+                        "last_good_metar_observation_id",
+                    )
+                    _remember_last_good_metar(
+                        icao, metar, "metar_noaa_fast_batch",
+                    )
+                    current_id = state[icao].get(
+                        "last_good_metar_observation_id",
+                    )
+                    changed = bool(current_id and current_id != previous_id)
+                    scheduler.mark_observation(
+                        icao, incoming_observed, now_utc, changed=changed,
+                    )
+                    if not changed:
+                        continue
+                    new_events.append(icao)
+                    temp, _ = get_temp(metar)
+                    result = persist_station_day_max_before_slow_context(
+                        icao,
+                        temp,
+                        now_utc=now_utc,
+                        source_receipt={
+                            "provider": "metar_noaa_fast_batch",
+                            "observation": copy.deepcopy(metar),
+                            "source_observation_id": current_id,
+                            "source_first_seen_at_utc": state[icao].get(
+                                "last_good_metar_first_seen_at",
+                            ),
+                            "status": state[icao].get(
+                                "last_good_metar_first_seen_status",
+                            ),
+                            "source_first_seen_by_id": dict(
+                                state[icao].get(
+                                    "last_good_metar_first_seen_by_id",
+                                ) or {}
+                            ),
+                        },
+                    )
+                    if result.get("advanced"):
+                        advances.append({
+                            "station": icao,
+                            "receipt_id": result.get(
+                                "source_high_water_receipt_id",
+                            ),
+                        })
+            except Exception as exc:
+                errors.append({
+                    "station": icao,
+                    "error": f"{type(exc).__name__}: {exc}",
+                })
+        scheduler.mark_checked(due, now_utc)
+        completed_at = datetime.now(timezone.utc)
+        _record_all_city_fast_check({
+            "schema_version": "all_city_source_fast_check_v1",
+            "checked_at_utc": checked_at.isoformat(),
+            "completed_at_utc": completed_at.isoformat(),
+            "sweep_seconds": round(time.monotonic() - started, 4),
+            "active_station_count": len(stations),
+            "stations_due_count": len(due),
+            "stations_received_count": len(by_station),
+            "new_source_event_stations": new_events,
+            "high_water_advances": advances,
+            "errors": errors,
+            "max_starvation_seconds": scheduler.full_sweep_seconds,
+            "hot_check_seconds": scheduler.hot_check_seconds,
+            "excluded_source_routes": sorted(
+                ALL_CITY_SOURCE_FAST_CHECK_EXCLUDED,
+            ),
+            "heavy_processing_started": False,
+            "full_ladder_started": False,
+            "edge_lab_used": False,
+            "journal_full_reread": False,
+            "safety": {
+                "paper_only": True,
+                "decision_influence": False,
+                "orders_sent": False,
+                "live_changed": False,
+                "risk_changed": False,
+                "telegram_sent": False,
+            },
+        })
+
+
 def fetch_aviationweather_metar(icao):
     return fetch_avwx(icao)
 
@@ -8718,6 +8944,13 @@ def _minutes_since_iso(value):
 
 
 def _remember_last_good_metar(icao, metar_payload, source_name):
+    with _station_source_state_lock:
+        return _remember_last_good_metar_locked(
+            icao, metar_payload, source_name,
+        )
+
+
+def _remember_last_good_metar_locked(icao, metar_payload, source_name):
     if not metar_payload:
         return
     st = state[icao]
@@ -15378,6 +15611,18 @@ def persist_source_high_water_receipt(
 def persist_station_day_max_before_slow_context(
     icao, temp, *, now_utc=None, source_receipt=None
 ):
+    with _station_source_state_lock:
+        return _persist_station_day_max_before_slow_context_locked(
+            icao,
+            temp,
+            now_utc=now_utc,
+            source_receipt=source_receipt,
+        )
+
+
+def _persist_station_day_max_before_slow_context_locked(
+    icao, temp, *, now_utc=None, source_receipt=None
+):
     """Persist an observed station-day maximum before slow enrichment.
 
     The authoritative observation and first-seen clock are already complete
@@ -16651,6 +16896,19 @@ def main():
     threading.Thread(target=data_watchdog,        daemon=True).start()  # DATA WATCHDOG
     threading.Thread(target=startup_verification, daemon=True).start()  # STARTUP CHECK
     threading.Thread(target=utc_offset_updater,   daemon=True).start()  # DST UPDATER (PASS 10)
+    if ALL_CITY_SOURCE_FAST_CHECK_ENABLED:
+        threading.Thread(
+            target=all_city_source_fast_check_loop,
+            daemon=True,
+            name="all-city-source-fast-check-v1",
+        ).start()
+        print(
+            "  ⚡ All-city source fast-check enabled: "
+            f"sweep<={ALL_CITY_SOURCE_FAST_CHECK_SWEEP_SEC:.1f}s "
+            f"hot={ALL_CITY_SOURCE_FAST_CHECK_HOT_SEC:.1f}s"
+        )
+    else:
+        print("  ℹ️ All-city source fast-check disabled for this instance")
     if (
         not SERVER_SAFE_DISABLE_STRATEGY_SURFACES
         and not SERVER_SAFE_COLLECTOR_ONLY

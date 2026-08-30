@@ -11,6 +11,8 @@ from pathlib import Path
 
 
 SCHEMA = "source_high_water_receipt_v1"
+INDEX_SCHEMA = "source_high_water_receipt_index_v1"
+INDEX_LIMIT = 512
 
 
 def sha256(path: Path) -> str:
@@ -50,7 +52,40 @@ def validate_receipt(payload: object) -> dict[str, object]:
     return payload
 
 
-def publish(source: Path, publish_root: Path, ready_path: Path) -> dict[str, object]:
+def update_index(
+    index_path: Path, manifest: dict[str, object], *, limit: int = INDEX_LIMIT,
+) -> None:
+    try:
+        current = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        current = {}
+    entries = current.get("entries") if isinstance(current, dict) else []
+    entries = entries if isinstance(entries, list) else []
+    entries = [row for row in entries if isinstance(row, dict)]
+    by_id = {str(row.get("receipt_id") or ""): row for row in entries}
+    by_id[str(manifest["receipt_id"])] = dict(manifest)
+    ordered = sorted(
+        by_id.values(),
+        key=lambda row: (
+            str(row.get("completed_at_utc") or ""),
+            str(row.get("receipt_id") or ""),
+        ),
+    )[-max(1, limit):]
+    atomic_json(index_path, {
+        "schema_version": INDEX_SCHEMA,
+        "updated_at_utc": manifest["completed_at_utc"],
+        "entries": ordered,
+        "shadow_only": True,
+        "live_trading_allowed": False,
+    })
+
+
+def publish(
+    source: Path,
+    publish_root: Path,
+    ready_path: Path,
+    index_path: Path | None = None,
+) -> dict[str, object]:
     payload = validate_receipt(json.loads(source.read_text(encoding="utf-8")))
     receipt_id = str(payload["receipt_id"])
     destination = publish_root / f"{receipt_id}.json"
@@ -75,6 +110,8 @@ def publish(source: Path, publish_root: Path, ready_path: Path) -> dict[str, obj
         "bytes": destination.stat().st_size,
         "sha256": sha256(destination),
     }
+    if index_path is not None:
+        update_index(index_path, manifest)
     atomic_json(ready_path, manifest)
     return manifest
 
@@ -88,6 +125,7 @@ def main() -> int:
         source,
         Path("/srv/weather-compute/app/source_high_water_receipts"),
         Path("/srv/weather-compute/ready/source_high_water_receipt.json"),
+        Path("/srv/weather-compute/ready/source_high_water_receipt_index.json"),
     )
     print(json.dumps(manifest, sort_keys=True))
     return 0

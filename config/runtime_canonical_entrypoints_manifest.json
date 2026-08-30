@@ -2674,7 +2674,7 @@
     },
     {
       "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "1ed7d01265423d91c1450327f471016b398774957fde86f5dec4b8f9e9f8af01"
+      "sha256": "8c41d9a99a7c86fd4d01864666075cd6c43f815f8592cf1b464245be69937e26"
     },
     {
       "path": "work/check_weather_active_code_syntax.py",
@@ -2846,7 +2846,7 @@
     },
     {
       "path": "deploy/bin/pull_source_high_water_receipt.py",
-      "sha256": "c3071f2b71525f4bfe94d929955d12a323b9a667e9052fd63d32a9db0012e202"
+      "sha256": "b39f94cc23e776b70f5723d3c79871b0d7562683ffcb100a230d20fda5dc9fa7"
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-pull.timer",
@@ -2854,7 +2854,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-pull.service",
-      "sha256": "d841d3ce2c6f6a1456c203342d7714c446cfb7a5b6b29ac7d85bf597b3db04ef"
+      "sha256": "4fdcf69cc02c22bb52536b0bf69c38878f156ee302f89b750e1f63eebb1ec6a5"
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-pull.service.d/60-trigger.conf",
@@ -2862,7 +2862,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-trigger-v1.service",
-      "sha256": "cc6eb2d6a3920e9a105c05457027fb4fd0ca61f9889ca2867e428332eabedac4"
+      "sha256": "145231fbabf64953a52ecdc5b65cbf39fcb07f0a946c73d157de625a91ad162d"
     }
   ],
   "manifest_id": "server68-terminal-tail-health-contract-v1-20260820T2048Z",

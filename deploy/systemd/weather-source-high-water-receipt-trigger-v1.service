@@ -1,7 +1,7 @@
 [Unit]
 Description=Claim transported high-water receipt in the canonical source bridge
 After=weather-source-high-water-receipt-pull.service
-ConditionPathExists=/opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/latest.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/batch.json
 
 [Service]
 Type=oneshot
@@ -10,7 +10,7 @@ WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
 StateDirectory=weather-source-first-seen-reached-trigger-v1
 StateDirectoryMode=0750
-ExecCondition=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/check_source_first_seen_reached_trigger_v1.py --source-receipt /opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/latest.json --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json --summary-only
+ExecCondition=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/check_source_first_seen_reached_trigger_v1.py --source-receipt-batch /opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/batch.json --source-receipt-dir /opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/receipts --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json --summary-only
 # The canonical bridge writes the exact request.  The full ladder stays on its
 # independent five-minute audit timer and must not be launched for every
 # transported high-water receipt.
@@ -25,4 +25,4 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/latest.json /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/state.json /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json
+ReadOnlyPaths=/opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1 /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/state.json /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json
