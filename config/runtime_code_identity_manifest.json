@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "751d7349ab2e90f9c4a839fb024877c06e2acbc6378d1bfe2fd77d95ae876d7c"
+      "sha256": "5eebd2db4239239b4c6870b84da028ab21eab21f3abcd79d0f67f61857c82f22"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -238,6 +238,11 @@
     {
       "path": "core/source_divergence_shadow_v1.py",
       "sha256": "2f7585143c7d5487c9ed7a3704519416c667682be7aead170a0843b63cd30fba"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/core/source_first_seen_clock_v1.py",
+      "path": "core/source_first_seen_clock_v1.py",
+      "sha256": "a502b0be2b6e63eae64fcff5903ce58c4fe5edba15d295b5c9f12e8e4fbc8ca2"
     },
     {
       "path": "core/source_lead_causal_model_v1.py",
