@@ -118,3 +118,11 @@ The installed implementation and isolated canary are proven; natural retry
 recovery remains **PARTIAL — natural evidence pending**. A natural first
 failure followed by successful retry must produce pinned attempts 1/2,
 append-only cards and no duplicate economic owner before closing this proof.
+
+First unchanged scheduled post-release cycles both succeeded:
+- shadow observer 22:32:24–22:32:28 UTC, 1.476848 CPU-seconds;
+- Canary observer 22:32:44–22:32:49 UTC, 1.865482 CPU-seconds.
+New receipts/retries/cards were 0; diagnostics, delivery gaps, attempt delivery
+gaps and failed units were 0. These prove normal scheduler execution of the
+new version, not natural retry recovery or a performance improvement.
+Code checkpoint: `e3061e6b` (local Git; no GitHub push performed in this task).

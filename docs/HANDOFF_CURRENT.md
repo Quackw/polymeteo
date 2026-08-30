@@ -29,6 +29,11 @@
   modified to bypass the guard. Follow up separately if it recurs.
 - Report: `docs/SHADOW_RETRY_ATTEMPT_DELIVERY_V1_2026-08-31.md`.
   Backup: `/opt/weather-hunt/backups/20260830T2218Z_shadow_retry_attempt_v1`.
+- Post-install: identity 518/518, topology 126/126, shared writers and failed
+  units 0; all 168 positions/owners unchanged. First scheduled shadow/Canary
+  cycles succeeded at 22:32 UTC with zero new receipts/cards, errors or gaps.
+  Fleet remains AMBER (12 historical-context coverage limitations).
+  Code checkpoint `e3061e6b` is local; GitHub was not pushed in this task.
 
 
 ## 2026-08-30 — Peak caches survive code-release path changes
