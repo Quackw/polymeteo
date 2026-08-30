@@ -2895,6 +2895,36 @@
     {
       "path": "deploy/systemd/weather-noaa-direct-intake-trigger-v1.service",
       "sha256": "cb872679cf12b38aabdc504574cc3c6ba4ee5d84272af1920ffc0fcc96e94e0f"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/scripts/prune_edge_lab_generations_v1.py",
+      "path": "scripts/prune_edge_lab_generations_v1.py",
+      "sha256": "4cddff2f3df604eeff88011d7c1ce0832d158a01a1f6d4a5ce6b70256eab65a2"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/scripts/prune_source_lead_generations_v1.py",
+      "path": "scripts/prune_source_lead_generations_v1.py",
+      "sha256": "9782f2bda8218920f4ba427e0ffc566ce8f62b8a783dffaafc6cb38c35a78faa"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-generation-retention-v1.service",
+      "path": "deploy/systemd/weather-edge-lab-generation-retention-v1.service",
+      "sha256": "68e99a479a05f6cbc9c06e82362d5cd034799f48ab1651e54565bb251f814c77"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-generation-retention-v1.timer",
+      "path": "deploy/systemd/weather-edge-lab-generation-retention-v1.timer",
+      "sha256": "d52e567d4ea43219db2aef7e1141bda876ab58999d8c2e2a6d4084331da062e3"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-lead-generation-retention-observer-v1.service",
+      "path": "deploy/systemd/weather-source-lead-generation-retention-observer-v1.service",
+      "sha256": "500345bed349c65733c3b711cc6ddf10ecaf69cbab8dbdd2c30727dff90b72e6"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-lead-generation-retention-observer-v1.timer",
+      "path": "deploy/systemd/weather-source-lead-generation-retention-observer-v1.timer",
+      "sha256": "3fc829e3edd1fee426d5a1023a51f7296b7427eae860738befe755f5f14cc885"
     }
   ],
   "manifest_id": "server68-terminal-tail-health-contract-v1-20260820T2048Z",

@@ -12952,3 +12952,29 @@ TG/live gates.
   Transition V2, entries, owners, main PnL, live, orders, risk and Telegram are
   unchanged.
 - Canonical document: `docs/NEW_TECH_ENSEMBLE_SHADOW_V1.md`.
+
+## 2026-08-30 — Server68 consumer generation retention V1
+
+- Root cause of the active storage incident was unbounded Server68 pull-side
+  retention for immutable Edge Lab and Source Lead generations.  The two
+  consumer caches occupied about `16.4 GB`; the full-ladder timer itself was
+  running at its canonical five-minute cadence, not storming.
+- Hash-rechecked retention removed exactly `15,158,834,289` bytes while
+  retaining current-good plus `12` Edge Lab and `30` Source Lead generations.
+  Disk recovered from `92%` to `74%`; Server68 deadman returned `success`.
+- Permanent low-priority timers are active in release
+  `20260830T1220Z_server68_consumer_retention_v1`.  Both installation canaries
+  passed, and new natural Source Lead generations continued after pruning.
+  The next Edge Lab natural pull published
+  `edge-lab-0e1703e7ea63fac8025e6442` automatically with `Result=success`.
+- Verification: focused `13 passed`, broader runtime `92 passed`, full suite
+  `6523 passed, 29 skipped, 182 subtests passed`; both new topology rows and
+  all six new identity entries are `PROVEN`.
+- Overall health is still not GREEN because the prior NOAA Direct `0940Z`
+  release has seven independent manifest hash drifts and one unregistered
+  entrypoint.  Do not hide these with a new boundary; reconcile that release
+  as the next narrow repair.
+- Full proof:
+  `docs/SERVER68_CONSUMER_GENERATION_RETENTION_V1_2026-08-30.md`.
+- Model, Transition V2/exact-next, filters, sizing, fees, TP, owners,
+  positions, PnL, live, orders, risk and Telegram were unchanged.

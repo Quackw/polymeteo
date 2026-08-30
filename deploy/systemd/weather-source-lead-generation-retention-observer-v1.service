@@ -1,0 +1,24 @@
+[Unit]
+Description=Bound immutable Source Lead consumer generations on Server68
+After=weather-source-lead-remote-pull-v1.service
+ConditionPathExists=/opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/staging/publish_receipt.json
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-source-lead-generation-retention-observer-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-source-lead-generation-retention-observer-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/prune_source_lead_generations_v1.py --root /opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/staging/generations --ready /opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/staging/publish_receipt.json --receipt /opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/retention_server68_latest.json --keep 30 --apply
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=20%
+MemoryMax=128M
+TimeoutStartSec=300
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/scripts/prune_source_lead_generations_v1.py /opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/staging/publish_receipt.json
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/source_lead_remote_v1/staging/generations /opt/weather-hunt/state/server68/outputs/source_lead_remote_v1

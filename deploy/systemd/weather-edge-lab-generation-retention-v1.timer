@@ -1,0 +1,11 @@
+[Unit]
+Description=Prune obsolete Server68 Edge Lab consumer generations
+
+[Timer]
+OnCalendar=*-*-* *:15,45:20
+AccuracySec=10s
+Persistent=true
+Unit=weather-edge-lab-generation-retention-v1.service
+
+[Install]
+WantedBy=timers.target

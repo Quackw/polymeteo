@@ -37,6 +37,8 @@ SERVER68_CLOSURE = {
     "forecast/normal_bucket_probabilities.py",
     "scripts/build_atomic_probability_passport.py",
     "scripts/build_station_model_run_matched_calibration_v1.py",
+    "scripts/prune_edge_lab_generations_v1.py",
+    "scripts/prune_source_lead_generations_v1.py",
     "work/archive_closed_daily_journals.py",
     "work/build_asia_fast_flip_radar.py",
     "work/build_airport_degree_transition_shadow_v1.py",
@@ -176,6 +178,10 @@ SERVER68_SCHEDULER_CLOSURE = {
     "deploy/systemd/polymeteo-deadman-68.service",
     "deploy/systemd/weather-hunt-healthcheck.service.d/70-paper-evidence-warning-only.conf",
     "deploy/systemd/weather-edge-lab.timer",
+    "deploy/systemd/weather-edge-lab-generation-retention-v1.service",
+    "deploy/systemd/weather-edge-lab-generation-retention-v1.timer",
+    "deploy/systemd/weather-source-lead-generation-retention-observer-v1.service",
+    "deploy/systemd/weather-source-lead-generation-retention-observer-v1.timer",
     "deploy/bin/run_serialized_weather_analysis.py",
 }
 
