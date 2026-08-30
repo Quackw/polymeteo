@@ -129,6 +129,32 @@ def test_receipt_identity_changes_with_direct_first_seen() -> None:
     assert receipt["intake_publisher"] == "server68_noaa_direct_intake_v1"
 
 
+def test_newer_direct_observation_is_not_false_divergence(tmp_path: Path) -> None:
+    control_row = awc_row()
+    control_row["reportTime"] = "2026-08-30T08:00:00Z"
+    control_row["rawOb"] = "OPKC 300800Z 24010KT 9999 SCT020 29/22 Q1004"
+    from core.noaa_direct_intake_v1 import project_awc_metar
+    from core.source_first_seen_clock_v1 import metar_observation_identity
+    control_observation = project_awc_metar(
+        "OPKC", control_row, received_at_utc=NOW,
+    )
+    assert control_observation is not None
+    report = run_cycle(
+        rows=[awc_row()], source_contract=source_contract(), state={},
+        ladder_state=ladder(), executor_control={
+            "OPKC": {
+                "last_good_metar": control_observation,
+                "last_good_metar_observation_id": metar_observation_identity(
+                    control_observation
+                ),
+            }
+        }, output_root=tmp_path, mode="shadow", now_utc=NOW,
+    )
+    comparison = report["control_comparison"]
+    assert comparison["direct_ahead_count"] == 1
+    assert comparison["mismatch_count"] == 0
+
+
 def test_unit_defaults_to_shadow_without_trigger() -> None:
     root = Path(__file__).resolve().parents[1]
     unit = (root / "deploy/systemd/weather-noaa-direct-intake-v1.service").read_text()

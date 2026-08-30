@@ -30,6 +30,7 @@ from core.event_source_authority_v1 import (  # noqa: E402
     exact_event_source_authority,
 )
 from core.noaa_direct_intake_v1 import (  # noqa: E402
+    metar_bulletin_time,
     observed_temperature_c,
     project_awc_metar,
     utc_time,
@@ -149,8 +150,12 @@ def build_receipt(
 
 def compare_executor_control(
     observations: dict[str, dict[str, Any]], control: dict[str, Any],
+    *, now_utc: datetime,
 ) -> dict[str, Any]:
     matched = 0
+    matched_identities: list[str] = []
+    direct_ahead: list[dict[str, Any]] = []
+    control_ahead: list[dict[str, Any]] = []
     mismatches: list[dict[str, Any]] = []
     for station, direct in sorted(observations.items()):
         row = control.get(station)
@@ -163,6 +168,10 @@ def compare_executor_control(
         legacy_raw = str(legacy.get("raw") or "")
         direct_observed = str((direct.get("observation") or {}).get("obs_dt") or "")
         legacy_observed = str(legacy.get("obs_dt") or "")
+        direct_time = utc_time(direct_observed)
+        control_time = utc_time(legacy_observed)
+        if control_time is None and legacy_raw:
+            control_time = metar_bulletin_time(legacy_raw, now_utc)
         # Older executor projections can leave ``obs_dt`` empty for bulletin
         # days 29-31.  Equal canonical raw METAR rows still carry one exact
         # DDHHMMZ source timestamp, which is what the reached validator uses.
@@ -178,6 +187,29 @@ def compare_executor_control(
         }
         if all(fields.values()):
             matched += 1
+            matched_identities.append(f"{station}|{direct_id}")
+        elif (
+            direct_time is not None and control_time is not None
+            and direct_time > control_time
+        ):
+            direct_ahead.append({
+                "station": station,
+                "direct_observation_id": direct_id,
+                "control_observation_id": legacy_id,
+                "direct_observed_at": direct_time.isoformat(),
+                "control_observed_at": control_time.isoformat(),
+            })
+        elif (
+            direct_time is not None and control_time is not None
+            and control_time > direct_time
+        ):
+            control_ahead.append({
+                "station": station,
+                "direct_observation_id": direct_id,
+                "control_observation_id": legacy_id,
+                "direct_observed_at": direct_time.isoformat(),
+                "control_observed_at": control_time.isoformat(),
+            })
         else:
             mismatches.append({
                 "station": station,
@@ -190,6 +222,11 @@ def compare_executor_control(
     return {
         "compared": len(observations),
         "matched": matched,
+        "matched_identities": matched_identities,
+        "direct_ahead_count": len(direct_ahead),
+        "direct_ahead": direct_ahead,
+        "control_ahead_count": len(control_ahead),
+        "control_ahead": control_ahead,
         "mismatch_count": len(mismatches),
         "mismatches": mismatches,
     }
@@ -318,7 +355,18 @@ def run_cycle(
             "advanced_at_utc": persisted,
         }
 
-    comparison = compare_executor_control(observations, executor_control)
+    comparison = compare_executor_control(
+        observations, executor_control, now_utc=now_utc,
+    )
+    equivalence = state.setdefault("equivalence_observations", {})
+    for identity in comparison.get("matched_identities") or []:
+        equivalence.setdefault(identity, {
+            "first_matched_at_utc": now_utc.isoformat(),
+            "status": "MATCH",
+        })
+    if len(equivalence) > 1024:
+        equivalence = dict(list(equivalence.items())[-1024:])
+        state["equivalence_observations"] = equivalence
     state["updated_at_utc"] = now_utc.isoformat()
     state["mode"] = mode
     atomic_json(output_root / "state.json", state)
@@ -343,6 +391,12 @@ def run_cycle(
         "new_receipt_count": len(receipt_ids),
         "receipt_ids": receipt_ids,
         "control_comparison": comparison,
+        "cumulative_equivalence": {
+            "matched_identity_count": len(equivalence),
+            "matched_station_count": len({
+                identity.split("|", 1)[0] for identity in equivalence
+            }),
+        },
         "diagnostics": diagnostics,
         "safety": {
             "paper_only": True,
