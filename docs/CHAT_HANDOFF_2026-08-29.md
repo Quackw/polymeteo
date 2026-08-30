@@ -1,5 +1,34 @@
 # Polymeteo — переходный handoff для нового чата, 2026-08-29
 
+## Edge Lab fail-open V1 — 2026-08-30, 07:27Z
+
+- Edge Lab полностью вынесен из critical path Server68. Runtime reverse graph
+  не содержит critical consumers у remote request/pull; старый локальный heavy
+  timer выключен, fallback compute на Server68 отсутствует.
+- SSH/SCP имеют timeout, максимум три попытки и короткий backoff. Ошибка Edge
+  записывается отдельно (`BROKEN`, failures, last-good generation/age), а
+  dedicated status 20 не создаёт failed critical unit.
+- Generation сначала полностью скачивается в private incoming, затем проходит
+  request/generation/path/size/SHA256 validation и лишь после этого атомарно
+  устанавливается и публикуется. Partial/corrupt/hash mismatch сохраняют
+  current good.
+- Fail-open canary: только pull получил недостижимый `192.0.2.1`; ровно три
+  timeout, Edge health `BROKEN`, systemd success/status 20, canonical hashes
+  неизменны. Transition V2 lifecycle естественно продолжил работу.
+- Следующий natural `:21 → :23 → :25` без ручного вмешательства создал request
+  `9379134d...`, compute generation `edge-lab-9379134d...` и автоматически
+  вернул pull health в `PROVEN`, failures `0`; добавлено пять shadow events.
+  Latency cards `76 → 81`, прежних over-SLA по-прежнему `6`, gaps `0/0`.
+- Identity `502/502 PROVEN`; topology hashes `133/133`, shared writers `0`,
+  Edge Lab failed units `0`. Общий fleet остаётся честно BROKEN из-за прежних
+  latency/monitor tails, не из-за Edge Lab.
+- Full suite `6510 passed, 29 skipped, 182 subtests`. Proof:
+  `docs/EDGE_LAB_FAIL_OPEN_V1_2026-08-30.md`. Backups:
+  `/opt/weather-hunt/backups/edge-lab-fail-open-v1-20260830T065534Z`,
+  `/opt/polymeteo_backups/edge-lab-fail-open-v1-20260830T065534Z`.
+- Model, Transition V2/exact-next, filters, sizing, fees, TP, risk,
+  owners/writers, positions/PnL, live/orders/Telegram не менялись.
+
 ## Healthcheck authority + observer-timeout closure — 20:10Z
 
 - Legacy failed-unit tail Server68 закрыт без false green. Healthcheck теперь

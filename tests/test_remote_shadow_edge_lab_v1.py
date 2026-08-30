@@ -6,6 +6,7 @@ import subprocess
 import tarfile
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,6 +26,47 @@ def unit(name: str) -> str:
 
 def tmpfiles(name: str) -> str:
     return (ROOT / "deploy" / "tmpfiles.d" / name).read_text(encoding="utf-8")
+
+
+def remote_result(tmp_path: Path, generation: str = "edge-lab-test") -> tuple[dict[str, Any], dict[str, bytes]]:
+    payloads = {
+        "edge_lab_state.json": json.dumps({"shadow_only": True}).encode(),
+        "EDGE_LAB.json": json.dumps({"summary": {"shadow_only": True}}).encode(),
+        "EDGE_LAB.md": b"shadow\n",
+        "edge_lab_events_v2.jsonl": b'{"opportunity_id":"one"}\n',
+    }
+    files = [
+        {
+            "path": f"edge_lab_remote_v1/generations/{generation}/{name}",
+            "name": name,
+            "bytes": len(payload),
+            "sha256": MODULE.sha256_bytes(payload),
+        }
+        for name, payload in payloads.items()
+    ]
+    manifest = {
+        "schema_version": MODULE.SCHEMA,
+        "task": MODULE.TASK,
+        "status": "ready",
+        "generation": generation,
+        "request_id": "request",
+        "completed_at_utc": datetime.now(timezone.utc).isoformat(),
+        "files": files,
+        "safety": MODULE.SAFETY,
+        "result_contract": MODULE.RESULT_CONTRACT,
+    }
+    return manifest, payloads
+
+
+def transport_success_runner(manifest: dict[str, Any], payloads: dict[str, bytes]):
+    def fake_run(command, **kwargs):
+        if command[0] == "ssh":
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(manifest), stderr="")
+        destination = Path(command[-1])
+        remote_name = command[-2].rsplit("/", 1)[-1]
+        destination.write_bytes(payloads[remote_name])
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+    return fake_run
 
 
 def test_request_is_bounded_and_hashes_every_member(tmp_path: Path) -> None:
@@ -216,6 +258,173 @@ def test_pull_rejects_stale_result(tmp_path: Path, monkeypatch) -> None:
         raise AssertionError("a stale result must fail closed")
 
 
+def test_transport_retries_ssh_return_code_255_exactly_three_times(monkeypatch) -> None:
+    calls = 0
+    def fail(command, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise subprocess.CalledProcessError(255, command)
+    monkeypatch.setattr(MODULE.subprocess, "run", fail)
+    monkeypatch.setattr(MODULE.time, "sleep", lambda _: None)
+    try:
+        MODULE._run_transport(["ssh"], label="SSH", timeout_seconds=2)
+    except MODULE.TransportExhausted as exc:
+        assert exc.attempts == 3
+        assert isinstance(exc.cause, subprocess.CalledProcessError)
+        assert exc.cause.returncode == 255
+    else:
+        raise AssertionError("SSH 255 must exhaust the bounded retry")
+    assert calls == 3
+
+
+def test_transport_retries_ssh_timeout_exactly_three_times(monkeypatch) -> None:
+    calls = 0
+    def fail(command, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+    monkeypatch.setattr(MODULE.subprocess, "run", fail)
+    monkeypatch.setattr(MODULE.time, "sleep", lambda _: None)
+    try:
+        MODULE._run_transport(["ssh"], label="SSH", timeout_seconds=2)
+    except MODULE.TransportExhausted as exc:
+        assert isinstance(exc.cause, subprocess.TimeoutExpired)
+    else:
+        raise AssertionError("SSH timeout must exhaust the bounded retry")
+    assert calls == 3
+
+
+def test_pull_retries_scp_timeout_without_installing_partial_generation(tmp_path: Path, monkeypatch) -> None:
+    manifest, _ = remote_result(tmp_path)
+    calls = 0
+    def run(command, **kwargs):
+        nonlocal calls
+        if command[0] == "ssh":
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(manifest), stderr="")
+        calls += 1
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+    monkeypatch.setattr(MODULE.subprocess, "run", run)
+    monkeypatch.setattr(MODULE.time, "sleep", lambda _: None)
+    try:
+        MODULE.pull("host", "user", tmp_path / "key", tmp_path / "known", "/app", "/ready", tmp_path / "local")
+    except MODULE.TransportExhausted:
+        pass
+    else:
+        raise AssertionError("SCP timeout must fail the Edge Lab cycle")
+    assert calls == 3
+    assert not (tmp_path / "local" / "generations" / manifest["generation"]).exists()
+
+
+def test_pull_server174_completely_unreachable_is_bounded(tmp_path: Path, monkeypatch) -> None:
+    calls = 0
+    def unreachable(command, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise subprocess.CalledProcessError(255, command)
+    monkeypatch.setattr(MODULE.subprocess, "run", unreachable)
+    monkeypatch.setattr(MODULE.time, "sleep", lambda _: None)
+    try:
+        MODULE.pull("unreachable", "user", tmp_path / "key", tmp_path / "known", "/app", "/ready", tmp_path / "local")
+    except MODULE.TransportExhausted as exc:
+        assert exc.label == "EDGE_LAB_READY_SSH"
+    else:
+        raise AssertionError("unreachable Server174 must be fail-open bounded")
+    assert calls == 3
+
+
+def test_corrupted_partial_generation_never_replaces_current_good(tmp_path: Path, monkeypatch) -> None:
+    manifest, payloads = remote_result(tmp_path)
+    canonical = tmp_path / "outputs"; canonical.mkdir()
+    (canonical / "EDGE_LAB.md").write_text("current-good", encoding="utf-8")
+    def corrupt(command, **kwargs):
+        if command[0] == "ssh":
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(manifest), stderr="")
+        Path(command[-1]).write_bytes(b"partial")
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+    monkeypatch.setattr(MODULE.subprocess, "run", corrupt)
+    try:
+        MODULE.pull("host", "user", tmp_path / "key", tmp_path / "known", "/app", "/ready", tmp_path / "local")
+    except ValueError as exc:
+        assert "HASH_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("partial generation must fail validation")
+    assert (canonical / "EDGE_LAB.md").read_text(encoding="utf-8") == "current-good"
+    assert not (tmp_path / "local" / "generations" / manifest["generation"]).exists()
+
+
+def test_hash_mismatch_is_not_retried(tmp_path: Path, monkeypatch) -> None:
+    manifest, payloads = remote_result(tmp_path)
+    manifest["files"][0]["sha256"] = "0" * 64
+    calls = 0
+    runner = transport_success_runner(manifest, payloads)
+    def counted(command, **kwargs):
+        nonlocal calls
+        calls += 1
+        return runner(command, **kwargs)
+    monkeypatch.setattr(MODULE.subprocess, "run", counted)
+    try:
+        MODULE.pull("host", "user", tmp_path / "key", tmp_path / "known", "/app", "/ready", tmp_path / "local")
+    except ValueError as exc:
+        assert "HASH_MISMATCH" in str(exc)
+    else:
+        raise AssertionError("hash mismatch must fail closed")
+    assert calls == 2  # one SSH manifest and one SCP; validation is never retried
+
+
+def test_first_two_attempts_fail_third_succeeds(monkeypatch) -> None:
+    calls = 0
+    def flaky(command, **kwargs):
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            raise subprocess.CalledProcessError(255, command)
+        return subprocess.CompletedProcess(command, 0, stdout="ok", stderr="")
+    monkeypatch.setattr(MODULE.subprocess, "run", flaky)
+    monkeypatch.setattr(MODULE.time, "sleep", lambda _: None)
+    result = MODULE._run_transport(["ssh"], label="SSH", timeout_seconds=2)
+    assert result.stdout == "ok" and calls == 3
+
+
+def test_all_three_attempts_fail_and_health_preserves_last_success(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(MODULE.subprocess, "run", lambda command, **kwargs: (_ for _ in ()).throw(subprocess.CalledProcessError(255, command)))
+    monkeypatch.setattr(MODULE.time, "sleep", lambda _: None)
+    health_path = tmp_path / "pull_health.json"
+    MODULE.write_fail_open_health(health_path, phase="pull", status="PROVEN", result={"generation": "edge-lab-good"})
+    try:
+        MODULE._run_transport(["ssh"], label="SSH", timeout_seconds=2)
+    except MODULE.TransportExhausted as exc:
+        health = MODULE.write_fail_open_health(health_path, phase="pull", status="BROKEN", error=exc)
+    else:
+        raise AssertionError("all three attempts must fail")
+    assert health["transport_failures"] == 3
+    assert health["last_success_generation"] == "edge-lab-good"
+    assert health["critical_path_influence"] is False
+    assert health["fail_open_boundary"] == "EDGE_LAB_FAIL_OPEN_V1_20260830T065534Z"
+
+
+def test_next_natural_cycle_recovers_without_manual_cleanup(tmp_path: Path, monkeypatch) -> None:
+    manifest, payloads = remote_result(tmp_path)
+    local = tmp_path / "local"; canonical = tmp_path / "outputs"
+    calls = 0
+    def first_cycle(command, **kwargs):
+        nonlocal calls
+        if command[0] == "ssh":
+            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(manifest), stderr="")
+        calls += 1
+        raise subprocess.TimeoutExpired(command, kwargs["timeout"])
+    monkeypatch.setattr(MODULE.subprocess, "run", first_cycle)
+    monkeypatch.setattr(MODULE.time, "sleep", lambda _: None)
+    try:
+        MODULE.pull("host", "user", tmp_path / "key", tmp_path / "known", "/app", "/ready", local)
+    except MODULE.TransportExhausted:
+        pass
+    monkeypatch.setattr(MODULE.subprocess, "run", transport_success_runner(manifest, payloads))
+    pulled = MODULE.pull("host", "user", tmp_path / "key", tmp_path / "known", "/app", "/ready", local)
+    receipt = MODULE.publish(local, canonical, pulled)
+    assert receipt["generation"] == manifest["generation"]
+    assert (canonical / "EDGE_LAB.md").read_bytes() == payloads["EDGE_LAB.md"]
+
+
 def test_scheduled_remote_pipeline_has_three_phases_and_server68_only_publish() -> None:
     request_service = unit("weather-edge-lab-remote-request-v1.service")
     compute_service = unit("polymeteo-edge-lab-remote-compute-v1.service")
@@ -223,6 +432,8 @@ def test_scheduled_remote_pipeline_has_three_phases_and_server68_only_publish() 
     assert " request " in request_service and "--push-path /srv/weather-compute/incoming/edge_lab_remote_v1/request.tar.gz" in request_service
     assert "User=weather_compute" in compute_service and " compute " in compute_service
     assert " pull " in pull_service and "--expected-request-archive" in pull_service
+    assert "SuccessExitStatus=20" in request_service and "SuccessExitStatus=20" in pull_service
+    assert "--attempts 3" in request_service and "--attempts 3" in pull_service
     assert "--canonical-outputs /opt/weather-hunt/new-chat/outputs" in pull_service
     assert "ReadWritePaths=/opt/weather-hunt/state/server68/outputs/edge_lab_remote_v1/staging /opt/weather-hunt/new-chat/outputs" in pull_service
     assert "--canonical-outputs" not in compute_service

@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import tarfile
 import tempfile
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
@@ -25,6 +26,7 @@ from typing import Any, Mapping
 SCHEMA = "remote_shadow_edge_lab_v1"
 TASK = "edge_lab_remote_v1"
 BOUNDARY = "EDGE_LAB_REMOTE_CANONICAL_V1_20260828T110000Z"
+FAIL_OPEN_BOUNDARY = "EDGE_LAB_FAIL_OPEN_V1_20260830T065534Z"
 TAIL_BYTES = 16 * 1024 * 1024
 RESULT_FILES = ("edge_lab_state.json", "EDGE_LAB.json", "EDGE_LAB.md", "edge_lab_events_v2.jsonl")
 CODE_FILES = (
@@ -52,6 +54,15 @@ RESULT_CONTRACT = {
     "state_shadow_only": True,
     "report_shadow_only": True,
 }
+FAIL_OPEN_EXIT_STATUS = 20
+
+
+class TransportExhausted(RuntimeError):
+    def __init__(self, label: str, attempts: int, cause: BaseException) -> None:
+        self.label = label
+        self.attempts = attempts
+        self.cause = cause
+        super().__init__(f"{label}_EXHAUSTED_AFTER_{attempts}:{type(cause).__name__}:{cause}")
 
 
 def utc_now() -> str:
@@ -281,16 +292,98 @@ def compute(request_archive: Path, publish_root: Path, ready: Path, runtime_root
         return result
 
 
-def _ssh_options(key: Path, known_hosts: Path) -> list[str]:
-    return ["-i", str(key), "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}"]
+def _ssh_options(key: Path, known_hosts: Path, connect_timeout_seconds: int = 15) -> list[str]:
+    return ["-i", str(key), "-o", "BatchMode=yes", "-o", f"ConnectTimeout={connect_timeout_seconds}", "-o", "ConnectionAttempts=1", "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}"]
 
 
-def push(archive: Path, host: str, user: str, key: Path, known_hosts: Path, remote_path: str) -> None:
-    options = _ssh_options(key, known_hosts)
+def _run_transport(
+    command: list[str],
+    *,
+    label: str,
+    timeout_seconds: int,
+    attempts: int = 3,
+    backoff_seconds: float = 1.0,
+) -> subprocess.CompletedProcess[str]:
+    bounded_attempts = max(1, min(3, int(attempts)))
+    last_error: BaseException | None = None
+    for attempt in range(1, bounded_attempts + 1):
+        try:
+            return subprocess.run(
+                command,
+                text=True,
+                capture_output=True,
+                check=True,
+                timeout=max(1, int(timeout_seconds)),
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            last_error = exc
+            if attempt < bounded_attempts and backoff_seconds > 0:
+                time.sleep(backoff_seconds)
+    assert last_error is not None
+    raise TransportExhausted(label, bounded_attempts, last_error)
+
+
+def push(
+    archive: Path,
+    host: str,
+    user: str,
+    key: Path,
+    known_hosts: Path,
+    remote_path: str,
+    *,
+    attempts: int = 3,
+    backoff_seconds: float = 1.0,
+    ssh_timeout_seconds: int = 30,
+    scp_timeout_seconds: int = 180,
+) -> None:
+    options = _ssh_options(key, known_hosts, min(15, ssh_timeout_seconds))
     target = f"{user}@{host}"
     incoming = remote_path + ".incoming"
-    subprocess.run(["scp", "-q", *options, str(archive), f"{target}:{incoming}"], check=True, timeout=180)
-    subprocess.run(["ssh", *options, target, "mv", incoming, remote_path], check=True, timeout=30)
+    _run_transport(["scp", "-q", *options, str(archive), f"{target}:{incoming}"], label="EDGE_LAB_REQUEST_SCP", timeout_seconds=scp_timeout_seconds, attempts=attempts, backoff_seconds=backoff_seconds)
+    _run_transport(["ssh", *options, target, "mv", incoming, remote_path], label="EDGE_LAB_REQUEST_SSH", timeout_seconds=ssh_timeout_seconds, attempts=attempts, backoff_seconds=backoff_seconds)
+
+
+def _manifest_rows(manifest: Mapping[str, Any], generation: str) -> dict[str, Mapping[str, Any]]:
+    rows: dict[str, Mapping[str, Any]] = {}
+    for row in manifest.get("files") or []:
+        name = str(row.get("name") or "")
+        if name not in RESULT_FILES or name in rows:
+            raise ValueError(f"REMOTE_RESULT_NAME_INVALID:{name}")
+        expected = f"edge_lab_remote_v1/generations/{generation}/{name}"
+        if row.get("path") != expected:
+            raise ValueError(f"REMOTE_RESULT_PATH_INVALID:{name}")
+        rows[name] = row
+    for required in ("edge_lab_state.json", "EDGE_LAB.json", "EDGE_LAB.md"):
+        if required not in rows:
+            raise ValueError(f"REMOTE_RESULT_FILE_MISSING:{required}")
+    return rows
+
+
+def _files_match(root: Path, rows: Mapping[str, Mapping[str, Any]]) -> bool:
+    return all(
+        (root / name).is_file()
+        and (root / name).stat().st_size == int(row.get("bytes") or -1)
+        and sha256_file(root / name) == row.get("sha256")
+        for name, row in rows.items()
+    )
+
+
+def _install_verified_generation(staged: Path, destination: Path, rows: Mapping[str, Mapping[str, Any]]) -> None:
+    if not _files_match(staged, rows):
+        raise ValueError("REMOTE_RESULT_STAGING_INCOMPLETE")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if destination.exists():
+        if _files_match(destination, rows):
+            return
+        quarantine = destination.with_name(destination.name + ".rejected-" + datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ"))
+        os.replace(destination, quarantine)
+        try:
+            os.replace(staged, destination)
+        except BaseException:
+            os.replace(quarantine, destination)
+            raise
+        return
+    os.replace(staged, destination)
 
 
 def pull(
@@ -304,10 +397,14 @@ def pull(
     *,
     expected_request_archive: Path | None = None,
     max_age_seconds: int = 900,
+    attempts: int = 3,
+    backoff_seconds: float = 1.0,
+    ssh_timeout_seconds: int = 30,
+    scp_timeout_seconds: int = 180,
 ) -> dict[str, Any]:
-    options = _ssh_options(key, known_hosts)
+    options = _ssh_options(key, known_hosts, min(15, ssh_timeout_seconds))
     target = f"{user}@{host}"
-    raw = subprocess.run(["ssh", *options, target, "cat", remote_ready], text=True, capture_output=True, check=True, timeout=30).stdout
+    raw = _run_transport(["ssh", *options, target, "cat", remote_ready], label="EDGE_LAB_READY_SSH", timeout_seconds=ssh_timeout_seconds, attempts=attempts, backoff_seconds=backoff_seconds).stdout
     manifest = json.loads(raw)
     if (
         manifest.get("schema_version") != SCHEMA
@@ -329,24 +426,70 @@ def pull(
     age_seconds = (datetime.now(timezone.utc) - completed_at.astimezone(timezone.utc)).total_seconds()
     if age_seconds < -60 or age_seconds > max_age_seconds:
         raise ValueError(f"REMOTE_RESULT_STALE:{age_seconds:.0f}")
-    destination = local_generation_root / "generations" / generation
-    destination.mkdir(parents=True, exist_ok=True)
-    for row in manifest.get("files") or []:
-        name = str(row.get("name") or "")
-        if name not in RESULT_FILES:
-            raise ValueError(f"REMOTE_RESULT_NAME_INVALID:{name}")
-        expected = f"edge_lab_remote_v1/generations/{generation}/{name}"
-        if row.get("path") != expected:
-            raise ValueError(f"REMOTE_RESULT_PATH_INVALID:{name}")
-        target_path = destination / name
-        with tempfile.TemporaryDirectory(prefix="edge-lab-pull-", dir=local_generation_root) as temp:
-            staged = Path(temp) / name
-            subprocess.run(["scp", "-q", *options, f"{target}:{remote_app}/{expected}", str(staged)], check=True, timeout=180)
+    rows = _manifest_rows(manifest, generation)
+    generation_parent = local_generation_root / "generations"
+    generation_parent.mkdir(parents=True, exist_ok=True)
+    destination = generation_parent / generation
+    with tempfile.TemporaryDirectory(prefix=".edge-lab-incoming-", dir=generation_parent) as temp:
+        staged_root = Path(temp)
+        for name, row in rows.items():
+            expected = str(row["path"])
+            staged = staged_root / name
+            _run_transport(["scp", "-q", *options, f"{target}:{remote_app}/{expected}", str(staged)], label=f"EDGE_LAB_RESULT_SCP:{name}", timeout_seconds=scp_timeout_seconds, attempts=attempts, backoff_seconds=backoff_seconds)
             if staged.stat().st_size != int(row["bytes"]) or sha256_file(staged) != row["sha256"]:
                 raise ValueError(f"REMOTE_RESULT_HASH_MISMATCH:{name}")
-            shutil.copy2(staged, target_path)
+        _install_verified_generation(staged_root, destination, rows)
     atomic_json(local_generation_root / "sync_status.json", {**manifest, "synced_at_utc": utc_now()})
     return manifest
+
+
+def write_fail_open_health(
+    path: Path,
+    *,
+    phase: str,
+    status: str,
+    result: Mapping[str, Any] | None = None,
+    error: BaseException | None = None,
+) -> dict[str, Any]:
+    previous: dict[str, Any] = {}
+    try:
+        previous = read_json(path)
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
+    now = datetime.now(timezone.utc)
+    last_success_at = previous.get("last_success_at_utc")
+    last_success_generation = previous.get("last_success_generation")
+    if status == "PROVEN":
+        last_success_at = utc_now()
+        last_success_generation = (result or {}).get("generation") or last_success_generation
+    age_seconds = None
+    if last_success_at:
+        try:
+            parsed = datetime.fromisoformat(str(last_success_at).replace("Z", "+00:00"))
+            age_seconds = max(0, int((now - parsed.astimezone(timezone.utc)).total_seconds()))
+        except ValueError:
+            pass
+    attempts_used = error.attempts if isinstance(error, TransportExhausted) else 0
+    payload = {
+        "schema_version": "edge_lab_fail_open_health_v1",
+        "component": "edge_lab_remote_v1",
+        "fail_open_boundary": FAIL_OPEN_BOUNDARY,
+        "phase": phase,
+        "status": status,
+        "checked_at_utc": utc_now(),
+        "warning_only": True,
+        "critical_path_influence": False,
+        "current_good_generation_unchanged_on_error": True,
+        "transport_failures": attempts_used,
+        "consecutive_failed_cycles": 0 if status == "PROVEN" else int(previous.get("consecutive_failed_cycles") or 0) + 1,
+        "last_success_at_utc": last_success_at,
+        "last_success_generation": last_success_generation,
+        "last_success_age_seconds": age_seconds,
+        "error": None if error is None else f"{type(error).__name__}:{error}",
+        "safety": dict(SAFETY),
+    }
+    atomic_json(path, payload)
+    return payload
 
 
 def publish(local_generation_root: Path, canonical_outputs: Path, manifest: Mapping[str, Any]) -> dict[str, Any]:
@@ -436,31 +579,50 @@ def main() -> int:
     request = sub.add_parser("request")
     request.add_argument("--repo", type=Path, required=True); request.add_argument("--outputs", type=Path, required=True); request.add_argument("--archive", type=Path, required=True)
     request.add_argument("--push-host"); request.add_argument("--push-user"); request.add_argument("--push-key", type=Path); request.add_argument("--push-known-hosts", type=Path); request.add_argument("--push-path")
+    request.add_argument("--attempts", type=int, default=3); request.add_argument("--backoff-seconds", type=float, default=1.0); request.add_argument("--ssh-timeout-seconds", type=int, default=30); request.add_argument("--scp-timeout-seconds", type=int, default=180)
     compute_p = sub.add_parser("compute")
     compute_p.add_argument("--archive", type=Path, required=True); compute_p.add_argument("--publish-root", type=Path, required=True); compute_p.add_argument("--ready", type=Path, required=True); compute_p.add_argument("--runtime-root", type=Path, required=True)
     pull_p = sub.add_parser("pull")
     pull_p.add_argument("--host", required=True); pull_p.add_argument("--user", required=True); pull_p.add_argument("--key", type=Path, required=True); pull_p.add_argument("--known-hosts", type=Path, required=True); pull_p.add_argument("--remote-app", required=True); pull_p.add_argument("--remote-ready", required=True); pull_p.add_argument("--local-generation-root", type=Path, required=True); pull_p.add_argument("--expected-request-archive", type=Path); pull_p.add_argument("--max-age-seconds", type=int, default=900); pull_p.add_argument("--canonical-outputs", type=Path)
+    pull_p.add_argument("--attempts", type=int, default=3); pull_p.add_argument("--backoff-seconds", type=float, default=1.0); pull_p.add_argument("--ssh-timeout-seconds", type=int, default=30); pull_p.add_argument("--scp-timeout-seconds", type=int, default=180)
     args = parser.parse_args()
     if args.command == "request":
         result = build_request(args.repo, args.outputs, args.archive)
         if args.push_host:
-            push(args.archive, args.push_host, args.push_user, args.push_key, args.push_known_hosts, args.push_path)
+            try:
+                push(args.archive, args.push_host, args.push_user, args.push_key, args.push_known_hosts, args.push_path, attempts=args.attempts, backoff_seconds=args.backoff_seconds, ssh_timeout_seconds=args.ssh_timeout_seconds, scp_timeout_seconds=args.scp_timeout_seconds)
+            except Exception as exc:
+                health = write_fail_open_health(args.archive.parent / "request_transport_health.json", phase="request_push", status="BROKEN", error=exc)
+                print(json.dumps(health, ensure_ascii=False, sort_keys=True))
+                return FAIL_OPEN_EXIT_STATUS
+            write_fail_open_health(args.archive.parent / "request_transport_health.json", phase="request_push", status="PROVEN", result=result)
     elif args.command == "compute":
         result = compute(args.archive, args.publish_root, args.ready, args.runtime_root)
     else:
-        result = pull(
-            args.host,
-            args.user,
-            args.key,
-            args.known_hosts,
-            args.remote_app,
-            args.remote_ready,
-            args.local_generation_root,
-            expected_request_archive=args.expected_request_archive,
-            max_age_seconds=args.max_age_seconds,
-        )
-        if args.canonical_outputs:
-            result = publish(args.local_generation_root, args.canonical_outputs, result)
+        health_path = args.local_generation_root / "pull_health.json"
+        try:
+            result = pull(
+                args.host,
+                args.user,
+                args.key,
+                args.known_hosts,
+                args.remote_app,
+                args.remote_ready,
+                args.local_generation_root,
+                expected_request_archive=args.expected_request_archive,
+                max_age_seconds=args.max_age_seconds,
+                attempts=args.attempts,
+                backoff_seconds=args.backoff_seconds,
+                ssh_timeout_seconds=args.ssh_timeout_seconds,
+                scp_timeout_seconds=args.scp_timeout_seconds,
+            )
+            if args.canonical_outputs:
+                result = publish(args.local_generation_root, args.canonical_outputs, result)
+        except Exception as exc:
+            health = write_fail_open_health(health_path, phase="result_pull_publish", status="BROKEN", error=exc)
+            print(json.dumps(health, ensure_ascii=False, sort_keys=True))
+            return FAIL_OPEN_EXIT_STATUS
+        write_fail_open_health(health_path, phase="result_pull_publish", status="PROVEN", result=result)
     print(json.dumps(result, ensure_ascii=False, sort_keys=True))
     return 0
 

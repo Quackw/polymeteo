@@ -1,5 +1,41 @@
 # Current Handoff
 
+## 2026-08-30 — Edge Lab fail-open V1, 07:27Z
+
+- Edge Lab is now fully asynchronous and fail-open relative to the Server68
+  authoritative paper path.  Static and runtime reverse-dependency audits
+  found no critical source, exact atomic, Transition V2, accounting or PnL
+  unit waiting for Edge Lab.  The old local heavy Edge Lab timer is disabled;
+  Server68 has no local compute fallback.
+- Request push and result pull use at most three bounded SSH/SCP attempts with
+  explicit timeout/backoff.  A dedicated exit status 20 is accepted by only
+  the two Edge Lab transport units while separate health artifacts retain
+  `BROKEN`, failure count and last-good generation/age.
+- Pull now downloads the full generation into a private incoming directory,
+  validates generation/request identity, paths, sizes and SHA256 for every
+  file, and installs/publishes only after complete validation.  Partial or
+  corrupt results cannot replace current good.
+- Controlled outage canary pointed only Edge Lab pull at `192.0.2.1`: exactly
+  three SSH timeouts, Edge health `BROKEN`, systemd `Result=success` with
+  `ExecMainStatus=20`, and old canonical hashes unchanged.  Transition V2
+  natural lifecycle advanced during the outage; all sampled critical timers
+  remained active.
+- The next entirely natural `:21 → :23 → :25` chain recovered automatically:
+  request `9379134d...`, generation `edge-lab-9379134d...`, pull health
+  `PROVEN`, failures `0`, five shadow events appended.  Fleet cards advanced
+  `76 → 81`; over-SLA remained `6`, bridge/canary gaps remained `0`.
+- Final Server68 identity `502/502 PROVEN`; topology matched `133/133`, shared
+  writers `0`, Edge Lab failed units `0`.  Fleet/topology are not globally
+  green because unrelated historical latency and current monitor/deadman tails
+  remain outside this repair.
+- Tests: focused `198 passed`; full `6510 passed, 29 skipped, 182 subtests`.
+  Backups:
+  `/opt/weather-hunt/backups/edge-lab-fail-open-v1-20260830T065534Z` and
+  `/opt/polymeteo_backups/edge-lab-fail-open-v1-20260830T065534Z`.
+  Full proof: `docs/EDGE_LAB_FAIL_OPEN_V1_2026-08-30.md`.
+- Frozen and unchanged: model, Transition V2/exact-next, filters, sizing, fees,
+  TP, risk, owners/writers, paper positions/PnL, live, orders and Telegram.
+
 ## 2026-08-29 — Healthcheck authority and observer-timeout closure, 20:10Z
 
 - Server68 legacy failed-unit tail is closed. The collector healthcheck now
