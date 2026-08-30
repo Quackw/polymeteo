@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "478c39dd6abd1ed66b46601e96cfc6c3b354fc3f135872bbc9a460afd1a04693"
+      "sha256": "825837bdd30caabbbb60cab8b48b46de4e62eb2b315ce54731f9d5841a58466e"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "fce83d0089c228e5d75f8abe18360ab67614e9e8d94b9992705abd809b963204"
+      "sha256": "b7ef1c85969fd227cbfb99131f3b8569c1454dc09b94386e63e9c7809583d371"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1951,7 +1951,7 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "3e21d813eec6569b6658a9a37e359665e8c14a79a9c806dd26d622c43f6d0a69"
+      "sha256": "8c2d22dd4c110e613f6b0c0efb61ef62da1852abdcf83f7d48f396718e79529b"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",

@@ -312,6 +312,16 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
     if request.get("paper_only") is not True:
         errors.append("trigger_not_paper_only")
     meta = WU_META.get(station) or {}
+    authority_provider = str(event_authority.get("provider") or "").upper()
+    # WU station-identity exceptions describe the legacy WU settlement path.
+    # They must not veto a request whose exact event contract independently
+    # proves another provider (for example NOAA_WRH after a source migration).
+    # Invalid/non-proven explicit authorities still fail above through
+    # ``station_not_supported``; legacy requests without an authority retain
+    # the original fail-closed WU checks.
+    requires_wu_identity_guard = bool(
+        not event_authority or authority_provider == "WU"
+    )
     configured_block = str(meta.get("causal_reached_block_reason") or "")
     configured_expected_id = str(
         meta.get("settlement_expected_observation_id") or ""
@@ -322,9 +332,9 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
     request_observation_id = str(
         request.get("observed_observation_id") or ""
     ).upper()
-    if configured_block:
+    if requires_wu_identity_guard and configured_block:
         errors.append("source_identity_conflict")
-    elif configured_expected_id and (
+    elif requires_wu_identity_guard and configured_expected_id and (
         request_identity_status != "PROVEN"
         or request_observation_id != configured_expected_id
     ):

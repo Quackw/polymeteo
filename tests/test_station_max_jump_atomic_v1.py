@@ -410,6 +410,59 @@ def test_known_karachi_source_contradiction_is_rejected_before_capture() -> None
     assert "source_identity_conflict" in errors
 
 
+def _request_with_proven_authority(station: str, provider: str) -> dict:
+    contract_hash = "a" * 64
+    value = request(
+        station=station,
+        event_source_authority={
+            "status": "PROVEN",
+            "provider": provider,
+            "station": station,
+            "local_date": "2026-08-09",
+            "market_unit": "C",
+            "contract_hash": contract_hash,
+        },
+        event_source_contract_hash=contract_hash,
+    )
+    identity = {
+        key: value[key]
+        for key in (
+            "station", "local_date", "previous_max_native", "new_max_native",
+            "observed_at_utc", "captured_at_utc",
+        )
+    }
+    value["request_id"] = hashlib.sha256(
+        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return value
+
+
+def test_proven_noaa_authority_bypasses_legacy_karachi_wu_conflict() -> None:
+    errors = module.request_errors(
+        _request_with_proven_authority("OPKC", "NOAA_WRH"), NOW,
+    )
+
+    assert "source_identity_conflict" not in errors
+    assert errors == []
+
+
+def test_proven_noaa_authority_bypasses_legacy_shenzhen_wu_identity() -> None:
+    errors = module.request_errors(
+        _request_with_proven_authority("ZGSZ", "NOAA_WRH"), NOW,
+    )
+
+    assert "source_identity_not_proven" not in errors
+    assert errors == []
+
+
+def test_proven_wu_authority_keeps_karachi_source_conflict_fail_closed() -> None:
+    errors = module.request_errors(
+        _request_with_proven_authority("OPKC", "WU"), NOW,
+    )
+
+    assert "source_identity_conflict" in errors
+
+
 def test_role_side_contract_cannot_be_substituted(tmp_path: Path) -> None:
     shifted = atomic_payload()
     shifted["events"][0]["ladder_roles"]["higher_step_1_yes"]["side"] = "NO"
