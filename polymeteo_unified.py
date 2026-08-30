@@ -90,6 +90,7 @@ from project_config import (
 from core.source_first_seen_clock_v1 import advance_first_seen_clock
 from core.all_city_source_fast_check_v1 import (
     AdaptiveAllCityScheduler,
+    canonical_noaa_raw,
     latest_rows_by_station,
     utc_time as fast_check_utc_time,
 )
@@ -8605,7 +8606,9 @@ def _all_city_fast_check_metar(icao, observation, *, now_utc):
     station = str(observation.get("icaoId") or "").upper()
     if station != icao:
         return None
-    raw = str(observation.get("rawOb") or observation.get("raw") or "").strip()
+    raw = canonical_noaa_raw(
+        observation.get("rawOb") or observation.get("raw"),
+    )
     parsed = parse_metar(raw, icao) if raw else None
     payload = parsed if isinstance(parsed, dict) else {
         "raw": raw,

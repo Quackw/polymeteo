@@ -42,6 +42,16 @@ def latest_rows_by_station(rows: object) -> dict[str, dict[str, object]]:
     return latest
 
 
+def canonical_noaa_raw(value: object) -> str:
+    """Match AWC ``METAR/SPECI ICAO`` rows to NOAA TXT ``ICAO`` rows."""
+
+    raw = " ".join(str(value or "").strip().split())
+    for prefix in ("METAR ", "SPECI "):
+        if raw.startswith(prefix):
+            return raw[len(prefix):]
+    return raw
+
+
 @dataclass
 class StationSchedule:
     last_checked_at: datetime | None = None

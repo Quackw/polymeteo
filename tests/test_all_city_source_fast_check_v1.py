@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from core.all_city_source_fast_check_v1 import (
     AdaptiveAllCityScheduler,
+    canonical_noaa_raw,
     latest_rows_by_station,
 )
 
@@ -48,3 +49,10 @@ def test_batch_projection_selects_latest_report_not_last_json_row() -> None:
     latest = latest_rows_by_station(rows)
     assert latest["KATL"]["temp"] == 24
     assert latest["RJTT"]["temp"] == 28
+
+
+def test_awc_transport_prefix_normalizes_to_noaa_txt_identity() -> None:
+    body = "KATL 300652Z 08004KT 10SM FEW250 24/21 A3015 RMK AO2 $"
+    assert canonical_noaa_raw(f"METAR {body}") == body
+    assert canonical_noaa_raw(f"SPECI {body}") == body
+    assert canonical_noaa_raw(body) == body
