@@ -257,9 +257,7 @@ def test_immutable_receipt_bypasses_full_executor_snapshot() -> None:
 
     candidates, diagnostics = trigger.find_receipt_trigger_candidate(
         receipt=receipt,
-        ladder_state=ladder(
-            station="UUWW", local_date="2026-08-29", high=16.0,
-        ),
+        ladder_state={},
         now_utc=datetime(2026, 8, 29, 7, 36, tzinfo=timezone.utc),
         source_contract=source_contract(
             station="UUWW", local_date="2026-08-29",
@@ -270,6 +268,49 @@ def test_immutable_receipt_bypasses_full_executor_snapshot() -> None:
     assert len(candidates) == 1
     assert candidates[0]["source_observed_at_utc"] == "2026-08-29T07:30:00+00:00"
     assert candidates[0]["canonical_ladder_high_water_c"] == 16.0
+    assert candidates[0]["high_water_baseline_authority"] == (
+        "immutable_source_receipt_previous_max"
+    )
+
+
+def test_receipt_prefers_raw_metar_clock_over_future_rounded_obs_dt() -> None:
+    identity = {
+        "station": "EDDM",
+        "local_date": "2026-08-30",
+        "previous_max_c": 18.0,
+        "new_max_c": 20.0,
+        "source_observation_id": "eddm-300750z-20c",
+        "source_first_seen_at_utc": "2026-08-30T07:53:28+00:00",
+        "source_persisted_at_utc": "2026-08-30T07:53:28+00:00",
+    }
+    receipt = {
+        "schema_version": "source_high_water_receipt_v1",
+        "receipt_id": hashlib.sha256(
+            json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest(),
+        **identity,
+        "source_first_seen_status": "PROVEN",
+        "source_observation": {
+            "icao": "EDDM",
+            "obs_dt": "2026-08-30T08:00:00+00:00",
+            "raw": "EDDM 300750Z AUTO 17007KT CAVOK 20/16 Q1018",
+        },
+    }
+
+    candidates, diagnostics = trigger.find_receipt_trigger_candidate(
+        receipt=receipt,
+        ladder_state={},
+        now_utc=datetime(2026, 8, 30, 7, 54, tzinfo=timezone.utc),
+        source_contract=source_contract(
+            station="EDDM", local_date="2026-08-30",
+        ),
+    )
+
+    assert diagnostics == []
+    assert len(candidates) == 1
+    assert candidates[0]["source_observed_at_utc"] == (
+        "2026-08-30T07:50:00+00:00"
+    )
 
 
 def test_receipt_identity_change_fails_closed() -> None:

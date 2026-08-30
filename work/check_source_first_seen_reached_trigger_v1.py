@@ -253,10 +253,6 @@ def _metar_observed_at(
     an ISO clock nor a canonical METAR clock exists.
     """
 
-    for key in ("obs_dt", "observed_at_utc", "timestamp_utc", "valid_time_utc"):
-        direct = _time(metar.get(key))
-        if direct is not None:
-            return direct
     if first_seen_at_utc is None:
         return None
     raw = str(metar.get("raw") or metar.get("_source_raw") or "")
@@ -272,7 +268,18 @@ def _metar_observed_at(
                 candidate_date.year, candidate_date.month, candidate_date.day,
                 hour, minute, tzinfo=timezone.utc,
             ))
-    else:
+    if candidates:
+        # The canonical DDHHMMZ group is the observation clock signed by the
+        # source bulletin.  Some executor projections round ``obs_dt`` to the
+        # next model hour (for example raw 300750Z paired with obs_dt 08:00).
+        # Prefer the bulletin clock so that a harmless projection defect
+        # cannot either invent a future observation or delay the receipt path.
+        return min(candidates, key=lambda value: abs(value - first_seen_at_utc))
+    for key in ("obs_dt", "observed_at_utc", "timestamp_utc", "valid_time_utc"):
+        direct = _time(metar.get(key))
+        if direct is not None:
+            return direct
+    if not match:
         clock = re.fullmatch(
             r"\s*(\d{1,2}):(\d{2})Z?\s*", str(metar.get("time_utc") or ""),
         )
@@ -521,19 +528,12 @@ def find_receipt_trigger_candidate(
         first_seen is None or first_seen < FAHRENHEIT_TRIGGER_BOUNDARY_UTC
     ):
         reasons.append("fahrenheit_trigger_preboundary_source_event")
-    ladder_highs = ladder_state.get("aviation_max_by_case")
-    ladder_highs = ladder_highs if isinstance(ladder_highs, dict) else {}
-    prior = ladder_highs.get(f"{station}|{local_date}")
-    prior = prior if isinstance(prior, dict) else {}
-    ladder_max = _number(prior.get("retained_station_day_high_water_c"))
-    if ladder_max is None:
-        reasons.append("canonical_ladder_high_water_missing")
-    elif old_max is not None and ladder_max != old_max:
-        reasons.append(
-            "canonical_ladder_already_current"
-            if new_max is not None and ladder_max >= new_max
-            else "source_receipt_ladder_high_water_mismatch"
-        )
+    # The immutable receipt is produced from the canonical monotonic source
+    # high-water state and seals both previous_max_c and new_max_c in its
+    # identity.  Requiring the background ladder to repeat previous_max_c here
+    # recreates the very dependency this receipt path is meant to remove.
+    # Ladder equivalence remains a shadow/control proof in the bridge; it is
+    # not an admission prerequisite for this exact receipt.
     row = {
         "station": station,
         "local_date": local_date,
@@ -542,6 +542,7 @@ def find_receipt_trigger_candidate(
         "source_observed_at_utc": observed.isoformat() if observed else None,
         "source_high_water_c": new_max,
         "canonical_ladder_high_water_c": old_max,
+        "high_water_baseline_authority": "immutable_source_receipt_previous_max",
         "source_receipt_id": receipt.get("receipt_id"),
         "source_persisted_at_utc": persisted.isoformat() if persisted else None,
         "reason": sorted(set(reasons))[0] if reasons else "new_proven_high_water_receipt",
