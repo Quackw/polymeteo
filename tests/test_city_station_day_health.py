@@ -450,6 +450,53 @@ def test_three_official_forward_peak_days_can_prove_health_without_promotion() -
     assert row["status"] == "PROVEN"
 
 
+def test_forward_peak_prepared_index_is_exactly_equivalent() -> None:
+    closeouts = official_peak_closeouts()
+    index = health.build_forward_peak_index(closeouts)
+    for station, local_date, captured_at in (
+        ("EHAM", "2026-08-05", "2026-08-05T12:00:00Z"),
+        ("EHAM", "2026-08-03", "2026-08-03T12:00:00Z"),
+        ("ZBAA", "2026-08-05", "2026-08-05T12:00:00Z"),
+    ):
+        direct = health.forward_peak_for_station(
+            closeouts,
+            station,
+            local_date=local_date,
+            captured_at_utc=captured_at,
+        )
+        indexed = health.forward_peak_for_station(
+            closeouts,
+            station,
+            local_date=local_date,
+            captured_at_utc=captured_at,
+            prepared_index=index,
+        )
+        assert indexed == direct
+
+
+def test_health_build_indexes_official_peak_history_once(monkeypatch) -> None:
+    calls = []
+    original = health.build_forward_peak_index
+
+    def tracked(closeouts):
+        calls.append(closeouts)
+        return original(closeouts)
+
+    monkeypatch.setattr(health, "build_forward_peak_index", tracked)
+    closeouts = official_peak_closeouts()
+    result = health.build(
+        {
+            "capture_generation_id": "g-1",
+            "captured_at_utc": CAPTURED_AT,
+            "events": [event(), event("HKO")],
+        },
+        profiles(),
+        closeouts,
+    )
+    assert len(calls) == 1
+    assert len(result["events"]) == 2
+
+
 def test_station_specific_noaa_peak_times_can_prove_forward_profile() -> None:
     passports = {}
     for index, (day, peak) in enumerate((

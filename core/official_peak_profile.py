@@ -6,6 +6,9 @@ from datetime import date, datetime, timezone
 from typing import Any, Mapping
 
 
+ForwardPeakIndex = dict[str, list[tuple[date, int, datetime, str]]]
+
+
 def _parse_date(value: Any) -> date | None:
     try:
         return date.fromisoformat(str(value or ""))
@@ -101,24 +104,15 @@ def _peak_source_identity_proven(
     return False
 
 
-def forward_peak_for_station(
-    closeouts: Mapping[str, Any],
-    station: str,
-    *,
-    local_date: str,
-    captured_at_utc: Any,
-) -> dict[str, Any]:
-    """Build a cutoff-safe profile known at ``captured_at_utc``.
+def build_forward_peak_index(closeouts: Mapping[str, Any]) -> ForwardPeakIndex:
+    """Parse invariant closeout evidence once for many cutoff-safe queries.
 
-    A historical station day is eligible only when it predates the target
-    market day and its finalized closeout was collected no later than the
-    decision snapshot.  This prevents a later backfill from changing an older
-    causal replay.
+    The target date and decision clock remain query-specific.  Only predicates
+    which are invariant across queries are evaluated here, so indexed and
+    direct results retain identical causal semantics.
     """
 
-    target = _parse_date(local_date)
-    captured = _parse_time(captured_at_utc)
-    samples: list[tuple[str, int, str, str]] = []
+    result: ForwardPeakIndex = {}
     for key, raw in (closeouts.get("passports") or {}).items():
         if not isinstance(raw, Mapping):
             continue
@@ -134,14 +128,9 @@ def forward_peak_for_station(
             else {}
         )
         peak_minutes, peak_source = _closeout_peak_time(detail)
-        causal = bool(
-            raw_station.upper() == station.upper()
-            and target is not None
-            and sample_date is not None
-            and sample_date < target
-            and captured is not None
+        if not (
+            sample_date is not None
             and collected is not None
-            and collected <= captured
             and raw.get("status") == "PROVEN"
             and raw.get("source_finalized") is True
             and raw.get("date_aligned") is True
@@ -149,14 +138,52 @@ def forward_peak_for_station(
             and _peak_source_identity_proven(raw, detail, peak_source)
             and peak_minutes is not None
             and peak_source is not None
+        ):
+            continue
+        result.setdefault(raw_station.upper(), []).append(
+            (sample_date, peak_minutes, collected, peak_source)
         )
-        if causal:
-            samples.append((
-                sample_date.isoformat(),
-                peak_minutes,
-                collected.isoformat(),
-                peak_source,
-            ))
+    return result
+
+
+def forward_peak_for_station(
+    closeouts: Mapping[str, Any],
+    station: str,
+    *,
+    local_date: str,
+    captured_at_utc: Any,
+    prepared_index: ForwardPeakIndex | None = None,
+) -> dict[str, Any]:
+    """Build a cutoff-safe profile known at ``captured_at_utc``.
+
+    A historical station day is eligible only when it predates the target
+    market day and its finalized closeout was collected no later than the
+    decision snapshot.  This prevents a later backfill from changing an older
+    causal replay.
+    """
+
+    target = _parse_date(local_date)
+    captured = _parse_time(captured_at_utc)
+    index = (
+        prepared_index
+        if prepared_index is not None
+        else build_forward_peak_index(closeouts)
+    )
+    samples: list[tuple[str, int, str, str]] = [
+        (
+            sample_date.isoformat(),
+            peak_minutes,
+            collected.isoformat(),
+            peak_source,
+        )
+        for sample_date, peak_minutes, collected, peak_source in index.get(
+            station.upper(), []
+        )
+        if target is not None
+        and sample_date < target
+        and captured is not None
+        and collected <= captured
+    ]
 
     unique_by_date = {item[0]: item for item in samples}
     ordered = [unique_by_date[key] for key in sorted(unique_by_date)]

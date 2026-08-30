@@ -31,7 +31,11 @@ if str(WORK) not in sys.path:
 
 from core.atomic_probability_passport import PROBABILITY_MASS_TOLERANCE  # noqa: E402
 from core.market_source_passports import market_source_passport  # noqa: E402
-from core.official_peak_profile import forward_peak_for_station  # noqa: E402
+from core.official_peak_profile import (  # noqa: E402
+    ForwardPeakIndex,
+    build_forward_peak_index,
+    forward_peak_for_station,
+)
 from settlement_guard import station_timezone  # noqa: E402
 
 
@@ -514,6 +518,7 @@ def event_health(
     closeouts: Mapping[str, Any],
     timing_state: Mapping[str, Any] | None = None,
     captured_at_utc: Any = None,
+    forward_peak_index: ForwardPeakIndex | None = None,
 ) -> dict[str, Any]:
     station = str(event.get("icao") or "").upper()
     local_date = str(event.get("local_date") or "")
@@ -530,6 +535,7 @@ def event_health(
         station,
         local_date=local_date,
         captured_at_utc=captured_at_utc,
+        prepared_index=forward_peak_index,
     )
     peak = (
         static_peak
@@ -575,6 +581,7 @@ def build(
 ) -> dict[str, Any]:
     generation = str(atomic.get("capture_generation_id") or "")
     captured_at_utc = atomic.get("captured_at_utc") or atomic.get("generated_at_utc")
+    forward_peak_index = build_forward_peak_index(closeouts)
     rows = [
         event_health(
             event,
@@ -583,6 +590,7 @@ def build(
             closeouts=closeouts,
             timing_state=timing_state,
             captured_at_utc=captured_at_utc,
+            forward_peak_index=forward_peak_index,
         )
         for event in atomic.get("events") or []
         if isinstance(event, dict)

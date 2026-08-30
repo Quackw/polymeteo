@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "70304104d48b962c65902d4c0862027f806592125ef0888b344b7c58962f96be"
+      "sha256": "230f48296b17d2e074762ad621562ddfd58aef6cbff396b1b11b28b38ad78233"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -201,6 +201,10 @@
     {
       "path": "core/new_tech_ensemble_shadow_v1.py",
       "sha256": "5b60f618e9059d862db6f20f84907ac7d932d2dc16d20c67ea179a289b616d66"
+    },
+    {
+      "path": "core/official_peak_profile.py",
+      "sha256": "8c2fbf52fbbf1b8184a5dea427a9a27d38e7cc0f7a51edcea8accd81f047056a"
     },
     {
       "path": "core/open_meteo_shared_cache.py",
@@ -1596,7 +1600,7 @@
     },
     {
       "path": "work/build_city_station_day_health.py",
-      "sha256": "0544bae4becea91fc115181504e9fcf348a14822b386ecd7d2d885616c6c34e9"
+      "sha256": "7e7d3b1d311dedcf801857bab2fa098f534b259749d71683b95669f099253822"
     },
     {
       "path": "work/build_confirmed_heating_cheap_next_degree.py",
@@ -1681,6 +1685,10 @@
     {
       "path": "work/build_peak_shift_detector.py",
       "sha256": "c8d2b6b28c0be4215c86c0060996af60c34a6097f0893fb39d52eddd9b1e9d71"
+    },
+    {
+      "path": "work/build_peak_timing_shadow.py",
+      "sha256": "082e999d3597509316751991ba29262a40106d454c9cfb950b112705cf2e037f"
     },
     {
       "path": "work/build_polymeteo_stabilization_status_v1.py",

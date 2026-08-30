@@ -24,7 +24,10 @@ from core.peak_timing_advisory import (  # noqa: E402
     build_peak_timing_advisory,
     detect_first_sustained_repricing,
 )
-from core.official_peak_profile import forward_peak_for_station  # noqa: E402
+from core.official_peak_profile import (  # noqa: E402
+    build_forward_peak_index,
+    forward_peak_for_station,
+)
 
 
 STATE_SCHEMA = "peak_timing_shadow_state_v2"
@@ -1209,6 +1212,7 @@ def build_rows(
     profiles_clean = profiles_payload.get("profiles_are_official_clean") is True
     profiles_generated_at = profiles_payload.get("generated_at_utc")
     result: list[dict[str, Any]] = []
+    official_peak_index = build_forward_peak_index(official_closeouts or {})
     for (station, local_date), weather_row in sorted(weather_rows.items()):
         recorded = parse_time(weather_row.get("recorded_at_utc"))
         if recorded is None or recorded > now:
@@ -1229,6 +1233,7 @@ def build_rows(
             station,
             local_date=local_date,
             captured_at_utc=recorded,
+            prepared_index=official_peak_index,
         )
         profile = profiles.get(station) if isinstance(profiles.get(station), dict) else {}
         if official_profile.get("status") == "PROVEN":
