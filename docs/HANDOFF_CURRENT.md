@@ -1,5 +1,33 @@
 # Current Handoff
 
+## 2026-08-30 — Canary1 evidence projection made incremental
+
+- Active Server68 release:
+  `20260830T1600Z_canary_incremental_freeze_v1`.  Canary1 now indexes immutable
+  atomic bundles and rereads only new or changed files instead of recursively
+  reparsing the full history twice per cycle.
+- The previous full production run took 121 seconds and 42.313 CPU-seconds.
+  The cached natural forward run took about 7 seconds / 2.5 CPU-seconds, reused
+  640 bundles, parsed eight new bundles and created six new cards.  Delivery
+  gaps remained 0, post-boundary SLA breaches 0 and trading mutations 0.
+- Full suite: `6545 passed, 29 skipped, 182 subtests`; identity `516/516
+  PROVEN`; topology `126/126 PROVEN`, canonical mismatch 0, shared writers 0,
+  failed units 0.  Fleet is `AMBER`, not GREEN, solely because 12 known
+  model-context rows remain incomplete; 102/102 source identities/routes are
+  supported and post-boundary latency is PROVEN.
+- The stabilization freeze rejected the first unregistered activation.  A
+  rollback temp-link collision briefly selected an obsolete release; the exact
+  proven `1415Z` release was immediately restored, paper bridge/lifecycle
+  passed, and the final switch used a unique checked temporary link.  No
+  historical position, owner or PnL was rewritten.
+- Server68 remains CPU-contended (final load about 8.8, CPU PSI about 98.7%).
+  The incremental projection removes one major repeated reader but other timer
+  collisions still require a separate evidence-led scheduling repair.
+- Full proof:
+  `docs/SERVER68_CANARY1_INCREMENTAL_PROJECTION_V1_2026-08-30.md`.
+- Frozen and unchanged: model, ensembles, reached, Transition V2, exact basket,
+  sizing, TP, owners/PnL, live, orders, risk and Telegram.
+
 ## 2026-08-30 — Current latency boundary closed; Server174 Edge Lab retention
 
 - Commit `a0efd736` and active Server68 release
