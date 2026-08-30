@@ -109,6 +109,34 @@ def test_index_and_archive_batch_preserve_every_immutable_receipt(
     assert len(list((output / "receipts").glob("*.json"))) == 3
 
 
+def test_first_index_publish_backfills_existing_immutable_receipts(
+    tmp_path: Path,
+) -> None:
+    publish_root = tmp_path / "published"
+    ready = tmp_path / "ready.json"
+    for marker in ("a", "b"):
+        value = receipt()
+        value["receipt_id"] = marker * 64
+        source = tmp_path / f"source-{marker}.json"
+        source.write_text(json.dumps(value))
+        publisher.publish(source, publish_root, ready)
+
+    current = receipt()
+    current["receipt_id"] = "c" * 64
+    source = tmp_path / "source-c.json"
+    source.write_text(json.dumps(current))
+    index = tmp_path / "index.json"
+    publisher.publish(source, publish_root, ready, index)
+
+    payload = json.loads(index.read_text())
+    assert payload["historical_backfill_complete"] is True
+    assert {row["receipt_id"] for row in payload["entries"]} == {
+        "a" * 64,
+        "b" * 64,
+        "c" * 64,
+    }
+
+
 def test_archive_batch_rejects_unexpected_member(tmp_path: Path) -> None:
     archive_path = tmp_path / "receipts.tar"
     with tarfile.open(archive_path, "w") as archive:

@@ -75,6 +75,69 @@ def update_index(
         "schema_version": INDEX_SCHEMA,
         "updated_at_utc": manifest["completed_at_utc"],
         "entries": ordered,
+        "historical_backfill_complete": bool(
+            current.get("historical_backfill_complete")
+            if isinstance(current, dict) else False
+        ),
+        "shadow_only": True,
+        "live_trading_allowed": False,
+    })
+
+
+def rebuild_index_from_immutable_receipts(
+    publish_root: Path,
+    index_path: Path,
+    *,
+    limit: int = INDEX_LIMIT,
+) -> None:
+    """Seed a new index without weakening immutable receipt validation."""
+
+    try:
+        current = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        current = {}
+    if isinstance(current, dict) and current.get("historical_backfill_complete") is True:
+        return
+
+    entries: list[dict[str, object]] = []
+    for path in sorted(publish_root.glob("*.json")):
+        payload = validate_receipt(json.loads(path.read_text(encoding="utf-8")))
+        receipt_id = str(payload["receipt_id"])
+        if path.name != f"{receipt_id}.json":
+            raise ValueError("immutable source receipt filename mismatch")
+        completed = str(
+            payload.get("source_persisted_at_utc")
+            or payload.get("source_first_seen_at_utc")
+            or ""
+        )
+        if not completed:
+            raise ValueError("immutable source receipt completion clock missing")
+        entries.append({
+            "schema_version": 1,
+            "task": "source_high_water_receipt",
+            "status": "ready",
+            "shadow_only": True,
+            "live_trading_allowed": False,
+            "completed_at_utc": completed,
+            "receipt_id": receipt_id,
+            "remote_path": f"source_high_water_receipts/{receipt_id}.json",
+            "bytes": path.stat().st_size,
+            "sha256": sha256(path),
+        })
+    entries = sorted(
+        entries,
+        key=lambda row: (
+            str(row.get("completed_at_utc") or ""),
+            str(row.get("receipt_id") or ""),
+        ),
+    )[-max(1, limit):]
+    atomic_json(index_path, {
+        "schema_version": INDEX_SCHEMA,
+        "updated_at_utc": (
+            entries[-1]["completed_at_utc"] if entries else None
+        ),
+        "entries": entries,
+        "historical_backfill_complete": True,
         "shadow_only": True,
         "live_trading_allowed": False,
     })
@@ -112,6 +175,7 @@ def publish(
     }
     if index_path is not None:
         update_index(index_path, manifest)
+        rebuild_index_from_immutable_receipts(publish_root, index_path)
     atomic_json(ready_path, manifest)
     return manifest
 
