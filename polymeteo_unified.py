@@ -8689,6 +8689,7 @@ def all_city_source_fast_check_loop():
                 received = []
         by_station = latest_rows_by_station(received)
         new_events = []
+        new_event_details = []
         advances = []
         errors = []
         now_utc = datetime.now(timezone.utc)
@@ -8728,6 +8729,37 @@ def all_city_source_fast_check_loop():
                     if not changed:
                         continue
                     new_events.append(icao)
+                    source_receipt_at = fast_check_utc_time(
+                        observation.get("receiptTime") if observation else None,
+                    )
+                    first_seen_at = fast_check_utc_time(
+                        state[icao].get("last_good_metar_first_seen_at"),
+                    )
+                    new_event_details.append({
+                        "station": icao,
+                        "report_time_utc": (
+                            incoming_observed.isoformat()
+                            if incoming_observed is not None else None
+                        ),
+                        "source_receipt_time_utc": (
+                            source_receipt_at.isoformat()
+                            if source_receipt_at is not None else None
+                        ),
+                        "local_first_seen_at_utc": (
+                            first_seen_at.isoformat()
+                            if first_seen_at is not None else None
+                        ),
+                        "source_detection_seconds": (
+                            round(
+                                (first_seen_at - source_receipt_at).total_seconds(),
+                                3,
+                            )
+                            if first_seen_at is not None
+                            and source_receipt_at is not None
+                            and first_seen_at >= source_receipt_at
+                            else None
+                        ),
+                    })
                     temp, _ = get_temp(metar)
                     result = persist_station_day_max_before_slow_context(
                         icao,
@@ -8773,6 +8805,7 @@ def all_city_source_fast_check_loop():
             "stations_due_count": len(due),
             "stations_received_count": len(by_station),
             "new_source_event_stations": new_events,
+            "new_source_events": new_event_details,
             "high_water_advances": advances,
             "errors": errors,
             "max_starvation_seconds": scheduler.full_sweep_seconds,
