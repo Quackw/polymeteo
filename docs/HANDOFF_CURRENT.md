@@ -1,5 +1,34 @@
 # Current Handoff
 
+## 2026-08-30 — Explicit Source Errors Stage 2 repaired
+
+- Boundary `EXPLICIT_SOURCE_GUARD_SCOPE_V1_20260830T082200Z` fixes one
+  migration defect: legacy WU station-identity exceptions no longer veto a
+  complete exact `NOAA_WRH` event-contract authority. Invalid/legacy/WU
+  requests remain fail-closed.
+- All twelve historical missing-card rows were `8 OPKC + 4 ZGSZ`; all were
+  implementation defects at atomic preflight. They were audited/replayed only
+  through the pure validator and were not recaptured or entered into paper/PnL.
+- Defect-specific natural OPKC `29→30` produced `PROVEN` atomic/book/card in
+  `20.221s` source-to-book, then the unchanged model explicitly rejected it as
+  `FULL_CONTROL_VALUE_REJECTED`. No ZGSZ natural advance occurred in the
+  canary window.
+- New natural Jinan remained correctly fail-closed: explicit PARTIAL card and
+  `REJECTED / CARD_NOT_PROVEN`; its current exact-next token is absent above
+  the `26°C or higher` terminal bucket.
+- Post-boundary: `7 requests → 7 results → 7 cards → 7 terminal receipts`,
+  gaps `0`, unexplained identity errors `0`, shared writers `0`. Measurable
+  source-to-book p50 `18.23s`, p95 `136.32s`, max `174.22s`.
+- Active release:
+  `20260830T0822Z_explicit_source_guard_scope_v1`; rollback:
+  `20260830T0804Z_receipt_fast_path_ladder_decouple_v1`. Identity `503/503`
+  and freeze are `PROVEN`. Full suite: `6526 passed, 29 skipped, 182`
+  subtests.
+- Fleet is still honestly BROKEN for retained historical latency/model-context
+  evidence; the pre-existing failed `polymeteo-deadman-68.service` was not
+  changed. Stage 3 was not started. Proof:
+  `docs/EXPLICIT_SOURCE_ERRORS_STAGE2_2026-08-30.md`.
+
 ## 2026-08-30 — Source receipt fast path decoupled from Temperature Ladder
 
 - Active Server68 release:
