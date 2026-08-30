@@ -1,5 +1,46 @@
 # Current Handoff
 
+## 2026-08-30 — Official peak history indexed once per background report
+
+- Server68 active release:
+  `20260830T1920Z_official_peak_index_v1`; original rollback remains
+  `20260830T1600Z_canary_incremental_freeze_v1`. Code checkpoint: `a80c525f`.
+- Peak Timing previously spent 13.235 seconds repeatedly parsing the same
+  official closeouts for each retained station-day. The new in-memory index
+  is constructed once per report and reused by Peak Timing and city health;
+  query-specific causal cutoffs and all output semantics remain unchanged.
+- Fixed-input proof: 82 Peak Timing rows and journal/signature bytes equal;
+  79 city-health events equal. Paired Peak Timing CPU fell 12.67 → 1.68
+  seconds; final-release recheck was 14.36 → 3.08 seconds with the same exact
+  output. Cache schemas, timers, priorities and quotas were not changed.
+- First natural scheduled cycle succeeded at 19:12:47–19:14:28Z:
+  101 wall seconds / 10.063 CPU seconds versus the previous 180 / 15.968.
+  This was a cold cache rebuild caused by the pre-existing release-path cache
+  identity, not a warm-cycle benchmark. No OOM or failed unit occurred.
+- The following **natural warm cycle** at 19:19:42–19:20:08Z took **26 wall
+  seconds / 2.381810 CPU seconds**: about **85% less CPU** than the old
+  production run. It processed 8 new weather observations and 250 book lines
+  incrementally, with 82 output rows and `Result=success`. This narrow
+  background optimisation is PROVEN; no broad server-readiness claim follows.
+- Full suite: `6547 passed, 29 skipped, 182 subtests`; identity `518/518
+  PROVEN`; topology `126/126 PROVEN`, canonical mismatch/shared writers 0;
+  paper health has no BROKEN checks. Protected model/economic freeze is
+  unchanged `20/20`; 167 existing positions/owners were unchanged in the
+  checked window, with identical paper-state SHA at both atomic switches.
+- During the longer natural canary, three positions received ordinary forward
+  lifecycle marks (including two `PAPER_FILLED → OPEN` transitions); entries,
+  sizing, realised/settlement fields and all owners remained unchanged. Do not
+  confuse changing open marks with a historical PnL rewrite.
+- Fleet remains honestly `AMBER`: 102 source identities/routes supported,
+  delivery gaps 0, 102 post-direct-intake measured cards with no 300-second
+  breach, and the same 12 incomplete model contexts. This repair does not
+  prove a source-to-book latency improvement or solve all CPU contention.
+- Server174 unchanged, executor active with `NRestarts=0`. No model,
+  Transition V2, source, sizing/TP, position, owner/PnL, live, orders, risk,
+  Telegram or activation boundary was changed.
+- Report: `docs/SERVER68_OFFICIAL_PEAK_INDEX_REPAIR_V1_2026-08-30.md`.
+  Durable receipts: `/opt/weather-hunt/backups/20260830T1920Z_official_peak_index_v1`.
+
 ## 2026-08-30 — Canary1 evidence projection made incremental
 
 - Active Server68 release:
