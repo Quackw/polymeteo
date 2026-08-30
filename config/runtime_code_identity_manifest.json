@@ -1,5 +1,5 @@
 {
-  "canonical_base_commit": "5891e64b",
+  "canonical_base_commit": "fcd546a0",
   "entries": [
     {
       "path": "config/b06_legacy_retirement_v1.json",
@@ -2162,9 +2162,32 @@
       "path": "deploy/systemd/weather-source-high-water-receipt-trigger-v1.service",
       "sha256": "145231fbabf64953a52ecdc5b65cbf39fcb07f0a946c73d157de625a91ad162d",
       "installed_path": "/etc/systemd/system/weather-source-high-water-receipt-trigger-v1.service"
+    },
+    {
+      "path": "core/noaa_direct_intake_v1.py",
+      "sha256": "b45dc3bcd32cd5f488014107afb3f7a3af542ad850136579bf8fc6c845a58f1e"
+    },
+    {
+      "path": "work/run_noaa_direct_intake_v1.py",
+      "sha256": "3682ba77719219f67182fedff73a242639dcbc7d5afd83d02e406267233679ed"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-v1.service",
+      "sha256": "3557fc1382292b6d5b2360a16e84c682f3d062a48c39efe2daa6f9e6cf146ee5",
+      "installed_path": "/etc/systemd/system/weather-noaa-direct-intake-v1.service"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-v1.timer",
+      "sha256": "5f65b11684199b771371015d092e697c5586f2f3fde798eda27bbd2b6993a6b1",
+      "installed_path": "/etc/systemd/system/weather-noaa-direct-intake-v1.timer"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-trigger-v1.service",
+      "sha256": "cb872679cf12b38aabdc504574cc3c6ba4ee5d84272af1920ffc0fcc96e94e0f",
+      "installed_path": "/etc/systemd/system/weather-noaa-direct-intake-trigger-v1.service"
     }
   ],
-  "manifest_id": "server68-portfolio-repair-shadow-v1-20260814",
+  "manifest_id": "server68-noaa-direct-intake-shadow-v1-20260830",
   "mode": "paper_shadow_canary",
   "safety": {
     "decision_influence": false,
