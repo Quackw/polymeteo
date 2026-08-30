@@ -1,5 +1,44 @@
 # Current Handoff
 
+## 2026-08-30 — NOAA critical intake independent of Server174
+
+- Boundary `SERVER68_NOAA_DIRECT_CRITICAL_INTAKE_V1_20260830T093645Z`
+  makes Server68 the direct public NOAA/AWC critical receipt publisher.
+  Server174 remains compute/control only and its transport no longer wakes the
+  critical path.
+- Shadow equality reached `45/45` current observations, mismatch `0`, and `95`
+  cumulative exact identities across 45 stations. `KBKF/MPMG` were explicitly
+  absent from the current AWC response, not silently filled.
+- The first activation caught a batch-loss defect: three receipts in one cycle
+  were being reduced to mutable `latest.json`. It was rolled back immediately.
+  The repaired sole canonical bridge now drains all immutable receipt IDs from
+  the durable claim queue. Regression: 2 receipts → 2 requests; replay → 0.
+- The natural 09:25Z batch `EGLC/LIMC/LTAC` is now represented by 3 receipts,
+  3 requests, 3 atomic terminal results and 3 cards. LTAC strict direct
+  source-to-book latency was `42.710s`; EGLC is recovery evidence and is not
+  counted as latency proof.
+- Controlled Server174 transport outage left direct polling active. Recovery
+  kept the request journal exactly `7655` rows with unchanged SHA256; duplicate
+  requests/entries `0`. No new high water occurred during the outage. After
+  recovery a transient `SAEZ` comparison mismatch appeared: temperature equal,
+  but the control timestamp was empty and raw/observation identity differed.
+  This caused a fail-closed rollback. The next complete transported snapshot
+  converged; 5 shadow and 4 active cycles then remained `45/45, mismatch 0`,
+  permitting reactivation.
+- Full suite: `6538 passed, 29 skipped, 182 subtests`. Identity `510/510
+  PROVEN`, canonical hashes `134` matched / mismatch `0`, shared writers `0`,
+  delivery gaps `0`.
+- Active release:
+  `20260830T0940Z_noaa_direct_lossless_queue_v1`; rollback:
+  `20260830T0905Z_noaa_direct_shadow_compare_v1`.
+- Global fleet/topology are not called GREEN: retained historical latency/model
+  context evidence and the pre-existing disk deadman remain outside Stage 3.
+  A full natural outage-to-card trace remains pending because no high water
+  occurred inside the outage window. Global failed units are not zero because
+  the pre-existing disk deadman and a separate Source Lead pull are failed.
+  Model, Transition V2, sizing, TP and economic ownership were not changed.
+  Proof: `docs/SERVER68_NOAA_DIRECT_CRITICAL_INTAKE_STAGE3_2026-08-30.md`.
+
 ## 2026-08-30 — Explicit Source Errors Stage 2 repaired
 
 - Boundary `EXPLICIT_SOURCE_GUARD_SCOPE_V1_20260830T082200Z` fixes one
