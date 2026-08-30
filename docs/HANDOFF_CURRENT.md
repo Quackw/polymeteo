@@ -12978,3 +12978,36 @@ TG/live gates.
   `docs/SERVER68_CONSUMER_GENERATION_RETENTION_V1_2026-08-30.md`.
 - Model, Transition V2/exact-next, filters, sizing, fees, TP, owners,
   positions, PnL, live, orders, risk and Telegram were unchanged.
+
+# 2026-08-30 — Server68 NOAA + retention canonical closure, 12:57Z
+
+- Active Server68 release:
+  `/opt/weather-hunt/releases/20260830T1255Z_noaa_retention_closure_v1`.
+  It combines the proven NOAA Direct critical intake with bounded Edge Lab
+  (`12`) and Source Lead (`30`) consumer-generation retention.
+- Runtime identity is `516/516 PROVEN`; canonical entrypoints are `136/136`,
+  mismatches/unregistered/shared writers are `0`. A fresh natural KATL receipt
+  was published after activation. Both retention services completed naturally
+  with `Result=success`.
+- The initial retention pass removed exactly `15,158,834,289` bytes of
+  recomputable immutable consumer generations. Server68 disk is now about
+  `75%` used with about `20 GB` free.
+- Canonical natural-paper state SHA remained
+  `dd3880bfb7444e50837c2002a98c14e119bb57369145cd2df20ae7fcc71d85b2`.
+  Server174 executor remains active with `NRestarts=0`; failed units are `0`
+  on both hosts.
+- Honest boundary: overall paper evidence is still `BROKEN` because topology
+  preserves `11` old observer last-exit failures. Shared writers and monitor
+  alarms are both `0`; do not relabel this tail GREEN without repairing or
+  classifying those units. Fleet health also retains historical latency and
+  `12` model-context evidence debts.
+- A pure Git-archive release was rejected and rolled back because current Git
+  is not yet a complete runtime closure for several runtime-only B06/work
+  entrypoints. The active release therefore uses the complete proven `1220Z`
+  runtime tree plus the Git-controlled combined overlay.
+- Multi-chat boundary: one mutable runtime surface has exactly one active chat
+  owner. Other chats may do read-only audits, but may not concurrently deploy
+  Server68/systemd or mutate the same branch. Full proof:
+  `docs/SERVER68_NOAA_RETENTION_CANONICAL_CLOSURE_V1_2026-08-30.md`.
+- Model, Transition V2, exact-next, filters, sizing, fees, TP, owners,
+  positions, PnL, live, orders, risk and Telegram were unchanged.
