@@ -1,6 +1,9 @@
 from datetime import datetime, timedelta, timezone
 
-from core.all_city_source_fast_check_v1 import AdaptiveAllCityScheduler
+from core.all_city_source_fast_check_v1 import (
+    AdaptiveAllCityScheduler,
+    latest_rows_by_station,
+)
 
 
 NOW = datetime(2026, 8, 30, 8, 0, tzinfo=timezone.utc)
@@ -34,3 +37,14 @@ def test_expected_update_window_becomes_hot_without_starving_cold_station() -> N
     assert scheduler.interval_for("RJTT", NOW) == 15
     assert scheduler.due(NOW + timedelta(seconds=5)) == ["KATL"]
     assert "RJTT" in scheduler.due(NOW + timedelta(seconds=15))
+
+
+def test_batch_projection_selects_latest_report_not_last_json_row() -> None:
+    rows = [
+        {"icaoId": "KATL", "reportTime": "2026-08-30T07:00:00Z", "temp": 24},
+        {"icaoId": "KATL", "reportTime": "2026-08-30T06:00:00Z", "temp": 25},
+        {"icaoId": "RJTT", "reportTime": "2026-08-30T07:30:00Z", "temp": 28},
+    ]
+    latest = latest_rows_by_station(rows)
+    assert latest["KATL"]["temp"] == 24
+    assert latest["RJTT"]["temp"] == 28

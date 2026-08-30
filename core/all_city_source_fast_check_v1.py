@@ -24,6 +24,24 @@ def utc_time(value: object) -> datetime | None:
     return parsed.astimezone(timezone.utc)
 
 
+def latest_rows_by_station(rows: object) -> dict[str, dict[str, object]]:
+    latest: dict[str, dict[str, object]] = {}
+    if not isinstance(rows, list):
+        return latest
+    for value in rows:
+        if not isinstance(value, dict):
+            continue
+        station = str(value.get("icaoId") or "").upper()
+        observed = utc_time(value.get("reportTime"))
+        if not station or observed is None:
+            continue
+        previous = latest.get(station)
+        previous_observed = utc_time(previous.get("reportTime")) if previous else None
+        if previous_observed is None or observed > previous_observed:
+            latest[station] = value
+    return latest
+
+
 @dataclass
 class StationSchedule:
     last_checked_at: datetime | None = None

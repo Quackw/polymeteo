@@ -90,6 +90,7 @@ from project_config import (
 from core.source_first_seen_clock_v1 import advance_first_seen_clock
 from core.all_city_source_fast_check_v1 import (
     AdaptiveAllCityScheduler,
+    latest_rows_by_station,
     utc_time as fast_check_utc_time,
 )
 from core.runtime_memory_guard import maintain_runtime_memory
@@ -8683,10 +8684,7 @@ def all_city_source_fast_check_loop():
                 received = value if isinstance(value, list) else []
             except json.JSONDecodeError:
                 received = []
-        by_station = {
-            str(row.get("icaoId") or "").upper(): row
-            for row in received if isinstance(row, dict)
-        }
+        by_station = latest_rows_by_station(received)
         new_events = []
         advances = []
         errors = []
