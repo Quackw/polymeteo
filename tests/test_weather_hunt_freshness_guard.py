@@ -132,6 +132,40 @@ def test_hardening_signature_does_not_hide_an_additional_failed_step(tmp_path):
     assert warnings == []
 
 
+def test_hardening_signature_does_not_hide_an_additional_integrity_blocker(tmp_path):
+    (tmp_path / "weather_live_preprint_loop_2026-08-03.json").write_text(
+        json.dumps(
+            {
+                "status": "error",
+                "failed_steps": ["build_project_integrity_audit"],
+                "last_steps": [
+                    {
+                        "name": "build_project_integrity_audit",
+                        "returncode": 2,
+                        "stdout_tail": json.dumps(
+                            {
+                                "status": "block",
+                                "blockers": [
+                                    "python syntax errors: 4",
+                                    "hardening guard is block",
+                                ],
+                            }
+                        ),
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path)
+
+    problems, warnings = MODULE.check(300, tmp_path)
+
+    assert problems == ["weather_live_preprint_loop_2026-08-03.json:status:error"]
+    assert warnings == []
+
+
 def test_critical_degradation_still_fails(tmp_path):
     write_board(tmp_path, "weather_live_preprint_loop_", "degraded_weather_refresh")
     write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
@@ -160,6 +194,32 @@ def test_broken_paper_health_fails_instead_of_false_green(tmp_path):
 
     assert problems == ["PAPER_EVIDENCE_HEALTH.json:overall_status:broken"]
     assert warnings == []
+
+
+def test_broken_paper_health_can_be_visible_without_failing_loop_liveness(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "ok")
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path, "BROKEN")
+
+    problems, warnings = MODULE.check(
+        300, tmp_path, paper_evidence_warning_only=True
+    )
+
+    assert problems == []
+    assert warnings == ["PAPER_EVIDENCE_HEALTH.json:overall_status:broken"]
+
+
+def test_loop_failure_still_fails_when_paper_evidence_is_warning_only(tmp_path):
+    write_board(tmp_path, "weather_live_preprint_loop_", "error")
+    write_board(tmp_path, "weather_hot_city_watch_loop_", "ok")
+    write_paper_health(tmp_path, "BROKEN")
+
+    problems, warnings = MODULE.check(
+        300, tmp_path, paper_evidence_warning_only=True
+    )
+
+    assert problems == ["weather_live_preprint_loop_2026-08-03.json:status:error"]
+    assert warnings == ["PAPER_EVIDENCE_HEALTH.json:overall_status:broken"]
 
 
 def test_broken_paper_health_does_not_request_collector_recovery(tmp_path):
@@ -202,6 +262,17 @@ def test_recovery_unit_conditions_restart_on_runtime_health_only():
     assert "ExecCondition=" in unit
     assert "--recovery-if-runtime-broken" in unit
     assert "ExecStart=/bin/systemctl restart weather-hunt.service" in unit
+
+
+def test_healthcheck_dropin_separates_loop_liveness_from_paper_verdict():
+    dropin = (
+        Path(__file__).resolve().parents[1]
+        / "deploy/systemd/weather-hunt-healthcheck.service.d"
+        / "70-paper-evidence-warning-only.conf"
+    ).read_text(encoding="utf-8")
+    assert "ExecStart=" in dropin
+    assert "--max-age-sec 900" in dropin
+    assert "--paper-evidence-warning-only" in dropin
 
 
 def test_needs_evidence_is_truthful_healthy_runtime_state(tmp_path):

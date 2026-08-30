@@ -1,5 +1,366 @@
 # Current Handoff
 
+## 2026-08-30 — Edge Lab fail-open V1, 07:27Z
+
+- Edge Lab is now fully asynchronous and fail-open relative to the Server68
+  authoritative paper path.  Static and runtime reverse-dependency audits
+  found no critical source, exact atomic, Transition V2, accounting or PnL
+  unit waiting for Edge Lab.  The old local heavy Edge Lab timer is disabled;
+  Server68 has no local compute fallback.
+- Request push and result pull use at most three bounded SSH/SCP attempts with
+  explicit timeout/backoff.  A dedicated exit status 20 is accepted by only
+  the two Edge Lab transport units while separate health artifacts retain
+  `BROKEN`, failure count and last-good generation/age.
+- Pull now downloads the full generation into a private incoming directory,
+  validates generation/request identity, paths, sizes and SHA256 for every
+  file, and installs/publishes only after complete validation.  Partial or
+  corrupt results cannot replace current good.
+- Controlled outage canary pointed only Edge Lab pull at `192.0.2.1`: exactly
+  three SSH timeouts, Edge health `BROKEN`, systemd `Result=success` with
+  `ExecMainStatus=20`, and old canonical hashes unchanged.  Transition V2
+  natural lifecycle advanced during the outage; all sampled critical timers
+  remained active.
+- The next entirely natural `:21 → :23 → :25` chain recovered automatically:
+  request `9379134d...`, generation `edge-lab-9379134d...`, pull health
+  `PROVEN`, failures `0`, five shadow events appended.  Fleet cards advanced
+  `76 → 81`; over-SLA remained `6`, bridge/canary gaps remained `0`.
+- Final Server68 identity `502/502 PROVEN`; topology matched `133/133`, shared
+  writers `0`, Edge Lab failed units `0`.  Fleet/topology are not globally
+  green because unrelated historical latency and current monitor/deadman tails
+  remain outside this repair.
+- Tests: focused `198 passed`; full `6510 passed, 29 skipped, 182 subtests`.
+  Backups:
+  `/opt/weather-hunt/backups/edge-lab-fail-open-v1-20260830T065534Z` and
+  `/opt/polymeteo_backups/edge-lab-fail-open-v1-20260830T065534Z`.
+  Full proof: `docs/EDGE_LAB_FAIL_OPEN_V1_2026-08-30.md`.
+- Frozen and unchanged: model, Transition V2/exact-next, filters, sizing, fees,
+  TP, risk, owners/writers, paper positions/PnL, live, orders and Telegram.
+
+## 2026-08-29 — Healthcheck authority and observer-timeout closure, 20:10Z
+
+- Server68 legacy failed-unit tail is closed. The collector healthcheck now
+  owns observer-loop liveness; downstream paper/fleet verdicts remain visible
+  warnings and retain authority in their own artifacts/deadmen instead of
+  recursively triggering collector recovery.
+- A natural 30-second timeout in the derived execution-timing proof board was
+  separately observed to restart the whole observer. That one derived step is
+  now nonfatal warning evidence in both loops; unknown/combined failures,
+  source failures and stale loops remain fatal. Production-function canary:
+  known derived timeout `warning`, unknown required timeout `error`.
+- The first natural generation also caught transient AppleDouble `._*.py`
+  transfer metadata. Four 163-byte files were moved recoverably to backup; a
+  fresh integrity audit has `bad_python=0` and only the expected hardening
+  block. The guard was hardened so that block cannot mask another blocker.
+- Restricted storm-context pull also had repeat one-shot SSH `255` failures.
+  It now uses two bounded attempts with a one-second delay and remains
+  fail-closed after the budget. Canonical/installed unit paths are aligned;
+  the canary and two subsequent natural pulls succeeded with 50 rows.
+- A separate temperature-capture health failure was a verifier-clock bug, not
+  corrupt evidence or OOM: the US snapshot was fresh at read start, but aged
+  from about 7.9 to `10.028` minutes while the 90-MB primary snapshot was
+  scanned under `CPUQuota=5%`. Freshness is now measured at per-file read
+  start; a concurrent atomic replacement still switches to the post-read
+  clock. Canary `PASS`, ages `2.067/4.642` minutes; the next independent
+  timer cycle also passed under the unchanged 100-MiB limit.
+- Post-repair healthchecks exit `0`; failed units `0`; topology is
+  `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`, monitor alarms `0`, shared writers
+  `0`; runtime identity `502/502 PROVEN`. Full suite: `6501 passed, 29 skipped,
+  182 subtests`.
+- E2E is intact: new natural latency cohort `8/8 <=300s`, max about `155.35s`,
+  gaps `0`, identities/routes `102/102`; Transition has `349` valid atomic
+  transitions/cards and `403` eligible shadow receipts, trading mutations `0`.
+  Canonical airport accounting retains `39` proven settled positions and
+  realized PnL `1.81208278`; legacy epochs remain quarantined.
+- Both deadmen are `PROVEN`. Server68 disk `83.928%`, projected `85.225%` by
+  rollover; Server174 executor active, `NRestarts=0`, `51` cities and no stale
+  city/source.
+- During final audit, Server174 crossed its disk warning by only `0.072%`
+  after receiving several GiB of retained Server68 cold evidence. Those
+  backups and the active/rollback releases were preserved. The existing
+  proof-gated pruner removed only `25,294` twice-hashed duplicate files
+  (`450,039,813` bytes) from eight older inactive releases; all unique files
+  remain and every receipt is recoverable from its retained copy. Disk fell
+  below the 80% warning boundary; receipt directory:
+  `/opt/polymeteo_cold_archive/server174/operations/20260829T2005Z_inactive_release_dedup_v2`.
+- Server68 then projected `88.132%` at rollover against its `88%` warning.
+  Active journals and the 1.7-GiB historical rollback tree were left intact.
+  The same proof-gated pruner removed only `15,157` SHA256-identical files
+  (`295,327,818` bytes) from five 2026-08-17 inactive releases; their unique
+  files, active `1015Z`, and recent rollback releases remain. Recoverable
+  audits/receipts:
+  `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`.
+  The topology audit found one legacy unit pinned to a duplicate file in
+  `20260817T2022Z`; that exact 12,363-byte file was restored from the retained
+  active copy (SHA256 `4fb9ec68...`). Fresh topology returned to
+  `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`.
+  The next natural deadman cycle was `PROVEN`: current `84.154%`, rollover
+  projection `87.66%`, active incidents `0`. Server174 also recovered after
+  its required two clean cycles with alert closed.
+- Fleet remains honestly `BROKEN/RED` only for the unchanged 24-hour OOM
+  stability gate. Latest retained OOM is `2026-08-29T15:18:15Z`; do not reset
+  the window before it expires naturally after `2026-08-30T15:18:15Z`.
+- Backups:
+  `/opt/weather-hunt/backups/20260829T1935Z_healthcheck_authority_v1` and
+  `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`;
+  integrity-classifier backup:
+  `/opt/weather-hunt/backups/20260829T1947Z_integrity_classifier_v1`; storm
+  retry backup: `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`;
+  verifier-clock backup:
+  `/opt/weather-hunt/backups/20260829T1957Z_temperature_health_clock_v1`.
+  Full proof:
+  `docs/SERVER68_HEALTHCHECK_AUTHORITY_AND_OBSERVER_TIMEOUT_V1_2026-08-29.md`.
+  Frozen: model, Transition semantics, exact-next, filters, sizing, fees, TP,
+  owners, positions, PnL, live, orders, risk and Telegram.
+
+## 2026-08-29 — NOAA source→request fast path V1, 19:24Z
+
+- The pre-request latency repair is closed. A bounded source-only projection
+  now runs after the existing two-minute official US collector, reuses the
+  canonical ladder builder and read-only high-water baseline, performs `0`
+  CLOB book fetches, and writes a separate shadow snapshot. The existing
+  bridge remains the only request writer under the same lock; the atomic
+  worker remains the only exact-book writer.
+- Evidence boundary:
+  `SERVER68_NOAA_SOURCE_FAST_PATH_V1_20260829T191600Z`. Natural KATL and KAUS
+  cards measured source→request `19.776461s/21.120125s`, request→book
+  `3.548522s/3.608761s`, and total decision latency `23.324983s/25.0s`.
+  Post-boundary result is `2/2 <=300s`, `0` breaches, max `25.0s`, gaps `0`,
+  trading mutations `0`. Historical breaches remain preserved.
+- Offline/production proof: all `77/77` interval rosters matched full ladder;
+  canonical state SHA stayed unchanged; requests advanced exactly
+  `7481→7483`; both atomic cards are `PROVEN`. Runtime identity is
+  `500/500 PROVEN`.
+- Full suite before the evidence-only boundary: `6491 passed, 29 skipped,
+  182 subtests`; boundary/fleet focused tests: `30 passed`. Backup:
+  `/opt/weather-hunt/backups/20260829T1918Z_source_fast_path_v1`.
+- The latency repair is green, but aggregate fleet health remains honestly
+  `BROKEN` because runtime topology is not yet `PROVEN`: its 24-hour window
+  retains three older OOM events and unrelated failed units. Both deadmen are
+  `PROVEN`; Server174 executor is active with `NRestarts=0`.
+- Full proof:
+  `docs/SERVER68_NOAA_SOURCE_FAST_PATH_V1_2026-08-29.md`.
+- Next: accumulate more independent post-boundary natural cards and treat the
+  topology/legacy failed-unit tail as a separate repair. Keep model,
+  Transition semantics, exact-next, filters, sizing, TP, owners, PnL, live,
+  orders, risk and Telegram frozen.
+
+## 2026-08-29 — Owner-blocked lifecycle incremental projection, 18:35Z
+
+- The `transition_v2_owner_blocked_shadow_v1` full-journal C-contour is closed.
+  Before, each cycle reread `205,315,533` bytes / `391,473` rows and used
+  `557s / 51.171 CPU-s`, `128 MB` plus `723 MB` swap. The runner now consumes
+  only complete appended rows using a durable inode/device/byte-offset
+  projection with fail-closed rotation, truncation and partial-tail handling.
+- Offline production-snapshot rehearsal produced byte-equal state and a
+  semantically equal report. The scheduled natural catch-up scanned `660`
+  rows, used `121s / 12.021 CPU-s`, `84.7 MB`, swap `0`: about `76.5%` less CPU
+  and no swap. Main owner/position/PnL and live-order mutations stayed `0`.
+- New evidence-only latency boundary:
+  `SERVER68_OWNER_BLOCKED_INCREMENTAL_PROJECTION_V1_20260829T183200Z`.
+  Historical CYYZ `363.062499s` remains preserved; it was `357.393995s`
+  source-to-request and `5.668504s` request-to-book while the old heavy cycle
+  ran. The new cohort is currently `0` cards and therefore `NEEDS_EVIDENCE`,
+  with delivery and bridge gaps `0`.
+- Runtime identity is `495/495 PROVEN`; source identity/routes are `102/102`.
+  Fleet is still `BROKEN/RED` only for the honest 24-hour post-OOM topology
+  window. Server68 and Server174 deadmen are `PROVEN`; current failed units are
+  `0` on both. Full suite: `6488 passed, 29 skipped`.
+- Rollback:
+  `/opt/weather-hunt/backups/owner-blocked-lifecycle-incremental-projection-v1-20260829T1822Z`.
+  Full proof:
+  `docs/SERVER68_OWNER_BLOCKED_LIFECYCLE_INCREMENTAL_PROJECTION_V1_2026-08-29.md`.
+- Next: wait for independent natural post-boundary cards, then evaluate the
+  next separately proven C-contour. Model/economic/trading surfaces remain
+  frozen.
+
+## 2026-08-29 — Atomic interval and source-divergence C-contour closure, 17:55Z
+
+- Fahrenheit strict atomic validation now uses reached market-interval
+  identity instead of invalid displayed-F/exact-C equality. Natural KORD and
+  KAUS requests are `PROVEN`; exact books arrived in about `3.45s` and `3.06s`,
+  pending returned to `0`, and paper-only safety remained intact.
+- The source-divergence terminal-event archive reduced hot state from
+  `54,751,698` to `4,549,400` bytes. A natural cycle fell from
+  `472s / 42.8 CPU-s` to `19s / 1.893 CPU-s` with equal report semantics and
+  trading mutations `0`.
+- New evidence boundary:
+  `SERVER68_ATOMIC_INTERVAL_AND_C_COMPACTION_V1_20260829T173124Z`. First fresh
+  natural card is `1/1 <=300s`, `source -> book = 164.427406s`, delivery and
+  bridge gaps `0`. Identity is `495/495`; identities/routes are `102/102`.
+- Fleet remains `BROKEN/RED` only because topology is `NO_EVIDENCE` while
+  atomic-probability-passport and natural-paper-bridge accumulate an honest
+  24-hour post-OOM stability window. Current failed units are `0`; do not reset
+  or bypass this evidence window.
+- Server68 deadman is `PROVEN`, disk about `82.207%`, rollover projection
+  `83.537%`. A retention audit briefly missed internal active-release symlinks;
+  the required rollback tree was restored completely from its verified cold
+  archive and subsequent atomic, reprice and healthcheck runs succeeded.
+- Final local suite: `6486 passed, 29 skipped`. Next measured C-contour is
+  `transition_v2_owner_blocked_shadow_v1`/full-journal re-read. Model,
+  Transition, sizing, TP, owners, PnL, live, orders, risk and Telegram remain
+  frozen.
+- Full proof:
+  `docs/SERVER68_ATOMIC_INTERVAL_AND_C_COMPACTION_CLOSURE_V1_2026-08-29.md`.
+
+## 2026-08-29 — Atomic pending retry bound V1, 16:35Z
+
+- Boundary `ATOMIC_PENDING_RETRY_BOUND_V1_20260829T163356Z` removes redundant
+  retry work inside the single canonical atomic worker. Fresh requests retain
+  all existing priority and three inner sync attempts; each quote-cache
+  generation now retries one old pending request once and rotates it to the
+  back if evidence is still incomplete.
+- Before: two pending requests kept the worker active about `52-56 s` and used
+  about `7.7-8.8 CPU-s` per cache generation. Two natural post-change cycles
+  completed in `9-10 s`, used `2.176/2.210 CPU-s`, processed one pending each,
+  rotated both requests and reported `BROKEN=0`.
+- Production backup:
+  `/opt/weather-hunt/backups/atomic-pending-retry-bound-v1-20260829T163500Z`.
+  Freeze and runtime identity are `PROVEN`; topology has `0 BROKEN`, shared
+  writers `0`; full suite `6483 passed, 29 skipped, 182 subtests passed`.
+- End-to-end acceptance is not yet claimed. The fresh fleet report still has
+  only pre-boundary source clocks and remains cumulative `BROKEN`, `15/46`
+  over `300s`, delivery gaps `0`, identities/routes `102/102`. Wait for new
+  independent natural cards after this boundary.
+- Full proof: `docs/ATOMIC_PENDING_RETRY_BOUND_V1_2026-08-29.md`.
+
+## 2026-08-29 — Runtime topology identity closure, 16:22Z
+
+- A fresh Server68 audit found the already-running executor copy of
+  `polymarket_connection_hub.py` outside the supervisor identity manifest.
+  Its installed SHA256
+  `7c31184f60dd4121642d61bd16a3d48514ca9c216b9c54a3dc950c94dd69fd28`
+  is now pinned as an external entrypoint. This was identity-only: neither the
+  hub nor its supervisor was restarted, and runtime behavior was not replaced.
+- Deployment backup:
+  `/opt/weather-hunt/backups/topology-external-hub-identity-v1-20260829T162200Z`.
+  Fresh Server68 proof has runtime identity `495/495 PROVEN`, topology
+  `119 PROVEN`, `4 NO_EVIDENCE`, `0 BROKEN`, shared writers `0`, failed
+  last-run units `0`; paper health has no broken checks.
+- The fleet is still not green. Latest measured sample has `45` post-boundary
+  cards, `14 >300s`, delivery gaps `0`, identities/routes `102/102`. The
+  remaining dominant tail is before request creation. The `12` model-context
+  rows remain expected cold starts.
+- Server68 disk is about `86%`; projected rollover usage `88.046%` crosses the
+  `88%` warning threshold but remains below the `92%` critical threshold.
+  Do not truncate current-day journals. Any pre-rollover sealing must pass the
+  existing writer-lock and complete-projection proof contract.
+
+## 2026-08-29 — Runtime resource stabilization checkpoint v3
+
+- Git implementation commit:
+  `3ea8618a7b60a341a78da57ac9a6905f972d6a9e` on
+  `codex/server68-resource-latency-v1`.
+- Server68 natural paper bridge no longer fully rereads the approximately
+  71 MiB lifecycle journal every five minutes. A SQLite byte-offset
+  projection stores only proof clocks and consumes complete appended JSONL
+  rows. The initial production build scanned `129425` rows under the unchanged
+  `MemoryMax=128M`; subsequent no-op canary scanned `0` rows and used
+  `0.740 CPU-s` versus `4.530 CPU-s` for the initial build. Three later natural
+  timer cycles completed successfully in `1.186-1.462 CPU-s`; the latest
+  scanned only `264` appended rows. Owners/positions stayed `115/115`, new
+  entries and live mutations stayed `0`, and no new bridge OOM occurred.
+- Server68 deployment backup:
+  `/opt/weather-hunt/backups/paper-lifecycle-incremental-projection-v1-20260829T154800Z`.
+  Freeze validation is `20/20 PROVEN`; runtime identity is `495/495 PROVEN`;
+  topology has `121 PROVEN`, `2 NO_EVIDENCE`, `0 BROKEN`, shared writers `0`.
+  Paper health completed successfully with `BROKEN=0`. Deadman is `PROVEN`;
+  disk is about `85%`, with current-day growth projected near `87.3%` at UTC
+  rollover, below the `88%` warning boundary. Active current-day journals were
+  not truncated; closed-day archive remains the safe rollover path.
+- Server174 had a separate chronic disk alarm: `81.347%` against the `80%`
+  warning threshold. The inactive release
+  `/opt/polymeteo_releases/20260731T182500Z` was audited against retained
+  `/opt/polymeteo_executor` and current-release copies. Only `35605`
+  SHA256-identical files (`6527841881` bytes) were pruned; `503` unique files
+  (`3584507683` bytes) remain. Audit and recoverable receipt:
+  `/opt/polymeteo_cold_archive/server174/operations/20260829T160000Z_inactive_release_dedup_v1/`;
+  audit SHA256
+  `b159d2104934ee5b7c180dffdd8c63c1a3cf42178fecdbd5a15544bfa328a416`.
+  Disk recovered to about `74-75%` with about `20 GiB` free; deadman reached
+  `PROVEN` with four consecutive clean cycles.
+- During the storage audit, Server174 exposed an independent real executor
+  crash: a source high-water observation containing Python `datetime` reached
+  `json.dumps` and raised `TypeError`. The receipt now reuses the existing
+  recursive `_json_safe` normalization. Immutable release
+  `/opt/polymeteo_releases/20260829T1611Z` is active from commit `3ea8618a`;
+  rollback remains `20260829T0920Z`. Installed `polymeteo_unified.py` SHA256 is
+  `cc3614e23b92b8edae2c415195e44308b44d948a6d5b21258205ff1d9edfe976`.
+  A production-function synthetic canary wrote a nested datetime as exact ISO
+  strings, one receipt, orders `false`, live `false`. Executor is active with
+  `NRestarts=0` after the controlled activation; all 51 day-state stations and
+  the 51-station floor are present.
+- Full local suite after all code changes:
+  `6481 passed, 29 skipped, 182 subtests passed`; focused cleanup/projection/
+  crash suites also passed. Live, orders, risk, Telegram, model formulas,
+  Transition V2, exact-next, sizing, fees, owner and TP semantics were not
+  changed.
+- The system is not globally green. Latest fleet report remains `BROKEN`:
+  delivery gaps are `0`, identities/routes are `102/102`, but `11/42`
+  post-boundary cards exceed `300s`; the dominant tail is still
+  `source_first_seen -> request_created`. The `12` model-context rows remain
+  classified `EXPECTED_MISSING`, not a runtime repair target.
+- Next repair: measure and serialize the Server68 timer storm/pre-request
+  contour around the single canonical source-trigger and atomic writer.
+  Do not install a speculative aggregate slice or activate another offload
+  without a before/after natural latency canary. Model/trading semantics remain
+  frozen.
+
+## 2026-08-29 — Checkpoint identity reconciliation and extended natural result
+
+- Canonical continuation branch is now
+  `codex/server68-resource-latency-v1`; its parent checkpoint is
+  `codex/missed-ledger-projection-v1` at
+  `ec17dcf60e6f1563cf244d7d7a930f71b7985261`. The stable handoff reference is
+  tag `checkpoint/polymeteo-2026-08-29-handoff-v2`; resolve the exact commit
+  from Git instead of embedding a cyclic self-hash in this file.
+- Fresh orientation at `14:46Z` proved Server68 as `daily_pnl` authority and
+  Server174 as `executor_health` authority/non-PnL compute owner.
+- Extended post-decouple natural sample at `14:43Z` has `10` strict measurable
+  cards: `6 <=300s`, `4 >300s`, max `443s`, delivery gaps `0`. The misses are
+  dominated by `source_first_seen -> request_created` up to `436.5s`; exact
+  request-to-event capture remained about `3-12s`. Natural latency acceptance
+  is therefore `CONTRADICTED`, not `2/2`.
+- Server68 is not healthy enough for the next offload: fleet health is
+  `RED / BROKEN`; topology is `BROKEN 118/123` because two Edge Lab transfer
+  units have failed last runs; healthcheck reflects broken paper evidence;
+  deadman reports projected disk `92.892%` by UTC rollover. CPU PSI remains
+  about `98%`, swap used about `1.4 GiB`.
+- Two memory-cgroup OOM events killed
+  `weather-atomic-probability-passport.service` and
+  `weather-transition-v2-natural-paper-bridge-v1.service`. Edge Lab request
+  also had transient SCP `255`; pull then failed closed on
+  `REMOTE_RESULT_REQUEST_ID_MISMATCH`. Server174 executor itself remained
+  active, `NRestarts=0`.
+- This reconciliation is documentation/Git only. Do not label the runtime
+  GREEN, clear failed units, activate another offload, or change model/trading
+  semantics until the resource, disk and immutable-transfer failures receive
+  a separate narrow repair and fresh natural proof.
+- Live, orders, risk and Telegram remain unchanged.
+
+## 2026-08-29 — Source-trigger / full-ladder decouple V1
+
+- Boundary `SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_20260829T114800Z` убрала
+  event-driven запуск полного 1,760-token ladder из двух source-trigger units.
+  Canonical bridge и exact atomic остались единственными writers; full ladder
+  продолжает работать по своему пятиминутному timer.
+- После установки десятки trigger checks не дали дополнительных full-ladder
+  starts; ближайший штатный timer дал ровно один successful cycle. Paper-state
+  hash неизменен, shared writers `0`, topology `PROVEN 123/123`, identity
+  `PROVEN`.
+- Deadman восстановился `BROKEN -> PROVEN`; disk projection снизилась примерно
+  `93.97% -> 86.03%`. Paper health `NEEDS_EVIDENCE`, broken checks `0`, failed
+  units `0`.
+- Старый LIMC miss `349.514s` произошёл до новой boundary и остаётся в
+  историческом denominator. Natural acceptance новой boundary честно `0/2`.
+  До двух новых independent station-day следующий offload не активировать.
+- Tests: focused `106 passed`; full `6476 passed`, `29 skipped`, `182`
+  subtests. Backup:
+  `/opt/weather-hunt/backups/source-trigger-full-ladder-decouple-v1-20260829T114800Z`.
+- Proof:
+  `docs/SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_2026-08-29.md`.
+- Model, Transition V2, exact-next, sizing, TP, owners, positions, PnL,
+  live/orders/risk/Telegram unchanged.
+
 ## 2026-08-29 — Chat transition checkpoint and Server68 load proof
 
 - Canonical compact continuation point:

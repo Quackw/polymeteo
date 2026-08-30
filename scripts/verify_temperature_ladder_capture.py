@@ -253,6 +253,7 @@ def inspect_snapshot(
 ) -> dict[str, Any]:
     errors: list[str] = []
     warnings: list[str] = []
+    read_started_at = now or datetime.now(timezone.utc)
     try:
         if include_role_observations:
             # Avoid holding both a multi-megabyte text copy and the decoded
@@ -265,12 +266,7 @@ def inspect_snapshot(
         return {"path": str(path), "status": "FAIL", "errors": [f"unreadable:{exc}"], "warnings": []}
     if not isinstance(payload, dict):
         return {"path": str(path), "status": "FAIL", "errors": ["root_not_object"], "warnings": []}
-    # Capture the evaluation clock only after the atomic snapshot has been
-    # read.  The main and US producers can replace their latest files while
-    # this verifier is streaming the other (much larger) snapshot.  Reusing a
-    # clock captured before both reads falsely makes the later replacement
-    # look as though it came from the future.
-    evaluated_at = now or datetime.now(timezone.utc)
+    read_completed_at = now or datetime.now(timezone.utc)
     rows = payload.get("rows")
     if not isinstance(rows, list):
         rows = []
@@ -292,8 +288,20 @@ def inspect_snapshot(
         errors.append("captured_at_invalid")
         age_minutes = None
     else:
+        captured_utc = captured.astimezone(timezone.utc)
+        # A large snapshot can take minutes to verify under the service CPU
+        # quota.  Freshness therefore belongs to the instant this particular
+        # file started being read, not to the end of the scan.  If an atomic
+        # producer replacement made the decoded generation newer than that
+        # instant, use the post-read clock so the replacement is not reported
+        # as coming from the future.
+        evaluated_at = (
+            read_completed_at
+            if captured_utc > read_started_at
+            else read_started_at
+        )
         age_minutes = (
-            evaluated_at - captured.astimezone(timezone.utc)
+            evaluated_at - captured_utc
         ).total_seconds() / 60
         if age_minutes < -1 or age_minutes > max_age_minutes:
             errors.append("snapshot_stale")

@@ -22,6 +22,10 @@
       ],
       "external_entrypoints": [
         {
+          "path": "/opt/polymeteo_executor/scripts/polymarket_connection_hub.py",
+          "sha256": "7c31184f60dd4121642d61bd16a3d48514ca9c216b9c54a3dc950c94dd69fd28"
+        },
+        {
           "path": "/Users/mac/Documents/Codex/2026-06-19/conformal-tail-calibrator/outputs/conformal_tail_calibrator_min.py",
           "sha256": "9e6d46fa91f341823c5fdebe55bc79563545ce9a0a74d53bd2d15544e3251852"
         }
@@ -265,11 +269,11 @@
         },
         {
           "path": "work/run_hot_city_watch_loop.py",
-          "sha256": "c8bd2dc0f05c3de38e6b5f7a8d1f60e1f39de45b637160911484909f0e2a5923"
+          "sha256": "31706c82b52c4c587c0f7646fbe68b9574250e5a09c6d871cb748889ec589846"
         },
         {
           "path": "work/run_live_preprint_pult_loop.py",
-          "sha256": "19686a1dcbc977b513070eb881f3420f65417ab9969e29f3dd6a6e1a6369ba91"
+          "sha256": "21de5a0a9d520f05e62b6e7f1d751907e79ef96535e9044c06fa7a85517c140c"
         },
         {
           "path": "work/run_peak_shift_watch_cycle.py",

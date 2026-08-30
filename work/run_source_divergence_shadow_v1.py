@@ -5,7 +5,10 @@ from __future__ import annotations
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+import gzip
+import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 from typing import Any, Callable, Mapping
@@ -81,9 +84,87 @@ def capture(markets: list[Mapping[str, Any]], *, now: str,
         return list(pool.map(fetch_market, markets))
 
 
+def compact_terminal_events(
+    state: dict[str, Any], archive_dir: Path,
+) -> dict[str, int]:
+    """Archive complete terminal evidence and bound the hot state projection.
+
+    Downstream source-lead consumers require the immutable FAST_OPEN books and
+    the event-level outcome fields, but not every later polling book.  The full
+    event remains recoverable as a deterministic gzip member whose canonical
+    payload hash is recorded in the hot projection.  Existing archives must
+    match exactly or the writer fails closed.
+    """
+
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    archived = already_compact = 0
+    bytes_removed = 0
+    events = state.get("events") if isinstance(state.get("events"), dict) else {}
+    for event_id, event in list(events.items()):
+        if not isinstance(event, dict):
+            continue
+        terminal = bool(
+            event.get("status") == "SOURCE_DIVERGENCE_REJECTED"
+            or (
+                event.get("status") == "SOURCE_DIVERGENCE_CONFIRMED"
+                and event.get("post_confirmation_complete") is True
+            )
+        )
+        if not terminal:
+            continue
+        if isinstance(event.get("terminal_event_archive"), dict):
+            already_compact += 1
+            continue
+        snapshots = event.get("snapshots") if isinstance(event.get("snapshots"), list) else []
+        if not snapshots:
+            raise ValueError("TERMINAL_EVENT_FAST_OPEN_SNAPSHOT_MISSING")
+        canonical = (
+            json.dumps(event, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            .encode("utf-8") + b"\n"
+        )
+        payload_sha = hashlib.sha256(canonical).hexdigest()
+        target = archive_dir / f"{event_id}.json.gz"
+        if target.exists():
+            with gzip.open(target, "rb") as handle:
+                if hashlib.sha256(handle.read()).hexdigest() != payload_sha:
+                    raise ValueError("TERMINAL_EVENT_ARCHIVE_HASH_MISMATCH")
+        else:
+            incoming = target.with_name(target.name + ".incoming")
+            with incoming.open("wb") as raw:
+                with gzip.GzipFile(
+                    filename="", mode="wb", fileobj=raw, compresslevel=6, mtime=0,
+                ) as compressed:
+                    compressed.write(canonical)
+                raw.flush()
+                os.fsync(raw.fileno())
+            os.replace(incoming, target)
+        compact = dict(event)
+        compact["snapshots"] = [snapshots[0]]
+        compact["terminal_event_archive"] = {
+            "schema_version": "source_divergence_terminal_event_archive_v1",
+            "path": str(target),
+            "payload_sha256": payload_sha,
+            "archived_snapshot_count": len(snapshots),
+            "retained_snapshot_count": 1,
+            "complete": True,
+        }
+        compact_bytes = len(json.dumps(
+            compact, ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+        ).encode("utf-8"))
+        bytes_removed += max(0, len(canonical) - 1 - compact_bytes)
+        events[event_id] = compact
+        archived += 1
+    return {
+        "archived_terminal_events": archived,
+        "already_compact_terminal_events": already_compact,
+        "hot_state_bytes_removed": bytes_removed,
+    }
+
+
 def run(*, wu_current_path: Path, authority_audit_path: Path, source_contract_path: Path,
         contract_path: Path, state_path: Path, receipt_journal: Path,
         lifecycle_journal: Path, report_path: Path, daily_report_path: Path,
+        archive_dir: Path | None = None,
         recorded_at_utc: str | None = None, event_fetcher=fetch_event,
         book_fetcher=fetch_exact_book) -> dict[str, Any]:
     now = recorded_at_utc or datetime.now(timezone.utc).isoformat()
@@ -240,6 +321,14 @@ def run(*, wu_current_path: Path, authority_audit_path: Path, source_contract_pa
             "recorded_at_utc": now, "trading_mutations": 0,
         })
 
+    compaction = (
+        compact_terminal_events(state, archive_dir)
+        if archive_dir is not None else {
+            "archived_terminal_events": 0,
+            "already_compact_terminal_events": 0,
+            "hot_state_bytes_removed": 0,
+        }
+    )
     state = seal_state(state)
     validate_state(state, contract)
     atomic_json(state_path, state)
@@ -248,6 +337,13 @@ def run(*, wu_current_path: Path, authority_audit_path: Path, source_contract_pa
     report = build_report(state, generated_at_utc=now)
     report["new_receipts"] = len(receipts)
     report["new_lifecycle_rows"] = len(lifecycle)
+    report["terminal_event_compaction"] = {
+        "schema_version": "source_divergence_terminal_event_compaction_v1",
+        **compaction,
+        "full_evidence_retained": True,
+        "consumer_projection_retains_fast_open": True,
+        "trading_mutations": 0,
+    }
     report["input_coverage"] = {
         "wu_current_present": wu_current_path.exists(),
         "authority_audit_present": authority_audit_path.exists(),
@@ -279,13 +375,14 @@ def main() -> int:
     parser.add_argument("--lifecycle-journal", type=Path, required=True)
     parser.add_argument("--report", type=Path, required=True)
     parser.add_argument("--daily-report", type=Path, required=True)
+    parser.add_argument("--archive-dir", type=Path)
     args = parser.parse_args()
     print(json.dumps(run(
         wu_current_path=args.wu_current, authority_audit_path=args.authority_audit,
         source_contract_path=args.source_contract, contract_path=args.contract,
         state_path=args.state, receipt_journal=args.receipt_journal,
         lifecycle_journal=args.lifecycle_journal, report_path=args.report,
-        daily_report_path=args.daily_report,
+        daily_report_path=args.daily_report, archive_dir=args.archive_dir,
     ), sort_keys=True))
     return 0
 

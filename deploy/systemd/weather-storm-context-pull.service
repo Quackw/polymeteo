@@ -8,7 +8,7 @@ Type=oneshot
 User=root
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
-ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/weather_storm_context_pull.py --host 174.138.0.113 --identity /root/.ssh/polymeteo_storm_pull --output /opt/weather-hunt/new-chat/outputs/storm_context_shadow/latest.json --timeout 15
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/weather_storm_context_pull.py --host 174.138.0.113 --identity /root/.ssh/polymeteo_storm_pull --output /opt/weather-hunt/new-chat/outputs/storm_context_shadow/latest.json --timeout 15 --attempts 2 --retry-delay-sec 1
 Nice=19
 IOSchedulingClass=idle
 CPUQuota=3%
@@ -16,5 +16,5 @@ MemoryMax=64M
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadOnlyPaths=/opt/weather-hunt/new-chat/work /root/.ssh/polymeteo_storm_pull /root/.ssh/known_hosts
+ReadOnlyPaths=/opt/weather-hunt/new-chat/scripts/weather_storm_context_pull.py /root/.ssh/polymeteo_storm_pull /root/.ssh/known_hosts
 ReadWritePaths=/opt/weather-hunt/new-chat/outputs/storm_context_shadow

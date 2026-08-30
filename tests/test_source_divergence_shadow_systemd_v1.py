@@ -11,5 +11,6 @@ def test_source_divergence_shadow_has_isolated_writers_and_bounded_runtime():
     assert "outputs/source_divergence_shadow_v1" in service
     assert "transition_v2_natural_paper" not in service
     assert "ReadWritePaths=/opt/weather-hunt/state/server68/outputs/source_divergence_shadow_v1" in service
+    assert "--archive-dir /opt/weather-hunt/state/server68/outputs/source_divergence_shadow_v1/terminal_event_archive" in service
     assert "MemoryMax=160M" in service and "CPUQuota=10%" in service
     assert "OnCalendar=*-*-* *:*:35 UTC" in timer

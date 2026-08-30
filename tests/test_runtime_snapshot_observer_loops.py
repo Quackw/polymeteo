@@ -112,6 +112,34 @@ def test_profit_protection_timeout_is_visible_without_restarting_weather(
     assert module.aggregate_cycle_status([result]) == "warning_observation_incomplete"
 
 
+@pytest.mark.parametrize(
+    ("filename", "expected"),
+    [
+        ("run_live_preprint_pult_loop.py", "warning"),
+        ("run_hot_city_watch_loop.py", "degraded"),
+    ],
+)
+def test_timing_board_timeout_is_visible_without_restarting_observers(
+    monkeypatch, filename: str, expected: str,
+) -> None:
+    module = load_runtime_module(filename)
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs["timeout"])
+
+    monkeypatch.setattr(module.subprocess, "run", timeout)
+
+    result = module.run_step(
+        "build_execution_timing_proof_board",
+        ["/unused/derived_timing_board.py"],
+        timeout=30,
+    )
+
+    assert result["status"] == expected
+    assert result["returncode"] is None
+    assert "TimeoutExpired" in result["stderr_tail"]
+
+
 def test_integrity_warning_is_not_mislabelled_as_observation_gap() -> None:
     module = load_runtime_module("run_live_preprint_pult_loop.py")
     status = module.aggregate_cycle_status([

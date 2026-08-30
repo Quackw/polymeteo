@@ -49,7 +49,12 @@ def metar_observation_identity(payload: Mapping[str, Any] | None) -> str | None:
         return None
     raw = _text(payload.get("raw") or payload.get("_source_raw"))
     if raw is not None:
-        material: dict[str, Any] = {"raw": " ".join(raw.split())}
+        normalized_raw = " ".join(raw.split())
+        for transport_prefix in ("METAR ", "SPECI "):
+            if normalized_raw.startswith(transport_prefix):
+                normalized_raw = normalized_raw[len(transport_prefix):]
+                break
+        material: dict[str, Any] = {"raw": normalized_raw}
     else:
         material = {
             key: payload.get(key)

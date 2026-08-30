@@ -38,6 +38,9 @@ NON_FATAL_STEPS = {
     "capture_execution_proof_direct_source_lag",
     "capture_execution_proof",
     "build_execution_snapshot",
+    # Derived timing evidence can be rebuilt on the next cycle. A bounded
+    # timeout must remain visible without restarting the source observer.
+    "build_execution_timing_proof_board",
     "build_project_integrity_audit",
 }
 

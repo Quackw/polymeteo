@@ -6,10 +6,11 @@ ConditionPathExists=/opt/weather-hunt/state/server68/outputs/edge_lab_remote_v1/
 
 [Service]
 Type=oneshot
+SuccessExitStatus=20
 WorkingDirectory=/opt/weather-hunt/new-chat
 Environment=PYTHONDONTWRITEBYTECODE=1
 RuntimeDirectory=weather-edge-lab-remote-pull-v1
-ExecStart=/usr/bin/flock --nonblock /run/weather-edge-lab-remote-pull-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/remote_shadow_edge_lab_v1.py pull --host 174.138.0.113 --user weather_compute --key /etc/weather-hunt/compute_worker_ed25519 --known-hosts /etc/weather-hunt/compute_known_hosts --remote-app /srv/weather-compute/app --remote-ready /srv/weather-compute/ready/edge_lab_remote_v1.json --local-generation-root /opt/weather-hunt/state/server68/outputs/edge_lab_remote_v1/staging --expected-request-archive /opt/weather-hunt/state/server68/outputs/edge_lab_remote_v1/request.tar.gz --max-age-seconds 600 --canonical-outputs /opt/weather-hunt/new-chat/outputs
+ExecStart=/usr/bin/flock --nonblock /run/weather-edge-lab-remote-pull-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/remote_shadow_edge_lab_v1.py pull --host 174.138.0.113 --user weather_compute --key /etc/weather-hunt/compute_worker_ed25519 --known-hosts /etc/weather-hunt/compute_known_hosts --remote-app /srv/weather-compute/app --remote-ready /srv/weather-compute/ready/edge_lab_remote_v1.json --local-generation-root /opt/weather-hunt/state/server68/outputs/edge_lab_remote_v1/staging --expected-request-archive /opt/weather-hunt/state/server68/outputs/edge_lab_remote_v1/request.tar.gz --max-age-seconds 600 --canonical-outputs /opt/weather-hunt/new-chat/outputs --attempts 3 --backoff-seconds 1 --ssh-timeout-seconds 15 --scp-timeout-seconds 45
 Nice=18
 IOSchedulingClass=idle
 CPUQuota=10%

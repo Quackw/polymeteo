@@ -588,6 +588,13 @@ def test_fahrenheit_interval_atomic_uses_strict_causal_request_before_ladder_cat
         "event_source_contract_hash": contract_hash,
         "source_new_max_c": 35.0,
         "new_max_native": 95.0,
+        "reached_bucket": {
+            "bucket_interval_c": {"low": 34.722222, "high": 35.833333},
+            "bucket_label": "94",
+            "bucket_market_unit": 94.0,
+            "side": "YES",
+            "token_id": "token-94",
+        },
         "native_unit": "F",
         "market_unit": "F",
         "observed_at_utc": "2026-08-28T16:53:00+00:00",
@@ -616,6 +623,115 @@ def test_fahrenheit_interval_atomic_uses_strict_causal_request_before_ladder_cat
         contract["request_bound_source_evidence"]["binding_basis"]
         == "causal_request_high_water"
     )
+
+
+def test_fahrenheit_interval_binding_uses_interval_not_exact_conversion() -> None:
+    source_id = "5" * 64
+    contract_hash = "4" * 64
+    source = {
+        "rows": [{
+            "icao": "KAUS",
+            "local_date": "2026-08-29",
+            "captured_at_utc": "2026-08-29T16:41:00+00:00",
+            "weather_facts": {"market_source_contract_v10": {
+                "aviation_context": {
+                    "station": "KAUS",
+                    "retained_station_day_high_water_c": 31.0,
+                },
+            }},
+        }],
+    }
+    req = {
+        "station": "KAUS",
+        "local_date": "2026-08-29",
+        "transition_identity_schema_version": (
+            module.MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+        ),
+        "event_source_authority": {
+            "provider": "NOAA_WRH",
+            "status": "PROVEN",
+            "station": "KAUS",
+            "local_date": "2026-08-29",
+            "market_unit": "F",
+            "contract_hash": contract_hash,
+        },
+        "event_source_contract_hash": contract_hash,
+        "source_new_max_c": 32.0,
+        "new_max_native": 90.0,
+        "reached_bucket": {
+            "bucket_interval_c": {"low": 31.944444, "high": 33.055556},
+            "bucket_label": "90",
+            "bucket_market_unit": 90.0,
+            "side": "YES",
+            "token_id": "token-90",
+        },
+        "native_unit": "F",
+        "market_unit": "F",
+        "observed_at_utc": "2026-08-29T16:20:00+00:00",
+        "source_first_seen_at_utc": "2026-08-29T16:20:30+00:00",
+        "captured_at_utc": "2026-08-29T16:40:49+00:00",
+        "source_first_seen_status": "PROVEN",
+        "causal_temperature_sequence_status": "PROVEN",
+        "causal_temperature_sequence": [{
+            "observed_at_utc": "2026-08-29T16:20:00+00:00",
+            "temp_native": 90.0,
+            "native_unit": "F",
+        }],
+        "source_event_id": source_id,
+        "source_observation_id": source_id,
+        "request_id": "request-id",
+    }
+
+    derived, receipt = module.bind_request_source_for_atomic(source, req)
+
+    assert receipt["status"] == "PROVEN"
+    assert receipt["request_proof_errors"] == []
+    assert receipt["binding_basis_counts"]["causal_request_high_water"] == 1
+    contract = derived["rows"][0]["weather_facts"]["market_source_contract_v10"]
+    assert contract["market_reference_max_c"] == 32.0
+
+
+def test_fahrenheit_atomic_weather_uses_authoritative_celsius_inside_interval() -> None:
+    value = request(
+        station="KORD",
+        local_date="2026-08-29",
+        transition_identity_schema_version=(
+            module.MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+        ),
+        source_new_max_c=26.0,
+        new_max_native=79.0,
+        native_unit="F",
+        market_unit="F",
+    )
+    reached = {
+        "bucket_interval_c": {"low": 25.277778, "high": 26.388889},
+        "bucket_label": "78",
+        "bucket_market_unit": 78.0,
+        "side": "YES",
+        "token_id": "token-78",
+    }
+    target = {
+        "bucket_interval_c": {"low": 26.388889, "high": 27.5},
+        "bucket_label": "80",
+        "bucket_market_unit": 80.0,
+        "side": "YES",
+        "token_id": "token-80",
+    }
+    value["reached_bucket"] = reached
+    value["target_bucket"] = target
+    payload = atomic_payload(running_max_c=26.0)
+    event = payload["events"][0]
+    event["icao"] = "KORD"
+    event["local_date"] = "2026-08-29"
+    event["ladder_roles"]["current_yes"].update(reached)
+    event["ladder_roles"]["current_no"].update(reached)
+    event["ladder_roles"]["current_no"]["side"] = "NO"
+    event["ladder_roles"]["higher_step_1_yes"].update(target)
+
+    status, reasons, _ = module.validate_atomic(payload, value)
+
+    assert status == "PROVEN"
+    assert "atomic_weather_does_not_include_trigger_max" not in reasons
 
 
 def test_celsius_exact_atomic_uses_strict_causal_request_before_ladder_catches_up() -> None:
@@ -815,6 +931,62 @@ def test_fresh_request_precedes_full_pending_retry_backlog(tmp_path: Path) -> No
     assert result["pending_request_count"] == 4
     assert result["queue_health"]["fresh_requests_processed"] == 1
     assert result["queue_health"]["pending_retries_processed"] == 0
+
+
+def test_pending_retries_rotate_one_per_cache_generation_without_inner_waits(
+    tmp_path: Path,
+) -> None:
+    requests = tmp_path / "requests.jsonl"
+    requests.write_text("")
+    state = tmp_path / "state.json"
+    pending = [
+        {
+            "request": request_at(minute),
+            "attempt_count": 1,
+            "first_pending_at_utc": "2026-08-09T06:00:00+00:00",
+            "last_attempt_at_utc": "2026-08-09T06:01:00+00:00",
+        }
+        for minute in (1, 2)
+    ]
+    state.write_text(json.dumps({
+        "request_journal_offset": 0,
+        "processed_request_ids": [],
+        "pending_requests": pending,
+    }))
+    retry_attempts = []
+
+    def incomplete_ladder(*args, **kwargs):
+        retry_attempts.append(True)
+        return fake_ladder(*args, **kwargs)
+
+    result = module.run_cycle(
+        requests=requests,
+        state_path=state,
+        output_dir=tmp_path / "out",
+        cache=tmp_path / "cache.json",
+        reference=NOW,
+        ladder_capture=incomplete_ladder,
+        atomic_builder=lambda source, reference: atomic_payload(
+            running_max_c=30.0,
+        ),
+        source_sync_retry_attempts=3,
+        source_sync_retry_delay_seconds=8,
+        sleep_fn=lambda seconds: (_ for _ in ()).throw(
+            AssertionError(f"pending retry must not sleep: {seconds}")
+        ),
+    )
+
+    assert len(retry_attempts) == 1
+    assert result["queue_health"]["pending_retries_processed"] == 1
+    assert result["queue_health"]["pending_retry_count"] == 2
+    assert result["queue_health"]["pending_retry_limit_per_cache_generation"] == 1
+    assert result["queue_health"]["pending_retry_inner_source_sync_attempts"] == 1
+    assert result["pending_requests"][0]["request"]["request_id"] == (
+        pending[1]["request"]["request_id"]
+    )
+    assert result["pending_requests"][1]["request"]["request_id"] == (
+        pending[0]["request"]["request_id"]
+    )
 
 
 def test_burst_is_ingested_without_loss_and_newest_events_run_first(

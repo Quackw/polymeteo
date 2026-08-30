@@ -49,6 +49,7 @@ from core.transition_market_interval_v1 import (
     SCHEMA_VERSION as MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION,
     bucket_identity_matches,
     transition_event_identity as market_interval_event_identity,
+    value_in_bucket_interval,
 )
 from forecast.normal_bucket_probabilities import (
     load_normal_error_calibration,
@@ -62,6 +63,7 @@ SCHEMA_VERSION = "station_max_jump_atomic_v1"
 REQUEST_SCHEMA_VERSION = "station_max_jump_atomic_request_v1"
 MAX_REQUESTS_PER_RUN = 4
 MAX_REQUESTS_INGEST_PER_RUN = 2048
+MAX_PENDING_RETRIES_PER_RUN = 1
 CAPTURE_START_SLA_SECONDS = 5 * 60
 SOURCE_SYNC_RETRY_ATTEMPTS = 3
 SOURCE_SYNC_RETRY_DELAY_SECONDS = 8.0
@@ -358,6 +360,10 @@ def request_errors(request: dict[str, Any], reference: datetime) -> list[str]:
                     errors.append("transition_target_bucket_mismatch")
                 if str(request.get("market_unit") or "") != "F":
                     errors.append("transition_market_interval_unit_mismatch")
+                if not value_in_bucket_interval(
+                    request.get("source_new_max_c"), reached_bucket,
+                ):
+                    errors.append("transition_source_max_outside_reached_bucket")
         else:
             transition_identity = {
                 "station": station,
@@ -554,17 +560,30 @@ def bind_request_source_for_atomic(
         or str(request.get("observed_at_utc") or "") not in sequence_observations
     ):
         proof_errors.append("causal_temperature_sequence_max_mismatch")
-    converted_request_max_c = (
-        (request_max_native - 32.0) * 5.0 / 9.0
-        if request_max_native is not None and market_unit == "F"
-        else request_max_native
-    )
     if (
-        converted_request_max_c is None
-        or abs(converted_request_max_c - request_max_c)
-        > MAX_TEMPERATURE_ROUNDING_EPSILON_C
+        request.get("transition_identity_schema_version")
+        == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
+        and market_unit == "F"
     ):
-        proof_errors.append("request_native_to_celsius_mismatch")
+        # Fahrenheit labels are market-interval identities, not exact Celsius
+        # observations.  For example, authoritative 32.0 C belongs to the
+        # displayed 90-91 F interval even though 90 F converts to 32.222... C.
+        if not value_in_bucket_interval(
+            request_max_c, request.get("reached_bucket"),
+        ):
+            proof_errors.append("request_source_max_outside_reached_interval")
+    else:
+        converted_request_max_c = (
+            (request_max_native - 32.0) * 5.0 / 9.0
+            if request_max_native is not None and market_unit == "F"
+            else request_max_native
+        )
+        if (
+            converted_request_max_c is None
+            or abs(converted_request_max_c - request_max_c)
+            > MAX_TEMPERATURE_ROUNDING_EPSILON_C
+        ):
+            proof_errors.append("request_native_to_celsius_mismatch")
 
     derived = copy.deepcopy(source)
     matched_rows = 0
@@ -696,23 +715,32 @@ def validate_atomic(
         reasons.append("atomic_capture_precedes_station_max_trigger")
     weather = event.get("weather") if isinstance(event.get("weather"), dict) else {}
     running_c = _number(weather.get("running_daily_max_c"))
-    new_native = _number(request.get("new_max_native"))
-    new_c = (
-        (new_native - 32.0) * 5.0 / 9.0
-        if new_native is not None and request.get("native_unit") == "F"
-        else new_native
+    interval_identity = (
+        request.get("transition_identity_schema_version")
+        == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
     )
+    if interval_identity:
+        new_c = _number(request.get("source_new_max_c"))
+        source_max_matches_reached = value_in_bucket_interval(
+            new_c, request.get("reached_bucket"),
+        )
+    else:
+        new_native = _number(request.get("new_max_native"))
+        new_c = (
+            (new_native - 32.0) * 5.0 / 9.0
+            if new_native is not None and request.get("native_unit") == "F"
+            else new_native
+        )
+        source_max_matches_reached = True
     if (
         running_c is None
         or new_c is None
+        or not source_max_matches_reached
         or running_c + MAX_TEMPERATURE_ROUNDING_EPSILON_C < new_c
     ):
         reasons.append("atomic_weather_does_not_include_trigger_max")
     roles = event.get("ladder_roles") if isinstance(event.get("ladder_roles"), dict) else {}
-    if (
-        request.get("transition_identity_schema_version")
-        == MARKET_INTERVAL_IDENTITY_SCHEMA_VERSION
-    ):
+    if interval_identity:
         if not bucket_identity_matches(
             request.get("reached_bucket"), roles.get("current_yes"),
         ):
@@ -1138,8 +1166,15 @@ def run_cycle(
     fresh_now = fresh_candidates[:run_limit]
     fresh_later = fresh_candidates[run_limit:]
     remaining_slots = max(0, run_limit - len(fresh_now))
-    pending_now = pending_rows[:remaining_slots]
-    next_pending = list(pending_rows[remaining_slots:])
+    # Quote-cache replacement wakes this worker. Retrying every pending row
+    # with the fresh-request inner retry loop made the canonical worker almost
+    # permanently active under an incomplete upstream generation. Process one
+    # pending row per cache generation and rotate it to the back when it still
+    # needs evidence. Fresh requests keep all slots and their bounded inner
+    # source-sync retries.
+    pending_slots = min(remaining_slots, MAX_PENDING_RETRIES_PER_RUN)
+    pending_now = pending_rows[:pending_slots]
+    next_pending = list(pending_rows[pending_slots:])
     queue = [
         (value["request"], 0, now.isoformat(), "FRESH_UNATTEMPTED", [])
         for value in fresh_now
@@ -1191,7 +1226,10 @@ def run_cycle(
             city_passport=city_passport,
             ladder_capture=ladder_capture,
             atomic_builder=atomic_builder,
-            source_sync_retry_attempts=source_sync_retry_attempts,
+            source_sync_retry_attempts=(
+                source_sync_retry_attempts
+                if queue_class == "FRESH_UNATTEMPTED" else 1
+            ),
             source_sync_retry_delay_seconds=source_sync_retry_delay_seconds,
             sleep_fn=sleep_fn,
             clock=clock,
@@ -1264,6 +1302,10 @@ def run_cycle(
             "pending_retries_processed": pending_retries_processed,
             "queued_request_count": len(fresh_later),
             "pending_retry_count": len(next_pending),
+            "pending_retry_limit_per_cache_generation": (
+                MAX_PENDING_RETRIES_PER_RUN
+            ),
+            "pending_retry_inner_source_sync_attempts": 1,
         },
         "safety": dict(SAFETY),
     }

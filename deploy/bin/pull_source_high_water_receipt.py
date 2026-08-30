@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+import tarfile
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +19,11 @@ def sha256(path: Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+INDEX_SCHEMA = "source_high_water_receipt_index_v1"
+BATCH_SCHEMA = "source_high_water_receipt_pull_batch_v1"
+MAX_RECEIPTS_PER_PULL = 64
 
 
 def run(command: list[str], timeout: int = 20) -> subprocess.CompletedProcess[str]:
@@ -40,6 +46,37 @@ def validate_manifest(value: object) -> dict[str, object]:
     if value.get("remote_path") != f"source_high_water_receipts/{receipt_id}.json":
         raise ValueError("source receipt remote path mismatch")
     return value
+
+
+def validate_index(value: object) -> list[dict[str, object]]:
+    if not isinstance(value, dict) or not (
+        value.get("schema_version") == INDEX_SCHEMA
+        and value.get("shadow_only") is True
+        and value.get("live_trading_allowed") is False
+    ):
+        raise ValueError("source receipt index contract invalid")
+    entries = value.get("entries")
+    if not isinstance(entries, list):
+        raise ValueError("source receipt index entries invalid")
+    validated = [validate_manifest(row) for row in entries]
+    return sorted(
+        validated,
+        key=lambda row: (
+            str(row.get("completed_at_utc") or ""),
+            str(row.get("receipt_id") or ""),
+        ),
+    )
+
+
+def write_batch(output_root: Path, receipt_ids: list[str]) -> None:
+    atomic = output_root / "batch.json.incoming"
+    atomic.write_text(json.dumps({
+        "schema_version": BATCH_SCHEMA,
+        "receipt_ids": receipt_ids,
+        "shadow_only": True,
+        "trading_mutations": 0,
+    }, sort_keys=True) + "\n", encoding="utf-8")
+    os.replace(atomic, output_root / "batch.json")
 
 
 def install_receipt(
@@ -94,6 +131,50 @@ def install_receipt(
     }
 
 
+def install_archive_batch(
+    manifests: list[dict[str, object]], archive_path: Path, output_root: Path,
+) -> dict[str, object]:
+    installed: list[str] = []
+    manifest_by_path = {
+        str(row["remote_path"]): row for row in manifests
+    }
+    with tarfile.open(archive_path, mode="r:") as archive:
+        members = {
+            member.name.removeprefix("./"): member
+            for member in archive.getmembers()
+            if member.isfile()
+        }
+        unexpected = set(members) - set(manifest_by_path)
+        if unexpected:
+            raise ValueError("source receipt archive contains unexpected members")
+        for remote_path, manifest in manifest_by_path.items():
+            member = members.get(remote_path)
+            if member is None:
+                raise ValueError("source receipt archive member missing")
+            source = archive.extractfile(member)
+            if source is None:
+                raise ValueError("source receipt archive member unreadable")
+            downloaded = output_root / f".{manifest['receipt_id']}.download"
+            try:
+                downloaded.write_bytes(source.read())
+                result = install_receipt(manifest, downloaded, output_root)
+            finally:
+                if downloaded.exists():
+                    downloaded.unlink()
+            if result["new_receipt"]:
+                installed.append(str(manifest["receipt_id"]))
+    write_batch(output_root, installed)
+    return {
+        "schema_version": 1,
+        "status": "ok",
+        "new_receipt": bool(installed),
+        "new_receipt_count": len(installed),
+        "receipt_ids": installed,
+        "shadow_only": True,
+        "trading_mutations": 0,
+    }
+
+
 def main() -> int:
     host = "174.138.0.113"
     user = "weather_compute"
@@ -104,32 +185,59 @@ def main() -> int:
         "-o", "StrictHostKeyChecking=yes", "-o", f"UserKnownHostsFile={known_hosts}",
     ]
     target = f"{user}@{host}"
-    try:
-        manifest_result = run([
-            "ssh", *options, target, "cat",
-            "/srv/weather-compute/ready/source_high_water_receipt.json",
-        ])
-    except subprocess.CalledProcessError:
-        print(json.dumps({
-            "schema_version": 1,
-            "status": "no_receipt_published_yet",
-            "shadow_only": True,
-            "trading_mutations": 0,
-        }, sort_keys=True))
-        return 0
-    manifest = validate_manifest(json.loads(manifest_result.stdout))
     output_root = Path(
         "/opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1"
     )
     output_root.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="source-receipt-", dir=output_root) as tmp:
-        downloaded = Path(tmp) / "receipt.json"
-        run([
-            "scp", "-q", *options,
-            f"{target}:/srv/weather-compute/app/{manifest['remote_path']}",
-            str(downloaded),
+    try:
+        index_result = run([
+            "ssh", *options, target, "cat",
+            "/srv/weather-compute/ready/source_high_water_receipt_index.json",
         ])
-        result = install_receipt(manifest, downloaded, output_root)
+    except subprocess.CalledProcessError:
+        try:
+            manifest_result = run([
+                "ssh", *options, target, "cat",
+                "/srv/weather-compute/ready/source_high_water_receipt.json",
+            ])
+        except subprocess.CalledProcessError:
+            write_batch(output_root, [])
+            print(json.dumps({
+                "schema_version": 1,
+                "status": "no_receipt_published_yet",
+                "shadow_only": True,
+                "trading_mutations": 0,
+            }, sort_keys=True))
+            return 0
+        manifests = [validate_manifest(json.loads(manifest_result.stdout))]
+    else:
+        manifests = validate_index(json.loads(index_result.stdout))
+    receipts = output_root / "receipts"
+    missing = [
+        row for row in manifests
+        if not (receipts / f"{row['receipt_id']}.json").exists()
+    ][:MAX_RECEIPTS_PER_PULL]
+    if not missing:
+        write_batch(output_root, [])
+        print(json.dumps({
+            "schema_version": 1,
+            "status": "ok",
+            "new_receipt": False,
+            "new_receipt_count": 0,
+            "receipt_ids": [],
+            "shadow_only": True,
+            "trading_mutations": 0,
+        }, sort_keys=True))
+        return 0
+    with tempfile.TemporaryDirectory(prefix="source-receipt-", dir=output_root) as tmp:
+        archive_path = Path(tmp) / "receipts.tar"
+        with archive_path.open("wb") as archive:
+            subprocess.run([
+                "ssh", *options, target, "tar", "-C",
+                "/srv/weather-compute/app", "-cf", "-",
+                *[str(row["remote_path"]) for row in missing],
+            ], stdout=archive, stderr=subprocess.PIPE, check=True, timeout=20)
+        result = install_archive_batch(missing, archive_path, output_root)
     print(json.dumps(result, sort_keys=True))
     return 0
 

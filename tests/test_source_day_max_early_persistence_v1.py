@@ -1,4 +1,5 @@
 import copy
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -87,6 +88,47 @@ class SourceDayMaxEarlyPersistenceV1Tests(unittest.TestCase):
             "2026-08-28T10:07:11+00:00",
         )
         self.assertEqual(st["day_max_source_first_seen_status"], "PROVEN")
+
+    def test_source_receipt_normalizes_datetime_observation_fields(self):
+        fixed_now = datetime(2026, 8, 29, 16, 5, 0, tzinfo=timezone.utc)
+        st = pm.state[self.icao]
+        st["day_max"] = 20.0
+        source_receipt = {
+            "provider": "weather_underground",
+            "observation": {
+                "observed_at_utc": fixed_now,
+                "nested": {"provider_clock": fixed_now},
+                "temp_c": 21.0,
+            },
+            "source_observation_id": "wu-datetime-21",
+            "source_first_seen_at_utc": "2026-08-29T16:05:01+00:00",
+            "status": "PROVEN",
+        }
+
+        with tempfile.TemporaryDirectory() as temporary, patch.object(
+            pm, "_apply_saved_day_max_floor_to_state"
+        ), patch.object(pm, "save_day_state"), patch.object(
+            pm, "SOURCE_HIGH_WATER_RECEIPT_LATEST_FILE",
+            Path(temporary) / "latest.json",
+        ), patch.object(
+            pm, "SOURCE_HIGH_WATER_RECEIPT_JOURNAL_FILE",
+            Path(temporary) / "receipts.jsonl",
+        ):
+            result = pm.persist_station_day_max_before_slow_context(
+                self.icao, 21.0, now_utc=fixed_now,
+                source_receipt=source_receipt,
+            )
+            payload = json.loads((Path(temporary) / "latest.json").read_text())
+
+        self.assertTrue(result["source_high_water_receipt_id"])
+        self.assertEqual(
+            payload["source_observation"]["observed_at_utc"],
+            "2026-08-29T16:05:00+00:00",
+        )
+        self.assertEqual(
+            payload["source_observation"]["nested"]["provider_clock"],
+            "2026-08-29T16:05:00+00:00",
+        )
 
     def test_equal_or_lower_temperature_does_not_rewrite_state(self):
         st = pm.state[self.icao]

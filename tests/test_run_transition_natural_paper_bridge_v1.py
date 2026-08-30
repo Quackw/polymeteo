@@ -91,6 +91,8 @@ def test_systemd_units_are_bounded_and_use_versioned_contract() -> None:
     assert "run_transition_natural_paper_bridge_v1.py" in service
     assert "transition_v2_natural_paper_bridge_multi_v1.json" in service
     assert "--evidence-classification" in service
+    assert "--lifecycle-projection" in service
+    assert "lifecycle_projection.sqlite3" in service
     assert "transition_v2_paper_evidence_classification_v1.json" in service
     assert "MemoryMax=128M" in service
     assert "CPUQuota=20%" in service
@@ -140,3 +142,41 @@ def test_repository_multi_contract_uses_real_single_owner_proof_and_no_global_ca
     assert proof["claims"]["live_order_mutations"] == 0
     assert contract["safety"]["live_trading_enabled"] is False
     assert contract["safety"]["real_orders_enabled"] is False
+
+
+def test_lifecycle_projection_reads_only_appended_complete_rows(tmp_path: Path) -> None:
+    values = paths(tmp_path)
+    write_cards(values["card_journal"], [])
+    write_json(values["contract_path"], disabled_contract())
+    lifecycle = tmp_path / "lifecycle.jsonl"
+    projection = tmp_path / "lifecycle.sqlite3"
+    first_row = {
+        "position_id": "position-1", "token_id": "token-1",
+        "observed_at_utc": "2026-08-29T12:00:00Z", "status": "PROVEN",
+    }
+    lifecycle.write_text(json.dumps(first_row) + "\n" + '{"position_id":')
+
+    first = run(
+        **values, lifecycle_journal=lifecycle,
+        lifecycle_projection_path=projection,
+    )
+    assert first["lifecycle_projection"]["reset_reason"] == "INITIAL_BUILD"
+    assert first["lifecycle_projection"]["rows_scanned"] == 1
+    first_offset = first["lifecycle_projection"]["end_offset"]
+    assert first_offset == len((json.dumps(first_row) + "\n").encode())
+
+    with lifecycle.open("a") as stream:
+        stream.write('"position-2","token_id":"token-2","observed_at_utc":')
+        stream.write('"2026-08-29T12:01:00Z","status":"PROVEN"}\n')
+    second = run(
+        **values, lifecycle_journal=lifecycle,
+        lifecycle_projection_path=projection,
+    )
+    assert second["lifecycle_projection"]["start_offset"] == first_offset
+    assert second["lifecycle_projection"]["rows_scanned"] == 1
+    third = run(
+        **values, lifecycle_journal=lifecycle,
+        lifecycle_projection_path=projection,
+    )
+    assert third["lifecycle_projection"]["rows_scanned"] == 0
+    assert third["lifecycle_projection"]["start_offset"] == third["lifecycle_projection"]["end_offset"]

@@ -38,6 +38,9 @@ NON_FATAL_STEPS = {
     "capture_execution_proof_direct_source_lag",
     "build_execution_proof_capture",
     "build_execution_snapshot",
+    # Derived timing evidence can be rebuilt on the next cycle. A bounded
+    # timeout must remain visible without restarting the source observer.
+    "build_execution_timing_proof_board",
     # This is a derived paper exit simulation.  A timeout must stay visible as
     # incomplete evidence, but it must not restart the weather/source observer
     # or interrupt preservation of the current cycle's observations.

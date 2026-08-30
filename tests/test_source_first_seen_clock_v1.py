@@ -110,3 +110,13 @@ def test_interleaved_provider_payload_preserves_original_clock() -> None:
     )
     assert repeated_a["observation_changed"] is False
     assert repeated_a["source_first_seen_at_utc"] == "2026-08-23T07:22:56+00:00"
+
+
+def test_metar_and_speci_transport_prefixes_share_noaa_txt_identity() -> None:
+    body = "KATL 300652Z 08004KT 10SM FEW250 24/21 A3015 RMK AO2 $"
+    assert metar_observation_identity({"raw": f"METAR {body}"}) == (
+        metar_observation_identity({"raw": body})
+    )
+    assert metar_observation_identity({"raw": f"SPECI {body}"}) == (
+        metar_observation_identity({"raw": body})
+    )

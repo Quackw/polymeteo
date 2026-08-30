@@ -1,0 +1,28 @@
+[Unit]
+Description=Bounded NOAA source-only projection (paper/shadow only)
+After=weather-us-official-sources.service
+ConditionPathExists=/opt/polymeteo_executor/data/polymarket_connection_quote_cache.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/temperature_ladder_books/state.json
+ConditionPathExists=/opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json
+OnSuccess=weather-station-max-jump-source-fast-bridge-v1.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=WEATHER_SETTLEMENT_SOURCE_CONTRACT_PATH=/opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/state/server68/outputs/temperature_ladder_source_fast_path_v1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/capture_temperature_ladder_source_fast_path_v1.py --cache /opt/polymeteo_executor/data/polymarket_connection_quote_cache.json --canonical-state /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/state.json --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --out-dir /opt/weather-hunt/state/server68/outputs/temperature_ladder_source_fast_path_v1
+TimeoutStartSec=30
+MemoryMax=180M
+CPUQuota=40%
+CPUWeight=1000
+IOWeight=1000
+Nice=0
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/polymeteo_executor/data/polymarket_connection_quote_cache.json /opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/state.json /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/temperature_ladder_source_fast_path_v1

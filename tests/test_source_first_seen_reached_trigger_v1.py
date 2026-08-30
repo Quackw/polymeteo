@@ -416,7 +416,7 @@ def test_changed_pending_claim_is_not_rescheduled() -> None:
     assert diagnostics[0]["reason"] == "source_observation_claim_identity_changed"
 
 
-def test_systemd_contract_uses_canonical_bridge_before_ladder_fallback() -> None:
+def test_systemd_contract_uses_canonical_bridge_without_event_driven_full_ladder() -> None:
     root = Path(__file__).resolve().parents[1]
     service = (
         root
@@ -450,6 +450,7 @@ def test_systemd_contract_uses_canonical_bridge_before_ladder_fallback() -> None
     assert "StateDirectory=weather-source-first-seen-reached-trigger-v1" in service
     assert "check_source_first_seen_reached_trigger_v1.py" in service
     assert "settlement_source_identity_runtime_v1/latest.json" in service
+    assert "systemctl --no-block start weather-temperature-ladder-books.service" not in service
     assert (
         "systemctl start weather-station-max-jump-source-bridge-v1.service"
         in service

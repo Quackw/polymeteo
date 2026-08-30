@@ -43,11 +43,11 @@
     },
     {
       "path": "config/polymeteo_stabilization_freeze_v1.json",
-      "sha256": "f7e985cddc9f5d1f7321b84dc4c62d54aa0f2f848d441bf24206ca0bd1c122e5"
+      "sha256": "478c39dd6abd1ed66b46601e96cfc6c3b354fc3f135872bbc9a460afd1a04693"
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "877347e9795639a57e8496d8160b351bdc5bcea1f94926ef076dd5cd0300e9a0"
+      "sha256": "fce83d0089c228e5d75f8abe18360ab67614e9e8d94b9992705abd809b963204"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -59,7 +59,7 @@
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "a520e26b1ab658d9ea9f10c8e945019cbf80344d0c6b8d8a08b87893c0d0f8bb"
+      "sha256": "b00ca535eee8c958f022611a03a1d01a5a26491dc85aeade9984c052928da074"
     },
     {
       "path": "config/server174_edge_lab_remote_compute_identity_v1.json",
@@ -99,7 +99,7 @@
     },
     {
       "path": "config/transition_v2_canary1_forward_boundary_v1.json",
-      "sha256": "ff7367f85f66631cf8085dcec68d32f2678ba318ffbc7de9cfacc496756279d8"
+      "sha256": "bee38a06eda93d6bc76f389a13140da34a055eec4455fd1efefa417bccfb47e8"
     },
     {
       "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
@@ -240,6 +240,11 @@
       "sha256": "2f7585143c7d5487c9ed7a3704519416c667682be7aead170a0843b63cd30fba"
     },
     {
+      "installed_path": "/opt/weather-hunt/new-chat/core/source_first_seen_clock_v1.py",
+      "path": "core/source_first_seen_clock_v1.py",
+      "sha256": "a502b0be2b6e63eae64fcff5903ce58c4fe5edba15d295b5c9f12e8e4fbc8ca2"
+    },
+    {
       "path": "core/source_lead_causal_model_v1.py",
       "sha256": "d2d57fa30b5c014e23c38c5808e95de7bca8a376aa3e034d31a194ef4784f28e"
     },
@@ -357,7 +362,7 @@
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
-      "sha256": "db10efd37feeed5a7babde46640ef08f292fcc728b1b548b13b490dcd63ad638"
+      "sha256": "23aa222cb5f8b70449dd011279d6775131b1b73fb47bc02b343168ed62403e2b"
     },
     {
       "path": "deploy/bin/weather_hunt_supervisor.py",
@@ -575,7 +580,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-edge-lab-remote-pull-v1.service",
       "path": "deploy/systemd/weather-edge-lab-remote-pull-v1.service",
-      "sha256": "dd55769c6272277d9fb2df6c0633b84c437f45e43e123df56838775a8d4047e4"
+      "sha256": "7c43c968d79e9be9383532d49d031ea77bd6c30b3c721698ddd23cdd2a5f4d99"
     },
     {
       "installed_path": "/etc/systemd/system/weather-edge-lab-remote-pull-v1.timer",
@@ -585,7 +590,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-edge-lab-remote-request-v1.service",
       "path": "deploy/systemd/weather-edge-lab-remote-request-v1.service",
-      "sha256": "835a2011f6bf521d7ec1168a2cb11cd629ae5c301015a868b0e12b2d8c55f457"
+      "sha256": "0a4284635d62e7a687936de885d35db932f3fd391e9a035fb9ab705953f322f7"
     },
     {
       "installed_path": "/etc/systemd/system/weather-edge-lab-remote-request-v1.timer",
@@ -677,6 +682,11 @@
       "installed_path": "/etc/systemd/system/weather-hunt-recover.service",
       "path": "deploy/systemd/weather-hunt-recover.service",
       "sha256": "105b0dbf70d5b08503a585235a524d6ea05aa7c08e940b6ba2f28da061b3e0d6"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-hunt-healthcheck.service.d/70-paper-evidence-warning-only.conf",
+      "path": "deploy/systemd/weather-hunt-healthcheck.service.d/70-paper-evidence-warning-only.conf",
+      "sha256": "b6ae0a5c3daae94a2414c14fba0ee7498569683d0e24bef621a2b7e0d9a95372"
     },
     {
       "installed_path": "/etc/systemd/system/weather-hunt.service",
@@ -960,7 +970,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.service",
       "path": "deploy/systemd/weather-source-divergence-shadow-v1.service",
-      "sha256": "e66ab435c58ed259ca658169573215c5464ca2eb3037ca4dd185e5e7025afe76"
+      "sha256": "abf60ec01e0371eee56966a267cfc9e4f28e1855c205eac3a740b432bb8952b7"
     },
     {
       "installed_path": "/etc/systemd/system/weather-source-divergence-shadow-v1.timer",
@@ -973,7 +983,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-first-seen-reached-trigger-v1.service",
-      "sha256": "2818a0cfbd589bacd84c2cf5a28a9bf946f346765a055f2606a74b19734913c7"
+      "sha256": "b93bea7a522f3bbe91853260e52eb2a2883c141d045de0549481019ac15d0ab4"
     },
     {
       "installed_path": "/etc/systemd/system/weather-source-lead-causal-model-v1.service",
@@ -1040,8 +1050,14 @@
       "sha256": "2c7a81a86aaec942cbbec9443746899fe9e3dd1b087bc1474fc1601ed85560d8"
     },
     {
+      "installed_path": "/etc/systemd/system/weather-station-max-jump-source-fast-bridge-v1.service",
+      "path": "deploy/systemd/weather-station-max-jump-source-fast-bridge-v1.service",
+      "sha256": "d1d236fe313c3b6a38c235ed94ac5aed1b78308497f80bc73b7b14fda363b1b7"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-storm-context-pull.service",
       "path": "deploy/systemd/weather-storm-context-pull.service",
-      "sha256": "a7dcdbea25b7fd981a1bb23389fd077a5672bec82bc0660ae11a90fdf3d8540f"
+      "sha256": "56aeb0beb87f3179907f83bd15c2371ccf18c347be7c42b1bb4ff2b5f36f229a"
     },
     {
       "path": "deploy/systemd/weather-storm-context-pull.timer",
@@ -1073,6 +1089,16 @@
     {
       "path": "deploy/systemd/weather-temperature-ladder-books.service.d/75-station-max-jump-source-bridge.conf",
       "sha256": "4680f1b7db21c6561745e8336ef190913c3d0eb80daa7ffd681236f41ed86a4a"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-temperature-ladder-source-fast-path-v1.service",
+      "path": "deploy/systemd/weather-temperature-ladder-source-fast-path-v1.service",
+      "sha256": "6ece785b9982188c97e69cbd3f7940b883155f8a153b4ece3adaa787949a1501"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-us-official-sources.service.d/75-temperature-ladder-source-fast-path-v1.conf",
+      "path": "deploy/systemd/weather-us-official-sources.service.d/75-temperature-ladder-source-fast-path-v1.conf",
+      "sha256": "6f1536df993db0409b9e1dc90e086173d98db743edbe868138ce518d94b8c14a"
     },
     {
       "installed_path": "/etc/systemd/system/weather-temperature-ladder-books.service.d/80-cpu-priority.conf",
@@ -1178,7 +1204,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.service",
       "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
-      "sha256": "49ba14581998ff9a13a052ad705753ca4410f71c63e1584621bdb9de9200b5ec"
+      "sha256": "3438005b403c1c3adceca3a96b2effb3cf41bce9b035cb54b1684b8cf3f2f64c"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-natural-paper-bridge-v1.timer",
@@ -1208,7 +1234,7 @@
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-v1.service",
       "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.service",
-      "sha256": "c41567ca4fb73ad56e288edd162156e6dc8e3278d612478e48f720d9b7dba5ec"
+      "sha256": "583a5d4bc5de208f05f6bd5e450a7cc6c21bbffea5e6822ee8c81d62a76ba39d"
     },
     {
       "installed_path": "/etc/systemd/system/weather-transition-v2-owner-blocked-shadow-v1.timer",
@@ -1393,6 +1419,11 @@
       "sha256": "d3e651d63a0cd14a9aad7d9d2fe62ae1f7a95d5cfd8ce47da110271d01c895aa"
     },
     {
+      "installed_path": "/etc/tmpfiles.d/weather-temperature-ladder-source-fast-path-v1.conf",
+      "path": "deploy/tmpfiles/weather-temperature-ladder-source-fast-path-v1.conf",
+      "sha256": "640d3cfd50609fddef882ceb54ab9df3a5a9938dc1e4e9aa6e0d17020832a70f"
+    },
+    {
       "installed_path": "/etc/tmpfiles.d/weather-wu-intraday-station-observations.conf",
       "path": "deploy/tmpfiles/weather-wu-intraday-station-observations.conf",
       "sha256": "81ea52a722fd3e3163e43c9485d0c46a2d86ae961fab93f92da028c0f27fc775"
@@ -1412,12 +1443,12 @@
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/run_hot_city_watch_loop.py",
       "path": "runtime_snapshot/run_hot_city_watch_loop.py",
-      "sha256": "c8bd2dc0f05c3de38e6b5f7a8d1f60e1f39de45b637160911484909f0e2a5923"
+      "sha256": "31706c82b52c4c587c0f7646fbe68b9574250e5a09c6d871cb748889ec589846"
     },
     {
       "installed_path": "/opt/weather-hunt/new-chat/work/run_live_preprint_pult_loop.py",
       "path": "runtime_snapshot/run_live_preprint_pult_loop.py",
-      "sha256": "19686a1dcbc977b513070eb881f3420f65417ab9969e29f3dd6a6e1a6369ba91"
+      "sha256": "21de5a0a9d520f05e62b6e7f1d751907e79ef96535e9044c06fa7a85517c140c"
     },
     {
       "path": "scripts/build_atomic_probability_passport.py",
@@ -1467,7 +1498,7 @@
     },
     {
       "path": "scripts/remote_shadow_edge_lab_v1.py",
-      "sha256": "b6e0d753abcf7680eaadebd7a7654cf8cbaaea19638beb36e9faf47afa7e4d29"
+      "sha256": "e27e439b06a202078e18f1065ffec430ad53e576a91e755c8cf2d92fbe656b03"
     },
     {
       "path": "scripts/remote_source_lead_shadow_v1.py",
@@ -1487,11 +1518,16 @@
     },
     {
       "path": "scripts/verify_temperature_ladder_capture.py",
-      "sha256": "048cf238a0fb152aa77d84332031303527bcb2bde19ed9377fc8e8c6dea32d1e"
+      "sha256": "043aec5622bc20065299a33c5e7cf0207356ab1e2e456f28812a8a277194bc52"
     },
     {
       "path": "scripts/weather_market_inertia_daytime_trigger.sh",
       "sha256": "09a84532514efde51a3688b163e00d38ab5d5fba3b34bce2b542594cc49c194b"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/scripts/weather_storm_context_pull.py",
+      "path": "scripts/weather_storm_context_pull.py",
+      "sha256": "f5c5c9b20f8343e088e850fd8cfc88ec78f395ad4f8f8a4a2a3359b09a9ce911"
     },
     {
       "path": "work/archive_closed_daily_journals.py",
@@ -1915,11 +1951,16 @@
     },
     {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "232ac4a93e5d12c016c66649927ae5f256b3a5e62129666027afc3bec9923f02"
+      "sha256": "3e21d813eec6569b6658a9a37e359665e8c14a79a9c806dd26d622c43f6d0a69"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
       "sha256": "f8b0df8044e8fdbbdb1d14ad53407077cfecac1d4639139fe202dfa7dd9765b7"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/work/capture_temperature_ladder_source_fast_path_v1.py",
+      "path": "work/capture_temperature_ladder_source_fast_path_v1.py",
+      "sha256": "e69f4f612a2f407baf60cbad413e4e106e3a0ab64f6f25dd0200d958b4e9c505"
     },
     {
       "path": "work/capture_transition_calibration_market_v1.py",
@@ -1943,7 +1984,7 @@
     },
     {
       "path": "work/check_source_first_seen_reached_trigger_v1.py",
-      "sha256": "3c31628416113440361ca16d40027adc1a5b83c69ff32c9b6ae6668c51b2257e"
+      "sha256": "8b36e5014c81a504ea7333d867cf713d5e8e0c6d1d0d6db97d3ab9d8e50fd8b0"
     },
     {
       "path": "work/check_weather_active_code_syntax.py",
@@ -2023,11 +2064,11 @@
     },
     {
       "path": "work/run_hot_city_watch_loop.py",
-      "sha256": "c8bd2dc0f05c3de38e6b5f7a8d1f60e1f39de45b637160911484909f0e2a5923"
+      "sha256": "31706c82b52c4c587c0f7646fbe68b9574250e5a09c6d871cb748889ec589846"
     },
     {
       "path": "work/run_live_preprint_pult_loop.py",
-      "sha256": "19686a1dcbc977b513070eb881f3420f65417ab9969e29f3dd6a6e1a6369ba91"
+      "sha256": "21de5a0a9d520f05e62b6e7f1d751907e79ef96535e9044c06fa7a85517c140c"
     },
     {
       "path": "work/run_new_tech_ensemble_shadow_v1.py",
@@ -2047,7 +2088,7 @@
     },
     {
       "path": "work/run_source_divergence_shadow_v1.py",
-      "sha256": "141a44ce4ee87845ecd3d1e11647501b4476d0940e504d4a06d0b406d3e423cf"
+      "sha256": "114d06b27e3d1430167b26f4bf231587fbd2f6651684f19e9fd8d14e917715cc"
     },
     {
       "path": "work/run_source_lead_causal_model_v1.py",
@@ -2067,7 +2108,7 @@
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",
-      "sha256": "b82dfa3c2a85528fa0edd63efdb81a866116394973cd0602f1160f2d4d0cbcd7"
+      "sha256": "f05e63a11c420c12c72acc86f2d93d613872e207f22c5660f655da0403177850"
     },
     {
       "path": "work/run_transition_natural_paper_lifecycle_v1.py",
@@ -2079,7 +2120,7 @@
     },
     {
       "path": "work/run_transition_owner_blocked_shadow_v1.py",
-      "sha256": "b7b70a23c6533161d9697cee764264a1cf9737b2eb480437244529da1587d74d"
+      "sha256": "7af9baf46e4926e3e5d7c6d24cfcda723912a4be508f896979ad430f795c47e3"
     },
     {
       "path": "work/run_transition_shadow_observer_v1.py",
@@ -2099,7 +2140,7 @@
     },
     {
       "path": "deploy/bin/pull_source_high_water_receipt.py",
-      "sha256": "c3071f2b71525f4bfe94d929955d12a323b9a667e9052fd63d32a9db0012e202",
+      "sha256": "b39f94cc23e776b70f5723d3c79871b0d7562683ffcb100a230d20fda5dc9fa7",
       "installed_path": "/opt/weather-hunt/new-chat/deploy/bin/pull_source_high_water_receipt.py"
     },
     {
@@ -2109,7 +2150,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-pull.service",
-      "sha256": "d841d3ce2c6f6a1456c203342d7714c446cfb7a5b6b29ac7d85bf597b3db04ef",
+      "sha256": "4fdcf69cc02c22bb52536b0bf69c38878f156ee302f89b750e1f63eebb1ec6a5",
       "installed_path": "/etc/systemd/system/weather-source-high-water-receipt-pull.service"
     },
     {
@@ -2119,7 +2160,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-trigger-v1.service",
-      "sha256": "57cdbe616f2081b0629c7202152e7c0665a1185fc8229852b60814a635b3eda9",
+      "sha256": "145231fbabf64953a52ecdc5b65cbf39fcb07f0a946c73d157de625a91ad162d",
       "installed_path": "/etc/systemd/system/weather-source-high-water-receipt-trigger-v1.service"
     }
   ],
