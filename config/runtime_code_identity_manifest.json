@@ -1047,7 +1047,8 @@
     },
     {
       "path": "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
-      "sha256": "2d948cdae644d0410db7e382a779e66d931f750587af9c78855275a195b8032f"
+      "sha256": "2d948cdae644d0410db7e382a779e66d931f750587af9c78855275a195b8032f",
+      "installed_path": "/etc/systemd/system/weather-station-max-jump-source-bridge-v1.service"
     },
     {
       "installed_path": "/etc/systemd/system/weather-station-max-jump-source-fast-bridge-v1.service",
