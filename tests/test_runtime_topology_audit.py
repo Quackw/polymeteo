@@ -122,6 +122,10 @@ def test_source_high_water_receipt_transport_is_registered_source() -> None:
     assert classify("weather-source-high-water-receipt-pull.service") == "SOURCE"
 
 
+def test_noaa_direct_intake_is_registered_source() -> None:
+    assert classify("weather-noaa-direct-intake-v1.service") == "SOURCE"
+
+
 def test_reprice_selector_is_registered_as_observer() -> None:
     assert classify("weather-reprice-selector-v2.service") == "OBSERVER"
 

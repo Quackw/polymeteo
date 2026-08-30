@@ -163,6 +163,27 @@ def test_unit_defaults_to_shadow_without_trigger() -> None:
     assert "orders" not in unit.lower()
 
 
+def test_active_boundary_has_one_direct_trigger_and_legacy_control_only() -> None:
+    root = Path(__file__).resolve().parents[1]
+    active = (
+        root
+        / "deploy/systemd/weather-noaa-direct-intake-v1.service.d/60-active-trigger.conf"
+    ).read_text()
+    legacy = (
+        root
+        / "deploy/systemd/weather-source-high-water-receipt-pull.service.d/60-trigger.conf"
+    ).read_text()
+    bridge = (
+        root / "deploy/systemd/weather-station-max-jump-source-bridge-v1.service"
+    ).read_text()
+    assert "POLYMETEO_NOAA_DIRECT_INTAKE_MODE=active" in active
+    assert "OnSuccess=weather-noaa-direct-intake-trigger-v1.service" in active
+    assert "OnSuccess=\n" in legacy
+    assert "weather-source-high-water-receipt-trigger-v1.service" not in legacy
+    assert "noaa_direct_intake_v1/latest.json" in bridge
+    assert "source_high_water_receipt_v1/latest.json" not in bridge
+
+
 def test_direct_intake_runtime_closure_is_manifested() -> None:
     root = Path(__file__).resolve().parents[1]
     manifest = json.loads(
@@ -177,6 +198,7 @@ def test_direct_intake_runtime_closure_is_manifested() -> None:
         "core/source_first_seen_clock_v1.py",
         "work/run_noaa_direct_intake_v1.py",
         "deploy/systemd/weather-noaa-direct-intake-v1.service",
+        "deploy/systemd/weather-noaa-direct-intake-v1.service.d/60-active-trigger.conf",
         "deploy/systemd/weather-noaa-direct-intake-v1.timer",
         "deploy/systemd/weather-noaa-direct-intake-trigger-v1.service",
     } <= paths

@@ -991,7 +991,8 @@ def test_systemd_bridge_is_post_generation_and_observation_only() -> None:
     assert "settlement_source_identity_runtime_v1/latest.json" in service
     assert "wu_intraday_station_observations/state.json" in service
     assert "hko_official_temperature_latest.json" in service
-    assert "source_high_water_receipt_v1/latest.json" in service
+    assert "noaa_direct_intake_v1/latest.json" in service
+    assert "source_high_water_receipt_v1/latest.json" not in service
     assert "--fast-path-mode active" in service
     assert "fast_path_state.json" in service
     assert "polymeteo_executor" not in service

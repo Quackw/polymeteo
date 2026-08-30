@@ -63,6 +63,7 @@ ROLE_PATTERNS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "enrichment-shadow",
             "official-source-bench",
             "noaa-wrh",
+            "noaa-direct-intake",
         ),
     ),
     (

@@ -1352,7 +1352,7 @@
     },
     {
       "path": "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
-      "sha256": "2c7a81a86aaec942cbbec9443746899fe9e3dd1b087bc1474fc1601ed85560d8"
+      "sha256": "2d948cdae644d0410db7e382a779e66d931f750587af9c78855275a195b8032f"
     },
     {
       "path": "deploy/systemd/weather-station-max-jump-source-fast-bridge-v1.service",
@@ -2042,7 +2042,7 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "6d021cfb3f1dce30d0f556f2e1e91e0a64b4d902cc68b671d77ca607dff36e84"
+      "sha256": "6a4d6f4b550c5976f2bccd99911702be2f26f7ebffd6ee06b1207466a1bfe193"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
@@ -2862,11 +2862,39 @@
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-pull.service.d/60-trigger.conf",
-      "sha256": "412e281fbf6a87dbe250e34d6cf66800ba014670d66afcabd476dbdad68f5c74"
+      "sha256": "3c606a651b514cb9d7b36c3ebd05702aa32f544a23c9671c630e8ba48df09b06"
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-trigger-v1.service",
       "sha256": "145231fbabf64953a52ecdc5b65cbf39fcb07f0a946c73d157de625a91ad162d"
+    },
+    {
+      "path": "core/noaa_direct_intake_v1.py",
+      "sha256": "d9f8c5ce9a67649ce7e93f7f73932911dea3665fc0114bf283bdb1a949fdc9be"
+    },
+    {
+      "path": "core/all_city_source_fast_check_v1.py",
+      "sha256": "bb708e18d0963517866b6485ba427668f7c8472faa3224143d2c17bfbd0a5e15"
+    },
+    {
+      "path": "work/run_noaa_direct_intake_v1.py",
+      "sha256": "ce61095cade801016a92a8fbcc72f2fd29e53d9457c8862859902d625fecbf6d"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-v1.service",
+      "sha256": "3557fc1382292b6d5b2360a16e84c682f3d062a48c39efe2daa6f9e6cf146ee5"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-v1.service.d/60-active-trigger.conf",
+      "sha256": "564ae2f214c628d3e1f6e07b45c2eaf6ddefc6d17945e6399291f4ad038672dc"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-v1.timer",
+      "sha256": "5f65b11684199b771371015d092e697c5586f2f3fde798eda27bbd2b6993a6b1"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-trigger-v1.service",
+      "sha256": "cb872679cf12b38aabdc504574cc3c6ba4ee5d84272af1920ffc0fcc96e94e0f"
     }
   ],
   "manifest_id": "server68-terminal-tail-health-contract-v1-20260820T2048Z",
