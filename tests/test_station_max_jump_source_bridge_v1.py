@@ -93,6 +93,52 @@ def write_trigger_claim(path: Path, **overrides) -> None:
     }))
 
 
+def source_receipt(*, authority: dict) -> dict:
+    observation = {"icao": "UUWW", "temp_c": 21.0, "raw": "UUWW receipt"}
+    identity = {
+        "station": "UUWW",
+        "local_date": "2026-08-21",
+        "previous_max_c": 20.0,
+        "new_max_c": 21.0,
+        "source_observation_id": "metar-observation-21c",
+        "source_first_seen_at_utc": "2026-08-21T09:31:05+00:00",
+        "source_persisted_at_utc": "2026-08-21T09:31:06+00:00",
+    }
+    return {
+        "schema_version": "source_high_water_receipt_v1",
+        "receipt_id": bridge._sha256(identity),
+        **identity,
+        "provider": "metar_noaa",
+        "source_first_seen_status": "PROVEN",
+        "source_observation": observation,
+        "source_observation_sha256": bridge._sha256(observation),
+        "safety": {
+            "paper_only": True, "decision_influence": False,
+            "orders_sent": False, "live_changed": False,
+            "risk_changed": False, "telegram_sent": False,
+        },
+    }
+
+
+def write_exact_receipt_claim(path: Path, authority: dict) -> None:
+    claim = {
+        "station": "UUWW",
+        "local_date": "2026-08-21",
+        "source_observation_id": "metar-observation-21c",
+        "source_first_seen_at_utc": "2026-08-21T09:31:05+00:00",
+        "source_observed_at_utc": "2026-08-21T09:30:00+00:00",
+        "source_high_water_c": 21.0,
+        "canonical_ladder_high_water_c": 20.0,
+        "claimed_at_utc": "2026-08-21T09:31:07+00:00",
+        "event_source_authority": authority,
+        "decision_influence": False,
+    }
+    path.write_text(json.dumps({
+        "schema_version": bridge.TRIGGER_CLAIM_SCHEMA_VERSION,
+        "claims": {"UUWW|2026-08-21|metar-observation-21c": claim},
+    }))
+
+
 def write_wu_state(path: Path, *, station: str, maximum: float, observed: str) -> None:
     payload_hash = "b" * 64
     local_date = "2026-08-21"
@@ -204,6 +250,144 @@ def test_pre_ladder_fast_path_emits_before_ladder_high_water_update(
     assert request["source_observation_id"] == "metar-observation-21c"
     assert request["pre_ladder_trigger_claim"]["fast_path"] is True
     assert request["captured_at_utc"] >= request["pre_ladder_trigger_claim"]["claimed_at_utc"]
+
+
+def test_receipt_direct_candidate_matches_ladder_semantics_with_stale_cached_row(
+    tmp_path: Path,
+) -> None:
+    contract = source_contract(station="UUWW", local_date="2026-08-21")
+    authority, reason = bridge.exact_event_source_authority(
+        contract, station="UUWW", local_date="2026-08-21",
+    )
+    assert reason == "event_source_authority_proven"
+    assert authority is not None
+    stale = weather_row(previous=19.0, retained=20.0)
+    stale["weather_facts"]["same_station_aviation_high_water_evidence"][
+        "recent_observations_c"
+    ] = [
+        {"observed_at_utc": "2026-08-21T08:30:00+00:00", "temp_c": 19.0},
+        {"observed_at_utc": "2026-08-21T09:00:00+00:00", "temp_c": 20.0},
+    ]
+    payload = {
+        "schema_version": bridge.WEATHER_SCHEMA_VERSION,
+        "captured_at_utc": CAPTURED,
+        "capture_generation_id": GENERATION,
+        "rows": [stale],
+    }
+    claim_path = tmp_path / "claims.json"
+    write_exact_receipt_claim(claim_path, authority)
+    direct, direct_reason = bridge.build_requests_from_source_receipt(
+        receipt=source_receipt(authority=authority),
+        trigger_claim_state=json.loads(claim_path.read_text()),
+        weather_payload=payload,
+        source_contract=contract,
+        captured_at_utc="2026-08-21T09:31:08+00:00",
+    )
+    assert direct_reason == "fast_path_request_created"
+    assert len(direct) == 1
+
+    canonical_row = weather_row(previous=20.0, retained=21.0)
+    canonical, canonical_reason = bridge.build_request(
+        canonical_row,
+        weather_generation_id=GENERATION,
+        weather_captured_at_utc=CAPTURED,
+        event_source_authority=authority,
+        require_event_source_authority=True,
+    )
+    assert canonical_reason == "request_created"
+    assert canonical is not None
+    assert bridge._semantic_request_projection(direct[0]) == (
+        bridge._semantic_request_projection(canonical)
+    )
+
+
+def test_receipt_shadow_mode_never_appends_request(tmp_path: Path) -> None:
+    contract = source_contract(station="UUWW", local_date="2026-08-21")
+    authority, _ = bridge.exact_event_source_authority(
+        contract, station="UUWW", local_date="2026-08-21",
+    )
+    assert authority is not None
+    weather = tmp_path / "weather.json"
+    row = weather_row(previous=19.0, retained=20.0)
+    row["weather_facts"]["same_station_aviation_high_water_evidence"][
+        "recent_observations_c"
+    ] = [
+        {"observed_at_utc": "2026-08-21T08:30:00+00:00", "temp_c": 19.0},
+        {"observed_at_utc": "2026-08-21T09:00:00+00:00", "temp_c": 20.0},
+    ]
+    write_weather(weather, [row])
+    claim_path = tmp_path / "claims.json"
+    write_exact_receipt_claim(claim_path, authority)
+    receipt_path = tmp_path / "receipt.json"
+    receipt_path.write_text(json.dumps(source_receipt(authority=authority)))
+    contract_path = tmp_path / "contract.json"
+    contract_path.write_text(json.dumps(contract))
+    requests = tmp_path / "requests.jsonl"
+
+    result = bridge.run_cycle(
+        weather=weather,
+        requests=requests,
+        state_path=tmp_path / "state.json",
+        trigger_claim_state_path=claim_path,
+        source_contract_path=contract_path,
+        source_receipt_path=receipt_path,
+        fast_path_state_path=tmp_path / "fast.json",
+        fast_path_mode="shadow",
+    )
+
+    assert result["fast_path_direct_candidates"] == 1
+    # The old stale ladder row itself has no 20->21 advance; shadow must not
+    # make the direct candidate economically visible.
+    assert result["emitted"] == 1  # stale row's historical 19->20 only
+    emitted = [json.loads(line) for line in requests.read_text().splitlines()]
+    assert all(row["new_max_native"] != 21.0 for row in emitted)
+    fast = json.loads((tmp_path / "fast.json").read_text())
+    assert fast["candidate_count"] == 1
+    assert fast["comparison_count"] == 0
+
+
+def test_receipt_active_mode_emits_once_from_same_canonical_writer(tmp_path: Path) -> None:
+    contract = source_contract(station="UUWW", local_date="2026-08-21")
+    authority, _ = bridge.exact_event_source_authority(
+        contract, station="UUWW", local_date="2026-08-21",
+    )
+    assert authority is not None
+    weather = tmp_path / "weather.json"
+    stale = weather_row(previous=20.0, retained=20.0)
+    stale["weather_facts"]["same_station_aviation_high_water_evidence"][
+        "recent_observations_c"
+    ] = [
+        {"observed_at_utc": "2026-08-21T08:30:00+00:00", "temp_c": 19.0},
+        {"observed_at_utc": "2026-08-21T09:00:00+00:00", "temp_c": 20.0},
+    ]
+    write_weather(weather, [stale])
+    claim_path = tmp_path / "claims.json"
+    write_exact_receipt_claim(claim_path, authority)
+    receipt_path = tmp_path / "receipt.json"
+    receipt_path.write_text(json.dumps(source_receipt(authority=authority)))
+    contract_path = tmp_path / "contract.json"
+    contract_path.write_text(json.dumps(contract))
+    requests = tmp_path / "requests.jsonl"
+
+    first = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=tmp_path / "state.json",
+        trigger_claim_state_path=claim_path, source_contract_path=contract_path,
+        source_receipt_path=receipt_path,
+        fast_path_state_path=tmp_path / "fast.json", fast_path_mode="active",
+    )
+    second = bridge.run_cycle(
+        weather=weather, requests=requests, state_path=tmp_path / "state.json",
+        trigger_claim_state_path=claim_path, source_contract_path=contract_path,
+        source_receipt_path=receipt_path,
+        fast_path_state_path=tmp_path / "fast.json", fast_path_mode="active",
+    )
+    emitted = [json.loads(line) for line in requests.read_text().splitlines()]
+    assert first["emitted"] == 1
+    assert second["emitted"] == 0
+    assert len(emitted) == 1
+    assert emitted[0]["source_receipt_fast_path"]["schema_version"] == (
+        bridge.FAST_PATH_SCHEMA_VERSION
+    )
 
 
 def test_canonical_bridge_drains_claim_arriving_while_worker_is_active(
@@ -807,6 +991,9 @@ def test_systemd_bridge_is_post_generation_and_observation_only() -> None:
     assert "settlement_source_identity_runtime_v1/latest.json" in service
     assert "wu_intraday_station_observations/state.json" in service
     assert "hko_official_temperature_latest.json" in service
+    assert "source_high_water_receipt_v1/latest.json" in service
+    assert "--fast-path-mode active" in service
+    assert "fast_path_state.json" in service
     assert "polymeteo_executor" not in service
     assert "Telegram" not in service
     assert "orders" not in service.lower()

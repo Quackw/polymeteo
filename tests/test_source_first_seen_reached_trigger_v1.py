@@ -409,14 +409,11 @@ def test_systemd_contract_uses_canonical_bridge_before_ladder_fallback() -> None
     assert "StateDirectory=weather-source-first-seen-reached-trigger-v1" in service
     assert "check_source_first_seen_reached_trigger_v1.py" in service
     assert "settlement_source_identity_runtime_v1/latest.json" in service
-    assert "systemctl --no-block start weather-temperature-ladder-books.service" in service
     assert (
         "systemctl start weather-station-max-jump-source-bridge-v1.service"
         in service
     )
-    assert service.index("weather-station-max-jump-source-bridge-v1.service") < service.index(
-        "weather-temperature-ladder-books.service"
-    )
+    assert "systemctl start weather-temperature-ladder-books.service" not in service
     assert "CPUQuota=50%" in service
     assert "CPUWeight=1000" in service
     assert "Nice=0" in service

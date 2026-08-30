@@ -66,6 +66,14 @@ DEFAULT_WU_INTRADAY_STATE = Path(
 DEFAULT_HKO_OFFICIAL_SNAPSHOT = Path(
     "/opt/weather-hunt/new-chat/outputs/hko_official_temperature_latest.json"
 )
+DEFAULT_SOURCE_RECEIPT = Path(
+    "/opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1/latest.json"
+)
+DEFAULT_FAST_PATH_STATE = Path(
+    "/opt/weather-hunt/new-chat/outputs/"
+    "station_max_jump_source_bridge_v1/fast_path_state.json"
+)
+FAST_PATH_SCHEMA_VERSION = "source_receipt_reached_fast_path_v1"
 SAFETY = {
     "paper_only": True,
     "shadow_only": True,
@@ -912,6 +920,248 @@ def expand_transition_requests(request: dict[str, Any]) -> list[dict[str, Any]]:
     return expanded
 
 
+def _semantic_request_projection(request: dict[str, Any]) -> dict[str, Any]:
+    """Project only fields which must match the ladder-derived request.
+
+    Capture/generation clocks intentionally differ: the fast request is
+    created from the immutable receipt before the next full ladder generation.
+    Source and transition identity, temperatures and causal observations must
+    remain identical.
+    """
+
+    projection = {
+        key: copy.deepcopy(request.get(key))
+        for key in (
+            "station", "local_date", "previous_max_native", "new_max_native",
+            "reached_temperature", "target_temperature", "native_unit",
+            "market_unit", "source_event_id", "source_observation_id",
+            "observed_at_utc", "source_first_seen_at_utc",
+            "source_previous_max_c", "source_new_max_c", "reached_bucket",
+            "target_bucket", "causal_temperature_sequence",
+        )
+    }
+    authority = request.get("event_source_authority")
+    authority = authority if isinstance(authority, dict) else {}
+    projection["event_source_identity"] = {
+        key: authority.get(key) for key in (
+            "status", "provider", "station", "local_date", "market_unit",
+            "bucket_rule", "event_slug", "resolution_source_url",
+            "resolution_table_or_field",
+        )
+    }
+    return projection
+
+
+def _request_rows_by_id(path: Path) -> dict[str, dict[str, Any]]:
+    rows: dict[str, dict[str, Any]] = {}
+    try:
+        handle = path.open("r", encoding="utf-8")
+    except OSError:
+        return rows
+    with handle:
+        for line in handle:
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(row, dict) and row.get("request_id"):
+                rows[str(row["request_id"])] = row
+    return rows
+
+
+def build_requests_from_source_receipt(
+    *, receipt: dict[str, Any], trigger_claim_state: dict[str, Any],
+    weather_payload: dict[str, Any], source_contract: dict[str, Any],
+    captured_at_utc: str,
+) -> tuple[list[dict[str, Any]], str]:
+    """Build the canonical request directly from one immutable NOAA receipt.
+
+    The cached ladder row supplies only stable market roster/city metadata and
+    already-causal observations preceding the new receipt.  Its retained high
+    water is never used.  Every weather/source identity comes from the exact
+    immutable receipt plus the claim which the existing trigger validated.
+    """
+
+    if receipt.get("schema_version") != "source_high_water_receipt_v1":
+        return [], "fast_path_receipt_schema_mismatch"
+    station = str(receipt.get("station") or "").upper()
+    local_date = str(receipt.get("local_date") or "")
+    observation_id = str(receipt.get("source_observation_id") or "")
+    previous_max = _number(receipt.get("previous_max_c"))
+    new_max = _number(receipt.get("new_max_c"))
+    first_seen = _time(receipt.get("source_first_seen_at_utc"))
+    persisted = _time(receipt.get("source_persisted_at_utc"))
+    captured = _time(captured_at_utc)
+    identity = {
+        "station": station,
+        "local_date": local_date,
+        "previous_max_c": receipt.get("previous_max_c"),
+        "new_max_c": receipt.get("new_max_c"),
+        "source_observation_id": observation_id,
+        "source_first_seen_at_utc": str(
+            receipt.get("source_first_seen_at_utc") or ""
+        ),
+        "source_persisted_at_utc": str(
+            receipt.get("source_persisted_at_utc") or ""
+        ),
+    }
+    if str(receipt.get("receipt_id") or "") != _sha256(identity):
+        return [], "fast_path_receipt_identity_hash_mismatch"
+    safety = receipt.get("safety")
+    safety = safety if isinstance(safety, dict) else {}
+    if not (
+        safety.get("paper_only") is True
+        and safety.get("decision_influence") is False
+        and safety.get("orders_sent") is False
+        and safety.get("live_changed") is False
+        and safety.get("risk_changed") is False
+        and safety.get("telegram_sent") is False
+    ):
+        return [], "fast_path_receipt_safety_invalid"
+    if (
+        not station or not local_date or not observation_id
+        or previous_max is None or new_max is None or new_max <= previous_max
+        or first_seen is None or persisted is None or captured is None
+        or not first_seen <= persisted <= captured
+        or receipt.get("source_first_seen_status") != "PROVEN"
+    ):
+        return [], "fast_path_receipt_identity_or_clock_incomplete"
+
+    claims = trigger_claim_state.get("claims")
+    claims = claims if isinstance(claims, dict) else {}
+    claim = claims.get(f"{station}|{local_date}|{observation_id}")
+    if not isinstance(claim, dict):
+        return [], "fast_path_exact_claim_missing"
+    observed = _time(claim.get("source_observed_at_utc"))
+    claimed = _time(claim.get("claimed_at_utc"))
+    if not (
+        str(claim.get("station") or "").upper() == station
+        and str(claim.get("local_date") or "") == local_date
+        and str(claim.get("source_observation_id") or "") == observation_id
+        and _number(claim.get("canonical_ladder_high_water_c")) == previous_max
+        and _number(claim.get("source_high_water_c")) == new_max
+        and _time(claim.get("source_first_seen_at_utc")) == first_seen
+        and observed is not None and claimed is not None
+        and observed <= first_seen <= claimed <= captured
+    ):
+        return [], "fast_path_claim_identity_or_clock_mismatch"
+
+    observation = receipt.get("source_observation")
+    observation = observation if isinstance(observation, dict) else {}
+    if str(observation.get("icao") or station).upper() != station:
+        return [], "fast_path_observation_station_mismatch"
+    if _number(observation.get("temp_c")) != new_max:
+        return [], "fast_path_observation_temperature_mismatch"
+    if str(receipt.get("source_observation_sha256") or "") != _sha256(observation):
+        return [], "fast_path_observation_hash_mismatch"
+
+    authority, authority_reason = exact_event_source_authority(
+        source_contract, station=station, local_date=local_date,
+    )
+    if authority is None:
+        return [], authority_reason
+    claim_authority = claim.get("event_source_authority")
+    claim_authority = claim_authority if isinstance(claim_authority, dict) else {}
+    authority_identity_fields = (
+        "status", "provider", "station", "local_date", "market_unit",
+        "bucket_rule", "event_slug", "resolution_source_url",
+        "resolution_table_or_field",
+    )
+    if not (
+        authority.get("provider") == NOAA_WRH
+        and authority.get("status") == "PROVEN"
+        and claim_authority.get("contract_hash")
+        and all(
+            authority.get(key) == claim_authority.get(key)
+            for key in authority_identity_fields
+        )
+    ):
+        return [], "fast_path_event_source_authority_mismatch"
+
+    rows = [
+        row for row in weather_payload.get("rows") or []
+        if isinstance(row, dict)
+        and str(row.get("icao") or "").upper() == station
+        and str(row.get("local_date") or "") == local_date
+    ]
+    if len(rows) != 1:
+        return [], "fast_path_cached_market_row_missing_or_duplicate"
+    row = copy.deepcopy(rows[0])
+    facts = row.get("weather_facts")
+    facts = facts if isinstance(facts, dict) else {}
+    old_evidence = facts.get("same_station_aviation_high_water_evidence")
+    old_evidence = old_evidence if isinstance(old_evidence, dict) else {}
+    timezone_name = str(ICAO_TIMEZONES.get(station) or "")
+    if not timezone_name or observed.astimezone(ZoneInfo(timezone_name)).date().isoformat() != local_date:
+        return [], "fast_path_observation_local_date_mismatch"
+
+    sequence_by_clock: dict[str, dict[str, Any]] = {}
+    for item in old_evidence.get("recent_observations_c") or []:
+        if not isinstance(item, dict):
+            continue
+        item_time = _time(item.get("observed_at_utc"))
+        item_temp = _number(item.get("temp_c"))
+        if item_time is not None and item_temp is not None and item_time <= observed:
+            sequence_by_clock[item_time.isoformat()] = {
+                "observed_at_utc": item_time.isoformat(), "temp_c": item_temp,
+            }
+    sequence_by_clock[observed.isoformat()] = {
+        "observed_at_utc": observed.isoformat(), "temp_c": new_max,
+    }
+    sequence = [sequence_by_clock[key] for key in sorted(sequence_by_clock)]
+    synthetic_generation = f"source-receipt:{receipt['receipt_id']}"
+    facts["market_source_contract_v10"] = copy.deepcopy(
+        facts.get("market_source_contract_v10") or {"date_aligned": True}
+    )
+    facts["market_source_contract_v10"]["date_aligned"] = True
+    facts["same_station_aviation_high_water_evidence"] = {
+        "schema_version": EVIDENCE_SCHEMA_VERSION,
+        "status": "PROVEN",
+        "reason": "immutable_source_receipt_high_water_advance",
+        "station": station,
+        "settlement_station": station,
+        "market_station": station,
+        "aviation_station": station,
+        "local_date": local_date,
+        "previous_station_day_high_water_c": previous_max,
+        "retained_station_day_high_water_c": new_max,
+        "high_water_observation_utc": observed.isoformat(),
+        "high_water_first_seen_at_utc": first_seen.isoformat(),
+        "high_water_source_observation_id": observation_id,
+        "high_water_first_seen_status": "PROVEN",
+        "capture_utc": captured.isoformat(),
+        "recent_observations_c": sequence,
+        "physical_pass_guard_influence": True,
+        "positive_selection_influence": False,
+        "decision_influence": False,
+        "source_receipt_id": receipt.get("receipt_id"),
+    }
+    row["weather_facts"] = facts
+    row["capture_generation_id"] = synthetic_generation
+    row["captured_at_utc"] = captured.isoformat()
+    request, reason = build_request(
+        row,
+        weather_generation_id=synthetic_generation,
+        weather_captured_at_utc=captured.isoformat(),
+        event_source_authority=claim_authority,
+        require_event_source_authority=True,
+        market_rows=(
+            row.get("market_interval_roster")
+            if isinstance(row.get("market_interval_roster"), list) else []
+        ),
+    )
+    if request is None:
+        return [], f"fast_path_request_not_created:{reason}"
+    request["source_receipt_fast_path"] = {
+        "schema_version": FAST_PATH_SCHEMA_VERSION,
+        "receipt_id": receipt.get("receipt_id"),
+        "claimed_at_utc": claimed.isoformat(),
+        "mode": "candidate",
+        "decision_influence": False,
+    }
+    return expand_transition_requests(request), "fast_path_request_created"
+
+
 def run_cycle(
     *,
     weather: Path,
@@ -921,6 +1171,9 @@ def run_cycle(
     source_contract_path: Path | None = None,
     wu_state_path: Path | None = None,
     hko_snapshot_path: Path | None = None,
+    source_receipt_path: Path | None = None,
+    fast_path_state_path: Path | None = None,
+    fast_path_mode: str = "off",
 ) -> dict[str, Any]:
     bridge_captured_at = datetime.now(timezone.utc).isoformat()
     payload = read_json(weather)
@@ -934,6 +1187,10 @@ def run_cycle(
     source_contract = read_json(source_contract_path) if source_contract_path else None
     wu_state = read_json(wu_state_path) if wu_state_path else {}
     hko_snapshot = read_json(hko_snapshot_path) if hko_snapshot_path else {}
+    source_receipt = read_json(source_receipt_path) if source_receipt_path else {}
+    fast_path_state = (
+        read_json(fast_path_state_path) if fast_path_state_path else {}
+    )
     require_event_source_authority = source_contract_path is not None
     declared_noaa_station_dates = (
         declared_event_station_dates(source_contract, provider=NOAA_WRH)
@@ -954,6 +1211,72 @@ def run_cycle(
     }
     requests_to_append: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
+    fast_candidates: dict[str, dict[str, Any]] = {
+        str(key): dict(value)
+        for key, value in (fast_path_state.get("candidates") or {}).items()
+        if isinstance(value, dict)
+    }
+    fast_comparisons: dict[str, dict[str, Any]] = {
+        str(key): dict(value)
+        for key, value in (fast_path_state.get("comparisons") or {}).items()
+        if isinstance(value, dict)
+    }
+    direct_requests: list[dict[str, Any]] = []
+    fast_path_reason = "fast_path_off"
+    if fast_path_mode in {"shadow", "active"} and source_receipt:
+        direct_requests, fast_path_reason = build_requests_from_source_receipt(
+            receipt=source_receipt,
+            trigger_claim_state=trigger_claim_state,
+            weather_payload=payload,
+            source_contract=source_contract or {},
+            captured_at_utc=bridge_captured_at,
+        )
+        existing_requests = _request_rows_by_id(requests)
+        for direct in direct_requests:
+            request_id = str(direct.get("request_id") or "")
+            projection = _semantic_request_projection(direct)
+            fast_candidates[request_id] = {
+                "request_id": request_id,
+                "receipt_id": source_receipt.get("receipt_id"),
+                "created_at_utc": bridge_captured_at,
+                "projection": projection,
+                "mode": fast_path_mode,
+                "decision_influence": False,
+            }
+            old = existing_requests.get(request_id)
+            if old is not None:
+                old_projection = _semantic_request_projection(old)
+                match = projection == old_projection
+                fast_comparisons[request_id] = {
+                    "request_id": request_id,
+                    "status": "MATCH" if match else "MISMATCH",
+                    "compared_at_utc": bridge_captured_at,
+                    "fast_projection_sha256": _sha256(projection),
+                    "ladder_projection_sha256": _sha256(old_projection),
+                    "decision_influence": False,
+                }
+                if not match:
+                    diagnostics.append({
+                        "station": direct.get("station"),
+                        "local_date": direct.get("local_date"),
+                        "status": "NO_EVIDENCE",
+                        "reason": "fast_path_ladder_semantic_mismatch",
+                        "request_id": request_id,
+                    })
+                    continue
+            if fast_path_mode == "active" and request_id not in emitted_ids:
+                requests_to_append.append(direct)
+                emitted_ids.add(request_id)
+                emitted_transition_ids.add(str(
+                    direct.get("transition_event_id") or request_id
+                ))
+                diagnostics.append({
+                    "station": direct.get("station"),
+                    "local_date": direct.get("local_date"),
+                    "status": "REQUEST_EMITTED",
+                    "reason": "immutable_source_receipt_fast_path",
+                    "request_id": request_id,
+                })
     source_transition_candidates_observed = 0
     authoritative_high_water_advances_observed = 0
     unsupported_transition_observations = 0
@@ -1218,7 +1541,54 @@ def run_cycle(
                 emitted_ids.add(request_id)
                 emitted_transition_ids.add(transition_event_id)
                 diagnostics.append({"station": station, "local_date": raw.get("local_date"), "status": "REQUEST_EMITTED", "reason": expanded.get("reason") or reason, "request_id": request_id})
+    if fast_path_mode == "shadow" and direct_requests:
+        old_rows = _request_rows_by_id(requests)
+        old_rows.update({
+            str(row.get("request_id") or ""): row for row in requests_to_append
+            if row.get("request_id")
+        })
+        for direct in direct_requests:
+            request_id = str(direct.get("request_id") or "")
+            old = old_rows.get(request_id)
+            if old is None:
+                continue
+            fast_projection = _semantic_request_projection(direct)
+            old_projection = _semantic_request_projection(old)
+            match = fast_projection == old_projection
+            fast_comparisons[request_id] = {
+                "request_id": request_id,
+                "status": "MATCH" if match else "MISMATCH",
+                "compared_at_utc": bridge_captured_at,
+                "fast_projection_sha256": _sha256(fast_projection),
+                "ladder_projection_sha256": _sha256(old_projection),
+                "decision_influence": False,
+            }
     append_jsonl(requests, requests_to_append)
+    if fast_path_state_path is not None:
+        matches = sum(
+            row.get("status") == "MATCH" for row in fast_comparisons.values()
+        )
+        mismatches = sum(
+            row.get("status") == "MISMATCH" for row in fast_comparisons.values()
+        )
+        atomic_json(fast_path_state_path, {
+            "schema_version": FAST_PATH_SCHEMA_VERSION,
+            "updated_at_utc": datetime.now(timezone.utc).isoformat(),
+            "mode": fast_path_mode,
+            "last_reason": fast_path_reason,
+            "candidate_count": len(fast_candidates),
+            "comparison_count": len(fast_comparisons),
+            "match_count": matches,
+            "mismatch_count": mismatches,
+            "status": (
+                "BROKEN" if mismatches else
+                "PROVEN" if matches else
+                "AWAITING_NATURAL_EQUIVALENCE"
+            ),
+            "candidates": fast_candidates,
+            "comparisons": fast_comparisons,
+            "safety": dict(SAFETY),
+        })
     state = {
         "schema_version": SCHEMA_VERSION,
         "updated_at_utc": datetime.now(timezone.utc).isoformat(),
@@ -1236,6 +1606,9 @@ def run_cycle(
         "unsupported_transition_observations": unsupported_transition_observations,
         "transition_requests_created_this_cycle": len(requests_to_append),
         "intake_delivery_gaps": len(intake_delivery_gaps),
+        "fast_path_mode": fast_path_mode,
+        "fast_path_reason": fast_path_reason,
+        "fast_path_direct_candidates": len(direct_requests),
         "intake_delivery_gap_rows": intake_delivery_gaps[-50:],
         "noaa_station_days_seen": len(noaa_station_days_seen),
         "celsius_station_days_seen": len(celsius_station_days_seen),
@@ -1272,6 +1645,9 @@ def run_cycle(
         "authoritative_high_water_advances_observed": authoritative_high_water_advances_observed,
         "unsupported_transition_observations": unsupported_transition_observations,
         "intake_delivery_gaps": len(intake_delivery_gaps),
+        "fast_path_mode": fast_path_mode,
+        "fast_path_reason": fast_path_reason,
+        "fast_path_direct_candidates": len(direct_requests),
         "diagnostics": diagnostics,
         "safety": dict(SAFETY),
     }
@@ -1299,6 +1675,9 @@ def run_until_claim_queue_quiet(
     source_contract_path: Path | None = None,
     wu_state_path: Path | None = None,
     hko_snapshot_path: Path | None = None,
+    source_receipt_path: Path | None = None,
+    fast_path_state_path: Path | None = None,
+    fast_path_mode: str = "off",
     quiet_checks: int = 2,
     quiet_seconds: float = 1.0,
     max_cycles: int = 4,
@@ -1323,6 +1702,9 @@ def run_until_claim_queue_quiet(
             source_contract_path=source_contract_path,
             wu_state_path=wu_state_path,
             hko_snapshot_path=hko_snapshot_path,
+            source_receipt_path=source_receipt_path,
+            fast_path_state_path=fast_path_state_path,
+            fast_path_mode=fast_path_mode,
         )
         cycles.append(result)
         time.sleep(max(0.0, quiet_seconds))
@@ -1360,6 +1742,16 @@ def main() -> int:
     parser.add_argument(
         "--hko-snapshot", type=Path, default=DEFAULT_HKO_OFFICIAL_SNAPSHOT,
     )
+    parser.add_argument(
+        "--source-receipt", type=Path, default=DEFAULT_SOURCE_RECEIPT,
+    )
+    parser.add_argument(
+        "--fast-path-state", type=Path, default=DEFAULT_FAST_PATH_STATE,
+    )
+    parser.add_argument(
+        "--fast-path-mode", choices=("off", "shadow", "active"),
+        default="off",
+    )
     args = parser.parse_args()
     print(json.dumps(run_until_claim_queue_quiet(
         weather=args.weather,
@@ -1369,6 +1761,9 @@ def main() -> int:
         source_contract_path=args.source_contract,
         wu_state_path=args.wu_state,
         hko_snapshot_path=args.hko_snapshot,
+        source_receipt_path=args.source_receipt,
+        fast_path_state_path=args.fast_path_state,
+        fast_path_mode=args.fast_path_mode,
     ), ensure_ascii=False, indent=2, sort_keys=True))
     return 0
 

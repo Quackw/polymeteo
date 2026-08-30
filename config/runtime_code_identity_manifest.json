@@ -47,7 +47,7 @@
     },
     {
       "path": "config/runtime_canonical_entrypoints_manifest.json",
-      "sha256": "c842d00b68d28a2d179c795b6f78492d89ed2756bc633ed4d073cd812cead580"
+      "sha256": "d52dbf6383e9f2a7cfe6cef0835f85f8a7738305bebab74055a13b154db4fa0e"
     },
     {
       "path": "config/runtime_hosts.json",
@@ -1037,7 +1037,7 @@
     },
     {
       "path": "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
-      "sha256": "152715fbed9d6d96b73189f646bc97e9a8e2fb5a6d12b50b021ac72b385ee688"
+      "sha256": "2c7a81a86aaec942cbbec9443746899fe9e3dd1b087bc1474fc1601ed85560d8"
     },
     {
       "path": "deploy/systemd/weather-storm-context-pull.service",
@@ -1511,7 +1511,7 @@
     },
     {
       "path": "work/bridge_station_max_jump_source_v1.py",
-      "sha256": "caab060374b211ed4fc94253782cc180fbb620e694d659396d06dd4dc3d6ba20"
+      "sha256": "353484fbf9e2713a386d2a42cb1a92f6f0580a7cb664ce40e821a8fdaef4b82b"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",
@@ -2119,7 +2119,7 @@
     },
     {
       "path": "deploy/systemd/weather-source-high-water-receipt-trigger-v1.service",
-      "sha256": "a6431f48199b120fa29f3d7eb702818094714a30a56c9f45e8f4b23e1786e453",
+      "sha256": "57cdbe616f2081b0629c7202152e7c0665a1185fc8229852b60814a635b3eda9",
       "installed_path": "/etc/systemd/system/weather-source-high-water-receipt-trigger-v1.service"
     }
   ],
