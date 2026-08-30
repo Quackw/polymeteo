@@ -6,6 +6,16 @@
   "purpose": "Freeze the proven Transition V2 paper chain while collecting strict forward evidence",
   "permitted_repair_revisions": [
     {
+      "boundary_id": "SHADOW_RETRY_ATTEMPT_DELIVERY_V1_20260830T221800Z",
+      "activated_at_utc": "2026-08-30T22:18:00Z",
+      "scope": "CAUSAL_DELIVERY_EVIDENCE_PROJECTION_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true,
+      "paper_state_rewritten": false,
+      "model_or_economic_semantics_changed": false,
+      "retry_scope": "Only requests first recorded with source_attempt v1; legacy receipts stay terminal"
+    },
+    {
       "boundary_id": "POST_REPAIR_CAUSAL_LATENCY_HEALTH_V1_20260828T071100Z",
       "activated_at_utc": "2026-08-28T07:11:00Z",
       "scope": "TRUE_HEALTH_FAILURE_ONLY",
@@ -151,7 +161,7 @@
     {"path": "work/build_transition_source_fleet_health_v1.py", "category": "SOURCE_AND_MODEL_CONTEXT_HEALTH", "sha256": "d23a255779d4a87fe58233d48508329cfc6609241012a739954abdf4c92d7c9d"},
     {"path": "work/capture_station_max_jump_atomic_v1.py", "category": "ATOMIC_AUTHORITATIVE_SOURCE_AND_BOOK_BINDING", "sha256": "8c2d22dd4c110e613f6b0c0efb61ef62da1852abdcf83f7d48f396718e79529b"},
     {"path": "work/polymeteo_deadman_monitor.py", "category": "INFRASTRUCTURE_HEALTH_ONLY", "sha256": "32799f11ce6892bac79f0eb099452ca3f511490f4ff8dc9af527fab693f12bd9"},
-    {"path": "work/run_transition_canary1_observer_v1.py", "category": "CAUSAL_DELIVERY", "sha256": "418929019fadfd99959305251cfcf59032511741f6d68f186519540eef13922b"},
+    {"path": "work/run_transition_canary1_observer_v1.py", "category": "CAUSAL_DELIVERY", "sha256": "1390847289867048b03b76ee96839fd93ced4d1dbcf492b2a014cfe0844163f1"},
     {"path": "work/run_transition_natural_paper_bridge_v1.py", "category": "PAPER_ENTRY_RUNNER", "sha256": "f05e63a11c420c12c72acc86f2d93d613872e207f22c5660f655da0403177850"},
     {"path": "work/run_transition_natural_paper_lifecycle_v1.py", "category": "PAPER_LIFECYCLE_RUNNER", "sha256": "ed640db95b1d33a81639f539647f389c0808c4fa9850ca26837d4aef17ad2d9b"},
     {"path": "config/transition_trading_v2_shadow_model_registry_v1.json", "category": "MODEL_REGISTRY", "sha256": "c29f37a6a59954e3867fb875621e68fa8ae04fc7e63a989dd489171bf77bda77"},

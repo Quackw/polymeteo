@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import tempfile
 from typing import Any, Iterable, Mapping
 
 
@@ -18,11 +19,62 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.transition_shadow_observer_v1 import canonical, observe_bundle
+from core.transition_shadow_observer_v1 import canonical, observe_bundle, sha256_json
 from core.transition_dataset_v2 import parse_time
 
 
 REPORT_SCHEMA = "transition_shadow_observer_report_v1"
+ATTEMPT_SCHEMA = "transition_shadow_source_attempt_v1"
+
+
+def source_identity(bundle: Mapping[str, Any]) -> dict[str, Any]:
+    request = bundle.get("request") or {}
+    return {key: request.get(key) for key in (
+        "request_id", "station", "local_date", "source_event_id",
+        "transition_event_id", "transition_identity_schema_version",
+        "observed_at_utc", "source_first_seen_at_utc", "native_unit",
+        "previous_max_native", "new_max_native", "reached_temperature",
+        "target_temperature", "reached_bucket", "target_bucket",
+    )}
+
+
+def bundle_signature(path: Path) -> dict[str, int]:
+    stat = path.stat()
+    return {"device": stat.st_dev, "inode": stat.st_ino,
+            "mtime_ns": stat.st_mtime_ns, "size": stat.st_size}
+
+
+def pinned_bundle(journal: Path, digest: str) -> Path:
+    if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError("SHADOW_ATTEMPT_DIGEST_INVALID")
+    return journal.parent / "source_attempts" / (digest + ".json.gz")
+
+
+def pin_bundle(journal: Path, bundle: dict[str, Any]) -> None:
+    """Publish an immutable content-addressed copy before its journal receipt."""
+    digest = sha256_json(bundle)
+    target = pinned_bundle(journal, digest)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if not target.exists():
+        fd, temporary = tempfile.mkstemp(prefix=".attempt-", dir=target.parent)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(gzip.compress(canonical(bundle).encode(), mtime=0))
+                stream.flush()
+                os.fsync(stream.fileno())
+            try:
+                os.link(temporary, target)
+            except FileExistsError:
+                pass
+        finally:
+            os.unlink(temporary)
+        directory = os.open(target.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    if sha256_json(read_bundle(target)) != digest:
+        raise ValueError("SHADOW_ATTEMPT_SNAPSHOT_HASH_MISMATCH")
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -115,32 +167,72 @@ def run(
     )
     previous = read_journal(journal_path)
     known = {str(row["shadow_observation_id"]) for row in previous}
-    known_source_request_ids = {
-        str(row.get("source_request_id"))
-        for row in previous
+    latest_by_request = {
+        str(row["source_request_id"]): row for row in previous
         if row.get("source_request_id")
     }
     recorded = recorded_at_utc or datetime.now(timezone.utc).isoformat()
     pending = []
     duplicate_count = 0
     preidentified_duplicate_count = 0
+    diagnostics = []
+    retry_receipt_count = 0
     for path in paths:
         # Atomic captures are stored under captures/<request_id>/.  Once that
         # causal request has a durable receipt, do not decompress and rescore
         # it on every timer/path wake-up.  The post-score observation-id check
         # remains below for legacy/non-standard paths.
-        if path.parent.name in known_source_request_ids:
+        prior = latest_by_request.get(path.parent.name)
+        attempt = (prior or {}).get("source_attempt") or {}
+        retryable = bool(
+            prior and attempt.get("schema_version") == ATTEMPT_SCHEMA
+            and prior.get("reason_code") == "ADAPTER_ATOMIC_VALIDATION_NOT_PROVEN"
+            and prior.get("status") == "REJECTED"
+        )
+        signature = bundle_signature(path) if not prior or retryable else None
+        if prior and (not retryable or signature == attempt.get("file_signature")):
             duplicate_count += 1
             preidentified_duplicate_count += 1
             continue
+        bundle = read_bundle(path)
+        if signature != bundle_signature(path):
+            diagnostics.append({"source_request_id": path.parent.name,
+                                "reason_code": "SOURCE_ATTEMPT_CHANGED_DURING_READ"})
+            continue
+        identity = source_identity(bundle)
+        if prior and identity != attempt.get("source_identity"):
+            diagnostics.append({"source_request_id": path.parent.name,
+                                "reason_code": "SOURCE_RETRY_IDENTITY_MISMATCH"})
+            continue
         receipt = observe_bundle(
-            registry, profiles, read_bundle(path), recorded_at_utc=recorded,
+            registry, profiles, bundle, recorded_at_utc=recorded,
         )
         if receipt["shadow_observation_id"] in known:
             duplicate_count += 1
             continue
+        if prior and receipt.get("decision_at_utc"):
+            decision = parse_time(receipt["decision_at_utc"])
+            previous_recorded = parse_time(prior.get("observer_recorded_at_utc"))
+            if decision is None or previous_recorded is None or decision < previous_recorded:
+                diagnostics.append({"source_request_id": path.parent.name,
+                                    "reason_code": "SOURCE_RETRY_CLOCK_NOT_FORWARD"})
+                continue
+        # Only receipts first written by this version opt in. Legacy requests
+        # remain terminal: installing this repair never replays their history.
+        pin_bundle(journal_path, bundle)
+        receipt["source_attempt"] = {
+            "schema_version": ATTEMPT_SCHEMA,
+            "number": int(attempt.get("number", 0)) + 1,
+            "source_identity": identity,
+            "file_signature": signature,
+            "previous_shadow_observation_id": (prior or {}).get("shadow_observation_id"),
+            "first_observer_recorded_at_utc": attempt.get(
+                "first_observer_recorded_at_utc", recorded),
+        }
         known.add(receipt["shadow_observation_id"])
         pending.append(receipt)
+        latest_by_request[str(receipt.get("source_request_id") or "")] = receipt
+        retry_receipt_count += int(prior is not None)
     appended = append_jsonl(journal_path, pending)
     all_receipts = previous + pending
     statuses = Counter(row["status"] for row in all_receipts)
@@ -152,6 +244,8 @@ def run(
         "generated_at_utc": recorded,
         "source_bundle_count": len(paths),
         "new_receipt_count": appended,
+        "new_retry_receipt_count": retry_receipt_count,
+        "source_attempt_diagnostics": diagnostics[-50:],
         "duplicate_receipt_count": duplicate_count,
         "preidentified_duplicate_receipt_count": preidentified_duplicate_count,
         "journal_receipt_count": len(all_receipts),

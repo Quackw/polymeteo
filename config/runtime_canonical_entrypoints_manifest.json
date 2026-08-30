@@ -2810,7 +2810,7 @@
     },
     {
       "path": "work/run_transition_canary1_observer_v1.py",
-      "sha256": "418929019fadfd99959305251cfcf59032511741f6d68f186519540eef13922b"
+      "sha256": "1390847289867048b03b76ee96839fd93ced4d1dbcf492b2a014cfe0844163f1"
     },
     {
       "path": "work/run_transition_natural_paper_bridge_v1.py",
@@ -2830,7 +2830,7 @@
     },
     {
       "path": "work/run_transition_shadow_observer_v1.py",
-      "sha256": "5211779a5a6128ec9d5cb0196083bdf4260a6d73d66eeae232cc8019df83c447"
+      "sha256": "71d3fbec7e48f47b363ca1248b7d7db94f90ce90447f8ad7c60c88f49c8a20d2"
     },
     {
       "path": "work/run_weatherbuck_early_paper.py",

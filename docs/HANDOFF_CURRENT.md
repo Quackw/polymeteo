@@ -1,5 +1,36 @@
 # Current Handoff
 
+## 2026-08-31 — Forward-only shadow retry attempt delivery
+
+- Server68 active release: `20260830T2218Z_shadow_retry_attempt_v1`, actual
+  switch **2026-08-30T22:28:21.682788Z**. Rollback:
+  `20260830T1930Z_peak_cache_file_identity_v1`. Server174 is unchanged.
+- The shadow runner no longer makes an initial atomic-validation rejection
+  permanently terminal for newly observed requests. New receipts opt in with
+  `source_attempt` V1; legacy requests (including old KSFO) are never replayed.
+  Scored/model-rejected requests remain terminal. Retry identity and forward
+  clocks are checked, exact inputs are pinned by canonical SHA256, and Canary
+  retains both attempts without mixing a later mutable book into an old card.
+- Existing shadow writer owns its new `source_attempts/` subdirectory under
+  `outputs/transition_v2_shadow_observer_v1`; Canary only reads these snapshots.
+  Missing/corrupt pins fail closed and missing retry cards have explicit gaps.
+- Tests: **6565 passed, 29 skipped, 182 subtests**; focused **58 passed**.
+  Isolated Server68 fixture: 2 receipts → PARTIAL + PROVEN cards → replay 0,
+  delivery gaps 0; not natural-event or profit evidence.
+- Staged runtime identity **518/518**, 19 protected files unchanged; the
+  Canary runner repair is registered in the stabilization hash contract.
+  Main stabilization timestamp remains **2026-08-27T19:00:00Z**.
+  Paper-state SHA was identical across the atomic switch. No model, economic
+  policy, owners, existing positions, PnL, schedules or live/orders/risk/
+  Telegram change. A new natural retry is still required for runtime PROVEN.
+- Deployment was delayed by a separate transient compute-sync SSH failure:
+  Server174 logged MaxStartups drops from Server68 at 22:21:51 UTC. The
+  scheduled sync recovered; no SSH limits, credentials or failed state were
+  modified to bypass the guard. Follow up separately if it recurs.
+- Report: `docs/SHADOW_RETRY_ATTEMPT_DELIVERY_V1_2026-08-31.md`.
+  Backup: `/opt/weather-hunt/backups/20260830T2218Z_shadow_retry_attempt_v1`.
+
+
 ## 2026-08-30 — Peak caches survive code-release path changes
 
 - Active Server68 release: `20260830T1930Z_peak_cache_file_identity_v1`,

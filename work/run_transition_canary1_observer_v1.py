@@ -27,6 +27,9 @@ from work.run_transition_shadow_observer_v1 import (
     read_bundle,
     read_journal,
     read_json,
+    ATTEMPT_SCHEMA,
+    pinned_bundle,
+    sha256_json,
 )
 
 
@@ -231,14 +234,27 @@ def run(
         if observation_id in known_receipts:
             continue
         source_request_id = str(receipt.get("source_request_id") or "")
-        path = by_request.get(source_request_id)
+        attempt = receipt.get("source_attempt") or {}
+        pinned = attempt.get("schema_version") == ATTEMPT_SCHEMA
+        path = (
+            pinned_bundle(receipt_journal, str(receipt.get("source_bundle_sha256") or ""))
+            if pinned else by_request.get(source_request_id)
+        )
         if path is None:
             diagnostics.append({
                 "shadow_observation_id": observation_id,
                 "reason_code": "CANARY1_SOURCE_BUNDLE_PATH_NOT_FOUND",
             })
             continue
-        bundle = fresh_bundles.get(path) or read_bundle(path)
+        try:
+            bundle = fresh_bundles.get(path) or read_bundle(path)
+            if pinned and sha256_json(bundle) != receipt.get("source_bundle_sha256"):
+                raise ValueError("CANARY1_PINNED_SOURCE_HASH_MISMATCH")
+        except (OSError, ValueError) as error:
+            diagnostics.append({"shadow_observation_id": observation_id,
+                                "reason_code": "CANARY1_PINNED_SOURCE_UNAVAILABLE",
+                                "error_type": type(error).__name__})
+            continue
         adapted = adapt_station_max_jump_bundle(bundle)
         decisions = []
         try:
@@ -260,6 +276,13 @@ def run(
         card["forward_boundary_id"] = boundary.get("boundary_id")
         card["forward_boundary_utc"] = boundary.get("activated_at_utc")
         card["observer_recorded_at_utc"] = recorded
+        if pinned:
+            card["source_attempt"] = {
+                key: attempt.get(key) for key in (
+                    "schema_version", "number", "previous_shadow_observation_id",
+                    "first_observer_recorded_at_utc",
+                )
+            }
         cards.append(card)
         weather_rows.extend(decisions)
         known_receipts.add(observation_id)
@@ -294,6 +317,23 @@ def run(
         for transition_id, row in sorted(valid_atomic.items())
         if transition_id not in request_ids or transition_id not in card_ids
     ]
+    # A first failed card must not hide a missing card for a later attempt.
+    missing_transition_ids = {
+        row["transition_event_id"] for row in downstream_delivery_gaps
+    }
+    attempt_delivery_gaps = [
+        {"source_request_id": row.get("source_request_id"),
+         "transition_event_id": row.get("transition_event_id"),
+         "shadow_observation_id": row.get("shadow_observation_id"),
+         "reason_code": "TRANSITION_ATTEMPT_CARD_MISSING"}
+        for row in receipts
+        if (row.get("source_attempt") or {}).get("schema_version") == ATTEMPT_SCHEMA
+        and row.get("shadow_observation_id") not in known_receipts
+    ]
+    downstream_delivery_gaps.extend(
+        row for row in attempt_delivery_gaps
+        if row.get("transition_event_id") not in missing_transition_ids
+    )
     source_bridge = (
         read_json(source_bridge_state_path)
         if source_bridge_state_path is not None else {}
@@ -385,6 +425,7 @@ def run(
         "transition_requests_created": len(request_ids & set(valid_atomic)),
         "transition_cards_created": len(card_ids & set(valid_atomic)),
         "delivery_gaps": len(delivery_gaps),
+        "attempt_delivery_gaps": len(attempt_delivery_gaps),
         "delivery_gap_rows": delivery_gaps[-50:],
         "source_bridge_in_forward_boundary": source_bridge_in_boundary,
         "source_transition_candidates_observed": (
