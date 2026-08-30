@@ -2198,14 +2198,14 @@
     }
   ],
   "manifest_id": "server68-noaa-direct-critical-intake-v1-20260830",
-  "mode": "paper_critical_intake",
+  "mode": "paper_shadow_canary",
   "safety": {
     "decision_influence": false,
     "live_changed": false,
     "orders_sent": false,
     "paper_only": true,
     "risk_changed": false,
-    "shadow_only": false,
+    "shadow_only": true,
     "telegram_sent": false
   },
   "schema_version": "runtime_code_identity_manifest_v1"
