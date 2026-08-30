@@ -1,5 +1,29 @@
 # Current Handoff
 
+## 2026-08-30 — Peak caches survive code-release path changes
+
+- Active Server68 release: `20260830T1930Z_peak_cache_file_identity_v1`,
+  switched at 19:24:58Z; rollback `20260830T1920Z_official_peak_index_v1`.
+- Peak Timing no longer treats a new release alias to the same physical
+  shared journal as a new source. It verifies same-file identity plus the
+  existing inode/offset conditions and stores physical shared-state paths.
+  Missing/replaced/truncated files or conflicting alias cursors retain safe
+  bootstrap behaviour. No schema, timer, quota or trading semantics changed.
+- Fixed-input proof: 82 identical rows, 62 identical journal appends. First
+  **natural** post-release cycle 19:25:11–19:25:43Z took **32s / 3.119 CPU-s**,
+  weather reread 0 lines, market bootstrap 0 files, 297 new quotes accepted.
+  The previous release change had forced 261 MB / 101s of cold-scan work.
+- Full suite **6551 passed, 29 skipped, 182 subtests**; identity 518/518,
+  topology 126/126, protected freeze 20/20 PROVEN; shared writers, delivery
+  gaps and failed units 0. All 167 positions/owners unchanged in this window.
+- Server174 untouched, executor active/NRestarts=0. Fleet remains AMBER for
+  12 model-context gaps. Server68 load still high (9.74 at final sample): no
+  claim that all background contention is solved.
+- Report: `docs/PEAK_CACHE_FILE_IDENTITY_REPAIR_V1_2026-08-30.md`.
+  Backup/proof: `/opt/weather-hunt/backups/20260830T1930Z_peak_cache_file_identity_v1`.
+- Frozen: model, Transition V2, reached/source semantics, sizing/TP,
+  owners/PnL, activation boundaries, live/orders/risk/Telegram.
+
 ## 2026-08-30 — Official peak history indexed once per background report
 
 - Server68 active release:

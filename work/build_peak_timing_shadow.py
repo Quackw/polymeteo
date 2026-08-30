@@ -104,6 +104,27 @@ def read_latest_weather_rows(
     return latest
 
 
+def same_cache_file(previous_path: Any, path: Path) -> bool:
+    """Recognise release aliases only when both name the same existing file."""
+    if not isinstance(previous_path, str) or not previous_path:
+        return False
+    try:
+        return Path(previous_path).samefile(path)
+    except (OSError, ValueError):
+        return False
+
+
+def cached_book_cursor(cached_files: dict[str, Any], path: Path) -> dict[str, Any]:
+    candidates = [
+        value for name, value in cached_files.items()
+        if isinstance(value, dict) and same_cache_file(name, path)
+    ]
+    # Conflicting aliases must never choose a later offset and skip evidence.
+    if not candidates or any(value != candidates[0] for value in candidates[1:]):
+        return {}
+    return candidates[0]
+
+
 def read_latest_weather_rows_incremental(
     path: Path,
     *,
@@ -116,7 +137,7 @@ def read_latest_weather_rows_incremental(
     except FileNotFoundError:
         return {}, {"status": "source_missing", "new_rows": 0, "offset": 0}
     same_source = (
-        cache.get("source_path") == str(path)
+        same_cache_file(cache.get("source_path"), path)
         and cache.get("source_inode") == stat.st_ino
         and isinstance(cache.get("offset"), int)
         and 0 <= int(cache.get("offset")) <= stat.st_size
@@ -183,6 +204,7 @@ def read_latest_weather_rows_incremental(
 
     cache_needs_write = (
         not same_source
+        or cache.get("source_path") != str(path.resolve())
         or cache.get("schema_version") != "peak_timing_source_cache_v2"
         or new_lines > 0
         or accepted_new > 0
@@ -193,7 +215,7 @@ def read_latest_weather_rows_incremental(
             cache_path,
             {
                 "schema_version": "peak_timing_source_cache_v2",
-                "source_path": str(path),
+                "source_path": str(path.resolve()),
                 "source_inode": stat.st_ino,
                 "source_size": stat.st_size,
                 "offset": offset,
@@ -586,11 +608,7 @@ def read_market_quotes_incremental(
     paths = discover_recent_book_files(directories)
     for path in paths:
         stat = path.stat()
-        previous = (
-            cached_files.get(str(path))
-            if isinstance(cached_files.get(str(path)), dict)
-            else {}
-        )
+        previous = cached_book_cursor(cached_files, path)
         cursor_valid = (
             previous.get("inode") == stat.st_ino
             and isinstance(previous.get("offset"), int)
@@ -634,7 +652,7 @@ def read_market_quotes_incremental(
                 )
                 if retain_quote(quote):
                     accepted += 1
-        file_state[str(path)] = {
+        file_state[str(path.resolve())] = {
             "inode": stat.st_ino,
             "offset": offset,
             "size": stat.st_size,
