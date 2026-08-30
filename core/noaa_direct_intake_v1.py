@@ -8,7 +8,7 @@ needed by the immutable receipt writer.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import re
 from typing import Any, Mapping
 
@@ -61,6 +61,26 @@ def _weather_description(category: str, phenomena: list[str]) -> str:
     return "Без существенных явлений"
 
 
+def metar_bulletin_time(raw: str, reference_utc: datetime) -> datetime | None:
+    """Resolve the signed DDHHMMZ group nearest to the receipt clock."""
+
+    match = re.search(r"(?:^|\s)(\d{2})(\d{2})(\d{2})Z(?:\s|$)", raw)
+    if not match:
+        return None
+    day, hour, minute = (int(value) for value in match.groups())
+    candidates: list[datetime] = []
+    for delta in range(-31, 32):
+        candidate_date = (reference_utc + timedelta(days=delta)).date()
+        if candidate_date.day == day:
+            candidates.append(datetime(
+                candidate_date.year, candidate_date.month, candidate_date.day,
+                hour, minute, tzinfo=timezone.utc,
+            ))
+    if not candidates:
+        return None
+    return min(candidates, key=lambda value: abs(value - reference_utc))
+
+
 def project_awc_metar(
     station: str, row: Mapping[str, Any], *, received_at_utc: datetime,
 ) -> dict[str, Any] | None:
@@ -70,7 +90,9 @@ def project_awc_metar(
     if str(row.get("icaoId") or "").upper() != station:
         return None
     raw = canonical_noaa_raw(row.get("rawOb") or row.get("raw"))
-    observed = utc_time(row.get("reportTime"))
+    projected_time = utc_time(row.get("reportTime"))
+    observed = metar_bulletin_time(raw, received_at_utc)
+    observed = observed or projected_time
     if not raw or observed is None or observed > received_at_utc:
         return None
 

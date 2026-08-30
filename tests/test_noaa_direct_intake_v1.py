@@ -66,6 +66,14 @@ def test_projection_matches_executor_semantics() -> None:
     assert projected["source"] == "AviationWeather batch / NOAA"
 
 
+def test_raw_bulletin_clock_precedes_future_projected_report_time() -> None:
+    row = awc_row()
+    row["reportTime"] = "2026-08-30T09:00:00Z"
+    projected = project_awc_metar("OPKC", row, received_at_utc=NOW)
+    assert projected is not None
+    assert projected["obs_dt"] == "2026-08-30T08:30:00+00:00"
+
+
 def test_shadow_cycle_writes_no_trading_mutation(tmp_path: Path) -> None:
     report = run_cycle(
         rows=[awc_row()], source_contract=source_contract(), state={},
