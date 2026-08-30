@@ -76,7 +76,7 @@ def _load_incremental_state(
 
 def _index_atomic_bundles(
     *, bundle_roots: Iterable[Path], boundary: dict[str, Any],
-    state_path: Path | None,
+    state_path: Path | None, retain_request_ids: set[str],
 ) -> tuple[
     list[Path], dict[str, Path], list[dict[str, Any]], int,
     dict[str, Any], dict[Path, dict[str, Any]], int, int,
@@ -112,7 +112,8 @@ def _index_atomic_bundles(
             cache_hits += 1
         else:
             bundle = read_bundle(path)
-            fresh_bundles[path] = bundle
+            if path.parent.name in retain_request_ids:
+                fresh_bundles[path] = bundle
             request = bundle.get("request") or {}
             validation = bundle.get("validation") or {}
             request_captured = parse_time(
@@ -198,14 +199,6 @@ def run(
         if row.get("status") in {"SCORED", "REJECTED"}
         and (parse_time(row.get("observer_recorded_at_utc")) or activated) >= activated
     ]
-    (
-        paths, by_request, valid_atomic_rows,
-        atomic_bundles_excluded_by_request_boundary, incremental_state,
-        fresh_bundles, bundle_index_cache_hits, bundle_index_cache_misses,
-    ) = _index_atomic_bundles(
-        bundle_roots=bundle_roots, boundary=boundary,
-        state_path=incremental_state_path,
-    )
     previous_cards = _card_rows(card_journal_path)
     current_cards = [
         row for row in previous_cards
@@ -215,6 +208,21 @@ def run(
     known_receipts = {
         str(row.get("shadow_observation_id")) for row in current_cards
     }
+    retain_request_ids = {
+        str(row.get("source_request_id") or "")
+        for row in receipts
+        if str(row.get("shadow_observation_id") or "") not in known_receipts
+        and row.get("source_request_id")
+    }
+    (
+        paths, by_request, valid_atomic_rows,
+        atomic_bundles_excluded_by_request_boundary, incremental_state,
+        fresh_bundles, bundle_index_cache_hits, bundle_index_cache_misses,
+    ) = _index_atomic_bundles(
+        bundle_roots=bundle_roots, boundary=boundary,
+        state_path=incremental_state_path,
+        retain_request_ids=retain_request_ids,
+    )
     weather_rows: list[dict[str, Any]] = []
     cards: list[dict[str, Any]] = []
     diagnostics: list[dict[str, Any]] = []
