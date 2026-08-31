@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh source-lead causal model receipt
+
+[Timer]
+OnCalendar=*-*-* *:*:20
+RandomizedDelaySec=3s
+AccuracySec=5s
+Persistent=true
+Unit=weather-source-lead-causal-model-v1.service
+
+[Install]
+WantedBy=timers.target

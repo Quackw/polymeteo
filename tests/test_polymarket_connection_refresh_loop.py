@@ -11,6 +11,23 @@ def test_settlement_audit_transport_success_is_not_green_when_events_are_missing
     assert settlement_audit_health({"rows": 48, "matches": 48, "event_missing": 0}) == "ok"
 
 
+def test_dynamic_event_contract_health_uses_exact_identity_not_legacy_family() -> None:
+    summary = {
+        "rows": 51,
+        "source_contract_coverage_status": "PROVEN",
+        "settlement_identity_matches": 51,
+        "settlement_identity_mismatches": 0,
+        "settlement_identity_unproven": 0,
+        "configured_source_family_drift_count": 44,
+        "mismatches": 44,
+    }
+    assert settlement_audit_health(summary) == "ok"
+    assert settlement_audit_health({
+        **summary,
+        "settlement_identity_mismatches": 1,
+    }) == "degraded_identity_mismatch"
+
+
 def test_refresh_loop_runs_topology_before_hub(tmp_path: Path) -> None:
     calls: list[str] = []
 

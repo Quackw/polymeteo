@@ -829,13 +829,34 @@ def test_market_first_prefers_complete_atomic_book_generation(tmp_path) -> None:
     assert rows == latest_rows
 
 
+def test_market_first_closeout_only_blocks_new_cases(monkeypatch) -> None:
+    snapshot = [{"icao": "KATL", "local_date": "2026-08-27"}]
+    monkeypatch.setattr(market_first.base, "reconstructed_snapshots", lambda _rows: [snapshot])
+    monkeypatch.setattr(
+        market_first,
+        "choose",
+        lambda _snapshot: ({"opened_at_utc": "2026-08-27T12:00:00+00:00"}, []),
+    )
+
+    state, opened, screen = market_first.build(
+        snapshot,
+        {"2026-08-27"},
+        {},
+        allow_new_entries=False,
+    )
+
+    assert state["cases"] == {}
+    assert opened == []
+    assert screen == {"closeout_only_new_entry_blocked": 1}
+
+
 def test_weatherbuck_timers_preserve_raw_capture_and_stagger_heavy_v2() -> None:
     root = Path(__file__).resolve().parents[1]
     market_timer = (
-        root / "ops/polymeteo/systemd/weather-weatherbuck-market-first.timer"
+        root / "deploy/systemd/weather-weatherbuck-market-first.timer"
     ).read_text(encoding="utf-8")
     v2_timer = (
-        root / "ops/polymeteo/systemd/weather-weatherbuck-v2.timer"
+        root / "deploy/systemd/weather-weatherbuck-v2.timer"
     ).read_text(encoding="utf-8")
 
     assert "OnCalendar=*-*-* *:04,19,34,49:00" in market_timer
@@ -845,10 +866,10 @@ def test_weatherbuck_timers_preserve_raw_capture_and_stagger_heavy_v2() -> None:
 def test_market_first_service_is_canonical_paper_only_and_network_isolated() -> None:
     root = Path(__file__).resolve().parents[1]
     service = (
-        root / "ops/polymeteo/systemd/weather-weatherbuck-market-first.service"
+        root / "deploy/systemd/weather-weatherbuck-market-first.service"
     ).read_text(encoding="utf-8")
 
-    assert "build_weatherbuck_market_first.py --control-observation" in service
+    assert "build_weatherbuck_market_first.py --control-observation --closeout-only" in service
     assert "PrivateNetwork=true" in service
     assert "ReadWritePaths=/opt/weather-hunt/new-chat/outputs" in service
     assert "MemoryMax=700M" in service

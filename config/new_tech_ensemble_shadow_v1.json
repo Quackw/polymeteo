@@ -1,0 +1,32 @@
+{
+  "schema_version": "new_tech_ensemble_shadow_contract_v1",
+  "contract_id": "NEW_TECH_ENSEMBLE_SHADOW_UNIFIED_V2_20260827T201500Z",
+  "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
+  "activated_at_utc": "2026-08-27T20:15:00Z",
+  "migration_from_contract_id": "NEW_TECH_ENSEMBLE_SHADOW_V1_20260827T200000Z",
+  "migration_diagnostic_cards": 960,
+  "migration_diagnostics_path": "state/server68/outputs/new_tech_ensemble_shadow_v1/migration_diagnostics_v1/evidence_mean_only.jsonl",
+  "forecast_days": 3,
+  "fixed_sigma_c": 1.5,
+  "fixed_edge": 0.05,
+  "divergence_watch_c": 1.5,
+  "models": [
+    {"model_id": "ncep_hgefs025_direct_62", "provider": "NOAA/NCEP NOMADS", "technology": "HGEFS", "endpoint": "direct_noaa_snapshot", "role": "hybrid_ai_physics_62_member"},
+    {"model_id": "ncep_aigefs025_direct_31", "provider": "NOAA/NCEP NOMADS", "technology": "AIGEFS", "endpoint": "direct_noaa_snapshot", "role": "ai_ensemble"},
+    {"model_id": "ncep_gefs025_direct_31", "provider": "NOAA/NCEP NOMADS", "technology": "GEFS", "endpoint": "direct_noaa_snapshot", "role": "physics_control"},
+    {"model_id": "ecmwf_aifs025_ensemble", "provider": "ECMWF/Open-Meteo", "technology": "AIFS_ENS_V2", "endpoint": "ensemble", "role": "ai_ensemble"},
+    {"model_id": "ecmwf_ifs025_ensemble", "provider": "ECMWF/Open-Meteo", "technology": "IFS_ENS", "endpoint": "ensemble", "role": "physics_control"}
+  ],
+  "station_registry_source": "scripts/open_meteo_previous_runs_backfill.py:STATION_COORDS",
+  "safety": {
+    "reached_influence": false,
+    "transition_v2_influence": false,
+    "paper_entry_influence": false,
+    "owner_mutations": false,
+    "main_pnl_influence": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_sent": false
+  }
+}

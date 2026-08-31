@@ -1,0 +1,19 @@
+[Unit]
+Description=Polymeteo official-source leading-degree shadow
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-source-lead-shadow-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-source-lead-shadow-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_source_lead_shadow_v1.py --divergence-state /opt/weather-hunt/state/server68/outputs/source_divergence_shadow_v1/state.json --card-journal /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1/cards.jsonl --model-card-state /opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1/state.json --normal-state /opt/weather-hunt/state/server68/outputs/transition_v2_natural_paper_bridge_v1/state.json --official-closeouts /opt/weather-hunt/new-chat/outputs/official_weather_closeouts/latest.json --contract /opt/weather-hunt/new-chat/config/source_lead_shadow_v1.json --lifecycle-contract /opt/weather-hunt/new-chat/config/transition_v2_natural_paper_lifecycle_v1.json --state /opt/weather-hunt/state/server68/outputs/source_lead_shadow_v1/state.json --receipt-journal /opt/weather-hunt/state/server68/outputs/source_lead_shadow_v1/receipts.jsonl --lifecycle-journal /opt/weather-hunt/state/server68/outputs/source_lead_shadow_v1/lifecycle.jsonl --report /opt/weather-hunt/new-chat/outputs/source_lead_shadow_v1/latest.json --daily-report /opt/weather-hunt/new-chat/outputs/source_lead_shadow_v1/daily_latest.md
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=128M
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadOnlyPaths=/opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/source_lead_shadow_v1 /opt/weather-hunt/new-chat/outputs/source_lead_shadow_v1

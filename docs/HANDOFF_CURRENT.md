@@ -1,5 +1,2469 @@
 # Current Handoff
 
+## 2026-08-31 — GitHub integration candidate (repository only, NOT deployed)
+
+- Integration branch `codex/github-integration-20260831` combines repair
+  checkpoint `195e947d` with GitHub main `66fd9766`, preserving both histories.
+- Main's canonical package imports/CI are retained; repair-side exact source
+  discovery and curated forensic reports are preserved.
+- Three ignored local non-secret contracts are now included byte-for-byte for
+  clean clones. All 20 protected model/economy artifacts and the stabilization
+  contract remain identical to the original worktree.
+- The GitHub workflow now runs the full developer gate and test suite. Merge
+  requires green PR checks; local tests alone do not prove GitHub CI.
+- First full-dependency CI exposed two portability/import defects and old LTAC
+  test-fixture mistakes; the follow-up fixes no production model formulas.
+  Final local full-dependency gate: 6613 passed, 8 skipped. The original
+  interpreter's 6571/29 result covered fewer optional research tests.
+- This is not a runtime deployment. Source hashes in the integration manifests
+  describe the candidate code, not the installed Server68/174 files. The broader
+  canonical manifest's 200 already-absent paths remain a separate closure audit.
+- Last recorded Server68 release stays `20260830T2218Z_shadow_retry_attempt_v1`;
+  natural retry proof remains pending unless a newer runtime audit proves it.
+- Full scope, hash receipts and limitations:
+  `docs/GITHUB_MAIN_INTEGRATION_CHECKPOINT_2026-08-31.md`.
+
+## 2026-08-31 — Forward-only shadow retry attempt delivery
+
+- Server68 active release: `20260830T2218Z_shadow_retry_attempt_v1`, actual
+  switch **2026-08-30T22:28:21.682788Z**. Rollback:
+  `20260830T1930Z_peak_cache_file_identity_v1`. Server174 is unchanged.
+- The shadow runner no longer makes an initial atomic-validation rejection
+  permanently terminal for newly observed requests. New receipts opt in with
+  `source_attempt` V1; legacy requests (including old KSFO) are never replayed.
+  Scored/model-rejected requests remain terminal. Retry identity and forward
+  clocks are checked, exact inputs are pinned by canonical SHA256, and Canary
+  retains both attempts without mixing a later mutable book into an old card.
+- Existing shadow writer owns its new `source_attempts/` subdirectory under
+  `outputs/transition_v2_shadow_observer_v1`; Canary only reads these snapshots.
+  Missing/corrupt pins fail closed and missing retry cards have explicit gaps.
+- Tests: **6565 passed, 29 skipped, 182 subtests**; focused **58 passed**.
+  Isolated Server68 fixture: 2 receipts → PARTIAL + PROVEN cards → replay 0,
+  delivery gaps 0; not natural-event or profit evidence.
+- Staged runtime identity **518/518**, 19 protected files unchanged; the
+  Canary runner repair is registered in the stabilization hash contract.
+  Main stabilization timestamp remains **2026-08-27T19:00:00Z**.
+  Paper-state SHA was identical across the atomic switch. No model, economic
+  policy, owners, existing positions, PnL, schedules or live/orders/risk/
+  Telegram change. A new natural retry is still required for runtime PROVEN.
+- Deployment was delayed by a separate transient compute-sync SSH failure:
+  Server174 logged MaxStartups drops from Server68 at 22:21:51 UTC. The
+  scheduled sync recovered; no SSH limits, credentials or failed state were
+  modified to bypass the guard. Follow up separately if it recurs.
+- Report: `docs/SHADOW_RETRY_ATTEMPT_DELIVERY_V1_2026-08-31.md`.
+  Backup: `/opt/weather-hunt/backups/20260830T2218Z_shadow_retry_attempt_v1`.
+- Post-install: identity 518/518, topology 126/126, shared writers and failed
+  units 0; all 168 positions/owners unchanged. First scheduled shadow/Canary
+  cycles succeeded at 22:32 UTC with zero new receipts/cards, errors or gaps.
+  Fleet remains AMBER (12 historical-context coverage limitations).
+  Code checkpoint `e3061e6b` is local; GitHub was not pushed in this task.
+
+
+## 2026-08-30 — Peak caches survive code-release path changes
+
+- Active Server68 release: `20260830T1930Z_peak_cache_file_identity_v1`,
+  switched at 19:24:58Z; rollback `20260830T1920Z_official_peak_index_v1`.
+- Peak Timing no longer treats a new release alias to the same physical
+  shared journal as a new source. It verifies same-file identity plus the
+  existing inode/offset conditions and stores physical shared-state paths.
+  Missing/replaced/truncated files or conflicting alias cursors retain safe
+  bootstrap behaviour. No schema, timer, quota or trading semantics changed.
+- Fixed-input proof: 82 identical rows, 62 identical journal appends. First
+  **natural** post-release cycle 19:25:11–19:25:43Z took **32s / 3.119 CPU-s**,
+  weather reread 0 lines, market bootstrap 0 files, 297 new quotes accepted.
+  The previous release change had forced 261 MB / 101s of cold-scan work.
+- Full suite **6551 passed, 29 skipped, 182 subtests**; identity 518/518,
+  topology 126/126, protected freeze 20/20 PROVEN; shared writers, delivery
+  gaps and failed units 0. All 167 positions/owners unchanged in this window.
+- Server174 untouched, executor active/NRestarts=0. Fleet remains AMBER for
+  12 model-context gaps. Server68 load still high (9.74 at final sample): no
+  claim that all background contention is solved.
+- Report: `docs/PEAK_CACHE_FILE_IDENTITY_REPAIR_V1_2026-08-30.md`.
+  Backup/proof: `/opt/weather-hunt/backups/20260830T1930Z_peak_cache_file_identity_v1`.
+- Frozen: model, Transition V2, reached/source semantics, sizing/TP,
+  owners/PnL, activation boundaries, live/orders/risk/Telegram.
+
+## 2026-08-30 — Official peak history indexed once per background report
+
+- Server68 active release:
+  `20260830T1920Z_official_peak_index_v1`; original rollback remains
+  `20260830T1600Z_canary_incremental_freeze_v1`. Code checkpoint: `a80c525f`.
+- Peak Timing previously spent 13.235 seconds repeatedly parsing the same
+  official closeouts for each retained station-day. The new in-memory index
+  is constructed once per report and reused by Peak Timing and city health;
+  query-specific causal cutoffs and all output semantics remain unchanged.
+- Fixed-input proof: 82 Peak Timing rows and journal/signature bytes equal;
+  79 city-health events equal. Paired Peak Timing CPU fell 12.67 → 1.68
+  seconds; final-release recheck was 14.36 → 3.08 seconds with the same exact
+  output. Cache schemas, timers, priorities and quotas were not changed.
+- First natural scheduled cycle succeeded at 19:12:47–19:14:28Z:
+  101 wall seconds / 10.063 CPU seconds versus the previous 180 / 15.968.
+  This was a cold cache rebuild caused by the pre-existing release-path cache
+  identity, not a warm-cycle benchmark. No OOM or failed unit occurred.
+- The following **natural warm cycle** at 19:19:42–19:20:08Z took **26 wall
+  seconds / 2.381810 CPU seconds**: about **85% less CPU** than the old
+  production run. It processed 8 new weather observations and 250 book lines
+  incrementally, with 82 output rows and `Result=success`. This narrow
+  background optimisation is PROVEN; no broad server-readiness claim follows.
+- Full suite: `6547 passed, 29 skipped, 182 subtests`; identity `518/518
+  PROVEN`; topology `126/126 PROVEN`, canonical mismatch/shared writers 0;
+  paper health has no BROKEN checks. Protected model/economic freeze is
+  unchanged `20/20`; 167 existing positions/owners were unchanged in the
+  checked window, with identical paper-state SHA at both atomic switches.
+- During the longer natural canary, three positions received ordinary forward
+  lifecycle marks (including two `PAPER_FILLED → OPEN` transitions); entries,
+  sizing, realised/settlement fields and all owners remained unchanged. Do not
+  confuse changing open marks with a historical PnL rewrite.
+- Fleet remains honestly `AMBER`: 102 source identities/routes supported,
+  delivery gaps 0, 102 post-direct-intake measured cards with no 300-second
+  breach, and the same 12 incomplete model contexts. This repair does not
+  prove a source-to-book latency improvement or solve all CPU contention.
+- Server174 unchanged, executor active with `NRestarts=0`. No model,
+  Transition V2, source, sizing/TP, position, owner/PnL, live, orders, risk,
+  Telegram or activation boundary was changed.
+- Report: `docs/SERVER68_OFFICIAL_PEAK_INDEX_REPAIR_V1_2026-08-30.md`.
+  Durable receipts: `/opt/weather-hunt/backups/20260830T1920Z_official_peak_index_v1`.
+
+## 2026-08-30 — Canary1 evidence projection made incremental
+
+- Active Server68 release:
+  `20260830T1600Z_canary_incremental_freeze_v1`.  Canary1 now indexes immutable
+  atomic bundles and rereads only new or changed files instead of recursively
+  reparsing the full history twice per cycle.
+- The previous full production run took 121 seconds and 42.313 CPU-seconds.
+  The cached natural forward run took about 7 seconds / 2.5 CPU-seconds, reused
+  640 bundles, parsed eight new bundles and created six new cards.  Delivery
+  gaps remained 0, post-boundary SLA breaches 0 and trading mutations 0.
+- Full suite: `6545 passed, 29 skipped, 182 subtests`; identity `516/516
+  PROVEN`; topology `126/126 PROVEN`, canonical mismatch 0, shared writers 0,
+  failed units 0.  Fleet is `AMBER`, not GREEN, solely because 12 known
+  model-context rows remain incomplete; 102/102 source identities/routes are
+  supported and post-boundary latency is PROVEN.
+- The stabilization freeze rejected the first unregistered activation.  A
+  rollback temp-link collision briefly selected an obsolete release; the exact
+  proven `1415Z` release was immediately restored, paper bridge/lifecycle
+  passed, and the final switch used a unique checked temporary link.  No
+  historical position, owner or PnL was rewritten.
+- Server68 remains CPU-contended (final load about 8.8, CPU PSI about 98.7%).
+  The incremental projection removes one major repeated reader but other timer
+  collisions still require a separate evidence-led scheduling repair.
+- Full proof:
+  `docs/SERVER68_CANARY1_INCREMENTAL_PROJECTION_V1_2026-08-30.md`.
+- Frozen and unchanged: model, ensembles, reached, Transition V2, exact basket,
+  sizing, TP, owners/PnL, live, orders, risk and Telegram.
+
+## 2026-08-30 — Current latency boundary closed; Server174 Edge Lab retention
+
+- Commit `a0efd736` and active Server68 release
+  `20260830T1415Z_latency_boundary_v1` close the stale latency alarm without
+  weakening the five-minute SLA. The canonical post-direct-intake canary has
+  40 measured natural cards, 0 over 300 seconds, max 211.574 seconds and 0
+  bridge/canary delivery gaps.
+- Fleet improved from `BROKEN/RED` to `NEEDS_COVERAGE/AMBER`: 102/102 exact
+  source identities and routes are supported; the only remaining uncovered
+  class is 12 missing model-context cases. Runtime identity is 516/516
+  `PROVEN`; topology is 126/126 `PROVEN`, canonical mismatch 0, shared writers
+  0. Paper positions/owners remain 153/153 and there is no BROKEN paper-health
+  invariant.
+- Server174 now retains only the ready plus newest Edge Lab immutable
+  generations through a low-priority hash-verified single-writer timer. The
+  first apply deleted 58 recomputable generations / 4,956,623,512 bytes, moved
+  disk from 86% to 80%, and preserved the ready generation. The next natural
+  compute succeeded at 14:23Z and published a new existing ready generation;
+  executor stayed active with NRestarts=0 and failed units 0.
+- Server68 CPU pressure remains a separate real issue: proof-window load peaked
+  at 21 and CPU PSI stayed near 98–99% while the full Canary1 evidence rebuild
+  overlapped with closeout/peak/atomic/research timers. Next repair should make
+  that evidence projection incremental, then stagger only proven background
+  collisions. Do not change the critical trading semantics for this.
+- Backups/receipts:
+  `/opt/weather-hunt/backups/20260830T1415Z_latency_boundary_v1` and
+  `/opt/polymeteo_backups/edge-lab-generation-retention-v1-20260830T1415Z`.
+  Full proof:
+  `docs/SERVER_LATENCY_AND_EDGE_LAB_RETENTION_REPAIR_2026-08-30.md`.
+- Frozen and unchanged: model, ensemble semantics, Transition V2, exact basket,
+  sizing, TP, owners/PnL, live, orders, risk and Telegram.
+
+## 2026-08-30 — NOAA critical intake independent of Server174
+
+- Boundary `SERVER68_NOAA_DIRECT_CRITICAL_INTAKE_V1_20260830T093645Z`
+  makes Server68 the direct public NOAA/AWC critical receipt publisher.
+  Server174 remains compute/control only and its transport no longer wakes the
+  critical path.
+- Shadow equality reached `45/45` current observations, mismatch `0`, and `95`
+  cumulative exact identities across 45 stations. `KBKF/MPMG` were explicitly
+  absent from the current AWC response, not silently filled.
+- The first activation caught a batch-loss defect: three receipts in one cycle
+  were being reduced to mutable `latest.json`. It was rolled back immediately.
+  The repaired sole canonical bridge now drains all immutable receipt IDs from
+  the durable claim queue. Regression: 2 receipts → 2 requests; replay → 0.
+- The natural 09:25Z batch `EGLC/LIMC/LTAC` is now represented by 3 receipts,
+  3 requests, 3 atomic terminal results and 3 cards. LTAC strict direct
+  source-to-book latency was `42.710s`; EGLC is recovery evidence and is not
+  counted as latency proof.
+- Controlled Server174 transport outage left direct polling active. Recovery
+  kept the request journal exactly `7655` rows with unchanged SHA256; duplicate
+  requests/entries `0`. No new high water occurred during the outage. After
+  recovery a transient `SAEZ` comparison mismatch appeared: temperature equal,
+  but the control timestamp was empty and raw/observation identity differed.
+  This caused a fail-closed rollback. The next complete transported snapshot
+  converged; 5 shadow and 4 active cycles then remained `45/45, mismatch 0`,
+  permitting reactivation.
+- Full suite: `6538 passed, 29 skipped, 182 subtests`. Identity `510/510
+  PROVEN`, canonical hashes `134` matched / mismatch `0`, shared writers `0`,
+  delivery gaps `0`.
+- Active release:
+  `20260830T0940Z_noaa_direct_lossless_queue_v1`; rollback:
+  `20260830T0905Z_noaa_direct_shadow_compare_v1`.
+- Global fleet/topology are not called GREEN: retained historical latency/model
+  context evidence and the pre-existing disk deadman remain outside Stage 3.
+  A full natural outage-to-card trace remains pending because no high water
+  occurred inside the outage window. Global failed units are not zero because
+  the pre-existing disk deadman and a separate Source Lead pull are failed.
+  Model, Transition V2, sizing, TP and economic ownership were not changed.
+  Proof: `docs/SERVER68_NOAA_DIRECT_CRITICAL_INTAKE_STAGE3_2026-08-30.md`.
+
+## 2026-08-30 — Explicit Source Errors Stage 2 repaired
+
+- Boundary `EXPLICIT_SOURCE_GUARD_SCOPE_V1_20260830T082200Z` fixes one
+  migration defect: legacy WU station-identity exceptions no longer veto a
+  complete exact `NOAA_WRH` event-contract authority. Invalid/legacy/WU
+  requests remain fail-closed.
+- All twelve historical missing-card rows were `8 OPKC + 4 ZGSZ`; all were
+  implementation defects at atomic preflight. They were audited/replayed only
+  through the pure validator and were not recaptured or entered into paper/PnL.
+- Defect-specific natural OPKC `29→30` produced `PROVEN` atomic/book/card in
+  `20.221s` source-to-book, then the unchanged model explicitly rejected it as
+  `FULL_CONTROL_VALUE_REJECTED`. No ZGSZ natural advance occurred in the
+  canary window.
+- New natural Jinan remained correctly fail-closed: explicit PARTIAL card and
+  `REJECTED / CARD_NOT_PROVEN`; its current exact-next token is absent above
+  the `26°C or higher` terminal bucket.
+- Post-boundary: `7 requests → 7 results → 7 cards → 7 terminal receipts`,
+  gaps `0`, unexplained identity errors `0`, shared writers `0`. Measurable
+  source-to-book p50 `18.23s`, p95 `136.32s`, max `174.22s`.
+- Active release:
+  `20260830T0822Z_explicit_source_guard_scope_v1`; rollback:
+  `20260830T0804Z_receipt_fast_path_ladder_decouple_v1`. Identity `503/503`
+  and freeze are `PROVEN`. Full suite: `6526 passed, 29 skipped, 182`
+  subtests.
+- Fleet is still honestly BROKEN for retained historical latency/model-context
+  evidence; the pre-existing failed `polymeteo-deadman-68.service` was not
+  changed. Stage 3 was not started. Proof:
+  `docs/EXPLICIT_SOURCE_ERRORS_STAGE2_2026-08-30.md`.
+
+## 2026-08-30 — Source receipt fast path decoupled from Temperature Ladder
+
+- Active Server68 release:
+  `20260830T0804Z_receipt_fast_path_ladder_decouple_v1`; rollback is
+  `20260830T0757Z_lossless_receipt_queue_v1`.
+- The immutable receipt path no longer waits for the background Temperature
+  Ladder to repeat its previous high water. Raw METAR `DDHHMMZ` now takes
+  precedence over a conflicting rounded executor `obs_dt`.
+- Two post-release natural events (UUWW and FACT) both produced request and an
+  explicit card: `SILENT_DROP=0`, bridge/canary delivery gaps `0`, semantic
+  comparison `5/5 MATCH`, mismatch `0`.
+- `source_first_seen -> request` is now `11.66–12.28s`; first exact token/book
+  snapshots were `21.02–30.52s`. Strict validated book latency is not yet
+  fully closed: UUWW required retries and reached `194.70s`; card observation
+  also remains delayed under Server68 CPU pressure.
+- Full suite: `6523 passed`, `29 skipped`, `182` subtests. Runtime identity is
+  `503/503 PROVEN`, shared writers `0`. Model/Transition/sizing/TP/owners/PnL
+  are unchanged; both canaries ended explicit `PARTIAL / NO_EVIDENCE` with no
+  paper entry.
+- Verdict is `PARTIAL`; do not start Stage 2 implicitly. Proof:
+  `docs/SOURCE_RECEIPT_FAST_PATH_LADDER_DECOUPLE_V1_2026-08-30.md`.
+
+## 2026-08-30 — Edge Lab fail-open V1, 07:27Z
+
+- Edge Lab is now fully asynchronous and fail-open relative to the Server68
+  authoritative paper path.  Static and runtime reverse-dependency audits
+  found no critical source, exact atomic, Transition V2, accounting or PnL
+  unit waiting for Edge Lab.  The old local heavy Edge Lab timer is disabled;
+  Server68 has no local compute fallback.
+- Request push and result pull use at most three bounded SSH/SCP attempts with
+  explicit timeout/backoff.  A dedicated exit status 20 is accepted by only
+  the two Edge Lab transport units while separate health artifacts retain
+  `BROKEN`, failure count and last-good generation/age.
+- Pull now downloads the full generation into a private incoming directory,
+  validates generation/request identity, paths, sizes and SHA256 for every
+  file, and installs/publishes only after complete validation.  Partial or
+  corrupt results cannot replace current good.
+- Controlled outage canary pointed only Edge Lab pull at `192.0.2.1`: exactly
+  three SSH timeouts, Edge health `BROKEN`, systemd `Result=success` with
+  `ExecMainStatus=20`, and old canonical hashes unchanged.  Transition V2
+  natural lifecycle advanced during the outage; all sampled critical timers
+  remained active.
+- The next entirely natural `:21 → :23 → :25` chain recovered automatically:
+  request `9379134d...`, generation `edge-lab-9379134d...`, pull health
+  `PROVEN`, failures `0`, five shadow events appended.  Fleet cards advanced
+  `76 → 81`; over-SLA remained `6`, bridge/canary gaps remained `0`.
+- Final Server68 identity `502/502 PROVEN`; topology matched `133/133`, shared
+  writers `0`, Edge Lab failed units `0`.  Fleet/topology are not globally
+  green because unrelated historical latency and current monitor/deadman tails
+  remain outside this repair.
+- Tests: focused `198 passed`; full `6510 passed, 29 skipped, 182 subtests`.
+  Backups:
+  `/opt/weather-hunt/backups/edge-lab-fail-open-v1-20260830T065534Z` and
+  `/opt/polymeteo_backups/edge-lab-fail-open-v1-20260830T065534Z`.
+  Full proof: `docs/EDGE_LAB_FAIL_OPEN_V1_2026-08-30.md`.
+- Frozen and unchanged: model, Transition V2/exact-next, filters, sizing, fees,
+  TP, risk, owners/writers, paper positions/PnL, live, orders and Telegram.
+
+## 2026-08-29 — Healthcheck authority and observer-timeout closure, 20:10Z
+
+- Server68 legacy failed-unit tail is closed. The collector healthcheck now
+  owns observer-loop liveness; downstream paper/fleet verdicts remain visible
+  warnings and retain authority in their own artifacts/deadmen instead of
+  recursively triggering collector recovery.
+- A natural 30-second timeout in the derived execution-timing proof board was
+  separately observed to restart the whole observer. That one derived step is
+  now nonfatal warning evidence in both loops; unknown/combined failures,
+  source failures and stale loops remain fatal. Production-function canary:
+  known derived timeout `warning`, unknown required timeout `error`.
+- The first natural generation also caught transient AppleDouble `._*.py`
+  transfer metadata. Four 163-byte files were moved recoverably to backup; a
+  fresh integrity audit has `bad_python=0` and only the expected hardening
+  block. The guard was hardened so that block cannot mask another blocker.
+- Restricted storm-context pull also had repeat one-shot SSH `255` failures.
+  It now uses two bounded attempts with a one-second delay and remains
+  fail-closed after the budget. Canonical/installed unit paths are aligned;
+  the canary and two subsequent natural pulls succeeded with 50 rows.
+- A separate temperature-capture health failure was a verifier-clock bug, not
+  corrupt evidence or OOM: the US snapshot was fresh at read start, but aged
+  from about 7.9 to `10.028` minutes while the 90-MB primary snapshot was
+  scanned under `CPUQuota=5%`. Freshness is now measured at per-file read
+  start; a concurrent atomic replacement still switches to the post-read
+  clock. Canary `PASS`, ages `2.067/4.642` minutes; the next independent
+  timer cycle also passed under the unchanged 100-MiB limit.
+- Post-repair healthchecks exit `0`; failed units `0`; topology is
+  `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`, monitor alarms `0`, shared writers
+  `0`; runtime identity `502/502 PROVEN`. Full suite: `6501 passed, 29 skipped,
+  182 subtests`.
+- E2E is intact: new natural latency cohort `8/8 <=300s`, max about `155.35s`,
+  gaps `0`, identities/routes `102/102`; Transition has `349` valid atomic
+  transitions/cards and `403` eligible shadow receipts, trading mutations `0`.
+  Canonical airport accounting retains `39` proven settled positions and
+  realized PnL `1.81208278`; legacy epochs remain quarantined.
+- Both deadmen are `PROVEN`. Server68 disk `83.928%`, projected `85.225%` by
+  rollover; Server174 executor active, `NRestarts=0`, `51` cities and no stale
+  city/source.
+- During final audit, Server174 crossed its disk warning by only `0.072%`
+  after receiving several GiB of retained Server68 cold evidence. Those
+  backups and the active/rollback releases were preserved. The existing
+  proof-gated pruner removed only `25,294` twice-hashed duplicate files
+  (`450,039,813` bytes) from eight older inactive releases; all unique files
+  remain and every receipt is recoverable from its retained copy. Disk fell
+  below the 80% warning boundary; receipt directory:
+  `/opt/polymeteo_cold_archive/server174/operations/20260829T2005Z_inactive_release_dedup_v2`.
+- Server68 then projected `88.132%` at rollover against its `88%` warning.
+  Active journals and the 1.7-GiB historical rollback tree were left intact.
+  The same proof-gated pruner removed only `15,157` SHA256-identical files
+  (`295,327,818` bytes) from five 2026-08-17 inactive releases; their unique
+  files, active `1015Z`, and recent rollback releases remain. Recoverable
+  audits/receipts:
+  `/opt/weather-hunt/backups/20260829T2010Z_inactive_release_dedup_v1`.
+  The topology audit found one legacy unit pinned to a duplicate file in
+  `20260817T2022Z`; that exact 12,363-byte file was restored from the retained
+  active copy (SHA256 `4fb9ec68...`). Fresh topology returned to
+  `121 PROVEN / 2 NO_EVIDENCE / 0 BROKEN`.
+  The next natural deadman cycle was `PROVEN`: current `84.154%`, rollover
+  projection `87.66%`, active incidents `0`. Server174 also recovered after
+  its required two clean cycles with alert closed.
+- Fleet remains honestly `BROKEN/RED` only for the unchanged 24-hour OOM
+  stability gate. Latest retained OOM is `2026-08-29T15:18:15Z`; do not reset
+  the window before it expires naturally after `2026-08-30T15:18:15Z`.
+- Backups:
+  `/opt/weather-hunt/backups/20260829T1935Z_healthcheck_authority_v1` and
+  `/opt/weather-hunt/backups/20260829T1940Z_observer_timeout_authority_v1`;
+  integrity-classifier backup:
+  `/opt/weather-hunt/backups/20260829T1947Z_integrity_classifier_v1`; storm
+  retry backup: `/opt/weather-hunt/backups/20260829T1952Z_storm_pull_retry_v1`;
+  verifier-clock backup:
+  `/opt/weather-hunt/backups/20260829T1957Z_temperature_health_clock_v1`.
+  Full proof:
+  `docs/SERVER68_HEALTHCHECK_AUTHORITY_AND_OBSERVER_TIMEOUT_V1_2026-08-29.md`.
+  Frozen: model, Transition semantics, exact-next, filters, sizing, fees, TP,
+  owners, positions, PnL, live, orders, risk and Telegram.
+
+## 2026-08-29 — NOAA source→request fast path V1, 19:24Z
+
+- The pre-request latency repair is closed. A bounded source-only projection
+  now runs after the existing two-minute official US collector, reuses the
+  canonical ladder builder and read-only high-water baseline, performs `0`
+  CLOB book fetches, and writes a separate shadow snapshot. The existing
+  bridge remains the only request writer under the same lock; the atomic
+  worker remains the only exact-book writer.
+- Evidence boundary:
+  `SERVER68_NOAA_SOURCE_FAST_PATH_V1_20260829T191600Z`. Natural KATL and KAUS
+  cards measured source→request `19.776461s/21.120125s`, request→book
+  `3.548522s/3.608761s`, and total decision latency `23.324983s/25.0s`.
+  Post-boundary result is `2/2 <=300s`, `0` breaches, max `25.0s`, gaps `0`,
+  trading mutations `0`. Historical breaches remain preserved.
+- Offline/production proof: all `77/77` interval rosters matched full ladder;
+  canonical state SHA stayed unchanged; requests advanced exactly
+  `7481→7483`; both atomic cards are `PROVEN`. Runtime identity is
+  `500/500 PROVEN`.
+- Full suite before the evidence-only boundary: `6491 passed, 29 skipped,
+  182 subtests`; boundary/fleet focused tests: `30 passed`. Backup:
+  `/opt/weather-hunt/backups/20260829T1918Z_source_fast_path_v1`.
+- The latency repair is green, but aggregate fleet health remains honestly
+  `BROKEN` because runtime topology is not yet `PROVEN`: its 24-hour window
+  retains three older OOM events and unrelated failed units. Both deadmen are
+  `PROVEN`; Server174 executor is active with `NRestarts=0`.
+- Full proof:
+  `docs/SERVER68_NOAA_SOURCE_FAST_PATH_V1_2026-08-29.md`.
+- Next: accumulate more independent post-boundary natural cards and treat the
+  topology/legacy failed-unit tail as a separate repair. Keep model,
+  Transition semantics, exact-next, filters, sizing, TP, owners, PnL, live,
+  orders, risk and Telegram frozen.
+
+## 2026-08-29 — Owner-blocked lifecycle incremental projection, 18:35Z
+
+- The `transition_v2_owner_blocked_shadow_v1` full-journal C-contour is closed.
+  Before, each cycle reread `205,315,533` bytes / `391,473` rows and used
+  `557s / 51.171 CPU-s`, `128 MB` plus `723 MB` swap. The runner now consumes
+  only complete appended rows using a durable inode/device/byte-offset
+  projection with fail-closed rotation, truncation and partial-tail handling.
+- Offline production-snapshot rehearsal produced byte-equal state and a
+  semantically equal report. The scheduled natural catch-up scanned `660`
+  rows, used `121s / 12.021 CPU-s`, `84.7 MB`, swap `0`: about `76.5%` less CPU
+  and no swap. Main owner/position/PnL and live-order mutations stayed `0`.
+- New evidence-only latency boundary:
+  `SERVER68_OWNER_BLOCKED_INCREMENTAL_PROJECTION_V1_20260829T183200Z`.
+  Historical CYYZ `363.062499s` remains preserved; it was `357.393995s`
+  source-to-request and `5.668504s` request-to-book while the old heavy cycle
+  ran. The new cohort is currently `0` cards and therefore `NEEDS_EVIDENCE`,
+  with delivery and bridge gaps `0`.
+- Runtime identity is `495/495 PROVEN`; source identity/routes are `102/102`.
+  Fleet is still `BROKEN/RED` only for the honest 24-hour post-OOM topology
+  window. Server68 and Server174 deadmen are `PROVEN`; current failed units are
+  `0` on both. Full suite: `6488 passed, 29 skipped`.
+- Rollback:
+  `/opt/weather-hunt/backups/owner-blocked-lifecycle-incremental-projection-v1-20260829T1822Z`.
+  Full proof:
+  `docs/SERVER68_OWNER_BLOCKED_LIFECYCLE_INCREMENTAL_PROJECTION_V1_2026-08-29.md`.
+- Next: wait for independent natural post-boundary cards, then evaluate the
+  next separately proven C-contour. Model/economic/trading surfaces remain
+  frozen.
+
+## 2026-08-29 — Atomic interval and source-divergence C-contour closure, 17:55Z
+
+- Fahrenheit strict atomic validation now uses reached market-interval
+  identity instead of invalid displayed-F/exact-C equality. Natural KORD and
+  KAUS requests are `PROVEN`; exact books arrived in about `3.45s` and `3.06s`,
+  pending returned to `0`, and paper-only safety remained intact.
+- The source-divergence terminal-event archive reduced hot state from
+  `54,751,698` to `4,549,400` bytes. A natural cycle fell from
+  `472s / 42.8 CPU-s` to `19s / 1.893 CPU-s` with equal report semantics and
+  trading mutations `0`.
+- New evidence boundary:
+  `SERVER68_ATOMIC_INTERVAL_AND_C_COMPACTION_V1_20260829T173124Z`. First fresh
+  natural card is `1/1 <=300s`, `source -> book = 164.427406s`, delivery and
+  bridge gaps `0`. Identity is `495/495`; identities/routes are `102/102`.
+- Fleet remains `BROKEN/RED` only because topology is `NO_EVIDENCE` while
+  atomic-probability-passport and natural-paper-bridge accumulate an honest
+  24-hour post-OOM stability window. Current failed units are `0`; do not reset
+  or bypass this evidence window.
+- Server68 deadman is `PROVEN`, disk about `82.207%`, rollover projection
+  `83.537%`. A retention audit briefly missed internal active-release symlinks;
+  the required rollback tree was restored completely from its verified cold
+  archive and subsequent atomic, reprice and healthcheck runs succeeded.
+- Final local suite: `6486 passed, 29 skipped`. Next measured C-contour is
+  `transition_v2_owner_blocked_shadow_v1`/full-journal re-read. Model,
+  Transition, sizing, TP, owners, PnL, live, orders, risk and Telegram remain
+  frozen.
+- Full proof:
+  `docs/SERVER68_ATOMIC_INTERVAL_AND_C_COMPACTION_CLOSURE_V1_2026-08-29.md`.
+
+## 2026-08-29 — Atomic pending retry bound V1, 16:35Z
+
+- Boundary `ATOMIC_PENDING_RETRY_BOUND_V1_20260829T163356Z` removes redundant
+  retry work inside the single canonical atomic worker. Fresh requests retain
+  all existing priority and three inner sync attempts; each quote-cache
+  generation now retries one old pending request once and rotates it to the
+  back if evidence is still incomplete.
+- Before: two pending requests kept the worker active about `52-56 s` and used
+  about `7.7-8.8 CPU-s` per cache generation. Two natural post-change cycles
+  completed in `9-10 s`, used `2.176/2.210 CPU-s`, processed one pending each,
+  rotated both requests and reported `BROKEN=0`.
+- Production backup:
+  `/opt/weather-hunt/backups/atomic-pending-retry-bound-v1-20260829T163500Z`.
+  Freeze and runtime identity are `PROVEN`; topology has `0 BROKEN`, shared
+  writers `0`; full suite `6483 passed, 29 skipped, 182 subtests passed`.
+- End-to-end acceptance is not yet claimed. The fresh fleet report still has
+  only pre-boundary source clocks and remains cumulative `BROKEN`, `15/46`
+  over `300s`, delivery gaps `0`, identities/routes `102/102`. Wait for new
+  independent natural cards after this boundary.
+- Full proof: `docs/ATOMIC_PENDING_RETRY_BOUND_V1_2026-08-29.md`.
+
+## 2026-08-29 — Runtime topology identity closure, 16:22Z
+
+- A fresh Server68 audit found the already-running executor copy of
+  `polymarket_connection_hub.py` outside the supervisor identity manifest.
+  Its installed SHA256
+  `7c31184f60dd4121642d61bd16a3d48514ca9c216b9c54a3dc950c94dd69fd28`
+  is now pinned as an external entrypoint. This was identity-only: neither the
+  hub nor its supervisor was restarted, and runtime behavior was not replaced.
+- Deployment backup:
+  `/opt/weather-hunt/backups/topology-external-hub-identity-v1-20260829T162200Z`.
+  Fresh Server68 proof has runtime identity `495/495 PROVEN`, topology
+  `119 PROVEN`, `4 NO_EVIDENCE`, `0 BROKEN`, shared writers `0`, failed
+  last-run units `0`; paper health has no broken checks.
+- The fleet is still not green. Latest measured sample has `45` post-boundary
+  cards, `14 >300s`, delivery gaps `0`, identities/routes `102/102`. The
+  remaining dominant tail is before request creation. The `12` model-context
+  rows remain expected cold starts.
+- Server68 disk is about `86%`; projected rollover usage `88.046%` crosses the
+  `88%` warning threshold but remains below the `92%` critical threshold.
+  Do not truncate current-day journals. Any pre-rollover sealing must pass the
+  existing writer-lock and complete-projection proof contract.
+
+## 2026-08-29 — Runtime resource stabilization checkpoint v3
+
+- Git implementation commit:
+  `3ea8618a7b60a341a78da57ac9a6905f972d6a9e` on
+  `codex/server68-resource-latency-v1`.
+- Server68 natural paper bridge no longer fully rereads the approximately
+  71 MiB lifecycle journal every five minutes. A SQLite byte-offset
+  projection stores only proof clocks and consumes complete appended JSONL
+  rows. The initial production build scanned `129425` rows under the unchanged
+  `MemoryMax=128M`; subsequent no-op canary scanned `0` rows and used
+  `0.740 CPU-s` versus `4.530 CPU-s` for the initial build. Three later natural
+  timer cycles completed successfully in `1.186-1.462 CPU-s`; the latest
+  scanned only `264` appended rows. Owners/positions stayed `115/115`, new
+  entries and live mutations stayed `0`, and no new bridge OOM occurred.
+- Server68 deployment backup:
+  `/opt/weather-hunt/backups/paper-lifecycle-incremental-projection-v1-20260829T154800Z`.
+  Freeze validation is `20/20 PROVEN`; runtime identity is `495/495 PROVEN`;
+  topology has `121 PROVEN`, `2 NO_EVIDENCE`, `0 BROKEN`, shared writers `0`.
+  Paper health completed successfully with `BROKEN=0`. Deadman is `PROVEN`;
+  disk is about `85%`, with current-day growth projected near `87.3%` at UTC
+  rollover, below the `88%` warning boundary. Active current-day journals were
+  not truncated; closed-day archive remains the safe rollover path.
+- Server174 had a separate chronic disk alarm: `81.347%` against the `80%`
+  warning threshold. The inactive release
+  `/opt/polymeteo_releases/20260731T182500Z` was audited against retained
+  `/opt/polymeteo_executor` and current-release copies. Only `35605`
+  SHA256-identical files (`6527841881` bytes) were pruned; `503` unique files
+  (`3584507683` bytes) remain. Audit and recoverable receipt:
+  `/opt/polymeteo_cold_archive/server174/operations/20260829T160000Z_inactive_release_dedup_v1/`;
+  audit SHA256
+  `b159d2104934ee5b7c180dffdd8c63c1a3cf42178fecdbd5a15544bfa328a416`.
+  Disk recovered to about `74-75%` with about `20 GiB` free; deadman reached
+  `PROVEN` with four consecutive clean cycles.
+- During the storage audit, Server174 exposed an independent real executor
+  crash: a source high-water observation containing Python `datetime` reached
+  `json.dumps` and raised `TypeError`. The receipt now reuses the existing
+  recursive `_json_safe` normalization. Immutable release
+  `/opt/polymeteo_releases/20260829T1611Z` is active from commit `3ea8618a`;
+  rollback remains `20260829T0920Z`. Installed `polymeteo_unified.py` SHA256 is
+  `cc3614e23b92b8edae2c415195e44308b44d948a6d5b21258205ff1d9edfe976`.
+  A production-function synthetic canary wrote a nested datetime as exact ISO
+  strings, one receipt, orders `false`, live `false`. Executor is active with
+  `NRestarts=0` after the controlled activation; all 51 day-state stations and
+  the 51-station floor are present.
+- Full local suite after all code changes:
+  `6481 passed, 29 skipped, 182 subtests passed`; focused cleanup/projection/
+  crash suites also passed. Live, orders, risk, Telegram, model formulas,
+  Transition V2, exact-next, sizing, fees, owner and TP semantics were not
+  changed.
+- The system is not globally green. Latest fleet report remains `BROKEN`:
+  delivery gaps are `0`, identities/routes are `102/102`, but `11/42`
+  post-boundary cards exceed `300s`; the dominant tail is still
+  `source_first_seen -> request_created`. The `12` model-context rows remain
+  classified `EXPECTED_MISSING`, not a runtime repair target.
+- Next repair: measure and serialize the Server68 timer storm/pre-request
+  contour around the single canonical source-trigger and atomic writer.
+  Do not install a speculative aggregate slice or activate another offload
+  without a before/after natural latency canary. Model/trading semantics remain
+  frozen.
+
+## 2026-08-29 — Checkpoint identity reconciliation and extended natural result
+
+- Canonical continuation branch is now
+  `codex/server68-resource-latency-v1`; its parent checkpoint is
+  `codex/missed-ledger-projection-v1` at
+  `ec17dcf60e6f1563cf244d7d7a930f71b7985261`. The stable handoff reference is
+  tag `checkpoint/polymeteo-2026-08-29-handoff-v2`; resolve the exact commit
+  from Git instead of embedding a cyclic self-hash in this file.
+- Fresh orientation at `14:46Z` proved Server68 as `daily_pnl` authority and
+  Server174 as `executor_health` authority/non-PnL compute owner.
+- Extended post-decouple natural sample at `14:43Z` has `10` strict measurable
+  cards: `6 <=300s`, `4 >300s`, max `443s`, delivery gaps `0`. The misses are
+  dominated by `source_first_seen -> request_created` up to `436.5s`; exact
+  request-to-event capture remained about `3-12s`. Natural latency acceptance
+  is therefore `CONTRADICTED`, not `2/2`.
+- Server68 is not healthy enough for the next offload: fleet health is
+  `RED / BROKEN`; topology is `BROKEN 118/123` because two Edge Lab transfer
+  units have failed last runs; healthcheck reflects broken paper evidence;
+  deadman reports projected disk `92.892%` by UTC rollover. CPU PSI remains
+  about `98%`, swap used about `1.4 GiB`.
+- Two memory-cgroup OOM events killed
+  `weather-atomic-probability-passport.service` and
+  `weather-transition-v2-natural-paper-bridge-v1.service`. Edge Lab request
+  also had transient SCP `255`; pull then failed closed on
+  `REMOTE_RESULT_REQUEST_ID_MISMATCH`. Server174 executor itself remained
+  active, `NRestarts=0`.
+- This reconciliation is documentation/Git only. Do not label the runtime
+  GREEN, clear failed units, activate another offload, or change model/trading
+  semantics until the resource, disk and immutable-transfer failures receive
+  a separate narrow repair and fresh natural proof.
+- Live, orders, risk and Telegram remain unchanged.
+
+## 2026-08-29 — Source-trigger / full-ladder decouple V1
+
+- Boundary `SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_20260829T114800Z` убрала
+  event-driven запуск полного 1,760-token ladder из двух source-trigger units.
+  Canonical bridge и exact atomic остались единственными writers; full ladder
+  продолжает работать по своему пятиминутному timer.
+- После установки десятки trigger checks не дали дополнительных full-ladder
+  starts; ближайший штатный timer дал ровно один successful cycle. Paper-state
+  hash неизменен, shared writers `0`, topology `PROVEN 123/123`, identity
+  `PROVEN`.
+- Deadman восстановился `BROKEN -> PROVEN`; disk projection снизилась примерно
+  `93.97% -> 86.03%`. Paper health `NEEDS_EVIDENCE`, broken checks `0`, failed
+  units `0`.
+- Старый LIMC miss `349.514s` произошёл до новой boundary и остаётся в
+  историческом denominator. Natural acceptance новой boundary честно `0/2`.
+  До двух новых independent station-day следующий offload не активировать.
+- Tests: focused `106 passed`; full `6476 passed`, `29 skipped`, `182`
+  subtests. Backup:
+  `/opt/weather-hunt/backups/source-trigger-full-ladder-decouple-v1-20260829T114800Z`.
+- Proof:
+  `docs/SOURCE_TRIGGER_FULL_LADDER_DECOUPLE_V1_2026-08-29.md`.
+- Model, Transition V2, exact-next, sizing, TP, owners, positions, PnL,
+  live/orders/risk/Telegram unchanged.
+
+## 2026-08-29 — Chat transition checkpoint and Server68 load proof
+
+- Canonical compact continuation point:
+  `docs/CHAT_HANDOFF_2026-08-29.md`. Новый чат должен прочитать его первым,
+  затем этот handoff и перечисленные там доказательные отчёты.
+- Server68 causal latency after boundary
+  `EXACT_CAUSAL_METAR_CLOCK_V1_20260829T074800Z` is `17/17 <=300s`, with
+  bridge/canary delivery gaps `0`. Exact HTTP is short; the main bottleneck is
+  `source_first_seen -> request_created` (p50 `165.8s`, p95 `220.6s`).
+- CPU contention is proven on Server68: 2 vCPU saturated, CPU PSI about 99%,
+  active swap and up to 66 weather service starts per minute. LIMC 27->28
+  directly proved a `119.629s` request-to-worker delay after the previous
+  atomic run hit its 120-second timeout.
+- Fleet remains honestly `AMBER / NEEDS_COVERAGE`: source identities/routes
+  are `102/102`, but 12 rows are expected frozen-model cold starts, not lost
+  evidence (`TRUE_COVERAGE_GAP=0`). Do not backfill the frozen model.
+- Next repair is resource/latency-only: serialize critical atomic work, move
+  proven research readers to Server174 through immutable SHA256 generations,
+  and replace full journal rereads. Model, Transition V2, exact-next, sizing,
+  TP, owners, positions and PnL remain frozen.
+- Full proofs:
+  `docs/SERVER68_CRITICAL_PATH_LOAD_AUDIT_2026-08-29.md` and
+  `docs/MODEL_CONTEXT_12_EVENT_AUDIT_2026-08-29.md`.
+- Live, orders, risk and Telegram remain off.
+
+## 2026-08-27 — Tomorrow research readiness boundary
+
+- New forward boundary:
+  `POLYMETEO_TOMORROW_RESEARCH_READINESS_V1_20260827T190000Z`. Pre-boundary
+  cards remain diagnostic and historical PnL is not replayed.
+- Fresh Server68 delivery before the repair was already healthy:
+  `51 atomic -> 51 requests -> 51 cards`, delivery gaps `0`. The remaining
+  Moscow-style failure was isolated to absent frozen station history, not a
+  lost source event or book.
+- Current Celsius/NOAA strict model coverage is `33/37` per day. `UUWW`,
+  `LTFM`, `MPMG` and `ZHCC` lack prior frozen station history. Strict scoring
+  remains fail-closed; a new separately labelled cold-start estimate is
+  research-only and cannot create a decision, owner or paper entry.
+- Fleet health now exposes model-context coverage, and Canary records the full
+  causal timing chain plus the five-minute SLA. Transitive scoring dependencies
+  are included in canonical Git/runtime hash closure.
+- Model weights, calibration, value policy, exact-next, sizing, fees, TP,
+  owners, positions, PnL and all live/order/risk/Telegram surfaces are
+  unchanged. Proof:
+  `docs/POLYMETEO_TOMORROW_RESEARCH_READINESS_V1_2026-08-27.md`.
+
+## 2026-08-27 — PnL identity route and freeze handoff synchronized
+
+- Current canonical freeze boundary is
+  `POLYMETEO_STABILIZATION_FREEZE_V1_20260827T120000Z`, activated at
+  `2026-08-27T12:00:00Z`. Git and Server68 use the same contract hash; freeze
+  integrity is `13/13 PROVEN`.
+- Restored the missing `daily_pnl -> server68 / paper_strategy_state` route and
+  `verify_runtime_orientation.py --surface daily_pnl`. The PnL identity
+  envelope is now `PROVEN` for Cycle 4, Cycle 5, Cycle 6 and the separately
+  labelled official-HOLD aggregate; Server174 remains explicitly
+  non-authoritative for PnL.
+- The lifecycle `46/46 NEEDS_EVIDENCE` result was classified, not hidden: `39`
+  old/ended exact-token fetches returned 404 and `7` books lacked full-position
+  bid depth. Delivery and fail-closed behavior are working; lifecycle/model/TP
+  code was not changed.
+- Runtime identity after install: `448/448 PROVEN`; failed units `0`; paper
+  state hash unchanged. Full suite: `6330 passed`, `29 skipped`, `182`
+  subtests.
+- Proof:
+  `docs/PNL_IDENTITY_AND_FREEZE_HANDOFF_REPAIR_V1_2026-08-27.md`.
+
+## 2026-08-26 — Polymeteo stabilization hard freeze V1
+
+- Boundary `POLYMETEO_STABILIZATION_FREEZE_V1_20260826T164000Z` замораживает
+  model/value/exact-next/sizing/fees/owner/TP/lifecycle до доказательной выборки.
+- Natural Paper Bridge и lifecycle теперь fail-closed при hash drift любого из
+  13 защищённых artifacts; raw/atomic observation продолжает собираться.
+- Автоматические цели: минимум `3`, предпочтительно `5` полностью строгих
+  завершённых paper TP и `30` независимых post-boundary station-day при
+  `delivery_gaps=0`. Старые и повторные дни не засчитываются.
+- До достижения целей нормальный статус — `NEEDS_EVIDENCE / FREEZE_AND_COLLECT`.
+  Разрешены только delivery/source/book/lifecycle/true-health ремонты без
+  изменения стратегии.
+- Server68 install proof: freeze `13/13`, runtime identity `287/287`, topology
+  `120/120`, shared writers `0`, failed units `0`; initial progress `0/3` strict
+  TP и `0/30` station-day. Owners/positions и state hash остались `48/48` и
+  `44800790f8b6b9f031bce3a882a5526665444e43718a8823c1a0d1fe2d12caea`.
+- Live, orders, risk, Telegram и исторический PnL не меняются. Proof:
+  `docs/POLYMETEO_STABILIZATION_FREEZE_V1_2026-08-26.md`.
+
+## 2026-08-26 — Transition delivery natural proof and post-peak topology repair
+
+- Новая transition identity получила естественное forward-доказательство:
+  `3 atomic -> 3 requests -> 3 cards`, delivery gaps `0`. LLBG `33->34`
+  полностью доказал exact-token, model, causal book и $1 VWAP execution, но
+  был корректно отклонён из-за уже существующего station-day owner. LTFM и
+  UUWW завершились видимыми `NO_EVIDENCE`, а не потерей кандидата.
+- Устранён настоящий topology RED: post-peak observer читал airport journal,
+  но audit ошибочно считал `--journal-dir` его writable output; сам observer и
+  source-lead causal-model также не имели зарегистрированной роли.
+- Boundary: `POST_PEAK_TOPOLOGY_OWNERSHIP_V1_20260826T145000Z`. Server68:
+  topology `119/119 PROVEN`, canonical entrypoints `128/128`, shared writers
+  `0`, runtime identity `282/282`, failed units `0`, BROKEN health invariants
+  `0`. Paper health остаётся честно `NEEDS_EVIDENCE` из-за выборки/settlement.
+- Post-peak shadow: `50 cases / 7 confirmed / 27 executable pre-confirmation /
+  0 settled`; интересный forward signal, прибыль ещё не доказана.
+- Paper state hash неизменен; owners/positions `48/48`, new entries `0`, live
+  mutations `0`. Tests: `58 passed`; full suite `6252 passed`, `29 skipped`,
+  `180` subtests. Backup:
+  `/opt/weather-hunt/backups/post-peak-topology-repair-v1-20260826T145000Z`.
+- Live, orders, risk, Telegram, model, sizing, TP and historical PnL unchanged.
+- Proof: `docs/POST_PEAK_TOPOLOGY_OWNERSHIP_REPAIR_V1_2026-08-26.md` and
+  `docs/TRANSITION_EVENT_DELIVERY_REPAIR_V1_2026-08-26.md`.
+
+## 2026-08-26 — WeatherBuck fully retired on Server68
+
+- WeatherBuck is retired as an entry strategy and runtime.  Its last cycle
+  again timed out at 180 seconds while processing a 73 MB state and 377 MB
+  journal, so the user explicitly chose zero runtime cost/noise over continued
+  settlement accounting for 884 unresolved paper-only positions.
+- On confirmed Server68, only `weather-weatherbuck-early-paper.timer` was
+  disabled.  Post-state: timer `disabled/inactive`, service `inactive`, its
+  failed flag cleared and no WeatherBuck Python process.
+- Frozen evidence and both installed unit files were copied to
+  `/opt/weather-hunt/backups/weatherbuck-retirement-v1-20260826T135907Z`.
+  All six backup checks are `OK`; live evidence hashes are unchanged.
+- The unit is recorded in `config/runtime_retired_units_manifest.json`.  The
+  temporary Codex retirement heartbeat is paused.  Full proof:
+  `docs/WEATHERBUCK_CONTROLLED_RETIREMENT_V1_2026-08-26.md`.
+- Server68 manifest hashes match the repository.  Focused retirement/topology/
+  identity tests: `61 passed`; full suite: `6247 passed`, `29 skipped`, `180`
+  subtests.
+- Two unrelated pre-existing failed units remain and were not touched:
+  `weather-hunt-healthcheck.service` and
+  `weather-reprice-strategy-lab-v1.service`.
+- Live, orders, risk, Telegram, TP, sizing, model and Transition V2 are
+  unchanged.
+
+## 2026-08-26 — WeatherBuck legacy portfolio audit V1
+
+- Read-only snapshot proved `1146` ledger rows but only `996` unique position
+  IDs. `80` IDs repeat, producing `150` extra rows; duplicate lifecycle rows
+  are `NO_EVIDENCE` and are excluded from identity-safe economics.
+- Runtime remains `884 open / 237 closed_replaced / 25 closed_official` and
+  `closeout-only`. All 884 open rows are past market date (`178` aged 7–14
+  days, `706` over 14 days). They are still present in source, but `0/884`
+  source rows carry official payout, so closeout has no settlement fact to
+  apply.
+- Official HOLD evidence is `1 win / 24 losses`, PnL `-$24.0909`, ROI
+  `-91.77%`; the sole winner is EPWA/Warsaw at 44¢, but its entry remains
+  `NO_EVIDENCE`. Overall evidence is `0 PROVEN / 886 PARTIAL / 260
+  NO_EVIDENCE`; WeatherBuck edge is `NOT_PROVEN`.
+- Positive Quick/TP25/TP75 lanes remain interesting but are separate,
+  conditional counterfactuals and must not be summed. The old raw aggregate
+  also contains repeated IDs; the audit reports an identity-safe PARTIAL slice
+  and TOP-1/TOP-3/TOP-10 concentration separately.
+- Runtime writes, position mutations, strategy changes and live/order
+  mutations are all `0`. Proof:
+  `docs/WEATHERBUCK_PORTFOLIO_AUDIT_V1_2026-08-26.md`.
+
+## 2026-08-26 — WeatherBuck closeout compaction and health repair
+
+- Boundary `WEATHERBUCK_CLOSEOUT_COMPACTION_AND_HEALTH_V1_20260826T113956Z`
+  removes the proven 180-second timeout cause without changing trading logic.
+  Closeout-only now accompanies only existing exact-token positions and does
+  not scan or retain new entry observations.
+- Full evidence remains in the 73 MB state and immutable journal; the
+  operational report no longer duplicates 10,000 observations and 1,146
+  positions. It shrank from 56,428,779 to 2,212 bytes.
+- Isolated canary succeeded in `76.37s`; the following natural timer cycle also
+  succeeded under concurrent load. Both produced synchronized state/report,
+  preserved `1146` positions / `884` open / `10000` observations, and recorded
+  `0` entry and live-order mutations.
+- The freshness guard now treats only the exact sole intentional live
+  hardening block as a warning; real timeouts, extra failed steps and broken
+  paper evidence remain critical.
+- Server68: failed units `0`; WeatherBuck topology `PROVEN`; runtime identity
+  `279/279`; canonical entrypoints `128/128`; paper health has `0 BROKEN` and
+  remains honestly `NEEDS_EVIDENCE` for unrelated evidence gaps. Full suite:
+  `6235 passed`, `29 skipped`, `180` subtests.
+- Backup:
+  `/opt/weather-hunt/backups/weatherbuck-closeout-compaction-v1-20260826T1138Z`.
+  Proof:
+  `docs/WEATHERBUCK_CLOSEOUT_COMPACTION_AND_HEALTH_V1_2026-08-26.md`.
+
+## 2026-08-26 — Transition V2 paper evidence classification V1 installed
+
+- Reporting-only boundary
+  `TRANSITION_V2_PAPER_EVIDENCE_CLASSIFICATION_V1_20260826T092000Z` prevents
+  executable historical TP from being presented as strict proof of the
+  current full technology.
+- The canonical natural-paper report now separates `LEGACY_PARTIAL`,
+  `LIFECYCLE_FORWARD_PRE_1USD`, `STRICT_POST_BOUNDARY` and
+  `POST_BOUNDARY_NEEDS_EVIDENCE`. Semantic exact-next exclusions remain a
+  separate required gate.
+- Read-only Server68 replay: legacy/partial `6 / +$28.54035196386`;
+  lifecycle-forward pre-$1 `3 / +$2.60378`; strict post-boundary `0 / $0`;
+  strict profit claim `false`. Historical state and PnL were not rewritten.
+- New positions preserve exact used ask levels, the `$1 AND order_min_size`
+  marker and venue minimum. Missing ask-level receipts fail closed. Strict TP
+  additionally requires exact bid exit evidence and continuous proven
+  exact-token lifecycle observations with no gap over 600 seconds. A profit
+  claim remains disabled until at least `3` strict TP exist.
+- Model, probabilities, exact-next, sizing arithmetic, TP, owners, positions,
+  live/orders/risk/Telegram are unchanged. Server68 canary created `0` entries
+  and `0` TP; state hash stayed unchanged. Focused tests `54 passed`; full
+  suite `6230 passed`, `29 skipped`, `180` subtests. Runtime identity is
+  `279/279 PROVEN`; canonical entrypoints `128/128 MATCH`; failed units `0`.
+  Backup:
+  `/opt/weather-hunt/backups/paper-evidence-classification-v1-20260826T092000Z`.
+  Proof:
+  `docs/TRANSITION_V2_PAPER_EVIDENCE_CLASSIFICATION_V1_2026-08-26.md`.
+
+## 2026-08-26 — Operational Edge causal-card schema V2 installed
+
+- Root cause of persistent `0` causal matches was a producer/consumer schema
+  disconnect: `source_lead_causal_model_v1` stored valid immutable cards, while
+  `operational_edge_shadow_v1` only parsed legacy Canary `stages` cards.
+- Boundary `OPERATIONAL_EDGE_CAUSAL_CARD_SCHEMA_V2_20260826T082000Z` adds the
+  dedicated causal-model state input. Exact station/date/reached/target/token
+  plus model, decision and atomic clocks no later than FAST_OPEN are required.
+  Late or neighboring evidence remains fail-closed.
+- The 23 pre-boundary diagnostic receipts are not replayed. A new natural
+  post-boundary divergence is required for forward proof.
+- Focused tests: `74 passed`; full suite: `6228 passed`, `29 skipped`, `180`
+  subtests. Server68 canary succeeded, runtime identity is `278/278 PROVEN`,
+  canonical entrypoints `128/128`, shared writers 0 and failed units 0. Model,
+  thresholds, sizing, TP, main owners/positions/PnL and all trading surfaces
+  are unchanged. Backup:
+  `/opt/weather-hunt/backups/operational-edge-causal-card-schema-v2-20260826T082000Z`.
+  Proof:
+  `docs/OPERATIONAL_EDGE_CAUSAL_CARD_SCHEMA_V2_2026-08-26.md`.
+
+## 2026-08-26 — Server174 oversized runtime journal rotated
+
+- The existing conservative rotation policy identified exactly one oversized
+  target: `data/dry_run_feature_log.jsonl`, 433,576,534 bytes against the
+  250 MiB boundary.
+- The standard copy-gzip-then-truncate-in-place path archived it as
+  `archive/runtime_artifacts/2026-08-26T082414+0000__data__dry_run_feature_log.jsonl.gz`
+  (17,887,877 bytes). The gzip stream was readable; errors 0.
+- Executor, paper outcome observer and strict window observer stayed active;
+  failed units remained 0. No strategy, model or trading state changed.
+
+## 2026-08-26 — Synoptic exact WRH shadow token restored
+
+- Boundary `SYNOPTIC_EXACT_WRH_SHADOW_V1_20260826T073757Z` starts new
+  forward-only Synoptic evidence.  The new trial Public Token returned HTTP
+  `200`, Synoptic response `OK`, and a fresh KATL `air_temp` series from
+  Server68.  The token value is absent from Git and reports.
+- `/etc/weather-hunt/synoptic.env` was replaced atomically after a narrow
+  backup at
+  `/opt/weather-hunt/backups/synoptic-exact-wrh-shadow-v1-20260826T073757Z`;
+  it remains `0600 root:root`.  The existing
+  `weather-us-official-sources.timer` is active and its first run with the new
+  credential completed successfully.
+- Exact local-day captures are `OK` for KATL, KDAL and KLGA.  CYYZ returns
+  upstream `station unavailable or account access missing`, so current trial
+  access is not proven for international stations.  Fleet-wide authoritative
+  use is forbidden until that coverage gap is resolved.
+- A single concurrency-safe audit of the refreshed Aug 27 contract set found
+  `11/48` NOAA_WRH stations available with `air_temp` and `37/48` absent from
+  the API response.  All 11 available stations are US airports; every tested
+  non-US station is outside the current account entitlement.
+- Synoptic remains `shadow_only` with `decision_influence=false`; it does not
+  change reached, Transition V2, paper entries, owners or PnL.  Live, orders,
+  risk and Telegram remain off.  Focused tests: `5 passed`; failed units: `0`.
+- Proof: `docs/SYNOPTIC_EXACT_WRH_SHADOW_V1_2026-08-26.md`.
+
+## 2026-08-26 — Source Lead authoritative precedence repair
+
+- Boundary `SOURCE_LEAD_AUTHORITATIVE_PRECEDENCE_V1_20260826T050036Z`
+  closes a shadow-only false-lead classification.  A stale divergence view can
+  no longer report FAST as leading when an exact event/station/date
+  authoritative causal card had already reached the same value before the
+  FAST source clock.
+- The invalidation requires the same event slug, provider, station, local
+  date, reached value, exact FAST+1 token and both authoritative clocks no
+  later than `fast_first_seen_at_utc`.  Later, neighboring or token-mismatched
+  cards remain unusable.
+- Fresh diagnostic evidence: VILK FAST first saw `29°C` at `04:22:59Z`, while
+  the exact NOAA causal card had already frozen official `29°C` at
+  `04:21:25Z`.  The case is therefore
+  `AUTHORITATIVE_REACHED_FAST_VALUE_BEFORE_FAST`, not a missing model card and
+  not a FAST advantage.  Existing state/history is not rewritten.
+- Current Aug 27 market census is `49`; event contracts are `47 NOAA_WRH / 1
+  WU (RCSS) / 1 HKO`, all `49/49 MATCH`.  No active page market is absent from
+  runtime.  D-1/D/D+1 registry remains `147/147 MATCH`.
+- Tests: focused `22 passed`; full suite `6225 passed`, `29 skipped`, `180`
+  subtests.  Main model, reached, entry, sizing, TP, owners, positions and PnL
+  are unchanged; trading mutations are `0`.
+- Proof: `docs/SOURCE_LEAD_AUTHORITATIVE_PRECEDENCE_V1_2026-08-26.md`.
+
+## 2026-08-26 — US local-midnight health rollover repair
+
+- Root cause of the transient KATL/KLGA/KMIA RED was reproduced from frozen
+  atomic generation `c6cfcb37-4182-4123-a7b5-736e2b83aaf6`: at 00:06 local
+  time the latest valid observations still belonged to 23:51–23:53 of the
+  immediately preceding station day. Their non-null observation age bypassed
+  the existing 30-minute rollover allowance and incorrectly promoted the
+  expected source lag from `NO_EVIDENCE` to `BROKEN`.
+- Health now recognizes only an observation from exactly the immediately
+  preceding station-local date during 00:00–00:30 as
+  `source_day_rollover_pending`. Source use remains fail-closed. A two-day-old
+  observation, a mismatch outside the grace window or any invalid identity
+  remains `BROKEN`.
+- Natural evidence independently recovered after the first new-day NOAA/METAR
+  observations: `PAPER_EVIDENCE_HEALTH` returned from `BROKEN` to
+  `NEEDS_EVIDENCE`, and the next scheduled freshness guard completed
+  successfully without a manual timestamp or fabricated observation.
+- Boundary: `US_SOURCE_DAY_ROLLOVER_HEALTH_V1_20260826T042800Z`. Model,
+  probabilities, source authority, reached, buckets, sizing, TP, owners,
+  positions and PnL are unchanged. Trading mutations are 0.
+- Focused tests: `98 passed`. Proof:
+  `docs/US_SOURCE_DAY_ROLLOVER_HEALTH_V1_2026-08-26.md`.
+
+## 2026-08-26 — Source Lead causal model bridge installed
+
+- Root cause `0` usable FAST/CONTROL cases: all 10 proof divergence events had
+  exact source identity and FAST_OPEN books, but zero causal FULL card matches
+  in the Canary journal. The official atomic request producer did not cover
+  those current Asian stations; this was an upstream coverage gap, not a value
+  threshold rejection.
+- Isolated `source_lead_causal_model_v1` now freezes the unchanged FULL and
+  SIMPLIFIED outputs on an authoritative one-degree advance from the existing
+  atomic passport. It preserves generation, exact token, atomic capture and
+  transition evaluation identities.
+- Source Lead accepts the card only when station/date/reached/target/token and
+  both causal clocks predate FAST_OPEN. FAST continues to use its own immutable
+  exact-token book; late/model/book fallback is impossible.
+- New forward boundary:
+  `SOURCE_LEAD_CAUSAL_MODEL_BRIDGE_V1_20260826T033000Z`. Pre-boundary cases are
+  diagnostic only. Main model, thresholds, buckets, sizing, TP, owners,
+  positions and PnL are unchanged; trading mutations remain 0.
+- Proof document:
+  `docs/SOURCE_LEAD_CAUSAL_MODEL_BRIDGE_V1_2026-08-26.md`.
+- Server68 producer/consumer timers run every minute at seconds `:20`/`:50`
+  without cross-service queue dependencies. Fresh input coverage is `PROVEN`;
+  runtime identity is `278/278 PROVEN`; failed units are `0`.
+- Focused tests: `16 passed`; final full suite: `6221 passed`, `29 skipped`,
+  `180` subtests. Git: `fbac60f8`. Backup:
+  `/opt/weather-hunt/backups/source-lead-causal-model-bridge-v1-20260826T033000Z`.
+- Forward results remain `0` before the 03:30 UTC boundary by design. Do not
+  claim FAST advantage until new natural post-boundary cases exist.
+
+## 2026-08-25 — Event-date source identity repair installed
+
+- Boundary `EVENT_DATE_SOURCE_IDENTITY_V1_20260825T191026Z` makes the exact
+  `station + local_date + event_slug` contract the sole source owner. A missing
+  or mismatched contract fails closed; neighboring dates/providers are never
+  substituted.
+- August 26 discovery found 51 markets: 48 NOAA, 2 WU (Taipei and Jinan),
+  1 HKO; coverage is 51/51. Jinan and Zhengzhou are source-visible but remain
+  unconfigured and cannot create paper entries.
+- First post-boundary ladder carried exact contracts for 79/79 events and used
+  WU as reference for 0 NOAA events. Authority audit changed from 4 BROKEN to
+  0: the first cycle had 49 current GREEN and 30 future FUTURE_PENDING. A
+  later cycle had 48 GREEN plus Taipei `NO_EVIDENCE` while exact WU history
+  confirmation was pending; it remained fail-closed with no source fallback.
+- Runtime identity is 269/269 PROVEN; canonical active entrypoints 126/126;
+  shared writers 0; failed units 0 after the naturally regenerated health
+  report. Existing paper positions remain 2; trading logic, model, thresholds,
+  baskets, sizing, TP, owners and PnL were not rewritten.
+- Focused tests: 118 passed; full suite: 6210 passed, 29 skipped, 180
+  subtests passed. Backup:
+  `/opt/weather-hunt/backups/event-date-source-identity-v1-20260825T191026Z`.
+  Proof: `docs/EVENT_DATE_SOURCE_IDENTITY_V1_2026-08-25.md`.
+
+## 2026-08-25 — Paper entry minimum $1 V1 installed
+
+- Boundary `PAPER_ENTRY_MIN_1USD_V1_20260825T182959Z` replaces the old
+  `$1 OR 6 shares` shortcut with `gross >= $1 AND shares >= order_min_size`.
+- Transition Canary, Natural Paper Bridge and Operational Edge FAST/CONTROL
+  now size from the immutable causal ask ladder and retain used levels/VWAP.
+  Missing ladder or total depth below `$1` fails closed; best-ask fallback is
+  forbidden for these entries.
+- Bridge defense revalidates gross cost, venue minimum and the new contract
+  marker before owner/position creation. Existing positions/PnL were not
+  rewritten.
+- Server68 historical audit: `46` positions, below-$1 gross entries `0`.
+  First post-deploy cycle kept owners/positions `46/46`, identical state hash,
+  new entries `0`, new below-$1 entries `0`, live mutations `0`.
+- Moscow `UUWW reached16 → YES17` causal replay used `10 @ 6¢` plus
+  `5.71428571 @ 7¢`: `15.71428571` shares, VWAP `6.36363636¢`, gross `$1`,
+  fee `$0.04682`, total `$1.04682`. No historical position was created.
+- Targeted `112 passed`; full suite `6196 passed`, `29 skipped`, `180`
+  subtests; runtime identity `267/267 PROVEN`; topology identity
+  `126/126`, shared writers `0`. The unrelated pre-existing failed
+  architecture-shadow service keeps aggregate topology `BROKEN`.
+- Backup:
+  `/opt/weather-hunt/backups/paper-entry-min-1usd-v1-20260825T182959Z`.
+  Proof: `docs/PAPER_ENTRY_MIN_1USD_V1_2026-08-25.md`.
+
+## 2026-08-25 — Operational Edge divergence bridge repair installed
+
+- Причина `0` FAST/CONTROL пар доказана: legacy attempts были повторными
+  LLBG refresh-карточками одного события без доказанного FAST source clock;
+  strict rejection `FAST_PAIR_IDENTITY_INVALID` был правильным.
+- FAST-вход переключён на `proof_eligible source_divergence_shadow_v1` event и
+  exact immutable `FAST_OPEN` book. Legacy Canary stream больше не FAST input.
+- FULL model card обязана совпасть по station/date/reached/target/token и своим
+  clock существовать не позже FAST_OPEN. Delivery grace 300s не разрешает
+  позднюю модель или hindsight.
+- На момент установки 45 legacy отказов сохранены как diagnostics only.
+  Boundary: `OPERATIONAL_EDGE_DIVERGENCE_BRIDGE_V1_20260825T173000Z`.
+  Старые события назад не пересчитаны; forward proof events/pairs пока `0/0`.
+- Первый server cycle успешен; input coverage `PROVEN`, topology `117/117`,
+  runtime identity `267/267`, targeted tests `76 passed`, full suite
+  `6188 passed`, `29 skipped`, `180` subtests. Backup:
+  `/opt/weather-hunt/backups/operational-edge-divergence-bridge-v1-20260825T173500Z`.
+- Model, thresholds, buckets, sizing, TP, main owners/positions/PnL не менялись;
+  live/orders/risk/Telegram off. Proof:
+  `docs/OPERATIONAL_EDGE_DIVERGENCE_BRIDGE_REPAIR_V1_2026-08-25.md`.
+
+## 2026-08-25 — Source Divergence Shadow V1 gap closure
+
+- Gap audit сохранил исходную boundary
+  `SOURCE_DIVERGENCE_SHADOW_V1_20260825T143100Z` и не менял Transition V2.
+- FAST identity теперь отдельно доказывает provider, station, variable, unit,
+  local date, observed-at и source timestamp. Failure получает
+  `FAST_SOURCE_IDENTITY_UNPROVEN`, raw evidence сохраняется без proof-case.
+- Добавлен fail-closed comparison contract для общей station-day/variable/unit
+  и exact market bucket semantics. Недоказанное округление получает
+  `VALUE_SEMANTICS_UNPROVEN`.
+- Независимый case key теперь `station + local_date + event_slug`; повторные
+  FAST updates сохраняются диагностически и не создают новый proof event.
+- Старые случаи, включая Джидду, остаются diagnostics only. Model, main
+  reached/P(next), filters, owners, TP, PnL и trading state не менялись.
+- Gap audit:
+  `docs/SOURCE_DIVERGENCE_SHADOW_V1_GAP_AUDIT_2026-08-25.md`.
+
+## 2026-08-25 — Source Divergence Shadow V1 prepared
+
+- Boundary `SOURCE_DIVERGENCE_SHADOW_V1_20260825T143100Z` adds an isolated
+  forward-only WU-vs-authoritative observation layer. It does not consume or
+  write Transition V2 paper state.
+- FAST and AUTHORITATIVE identities require exact provider, station,
+  `daily_max_temperature`, native unit and local date. The authoritative side
+  additionally requires the exact Polymarket event contract and contract hash.
+- When FAST max exceeds authoritative max, the layer atomically fetches fresh
+  exact-token books for authoritative, FAST and FAST+1 buckets. Incomplete
+  identity, bucket mapping or books fail closed as `NEEDS_EVIDENCE`.
+- Lifecycle is `OPEN/PENDING/CONFIRMED/REJECTED`; confirmation records lead
+  seconds and separate market checkpoints. Economics are always `SHADOW ONLY`.
+- Dedicated state, receipts, lifecycle, report, daily report and health are
+  separate writable targets. Trading mutations are fixed at `0`; model,
+  reached, P(next), filters, owners, TP, main PnL, live/orders/risk/Telegram
+  remain unchanged.
+- Proof: `docs/SOURCE_DIVERGENCE_SHADOW_V1.md`.
+
+## 2026-08-25 — WU fast event-source authority fail-closed installed
+
+- Boundary `WU_FAST_EVENT_SOURCE_AUTHORITY_V1_20260825T141150Z` fixes a
+  provider-identity defect found on OEJN/Jeddah: WU reached `37°C` was allowed
+  to condition a NOAA-settled event while same-bundle NOAA high-water remained
+  `36°C`.
+- A new hourly producer freezes exact Polymarket event contracts for D-1/D/D+1.
+  WU fast causal reached now requires exact `provider=WU + station + date +
+  event URL + contract hash`; missing, duplicate, NOAA/HKO or mismatched rows
+  fail closed while raw observations remain visible.
+- Server68 natural audit published `147` rows with missing events `0`. For
+  2026-08-25, event families are `47 NOAA / 1 HKO / 1 WU`. OEJN returns exact
+  `SOURCE_IDENTITY_CONFLICT`; RCSS is the positive exact-WU control.
+- Both producer and WU timers are active. First post-boundary WU cycle retained
+  `8/8` observations, emitted causal requests `0`, and did not mutate trading
+  state. Runtime identity `261/261 PROVEN`; post-boundary bad-identity requests
+  `0`.
+- Final full suite `6179 passed`, `29 skipped`, `180` subtests. Live/orders/risk/
+  Telegram remain off; model, thresholds, buckets, sizing, TP, owner, old
+  positions and PnL unchanged.
+- Backup:
+  `/opt/weather-hunt/backups/server68-event-source-authority-v1-20260825T140729Z`.
+  Proof: `docs/WU_FAST_EVENT_SOURCE_AUTHORITY_V1_2026-08-25.md`.
+
+## 2026-08-25 — OPERATIONAL_EDGE_SHADOW_V1 input-root repair
+
+- Root cause of the silent `0` sample was proven: the systemd runner pointed
+  to the nonexistent legacy directory
+  `outputs/station_max_jump_atomic`; causal bundles actually live under
+  `outputs/station_max_jump_atomic_v1/captures`.
+- The service now uses the exact active capture directory. The report and
+  aggregate health fail closed when a configured root is absent or a
+  post-boundary Canary card has no exact source-request bundle; a green timer
+  with an empty/missing input can no longer look healthy.
+- Read-only all-city audit after the old 11:20Z boundary found `46/46` Canary
+  cards with an exact bundle in the corrected directory, missing `0`, across
+  LLBG, LFPB, EHAM, LEMD, LIMC, FACT, CYYZ, LTAC, SAEZ, KMIA, SBGR and the
+  repeated generations within those station-days.
+- CYYZ, SAEZ and KMIA occurred before this repair and remain diagnostics only;
+  they are not reconstructed or counted as forward FAST/CONTROL results.
+- New forward boundary:
+  `OPERATIONAL_EDGE_SHADOW_V1_20260825T140000Z`. Model, entry rules, owners,
+  main paper state and PnL are unchanged; live/orders/risk/Telegram remain off.
+
+## 2026-08-25 — OPERATIONAL_EDGE_SHADOW_V1 prepared
+
+- Добавлен отдельный forward-only эксперимент FAST/CONTROL для проверки
+  ценности оперативного погодного источника. FAST использует причинный стакан
+  оперативного события; CONTROL ждёт строгого подтверждения того же X и
+  запрашивает новый реальный стакан того же exact token.
+- Для обеих веток заморожены одна карточка FULL, одинаковые minimum-size,
+  комиссия, глубина, value и TP. Меняется только время погодного подтверждения;
+  fallback на FAST/соседний/поздний token запрещён.
+- Независимость считается по первой валидной паре каждого station-day.
+  Порог первого вывода — 30 дней, нормальная первая выборка — 50–100.
+- Слой имеет собственные state/journals/report/health/daily section и systemd
+  timer. Статус до достаточной выборки:
+  `ACTIVE — FORWARD_RESULT_NEEDS_EVIDENCE`.
+- Основной paper PnL, owners, `OWNER_BLOCKED_SHADOW`, модель, корзины, sizing и
+  TP не изменены; live/orders/risk/Telegram выключены. Forward boundary:
+  первоначально `OPERATIONAL_EDGE_SHADOW_V1_20260825T112000Z`; эта граница
+  заменена исправленной forward boundary из раздела выше и не даёт права на
+  исторический backfill.
+- Документ: `docs/OPERATIONAL_EDGE_SHADOW_V1.md`.
+
+## 2026-08-25 — Transition V2 OWNER_BLOCKED_SHADOW active
+
+- Boundary `TRANSITION_V2_OWNER_BLOCKED_SHADOW_V1_20260825T102500Z` keeps
+  `1 station-day = 1 economic owner` unchanged and records a later alternative
+  only when the main bridge rejection is solely
+  `STATION_DAY_OWNER_ALREADY_EXISTS`.
+- The same ordinary card eligibility is revalidated: reached, exact-next,
+  token, generation, causal book, executable entry, fee and FULL value must
+  all remain proven. Other rejection reasons create no shadow.
+- Exact-token lifecycle reuses the existing executable TP25 contract. Open
+  mark, realized shadow TP, NEXT_REACHED and official settlement are separate;
+  overlapping shadow PnL is never included in main proof PnL.
+- A-G and adjacent tests `86 passed`; full suite `6,162 passed`, `29 skipped`,
+  `180` subtests, failures `0`. Runtime identity `250/250 PROVEN`.
+- Server68 main owners/positions are unchanged at `40/40`; shadow layer is
+  `ACTIVE`, current forward shadow positions `0`, all mutation counters `0`.
+  Server174 and live/orders/risk/Telegram were untouched/off.
+- Historical read-only audit: `217` owner-blocked receipts, `187` causally
+  revalidated entry cards, `30` non-adjacent rejects, backfilled positions `0`;
+  historical PnL remains `INSUFFICIENT_CAUSAL_EVIDENCE`.
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-owner-blocked-shadow-v1-20260825T102500Z`.
+  Proof:
+  `docs/TRANSITION_V2_OWNER_BLOCKED_SHADOW_V1_2026-08-25.md`.
+
+## 2026-08-25 — Transition V2 multi-degree reached advance installed
+
+- Boundary `TRANSITION_V2_REACHED_MULTI_DEGREE_ADVANCE_V1_20260825T100114Z`
+  makes one observed `X→X+N` jump a single reached event at `X+N`; exact-next
+  is only `X+N+1`. Intermediate reached events are never synthesized.
+- Source requests, atomic evidence and dataset rows now carry an auditable
+  native-unit advance diagnostic. Dataset independently proves the market
+  bucket's native value; stale/far/missing targets fail closed. °F is compared
+  in °F, not against Celsius-normalized bounds.
+- Read-only archive audit: `346/6,137` unique requests were multi-degree
+  (`333 +2`, `12 +3`, `1 +4+`; `220 C`, `126 F`). Wrong current paper
+  positions `0`; overlap with 13 prior adjacency exclusions `0`; history and
+  proof exclusions unchanged.
+- Targeted `94 passed`; full `6,153 passed`, `29 skipped`, `180` subtests,
+  failures `0`. Server synthetic canary PROVEN; runtime identity `242/242`,
+  canonical entrypoints `121/121`, shared writers `0`.
+- Owners/positions remain exactly `40/40`; one normal owner-duplicate receipt
+  had economic action `NONE`. Formula, thresholds, sizing, TP, PnL and
+  Server174 unchanged; live/orders/risk/Telegram off.
+- Natural post-boundary acceptance is now `1/2`. The first independent proof
+  is `LLBG|2026-08-25|31→33°C`: one reached event at `33`, exact-next
+  `YES34`, identical generation/token/book hash through Transition V2, causal
+  book `3¢/7¢`, executable six-share fill at `7¢`, and end-to-end latency about
+  `169s` (<`300s`). FULL/SIMPLIFIED were `0.3831005449/0.3922334710`;
+  economic action `NONE`. Do not count the 346 historical cases or synthetic
+  canary. Verdict: `PARTIAL — IMPLEMENTED_AND_DEPLOYED_FORWARD_1_OF_2`.
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-reached-multi-degree-advance-v1-20260825T100026Z`.
+  Proof:
+  `docs/TRANSITION_V2_REACHED_MULTI_DEGREE_ADVANCE_V1_2026-08-25.md`.
+
+## 2026-08-25 — Transition V2 exact-next adjacency repaired
+
+- Boundary `TRANSITION_V2_EXACT_NEXT_ADJACENCY_V1_20260825T092609Z` now
+  requires the target bucket to contain `reached + 1` in the market native
+  unit. Missing adjacency returns `EXACT_NEXT_MARKET_MISSING`; nearest/later
+  fallback is forbidden.
+- Root cause was semantic identity, not token/book identity: EHAM reached
+  `17°C` but a causal `YES21°C` book received one-degree P(next).
+- Archive audit found `256` historical PROVEN cards and `13/40` paper
+  positions with this pattern. They remain immutable diagnostics and are
+  excluded only from strategy-proof accounting.
+- Corrected proof view: `27` included positions, realized paper TP
+  `+$27.50301196386`, six open marks `-$5.29716064`, official settlements `0`.
+  The excluded diagnostic subset contains `13` positions, TP `+$3.18459` and
+  one mark `-$1.03292428571`.
+- Installed canary kept owners/positions `40/40`, new entries `0`, live
+  mutations `0`; EHAM `17→21` now rejects exactly. Bridge path/timer active.
+- Runtime identity `240/240 PROVEN`; canonical entrypoints `121/121`, shared
+  writers `0`. Pre-existing `weather-hunt-healthcheck.service` alarm remains a
+  separate health tail.
+- Tests: targeted `93 passed`; implementation full suite `6139 passed`, `29`
+  skipped, `180` subtests, failures `0`. Commit `0757c277` pushed; backup
+  `/opt/weather-hunt/backups/transition-v2-exact-next-adjacency-v1-20260825T092445Z`.
+- No warm-up clock gate was added because that would change strategy. Model,
+  sizing, TP, owner policy and historical state were not changed;
+  live/orders/risk/Telegram remain off.
+- Proof:
+  `docs/TRANSITION_V2_EXACT_NEXT_ADJACENCY_REPAIR_V1_2026-08-25.md`.
+
+## 2026-08-25 — Transition V2 exact-token paper lifecycle active
+
+- Для существующих natural paper positions активирован exact-token lifecycle
+  contract `TRANSITION_V2_NATURAL_PAPER_LIFECYCLE_V1_20260825T000700Z`,
+  boundary `2026-08-25T00:07:00Z`.
+- Контур использует только token позиции, проверяет asset id/hash/clock,
+  minimum order/tick и полную bid-глубину. Neighbor/later fallback отсутствует.
+- Первый runtime result: owners/positions `23/23` неизменны; `5 CLOSED_TP`,
+  realized paper TP `+$27.86122530`; `5` open marks со snapshot sum
+  `-$3.29518199`; official settlement `0`; `13` без полной bid-depth остались
+  `NEEDS_EVIDENCE`.
+- Найден и устранён shared-writer риск: lifecycle observer теперь только
+  публикует события, а paper state меняет единственный bridge. Fresh natural
+  pass: observer опубликовал `4` mark events с state mutations `0`, bridge
+  применил `4`; shared write targets `0`.
+- Runtime identity `236/236 PROVEN`; topology `112/112 PROVEN`, shared write
+  targets `0`; lifecycle/bridge timers active; failed units `0`. Full suite:
+  `6132 passed`, `29 skipped`, `180 subtests`, failures `0`.
+- Formula, FULL/SIMPLIFIED, exact-next, value, entry, sizing, owner policy и TP
+  не менялись. Live/orders/risk/Telegram off.
+- Backups:
+  `/opt/weather-hunt/backups/transition-v2-natural-paper-lifecycle-v1-20260825T000700Z`,
+  `/opt/weather-hunt/backups/transition-v2-natural-paper-lifecycle-single-writer-v1-20260825T0018Z`.
+- Proof:
+  `docs/TRANSITION_V2_EXACT_TOKEN_PAPER_LIFECYCLE_V1_2026-08-25.md`.
+
+## 2026-08-24 — Transition V2 multi-station natural paper active
+
+- По исходному multi-paper ТЗ первая natural LLBG позиция доказала необходимый
+  activation gate: ровно один FULL_CONTROL owner/position, exact
+  generation/token/book hash, SIMPLIFIED influence false, другие station-day
+  не изменены, live mutations `0`.
+- Отдельной boundary `2026-08-24T17:15:00Z` включён contract
+  `TRANSITION_V2_NATURAL_PAPER_MULTI_V1_20260824T171500Z` со статусом
+  `ACTIVE_MULTI_STATION_DAY`: глобального cap нет, но `1 owner per
+  station-day` сохранён.
+- LLBG lifecycle не объявлен завершённым: mark/TP/official close отсутствуют;
+  profit `NO_EVIDENCE`. Это сопровождается параллельно и не подменяет owner
+  proof.
+- Targeted `28 passed`; full `6122 passed`, `29 skipped`, `180 subtests`,
+  failures `0`. Runtime topology `111/111 PROVEN`, identity `231/231 PROVEN`,
+  failed units `0`.
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-natural-paper-multi-v1-20260824T170800Z/`.
+- Формулы, exact-next, value, sizing, TP, source/settlement и старая cohort не
+  менялись; Server174 не менялся; live/orders/risk/Telegram off.
+- Первая post-boundary natural multi card прошла: `KDAL|2026-08-24`, reached
+  `101°F` → exact-next `YES102°F`, causal ask/VWAP `1.9¢`, `52.63157895`
+  shares, gross `$1.00`, fee `$0.04905`, total `$1.04905`. Exact generation
+  `99b45e2e-d97c-4833-bd7b-a716f3b35319`, token `507988...835525`, book hash
+  `70e91b...baec9`.
+- Следом прошёл независимый `KSEA|2026-08-24`: causal ask/VWAP `0.1¢`, `1000`
+  shares, gross `$1.00`, fee `$0.04995`, total `$1.04995`; generation
+  `56adb6fc-17b8-48b7-8c40-4e97894d5f7e`, book hash `1e11ff...113ce`.
+- Runtime теперь owner/position `3/3` (`LLBG`, `KDAL`, `KSEA`); повторные
+  запуски дубль не создали, live mutations `0`. Natural multi entry after
+  boundary **PROVEN**; lifecycle/PnL позиций пока не доказаны.
+- Старый immutable KDAL receipt не переписан, хотя он сохранил single-canary
+  reason label. Для будущих multi entries reporting-only reason исправлен на
+  `MULTI_STATION_DAY_PAPER_FILLED`; eligibility/economics не менялись.
+- Source-authority systemic conflict остаётся отдельным диагностическим
+  хвостом без нового фильтра.
+- Proof:
+  `docs/TRANSITION_V2_MULTI_STATION_PAPER_ACTIVATION_V1_2026-08-24.md`.
+
+## 2026-08-24 — Source authority audit timeout headroom v1
+
+- Последний failed-unit оказался bounded scheduling defect: paper-only source
+  authority audit обычно потреблял `4.1–4.5 CPU seconds`, что при сохранённом
+  `CPUQuota=5%` занимало `82–90s` и гонялось с `TimeoutStartSec=90`.
+- Timeout поднят только до bounded `180s`; CPU/memory/private-network и
+  non-monetary ограничения сохранены. Trading/model logic не менялась.
+- Server canary завершился `success`, CPU `4.159316s`; identity `229/229
+  PROVEN`, topology `PROVEN`, failed units `0`.
+- Свежий source-authority evidence report при этом честно остаётся `BROKEN`:
+  `8` строк показывают расхождение operational-only максимума и settlement
+  station value. Это отдельный source-policy хвост; validator не ослаблялся и
+  в timeout repair он не смешивался.
+- Natural bridge после repair: owner `1`, position `1`, new entries `0`, live
+  order mutations `0`. LLBG остаётся `PAPER_FILLED`; mark/TP/official result
+  отсутствуют.
+- Tests: targeted `29 passed`; full `6121 passed`, `29 skipped`, `180
+  subtests`, failures `0`.
+- Backup:
+  `/opt/weather-hunt/backups/source-authority-audit-timeout-headroom-v1-20260824T155200Z/`.
+- Commit: `7925d53e`. Proof:
+  `docs/SOURCE_AUTHORITY_AUDIT_TIMEOUT_HEADROOM_V1_2026-08-24.md`.
+
+## 2026-08-24 — Single natural Transition V2 paper canary active
+
+- Disabled provenance gate после builder repair закрыт: две новые
+  естественные карточки получили `ACTIVATION_DISABLED` с exact
+  generation/token/book hash, economic mutations `0`; strict `2/2 PROVEN`.
+- Отдельной boundary включён только
+  `ACTIVE_SINGLE_NATURAL_CANARY`, contract
+  `TRANSITION_V2_NATURAL_PAPER_SINGLE_CANARY_V1_20260824T153803Z`, cap `1`.
+- Первая подходящая карточка выбрана автоматически: `LLBG|2026-08-24`,
+  reached33 → YES34, ask/VWAP `0.003`, `333.33333333` shares, gross `$1.00`,
+  fee `$0.04985`, total `$1.04985`, FULL P(next) `0.01385205`, VALUE_PASS.
+- Exact identity: generation
+  `8ef9cf33-8813-4df3-bc66-5fbd9b51d63c`, token
+  `697038...061117`, book hash `dd581a...d03`. Новый/поздний book не искался.
+- Owner/position `1/1`; receipt `ONE_NATURAL_PAPER_CANARY_FILLED`; live order
+  mutations `0`. SIMPLIFIED_SHADOW economic influence `false`.
+- Open mark, realized paper TP и official settlement отсутствуют и не
+  смешиваются. Profit proof: `NO_EVIDENCE`.
+- Multi-station остаётся выключенным до полного lifecycle первой позиции и
+  отдельного `single_canary_proof_id`/boundary.
+- Tests: targeted `67 passed`; full `6121 passed`, `29 skipped`,
+  `180 subtests`, failures `0`.
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-single-natural-paper-canary-v1-20260824T153803Z/`.
+- Commit: `bb373425` (pushed). Server174 не менялся;
+  live/orders/risk/Telegram off.
+- Proof:
+  `docs/TRANSITION_V2_SINGLE_NATURAL_PAPER_CANARY_V1_2026-08-24.md`.
+
+## 2026-08-24 — Natural paper bridge installed disabled; provenance 1/2
+
+- На Server68 установлен Transition V2 natural paper bridge; его path/timer
+  активны, но versioned contract остаётся `PREPARED_DISABLED`.
+- Baseline: `647` старых card IDs. Сейчас source cards `663`, processed `16`,
+  owners `0`, positions `0`, entries `0`, live mutations `0`.
+- Два disabled server canary доказали отсутствие экономических изменений.
+- Найден deployment omission: Server68 строил новые Canary1 cards старой
+  версией builder, поэтому token и book hash не были продублированы между
+  exact-next/book stages. Строгий bridge правильно дал
+  `CAUSAL_BOOK_IDENTITY_MISMATCH`; validator не ослаблялся.
+- Текущий Git builder установлен с backup. Добавлен regression test exact
+  `token + generation + book hash`. Первая новая естественная карточка после
+  repair прошла и получила `ACTIVATION_DISABLED`: provenance canary `1/2`.
+  Карточки переходного окна назад не переписаны.
+- Дополнительно закрыт скрытый stale-pyc topology regression: source role
+  registry и systemd `ExecStart=` reset восстановлены. Итог topology
+  `111/111 PROVEN`, entrypoints `120/120`, identity `PROVEN`, failed units `0`.
+- Tests: targeted `36 passed`; full `6120 passed`, `29 skipped`,
+  `180 subtests`, failures `0`.
+- Commits: `754aab94`, `1d3c93aa`, `057f1412`, `c054518e` (все pushed).
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-natural-paper-bridge-prepared-v1-20260824T151507Z/`.
+- Следующий gate: вторая новая естественная карточка с exact identity и
+  `ACTIVATION_DISABLED`; только затем отдельная single-natural-paper boundary.
+  Multi-station раньше доказанного lifecycle одной позиции запрещён.
+- Formula, FULL/SIMPLIFIED, bucket, sizing, TP, действующая cohort и PnL не
+  менялись; Server174 не менялся; live/orders/risk/Telegram off.
+- Proof:
+  `docs/TRANSITION_V2_NATURAL_PAPER_BRIDGE_RUNTIME_PREPARED_2026-08-24.md`.
+
+## 2026-08-24 — Transition V2 multi-station paper prepared
+
+- Natural bridge расширен двухфазным контрактом:
+  `ACTIVE_SINGLE_NATURAL_CANARY` (одна позиция) и только после её доказательства
+  `ACTIVE_MULTI_STATION_DAY` (без глобального cap).
+- В multi режиме разные station-day не блокируют друг друга; один station-day
+  по-прежнему имеет максимум одного owner. FULL_CONTROL — единственная
+  экономическая линия, SIMPLIFIED_SHADOW не влияет на неё.
+- Exact identity усилена сквозным совпадением generation/token/book hash;
+  поздний/соседний book fallback отсутствует.
+- Добавлен независимый lifecycle recorder для уже доказанных paper events.
+  Open mark, realized paper TP и official hold result хранятся раздельно и
+  привязаны к owner/position.
+- Добавлен runner существующего Canary 1 card journal. Первый disabled run
+  замораживает все старые card IDs как baseline; active run без baseline state
+  fail closed; restart/replay идемпотентен.
+- Проверены 2→2 и 5→5 independent owners, same-day duplicate, replay/restart,
+  FULL rejection, SIMPLIFIED isolation, identity mismatch, pre-boundary,
+  independent close/marks и zero live mutations.
+- Targeted `37 passed`; full suite `6116 passed, 29 skipped, 180 subtests`,
+  failures `0`.
+- Runtime и boundaries не менялись. Репозиторный contract остаётся
+  `PREPARED_DISABLED`; natural evidence отсутствует.
+- Dale Proof: `PARTIAL / WAITING_NATURAL_EVIDENCE`.
+- Следующий отдельный этап: backup + baseline → single-natural-canary boundary
+  → одна естественная позиция и lifecycle proof → отдельная multi boundary.
+  Нельзя активировать multi раньше этого.
+- Full report:
+  `docs/TRANSITION_V2_MULTI_STATION_PAPER_PREPARED_2026-08-24.md`.
+
+## 2026-08-24 — Transition V2 natural paper bridge prepared disabled
+
+- Построен один узкий мост `PROVEN Canary 1 → FULL_CONTROL VALUE_PASS → один
+  station-day owner → paper fill`.
+- Репозиторный контракт имеет статус `PREPARED_DISABLED`: activation, owner
+  creation и paper entry запрещены. Runtime и activation boundaries не
+  менялись; естественных позиций `0`.
+- Мост не ищет новый стакан и не имеет fallback: он переносит только exact
+  generation/token/book hash/clock и уже доказанные shares/VWAP/fee/total cost
+  из Canary 1.
+- SIMPLIFIED_SHADOW остаётся read-only сравнением, не спасает отклонённый FULL
+  и не складывается с ним.
+- Два искусственных disabled canary: `2/2 PROVEN`, owner mutations `0`, paper
+  position mutations `0`. Изолированный active-contract test создаёт ровно
+  одного FULL_CONTROL owner и одну позицию.
+- Targeted `25 passed`; full suite `6104 passed, 29 skipped, 180 subtests`,
+  failures `0`.
+- Dale Proof: `PARTIAL — BRIDGE_PREPARED_DISABLED`. Естественный fill и его
+  mark/TP/official closeout ещё не доказаны.
+- Следующий отдельный этап: backup + baseline card IDs + новая paper-only
+  boundary + два technical canary, затем максимум одна новая естественная
+  позиция. Live/orders/risk/Telegram остаются off.
+- Full report:
+  `docs/TRANSITION_V2_NATURAL_PAPER_BRIDGE_PREPARED_2026-08-24.md`.
+
+## 2026-08-24 — Transition V2 paper activation decision
+
+- Frozen checkpoint был пересчитан после strict technical `2/2`. Фактическое
+  покрытие уже превысило установленный минимум: `113` official independent
+  station-day, `67` causal-market-official station-day, `67` station-day в
+  non-overlapping shadow economics и `3` календарные даты.
+- Исправлена только отчётность: две старые limitations («одна дата» и «меньше
+  20») больше не печатаются, когда фактические счётчики им противоречат.
+  Coverage теперь явно содержит station-day/calendar-date counts.
+- Исправленный checkpoint имеет `READY_FOR_OPERATOR_REVIEW`, id
+  `1481b362ab08702f04e89e93c11a96839d8bc61d27d584b8e30bce8591012241`.
+- Targeted tests `22 passed`; full suite `6096 passed`, `29 skipped`, `180
+  subtests`, failures `0`.
+- Решение: `READY_FOR_SINGLE_NATURAL_PAPER_CANARY_BUILD`, но не готовность к
+  общей paper-когорте. В runtime отсутствует естественный мост
+  `approved FULL card → single owner → paper fill → TP/closeout`; readiness
+  намеренно заканчивается до owner assignment/paper execution. Isolated Canary
+  2 доказывает только fixture lifecycle.
+- Следующий отдельный этап: построить один FULL_CONTROL paper-only bridge под
+  новой boundary; SIMPLIFIED остаётся shadow. До этого paper entry не включать.
+- Counterfactual shadow economics не является realized paper PnL, open mark или
+  official trading result. Formula, bucket, sizing, TP, positions, cohort и PnL
+  не менялись; live/orders/risk/Telegram off.
+- Full decision/proof:
+  `docs/TRANSITION_V2_PAPER_ACTIVATION_DECISION_2026-08-24.md`.
+
+## 2026-08-24 — Forward causal chain acceptance 2/2
+
+- После boundary
+  `TRANSITION_CAUSAL_CLOCK_FEATURE_DIAGNOSTICS_V1_20260824T124649Z` появились
+  первые два независимых новых station-day, прошедшие полный путь
+  `source observation → reached → atomic → paired P(next) → exact causal book
+  → executable edge` быстрее пяти минут.
+- KMIA/2026-08-24 reached83: observation→edge `128.772s`, collector
+  first-seen→edge `38.772s`; exact bid/ask `0.001/0.008`, generation/token/book
+  identity совпала, edge `ACCEPTED`.
+- LFPB/2026-08-24 reached26: observation→edge `79.745s`, collector
+  first-seen→edge `28.745s`; exact bid/ask `0.55/0.59`, identity совпала, edge
+  `ACCEPTED`.
+- Strict forward gate теперь `2/2 PROVEN`. Позднее SAEZ и EGLC дали ещё два
+  независимых qualifying случая. Односторонние EHAM/KORD не использовались:
+  exact book был сохранён, но bid отсутствовал, поэтому executable edge честно
+  не доказан.
+- Кейптаун FACT произошёл до boundary и остаётся historical diagnostic; назад
+  он не переписан. Его clock/delivery failure после repair на новых случаях не
+  воспроизвёлся.
+- Никакого нового runtime/code ремонта для закрытия `2/2` не потребовалось и
+  новая activation boundary не создавалась. Trading mutations `0`,
+  `economic_action=NONE`, paper entry не включён; formula, FULL/SIMPLIFIED,
+  bucket, sizing, TP, owner, positions, cohort и PnL не менялись;
+  live/orders/risk/Telegram off.
+- Proof:
+  `docs/TRANSITION_CAUSAL_CHAIN_FORWARD_2_OF_2_DALE_PROOF_2026-08-24.md`.
+
+## 2026-08-24 — Canonical ledger batch guard v1
+
+- Отдельный health audit доказал причину редкого timeout canonical event
+  ledger: один и тот же крупный owner/edge input хешировался до и после каждой
+  из `33` карточек. При `CPUQuota=10%` цикл занимал `80–90s` и один раз достиг
+  неизменённого `TimeoutStartSec=90`.
+- Immutable guard сохранён, но поднят на уровень всей пачки: один digest до и
+  один после. Standalone adapter по умолчанию продолжает проверять собственный
+  input; validator, fail-open contract и ledger projections не ослаблены.
+- Контрольный replay на текущих `33` карточках: до `2.982s`, после `0.193s`;
+  semantic projection SHA256 одинаков:
+  `6f97a0848db71fc6a05b5aedb6ad8a9ab47ee38712d7084b96fa2d18cccee395`.
+- Boundary: `CANONICAL_LEDGER_BATCH_GUARD_V1_20260824T130359Z`.
+  Backup:
+  `/opt/weather-hunt/backups/canonical-ledger-batch-guard-v1-20260824T130359Z/`.
+- Два server canary прошли за `11s` wall каждый, CPU `1.093s/1.095s`; второй
+  штатный cycle добавил настоящее evidence event (`814 → 815`) без блокировки
+  paper entry. Runtime identity `222/222 PROVEN`.
+- Targeted `20 passed`; full suite `6096 passed`, `29 skipped`, `180 subtests`,
+  failures `0`. Server68: disk `71%`, RAM available около `3.0 GiB`, swap
+  `61 MiB/2 GiB`. Fresh paper health: `23 PROVEN`, `14 NO_EVIDENCE`,
+  `0 BROKEN`; `systemctl --failed` пуст.
+- Это не торговая acceptance `2/2`: новых independent reached station-day
+  здесь не заявлено. Formula, FULL/SIMPLIFIED, bucket, thresholds, sizing, TP,
+  owner, positions, cohort и PnL не менялись; live/orders/risk/Telegram off.
+- Proof:
+  `docs/CANONICAL_LEDGER_BATCH_GUARD_V1_DALE_PROOF_2026-08-24.md`.
+
+## 2026-08-24 — Transition causal clock + feature diagnostics v1
+
+- Fresh EDDM доказал subsecond adapter defect: enclosing event clock был
+  `12:20:16Z`, exact-next role clock `12:20:16.157898Z`, поэтому честно
+  сохранённый стакан ошибочно считался поздним на `157.898 ms`.
+- Адаптер теперь замораживает decision clock на максимуме только уже
+  сохранённых atomic clocks. Новый/ближайший/поздний стакан не ищется;
+  validator и causal boundary не ослаблены.
+- Read-only replay: EDDM `SCORED`, exact book age `0.0s`; LTFM exact book age
+  `0.666318s`, но честный `REJECTED` из-за трёх отсутствующих frozen-history
+  rates.
+- Аудит UUWW/LTFM доказал: текущие weather features передаются полностью;
+  отсутствует исходная frozen city history. Diagnostics теперь показывают
+  exact missing fields и фиксируют `defaults_inserted=false`,
+  `late_history_used=false`.
+- Boundary:
+  `TRANSITION_CAUSAL_CLOCK_FEATURE_DIAGNOSTICS_V1_20260824T124649Z`.
+  Natural forward acceptance после неё `0/2`; paper activation не разрешена.
+- Server68 backup:
+  `/opt/weather-hunt/backups/transition-causal-clock-feature-diagnostics-v1-20260824T124156Z`.
+- Runtime identity `217/217 PROVEN`; Git/local/server hashes совпадают.
+- Tests: targeted `21 passed`; full `6093 passed`, `29 skipped`,
+  `180 subtests`, failures `0`.
+- Trading mutations `0`; formula, FULL/SIMPLIFIED, bucket, thresholds, sizing,
+  TP, owner, positions, cohort и PnL неизменны; live/orders/risk/Telegram off.
+- Два ранее упавших вспомогательных units (`canonical-event-ledger`,
+  `paper-evidence-health`) не смешаны с этим repair: identity closure уже
+  PROVEN, но их отдельный timeout/failed-state требует отдельного health audit.
+- Proof:
+  `docs/TRANSITION_CAUSAL_CLOCK_FEATURE_DIAGNOSTICS_V1_DALE_PROOF_2026-08-24.md`.
+
+## 2026-08-24 — Server68 health RED closure v1
+
+- Два заданных RED закрыты причинно. `core/weather_market_source_contract.py`
+  был одинаков в Git, Server68 и реально используемом runtime
+  (`73f277...e18896`), но runtime manifest содержал старый hash.
+- Перед repair создан узкий backup
+  `/opt/weather-hunt/backups/server68-health-red-closure-v1-20260824T0940Z/`;
+  штатный reconciler обновил только доказанный registry drift. Local/server
+  manifests byte-identical, manifest SHA256 `659afd...ffee1`.
+- Несвежий `PAPER_EVIDENCE_HEALTH.json` был вторичным следствием: systemd timer
+  работал, но service останавливался на failed identity stage и не доходил до
+  builder. Timestamp вручную не менялся; свежий report естественно сформирован
+  штатной службой в `2026-08-24T09:43:23.399190+00:00`.
+- После ремонта: runtime identity `215/215 PROVEN`, оба профильных services
+  exit `0`, `systemctl --failed` пуст, report содержит `21 PROVEN`,
+  `16 NO_EVIDENCE`, `0 BROKEN/RED`.
+- Общий report остаётся честным `NEEDS_EVIDENCE` из-за исследовательских
+  пробелов/storage warning; это не незакрытый целевой RED.
+- Tests: targeted `73 passed`; full `6091 passed`, `29 skipped`,
+  `180 subtests`, failures `0`.
+- `source_first_seen_at` acceptance остаётся `0/2`, а atomic dedup между
+  refresh generations требует отдельного аудита; эти surfaces не менялись.
+- Trading mutations `0`; formula, Transition V2, FULL/SIMPLIFIED, bucket,
+  sizing, TP, owner, positions, cohort и PnL неизменны;
+  live/orders/risk/Telegram off. Activation boundary не создавалась.
+- Proof:
+  `docs/SERVER68_HEALTH_RED_CLOSURE_V1_DALE_PROOF_2026-08-24.md`.
+
+## 2026-08-24 — Repo governance repair v1
+
+- Свежий обязательный audit нашёл `29` реальных hygiene issues: `27`
+  незарегистрированных scripts и `2` постоянных контрольных отчёта в
+  generated path `reports/analysis/`.
+- Все scripts получили явные catalog rows; два доказательных разбора без
+  потери содержания перенесены в `docs/control_cases/` и добавлены в README.
+- После ремонта: `repo_hygiene_audit issues=0`, aggregate blockers `0`,
+  uncataloged scripts `0`, tracked junk `0`, unexpected root Python `0`,
+  governance gaps `0`.
+- Оставшиеся `38` review rows относятся к размеру tests/scripts/docs/packages;
+  это плановые review signals, не разрешение на массовый перенос или удаление.
+- Root/runtime code, imports, services и servers не менялись; activation
+  boundary не создавалась. Trading mutations `0`; formula, bucket, sizing,
+  TP, owner, positions, cohort и PnL неизменны; live/orders/risk/Telegram off.
+- Proof: `docs/REPO_GOVERNANCE_REPAIR_V1_2026-08-24.md`.
+
+## 2026-08-24 — Server68 → Git runtime identity reconcile v1
+
+- Последние `11` runtime hash mismatches разобраны по exact server/local diff.
+  Причина была обратной ожидаемой: Server68 содержал более новые safety fixes,
+  а Git — старые варианты файлов.
+- Exact активные Server68 версии синхронизированы обратно в Git; server files,
+  units и state не менялись, рестартов не было.
+- В Git теперь сохранены `--closeout-only` старых labs, source-authority
+  fail-closed, blocked admissions, settlement refresh, WeatherBuck terminal
+  close/compaction, WU bounded ceiling `12` + fair priority rotation и
+  проверенный forward-cohort timeout.
+- Профильный suite: `303 passed`. Полный suite: `6091 passed`, `29 skipped`,
+  `180 subtests`, failures `0`. Runtime dependency closure полностью зелёный.
+- Backup старых локальных копий:
+  `/private/tmp/polymeteo-local-runtime-drift-before-reconcile-20260824T0810Z.tar.gz`,
+  sha256 `030ea47d597297641200b38e0db03fbc800f06d362a359db0ae85a909008ecc5`.
+- Activation boundary не создавалась: runtime identity не менялась. Trading
+  mutations `0`; formula, FULL/SIMPLIFIED, bucket, sizing, TP, owner,
+  positions, cohort и PnL неизменны; live/orders/risk/Telegram выключены.
+- Proof:
+  `docs/SERVER68_TO_GIT_RUNTIME_IDENTITY_RECONCILE_V1_DALE_PROOF_2026-08-24.md`.
+
+## 2026-08-24 — Persistence checkpoint v1
+
+- Большой согласованный Transition V2 package больше не хранится только в
+  dirty worktree: `262` файла зафиксированы commit
+  `db4afaa3b7f28b119e0db34de006d65156c3cd86`.
+- До staging созданы tar snapshot и binary patch в `/private/tmp` с sha256,
+  перечисленными в
+  `docs/PERSISTENCE_CHECKPOINT_V1_DALE_PROOF_2026-08-24.md`.
+- Runtime/generated roots, journals, databases, outputs, archives и явные
+  secrets в commit не включены.
+- Targeted critical scope: `89 passed`. Full suite: `6090 passed`,
+  `29 skipped`, `180 subtests`, один честный runtime hash-closure failure.
+- Причина единственного failure: `11` локальных файлов новее установленной
+  Server68 версии, а manifests правильно фиксируют активные server hashes.
+  Их нельзя подгонять под local без отдельной deployment boundary.
+- Server68 и Server174 не переключались; trading mutations `0`; formula,
+  FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort и PnL не
+  менялись; live/orders/risk/Telegram выключены.
+- Persistence gate закрыт: proof/handoff закоммичены, ветка отправлена в
+  origin, полный Git bundle создан и проверен. Отдельно затем решить судьбу
+  `11` runtime identity mismatches через backup/canary, не смешивая с checkpoint.
+
+## 2026-08-24 — Pending exact claim reschedule v1
+
+- Второй latency defect доказан отдельно от clock precision: если reached
+  claim появлялся во время active ladder run, `systemctl start` был no-op, а
+  одноразовый claim больше не ставил свежий generation в очередь.
+- Exact неизменный pending claim теперь повторно запрашивает тот же ladder на
+  следующих executor pulls, пока canonical high-water не догнал источник.
+  Изменение station/date/observation/clocks/previous/new max fail-closed.
+- Boundary: `PENDING_EXACT_CLAIM_RESCHEDULE_V1_20260824T072742Z`.
+- Backup:
+  `/opt/weather-hunt/backups/pending-claim-reschedule-v1-20260824T072720Z`.
+- Targeted trigger+clock+adapter+edge scope: `89 passed`.
+- Full suite: `6090 passed`, `29 skipped`, `180 subtests`; один общий
+  hash-closure failure относится к другим ранее изменённым файлам dirty package.
+- Natural post-boundary source-trigger acceptance: `0/2`; требуется два новых
+  independent station-day. Первый FACT exact-book после clock boundary принят,
+  но занял около 6m33s и не относится к NOAA pending-claim trigger.
+- Trading mutations `0`; formula, FULL/SIMPLIFIED, bucket, sizing, TP, owner,
+  positions, cohort, PnL, live/orders/risk/Telegram не менялись.
+- Proof:
+  `docs/PENDING_EXACT_CLAIM_RESCHEDULE_V1_DALE_PROOF_2026-08-24.md`.
+
+## 2026-08-24 — Causal book clock precision v1
+
+- Fresh LLBG/ZGGG/ZHHH/ZUUU показали повтор
+  `CAUSAL_MARKET_CLOCK_INVALID` после прошлой boundary.
+- Root cause доказан: ladder collector обрезал client request/receive clocks до
+  seconds, при том что Polymarket book timestamp имеет milliseconds. Это
+  создавало ложное `snapshot > received` внутри одной секунды.
+- `work/capture_temperature_ladder_books.py` теперь сохраняет microseconds для
+  causal request/receive/capture clocks. Validator и causal boundary не
+  ослаблялись.
+- Boundary: `CAUSAL_BOOK_CLOCK_PRECISION_V1_20260824T072031Z`.
+- Backup:
+  `/opt/weather-hunt/backups/causal-clock-precision-v1-20260824T071601Z`.
+- Первый новый ladder capture сохранил точные часы (`07:20:43.736393Z` →
+  `07:20:46.266774Z`); trading mutations `0`.
+- Targeted clock/adapter/edge scope: `78 passed`. Full suite: `6088 passed`,
+  `29 skipped`, `180 subtests`; один общий hash-closure failure относится к
+  другим ранее изменённым файлам большого dirty package.
+- Full post-boundary reached-chain acceptance пока `0/2`: новых reached событий
+  после boundary ещё нет. Старые LLBG/UUWW показали отдельную очередь 10–31
+  минут, поэтому latency gate `<=5m` пока не закрыт.
+- Official RKPK/Пусан 2026-08-24: `NO_EVIDENCE`; 34→35 ещё нельзя размечать как
+  официальный negative.
+- Formula, FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort, PnL,
+  live/orders/risk/Telegram не менялись.
+- Proof:
+  `docs/CAUSAL_BOOK_CLOCK_PRECISION_V1_DALE_PROOF_2026-08-24.md`.
+- Next separate boundary: устранить race, когда reached-trigger попадает в уже
+  работающий ladder и следующий свежий generation ждёт timer; затем получить
+  два independent station-day end-to-end `<=5m`.
+
+## 2026-08-24 — Source trigger pre-ladder causal carry v1
+
+- Fresh UUWW 14→15°C доказал ordering defect: trigger запускал ladder, ladder
+  обновлял canonical high-water, после чего source bridge видел равные значения
+  и терял уже доказанный переход до atomic request.
+- Trigger claim-state v2 теперь сохраняет полный pre-ladder causal comparison;
+  bridge принимает его только по exact station/date/observation/temperature/
+  clocks. Nearest/late/future fallback отсутствует.
+- Boundary:
+  `SOURCE_TRIGGER_PRE_LADDER_CAUSAL_CARRY_V1_20260824T054900Z`.
+  Старые LTFM/UUWW не переписаны и не считаются forward proof.
+- Server68 backup:
+  `/opt/weather-hunt/backups/source-trigger-causal-carry-v1-20260824T0549Z`.
+- Targeted chain suite: `52 passed`. Full suite: `6086 passed, 29 skipped,
+  180 subtests`, один pre-existing local dirty-package hash-closure failure.
+- Server68: runtime identity `215/215 PROVEN`, canonical topology `119/119`,
+  archive timer active/result success; disk `79%` / около `17 GiB` free.
+  Deadman остаётся warning из-за projected UTC-midnight usage около `89.4%`.
+- Server174 executor active, restart count `0`, process swap `0`.
+- Strict natural acceptance после boundary: `0/2`; общий verdict `PARTIAL`.
+- Formula, FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort, PnL,
+  live/orders/risk/Telegram не менялись.
+- Proof:
+  `docs/SOURCE_TRIGGER_PRE_LADDER_CAUSAL_CARRY_V1_DALE_PROOF_2026-08-24.md`.
+- Next gate: два новых independent station-day с source first-seen → claim v2
+  → atomic → Transition V2 + exact causal book не более чем за 5 минут.
+
+## 2026-08-23 — Transition V2 frozen probability/economic checkpoint v1
+
+- Собран воспроизводимый read-only checkpoint по cutoff
+  `2026-08-23T03:55:42.197756Z`, id
+  `730e275e8bd99adbb34b20d345ef6487d2c063e96aa04e83204aae6b74d3cad9`.
+- Покрытие: `294` official-labelled перехода / `57` independent station-day;
+  `199` accepted causal books; их official intersection — `43` перехода /
+  `12` station-day. Все экономические строки пока относятся только к одному
+  календарному дню, поэтому статус честно `WAIT_FOR_EVIDENCE`.
+- FULL и SIMPLIFIED оценены раздельно. На всей official-выборке FULL Brier
+  `0.15884`, SIMPLIFIED `0.15994`; Promotion не разрешён. Текущий
+  walk-forward Platt-калибратор Brier не улучшил и остаётся research-only.
+- Counterfactual economics больше не удваивает одну observation и отдельно
+  показывает неперекрывающийся срез «первое eligible событие на station-day».
+  Он положительный для обеих линий, но не является paper/official PnL и не
+  доказывает прибыль из-за `12` station-day на одной дате.
+- Component latency для `123` строк с полными часами: median `24.65s`, p90
+  `87.54s`, max `222.94s`, то есть transition → ready остаётся ≤5 минут.
+- Targeted calibration/frozen-report suite: `20 passed`. Full suite:
+  `6061 passed, 29 skipped, 180 subtests`, один pre-existing runtime
+  hash-closure failure (`11` local file/manifest mismatches); манифесты не
+  подгонялись без отдельной Server68 identity boundary. Causal boundary
+  теперь применяется до collapse ревизий; поздняя ревизия не может скрыть
+  допустимую раннюю строку.
+- Runtime не менялся: Canary `VALIDATED`, economic action `NONE`, все trading
+  mutation counters `0`; новая activation boundary не создавалась.
+- Proof: `docs/TRANSITION_V2_FROZEN_CHECKPOINT_V1_DALE_PROOF_2026-08-23.md`.
+  Machine report: `docs/TRANSITION_V2_FROZEN_CHECKPOINT_2026-08-23.json`.
+- Следующий gate: неизменное forward-наблюдение до минимум `20` независимых
+  causal-executable official station-day на нескольких календарных датах,
+  затем тот же frozen report. Формулы, threshold, sizing, TP и owner не менять.
+
+## 2026-08-23 — overnight archive + transient health closure
+
+- Два pre-day хвоста закрыты без изменения кода и торговых контрактов.
+- Verified journal archive штатно обработал `6` закрытых файлов: source bytes
+  `10,417,803,842`, saved bytes `9,490,852,963`, errors `0`, retry/outbox
+  pending `0`. Закрытый ladder journal `books_2026-08-22.jsonl` перенесён в
+  `archive/cold/temperature_ladder_books/2026/08/books_2026-08-22.jsonl.gz`;
+  `gzip -t` прошёл, горячий исходник отсутствует. Disk Server68 восстановился
+  с `87%` до `76%` / около `19 GiB` свободно.
+- Ночной `weather-hunt-healthcheck` временно видел старое поколение airport
+  transition с `station_specific_calibration_compatibility=BROKEN`. Свежий
+  штатный board сохранил MPMG как честное `NO_EVIDENCE`
+  (`station_calibration_missing`), а не как доказанную калибровку. Итоговый
+  `PAPER_EVIDENCE_HEALTH` — `NEEDS_EVIDENCE`, broken checks `0`; healthcheck
+  снова `Result=success`, `ExecMainStatus=0`.
+- Validator не ослаблялся, MPMG не был искусственно повышен до PROVEN.
+  Targeted archive + paper-health suite: `92 passed`.
+- Formula, FULL/SIMPLIFIED, bucket, threshold, sizing, TP, owner, positions,
+  cohort и PnL не менялись; live/orders/risk/Telegram выключены.
+
+## 2026-08-22 — pre-day full-system audit
+
+- Выполнена полная read-only сверка Git/runtime, обоих серверов, source →
+  reached → atomic → Transition V2 → edge, economic owners, старых labs,
+  outcome labels, CPU/RAM/swap/disk и safety flags.
+- Transition V2: `427` paired observations / `854` probability outputs;
+  outcomes: `199` labelled transitions на `43` independent station-day.
+  FULL_CONTROL пока немного лучше SIMPLIFIED_SHADOW, но promotion запрещён.
+- Canary 1: `18/18 PROVEN`, diagnostics `[]`, economic actions `0`, trading
+  mutations `0`. Incremental edge natural canary KSEA/KATL: `2/2 VALIDATED`.
+- Strategy arbiter новых economic entries не создаёт; текущие 3 сигнала имеют
+  `observation_only`. Operator portfolio `new_actions=0`. Старые позиции
+  сохранены для отдельного closeout.
+- Server68: failed `0`, disk `84%` / free `13 GiB`, available RAM `~2.9 GiB`,
+  swap `~67 MiB`; текущая дневная ladder book сохраняется до естественного UTC
+  rollover и verified archive. Server174: failed `0`, disk `65%`, available RAM
+  `~2.5 GiB`, swap `~96 MiB`; свежего доказательства зависания/утечки нет.
+- Edge Receipt `21` unique errors относятся к двум известным evidence-классам:
+  pre-repair ZHHH incomplete bundles и HKO pending source-day epoch. Они
+  fail-open и не блокируют paper. Новых ZHHH ошибок после source repair нет.
+- Ничего не удалялось и не отключалось: у больших journals есть consumer/archive
+  contract, labs уже observation-only, old positions должны закрываться честно.
+- Focused pre-day suite: `145 passed`; runtime identity PROVEN; topology
+  `119/119 PROVEN`; failed units на обоих серверах `0`.
+- Полный отчёт и Dale Proof:
+  `docs/PRE_DAY_SYSTEM_AUDIT_2026-08-22.md`.
+- Следующий gate: естественный UTC rollover + verified archive, затем только
+  новые official outcomes. Формулу, bucket, threshold, sizing, TP и owner не
+  менять без отдельной модельной boundary.
+
+## 2026-08-22 — Fast source identity + terminal market topology v1
+
+- Оперативный WU-поток теперь отделён от settlement identity: ZGSZ обязан
+  доказать exact observation id `45035`; OPKC сохраняется как raw observation,
+  но из-за официального конфликта OPMR/OPKC не может создать causal reached.
+- Downstream atomic повторно проверяет registry и не доверяет одному upstream
+  флагу. Причины `source_identity_conflict` и
+  `source_identity_not_proven` видимы; первый/последний/nearest fallback
+  запрещён.
+- Terminal market topology теперь допускает отсутствующую hotter role только
+  при явных `market_unavailable_roles` и `market_bucket_not_listed`. Скрыто
+  отсутствующая роль остаётся `NO_EVIDENCE`.
+- Раздельные Server68 boundaries:
+  - `server68-fast-source-identity-fail-closed-v1-20260822T192504Z`;
+  - `server68-terminal-market-topology-v1-20260822T192754Z`.
+- Два server canary на каждый контракт прошли; после границ оба штатных
+  observer run завершились `Result=success`, `ExecMainStatus=0`. Естественные
+  новые события именно этих классов ещё не наблюдались, поэтому общий Dale
+  verdict `PARTIAL`, а не полный forward `PROVEN`.
+- Runtime code identity `214/214 PROVEN`, canonical entrypoints `119/119`
+  hash-matched, итоговый topology `PROVEN`, failed units `0`. Отдельный
+  pre-existing WeatherBuck timeout не повторился: следующий штатный
+  `--closeout-only` цикл завершился success примерно за 88 секунд; код и
+  timeout не менялись.
+- Formula, FULL/SIMPLIFIED, remaining heat, bucket selection, sizing, owner,
+  replacement, TP, positions, cohort и PnL не менялись; live/orders/risk/
+  Telegram выключены.
+- Backups:
+  - `/opt/weather-hunt/backups/fast-source-identity-fail-closed-v1-20260822T192504Z`;
+  - `/opt/weather-hunt/backups/terminal-market-topology-v1-20260822T192754Z`.
+- Proof:
+  `docs/FAST_SOURCE_IDENTITY_AND_TERMINAL_TOPOLOGY_V1_DALE_PROOF_2026-08-22.md`.
+
+## 2026-08-22 — Transition V2 value policy frozen; natural Canary 1 collecting
+
+- Frozen read-only value contract:
+  `TRANSITION_V2_STRICT_POSITIVE_NET_VALUE_V1`, boundary
+  `2026-08-22T18:28:00Z`. Formula is deliberately untuned:
+  `calibrated P(next) - causal executable VWAP - fee/share > 0`.
+  FULL_CONTROL and SIMPLIFIED_SHADOW are evaluated separately and are never
+  summed. A pass/reject is observation only and creates no position.
+- Explicit heating can no longer be asserted by the caller alone. The Weather
+  Decision Object now requires a proven same-row running-maximum advance from
+  `previous_reached_value` to `reached_value`, with frozen request provenance.
+- Added separate resource-bounded Server68 observer
+  `weather-transition-v2-canary1-observer-v1.{path,timer,service}`. It reads the
+  paired shadow journal and exact atomic bundle, writes only weather decisions,
+  Canary cards and a report, and has no owner, paper-entry, order, risk or
+  Telegram authority.
+- The first post-value-boundary card exposed a real validator defect: a `$1`
+  fill with only `3.448` shares was accepted despite the saved venue minimum of
+  `5`. It is retained as a superseded v1 journal row and is not counted.
+  Execution proof now requires
+  `venue minimum AND ($1 notional OR 6 internal-safe shares)` and consumes the
+  same causal ask ladder to find the smallest executable normalized size.
+- Corrected forward collection boundary:
+  `TRANSITION_V2_CANARY1_VENUE_MINIMUM_FORWARD_20260822T183857Z` at
+  `18:38:57Z`. Historical and superseded-schema cards are not counted. At
+  `18:46:02Z` there was no new post-repair reached receipt, so honest status is
+  `WAITING_NATURAL_EVENT`, `0` current-schema proven cards,
+  `trading_mutations=0`.
+- First service start exposed one missing deployed read-only fee-contract file;
+  after installing that declared dependency the one-shot completed with
+  `Result=success`, while path and timer remained active. No trading service
+  was restarted.
+- Targeted feature scope `21 passed`; final feature + runtime-manifest scope
+  `67 passed`; full suite `6052 passed, 29 skipped, 180 subtests`.
+  Server68 after the final manifest reconciliation: canonical entrypoints
+  `119/119`, runtime code identity `214/214 PROVEN`, failed units `0`; disk
+  83%, available RAM about 2926 MB, swap used 57 MB.
+- Runtime registration was intentionally repaired from the pre-install backup
+  after a stale whole-manifest copy briefly contradicted the active release.
+  The final server manifests were rebuilt only from fresh measured identities
+  and synchronized back to the local package; no trading unit was restarted.
+- Backup:
+  `/opt/weather-hunt/backups/transition-v2-canary1-value-20260822T183300Z`.
+  Rollback: disable only the new path/timer, remove the new unit files/code and
+  restore the registry from `transition_trading_v2_shadow_model_registry_v1.json.before`.
+- Dale Proof:
+  `docs/TRANSITION_V2_VALUE_POLICY_NATURAL_CANARY1_DALE_PROOF_2026-08-22.md`.
+- Next decisive evidence: first natural post-`18:38:57Z` reached event must
+  produce one `PROVEN` card through source → heating → reached → P(next) →
+  exact-next book → execution → fee → value. Do not activate V2 or modify the
+  model while status remains waiting.
+
+## 2026-08-22 — OPKC upstream settlement contradiction contained
+
+- Fresh official evidence confirms the Karachi template names `Masroor
+  Airbase` in rules but links Weather Underground `/OPKC`; authoritative
+  aviation identities are `OPMR / Masroor` and `OPKC / Jinnah International`.
+- The rule-side identity can no longer inherit `OPKC` from the contradictory
+  URL. Output now preserves `declared_station_code=OPMR` separately from
+  `resolution_url_station_code=OPKC` and records a structured
+  `RULES_STATION_VS_RESOLUTION_URL_STATION` conflict.
+- Automatic outcome attribution, causal-training eligibility and nearest-book
+  fallback are explicitly forbidden pending upstream clarification.
+  Operational OPKC weather remains observation-only and cannot hide the
+  conflict.
+- Frozen-47 remains intentionally `46 MATCH / 1 MISMATCH`; no historical row
+  was promoted or rewritten. Targeted settlement identity/parity suite:
+  `31 passed`; full suite: `6046 passed, 29 skipped, 180 subtests`.
+- Local only: deployment/restart/boundary `0`; model, bucket, sizing, owner,
+  TP, positions, cohort and PnL unchanged; live/orders/risk/Telegram off.
+- Proof:
+  `docs/OPKC_UPSTREAM_SETTLEMENT_CONTRACT_CONTRADICTION_V1_2026-08-22.md`.
+
+## 2026-08-22 — Settlement Source Parity v1 local audit
+
+- Добавлен отдельный read-only аудит полного оперативного ряда против
+  finalized closeout по exact `station + local_date + unit`; nearby/future
+  fallback запрещён.
+- Архивные comparable rows: `53/53 PROVEN_MATCH`, `0 mismatch` — EDDM 13/13,
+  EFHK 13/13, EPWA 13/13, ZSPD 14/14. Ещё 24 старых дня честно имеют
+  `NO_OPERATIONAL_EVIDENCE` и не входят в доказательный знаменатель.
+- 22 августа: ZSPD `31°C → 31°C` доказан; EDDM 21°C, EFHK 18°C и EPWA 23°C
+  имеют полные оперативные ряды, но остаются `WAITING_FINALIZED` до местного
+  rollover/D+1, с D+2 как backstop.
+- Никакой gate не снимается автоматически: `automatic_gate_changes=0`,
+  `decision_influence=false`. Targeted parity/identity/intraday/closeout suite:
+  `135 passed`; final full suite: `6044 passed, 29 skipped, 180 subtests`.
+- Local only: deployment/restart/boundary `0`; model/trading/PnL unchanged;
+  live/orders/risk/Telegram remain off. Proof:
+  `docs/SETTLEMENT_SOURCE_PARITY_V1_DALE_PROOF_2026-08-22.md`.
+
+## 2026-08-22 — Settlement Source Event Overlay v1
+
+- Frozen-47 local identity improved from `10 MATCH / 1 MISMATCH / 36
+  UNPROVEN` to `46 MATCH / 1 MISMATCH / 0 UNPROVEN` using only exact official
+  22 August event rows.
+- NOAA/HKO URL-in-rules and `site=` identity are preserved; saved declared
+  station code/name flow downstream without reparsing. KHOU and MPMG no longer
+  lose their names at `William P.` / `Marcos A.`.
+- Incomplete or duplicate official rows cannot mask a proven contract or use
+  first/last wins. OPKC remains the only identity `MISMATCH`.
+- Settlement identity and operational-to-finalized parity are now separate.
+  EDDM, EFHK, EPWA and ZSPD have exact identity `MATCH`, but their independent
+  parity status remains `UNPROVEN` and still makes `decision_ready=false` with
+  `OPERATIONAL_SETTLEMENT_PARITY_UNPROVEN`. This preserves the safety gate
+  without misclassifying a proven official station identity.
+- A transient `49/49 event_missing` fetch exposed destructive report
+  publication. Writes are now atomic; all-missing candidates are rejected and
+  cannot replace the last good snapshot; the previous JSON is retained.
+- Fresh official audit recovered to `49/49 match`, `0 missing`, publication
+  `PUBLISHED`. Targeted settlement/source tests: `31 passed`; final full suite:
+  `6036 passed, 29 skipped, 180 subtests`.
+- Local only: deployment/restart/boundary `0`; trading/model/PnL unchanged;
+  live/orders/risk/Telegram remain off. Proof:
+  `docs/SETTLEMENT_SOURCE_EVENT_OVERLAY_V1_DALE_PROOF_2026-08-22.md`.
+
+## 2026-08-22 — Server68 runtime health manifest reconcile v1
+
+- Three failed units were one cascade: stale runtime manifests broke paper
+  evidence health, which left `PAPER_EVIDENCE_HEALTH.json` stale and then
+  tripped freshness/dead-man.
+- Fresh audit accepted only measured `source == installed` identities. A new
+  overlap guard also requires both manifests to freeze the same hash.
+- After repair: code identity `203/203 PROVEN`; topology `118 matched`,
+  `0 mismatch`, `0 unregistered`, `BROKEN=0`; paper health
+  `NEEDS_EVIDENCE` with `BROKEN=0`; dead-man `PROVEN`, alert closed; failed
+  units `0`.
+- Boundary: `server68-health-manifest-reconcile-v1-20260822T174101Z`;
+  backup:
+  `/opt/weather-hunt/backups/health-manifest-reconcile-v1-20260822T173815Z`.
+- No trading service restart and no model/trading/PnL changes. Proof:
+  `docs/SERVER68_RUNTIME_HEALTH_MANIFEST_RECONCILE_V1_DALE_PROOF_2026-08-22.md`.
+- Targeted reconcile/runtime closure `12 passed`; final full suite
+  `6027 passed, 29 skipped, 180 subtests`.
+
+## 2026-08-22 — FACT, ZSQD and Paris exact settlement identities
+
+- Fresh read-only Polymarket rules for 22 Aug explicitly name Cape Town
+  International Airport (`FACT`), Qingdao Jiaodong International Airport
+  (`ZSQD`) and Paris-Le Bourget Airport (`LFPB`), and their exact WU URLs end
+  in the same station codes.
+- These three rows now become `MATCH` only through event-specific contracts;
+  operational weather/config alone still cannot prove settlement identity.
+- Frozen-47 local audit improved to `10 MATCH`, `1 MISMATCH`, `36 UNPROVEN`.
+  OPKC remains fail-closed; LFPG is not accepted for the LFPB event and remains
+  a separate per-event Paris route.
+- Targeted settlement tests: `15 passed`. Local patch only; deployment,
+  restart and activation boundary `0`. Trading/model/PnL unchanged.
+
+## 2026-08-22 — Transition Edge incremental runtime repair v1
+
+- Repeated three-minute timeout was caused by about `27 CPU-seconds` of
+  repeated archive/bundle work under `CPUQuota=15%`, not by RAM or a hung
+  network call.
+- Completed immutable atomic bundles are no longer reopened every five
+  minutes; only physically missing bundles remain retryable. Append-only
+  journals are loaded once, and the unused later-market journal is not read or
+  used as fallback.
+- Server68 service canary completed `success` in about `76s` wall / `11.40s`
+  CPU instead of timing out at `180s`; accepted edge observations caught up
+  from `37` to `108`.
+- Boundary:
+  `server68-transition-edge-incremental-v1-20260822T172603Z`; backup:
+  `/opt/weather-hunt/backups/transition-edge-incremental-v1-20260822T172603Z`.
+- Targeted Edge `27 passed`; final full suite after both manifest identities
+  were reconciled: `6025 passed, 29 skipped, 180 subtests`.
+- Natural forward acceptance after this boundary is `2/2` (`PROVEN`) and the
+  canary state now contains five independent station-days. Required cases are
+  KSEA (decision `17:28:52Z`, receipt `17:28:59.116127Z`) and KATL (decision
+  `17:34:16Z`, receipt `17:34:24.114515Z`); all mutation counters are zero.
+  Model/trading mutations `0`; live/orders/risk/Telegram remain off.
+- Proof:
+  `docs/TRANSITION_EDGE_INCREMENTAL_RUNTIME_REPAIR_V1_2026-08-22.md`.
+
+## 2026-08-22 — Karachi settlement contradiction made explicit
+
+- OPKC remains fail-closed: the rules name `Masroor Airbase`, while the exact
+  Weather Underground URL ends in `OPKC` and represents `Jinnah International
+  Airport`. The repair does not choose either side automatically.
+- The event contract now preserves a structured conflict with both station
+  names, the URL station code and `automatic_resolution_forbidden=true`.
+- Operational weather can still be observed, but cannot make settlement or
+  decision readiness true while this contradiction exists.
+- Frozen-47 result is intentionally unchanged: `7 MATCH`, `1 MISMATCH`,
+  `39 UNPROVEN`. Targeted settlement tests: `20 passed`.
+- Local patch only. Runtime, model, probabilities, positions, owner, sizing,
+  TP and PnL were not changed; live/orders/risk/Telegram remain off.
+
+## 2026-08-22 — Settlement Source Identity v1 local patch
+
+- Добавлен локальный event-specific settlement contract: exact event
+  `resolutionSource`, declared station code/name, table/field, precision,
+  finalization, fetched clock и contract hash. Глобальный city path больше не
+  считается достаточным доказательством.
+- Разделены operational, settlement identity, settlement finalization и
+  decision readiness. Live weather без passport даёт
+  `OPERATIONAL_SOURCE_ONLY`, а не ready.
+- Shenzhen: settlement остаётся `ZGSZ / Shenzhen Bao'an`; `45035 / Lau Fau
+  Shan` только backend proxy и требует page-parity proof. METAR 33 не заменяет
+  finalized WU 32.
+- Hong Kong: HKO — единственная settlement identity; `HONG` признан старым
+  word-parser artifact и получает migration status без silent alias; VHHH
+  остаётся operational context.
+- FACT/ZSQD fail-closed; Paris LFPG/LFPB routed per event; Karachi Masroor vs
+  OPKC закрыт `OFFICIAL_SOURCE_CONTRADICTION`; exact path drift покрыт.
+- Frozen-47 audit: `7 MATCH`, `1 MISMATCH`, `39 UNPROVEN`, missing rows `0`.
+  Current topology содержит ещё KAUS/KDAL; исключение из frozen-47 отмечено
+  явно и тестируется.
+- Targeted `23 passed`, финальный targeted `19 passed`; финальный full
+  `6021 passed, 29 skipped, 180 subtests`.
+- Patch локальный: deployment/restart/boundary `0`. Model, probabilities,
+  positions, PnL, live/risk/orders/Telegram не менялись.
+- Proof: `docs/SETTLEMENT_SOURCE_IDENTITY_V1_LOCAL_PROOF_2026-08-22.md`.
+
+## 2026-08-22 — Atomic causal book link v1
+
+- Найдена точная причина Wellington-типа `causal book missing`: причинный
+  YES16 book уже лежал в atomic bundle, но edge projection читала отдельный
+  поздний market journal и не вызывала atomic adapter.
+- Введена строгая связь `station + local_date + generation + token` и lineage
+  `reached_event_id → atomic_capture_id → book_hash →
+  transition_evaluation_id`. Nearest/later/other-token fallback запрещён.
+- Downstream получает исходные bid/ask ladders, depth, min order, tick,
+  timestamp, hash и age. Несовпадения дают отдельные диагностические причины,
+  executable edge из другого стакана не рассчитывается.
+- Read-only Wellington replay сохранил исходные token, timestamp и
+  `4f51be9deac1589e897c3f66a858fcccb8434c29`; edge больше не missing. Это
+  diagnostic proof, не forward-case.
+- Full suite текущего дерева: `6008 passed, 29 skipped, 180 subtests`.
+- Server68 boundary:
+  `server68-atomic-causal-book-link-v1-20260822T111650Z` at
+  `2026-08-22T11:16:50Z`; backup:
+  `/opt/weather-hunt/backups/atomic-causal-book-link-v1-20260822T111617Z`.
+- Forward acceptance пока `0/2`; старые случаи не засчитываются и не
+  переписываются. Итоговый verdict `PARTIAL` до двух новых natural reached
+  station-day.
+- Formula, FULL/SIMPLIFIED, bucket, thresholds, sizing, TP, owner,
+  paper-entry, positions, cohort и PnL не менялись; live/orders/risk/Telegram
+  выключены.
+- Proof:
+  `docs/ATOMIC_CAUSAL_BOOK_LINK_V1_DALE_PROOF_2026-08-22.md`.
+
+## 2026-08-22 — literal EARLY_FORECAST_VALUE economic freeze v1
+
+- Найдена точная дыра широкого early freeze: производные ранние стратегии были
+  отключены экономически, но буквальный `EARLY_FORECAST_VALUE` продолжал
+  создавать legacy paper positions.
+- Буквальный идентификатор добавлен в существующую owner boundary. Погода,
+  probability surface, token/book и возможные MFE/TP остаются видимыми;
+  новые position/owner/action запрещены с причиной
+  `early_forecast_value_economic_entry_disabled`.
+- Старые позиции не переписаны: production canary сохранил active `137`,
+  closed `479`, cash `$16.66647806`, realized paper PnL `$19.96064811` и все
+  position IDs; new actions `0`, disabled early cards `94`.
+- Boundary:
+  `server68-early-forecast-literal-freeze-v1-20260822T110040Z`; backup:
+  `/opt/weather-hunt/backups/early-forecast-literal-freeze-v1-20260822T1100Z`.
+- Runtime identity `203/203 PROVEN`; targeted `81 passed`; full
+  `6005 passed, 29 skipped, 180 subtests` и один несвязанный time-sensitive
+  failure в calibration market capture.
+- Технический freeze `PROVEN`; natural forward acceptance `0/2`, старые
+  карточки 22 августа не засчитываются.
+- Formula, FULL/SIMPLIFIED, bucket, sizing, TP, остальные owners, cohort и PnL
+  не менялись; live/orders/risk/Telegram выключены.
+- Proof:
+  `docs/EARLY_FORECAST_LITERAL_ECONOMIC_FREEZE_V1_DALE_PROOF_2026-08-22.md`.
+
+## 2026-08-22 — Polymeteo Weak-Link Repair V1
+
+- Найдены и минимально исправлены технические разрывы в read-only цепочке
+  `reached → FULL/SIMPLIFIED → post-decision CLOB → executable edge`.
+- CLOB evidence теперь сохраняет и проверяет bid/ask/depth, min order, tick,
+  request/receive clocks, token asset и market condition; значения не
+  угадываются.
+- WAITING получает append-only revision при появлении причинного стакана;
+  неизменный архив пропускается и не должен задерживать свежую карточку.
+- CLOB venue timestamp отделён от наших request/receive clocks. Edge ready time
+  больше не наследуется от probability observer.
+- `transition_to_ready > 300s` получает отдельный видимый rejection и не
+  засчитывается как natural canary.
+- Server68 wall time: старый run около `131s`, финальный fresh-first run
+  `72.40s`. Два pre-boundary события имели `28.275015s` и `222.941513s`, но в
+  новый canary не засчитываются.
+- Финальная edge boundary:
+  `server68-weak-link-edge-fresh-first-v1-20260822T083630Z`; canary `0/2`.
+  Market identity имеет отдельную boundary `2026-08-22T08:21:00Z`.
+- Backup:
+  `/opt/weather-hunt/backups/weak-link-repair-v1-20260822T081950Z`.
+- Targeted final slice `25 passed`; cumulative targeted `85 passed`; full suite
+  `6000 passed, 29 skipped, 180 subtests`. Runtime identity `203/203 PROVEN`,
+  topology PROVEN, failed units `0`.
+- Server68: disk `77%`, RAM available `2.7 GiB`, swap used `67 MiB`.
+- FULL/SIMPLIFIED, formula, bucket, thresholds, sizing, TP, owner, positions,
+  cohort и PnL не менялись. Trading mutations `0`; live/orders/risk/Telegram
+  выключены.
+- Verdict `NEEDS_EVIDENCE`: нужны две новые независимые natural canary после
+  финальной boundary.
+- Proof:
+  `docs/POLYMETEO_WEAK_LINK_REPAIR_V1_DALE_PROOF_2026-08-22.md`.
+
+## 2026-08-22 — Transition Calibration & Market Edge V1 read-only runtime
+
+- На Server68 установлен только read-only контур: отдельный GET-only
+  post-decision market capture и отдельная edge/latency/economics projection.
+- Раздельные boundaries: market `2026-08-22T07:43:30Z`, edge
+  `2026-08-22T07:43:31Z`. Старые случаи не засчитываются в canary.
+- Atomic book нельзя использовать как post-decision: LTAC доказал, что book
+  request был раньше финального probability decision. Поэтому создан отдельный
+  запрос после решения с max latency 300s и max 3 attempts.
+- EHAM дал первый настоящий post-decision two-sided book (bid 4c / ask 6c),
+  но старый fetch потерял `min_order_size`/`tick_size`. Официальный CLOB ответ
+  содержит `5` и `0.01`; fetcher теперь сохраняет их forward-only.
+- Canary logic отделяет внешние конкурентные обновления старого owner от
+  собственного влияния. Systemd разрешает worker писать только в
+  `transition_calibration_edge_v1`; pending evidence больше не называется
+  failed.
+- Последний законченный projection: 524 receipts; 300 REJECTED, 2 INVALID,
+  222 WAITING; 3 pending natural events, failed `0`, validated canary `0/2`.
+- Runtime identity `203/203 PROVEN`; topology `109/109 PROVEN`; failed units
+  `0`; full suite `5995 passed, 29 skipped, 180 subtests`.
+- Backups:
+  - `/opt/weather-hunt/backups/transition-calibration-edge-v1-20260822T074000Z`;
+  - `/opt/weather-hunt/backups/transition-calibration-boundaries-v1-20260822T074400Z`;
+  - `/opt/weather-hunt/backups/transition-calibration-canary-confinement-v1-20260822T075100Z`;
+  - `/opt/weather-hunt/backups/transition-calibration-min-order-provenance-v1-20260822T075500Z`.
+- Formula, exact-next, bucket, sizing, owner, replacement, TP, cohort и PnL не
+  менялись; live/orders/risk/Telegram выключены. Следующий шаг — ждать две
+  естественные canary; paper/live/owner activation запрещена.
+- Proof:
+  `docs/TRANSITION_CALIBRATION_EDGE_V1_READ_ONLY_DEPLOYMENT_2026-08-22.md`.
+
+## 2026-08-22 — Edge Receipt v1 bounded-timeout runtime repair
+
+- Найдена точная причина периодических timeout: worker использует около
+  `2.2 CPU-seconds`; при `CPUQuota=5%` это занимает около `44–46s`, а прежний
+  `TimeoutStartSec=45` обрывал нормальное завершение.
+- Установлен узкий drop-in только с `TimeoutStartSec=90`. CPU quota `5%` и
+  MemoryMax `96 MiB` не менялись.
+- Backup:
+  `/opt/weather-hunt/backups/server68-edge-receipt-timeout-v1-20260822T071733Z`.
+- Ручной canary и следующий естественный запуск timer/path оба завершились
+  `Result=success`, `ExecMainStatus=0`; failed units после них `0`.
+- Edge Receipt остаётся read-only и fail-open:
+  `decision_influence=false`, `fail_open_for_paper_entry=true`.
+- Диск `76%`, RAM available около `2.4 GiB`, swap used около `75 MiB`.
+- Targeted `22 passed`; full suite `5986 passed, 29 skipped, 180 subtests`.
+- Formula, bucket, paper-entry, sizing, owner, replacement, TP, cohort и PnL
+  не менялись; live/orders/risk/Telegram выключены.
+- Proof: `docs/EDGE_RECEIPT_TIMEOUT_V1_DALE_PROOF_2026-08-22.md`.
+
+## 2026-08-22 — Probability Calibration & Market Edge V1: Stage 1 local proof
+
+- Построен локальный read-only контур `P(next) → station-day calibration →
+  causal market → executable VWAP → raw edge`. Он не имеет economic authority.
+- Свежий Server68 read-only rebuild: `497` probability receipts, `93`
+  размеченных наблюдения, `23` независимых station-day. Все `23/23` folds пока
+  `INSUFFICIENT_EVIDENCE`: для честного walk-forward нет 20 полностью
+  предшествующих обучающих дней. Raw вероятности сохранены без подгонки.
+- MARKET comparison пока `0/93`: существующие receipts не содержат доказанный
+  post-decision request/receive two-sided book. Все 93 строки остаются
+  `market_midpoint=null`; поздний стакан не подставлялся.
+- Найдена точная техническая потеря: сборщик стакана уже измерял
+  `request_started_at_utc`, `received_at_utc`, `request_duration_ms`, но atomic
+  probability passport отбрасывал их. Поля теперь сохраняются forward-only.
+- Новые bundle сохраняют полную outer retry lineage. Успешная повторная попытка
+  считается first valid только при полной истории предыдущих NO_EVIDENCE;
+  старые bundle без clocks/lineage остаются rejected.
+- Исторический frozen dataset на 3591 строку не найден ни локально, ни в
+  проверенном Server68 runtime; сохранились только registry hashes/models.
+  Исторический rebuild заблокирован, реконструкция из будущих данных запрещена.
+- Добавлены frozen pre-outcome `RAW_POSITIVE_EDGE` eligibility, раздельные
+  FULL/SIMPLIFIED gross hold economics, component latency и natural-canary
+  lifecycle. Unknown fee даёт `NET_ECONOMICS_UNKNOWN`; synthetic и тот же
+  station-day не закрывают Canary 2.
+- Targeted `74 passed`; runtime identity targeted `58 passed`; final full
+  `5985 passed, 29 skipped, 180 subtests`.
+- Runtime не развёртывался, сервисы не перезапускались, backup/boundary не
+  создавались. Formula, bucket, owner, sizing, TP, cohort и PnL не менялись;
+  live/orders/risk/Telegram выключены. Verdict: `WAIT_FOR_EVIDENCE`.
+- Отчёт:
+  `docs/TRANSITION_CALIBRATION_EDGE_V1_STAGE1_PROGRESS_2026-08-22.md`.
+
+## 2026-08-22 — Probability Calibration & Market Edge V1: локальный Stage 0/contract
+
+- Принято новое ТЗ `Transition V2 Probability Calibration & Market Edge V1`
+  как отдельная read-only research boundary. Экономической активации нет.
+- Зафиксирована gap-матрица: FULL/SIMPLIFIED и причинный dataset уже есть, но
+  новый contract требует station-day calibration split, обязательные времена
+  request/snapshot/receive, первый causal valid book, MARKET midpoint,
+  ask-side VWAP, доказанную fee applicability и два natural canary.
+- Добавлен локальный causal edge contract:
+  - фиксированный research size `6 shares` только для сравнения, не sizing;
+  - first-valid request после `decision_time`, max latency `300s`;
+  - exact token/station/local-date/side/bucket match;
+  - two-sided midpoint для MARKET и ask-depth VWAP для raw edge;
+  - partial fill исключается, missing min-order остаётся `WAITING`;
+  - unknown fee не превращается в zero: raw edge доступен, net edge unknown.
+- Добавлены headline probability metrics с равным суммарным весом каждого
+  station-day, fixed 10-bin ECE и deterministic cluster bootstrap по целым
+  station-day. Calibration eligibility строго `>=20` train station-days и
+  `>=5` station-days каждого outcome; иначе `RAW_AS_IDENTITY_FALLBACK`.
+- Istanbul/Milan/Munich/Busan control manifest заморожен checksum. Исторические
+  описания не выданы за raw market fixtures: первые три честно имеют
+  `BLOCKING_FIXTURE_GAP` до разрешения исходных request/receive book artifacts.
+- Важное уточнение: прежняя synthetic Canary 2 остаётся только уровнем
+  `SYNTHETIC_TESTED`. По новому ТЗ она не считается natural Canary 2 и не
+  закрывает forward proof.
+- Targeted `35 passed`; full `5956 passed, 29 skipped, 180 subtests`.
+- Runtime и серверы не менялись, backup/deployment/boundary не выполнялись.
+  Owner, positions, paper/live, orders, portfolio, sizing, TP, risk и Telegram
+  не затронуты. Текущий допустимый verdict: `WAIT_FOR_EVIDENCE`.
+- Gap matrix:
+  `docs/TRANSITION_V2_CALIBRATION_EDGE_V1_GAP_MATRIX_2026-08-22.md`.
+
+## 2026-08-22 — Transition V2 explicit heating/fee + isolated Canary 2 v1
+
+- Продолжены разделы 137–139 Master Spec без экономической активации.
+- `transition_weather_decision_v2` теперь сохраняет отдельную explicit
+  `heating_evidence_receipt` с probability output, generation, reached event,
+  dataset row и causal clocks. Canary 1 принимает heating только при полном
+  совпадении этих identity; новый максимум, прогноз или время суток сами по
+  себе не превращаются в `HEATING_CONFIRMED`.
+- Заморожен локальный forward-only execution observation contract с fee rate
+  `0.05`, унаследованным от доказанного station-jump TP contract. Комиссия
+  воспроизводимо считается из causal shares/VWAP; contract не имеет права
+  менять решение или paper-entry и не применяется к стаканам до
+  `2026-08-22T06:08:11Z`.
+- Изолированная Canary 2 `PROVEN` двумя fixture-only paths:
+  - owner → entry → executable open mark → TP25;
+  - owner → entry → mark → atomic replacement → official closeout.
+  Open mark, realized paper TP, replacement PnL и official hold PnL сохранены
+  раздельно. Один owner сохраняется через replacement.
+- Свежий Server68 snapshot: `193 paired / 386 outputs`, `81 labelled`,
+  `21 independent station-days`, `111 waiting`. Минимум `20` достигнут, но
+  прибыль этим не доказана.
+- Readiness теперь блокируют только: естественная Canary 1 с post-boundary
+  heating+fee receipt и undefined value thresholds. Canary 2, single owner,
+  TP/replacement/closeout mechanics уже `PROVEN` только в изолированной среде.
+- Targeted `53 passed`; full `5944 passed, 29 skipped, 180 subtests`.
+- Runtime не менялся, services не перезапускались, торговая activation boundary
+  не создавалась. Новые файлы локальные; natural forward proof ещё нужен.
+- Formula, P(next), exact-next, bucket, sizing, действующий owner, replacement,
+  TP, cohort и PnL не менялись; live/orders/risk/Telegram выключены.
+- Proof:
+  `docs/TRANSITION_V2_HEATING_FEE_CANARY2_V1_DALE_PROOF_2026-08-22.md`.
+
+## 2026-08-22 — Transition V2 Canary 1 + activation readiness v1
+
+- Продолжены разделы 137–139 Master Spec без перехода к активации: добавлена
+  read-only карточка Canary 1 и единый отчёт обязательных условий перед
+  будущей Canary 2/activation review.
+- Карточка проверяет цепочку source → explicit heating → reached → paired
+  P(next) → exact-next identity → causal book → исполнимость → value evidence
+  → видимый журнал/карточка. Любой пробел остаётся явным `NO_EVIDENCE`.
+- Свежий естественный пакет `EDDM|2026-08-22` доказал source, reached, обе
+  P(next), exact-next token/generation, причинный стакан и исполнимый `$1`
+  fill. Не доказаны `HEATING_CONFIRMED` и комиссия/value policy, поэтому
+  Canary 1 честно `PARTIAL`.
+- Readiness остаётся `BLOCKED`: 17 независимых закрытых station-days из 20,
+  Canary 2 отсутствует, value thresholds не заморожены, Transition V2 owner и
+  lifecycle TP/replacement/closeout ещё не доказаны.
+- По свежему натуральному пакету найден и исправлен локальный дефект
+  сравнения identity для Unicode city labels (например, flag emoji): digest
+  теперь байт-в-байт совпадает с observer. Добавлен regression test.
+- Targeted `35 passed`; full `5937 passed, 29 skipped, 180 subtests`.
+- Runtime не менялся и boundary не ставилась. Отчёт не имеет activation
+  authority; `economic_action=NONE`, `decision_influence=false`,
+  `paper_entry_allowed=false`, `owner_creation_allowed=false`.
+- Server68: disk `74%`, RAM available `2.7 GiB`, swap used `67 MiB`, failed
+  units `0`. Server174: disk `65%`, RAM available `1.5 GiB`, swap used `84 MiB`,
+  failed units `0`.
+- Formula, heating formula, exact-next, bucket, sizing, owner, replacement, TP,
+  cohort и PnL не менялись; live/orders/risk/Telegram выключены.
+- Proof:
+  `docs/TRANSITION_V2_CANARY1_ACTIVATION_READINESS_V1_DALE_PROOF_2026-08-22.md`.
+
+## 2026-08-21 — Atomic → Transition V2 event path repair v2
+
+- Разобрана задержка Милана: atomic worker сначала выбирал до четырёх старых
+  retry, поэтому свежие reached events ждали 72–100 минут; observer затем на
+  каждом запуске заново считал весь post-boundary архив.
+- Atomic ingestion теперь принимает burst до 2048 строк, хранит явную
+  `queued_requests` и выбирает fresh unattempted newest-first перед retry.
+- Отдельный `observer_trigger.json` создаётся только после durable evidence
+  bundle. Пустой atomic cycle не будит Transition V2.
+- Observer пропускает уже известные source request IDs до gzip/read/model
+  scoring. Server68 повторный run: `173 bundles`, `172 preidentified
+  duplicates`, `1 new receipt`, wall `3.23 s` вместо примерно `53 s`.
+- Event path v2 смотрит только на completed-bundle marker. Negative empty-cycle
+  canary не изменил observer report; synthetic event-path canary завершился
+  success без рестартов. Первый естественный event после path boundary ещё
+  нужен, поэтому end-to-end verdict `PARTIAL`, а не `PROVEN`.
+- Transition V2 сейчас: `85 paired scored / 170 probability outputs`, строго
+  shadow; `paper_entry_allowed=false`, `owner_creation_allowed=false`,
+  `decision_influence=false`.
+- Targeted `37 passed`; full `5930 passed, 29 skipped, 180 subtests`.
+- Runtime identity `191/191 PROVEN`, failed units `0`, atomic queue `0/0`, disk
+  `81%`, RAM available `3.1 GiB`, swap used `66 MiB`.
+- Boundaries/backups:
+  - `server68-atomic-fresh-queue-v1-20260821T183637Z` →
+    `/opt/weather-hunt/backups/atomic-fresh-queue-v1-20260821T183535Z`;
+  - `server68-atomic-observer-trigger-v1-20260821T184332Z` →
+    `/opt/weather-hunt/backups/atomic-observer-trigger-v1-20260821T184332Z`;
+  - `server68-transition-v2-observer-dedup-v1-20260821T184700Z` →
+    `/opt/weather-hunt/backups/transition-v2-observer-dedup-v1-20260821T184700Z`;
+  - `server68-transition-v2-event-path-v2-20260821T184900Z` →
+    `/opt/weather-hunt/backups/transition-v2-event-path-v2-20260821T184900Z`.
+- Formula, exact-next, bucket, sizing, owner, replacement, TP, cohort и PnL не
+  менялись; live/orders/risk/Telegram выключены.
+- Proof:
+  `docs/ATOMIC_TO_TRANSITION_V2_EVENT_PATH_REPAIR_DALE_PROOF_2026-08-21.md`.
+
+## 2026-08-21 — Server68 health/manifest + atomic source repair v1
+
+- Четыре pending atomic-пакета были заблокированы строгим validator по
+  `atomic_weather_does_not_include_trigger_max`: активный runtime использовал
+  старый `core/atomic_probability_passport.py` и записывал current temperature
+  вместо causal `market_reference_max_c`.
+- Установлен только новый builder; validator не ослаблялся. `EGLC 22°C` и
+  `KBKF 82/83/84°F` стали `PROVEN`, очередь стала `0`. `KMIA 92°F` также
+  закрылся `PROVEN` после фактического достижения trigger.
+- Второй natural canary принял `KMIA 93°F`, `KBKF 87°F`, `KATL 86°F` и
+  `KORD 76°F`, все `PROVEN`.
+- Health/manifest восстановлены по свежим измеренным хешам: runtime code
+  identity `190/190 PROVEN`; canonical entrypoints `116 matched`, `0 mismatch`,
+  `0 unregistered`; failed systemd units `0`.
+- Topology и общий paper health честно остаются `NO_EVIDENCE/NEEDS_EVIDENCE`,
+  а не BROKEN: диск `84%`, три роли ещё не полностью доказаны, старые OOM
+  события остаются в 24-hour окне.
+- Transition V2 после ремонта: `45` paired scored receipts / `90` probability
+  outputs, только shadow; `paper_entry_allowed=false`,
+  `owner_creation_allowed=false`, `decision_influence=false`.
+- Targeted `145 passed`; full `5925 passed, 29 skipped, 180 subtests`.
+- Backup:
+  `/opt/weather-hunt/backups/health-atomic-repair-20260821T1710Z`.
+  Boundary:
+  `server68-health-manifest-atomic-source-repair-v1-20260821T171128Z`.
+- Formula, exact-next, bucket, sizing, owner, replacement, TP, cohort и PnL не
+  менялись; live/orders/risk/Telegram выключены.
+- Proof:
+  `docs/SERVER68_HEALTH_MANIFEST_ATOMIC_SOURCE_REPAIR_V1_DALE_PROOF_2026-08-21.md`.
+
+## 2026-08-21 — Weather Strategy Arbiter economic freeze v1
+
+- После контрольного случая `LTFM|2026-08-21` старый
+  `weather_strategy_arbiter` переведён для новых кандидатов в
+  `SHADOW_OBSERVATION_ONLY`: weather/book/target и гипотетическая экономика
+  сохраняются, но `paper_position_created=false`, `canonical_owner=false`,
+  `decision_influence=false`.
+- Существующие позиции не переписаны и остаются closeout-only. Первый
+  установленный Server68 cycle сохранил `active=3`, `paper_tp_closed=1` и не
+  создал новую экономическую позицию.
+- Boundary:
+  `server68-weather-strategy-arbiter-economic-freeze-v1-20260821T144721Z`;
+  backup:
+  `/opt/weather-hunt/backups/weather-strategy-arbiter-economic-freeze-v1-20260821T1447Z`.
+- Два isolated canary доказали `observation_only=1/active=0` для нового
+  кандидата и сохранение старых seed positions. Focused scope `11 passed`;
+  full `5917 passed, 29 skipped, 180 subtests`, известные station-card tests
+  отдельно `11/11`.
+- Weather formula, exact-next, bucket, sizing, TP, replacement, Transition V2,
+  действующая cohort и PnL accounting не менялись; live/orders/risk/Telegram
+  выключены.
+- Proof:
+  `docs/WEATHER_STRATEGY_ARBITER_ECONOMIC_FREEZE_V1_DALE_PROOF_2026-08-21.md`.
+
+## 2026-08-21 — Moscow NOAA → Transition V2 source bridge v1
+
+- Закрыт технический разрыв, из-за которого `UUWW` не мог создать
+  `station_max_jump_atomic_request_v1`: producer и atomic validator раньше
+  принимали только `WU_META`.
+- Новый observation-only bridge принимает только канонические NOAA WRH
+  settlement routes, требует PROVEN same-station/date high-water advance и
+  сохраняет causal temperature sequence. Transition adapter передаёт один
+  immutable snapshot обеим ролям `FULL_CONTROL`/`SIMPLIFIED_SHADOW`.
+- Bucket, forecast, sizing, owner, replacement, TP, cohort и PnL не менялись;
+  live/orders/risk/Telegram выключены. Исторический Moscow entry не
+  приписывается Transition V2.
+- Server68 boundary:
+  `server68-moscow-noaa-transition-v2-source-bridge-v1-20260821T135541Z`;
+  backup:
+  `/opt/weather-hunt/backups/moscow-noaa-transition-v2-source-bridge-v1-20260821T135347Z`.
+- Two isolated server canaries: PROVEN UUWW `20→21` emitted one request;
+  unproven jump emitted zero. Первый реальный cycle дал для UUWW
+  `station_max_did_not_advance`, поэтому natural end-to-end proof ещё PARTIAL.
+- Focused tests: `115 passed`. Full: `5913 passed, 29 skipped, 180 subtests`;
+  три старых station-card теста имеют order-dependent mutable-state failure и
+  отдельно проходят `11/11`.
+- Во время canary найден и устранён runtime version drift: сохранены уже
+  действующие City Passport и 6-hour pending retry contracts; финальный atomic
+  service success (`2 PROVEN / 2 NO_EVIDENCE`).
+- Proof:
+  `docs/MOSCOW_NOAA_TRANSITION_V2_SOURCE_BRIDGE_V1_DALE_PROOF_2026-08-21.md`.
+
+## 2026-08-21 — Kuala Lumpur REHEAT economic freeze v1
+
+- Новые `REHEAT_REVERSAL_YES` экономически выключены с явной причиной
+  `reheat_reversal_economic_entry_disabled_pending_forward_proof`.
+- Карточка остаётся видимой: fast/strict maxima, exact target token и causal
+  book hash сохраняются; fast source имеет `decision_influence=false`.
+- Существующие REHEAT positions остаются closeout-only. Первый естественный
+  Server68 cycle дал active `108`, closed `463`, cash `$29.45596478`, realized
+  paper PnL `-$2.60676522`, `new_actions=0`, REHEAT disabled candidates `80`.
+- Boundary:
+  `server68-kuala-lumpur-reheat-economic-freeze-v1-20260821T130321Z`; backup:
+  `/opt/weather-hunt/backups/kuala-lumpur-reheat-economic-freeze-v1-20260821T130028Z`.
+- Focused tests `71 passed`; full suite `5908 passed, 29 skipped, 180 subtests`.
+- Узкий installed SHA доказан. Общий canonical runtime identity сейчас
+  `389/411`, с 22 отдельными старыми drift paths; прежние `397/397` нельзя
+  повторять без отдельного identity audit.
+- Formula, exact-next, bucket, sizing, owner, replacement, TP, Transition V2 и
+  accounting не менялись; live/orders/risk/Telegram выключены.
+- Proof:
+  `docs/KUALA_LUMPUR_REHEAT_ECONOMIC_FREEZE_V1_DALE_PROOF_2026-08-21.md`.
+
+## 2026-08-21 — Seoul early economic freeze v1
+
+- Производные ранние линии `EXPERIMENTAL_PRE_HIT_NEXT_YES` и
+  `PRE_HIT_NEXT_BUCKET_NO` теперь observation-only экономически: карточка и
+  причинный стакан сохраняются, новая paper position не создаётся.
+- Существующие позиции не переписаны и остаются closeout-only. Первый
+  естественный Server68 cycle сохранил active `108`, closed `463`, cash
+  `$29.45596478`, realized paper PnL `-$2.60676522`; `new_actions=0`, два
+  ранних кандидата получили видимый disabled reason.
+- Boundary:
+  `server68-seoul-early-economic-freeze-v1-20260821T124211Z`; runtime identity
+  `397/397 PROVEN`; full suite `5906 passed, 29 skipped, 180 subtests passed`.
+- Formula, source, exact-next, поздний reached path, sizing, owner,
+  replacement, TP, Transition V2 models и accounting не менялись;
+  live/orders/risk/Telegram выключены.
+- Proof:
+  `docs/SEOUL_EARLY_ECONOMIC_FREEZE_V1_DALE_PROOF_2026-08-21.md`.
+
 > Внимание: этот большой файл хранит историческую передачу июня. Актуальная
 > проверенная точка входа на 2026-07-29 находится в
 > `docs/CURRENT_TASK_HANDOFF_2026-07-29.md`. Канонический локальный проект:
@@ -10222,3 +12686,512 @@ TG/live gates.
 - Runtime-manifest and server-closure tests were part of the green full suite.
 - This checkpoint does not prove strategy profitability. It proves repository
   consistency for the tested revision and preserves paper/shadow-only safety.
+
+## 2026-08-20 — Missed Opportunity Ledger Projection v1 activated
+
+- Research-only `missed_opportunity_shadow_v1` больше не перечитывает полный
+  ledger три раза на каждом запуске. Исходные `825622619` байт / `427562`
+  строки запечатаны с SHA-256 `c44457...b8bd`; новый hot path использует
+  SQLite projection v2 и отдельный append-only active ledger.
+- Frozen archive replay дал одинаковый semantic report SHA для legacy и
+  projection: `529899...ebfc`.
+- Activation boundary: `2026-08-20T16:57:00Z`. Backup:
+  `/opt/weather-hunt/backups/missed-opportunity-projection-v1-20260820T1635Z`.
+- Isolated recovery/hot canary: `89.139s` и `42.628s`. Два production canary
+  success внутри timeout и обработали по одной свежей source-записи без
+  повторного построения старых settlement transitions.
+- Runtime identity: `387/387 PROVEN`. Общий topology остаётся BROKEN только из-за
+  прежних OOM/timeout/exit статусов других служб в 24-hour окне.
+- Полный proof:
+  `docs/MISSED_OPPORTUNITY_LEDGER_PROJECTION_V1_DALE_PROOF_2026-08-20.md`.
+- Formula, remaining heat, exact-next, bucket, sizing, owner, TP, positions,
+  cohorts, live/orders/risk/Telegram не менялись. Observer остаётся
+  `paper_only=true`, `shadow_only=true`, `decision_influence=false`.
+
+## 2026-08-21 — Transition Trading V2 feature baseline gate
+
+- Добавлен детерминированный shadow-only baseline
+  `work/evaluate_transition_pnext_feature_baseline_v2.py` и regression tests.
+- На одинаковых 867 будущих полных переходах causal weather/heating features
+  дали Brier `0.072212`, log loss `0.241203`, accuracy `90.31%`; причинная
+  rolling-history дала соответственно `0.131159`, `0.425507`, `83.97%`.
+- Train `1972/2141`, validation `867/893`; суммарно 195 строк исключены без
+  imputation из-за отсутствующего обязательного признака. Causal clock
+  violations: `0`.
+- Targeted causal suite: `28 passed`. Полный отчёт:
+  `docs/TRANSITION_TRADING_V2_FEATURE_BASELINE_GATE_2026-08-21.md`.
+- Торговый/runtime контур не менялся: `paper_only=true`, `shadow_only=true`,
+  `decision_influence=false`; bucket, sizing, owner, TP, PnL и cohort не
+  затронуты. Следующий этап ТЗ — только walk-forward/independent station-day
+  validation; экономическая активация P(next) не разрешена.
+
+## 2026-08-21 — Transition Trading V2 walk-forward gate
+
+- Добавлен `work/evaluate_transition_pnext_walk_forward_v2.py`: expanding
+  walk-forward без random split, с label cutoff до первого решения каждого
+  будущего дня и hard failure на future feature/history.
+- Девять последовательных folds (`2026-08-12`—`2026-08-20`) дали 2 743
+  predictions на 389 station-day. Feature model: Brier `0.072431`, log loss
+  `0.242608`, accuracy `90.23%`; causal history: `0.134233`, `0.481555`,
+  `83.96%`.
+- При одинаковом весе station-day feature model сохраняет преимущество:
+  Brier `0.101577` против `0.170438`, accuracy `86.44%` против `78.45%`.
+- Честные ограничения: все пригодные строки `FAST_LEADS`; архив только JJA;
+  climate-regime field отсутствует; raw probability ещё не calibrated/frozen;
+  457 validation и 420 train unique rows неполны и исключены без imputation.
+- Полный отчёт:
+  `docs/TRANSITION_TRADING_V2_WALK_FORWARD_CALIBRATION_GATE_2026-08-21.md`.
+- Никаких runtime/economic изменений: P(next) остаётся diagnostic-only,
+  `paper_only=true`, `shadow_only=true`, `decision_influence=false`.
+  Следующий пункт ТЗ — ablation групп признаков, затем отдельный causal
+  calibration candidate.
+
+## 2026-08-21 — Transition Trading V2 ablation gate
+
+- Добавлен `work/evaluate_transition_pnext_ablation_v2.py`; каждая группа
+  признаков удалялась отдельно и заново проходила те же 9 expanding
+  walk-forward folds (2 743 перехода / 389 station-day).
+- Главный вклад: timing (`Brier без группы 0.092303` против full `0.072431`),
+  затем forecast-vs-observed (`0.078050`). City history даёт небольшой плюс
+  (`0.072592` без группы).
+- Momentum (`0.071470` без группы) и METAR weather (`0.070748` без группы) в
+  текущем архиве слегка ухудшают full model. Их нельзя удалить задним числом и
+  назвать результат новым forward proof.
+- Правильное продолжение: full baseline остаётся контролем; reduced candidate
+  можно заранее зарегистрировать только как отдельный shadow model и сравнить
+  на новых station-day. Полный отчёт:
+  `docs/TRANSITION_TRADING_V2_ABLATION_GATE_2026-08-21.md`.
+- Economic/runtime path не менялся; никакая feature group не стала gate.
+
+## 2026-08-21 — Transition V2 shadow model registry boundary
+
+- Зарегистрированы два versioned, non-economic кандидата в
+  `config/transition_trading_v2_shadow_model_registry_v1.json`:
+  `transition_pnext_full_control_v1` (21 features) и
+  `transition_pnext_simplified_shadow_v1` (7 features).
+- Общая research-only activation boundary:
+  `2026-08-21T10:09:42Z`. Оба final base model обучены на 3 134 causal rows до
+  cutoff; обе Platt calibration — на 2 743 expanding date-ordered OOF
+  predictions. Calibration status остаётся
+  `CAUSAL_OOF_FITTED_FORWARD_UNVALIDATED`.
+- Registry SHA-256:
+  `9bab7445d2575b717a5083b4b3cdf458fcd719964e779590b95c010cf02d63d4`.
+- Добавлены канонический feature flattener,
+  `core/transition_shadow_probability_v1.py` и immutable
+  `core/transition_weather_decision_v2.py`. Они не задают probability/value
+  thresholds, не меняют exact-next и возвращают только shadow outputs.
+- Нулевое торговое влияние доказано локальным permission-mutation suite,
+  неизменным `transition_trading_v2.json` (`OWNER_V2_NOT_ACTIVATED`) и read-only
+  Server68 proof: registry/probability files отсутствуют, deployment/restart не
+  выполнялись.
+- Dale Proof:
+  `docs/TRANSITION_TRADING_V2_SHADOW_MODEL_REGISTRY_DALE_PROOF_2026-08-21.md`.
+- Следующий natural gate: первый post-boundary reached-row должен создать два
+  comparable shadow probability outputs на одном frozen snapshot. До него
+  calibration effectiveness и economic activation остаются UNPROVEN.
+- Targeted Transition suite passed `74/74`, but the required full repository
+  suite initially did not close: `5750 passed, 125 failed, 29 skipped, 180
+  subtests`. The separate technical repair below closes that gate.
+
+## 2026-08-21 — Transition V2 local closure repair
+
+- Five missing ignored contracts were restored only after three-way hash
+  proof: canonical workspace copy, the worktree manifest expectation and the
+  installed Server68 copy all matched exactly. Their focused suite passed
+  `132/132`.
+- Runtime manifests were audited path-by-path. Local entries were synchronized
+  to the actual local package, including the already tested five-share minimum
+  repair; validators and source files were not weakened or replaced to satisfy
+  hashes.
+- Combined focused closure passed `172/172`. Full repository closure passed
+  `5875 passed, 29 skipped, 180 subtests passed` with 10 existing
+  `datetime.utcnow()` deprecation warnings.
+- Server68 was read-only. No files were copied there, no unit was restarted and
+  no activation boundary was changed. The server retains a separate runtime
+  generation drift which must not be confused with this local package proof.
+- Formula, remaining heat, exact-next, bucket selection, sizing, owner,
+  replacement, TP, cohort and PnL accounting were unchanged. Live, orders,
+  risk and Telegram remain off.
+- Next safe MASTER SPEC gate: capture the first natural post-boundary reached
+  snapshot and compare `FULL_CONTROL` with `SIMPLIFIED_SHADOW` on the same
+  immutable evidence. Both remain observation-only and do not create paper
+  positions.
+
+## 2026-08-21 — Paper Entry Normalization v1 local proof
+
+- Verified the external contract before editing: CLOB `min_order_size` is a
+  per-market share minimum. `$1 notional` does not causally prove permission to
+  bypass it.
+- Added `core/paper_entry_normalization_v1.py`. A new paper request must satisfy
+  `venue_min_shares AND ($1 notional OR 6 internal-safe shares)`.
+- Existing valid sizing is unchanged. Invalid sizing receives the smallest
+  integer increase; then ask depth, adaptive `$5` total-cost cap, paper cash and
+  existing economics are checked again.
+- A safe subminimum candidate now opens with a visible normalization receipt.
+  A cap failure is rejected as
+  `entry_normalization_hard_total_cost_cap_exceeded`, never as a synthetic
+  minimum-share failure.
+- `operator_experimental_paper_contract_v3` was deliberately preserved so the
+  existing cohort is not migrated or quarantined.
+- Targeted execution/Transition/manifest suite: `88 passed`. Full suite:
+  `5887 passed, 29 skipped, 180 subtests passed`.
+- FULL_CONTROL, SIMPLIFIED_SHADOW, bucket, forecast, owner, replacement, TP,
+  active cohort and PnL accounting were unchanged. Server68 was not deployed or
+  restarted; live/orders/risk/Telegram remain off.
+- Dale Proof:
+  `docs/PAPER_ENTRY_NORMALIZATION_V1_DALE_PROOF_2026-08-21.md`.
+
+## 2026-08-21 — Paper Entry Normalization v1 Server68 activation
+
+- Created and hash-verified narrow backup:
+  `/opt/weather-hunt/backups/paper-entry-normalization-v1-20260821T111531Z`.
+- Installed only `core/paper_entry_normalization_v1.py` and
+  `core/operator_paper_portfolio_v1.py`; no manual service start/restart.
+- Updated the two existing server-generation manifests narrowly. Runtime code
+  identity audit is `PROVEN 397/397` with zero mismatches.
+- Technical boundary:
+  `server68-paper-entry-normalization-v1-20260821T111858Z`; its immutable audit
+  file is stored inside the backup directory.
+- Two isolated canary passed: unchanged-valid sizing and minimal normalization.
+- One natural upstream-triggered operator cycle also passed with `new_actions=0`.
+  Active positions remained `108`, closed remained `463`, cash stayed
+  `$29.45596478`, realized paper PnL stayed `-$2.60676522`, and no position ID
+  was added or removed. Only capture generation/time changed.
+- Safety remains `paper_only=true`, `shadow_only=true`,
+  `decision_influence=false`; live/orders/risk/Telegram remain off.
+- Rollback: restore the two code files and both manifests from the backup. The
+  saved pre-state is available but must not be restored over newer natural
+  runtime state unless a separate state rollback is explicitly justified.
+- Remaining forward proof: first natural candidate that actually requires
+  normalization. Do not alter FULL_CONTROL/SIMPLIFIED_SHADOW, bucket, forecast,
+  owner, replacement, TP, cohort or PnL while waiting for it.
+
+## 2026-08-21 — Server68 orphan atomic tempfiles disk repair
+
+- Deadman disk projection was traced to 89 abandoned orchestrator atomic-write
+  temp files (`.state.json.<pid>.tmp`) left before the already active cache
+  compaction boundary `2026-08-21T06:05Z`.
+- Exact selection required the filename contract, mtime before the boundary and
+  zero open file descriptors. Active state/current journals were excluded.
+- Verified archive:
+  `/opt/weather-hunt/backups/orphan-atomic-tempfiles-v1-20260821T1130Z/orphan_state_tempfiles.tar.gz`;
+  SHA-256 `44887c4d...74dd`.
+- `89` files / `3,272,365,704` bytes became a verified `171,479,743` byte
+  archive; hot-disk saving `3,100,885,961` bytes. Disk improved `84%→81%`, free
+  space `13G→16G`.
+- Two-copy archive/restore canary and independent production-member restore
+  both matched original SHA-256. Deadman then recovered with `status=PROVEN`
+  and no failure signature.
+- Runtime economics were unchanged: active `108`, closed `463`, cash
+  `$29.45596478`, realized paper PnL `-$2.60676522`, new actions `0`.
+- No runtime code, manifests, active journals, model, bucket, sizing, owner,
+  replacement, TP, cohort, live/orders/risk/Telegram changed.
+- Boundary:
+  `server68-orphan-atomic-tempfiles-cleanup-v1-20260821T113627Z`.
+- Dale Proof:
+  `docs/SERVER68_ORPHAN_ATOMIC_TEMPFILES_CLEANUP_DALE_PROOF_2026-08-21.md`.
+- The infrastructure P1 is closed. Resume the Transition Trading V2 MASTER
+  SPEC from its next unfinished gate; separately wait for the first natural
+  normalized entry and the first shared FULL_CONTROL/SIMPLIFIED snapshot.
+
+## 2026-08-21 — Transition V2 paired shadow observer activated
+
+- The first shared FULL_CONTROL/SIMPLIFIED natural gate is closed. Of 22
+  immutable post-boundary station-max bundles, 14 produced exactly two
+  comparable probabilities on one dataset row; 8 were retained as visible
+  rejections (`4` superseded before atomic book, `4` atomic validation not
+  proven). No bundle disappeared silently.
+- Added a frozen 503-day-profile / 45-station history artifact bound to the
+  registry dataset SHA and the same `2026-08-21T10:09:42Z` cutoff. All history
+  clocks are strictly before the boundary.
+- The append-only observer is idempotent: the second canary saw all 22 source
+  receipts as duplicates and appended zero rows. It has no execution, owner,
+  sizing, TP, risk, order or Telegram imports/permissions.
+- Targeted Transition scope passed `397`; observer/systemd focused tests passed
+  `9`; the final full suite passed `5896 passed, 29 skipped, 180 subtests`.
+  Server compile and `systemd-analyze verify` passed.
+- Server68 backup:
+  `/opt/weather-hunt/backups/transition-v2-shadow-observer-v1-20260821T120000Z`.
+  Technical boundary:
+  `server68-transition-v2-shadow-observer-v1-20260821T115534Z`.
+- The 5-minute timer is resource bounded (`25% CPU`, `256 MB`) and writes only
+  `/opt/weather-hunt/state/server68/outputs/transition_v2_shadow_observer_v1`.
+  Paper portfolio state remained byte-identical: active `108`, closed `463`,
+  realized paper PnL `-$2.60676522`.
+- This proves observation, not strategy quality. FULL mean calibrated P(next)
+  was `0.779795`, SIMPLIFIED `0.793757`, mean absolute gap `0.023134`; no model
+  is promoted until the same forward observations receive independent
+  outcomes. Bucket, heating, sizing, owner, replacement, TP, cohort and PnL
+  accounting remain unchanged; live/orders/risk/Telegram remain off.
+- Dale Proof:
+  `docs/TRANSITION_V2_PAIRED_SHADOW_OBSERVER_DALE_PROOF_2026-08-21.md`.
+- Next MASTER SPEC gate: attach future official outcomes to the same immutable
+  receipts and compare FULL/SIMPLIFIED on one forward cohort. Probability has
+  no economic authority while that evidence is incomplete.
+## 2026-08-21 — Server68 storage capacity archive v1
+
+- Диск Server68 снижен с `84.205%` до `79.702%`; storage health теперь
+  `PROVEN / output_filesystem_usage_below_warning_threshold`.
+- Verified archive обработал 17 закрытых файлов: суммарно около `5.10 GB`
+  исходных горячих копий; освобождено около `4.67 GB`, без потери истории.
+- Два restore canary совпали по SHA/rows/bytes; повторный dry-run дал
+  `0 candidates / 0 errors / 0 pending outbox`.
+- Runtime identity `190/190 PROVEN`; full suite `5925 passed, 29 skipped,
+  180 subtests passed`.
+- Backup: `/opt/weather-hunt/backups/journal-capacity-v1-20260821T1747Z`.
+- Полный proof:
+  `docs/SERVER68_STORAGE_CAPACITY_ARCHIVE_V1_DALE_PROOF_2026-08-21.md`.
+- `PAPER_EVIDENCE_HEALTH=NEEDS_EVIDENCE` сохраняется по честным research и
+  official-close пробелам; это не storage авария. Trading/runtime/PnL не
+  менялись, live/orders/risk/Telegram выключены.
+
+## 2026-08-23 — Source First-Seen Latency V1 canonical repair
+
+- Доказано, что прежние ~25 секунд измеряли только downstream
+  `Transition -> ready`, а не полную задержку от первого получения источника.
+- Canonical first-seen clock установлен у фактического владельца day-state на
+  Server174. Локальный Server68 state не является owner и штатно заменяется
+  опубликованными поколениями Server174.
+- Server68 ladder получает только доказанные first-seen поля отдельным exact
+  station/date overlay; health-guarded weather shadow не ослаблен и не
+  объявляется свежим ради clock.
+- Existing high-water может получить отсутствующий clock только от того же
+  observation timestamp. Поздняя запись той же температуры не принимается.
+- Backup Server174:
+  `/opt/polymeteo_executor/backups/source-first-seen-clock-v1-20260823T081403Z`.
+  Backup Server68:
+  `/opt/weather-hunt/backups/source-first-seen-overlay-v2-20260823T082330Z`.
+- Boundary:
+  `SOURCE_FIRST_SEEN_LATENCY_V1_CANONICAL_20260823T082330Z`.
+- Installation canary PROVEN: Server174 -> published generation -> Server68 ->
+  ladder generation `cbeb8ba4-e4ef-4ebf-967c-4690797c79b6`; UUWW observation
+  `08:00Z`, first seen `08:14:06Z`, identity preserved, high-water status
+  `PROVEN`. Bridge correctly emitted no request because max did not advance.
+- Focused suite: `86 passed`. Full suite: `6070 passed, 29 skipped, 180
+  subtests passed`, plus one pre-existing broad runtime-manifest hash closure
+  failure from the intentional dirty package. Validator/manifests were not
+  weakened to hide it.
+- Required forward acceptance is still `0/2`: only two new natural reached
+  station-days after boundary count. End-to-end `<=5 min` remains UNPROVEN.
+- Model, FULL/SIMPLIFIED, selection, sizing, owner, replacement, TP, cohort,
+  positions and PnL were unchanged. Live/orders/risk/Telegram remain off.
+- Full proof:
+  `docs/SOURCE_FIRST_SEEN_LATENCY_V1_DALE_PROOF_2026-08-23.md`.
+- Next safe action: wait for 2 independent reached transitions and measure the
+  full chain. Do not start Stage B/direct event path before `2/2`.
+## 2026-08-23 — Source First-Seen Reached Trigger V1
+
+- Узкий scheduling repair установлен на server68.
+- Boundary: `SOURCE_FIRST_SEEN_REACHED_TRIGGER_V1_20260823T103306Z`.
+- Root cause LLBG 7m22: cross-server publish/pull phase race плюс ожидание
+  следующего пятиминутного ladder pass; не задержка модели.
+- После каждого успешного executor pull новый read-only gate проверяет точный
+  NOAA station/date/observation first-seen и отставание canonical ladder.
+- При новом доказанном high-water запускается только существующий полный ladder;
+  параллельный book/owner/proposal/PnL путь не создан.
+- Technical canary `2/2`; natural forward canary строго `0/2`.
+- Targeted tests `29 passed`; manifest-specific additions `9 passed`.
+- Full suite: `6081 passed, 29 skipped, 1` старый broad-manifest hash failure.
+- Backup:
+  `/opt/weather-hunt/backups/source-first-seen-reached-trigger-v1-20260823T1032Z`.
+- Dale Proof:
+  `docs/SOURCE_FIRST_SEEN_REACHED_TRIGGER_V1_DALE_PROOF_2026-08-23.md`.
+- Не менялись формулы, buckets, FULL/SIMPLIFIED, sizing, TP, owner, positions,
+  cohort, PnL, live, orders, risk, Telegram.
+
+## 2026-08-23 — Canonical source trigger + exact-book latency repair
+
+- Первый natural case старой границы, `UUWW 22→23°C`, не прошёл цель: source
+  first seen `12:08:50Z`, gate `12:19:30Z`, около `10m40s`.
+- Root cause: каноническая свежая source identity Server174 блокировалась
+  устаревшим whole-fleet health generation Server68. Это scheduling/identity
+  defect, не погода и не Transition V2.
+- Trigger теперь использует Server174 как owner source observation/first-seen;
+  health-row сохраняет только station-day parity и не может задержать город
+  из-за чужой stale row.
+- Добавлен bounded persistent dedup по
+  `station|local_date|source_observation_id` до тяжёлого ladder.
+- Уточнено доказательство UUWW: atomic causal book не терялся. Downstream дал
+  `ATOMIC_CAUSAL_BOOK_EXACT_MATCH`; ложный latency WAITING возникал потому, что
+  rejected probability receipt скрывала market clocks в отчёте. Теперь latency
+  читает already-adapted exact atomic market и никогда не ищет новый стакан.
+- Independent boundaries:
+  `SOURCE_FIRST_SEEN_TRIGGER_CANONICAL_OWNER_DEDUP_V1_20260823T154638Z` и
+  `TRANSITION_LATENCY_CAUSAL_BOOK_REPORT_V1_20260823T154408Z`.
+- После trigger boundary три minute pass безопасно пропущены без старого
+  identity mismatch. Edge worker successful, new rows `0`, protected
+  owner/portfolio/risk byte-identical.
+- Targeted `33 passed`; full suite `6084 passed, 29 skipped, 180 subtests` и
+  один прежний broad dirty-package hash closure failure.
+- Strict natural forward acceptance после новых boundaries: `0/2`. UUWW не
+  переписывать задним числом; ждать два новых независимых station-day с
+  end-to-end `<=5m`.
+- Full report:
+  `docs/SOURCE_FIRST_SEEN_TRIGGER_CANONICAL_OWNER_DEDUP_V1_2026-08-23.md`.
+- Formula, FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort, PnL,
+  live, orders, risk и Telegram не менялись.
+
+## 2026-08-24 — Source First-Seen Follow-Up V1 + verified cold archive
+
+- Root cause remaining scheduling gap: `systemctl start` is a no-op when the
+  full ladder is already active. The exact claim persisted but could wait for
+  a later timer generation.
+- Added post-success recheck drop-in:
+  `deploy/systemd/weather-temperature-ladder-books.service.d/85-source-first-seen-follow-up.conf`.
+  It calls the existing fail-closed gate; no pending claim means no new run.
+- Boundary:
+  `SOURCE_FIRST_SEEN_FOLLOW_UP_V1_20260824T110211Z` at
+  `2026-08-24T11:02:11.685485+00:00`.
+- First natural post-boundary observation is `UUWW 18→19°C`. Exact atomic book
+  reached Transition (`ATOMIC_CAUSAL_BOOK_EXACT_MATCH`), but
+  `first_seen→edge=366.059s`; strict `<=300s` acceptance failed. Natural score
+  remains `0/2`; do not open a paper activation boundary.
+- Server68 storage was stabilized without deleting the only copy: 82 exact
+  closed-day gzip files (11,394,964,075 bytes) were copied and rehashed on
+  Server174 at
+  `/opt/polymeteo_cold_archive/server68/snapshots/20260824T1045Z/payload`.
+  Only after verification were matching source files pruned. Disk is now 69%
+  used with about 24 GiB free; deadman is `PROVEN`, alert closed.
+- Fresh runtime topology is `PROVEN` (110/110 active units) and runtime code
+  identity is closed. A read-only reprice lab briefly rejected mismatched
+  source generations, then recovered naturally on the next aligned generation;
+  its validator was not weakened.
+- Targeted tests `21 passed`; full suite `6091 passed, 29 skipped, 180
+  subtests passed`; systemd verification clean.
+- Model, FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort, PnL,
+  live, orders, risk and Telegram were unchanged.
+- Dale Proof:
+  `docs/SOURCE_FIRST_SEEN_FOLLOW_UP_V1_DALE_PROOF_2026-08-24.md`.
+- Next safe work is a separate minimal scheduling repair for the remaining
+  66-second SLA miss, followed by a new technical boundary and two new natural
+  station-days. Do not count UUWW retroactively and do not create a parallel
+  price collector.
+
+## 2026-08-24 — Source First-Seen Deferred Follow-Up V1
+
+- Exact remaining root cause: the direct post-ladder gate ran inside the
+  successful ladder's completion transaction, so a self-start could still be
+  a systemd no-op while the oneshot unit was deactivating.
+- Added a dedicated one-second deferred static bridge that invokes only the
+  existing fail-closed source-first gate after the ladder is inactive.
+- Boundary:
+  `SOURCE_FIRST_SEEN_DEFERRED_FOLLOW_UP_V1_20260824T120454Z` at
+  `2026-08-24T12:04:54.090375+00:00`.
+- No-pending canary passed without an extra ladder run. A natural LTFM pending
+  claim then exercised the formerly broken retry path and canonical high-water
+  caught up from 27°C to 28°C. It is excluded from strict acceptance because
+  its first-seen clock is 15 seconds before the new boundary.
+- Strict natural forward acceptance remains `0/2`; no paper activation is
+  authorized yet. Only new independent station-days first seen after the
+  boundary may count.
+- Targeted tests `29 passed`; full suite `6091 passed, 29 skipped, 180
+  subtests passed`; Server68 systemd verification clean. Fresh health reports
+  topology `PROVEN 110/110`, identity `PROVEN 215/215`, disk 69.139%, and no
+  failed units.
+- Formula, FULL/SIMPLIFIED, bucket, sizing, TP, owner, positions, cohort, PnL,
+  live, orders, risk and Telegram were unchanged.
+- Full proof:
+  `docs/SOURCE_FIRST_SEEN_DEFERRED_FOLLOW_UP_V1_DALE_PROOF_2026-08-24.md`.
+# SOURCE_LEAD_SHADOW_V1 — official X → leading exact X+1 (2026-08-25)
+
+- Добавлен изолированный forward-only слой `SOURCE_LEAD_SHADOW_V1` с boundary
+  `SOURCE_LEAD_SHADOW_V1_20260825T193300Z`.
+- Он не заменяет существующий `operational_edge_shadow_v1`: старый слой тестирует
+  `FAST X → X+1`, новый — покупку самого leading-градуса при
+  `official X / operational X+1`.
+- Target нового слоя строго `official_reached + 1`; соседний или дальний bucket
+  не принимается.
+- FULL не изменён и обязан быть причинной карточкой official X → X+1.
+- State/receipts/lifecycle/report, systemd и health отдельные; normal overlap
+  записывается без удвоения PnL.
+- На boundary доказанный operational upstream — WU. METAR/NOAA_RAW разрешены
+  контрактом, но не считаются доказательными без exact causal identity feed.
+- Документы: `docs/SOURCE_LEAD_SHADOW_V1.md` и
+  `docs/SOURCE_LEAD_SHADOW_V1_GAP_AUDIT_2026-08-25.md`.
+- Live/orders/risk/Telegram остаются выключенными. Forward-результатов после
+  boundary пока нет; статус `ACTIVE — FORWARD_RESULT_NEEDS_EVIDENCE`.
+- Server68 post-deploy: timer active, canary `Result=success`, topology
+  `127/127`, runtime identity `274/274`, shared writers `0`, failed units `0`.
+- Main paper pre/post: owners `46 → 46`, positions `46 → 46`; missing или
+  изменённых старых owners/positions `0`.
+- Проверки: полный suite `6215 passed, 29 skipped, 180 subtests`; два safety
+  smoke-профиля `40 + 256 passed`; профильный post-manifest набор `74 passed`.
+
+## 2026-08-27 — New Technology Ensemble Shadow unified V2
+
+- One canonical observation lane owns NOAA direct HGEFS 62 (`31 AIGEFS + 31
+  GEFS`), ECMWF AIFS ENS v2 and ECMWF IFS ENS, plus empirical/Gaussian,
+  fixed-edge and ensemble-disagreement measurements.
+- Unified boundary:
+  `NEW_TECH_ENSEMBLE_SHADOW_UNIFIED_V2_20260827T201500Z` at
+  `2026-08-27T20:15:00Z`.
+- The old mean-only HGEFS lane produced 960 cards. They are preserved as
+  `migration_diagnostics_v1/evidence_mean_only.jsonl` and never enter the new
+  unified evidence journal or sample counts.
+- NOAA compute is a staging-only component on Server174. Server68's existing
+  `NEW_TECH_ENSEMBLE_SHADOW_V1` service remains the sole state/journal/health
+  writer. Unexpected grids, incomplete members and partial local days fail
+  closed.
+- The layer writes only its own state/journal/latest/health. Reached,
+  Transition V2, entries, owners, main PnL, live, orders, risk and Telegram are
+  unchanged.
+- Canonical document: `docs/NEW_TECH_ENSEMBLE_SHADOW_V1.md`.
+
+## 2026-08-30 — Server68 consumer generation retention V1
+
+- Root cause of the active storage incident was unbounded Server68 pull-side
+  retention for immutable Edge Lab and Source Lead generations.  The two
+  consumer caches occupied about `16.4 GB`; the full-ladder timer itself was
+  running at its canonical five-minute cadence, not storming.
+- Hash-rechecked retention removed exactly `15,158,834,289` bytes while
+  retaining current-good plus `12` Edge Lab and `30` Source Lead generations.
+  Disk recovered from `92%` to `74%`; Server68 deadman returned `success`.
+- Permanent low-priority timers are active in release
+  `20260830T1220Z_server68_consumer_retention_v1`.  Both installation canaries
+  passed, and new natural Source Lead generations continued after pruning.
+  The next Edge Lab natural pull published
+  `edge-lab-0e1703e7ea63fac8025e6442` automatically with `Result=success`.
+- Verification: focused `13 passed`, broader runtime `92 passed`, full suite
+  `6523 passed, 29 skipped, 182 subtests passed`; both new topology rows and
+  all six new identity entries are `PROVEN`.
+- Overall health is still not GREEN because the prior NOAA Direct `0940Z`
+  release has seven independent manifest hash drifts and one unregistered
+  entrypoint.  Do not hide these with a new boundary; reconcile that release
+  as the next narrow repair.
+- Full proof:
+  `docs/SERVER68_CONSUMER_GENERATION_RETENTION_V1_2026-08-30.md`.
+- Model, Transition V2/exact-next, filters, sizing, fees, TP, owners,
+  positions, PnL, live, orders, risk and Telegram were unchanged.
+
+# 2026-08-30 — Server68 NOAA + retention canonical closure, 12:57Z
+
+- Active Server68 release:
+  `/opt/weather-hunt/releases/20260830T1255Z_noaa_retention_closure_v1`.
+  It combines the proven NOAA Direct critical intake with bounded Edge Lab
+  (`12`) and Source Lead (`30`) consumer-generation retention.
+- Runtime identity is `516/516 PROVEN`; canonical entrypoints are `136/136`,
+  mismatches/unregistered/shared writers are `0`. A fresh natural KATL receipt
+  was published after activation. Both retention services completed naturally
+  with `Result=success`.
+- The initial retention pass removed exactly `15,158,834,289` bytes of
+  recomputable immutable consumer generations. Server68 disk is now about
+  `75%` used with about `20 GB` free.
+- Canonical natural-paper state SHA remained
+  `dd3880bfb7444e50837c2002a98c14e119bb57369145cd2df20ae7fcc71d85b2`.
+  Server174 executor remains active with `NRestarts=0`; failed units are `0`
+  on both hosts.
+- Honest boundary: overall paper evidence is still `BROKEN` because topology
+  preserves `11` old observer last-exit failures. Shared writers and monitor
+  alarms are both `0`; do not relabel this tail GREEN without repairing or
+  classifying those units. Fleet health also retains historical latency and
+  `12` model-context evidence debts.
+- A pure Git-archive release was rejected and rolled back because current Git
+  is not yet a complete runtime closure for several runtime-only B06/work
+  entrypoints. The active release therefore uses the complete proven `1220Z`
+  runtime tree plus the Git-controlled combined overlay.
+- Multi-chat boundary: one mutable runtime surface has exactly one active chat
+  owner. Other chats may do read-only audits, but may not concurrently deploy
+  Server68/systemd or mutate the same branch. Full proof:
+  `docs/SERVER68_NOAA_RETENTION_CANONICAL_CLOSURE_V1_2026-08-30.md`.
+- Model, Transition V2, exact-next, filters, sizing, fees, TP, owners,
+  positions, PnL, live, orders, risk and Telegram were unchanged.

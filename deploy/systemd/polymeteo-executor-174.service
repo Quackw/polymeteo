@@ -8,13 +8,24 @@ Type=simple
 WorkingDirectory=/opt/polymeteo_releases/current
 EnvironmentFile=-/opt/polymeteo_executor/.env
 Environment=PYTHONUNBUFFERED=1
+Environment=MALLOC_ARENA_MAX=2
+Environment=MALLOC_TRIM_THRESHOLD_=131072
 Environment=POLYMETEO_AUTO_BOT_ENABLED=false
 Environment=POLYMETEO_LIVE_TRADING_ENABLED=false
 Environment=POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false
 Environment=POLYMETEO_TELEGRAM_LISTENER_ENABLED=false
 Environment=POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false
 Environment=POLYMETEO_SERVER_SAFE_MODE=collector
+Environment=POLYMETEO_COLLECTOR_ONLY=true
+Environment=POLYMETEO_DISABLE_STRATEGY_SURFACES=true
+Environment=POLYMETEO_HIDE_CITY_LIST=true
 Environment=POLYMETEO_HEAVY_REFRESH_ENABLED=false
+Environment=POLYMETEO_ALL_CITY_SOURCE_FAST_CHECK_ENABLED=true
+Environment=POLYMETEO_ALL_CITY_SOURCE_FAST_CHECK_SWEEP_SEC=15
+Environment=POLYMETEO_ALL_CITY_SOURCE_FAST_CHECK_HOT_SEC=5
+Environment=POLYMETEO_ALL_CITY_SOURCE_FAST_CHECK_EXCLUDED_ICAOS=HKO,RCSS,ZSJN
+Environment=POLYMETEO_MEMORY_MAINTENANCE_ENABLED=true
+Environment=POLYMETEO_MEMORY_RECYCLE_RSS_MIB=2200
 ExecStart=/opt/polymeteo_executor/.venv/bin/python /opt/polymeteo_releases/current/polymeteo_unified.py
 Restart=always
 RestartSec=10

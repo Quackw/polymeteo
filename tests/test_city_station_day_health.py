@@ -191,6 +191,74 @@ def test_source_day_behind_during_local_midnight_grace_is_no_evidence() -> None:
     assert source["actual"]["source_day_rollover_pending"] is True
 
 
+def test_previous_local_day_observation_with_age_is_rollover_no_evidence() -> None:
+    item = event("KATL")
+    item.update(
+        {
+            "city": "Atlanta",
+            "event_slug": "highest-temperature-in-atlanta-on-august-26-2026",
+            "local_date": "2026-08-26",
+            "capture_local_date": "2026-08-26",
+        }
+    )
+    item["weather"].update(
+        {
+            "date_aligned": False,
+            "source_status": "date_mismatch",
+            "source_observed_at_utc": "2026-08-26T03:52:00Z",
+            "source_snapshot_utc": "2026-08-26T03:56:00Z",
+            "observation_age_minutes": 14.0,
+        }
+    )
+
+    row = health.event_health(
+        item,
+        board_generation="g-1",
+        profiles=profiles("KATL"),
+        closeouts={},
+        captured_at_utc="2026-08-26T04:06:00Z",
+    )
+
+    source = row["source_contract"]
+    assert row["status"] == "NO_EVIDENCE"
+    assert source["contradictions"] == []
+    assert "source_day_rollover_pending" in source["missing_evidence"]
+    assert source["actual"]["source_day_rollover_pending"] is True
+
+
+def test_two_day_old_observation_at_midnight_remains_broken() -> None:
+    item = event("KATL")
+    item.update(
+        {
+            "city": "Atlanta",
+            "event_slug": "highest-temperature-in-atlanta-on-august-26-2026",
+            "local_date": "2026-08-26",
+            "capture_local_date": "2026-08-26",
+        }
+    )
+    item["weather"].update(
+        {
+            "date_aligned": False,
+            "source_status": "date_mismatch",
+            "source_observed_at_utc": "2026-08-25T03:52:00Z",
+            "source_snapshot_utc": "2026-08-26T03:56:00Z",
+            "observation_age_minutes": 1454.0,
+        }
+    )
+
+    row = health.event_health(
+        item,
+        board_generation="g-1",
+        profiles=profiles("KATL"),
+        closeouts={},
+        captured_at_utc="2026-08-26T04:06:00Z",
+    )
+
+    source = row["source_contract"]
+    assert row["status"] == "BROKEN"
+    assert "current_day_weather_date_mismatch" in source["contradictions"]
+
+
 def test_new_source_day_without_first_observation_is_rollover_no_evidence() -> None:
     item = event("VILK")
     item.update(
@@ -380,6 +448,53 @@ def test_three_official_forward_peak_days_can_prove_health_without_promotion() -
         "official_forward_peak_history_available_and_cutoff_safe"
     )
     assert row["status"] == "PROVEN"
+
+
+def test_forward_peak_prepared_index_is_exactly_equivalent() -> None:
+    closeouts = official_peak_closeouts()
+    index = health.build_forward_peak_index(closeouts)
+    for station, local_date, captured_at in (
+        ("EHAM", "2026-08-05", "2026-08-05T12:00:00Z"),
+        ("EHAM", "2026-08-03", "2026-08-03T12:00:00Z"),
+        ("ZBAA", "2026-08-05", "2026-08-05T12:00:00Z"),
+    ):
+        direct = health.forward_peak_for_station(
+            closeouts,
+            station,
+            local_date=local_date,
+            captured_at_utc=captured_at,
+        )
+        indexed = health.forward_peak_for_station(
+            closeouts,
+            station,
+            local_date=local_date,
+            captured_at_utc=captured_at,
+            prepared_index=index,
+        )
+        assert indexed == direct
+
+
+def test_health_build_indexes_official_peak_history_once(monkeypatch) -> None:
+    calls = []
+    original = health.build_forward_peak_index
+
+    def tracked(closeouts):
+        calls.append(closeouts)
+        return original(closeouts)
+
+    monkeypatch.setattr(health, "build_forward_peak_index", tracked)
+    closeouts = official_peak_closeouts()
+    result = health.build(
+        {
+            "capture_generation_id": "g-1",
+            "captured_at_utc": CAPTURED_AT,
+            "events": [event(), event("HKO")],
+        },
+        profiles(),
+        closeouts,
+    )
+    assert len(calls) == 1
+    assert len(result["events"]) == 2
 
 
 def test_station_specific_noaa_peak_times_can_prove_forward_profile() -> None:

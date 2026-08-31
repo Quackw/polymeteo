@@ -1,4 +1,5 @@
 import unittest
+import tempfile
 from datetime import date
 from pathlib import Path
 
@@ -13,6 +14,11 @@ from scripts.iem_asos_backfill_fetcher import (
 
 
 class IemAsosBackfillFetcherTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.tmp_dir = Path(temporary.name)
+
     def test_select_fetch_groups_filters_stale_gap_and_groups_network_candidates(self):
         plan_rows = [
             {
@@ -90,8 +96,8 @@ class IemAsosBackfillFetcherTests(unittest.TestCase):
             start_date=date(2026, 1, 1),
             end_date_exclusive=date(2026, 2, 1),
             candidates=(
-                FetchCandidate("IL__ASOS", 1, "https://example.test/bad", Path("/private/tmp/llbg_bad.csv")),
-                FetchCandidate("IL_ASOS", 2, "https://example.test/good", Path("/private/tmp/llbg_good.csv")),
+                FetchCandidate("IL__ASOS", 1, "https://example.test/bad", self.tmp_dir / "llbg_bad.csv"),
+                FetchCandidate("IL_ASOS", 2, "https://example.test/good", self.tmp_dir / "llbg_good.csv"),
             ),
         )
 
@@ -105,10 +111,10 @@ class IemAsosBackfillFetcherTests(unittest.TestCase):
         self.assertEqual(rows[0]["status"], "downloaded")
         self.assertEqual(rows[0]["selected_network"], "IL_ASOS")
         self.assertEqual(rows[0]["rows"], 1)
-        Path("/private/tmp/llbg_good.csv").unlink(missing_ok=True)
+        self.assertTrue((self.tmp_dir / "llbg_good.csv").is_file())
 
     def test_main_allows_custom_manifest_paths_in_dry_run(self):
-        tmp_dir = Path("/private/tmp")
+        tmp_dir = self.tmp_dir
         plan_path = tmp_dir / "iem_asos_plan_test.csv"
         audit_path = tmp_dir / "iem_asos_audit_test.csv"
         manifest_csv = tmp_dir / "iem_asos_manifest_test.csv"

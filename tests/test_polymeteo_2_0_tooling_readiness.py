@@ -8,7 +8,24 @@ from scripts.polymeteo_2_0_tooling_readiness import (
     module_row,
     summarize,
     tool_row,
+    first_existing_path,
 )
+
+
+def test_inaccessible_optional_fallback_does_not_block_tool_discovery(monkeypatch, tmp_path):
+    blocked = tmp_path / "restricted" / "conda"
+    available = tmp_path / "conda"
+    available.touch()
+    original_exists = Path.exists
+
+    def exists(path):
+        if path == blocked:
+            raise PermissionError("unavailable optional path")
+        return original_exists(path)
+
+    monkeypatch.setattr(Path, "exists", exists)
+    assert first_existing_path([None, blocked, available]) == available
+    assert first_existing_path([blocked]) is None
 
 
 def test_module_row_reports_builtin_import_ready():

@@ -1,0 +1,21 @@
+{
+  "schema_version": "source_divergence_shadow_contract_v1",
+  "contract_id": "SOURCE_DIVERGENCE_SHADOW_V1_20260825T143100Z",
+  "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
+  "activated_at_utc": "2026-08-25T14:31:00Z",
+  "mode": "SHADOW_ONLY_FAST_VS_AUTHORITATIVE",
+  "fast_provider": "WU",
+  "poll_checkpoint_seconds": [60, 300, 900],
+  "fee_rate": 0.05,
+  "safety": {
+    "transition_v2_influence": false,
+    "main_reached_mutations": false,
+    "main_owner_mutations": false,
+    "main_position_mutations": false,
+    "main_pnl_influence": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_sent": false
+  }
+}

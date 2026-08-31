@@ -347,6 +347,12 @@ def _quote(
         "execution_cost_observation": row.get("execution_cost_observation"),
         "book_hash": row.get("book_hash"),
         "book_timestamp": row.get("book_timestamp"),
+        # Preserve the independently measured request/receive clocks.  The
+        # previous passport kept only captured_at_utc (= receive time), which
+        # made a causal post-decision request impossible to prove later.
+        "request_started_at_utc": row.get("request_started_at_utc"),
+        "received_at_utc": row.get("received_at_utc"),
+        "request_duration_ms": _num(row.get("request_duration_ms")),
         "captured_at_utc": row.get("captured_at_utc"),
         "capture_generation_id": row.get("capture_generation_id"),
         "fetch_status": row.get("fetch_status"),

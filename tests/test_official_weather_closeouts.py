@@ -101,6 +101,128 @@ def position(station: str, source: str, market_date: str = "2026-08-03") -> dict
     }
 
 
+def exact_source_contract(
+    station: str,
+    market_date: str,
+    provider: str,
+    *,
+    unit: str = "C",
+) -> dict:
+    return {
+        "schema_version": 1,
+        "publication_status": "PUBLISHED",
+        "target_dates": [market_date],
+        "rows": [{
+            "icao": station,
+            "declared_station_code": station,
+            "polymarket_station_hint": station,
+            "local_date": market_date,
+            "event_found": True,
+            "settlement_identity_ready": True,
+            "settlement_identity_status": "MATCH",
+            "source_match_status": "match",
+            "polymarket_resolution_family": provider,
+            "market_unit": unit,
+            "contract_hash": f"hash-{station}-{market_date}",
+            "event_slug": f"event-{station.lower()}-{market_date}",
+            "resolution_source_url": "https://example.test/source",
+            "resolution_table_or_field": "Temp",
+            "source_precision": "integer",
+            "passport_bucket_rule": "nearest_integer",
+            "event_active": True,
+            "event_closed": False,
+        }],
+    }
+
+
+def test_current_event_contract_overrides_legacy_position_source() -> None:
+    request = closeouts.required_station_dates({"active": {
+        "NZWN|2026-08-27": position(
+            "NZWN", "weather_underground_daily_history_summary", "2026-08-27"
+        )
+    }})
+
+    bound, audit = closeouts.bind_requests_to_event_source_contract(
+        request,
+        event_source_contract=exact_source_contract(
+            "NZWN", "2026-08-27", "NOAA_WRH"
+        ),
+        previous_passports={},
+    )
+
+    assert bound[0]["source_kind"] == "noaa_wrh_timeseries"
+    assert bound[0]["legacy_source_kind_ignored"] == "wu_daily_history"
+    assert bound[0]["event_source_authority_status"] == "PROVEN"
+    assert audit["exact_event_authority_bound"] == 1
+    assert audit["historical_settlement_or_pnl_rewritten"] is False
+
+
+def test_published_market_day_without_exact_contract_fails_closed() -> None:
+    request = closeouts.required_station_dates({"active": {
+        "NZWN|2026-08-27": position(
+            "NZWN", "weather_underground_daily_history_summary", "2026-08-27"
+        )
+    }})
+    contract = exact_source_contract("RKPK", "2026-08-27", "NOAA_WRH")
+
+    bound, audit = closeouts.bind_requests_to_event_source_contract(
+        request, event_source_contract=contract, previous_passports={},
+    )
+
+    assert bound[0]["source_kind"] == "source_unknown"
+    assert bound[0]["request_error"] == "event_source_contract_missing"
+    assert audit["event_authority_fail_closed"] == 1
+
+
+def test_pre_boundary_finalized_closeout_is_preserved_not_rewritten() -> None:
+    request = closeouts.required_station_dates({"closed": {
+        "NZWN|2026-08-27": position(
+            "NZWN", "weather_underground_daily_history_summary", "2026-08-27"
+        )
+    }})
+    previous = {
+        "NZWN|2026-08-27": {
+            "status": "PROVEN",
+            "source_finalized": True,
+            "source_kind": "wu_daily_history",
+        }
+    }
+
+    bound, audit = closeouts.bind_requests_to_event_source_contract(
+        request,
+        event_source_contract=exact_source_contract(
+            "NZWN", "2026-08-27", "NOAA_WRH"
+        ),
+        previous_passports=previous,
+    )
+
+    assert bound[0]["source_kind"] == "wu_daily_history"
+    assert audit["legacy_finalized_source_mismatch_count"] == 1
+    mismatch = audit["legacy_finalized_source_mismatches"][0]
+    assert mismatch["exact_source_kind"] == "noaa_wrh_timeseries"
+    assert mismatch["historical_pnl_rewritten"] is False
+
+
+def test_legacy_source_fallback_is_explicit_outside_published_dates() -> None:
+    request = closeouts.required_station_dates({"closed": {
+        "NZWN|2026-08-20": position(
+            "NZWN", "weather_underground_daily_history_summary", "2026-08-20"
+        )
+    }})
+
+    bound, audit = closeouts.bind_requests_to_event_source_contract(
+        request,
+        event_source_contract=exact_source_contract(
+            "NZWN", "2026-08-27", "NOAA_WRH"
+        ),
+        previous_passports={},
+    )
+
+    assert bound[0]["source_kind"] == "wu_daily_history"
+    assert bound[0]["legacy_source_fallback"] is True
+    assert audit["exact_event_authority_bound"] == 0
+
+
 class FakeWu:
     WU_HISTORY_API_KEY = "test-key"
 
@@ -824,8 +946,16 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
         "market_settlement_reconciliation": {
             "proven": 0, "broken": 0, "no_evidence": 0,
         },
-        "source_kinds": ["hko_daily_extract", "source_unknown", "wu_daily_history"],
-    }
+            "source_kinds": ["hko_daily_extract", "source_unknown", "wu_daily_history"],
+            "event_source_binding": {
+                "published_target_dates": [],
+                "exact_event_authority_bound": 0,
+                "event_authority_fail_closed": 0,
+                "legacy_finalized_source_mismatch_count": 0,
+                "legacy_finalized_source_mismatches": [],
+                "historical_settlement_or_pnl_rewritten": False,
+            },
+        }
     assert all(row["decision_influence"] is False for row in board["passports"].values())
 
 
@@ -870,8 +1000,16 @@ def test_unrequested_previous_passport_remains_in_durable_board(tmp_path: Path) 
         "market_settlement_reconciliation": {
             "proven": 0, "broken": 0, "no_evidence": 0,
         },
-        "source_kinds": ["wu_daily_history"],
-    }
+            "source_kinds": ["wu_daily_history"],
+            "event_source_binding": {
+                "published_target_dates": [],
+                "exact_event_authority_bound": 0,
+                "event_authority_fail_closed": 0,
+                "legacy_finalized_source_mismatch_count": 0,
+                "legacy_finalized_source_mismatches": [],
+                "historical_settlement_or_pnl_rewritten": False,
+            },
+        }
 
 
 def test_journal_recovers_proven_passport_missing_from_latest(tmp_path: Path) -> None:

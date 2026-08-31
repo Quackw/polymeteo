@@ -7,6 +7,21 @@
       "ssh_host": "68.183.9.4",
       "ssh_user": "root",
       "runtime_path": "/opt/weather-hunt/new-chat",
+      "active_code_path": "/opt/weather-hunt/new-chat",
+      "active_code_parent": "/opt/weather-hunt/releases",
+      "shared_state_paths": [
+        "/opt/weather-hunt/state/server68"
+      ],
+      "scheduler_surfaces": [
+        "systemd",
+        "supervisor_subprocess_graph"
+      ],
+      "pnl_authority": true,
+      "authoritative_surfaces": [
+        "daily_pnl",
+        "official_settlement_accounting",
+        "paper_strategy_state"
+      ],
       "required_directories": [
         "deploy",
         "outputs",
@@ -24,6 +39,26 @@
       "ssh_host": "174.138.0.113",
       "ssh_user": "root",
       "runtime_path": "/opt/polymeteo_executor",
+      "active_code_path": "/opt/polymeteo_releases/current",
+      "active_code_parent": "/opt/polymeteo_releases",
+      "shared_state_paths": [
+        "/opt/polymeteo_executor/data",
+        "/opt/polymeteo_executor/runtime"
+      ],
+      "scheduler_surfaces": [
+        "systemd",
+        "root_crontab"
+      ],
+      "pnl_authority": false,
+      "authoritative_surfaces": [
+        "executor_health",
+        "shadow_compute_generation"
+      ],
+      "non_authoritative_surfaces": [
+        "daily_pnl",
+        "official_settlement_accounting",
+        "paper_strategy_state"
+      ],
       "required_directories": [
         "scripts",
         "reports"
@@ -34,6 +69,38 @@
         "orders",
         "risk"
       ]
+    }
+  },
+  "report_routes": {
+    "executor_health": {
+      "authority": "executor_health",
+      "target": "server174"
+    },
+    "daily_pnl": {
+      "authority": "paper_strategy_state",
+      "reports": [
+        {
+          "id": "cycle4_reprice_strategy_lab",
+          "kind": "cohort",
+          "path": "outputs/weather_reprice_strategy_lab_v1/latest.json"
+        },
+        {
+          "id": "cycle5_exact_next_degree",
+          "kind": "cohort",
+          "path": "outputs/weather_exact_next_degree_cycle5/latest.json"
+        },
+        {
+          "id": "cycle6_confirmed_transition",
+          "kind": "cohort",
+          "path": "outputs/weather_confirmed_transition_cycle6_v1/latest.json"
+        },
+        {
+          "id": "official_hold_economic_dedup",
+          "kind": "aggregate",
+          "path": "outputs/weather_strategy_economic_dedup_v1/latest.json"
+        }
+      ],
+      "target": "server68"
     }
   },
   "denied_hosts": {

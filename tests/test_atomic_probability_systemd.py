@@ -13,6 +13,10 @@ def test_atomic_probability_service_is_shadow_only_and_hardened() -> None:
     assert "NoNewPrivileges=true" in text
     assert "RuntimeDirectory=weather-atomic-probability-passport" in text
     assert "/run/weather-atomic-probability-passport/run.lock" in text
+    assert "TimeoutStartSec=180" in text
+    assert "CPUWeight=900" in text
+    assert "IOWeight=900" in text
+    assert "Nice=0" in text
     assert "telegram" not in text.lower()
     assert "order" not in text.lower()
 

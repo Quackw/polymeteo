@@ -1,13 +1,17 @@
 import hashlib
+import json
 from pathlib import Path
 
 from work.audit_runtime_topology import (
     EXTERNAL_ENTRYPOINT_CONTRACTS,
     build_report,
     classify,
+    effective_exec_lines,
     inspect_unit,
+    inspect_supervisor_graph,
     load_canonical_entrypoints,
     load_retired_units,
+    load_supervisor_entrypoints,
     inferred_source_write_targets,
     load_snapshot,
     owned_write_targets,
@@ -109,8 +113,72 @@ def test_deadman_is_registered_as_notification_only_observer() -> None:
     assert classify("polymeteo-deadman-68.service") == "OBSERVER"
 
 
+def test_source_lead_remote_units_are_registered_observers() -> None:
+    assert classify("weather-source-lead-remote-request-v1.service") == "OBSERVER"
+    assert classify("weather-source-lead-remote-pull-v1.service") == "OBSERVER"
+
+
+def test_source_high_water_receipt_transport_is_registered_source() -> None:
+    assert classify("weather-source-high-water-receipt-pull.service") == "SOURCE"
+
+
+def test_noaa_direct_intake_is_registered_source() -> None:
+    assert classify("weather-noaa-direct-intake-v1.service") == "SOURCE"
+
+
 def test_reprice_selector_is_registered_as_observer() -> None:
     assert classify("weather-reprice-selector-v2.service") == "OBSERVER"
+
+
+def test_natural_paper_bridge_is_registered_as_observer() -> None:
+    assert classify("weather-transition-v2-natural-paper-bridge-v1.service") == "OBSERVER"
+
+
+def test_forward_model_context_is_registered_as_observer() -> None:
+    assert classify("weather-transition-forward-model-context-v1.service") == "OBSERVER"
+
+
+def test_post_peak_timing_price_is_registered_as_observer() -> None:
+    assert classify("weather-post-peak-upper-no-timing-price-v1.service") == "OBSERVER"
+
+
+def test_source_lead_causal_model_is_registered_as_observer() -> None:
+    assert classify("weather-source-lead-causal-model-v1.service") == "OBSERVER"
+
+
+def test_polymeteo_stabilization_freeze_is_registered_as_observer() -> None:
+    assert classify("weather-polymeteo-stabilization-freeze-v1.service") == "OBSERVER"
+
+
+def test_natural_paper_lifecycle_is_registered_as_observer() -> None:
+    assert classify("weather-transition-v2-natural-paper-lifecycle-v1.service") == "OBSERVER"
+
+
+def test_operational_edge_shadow_is_registered_as_observer() -> None:
+    assert classify("weather-operational-edge-shadow-v1.service") == "OBSERVER"
+
+
+def test_foundational_observer_roles_remain_registered() -> None:
+    services = (
+        "weather-adaptive-minimum-receiver-paper-v1.service",
+        "weather-causal-transaction-orchestrator-v1.service",
+        "weather-confirmed-transition-cycle6-v1.service",
+        "weather-edge-receipt-v1.service",
+        "weather-fast-causal-heating-v1.service",
+        "weather-single-owner-lifecycle-v2.service",
+        "weather-single-owner-replacement-v1.service",
+    )
+    assert {classify(service) for service in services} == {"OBSERVER"}
+
+
+def test_effective_exec_lines_honors_systemd_drop_in_reset() -> None:
+    unit_text = """
+    ExecStart=/usr/bin/python3 old.py
+    # drop-in
+    ExecStart=
+    ExecStart=/usr/bin/python3 current.py
+    """
+    assert effective_exec_lines(unit_text) == ["/usr/bin/python3 current.py"]
 
 
 def test_deadman_alarm_is_not_misclassified_as_monitor_crash(tmp_path: Path) -> None:
@@ -209,9 +277,11 @@ def test_direct_service_row_has_no_fake_timer(monkeypatch) -> None:
             "systemctl", "show", "weather-hunt.service", "-p", "MemoryPeak",
             "-p", "MemoryMax", "-p", "Result", "-p", "ExecMainStatus",
             "-p", "ActiveState", "-p", "SubState", "-p", "NRestarts",
+            "-p", "ControlGroup",
         ): (
             "MemoryPeak=100\nMemoryMax=200\nResult=success\nExecMainStatus=0\n"
             "ActiveState=active\nSubState=running\nNRestarts=0\n"
+            "ControlGroup=/system.slice/weather-hunt.service\n"
         ),
         (
             "systemctl", "show", "weather-hunt.service", "-p", "FragmentPath",
@@ -233,6 +303,151 @@ def test_direct_service_row_has_no_fake_timer(monkeypatch) -> None:
     assert result["timer"] is None
     assert result["active_state"] == "active"
     assert result["restart_count"] == 0
+    assert result["control_group"] == "/system.slice/weather-hunt.service"
+
+
+def test_supervisor_graph_requires_every_literal_child_to_be_registered(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "work").mkdir()
+    controller = tmp_path / "work" / "controller.py"
+    child = tmp_path / "work" / "child.py"
+    controller.write_text('run("child.py")\nrun("missing.py")\n', encoding="utf-8")
+    child.write_text("print('child')\n", encoding="utf-8")
+    graph = {
+        "root_entrypoint": "work/controller.py",
+        "controller_entrypoints": ["work/controller.py"],
+        "entrypoints": {
+            "work/child.py": hashlib.sha256(child.read_bytes()).hexdigest(),
+        },
+    }
+
+    result = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": []},
+        tmp_path,
+        graph,
+    )
+
+    assert result["status"] == "BROKEN"
+    assert result["unresolved_literal_references"] == ["missing.py"]
+
+
+def test_supervisor_graph_detects_runtime_child_hash_drift(tmp_path: Path) -> None:
+    (tmp_path / "work").mkdir()
+    controller = tmp_path / "work" / "controller.py"
+    child = tmp_path / "work" / "child.py"
+    controller.write_text('run("child.py")\n', encoding="utf-8")
+    child.write_text("print('current')\n", encoding="utf-8")
+    graph = {
+        "root_entrypoint": "work/controller.py",
+        "controller_entrypoints": ["work/controller.py"],
+        "entrypoints": {
+            "work/child.py": hashlib.sha256(b"print('expected')\n").hexdigest(),
+        },
+    }
+
+    result = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": [["python3", str(child)]]},
+        tmp_path,
+        graph,
+    )
+
+    assert result["status"] == "BROKEN"
+    assert result["identity_failures"][0]["state"] == "HASH_MISMATCH"
+    assert result["runtime_process_failures"][0]["hash_match"] is False
+
+
+def test_supervisor_graph_ignores_python_paths_used_only_as_child_arguments(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "work").mkdir()
+    controller = tmp_path / "work" / "controller.py"
+    child = tmp_path / "work" / "child.py"
+    controller.write_text('run("child.py")\n', encoding="utf-8")
+    child.write_text("print('child')\n", encoding="utf-8")
+    digest = hashlib.sha256(child.read_bytes()).hexdigest()
+    result = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": [[
+            "python3", str(child), "--reference-script",
+            "/Users/example/reference_only.py",
+        ]]},
+        tmp_path,
+        {
+            "root_entrypoint": "work/controller.py",
+            "controller_entrypoints": ["work/controller.py"],
+            "entrypoints": {"work/child.py": digest},
+        },
+    )
+    assert result["status"] == "PROVEN"
+    assert len(result["runtime_process_entrypoints"]) == 1
+
+
+def test_supervisor_graph_accepts_only_hash_pinned_external_child(tmp_path: Path) -> None:
+    external = tmp_path.parent / "external_child.py"
+    external.write_text("print('external')\n", encoding="utf-8")
+    digest = hashlib.sha256(external.read_bytes()).hexdigest()
+    graph = {
+        "root_entrypoint": "work/controller.py",
+        "controller_entrypoints": [],
+        "entrypoints": {},
+        "external_entrypoints": {str(external): digest},
+    }
+
+    proven = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": [["python3", str(external)]]},
+        tmp_path,
+        graph,
+    )
+    assert proven["status"] == "PROVEN"
+    assert proven["matched_external_entrypoints"] == 1
+    assert proven["runtime_process_entrypoints"][0]["identity_scope"] == "external_manifest"
+
+    external.write_text("print('changed')\n", encoding="utf-8")
+    broken = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": [["python3", str(external)]]},
+        tmp_path,
+        graph,
+    )
+    assert broken["status"] == "BROKEN"
+    assert broken["runtime_process_failures"][0]["hash_match"] is False
+
+
+def test_canonical_supervisor_manifest_closes_all_declared_children() -> None:
+    root = Path(__file__).resolve().parents[1]
+    graphs = load_supervisor_entrypoints(
+        root / "config/runtime_supervisor_entrypoints_manifest_v1.json"
+    )
+
+    result = inspect_supervisor_graph(
+        "weather-hunt.service",
+        {"runtime_process_commands": []},
+        root,
+        graphs["weather-hunt.service"],
+    )
+
+    assert result["status"] == "PROVEN"
+    assert result["expected_entrypoints"] == 62
+    assert result["matched_entrypoints"] == 62
+    assert result["unresolved_literal_references"] == []
+
+
+def test_supervisor_manifest_pins_executor_connection_hub_runtime() -> None:
+    root = Path(__file__).resolve().parents[1]
+    manifest = json.loads((
+        root / "config/runtime_supervisor_entrypoints_manifest_v1.json"
+    ).read_text(encoding="utf-8"))
+    external = {
+        row["path"]: row["sha256"]
+        for row in manifest["services"]["weather-hunt.service"]["external_entrypoints"]
+    }
+    assert external["/opt/polymeteo_executor/scripts/polymarket_connection_hub.py"] == (
+        "7c31184f60dd4121642d61bd16a3d48514ca9c216b9c54a3dc950c94dd69fd28"
+    )
 
 
 def test_forward_score_consumes_v12_journal_without_claiming_writer_ownership() -> None:
@@ -266,6 +481,19 @@ def test_missed_opportunity_observer_consumes_airport_journal_without_writer_own
     assert owned_write_targets(
         command, "weather-missed-opportunity-shadow.service", "OBSERVER"
     ) == ["/tmp/missed-ledger", "/tmp/missed-output", "/tmp/missed-state"]
+
+
+def test_post_peak_observer_consumes_airport_journal_without_writer_ownership() -> None:
+    command = (
+        "python observe.py --journal-dir /tmp/airport-journal "
+        "--state /tmp/post-peak-state --output-json /tmp/post-peak.json "
+        "--output-md /tmp/post-peak.md"
+    )
+    assert owned_write_targets(
+        command,
+        "weather-post-peak-upper-no-timing-price-v1.service",
+        "OBSERVER",
+    ) == ["/tmp/post-peak-state", "/tmp/post-peak.json", "/tmp/post-peak.md"]
 
 
 def test_legacy_constant_backed_outputs_are_inferred() -> None:
@@ -573,7 +801,7 @@ def test_heavy_derived_shadow_jobs_use_separate_minutes() -> None:
         ).read_text(encoding="utf-8"),
         "hybrid": (
             root
-            / "ops/polymeteo/systemd/weather-weatherbuck-market-hybrid.timer"
+            / "deploy/systemd/weather-weatherbuck-market-hybrid.timer"
         ).read_text(encoding="utf-8"),
         "b06": (
             root / "deploy/systemd/weather-b06-source-lag-shadow.timer"
@@ -592,7 +820,7 @@ def test_server68_cpu_relief_keeps_critical_peak_bounded_and_prioritized() -> No
         root / "deploy/systemd/weather-peak-timing-shadow.service"
     ).read_text(encoding="utf-8")
     edge_timer = (
-        root / "ops/polymeteo/systemd/weather-edge-lab.timer"
+        root / "deploy/systemd/weather-edge-lab.timer"
     ).read_text(encoding="utf-8")
 
     assert "CPUQuota=10%" in service
@@ -604,7 +832,27 @@ def test_server68_cpu_relief_keeps_critical_peak_bounded_and_prioritized() -> No
         root
         / "deploy/systemd/weather-temperature-ladder-books.service.d/80-cpu-priority.conf"
     ).read_text(encoding="utf-8")
-    assert "CPUQuota=45%" in ladder_priority
+    assert "CPUQuota=70%" in ladder_priority
+    assert "CPUWeight=1000" in ladder_priority
+    assert "Nice=0" in ladder_priority
+    assert "IOSchedulingClass=best-effort" in ladder_priority
+
+
+def test_transition_delivery_chain_is_not_scheduled_as_idle_background_work() -> None:
+    root = Path(__file__).resolve().parents[1]
+    paths = [
+        "weather-source-first-seen-reached-trigger-v1.service",
+        "weather-station-max-jump-source-bridge-v1.service",
+        "weather-station-max-jump-atomic-v1.service",
+        "weather-transition-v2-shadow-observer-v1.service",
+        "weather-transition-v2-canary1-observer-v1.service",
+        "weather-transition-v2-natural-paper-bridge-v1.service",
+    ]
+    for name in paths:
+        unit = (root / "deploy/systemd" / name).read_text(encoding="utf-8")
+        assert "Nice=0" in unit
+        assert "IOSchedulingClass=idle" not in unit
+        assert "CPUWeight=" in unit
 
 
 def test_resource_growth_radar_has_versioned_external_hash_contract() -> None:
@@ -614,6 +862,9 @@ def test_resource_growth_radar_has_versioned_external_hash_contract() -> None:
     assert contract["path"] == "/opt/polymeteo_executor/scripts/resource_growth_radar.py"
     assert len(contract["sha256"]) == 64
     root = Path(__file__).resolve().parents[1]
+    script = root / "scripts/resource_growth_radar.py"
+    assert script.is_file()
+    assert hashlib.sha256(script.read_bytes()).hexdigest() == contract["sha256"]
     unit = (root / "deploy/systemd/polymeteo-resource-growth-radar.service").read_text(
         encoding="utf-8"
     )

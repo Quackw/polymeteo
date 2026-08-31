@@ -1,0 +1,11 @@
+[Unit]
+Description=Pull only the tiny source high-water receipt
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=10s
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

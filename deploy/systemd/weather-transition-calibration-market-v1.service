@@ -1,0 +1,20 @@
+[Unit]
+Description=Polymeteo post-decision market capture V1 (GET-only research)
+After=weather-transition-v2-shadow-observer-v1.service network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-transition-calibration-market-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-transition-calibration-market-v1/worker.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/capture_transition_calibration_market_v1.py --receipts /opt/weather-hunt/state/server68/outputs/transition_v2_shadow_observer_v1/journal.jsonl --boundary /opt/weather-hunt/state/server68/outputs/transition_calibration_market_v1/activation_boundary.json --state /opt/weather-hunt/state/server68/outputs/transition_calibration_market_v1/state.json --journal /opt/weather-hunt/state/server68/outputs/transition_calibration_market_v1/journal.jsonl
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=128M
+TimeoutStartSec=90
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat /opt/weather-hunt/state/server68/outputs
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/transition_calibration_market_v1

@@ -322,11 +322,16 @@ def test_incremental_index_rebuilds_on_inode_replacement_without_duplicates(tmp_
     )
     state = tmp_path / "radar_state.json"
     update_incremental_ladder_index(tmp_path, "2026-07-31", state)
-    source.unlink()
-    source.write_text(
+    old_inode = source.stat().st_ino
+    replacement = tmp_path / "replacement.jsonl"
+    replacement.write_text(
         json.dumps(ladder_row("2026-07-31T06:00:00+00:00", 0.7)) + "\n",
         encoding="utf-8",
     )
+    # Allocate while the original still exists: unlink/recreate can reuse
+    # the same inode on Linux and would not test inode replacement at all.
+    assert replacement.stat().st_ino != old_inode
+    replacement.replace(source)
 
     groups, count, health = update_incremental_ladder_index(
         tmp_path, "2026-07-31", state

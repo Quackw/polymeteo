@@ -176,6 +176,91 @@ def build(
     )
     v11_state = read_json(outputs / "post_peak_upper_no_v11_forward" / "state.json")
     official_closeouts = read_json(outputs / "official_weather_closeouts" / "latest.json")
+    operational_edge = read_json(
+        outputs / "operational_edge_shadow_v1" / "latest.json"
+    )
+    operational_edge_age = age_minutes(
+        operational_edge.get("generated_at_utc"), now
+    )
+    operational_edge_health = (
+        operational_edge.get("health")
+        if isinstance(operational_edge.get("health"), dict) else {}
+    )
+    operational_edge_input = (
+        operational_edge.get("input_coverage")
+        if isinstance(operational_edge.get("input_coverage"), dict) else {}
+    )
+    operational_edge_safe = bool(
+        operational_edge.get("schema_version") == "operational_edge_shadow_report_v1"
+        and operational_edge.get("status") == "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE"
+        and operational_edge_health.get("state_integrity") == "PROVEN"
+        and operational_edge_health.get("contract_active") is True
+        and operational_edge_health.get("forward_only") is True
+        and operational_edge_input.get("status") == "PROVEN"
+        and operational_edge_input.get("divergence_state_present") is True
+        and operational_edge_input.get("card_journal_present") is True
+        and operational_edge_input.get("legacy_canary_fast_input_disabled") is True
+        and operational_edge_input.get("fast_input_policy")
+        == "PROOF_ELIGIBLE_SOURCE_DIVERGENCE_FAST_OPEN_EXACT_BOOK"
+        and all(
+            int(operational_edge_health.get(name) or 0) == 0
+            for name in (
+                "main_owner_mutations", "main_position_mutations",
+                "main_pnl_mutations", "owner_blocked_shadow_mutations",
+                "live_order_mutations", "telegram_mutations",
+            )
+        )
+    )
+    operational_edge_fresh = bool(
+        operational_edge_age is not None and operational_edge_age <= 10.0
+        and timestamp_not_future(operational_edge.get("generated_at_utc"), now)
+    )
+    source_divergence = read_json(
+        outputs / "source_divergence_shadow_v1" / "latest.json"
+    )
+    source_divergence_age = age_minutes(
+        source_divergence.get("generated_at_utc"), now
+    )
+    source_divergence_input = (
+        source_divergence.get("input_coverage")
+        if isinstance(source_divergence.get("input_coverage"), dict) else {}
+    )
+    source_divergence_safe = bool(
+        source_divergence.get("schema_version") == "source_divergence_shadow_report_v1"
+        and source_divergence.get("status") == "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE"
+        and source_divergence.get("trading_mutations") == 0
+        and source_divergence.get("main_strategy_influence") is False
+        and source_divergence.get("shadow_economics_label") == "SHADOW ONLY"
+        and source_divergence_input.get("status") == "PROVEN"
+    )
+    source_divergence_fresh = bool(
+        source_divergence_age is not None and source_divergence_age <= 10.0
+        and timestamp_not_future(source_divergence.get("generated_at_utc"), now)
+    )
+    source_lead = read_json(outputs / "source_lead_shadow_v1" / "latest.json")
+    source_lead_age = age_minutes(source_lead.get("generated_at_utc"), now)
+    source_lead_health = (
+        source_lead.get("health") if isinstance(source_lead.get("health"), dict) else {}
+    )
+    source_lead_input = (
+        source_lead.get("input_coverage")
+        if isinstance(source_lead.get("input_coverage"), dict) else {}
+    )
+    source_lead_safe = bool(
+        source_lead.get("schema_version") == "source_lead_shadow_report_v1"
+        and source_lead.get("status") == "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE"
+        and source_lead_health.get("state_integrity") == "PROVEN"
+        and source_lead_health.get("forward_only") is True
+        and int(source_lead_health.get("trading_mutations") or 0) == 0
+        and int(source_lead_health.get("main_pnl_mutations") or 0) == 0
+        and int(source_lead_health.get("live_order_mutations") or 0) == 0
+        and source_lead.get("pnl_double_counted") == 0
+        and source_lead_input.get("status") == "PROVEN"
+    )
+    source_lead_fresh = bool(
+        source_lead_age is not None and source_lead_age <= 10.0
+        and timestamp_not_future(source_lead.get("generated_at_utc"), now)
+    )
     journal_archive = read_json(outputs / "JOURNAL_ARCHIVE_REPORT.json")
     journal_archive_age = age_minutes(journal_archive.get("generated_at_utc"), now)
     journal_archive_timestamp_causal = timestamp_not_future(
@@ -2194,6 +2279,71 @@ def build(
                 "required_days": required_days,
                 "reported_gate_met": reported_outcome_gate_met,
                 "recomputed_gate_met": outcome_gate_counts_met,
+            },
+        ),
+        check(
+            "operational_edge_shadow_v1",
+            "BROKEN" if operational_edge and not operational_edge_safe else
+            "PROVEN" if operational_edge_safe and operational_edge_fresh else
+            "NO_EVIDENCE",
+            "forward_fast_control_shadow_safe_and_fresh"
+            if operational_edge_safe and operational_edge_fresh else
+            "operational_edge_shadow_safety_contract_broken"
+            if operational_edge and not operational_edge_safe else
+            "operational_edge_shadow_missing_or_stale",
+            {
+                "status": operational_edge.get("status"),
+                "age_minutes": operational_edge_age,
+                "station_days": int(operational_edge.get("station_days") or 0),
+                "paired_cases": int(operational_edge.get("paired_cases") or 0),
+                "fast_unconfirmed": int(operational_edge.get("fast_unconfirmed") or 0),
+                "sample_status": operational_edge.get("sample_status"),
+                "safe": operational_edge_safe,
+                "input_coverage": operational_edge_input,
+            },
+        ),
+        check(
+            "source_divergence_shadow_v1",
+            "BROKEN" if source_divergence and not source_divergence_safe else
+            "PROVEN" if source_divergence_safe and source_divergence_fresh else
+            "NO_EVIDENCE",
+            "isolated_source_divergence_shadow_safe_and_fresh"
+            if source_divergence_safe and source_divergence_fresh else
+            "source_divergence_shadow_safety_contract_broken"
+            if source_divergence and not source_divergence_safe else
+            "source_divergence_shadow_missing_or_stale",
+            {
+                "status": source_divergence.get("status"),
+                "age_minutes": source_divergence_age,
+                "event_count": int(source_divergence.get("event_count") or 0),
+                "independent_station_days": int(
+                    source_divergence.get("independent_station_days") or 0
+                ),
+                "counts": source_divergence.get("counts") or {},
+                "trading_mutations": source_divergence.get("trading_mutations"),
+                "safe": source_divergence_safe,
+                "input_coverage": source_divergence_input,
+            },
+        ),
+        check(
+            "source_lead_shadow_v1",
+            "BROKEN" if source_lead and not source_lead_safe else
+            "PROVEN" if source_lead_safe and source_lead_fresh else "NO_EVIDENCE",
+            "official_x_to_leading_exact_next_shadow_safe_and_fresh"
+            if source_lead_safe and source_lead_fresh else
+            "source_lead_shadow_safety_contract_broken"
+            if source_lead and not source_lead_safe else
+            "source_lead_shadow_missing_or_stale",
+            {
+                "status": source_lead.get("status"),
+                "age_minutes": source_lead_age,
+                "station_days": int(source_lead.get("station_days") or 0),
+                "signal_count": int(source_lead.get("signal_count") or 0),
+                "paper_entries": int(source_lead.get("paper_entries") or 0),
+                "overlap_with_normal": int(source_lead.get("overlap_with_normal") or 0),
+                "pnl_double_counted": source_lead.get("pnl_double_counted"),
+                "safe": source_lead_safe,
+                "input_coverage": source_lead_input,
             },
         ),
         check(

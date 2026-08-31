@@ -25,7 +25,8 @@ def sha256(path: Path) -> str:
 
 
 def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
-    report = build(tmp_path)
+    # Isolate proof absence from the CI runner's unrelated disk utilization.
+    report = build(tmp_path, disk_usage=SimpleNamespace(total=1000, used=500, free=500))
     assert report["overall_status"] == "BROKEN"  # missing safety boundary is unsafe
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["executor_runtime_health"]["state"] == "NO_EVIDENCE"
@@ -61,6 +62,50 @@ def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
         "airport_transition_strategy_loss_attribution"
     ]["state"] == "NO_EVIDENCE"
     assert checks["airport_transition_entry_execution_receipts"]["state"] == "NO_EVIDENCE"
+
+
+def test_operational_edge_missing_divergence_input_is_broken(tmp_path: Path) -> None:
+    write_json(tmp_path / "operational_edge_shadow_v1/latest.json", {
+        "schema_version": "operational_edge_shadow_report_v1",
+        "generated_at_utc": "2026-08-25T14:04:00+00:00",
+        "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
+        "health": {
+            "state_integrity": "PROVEN", "contract_active": True,
+            "forward_only": True, "main_owner_mutations": 0,
+            "main_position_mutations": 0, "main_pnl_mutations": 0,
+            "owner_blocked_shadow_mutations": 0, "live_order_mutations": 0,
+            "telegram_mutations": 0,
+        },
+        "input_coverage": {
+            "status": "BROKEN", "divergence_state_present": False,
+            "card_journal_present": True,
+            "legacy_canary_fast_input_disabled": True,
+            "fast_input_policy": "PROOF_ELIGIBLE_SOURCE_DIVERGENCE_FAST_OPEN_EXACT_BOOK",
+        },
+    })
+    report = build(tmp_path, now=datetime(2026, 8, 25, 14, 5, tzinfo=timezone.utc))
+    checks = {row["invariant"]: row for row in report["checks"]}
+    assert checks["operational_edge_shadow_v1"]["state"] == "BROKEN"
+    assert checks["operational_edge_shadow_v1"]["evidence"]["input_coverage"][
+        "divergence_state_present"
+    ] is False
+
+
+def test_source_divergence_shadow_is_separate_safe_health_layer(tmp_path: Path) -> None:
+    write_json(tmp_path / "source_divergence_shadow_v1/latest.json", {
+        "schema_version": "source_divergence_shadow_report_v1",
+        "generated_at_utc": "2026-08-25T15:04:00+00:00",
+        "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
+        "event_count": 1, "independent_station_days": 1,
+        "counts": {"SOURCE_DIVERGENCE_PENDING": 1},
+        "trading_mutations": 0, "main_strategy_influence": False,
+        "shadow_economics_label": "SHADOW ONLY",
+        "input_coverage": {"status": "PROVEN"},
+    })
+    report = build(tmp_path, now=datetime(2026, 8, 25, 15, 5, tzinfo=timezone.utc))
+    checks = {row["invariant"]: row for row in report["checks"]}
+    assert checks["source_divergence_shadow_v1"]["state"] == "PROVEN"
+    assert checks["source_divergence_shadow_v1"]["evidence"]["trading_mutations"] == 0
 
 
 def test_executor_alert_cannot_be_hidden_by_fresh_sync(tmp_path: Path) -> None:
@@ -1869,7 +1914,10 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "issues": {"cycle_missing": False, "memory_pressure": False},
         "resources": {"memory": {"status": "healthy"}},
     })
-    report = build(tmp_path, now=now, executor_root=executor_root)
+    report = build(
+        tmp_path, now=now, executor_root=executor_root,
+        disk_usage=SimpleNamespace(total=1000, used=500, free=500),
+    )
     assert report["overall_status"] == "NEEDS_EVIDENCE"
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["v12_four_way_shadow"]["state"] == "PROVEN"
@@ -1887,7 +1935,10 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
     assert all(
         row["state"] == "PROVEN"
         for row in report["checks"]
-        if row["invariant"] != "v12_promotion_gate"
+                    if row["invariant"] not in {
+                        "v12_promotion_gate", "operational_edge_shadow_v1",
+                        "source_divergence_shadow_v1", "source_lead_shadow_v1",
+                    }
     )
 
 

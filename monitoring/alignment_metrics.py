@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+import threading
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -19,6 +20,10 @@ from project_paths import data_file
 
 HOURLY_LOG_FILE = data_file("alignment_metrics_hourly.jsonl")
 DAILY_LOG_FILE = data_file("alignment_metrics_daily.jsonl")
+RECENT_HISTORY_MAX_ROWS = 20_000
+DEDUPE_TAIL_ROWS = 2_000
+_recent_history_lock = threading.RLock()
+_recent_history_cache: Dict[Path, Dict[str, Any]] = {}
 
 
 @dataclass(frozen=True)
@@ -125,16 +130,94 @@ def _read_jsonl(path: Path) -> List[Dict[str, Any]]:
     return rows
 
 
+def _read_jsonl_tail(path: Path, max_rows: int) -> List[Dict[str, Any]]:
+    """Read only the bounded JSONL tail, preserving row order."""
+    if max_rows <= 0 or not path.exists():
+        return []
+    block_size = 64 * 1024
+    chunks: List[bytes] = []
+    newline_count = 0
+    with open(path, "rb") as fh:
+        fh.seek(0, 2)
+        position = fh.tell()
+        while position > 0 and newline_count <= max_rows:
+            size = min(block_size, position)
+            position -= size
+            fh.seek(position)
+            chunk = fh.read(size)
+            chunks.append(chunk)
+            newline_count += chunk.count(b"\n")
+    lines = b"".join(reversed(chunks)).decode("utf-8", errors="replace").splitlines()[-max_rows:]
+    rows: List[Dict[str, Any]] = []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
+def _compact_history_row(row: Mapping[str, Any]) -> Dict[str, Any]:
+    return {
+        "timestamp_utc": row.get("timestamp_utc"),
+        "station": row.get("station"),
+        "agreement_bucket": row.get("agreement_bucket"),
+        "anomaly_flag": row.get("anomaly_flag"),
+    }
+
+
+def _path_signature(path: Path) -> tuple[int, int] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_mtime_ns, stat.st_size
+
+
+def _read_recent_history(path: Path) -> List[Dict[str, Any]]:
+    """Return a compact bounded window and avoid rescanning the growing journal."""
+    path = path.resolve()
+    with _recent_history_lock:
+        signature = _path_signature(path)
+        cached = _recent_history_cache.get(path)
+        if cached is not None and cached.get("signature") == signature:
+            return [dict(row) for row in cached["rows"]]
+        rows = [
+            _compact_history_row(row)
+            for row in _read_jsonl_tail(path, RECENT_HISTORY_MAX_ROWS)
+        ]
+        _recent_history_cache[path] = {"signature": signature, "rows": rows}
+        return [dict(row) for row in rows]
+
+
+def _update_recent_history_cache(path: Path, row: Mapping[str, Any]) -> None:
+    path = path.resolve()
+    with _recent_history_lock:
+        cached = _recent_history_cache.get(path)
+        if cached is None:
+            return
+        cached_rows = list(cached["rows"])
+        cached_rows.append(_compact_history_row(row))
+        cached["rows"] = cached_rows[-RECENT_HISTORY_MAX_ROWS:]
+        cached["signature"] = _path_signature(path)
+
+
 def _append_jsonl(path: Path, row: Mapping[str, Any], *, dedupe_key: Optional[str] = None) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = dict(row)
     if dedupe_key:
         payload["row_id"] = dedupe_key
-        for existing in _read_jsonl(path)[-2000:]:
+        for existing in _read_jsonl_tail(path, DEDUPE_TAIL_ROWS):
             if existing.get("row_id") == dedupe_key:
                 return
     with open(path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(_json_safe(payload), ensure_ascii=False, allow_nan=False) + "\n")
+    _update_recent_history_cache(path, payload)
 
 
 class AlignmentMonitor:
@@ -223,7 +306,7 @@ class AlignmentMonitor:
         )
         regime_mismatch = regime_alignment is False
 
-        history = [dict(row) for row in (metrics_history if metrics_history is not None else self.load_hourly_history())]
+        history = [dict(row) for row in (metrics_history if metrics_history is not None else self.load_recent_hourly_history())]
         alignment_rate_24h = self._alignment_rate(history, hours=24, station=station, now_timestamp=timestamp)
         alignment_rate_7d = self._alignment_rate(history, hours=24 * 7, station=station, now_timestamp=timestamp)
         anomaly_flag = self.detect_anomaly(history + [{"agreement_bucket": agreement_bucket, "station": station, "timestamp_utc": timestamp}])
@@ -324,6 +407,9 @@ class AlignmentMonitor:
 
     def load_hourly_history(self) -> List[Dict[str, Any]]:
         return _read_jsonl(self.hourly_path)
+
+    def load_recent_hourly_history(self) -> List[Dict[str, Any]]:
+        return _read_recent_history(self.hourly_path)
 
     def load_daily_history(self) -> List[Dict[str, Any]]:
         return _read_jsonl(self.daily_path)

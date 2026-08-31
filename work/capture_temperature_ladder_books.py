@@ -36,6 +36,12 @@ DEFAULT_CACHE = Path("/Users/mac/Projects/polymeteo/data/polymarket_connection_q
 MODEL_DIR = ROOT / "outputs" / "models"
 HERBIE_FUSION = ROOT / "outputs" / "weather_herbie_live_fusion.csv"
 DAY_STATE = Path(os.environ.get("WEATHER_DAY_STATE_PATH", ROOT / "outputs" / "weather_day_state_full_shadow.json"))
+SOURCE_FIRST_SEEN_STATE = Path(
+    os.environ.get(
+        "WEATHER_SOURCE_FIRST_SEEN_STATE_PATH",
+        "/opt/polymeteo_executor/data/day_state.json",
+    )
+)
 US_OFFICIAL_SNAPSHOT = ROOT / "outputs" / "us_official_source_snapshot.json"
 HKO_OFFICIAL_SNAPSHOT = ROOT / "outputs" / "hko_official_temperature_latest.json"
 HKO_OFFICIAL_ARCHIVE_DIR = (
@@ -61,6 +67,12 @@ WU_INTRADAY_SETTLEMENT_STATE = Path(
 )
 WU_INTRADAY_SETTLEMENT_COLLECTOR = (
     ROOT / "work" / "capture_wu_intraday_station_observations.py"
+)
+_EVENT_SOURCE_CONTRACT_ENV = os.environ.get(
+    "WEATHER_SETTLEMENT_SOURCE_CONTRACT_PATH", ""
+).strip()
+EVENT_SOURCE_CONTRACT_PATH = (
+    Path(_EVENT_SOURCE_CONTRACT_ENV) if _EVENT_SOURCE_CONTRACT_ENV else None
 )
 ACTIVE_POSITION_STATE = Path(
     os.environ.get(
@@ -101,6 +113,17 @@ def code_sha256(path: Path | None = None) -> str:
 
 def now_utc() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def causal_clock_utc(value: datetime) -> str:
+    """Preserve sub-second precision for causal request/receive clocks.
+
+    Polymarket's book timestamp is millisecond precision.  Rounding the local
+    receive clock down to the whole second can therefore make an already
+    received snapshot look as if it came from the future.
+    """
+
+    return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
 def fnum(value: Any) -> float | None:
@@ -205,7 +228,7 @@ def metar_observation_time_utc(
     observation time that was actually available at entry.
     """
 
-    for key in ("obs_dt", "timestamp_utc", "valid_time_utc"):
+    for key in ("obs_dt", "observed_at_utc", "timestamp_utc", "valid_time_utc"):
         direct = parse_time(metar.get(key))
         if direct is not None:
             return direct.astimezone(timezone.utc)
@@ -348,6 +371,73 @@ def read_json_snapshot(path: Path, attempts: int = 4, delay_seconds: float = 0.1
                 time.sleep(max(0.0, delay_seconds))
     assert last_error is not None
     raise last_error
+
+
+def load_event_source_contract_rows(
+    path: Path | None,
+) -> tuple[list[dict[str, Any]], str]:
+    """Load exact event-date source contracts without any nearest fallback."""
+
+    if path is None:
+        return [], "NOT_REQUIRED"
+    try:
+        payload = read_json_snapshot(path)
+    except (OSError, json.JSONDecodeError):
+        return [], "SOURCE_CONTRACT_INPUT_MISSING"
+    rows = payload.get("rows") if isinstance(payload, dict) else None
+    if not isinstance(rows, list):
+        return [], "SOURCE_CONTRACT_INPUT_INVALID"
+    return [dict(row) for row in rows if isinstance(row, dict)], "AVAILABLE"
+
+
+def exact_event_source_contract(
+    target: dict[str, Any],
+    rows: list[dict[str, Any]],
+) -> tuple[dict[str, Any], str]:
+    """Match only station + local date + exact event slug.
+
+    Diagnostic similarities are used solely to explain a miss. They never
+    select a different row.
+    """
+
+    station = str(target.get("icao") or "").upper()
+    local_date = str(target.get("local_date") or "")
+    event_slug = str(target.get("event_slug") or "")
+    if not station:
+        return {}, "SOURCE_CONTRACT_TARGET_STATION_MISSING"
+    if not local_date:
+        return {}, "SOURCE_CONTRACT_TARGET_DATE_MISSING"
+    if not event_slug:
+        return {}, "SOURCE_CONTRACT_TARGET_EVENT_SLUG_MISSING"
+    exact = [
+        row for row in rows
+        if str(row.get("icao") or "").upper() == station
+        and str(row.get("local_date") or "") == local_date
+        and str(row.get("event_slug") or "") == event_slug
+    ]
+    if len(exact) == 1:
+        return exact[0], "EXACT_MATCH"
+    if len(exact) > 1:
+        return {}, "SOURCE_CONTRACT_EXACT_MATCH_AMBIGUOUS"
+    if any(
+        str(row.get("icao") or "").upper() == station
+        and str(row.get("local_date") or "") == local_date
+        for row in rows
+    ):
+        return {}, "SOURCE_CONTRACT_EVENT_SLUG_MISMATCH"
+    if any(
+        str(row.get("icao") or "").upper() == station
+        and str(row.get("event_slug") or "") == event_slug
+        for row in rows
+    ):
+        return {}, "SOURCE_CONTRACT_LOCAL_DATE_MISMATCH"
+    if any(
+        str(row.get("local_date") or "") == local_date
+        and str(row.get("event_slug") or "") == event_slug
+        for row in rows
+    ):
+        return {}, "SOURCE_CONTRACT_STATION_MISMATCH"
+    return {}, "SOURCE_CONTRACT_EXACT_MATCH_MISSING"
 
 
 def load_targets(path: Path, dates: set[str] | None = None, stations: set[str] | None = None) -> list[dict[str, Any]]:
@@ -599,6 +689,63 @@ def load_day_state(path: Path) -> dict[str, dict[str, Any]]:
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
     return {str(key).upper(): row for key, row in value.items() if isinstance(row, dict)} if isinstance(value, dict) else {}
+
+
+def overlay_source_first_seen_clocks(
+    weather_states: dict[str, dict[str, Any]],
+    source_states: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Copy only proven receipt clocks into the full weather projection.
+
+    The health-guarded weather shadow and the canonical executor state have
+    different responsibilities.  A degraded weather refresh must not be
+    promoted as healthy merely to expose a receipt clock.  Conversely, the
+    ladder must not lose an already proven first-seen clock.  This overlay is
+    deliberately narrow and requires exact station/date identity.
+    """
+
+    merged = {
+        str(station).upper(): dict(row)
+        for station, row in weather_states.items()
+        if isinstance(row, dict)
+    }
+    for station, source in source_states.items():
+        key = str(station).upper()
+        target = merged.get(key)
+        if not isinstance(target, dict) or not isinstance(source, dict):
+            continue
+        if str(target.get("date") or "") != str(source.get("date") or ""):
+            continue
+        observation_id = source.get("day_max_source_observation_id")
+        first_seen_at = source.get("day_max_source_first_seen_at")
+        first_seen_status = source.get("day_max_source_first_seen_status")
+        if not observation_id or not first_seen_at:
+            observation_id = source.get("last_good_metar_observation_id")
+            first_seen_at = source.get("last_good_metar_first_seen_at")
+            first_seen_status = source.get("last_good_metar_first_seen_status")
+        if (
+            first_seen_status != "PROVEN"
+            or not observation_id
+            or not first_seen_at
+        ):
+            continue
+        target["last_good_metar_observation_id"] = observation_id
+        target["last_good_metar_first_seen_at"] = first_seen_at
+        target["last_good_metar_first_seen_status"] = "PROVEN"
+        target["last_good_metar_first_seen_by_id"] = dict(
+            source.get("last_good_metar_first_seen_by_id") or {}
+        )
+        for field in (
+            "day_max_source_provider",
+            "day_max_source_observation",
+            "day_max_source_observation_id",
+            "day_max_source_first_seen_at",
+            "day_max_source_first_seen_status",
+            "day_max_source_first_seen_by_id",
+        ):
+            if source.get(field) is not None:
+                target[field] = source.get(field)
+    return merged
 
 
 def load_us_official(path: Path) -> dict[str, dict[str, Any]]:
@@ -1083,10 +1230,15 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     station = str(target.get("icao") or "").upper()
     state = states.get(station, {})
     metar = state.get("last_good_metar") if isinstance(state.get("last_good_metar"), dict) else {}
+    day_max_source = (
+        state.get("day_max_source_observation")
+        if isinstance(state.get("day_max_source_observation"), dict)
+        else metar
+    )
     phase = state.get("last_day_state_info") if isinstance(state.get("last_day_state_info"), dict) else {}
     qc = state.get("last_source_qc_info") if isinstance(state.get("last_source_qc_info"), dict) else {}
     captured = parse_time(captured_at)
-    observed = metar_observation_time_utc(metar, captured_at)
+    observed = metar_observation_time_utc(day_max_source, captured_at)
     official = (us_official or {}).get(station)
     official_aligned = bool(
         isinstance(official, dict)
@@ -1101,16 +1253,19 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     age_minutes = (
         (captured - evidence_observed).total_seconds() / 60
         if captured and evidence_observed
-        else fnum(metar.get("obs_age_min")) if date_aligned else None
+        else fnum(day_max_source.get("obs_age_min")) if date_aligned else None
     )
     # Keep the frozen v9 eligibility meaning unchanged: an official fallback
     # enriches the passport but does not turn a mismatched day-state fresh.
     fresh = bool(date_aligned and age_minutes is not None and -5 <= age_minutes <= 90)
     guidance = (us_guidance or {}).get((station, str(target.get("local_date") or "")))
     market_unit = str(target.get("market_unit") or "C").upper()
-    current_c = fnum(metar.get("temp_c")) if date_aligned else None
+    current_c = fnum(day_max_source.get("temp_c")) if date_aligned else None
     observed_c = fnum(state.get("day_max")) if date_aligned else None
     official_c = fnum(official.get("freshest_temp_c")) if isinstance(official, dict) else None
+    official_day_max_c = (
+        fnum(official.get("day_max_c")) if official_aligned else None
+    )
     # Immediately after a local-day reset the main state can briefly expose a
     # fresh current observation before day_max is initialized. A running
     # maximum can never be below a same-day current observation, so preserve
@@ -1120,13 +1275,78 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         value for value in (observed_c, current_c)
         if value is not None
     ]
-    if (
-        isinstance(official, dict)
-        and str(official.get("local_date") or "") == str(target.get("local_date") or "")
-        and official_c is not None
-    ):
+    state_observed_c = max(observed_floor) if observed_floor else None
+    if official_day_max_c is not None:
+        observed_floor.append(official_day_max_c)
+    elif official_aligned and official_c is not None:
+        # Preserve the legacy observation-only fallback while the v3
+        # collector state has not yet established a station-day maximum.
         observed_floor.append(official_c)
     observed_c = max(observed_floor) if observed_floor else None
+    official_high_water_identity_complete = bool(
+        official_aligned
+        and official_day_max_c is not None
+        and official.get("day_max_first_seen_status") == "PROVEN"
+        and official.get("day_max_source_observation_id")
+        and parse_time(official.get("day_max_observation_utc")) is not None
+        and parse_time(official.get("day_max_first_seen_at_utc")) is not None
+    )
+    # AviationWeather exposes the precise T-group temperature (for example
+    # 33.7 C), while the primary METAR day-state can retain the same report as
+    # a rounded whole Celsius value (34.0 C).  Numeric equality is therefore
+    # too strict for identity selection.  Treat the official row as the exact
+    # high-water identity when both paths point at the very same observation
+    # timestamp; this cannot substitute a later/adjacent observation merely
+    # because it falls in the same Fahrenheit market bucket.
+    state_high_water_observation = (
+        state.get("day_max_source_observation")
+        if isinstance(state.get("day_max_source_observation"), dict)
+        else {}
+    )
+    official_matches_state_observation = bool(
+        official_high_water_identity_complete
+        and parse_time(official.get("day_max_observation_utc")) is not None
+        and parse_time(state_high_water_observation.get("obs_dt")) is not None
+        and parse_time(official.get("day_max_observation_utc"))
+        == parse_time(state_high_water_observation.get("obs_dt"))
+    )
+    official_high_water_selected = bool(
+        official_day_max_c is not None
+        and observed_c is not None
+        and (
+            abs(official_day_max_c - observed_c) <= 1e-9
+            or official_matches_state_observation
+        )
+        and (
+            state_observed_c is None
+            or official_day_max_c > state_observed_c + 1e-9
+            or official_high_water_identity_complete
+        )
+    )
+    official_high_water_proven = bool(
+        official_high_water_selected and official_high_water_identity_complete
+    )
+    if official_high_water_proven:
+        official_high_water_observed = parse_time(
+            official.get("day_max_observation_utc")
+        )
+        official_high_water_first_seen = parse_time(
+            official.get("day_max_first_seen_at_utc")
+        )
+        if not (
+            official_high_water_observed
+            and official_high_water_first_seen
+            and captured
+            and official_high_water_observed <= official_high_water_first_seen <= captured
+        ):
+            official_high_water_proven = False
+    if official_high_water_proven:
+        evidence_observed = official_high_water_observed
+        age_minutes = (
+            (captured - evidence_observed).total_seconds() / 60
+            if captured and evidence_observed
+            else None
+        )
     # A daily maximum can arrive in a SPECI between two routine METARs.  A
     # later routine report may be cooler (for example after TSRA), but it
     # cannot erase the maximum already observed for this market day.
@@ -1152,8 +1372,10 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
     capture_local_time = station_local_iso(station, captured)
     observation_local_time = station_local_iso(station, evidence_observed)
     evidence_source = (
-        metar.get("source")
-        if date_aligned and metar.get("source")
+        official.get("day_max_source")
+        if official_high_water_proven
+        else day_max_source.get("source")
+        if date_aligned and day_max_source.get("source")
         else official.get("freshest_source")
         if official_aligned and isinstance(official, dict)
         else None
@@ -1165,6 +1387,37 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         "date_aligned": date_aligned,
         "fresh": fresh,
         "observation_utc": evidence_observed.isoformat(timespec="seconds") if evidence_observed else None,
+        "source_first_seen_at_utc": (
+            official.get("day_max_first_seen_at_utc")
+            if official_high_water_proven
+            else None
+            if official_high_water_selected
+            else (
+                state.get("day_max_source_first_seen_at")
+                or state.get("last_good_metar_first_seen_at")
+            ) if date_aligned else None
+        ),
+        "source_observation_id": (
+            official.get("day_max_source_observation_id")
+            if official_high_water_proven
+            else None
+            if official_high_water_selected
+            else (
+                state.get("day_max_source_observation_id")
+                or state.get("last_good_metar_observation_id")
+            ) if date_aligned else None
+        ),
+        "source_first_seen_status": (
+            "PROVEN"
+            if official_high_water_proven
+            else "NO_EVIDENCE"
+            if official_high_water_selected
+            else (
+                state.get("day_max_source_first_seen_status")
+                or state.get("last_good_metar_first_seen_status")
+            )
+            if date_aligned else "NO_EVIDENCE"
+        ),
         "observation_local_time": observation_local_time,
         "observation_age_minutes": round(age_minutes, 3) if age_minutes is not None else None,
         "current_temp_c": current_c,
@@ -1173,6 +1426,11 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         "current_temp_market_unit": c_to_market_unit(current_c, market_unit),
         "observed_max_market_unit": c_to_market_unit(observed_c, market_unit),
         "official_temp_c_precise": official_c,
+        "official_day_max_c": official_day_max_c,
+        "official_day_max_identity_status": (
+            "PROVEN" if official_high_water_proven else "NO_EVIDENCE"
+        ),
+        "high_water_source_identity_required": official_high_water_selected,
         "official_temp_market_unit_precise": c_to_market_unit(official_c, market_unit),
         "official_temp_precision": precision,
         "temperature_conversion": {
@@ -1206,7 +1464,11 @@ def weather_snapshot(target: dict[str, Any], states: dict[str, dict[str, Any]], 
         ) if date_aligned else None,
         "source": evidence_source,
         "source_role": (
-            "day_state_metar"
+            "us_official_station_day_high_water"
+            if official_high_water_proven
+            else "us_official_station_day_high_water_unproven"
+            if official_high_water_selected
+            else "day_state_metar"
             if date_aligned and metar.get("source")
             else "us_official_fallback"
             if evidence_source
@@ -1348,13 +1610,35 @@ def enrich_targets(
     wu_history_path: Path = WU_HISTORY_SNAPSHOT,
     wu_fast_current_path: Path = WU_FAST_CURRENT_STATE,
     wu_intraday_settlement_path: Path = WU_INTRADAY_SETTLEMENT_STATE,
+    event_source_contract_path: Path | None = EVENT_SOURCE_CONTRACT_PATH,
 ) -> list[dict[str, Any]]:
     ifs=latest_model(MODEL_DIR/"ifs_tmax_shadow.jsonl");aifs=latest_model(MODEL_DIR/"aifs_tmax_shadow.jsonl");herbie=latest_herbie(HERBIE_FUSION)
     hm=datetime.fromtimestamp(HERBIE_FUSION.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if HERBIE_FUSION.exists() else None
-    states=load_day_state(DAY_STATE); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); wu_history=load_wu_history_confirm(wu_history_path); wu_fast_current=load_wu_fast_current(wu_fast_current_path); wu_intraday_settlement=load_wu_intraday_settlement_observations(wu_intraday_settlement_path); weather_time=now_utc(); hko_by_date={}
+    states=overlay_source_first_seen_clocks(load_day_state(DAY_STATE), load_day_state(SOURCE_FIRST_SEEN_STATE)); official=load_us_official(US_OFFICIAL_SNAPSHOT); guidance=load_us_guidance(US_GUIDANCE_SNAPSHOTS); wu_history=load_wu_history_confirm(wu_history_path); wu_fast_current=load_wu_fast_current(wu_fast_current_path); wu_intraday_settlement=load_wu_intraday_settlement_observations(wu_intraday_settlement_path); weather_time=now_utc(); hko_by_date={}
+    event_source_rows, event_source_input_status = load_event_source_contract_rows(
+        event_source_contract_path
+    )
     dm=datetime.fromtimestamp(DAY_STATE.stat().st_mtime,timezone.utc).replace(microsecond=0).isoformat() if DAY_STATE.exists() else None
     out=[]
     for target in targets:
+        target = dict(target)
+        if event_source_contract_path is not None:
+            target["event_source_contract_required"] = True
+            if event_source_input_status == "AVAILABLE":
+                event_source_contract, event_source_match_status = (
+                    exact_event_source_contract(target, event_source_rows)
+                )
+            else:
+                event_source_contract, event_source_match_status = (
+                    {}, event_source_input_status
+                )
+            target["event_source_contract"] = event_source_contract
+            target["event_source_contract_match_status"] = (
+                event_source_match_status
+            )
+            target["event_source_contract_path"] = str(
+                event_source_contract_path
+            )
         key=(str(target.get("icao") or "").upper(),str(target.get("local_date") or ""));strike=normalized_bucket_c(target);interval=bucket_interval_c(target);side=str(target.get("side") or "").upper();i,a,h=ifs.get(key,{}),aifs.get(key,{}),herbie.get(key,{})
         iv,av,hv=fnum(i.get("tmax_c")),fnum(a.get("tmax_c")),fnum(h.get("adjusted_tmax_c"))
         herbie_decision_influence = h.get("decision_influence") is True
@@ -1410,7 +1694,7 @@ def fetch(target: dict[str, Any], timeout: float) -> dict[str, Any]:
     url = "https://clob.polymarket.com/book?token_id=" + urllib.parse.quote(token, safe="")
     started = datetime.now(timezone.utc)
     if market_day_elapsed(target, started):
-        started_text = started.replace(microsecond=0).isoformat()
+        started_text = causal_clock_utc(started)
         return {
             **target,
             "request_started_at_utc": started_text,
@@ -1443,13 +1727,13 @@ def fetch(target: dict[str, Any], timeout: float) -> dict[str, Any]:
         received = datetime.now(timezone.utc)
         asks, bids = levels(payload.get("asks")), levels(payload.get("bids"), reverse=True)
         fill = simulate_one_dollar(asks)
-        started_text = started.replace(microsecond=0).isoformat()
-        received_text = received.replace(microsecond=0).isoformat()
-        return {**target, "request_started_at_utc": started_text, "received_at_utc": received_text, "captured_at_utc": received_text, "request_duration_ms": round((received - started).total_seconds() * 1000, 3), "fetch_status": "ok", "error": "", "best_ask": asks[0]["price"] if asks else None, "best_bid": bids[0]["price"] if bids else None, "spread": round(asks[0]["price"] - bids[0]["price"], 8) if asks and bids else None, "ask_depth_usd": round(sum(x["price"] * x["size"] for x in asks), 6), "bid_depth_usd": round(sum(x["price"] * x["size"] for x in bids), 6), "asks_top": asks[:10], "bids_top": bids[:10], "fill_1usd": fill, "book_timestamp": payload.get("timestamp"), "book_hash": payload.get("hash")}
+        started_text = causal_clock_utc(started)
+        received_text = causal_clock_utc(received)
+        return {**target, "request_started_at_utc": started_text, "received_at_utc": received_text, "captured_at_utc": received_text, "request_duration_ms": round((received - started).total_seconds() * 1000, 3), "fetch_status": "ok", "error": "", "best_ask": asks[0]["price"] if asks else None, "best_bid": bids[0]["price"] if bids else None, "spread": round(asks[0]["price"] - bids[0]["price"], 8) if asks and bids else None, "ask_depth_usd": round(sum(x["price"] * x["size"] for x in asks), 6), "bid_depth_usd": round(sum(x["price"] * x["size"] for x in bids), 6), "asks_top": asks[:10], "bids_top": bids[:10], "fill_1usd": fill, "book_timestamp": payload.get("timestamp"), "book_hash": payload.get("hash"), "order_min_size": payload.get("min_order_size"), "min_tick": payload.get("tick_size"), "book_asset_id": payload.get("asset_id"), "book_market": payload.get("market")}
     except Exception as exc:
         received = datetime.now(timezone.utc)
-        started_text = started.replace(microsecond=0).isoformat()
-        received_text = received.replace(microsecond=0).isoformat()
+        started_text = causal_clock_utc(started)
+        received_text = causal_clock_utc(received)
         return {**target, "request_started_at_utc": started_text, "received_at_utc": received_text, "captured_at_utc": received_text, "request_duration_ms": round((received - started).total_seconds() * 1000, 3), "fetch_status": "error", "error": f"{type(exc).__name__}: {exc}", "best_ask": None, "best_bid": None, "spread": None, "ask_depth_usd": 0.0, "bid_depth_usd": 0.0, "asks_top": [], "bids_top": [], "fill_1usd": {"fully_filled": False, "avg_price": None, "shares": 0.0, "cost_usd": 0.0}, "book_timestamp": None, "book_hash": None}
 
 
@@ -1608,6 +1892,16 @@ def append_jsonl(path: Path, rows: list[dict[str, Any]]) -> None:
             handle.write(
                 json.dumps(journal_row, ensure_ascii=False, sort_keys=True) + "\n"
             )
+
+
+def journal_heartbeat_cycles() -> int:
+    """Bound full-journal resync cadence without changing five-minute latest snapshots."""
+    raw = os.getenv("WEATHER_LADDER_HEARTBEAT_CYCLES", "12")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        value = 12
+    return max(12, min(value, 288))
 
 
 INTRADAY_JOURNAL_PROOF_PATH = (
@@ -1786,6 +2080,7 @@ def write_weather_latest_snapshot(
     grouped: dict[tuple[str, str], dict[str, Any]] = {}
     variants: dict[tuple[str, str], set[str]] = {}
     source_counts: dict[tuple[str, str], int] = {}
+    interval_rosters: dict[tuple[str, str], dict[str, dict[str, Any]]] = {}
     for row in rows:
         station = str(row.get("icao") or "").upper()
         local_date = str(row.get("local_date") or "")
@@ -1794,6 +2089,21 @@ def write_weather_latest_snapshot(
             continue
         key = (station, local_date)
         source_counts[key] = source_counts.get(key, 0) + 1
+        if str(row.get("side") or "").upper() == "YES" and row.get("token_id"):
+            interval = row.get("bucket_interval_c")
+            if isinstance(interval, dict):
+                interval_rosters.setdefault(key, {})[str(row.get("token_id"))] = {
+                    "side": "YES",
+                    "bucket_label": row.get("bucket_label"),
+                    "bucket_market_unit": row.get("bucket_c"),
+                    "bucket_interval_c": {
+                        "low": interval.get("low"),
+                        "high": interval.get("high"),
+                    },
+                    "token_id": row.get("token_id"),
+                    "condition_id": row.get("condition_id"),
+                    "market_slug": row.get("market_slug"),
+                }
         compact_facts = peak_weather_facts(facts)
         facts_text = json.dumps(
             compact_facts,
@@ -1833,6 +2143,14 @@ def write_weather_latest_snapshot(
                 "source_row_count": source_counts[key],
                 "weather_variant_count": len(variants[key]),
                 "weather_variant_hashes": sorted(variants[key]),
+                "market_interval_roster": sorted(
+                    interval_rosters.get(key, {}).values(),
+                    key=lambda item: (
+                        item["bucket_interval_c"]["low"] is not None,
+                        item["bucket_interval_c"]["low"]
+                        if item["bucket_interval_c"]["low"] is not None else -999.0,
+                    ),
+                ),
                 "decision_influence": False,
             }
         )
@@ -2073,6 +2391,10 @@ def enforce_monotonic_aviation_max(
         )
         key = f"{station}|{local_date}"
         prior = updated.get(key) if isinstance(updated.get(key), dict) else {}
+        prior_sequence = (
+            prior.get("recent_observations_c")
+            if isinstance(prior.get("recent_observations_c"), list) else []
+        )
         prior_high_water_candidate = fnum(
             prior.get("retained_station_day_high_water_c")
         )
@@ -2181,17 +2503,95 @@ def enforce_monotonic_aviation_max(
             prior_high_water is not None
             and source_reported < prior_high_water - 1e-9
         )
+        current_matches_retained_observation = bool(
+            prior_high_water is not None
+            and abs(source_reported - prior_high_water) <= 1e-9
+            and context.get("observation_utc")
+            and context.get("observation_utc")
+            == prior.get("high_water_observation_utc")
+        )
+        enrich_missing_prior_clock = bool(
+            current_matches_retained_observation
+            and not prior.get("high_water_first_seen_at_utc")
+            and not prior.get("high_water_source_observation_id")
+            and context.get("source_first_seen_status") == "PROVEN"
+        )
+        exact_identity_required = (
+            context.get("high_water_source_identity_required") is True
+        )
+        context_first_seen_time = parse_time(
+            context.get("source_first_seen_at_utc")
+        )
+        # A precise official row can arrive after a rounded day-state already
+        # retained the same numeric high water.  When the exact identity is
+        # explicitly required, allow the later equal-temperature observation
+        # to replace an invalid/legacy clock with a complete conservative
+        # receipt.  This is identity enrichment only: ``retained`` does not
+        # advance, so it cannot manufacture a new reached step.
+        refresh_exact_prior_identity = bool(
+            exact_identity_required
+            and prior_high_water is not None
+            and abs(source_reported - prior_high_water) <= 1e-9
+            and context.get("source_first_seen_status") == "PROVEN"
+            and context.get("source_observation_id")
+            and observation_time is not None
+            and context_first_seen_time is not None
+            and capture_time is not None
+            and observation_time <= context_first_seen_time <= capture_time
+        )
         high_water_observation_utc = (
             context.get("observation_utc")
-            if prior_high_water is None or source_reported > prior_high_water
+            if (
+                prior_high_water is None
+                or source_reported > prior_high_water
+                or refresh_exact_prior_identity
+            )
             else prior.get("high_water_observation_utc")
+        )
+        high_water_first_seen_at_utc = (
+            context.get("source_first_seen_at_utc")
+            if (
+                prior_high_water is None
+                or source_reported > prior_high_water
+                or enrich_missing_prior_clock
+                or refresh_exact_prior_identity
+            )
+            else prior.get("high_water_first_seen_at_utc")
+        )
+        high_water_source_observation_id = (
+            context.get("source_observation_id")
+            if (
+                prior_high_water is None
+                or source_reported > prior_high_water
+                or enrich_missing_prior_clock
+                or refresh_exact_prior_identity
+            )
+            else prior.get("high_water_source_observation_id")
+        )
+        first_seen_time = parse_time(high_water_first_seen_at_utc)
+        first_seen_status = (
+            "PROVEN"
+            if observation_time is not None
+            and first_seen_time is not None
+            and capture_time is not None
+            and observation_time <= first_seen_time <= capture_time
+            and high_water_source_observation_id
+            else "NO_EVIDENCE"
+        )
+        evidence_status = (
+            "NO_EVIDENCE"
+            if regression or (exact_identity_required and first_seen_status != "PROVEN")
+            else "PROVEN"
         )
         evidence = {
             "schema_version": "aviation_station_day_high_water_v1",
-            "status": "NO_EVIDENCE" if regression else "PROVEN",
+            "status": evidence_status,
             "reason": (
                 "lower_source_observation_retained_below_station_day_high_water"
-                if regression else "same_station_day_high_water_monotonic"
+                if regression
+                else "high_water_source_identity_unproven"
+                if exact_identity_required and first_seen_status != "PROVEN"
+                else "same_station_day_high_water_monotonic"
             ),
             "station": station,
             "settlement_station": settlement_station,
@@ -2211,6 +2611,10 @@ def enforce_monotonic_aviation_max(
             "prior_state_rejection_reason": prior_rejection_reason,
             "retained_station_day_high_water_c": retained,
             "high_water_observation_utc": high_water_observation_utc,
+            "high_water_first_seen_at_utc": high_water_first_seen_at_utc,
+            "high_water_source_observation_id": high_water_source_observation_id,
+            "high_water_first_seen_status": first_seen_status,
+            "recent_observations_c": [],
             "source_regression_detected": regression,
             "source_regression_delta_c": (
                 round(prior_high_water - source_reported, 4)
@@ -2222,6 +2626,40 @@ def enforce_monotonic_aviation_max(
             "physical_pass_guard_influence": True,
             "positive_selection_influence": False,
         }
+        causal_sequence: list[dict[str, Any]] = []
+        for item in prior_sequence:
+            if not isinstance(item, dict):
+                continue
+            item_time = parse_time(item.get("observed_at_utc"))
+            item_temp = fnum(item.get("temp_c"))
+            item_local = station_local_iso(station, item_time)
+            if (
+                item_time is not None
+                and item_temp is not None
+                and capture_time is not None
+                and item_time <= capture_time
+                and item_local
+                and item_local[:10] == local_date
+            ):
+                causal_sequence.append({
+                    "observed_at_utc": item_time.isoformat(),
+                    "observed_at_local": item_local,
+                    "temp_c": item_temp,
+                })
+        if observation_time is not None and current_c is not None:
+            causal_sequence.append({
+                "observed_at_utc": observation_time.isoformat(),
+                "observed_at_local": observation_local,
+                "temp_c": current_c,
+            })
+        deduplicated_sequence = {
+            (item["observed_at_utc"], item["temp_c"]): item
+            for item in causal_sequence
+        }
+        causal_sequence = sorted(
+            deduplicated_sequence.values(), key=lambda item: item["observed_at_utc"]
+        )[-24:]
+        evidence["recent_observations_c"] = causal_sequence
         context["raw_current_temp_c"] = current_c
         context["source_reported_running_daily_max_c"] = source_reported
         context["retained_station_day_high_water_c"] = retained
@@ -2236,9 +2674,13 @@ def enforce_monotonic_aviation_max(
             "local_date": local_date,
             "retained_station_day_high_water_c": retained,
             "high_water_observation_utc": high_water_observation_utc,
+            "high_water_first_seen_at_utc": high_water_first_seen_at_utc,
+            "high_water_source_observation_id": high_water_source_observation_id,
+            "high_water_first_seen_status": first_seen_status,
             "latest_observation_utc": context.get("observation_utc"),
             "latest_source_reported_running_daily_max_c": source_reported,
             "latest_raw_current_temp_c": current_c,
+            "recent_observations_c": causal_sequence,
             "source_regression_detected": regression,
             "all_observations_retained": True,
             "decision_influence": False,
@@ -2247,6 +2689,114 @@ def enforce_monotonic_aviation_max(
         }
 
     return updated
+
+
+def operational_weather_journal_signal(weather: dict[str, Any]) -> dict[str, Any]:
+    """Keep causal source changes while ignoring receipt-refresh bookkeeping."""
+
+    wu_fast = weather.get("wu_fast_current")
+    if not isinstance(wu_fast, dict):
+        wu_fast = {}
+    wu_intraday = weather.get("wu_intraday_settlement_station_observation")
+    if not isinstance(wu_intraday, dict):
+        wu_intraday = {}
+    contract = weather.get("market_source_contract_v10")
+    if not isinstance(contract, dict):
+        contract = {}
+    physical = contract.get("physical_bucket_state")
+    if not isinstance(physical, dict):
+        physical = {}
+    return {
+        "wu_fast": {
+            key: wu_fast.get(key)
+            for key in (
+                "source_status", "station", "local_date", "observed_at_utc",
+                "temp_native", "temp_c", "running_daily_max_native",
+                "running_daily_max_c", "effective_running_daily_max_native",
+                "effective_running_daily_max_c", "market_alignment_status",
+                "collector_sha256",
+            )
+        },
+        "wu_intraday": {
+            key: wu_intraday.get(key)
+            for key in (
+                "status", "station", "local_date", "native_unit", "query_role",
+                "settlement_source_identity_status",
+                "settlement_query_matches_registry", "observation_ids",
+                "observation_names", "latest_observation_at_utc",
+                "station_day_max_native", "station_day_max_observed_at_utc",
+                "station_day_max_first_seen_at_utc", "source_payload_sha256",
+                "station_day_max_source_payload_sha256", "rejection_reasons",
+            )
+        },
+        "source_contract": {
+            key: contract.get(key)
+            for key in (
+                "source_status", "market_station", "settlement_station",
+                "bucket_rule", "market_temperature_unit", "authorized_max_c",
+                "operational_max_c", "market_running_daily_max_c",
+                "market_current_temp_c", "source_conflict",
+                "new_money_authorized", "event_source_contract_status",
+                "event_source_contract_provider", "event_source_contract_hash",
+                "event_source_contract_event_slug",
+            )
+        },
+        "physical_bucket_state": {
+            key: physical.get(key)
+            for key in (
+                "state", "reached_bucket_c", "exact_next_bucket_c",
+                "crossing_status",
+            )
+        },
+    }
+
+
+def causal_weather_journal_signal(weather: dict[str, Any]) -> dict[str, Any]:
+    """Return only durable weather state that merits duplicating every token.
+
+    The complete current weather payload remains in ``latest.json`` and in
+    every row written because its book/model changed.  The append-only ladder
+    journal must not duplicate all market tokens merely because a collector
+    refreshed an observation timestamp, wind field, or raw payload hash.  A
+    new reached maximum or a source-contract/physical-bucket change is causal
+    and therefore still forces an immediate journal row.
+    """
+
+    contract = weather.get("market_source_contract_v10")
+    if not isinstance(contract, dict):
+        contract = {}
+    physical = contract.get("physical_bucket_state")
+    if not isinstance(physical, dict):
+        physical = {}
+    intraday = weather.get("wu_intraday_settlement_station_observation")
+    if not isinstance(intraday, dict):
+        intraday = {}
+    return {
+        "observed_max_c": weather.get("observed_max_c"),
+        "observed_max_market_unit": weather.get("observed_max_market_unit"),
+        "source_conflict_flags": weather.get("source_conflict_flags"),
+        "station_day_max_native": intraday.get("station_day_max_native"),
+        "source_contract": {
+            key: contract.get(key)
+            for key in (
+                "market_station", "settlement_station", "bucket_rule",
+                "market_temperature_unit", "authorized_max_c",
+                "operational_max_c", "market_running_daily_max_c",
+                "source_conflict", "new_money_authorized",
+                "event_source_contract_status",
+                "event_source_contract_provider",
+                "event_source_contract_hash",
+                "event_source_contract_event_slug",
+            )
+        },
+        "physical_bucket_state": {
+            key: physical.get(key)
+            for key in (
+                "state", "reached_bucket_c", "exact_next_bucket_c",
+                "crossing_status",
+            )
+        },
+    }
 
 
 def compact_signature(row: dict[str, Any]) -> str:
@@ -2258,11 +2808,52 @@ def compact_signature(row: dict[str, Any]) -> str:
         model_signal.extend([item.get("relation"), item.get("adjusted_tmax_c") if model == "herbie" else item.get("tmax_c"), item.get("cycle_utc")])
     model_signal.append(features.get("exact_bucket_probability"))
     weather = row.get("weather_facts") if isinstance(row.get("weather_facts"), dict) else {}
-    weather_signal = [weather.get(key) for key in ("fresh", "observation_utc", "current_temp_c", "observed_max_c", "observed_max_time_local", "observed_max_observation_id", "observed_max_confirmation", "current_temp_market_unit", "observed_max_market_unit", "official_temp_c_precise", "official_temp_market_unit_precise", "official_temp_precision", "day_state", "temperature_phase", "remaining_gain_c", "closeout_mode", "trading_bias", "phenomena", "cloud_cover_category", "wind_speed_knots", "wind_gust_knots", "wind_direction_deg", "dewpoint_c", "source_quality_grade", "observation_trust_score", "source_consistency_score", "observation_preference", "verification_ready", "wu_present", "wu_age_minutes", "wu_metar_delta_c", "source_conflict_flags", "stale_flags", "us_official_sources", "us_model_guidance_shadow", "wu_fast_current", "wu_intraday_settlement_station_observation", "market_source_contract_v10")]
-    # Level sizes fluctuate constantly. Price/model changes trigger an immediate
-    # snapshot; the hourly heartbeat preserves unchanged full depth.
+    weather_signal = causal_weather_journal_signal(weather)
+    # Level sizes and receipt bookkeeping fluctuate constantly. Price/model,
+    # reached-maximum, or source-contract changes trigger an immediate row;
+    # the periodic heartbeat preserves an unchanged complete generation.
     values = [row.get("fetch_status"), row.get("best_ask"), row.get("best_bid"), fill.get("fully_filled"), fill.get("avg_price"), model_signal, weather_signal]
     return json.dumps(values, separators=(",", ":"))
+
+
+def target_matches_priority(
+    target: dict[str, Any], priority_target: dict[str, Any] | None,
+) -> bool:
+    priority = priority_target if isinstance(priority_target, dict) else {}
+    priority_station = str(priority.get("station") or "").upper()
+    priority_date = str(priority.get("local_date") or "")
+    priority_side = str(priority.get("side") or "YES").upper()
+    priority_bucket = fnum(priority.get("target_temperature"))
+    priority_token = str(priority.get("token_id") or "")
+
+    identity_matches = bool(
+        priority_token and str(target.get("token_id") or "") == priority_token
+    ) or bool(
+        not priority_token
+        and priority_date
+        and priority_bucket is not None
+        and str(target.get("side") or "").upper() == priority_side
+        and fnum(target.get("bucket_c")) == priority_bucket
+    )
+    return bool(
+        priority_station
+        and str(target.get("icao") or "").upper() == priority_station
+        and str(target.get("local_date") or "") == priority_date
+        and identity_matches
+    )
+
+
+def prioritize_exact_target(
+    targets: list[dict[str, Any]], priority_target: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Return a stable exact-next-first order without nearest-bucket fallback."""
+
+    def priority_rank(item: tuple[int, dict[str, Any]]) -> tuple[int, int]:
+        index, target = item
+        exact = target_matches_priority(target, priority_target)
+        return (0 if exact else 1, index)
+
+    return [target for _, target in sorted(enumerate(targets), key=priority_rank)]
 
 
 def capture(
@@ -2274,6 +2865,7 @@ def capture(
     stations: set[str] | None = None,
     active_position_state: Path | None = ACTIVE_POSITION_STATE,
     tracked_position_state: Path | None = V12_OBSERVER_STATE,
+    priority_target: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     state_path = out_dir / "state.json"
     state = read_state(state_path)
@@ -2292,6 +2884,10 @@ def capture(
         market_targets, [*active_targets, *tracked_targets],
     )
     targets = enrich_targets(merge_targets(market_targets, observation_targets))
+    # Fetch exact-next first inside the existing writer. The complete ladder
+    # is still captured and validated before a card can be published. Missing
+    # exact buckets remain missing; no adjacent-token fallback is introduced.
+    targets = prioritize_exact_target(targets, priority_target)
     market_max_by_case = enforce_monotonic_market_max(
         targets,
         state.get("market_max_by_case", {})
@@ -2304,19 +2900,55 @@ def capture(
         if isinstance(state.get("aviation_max_by_case"), dict)
         else {},
     )
+    generation_id = str(uuid.uuid4())
+    builder_sha256 = code_sha256()
     rows = []
+    priority_snapshot: dict[str, Any] | None = None
     with ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
-        futures = [pool.submit(fetch, target, timeout) for target in targets]
+        futures = {
+            pool.submit(fetch, target, timeout): target for target in targets
+        }
         for future in as_completed(futures):
-            rows.append(future.result())
+            row = future.result()
+            rows.append(row)
+            if priority_snapshot is None and target_matches_priority(
+                futures[future], priority_target,
+            ):
+                add_generation_metadata(
+                    [row], generation_id=generation_id,
+                    builder_sha256=builder_sha256,
+                )
+                row_sha256 = hashlib.sha256(json.dumps(
+                    row, ensure_ascii=False, sort_keys=True,
+                    separators=(",", ":"),
+                ).encode("utf-8")).hexdigest()
+                priority_snapshot = {
+                    "schema_version": "temperature_ladder_priority_exact_snapshot_v1",
+                    "capture_generation_id": generation_id,
+                    "evidence_builder_sha256": builder_sha256,
+                    "received_at_utc": row.get("received_at_utc"),
+                    "token_id": row.get("token_id"),
+                    "row_sha256": row_sha256,
+                    "row": row,
+                    "safety": {
+                        "paper_only": True,
+                        "decision_influence": False,
+                        "orders_sent": False,
+                        "live_enabled": False,
+                        "risk_changed": False,
+                        "telegram_sent": False,
+                    },
+                }
+                atomic_json(
+                    out_dir / "priority_exact_snapshot.json",
+                    priority_snapshot,
+                )
     rows.sort(key=lambda row: (str(row.get("local_date")), str(row.get("icao")), fnum(row.get("bucket_c")) or -999, str(row.get("side"))))
     date = datetime.now(timezone.utc).date().isoformat()
     previous = state.get("signatures", {}) if isinstance(state.get("signatures"), dict) else {}
     cycle = int(state.get("cycle", 0)) + 1
-    heartbeat = cycle % 12 == 0
+    heartbeat = cycle % journal_heartbeat_cycles() == 0
     captured_at = now_utc()
-    generation_id = str(uuid.uuid4())
-    builder_sha256 = code_sha256()
     add_generation_metadata(
         rows,
         generation_id=generation_id,
@@ -2352,6 +2984,18 @@ def capture(
     active_rows = [row for row in rows if row.get("active_paper_position") is True]
     tracked_rows = [row for row in rows if row.get("tracked_shadow_position") is True]
     summary = {"schema_version": CAPTURE_SCHEMA_VERSION, "captured_at_utc": captured_at, "capture_generation_id": generation_id, "evidence_builder_sha256": builder_sha256, "cache": str(cache), "targets": len(targets), "active_position_targets": len(active_targets), "active_position_books_ok": sum(row["fetch_status"] == "ok" for row in active_rows), "active_position_books_missing": sum(row["fetch_status"] != "ok" for row in active_rows), "tracked_shadow_position_targets": len(tracked_targets), "tracked_shadow_position_books_ok": sum(row["fetch_status"] == "ok" for row in tracked_rows), "tracked_shadow_position_books_missing": sum(row["fetch_status"] != "ok" for row in tracked_rows), "ok": sum(row["fetch_status"] == "ok" for row in rows), "market_day_elapsed": sum(row["fetch_status"] == "market_day_elapsed" for row in rows), "errors": sum(row["fetch_status"] == "error" for row in rows), "written": len(changed), "heartbeat": heartbeat, "cities": len({row.get("icao") for row in rows}), "events": len({row.get("event_slug") for row in rows}), "dates": sorted({str(row.get("local_date")) for row in rows}), "journal": str(out_dir / f"books_{date}.jsonl"), "latest_snapshot": str(out_dir / "latest.json"), "latest_snapshot_rows": len(rows), "safety": {"paper_only": True, "live_enabled": False, "orders_sent": False, "telegram_sent": False, "risk_changed": False}}
+    summary["priority_exact_snapshot"] = (
+        str(out_dir / "priority_exact_snapshot.json")
+        if priority_snapshot is not None else None
+    )
+    summary["priority_exact_token_id"] = (
+        priority_snapshot.get("token_id")
+        if isinstance(priority_snapshot, dict) else None
+    )
+    summary["priority_exact_received_at_utc"] = (
+        priority_snapshot.get("received_at_utc")
+        if isinstance(priority_snapshot, dict) else None
+    )
     atomic_json(out_dir / "status.json", summary)
     return summary
 

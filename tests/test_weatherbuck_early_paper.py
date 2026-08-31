@@ -433,3 +433,98 @@ def test_settlement_transition_is_observed_but_never_reopened() -> None:
     assert state["observations"][-1]["paper_entry_reason"] == (
         "official_market_already_settled"
     )
+
+
+def test_closeout_only_projects_existing_exact_token_and_skips_new_entries() -> None:
+    state = paper.initial_state({"rows": []}, "2026-07-29T00:00:00+00:00")
+    early = row(
+        "Closeout City",
+        "20",
+        "20",
+        0.05,
+        0.40,
+        "2026-07-29T01:00:00+00:00",
+        bid=0.01,
+        token="closeout-20",
+    )
+    paper.process_cycle(state, {"rows": [early]}, "2026-07-29T01:01:00+00:00")
+    observation_count = len(state["observations"])
+    fingerprints = list(state["seen_observation_fingerprints"])
+
+    moved = row(
+        "Closeout City",
+        "20",
+        "20",
+        0.80,
+        0.40,
+        "2026-07-29T01:00:00+00:00",
+        bid=0.75,
+        token="closeout-20",
+    )
+    moved["opportunity_id"] = early["opportunity_id"]
+    unrelated = row(
+        "New City",
+        "30",
+        "30",
+        0.01,
+        0.90,
+        "2026-07-29T02:00:00+00:00",
+        token="new-30",
+    )
+
+    journal = paper.process_closeout_cycle(
+        state,
+        {"rows": [moved, unrelated]},
+        "2026-07-29T02:01:00+00:00",
+    )
+
+    assert state["entry_mode"] == paper.ENTRY_MODE_CLOSEOUT_ONLY
+    assert len(state["positions"]) == 1
+    assert state["positions"][0]["exit_lanes"]["profit_75"]["status"] == (
+        "closed_simulated"
+    )
+    assert len(state["observations"]) == observation_count
+    assert state["seen_observation_fingerprints"] == fingerprints
+    assert state["new_observations_last_cycle"] == 0
+    assert journal[-1] == {
+        "event": "closeout_only_cycle_completed",
+        "at_utc": "2026-07-29T02:01:00+00:00",
+        "open_positions": 1,
+        "new_entry_evaluations": 0,
+        "entry_mutations": 0,
+        "live_order_mutations": 0,
+    }
+
+
+def test_compact_closeout_report_does_not_duplicate_state_evidence() -> None:
+    state = paper.initial_state(
+        {"rows": []},
+        "2026-07-29T00:00:00+00:00",
+        new_entries_allowed=False,
+    )
+    state["positions"] = [{"status": "open", "entry": {}}]
+    state["observations"] = [{"event": "preserved"}] * 100
+    state["updated_at_utc"] = "2026-07-29T02:01:00+00:00"
+
+    report = paper.build_report(state, compact_closeout=True)
+
+    assert report["report_mode"] == paper.REPORT_MODE_COMPACT_CLOSEOUT
+    assert "positions" not in report
+    assert "observations" not in report
+    assert report["summary"]["money_positions"] == 1
+    assert report["summary"]["observations_retained"] == 100
+    assert report["evidence_storage"] == {
+        "positions": paper.STATE_FILENAME,
+        "bounded_observations": paper.STATE_FILENAME,
+        "immutable_events": paper.JOURNAL_FILENAME,
+        "positions_inline": False,
+        "observations_inline": False,
+    }
+
+
+def test_installed_weatherbuck_unit_keeps_closeout_only_boundary() -> None:
+    unit = (
+        Path(__file__).resolve().parents[1]
+        / "deploy/systemd/weather-weatherbuck-early-paper.service"
+    ).read_text(encoding="utf-8")
+    assert "run_weatherbuck_early_paper.py --closeout-only" in unit

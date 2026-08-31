@@ -1,0 +1,11 @@
+[Unit]
+Description=Poll public NOAA/AWC directly on Server68
+
+[Timer]
+OnBootSec=20s
+OnUnitActiveSec=10s
+AccuracySec=1s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

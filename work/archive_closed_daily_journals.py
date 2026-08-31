@@ -722,6 +722,13 @@ def eligible_files(
         directory = root / target["directory"]
         if target.get("mode") == "gzip_in_place":
             for path in sorted(directory.glob(target.get("glob", "*.json"))):
+                # A broad evidence glob may also match the archive produced by
+                # the previous pass (for example ``*.json*`` matches
+                # ``state.json.gz``).  Treat gzip output as terminal: wrapping
+                # it in another gzip layer wastes space and eventually creates
+                # unbounded ``.gz.gz...`` chains.
+                if path.name.endswith(".gz"):
+                    continue
                 modified_day = datetime.fromtimestamp(
                     path.stat().st_mtime, tz=timezone.utc
                 ).date()

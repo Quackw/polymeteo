@@ -34,6 +34,10 @@ NEAR_MODEL_EDGE_C = 0.15
 TP_RETURN = 0.25
 WEATHER_TAKER_FEE_RATE = 0.05
 MAX_PAIR_LEG_SKEW_SECONDS = 120
+OBSERVATION_ONLY_PERMISSION = "SHADOW_OBSERVATION_ONLY"
+ECONOMIC_ENTRY_DISABLED_REASON = (
+    "weather_strategy_arbiter_new_economic_entries_disabled_single_owner_v1"
+)
 
 PRIORITY = {
     "SOURCE_SETTLEMENT_OVERRIDE": 400,
@@ -641,7 +645,14 @@ def build(
         for raw_choice in choices:
             choice = dict(raw_choice)
             target = float(choice["target_bucket_c"])
-            permission = str(choice.get("shadow_permission") or "SHADOW_PAPER_ONLY")
+            requested_permission = str(
+                choice.get("shadow_permission") or "SHADOW_PAPER_ONLY"
+            )
+            permission = (
+                OBSERVATION_ONLY_PERMISSION
+                if requested_permission == "SHADOW_PAPER_ONLY"
+                else requested_permission
+            )
             lane_key = control_key(station, choice["mode"])
             if lane_key in station_locked and choice["mode"] != "SOURCE_SETTLEMENT_OVERRIDE":
                 continue
@@ -674,8 +685,21 @@ def build(
                 **choice, "entry_cost_usd": float(fill.get("total_cost_usd") or fill.get("stake_usd") or 10),
                 "entry_avg_price": fnum(fill.get("avg_price")), "entry_shares": fnum(fill.get("shares")),
                 "active": permission == "SHADOW_PAPER_ONLY",
-                "status": "active" if permission == "SHADOW_PAPER_ONLY" else "replay_only",
+                "status": (
+                    "active" if permission == "SHADOW_PAPER_ONLY"
+                    else "observation_only"
+                    if permission == OBSERVATION_ONLY_PERMISSION
+                    else "replay_only"
+                ),
                 "shadow_permission": permission,
+                "requested_shadow_permission": requested_permission,
+                "economic_entry_disabled_reason": (
+                    ECONOMIC_ENTRY_DISABLED_REASON
+                    if permission == OBSERVATION_ONLY_PERMISSION else None
+                ),
+                "paper_position_created": permission == "SHADOW_PAPER_ONLY",
+                "canonical_owner": False,
+                "decision_influence": False,
                 "audit_lane": "independent" if independent_audit else "arbitrated",
                 "safety": {"telegram_sent": False, "order_sent": False, "live_changed": False},
             }
@@ -697,6 +721,10 @@ def build(
     modes = {mode: sum(row.get("mode") == mode for row in result) for mode in PRIORITY}
     causal_rows = [row for row in result if row.get("shadow_permission") == "SHADOW_PAPER_ONLY"]
     replay_rows = [row for row in result if row.get("shadow_permission") == "SHADOW_REPLAY_ONLY"]
+    observation_rows = [
+        row for row in result
+        if row.get("shadow_permission") == OBSERVATION_ONLY_PERMISSION
+    ]
     summary = {
         "schema_version": "weather_strategy_arbiter_summary_v1", "generated_at_utc": now_utc(),
         "date": date, "input_rows": input_rows, "signals": len(result),
@@ -706,6 +734,9 @@ def build(
         "latest_executable_pnl_usd": round(sum(fnum(row.get("latest_executable_pnl_usd")) or 0 for row in result), 6),
         "max_executable_pnl_usd": round(sum(fnum(row.get("max_executable_pnl_usd")) or 0 for row in result), 6),
         "causal_signals": len(causal_rows), "replay_only_signals": len(replay_rows),
+        "observation_only_signals": len(observation_rows),
+        "new_economic_entries_enabled": False,
+        "economic_entry_disabled_reason": ECONOMIC_ENTRY_DISABLED_REASON,
         "causal_latest_executable_pnl_usd": round(sum(fnum(row.get("latest_executable_pnl_usd")) or 0 for row in causal_rows), 6),
         "causal_paper_realized_pnl_usd": round(sum(fnum(row.get("paper_realized_pnl_usd")) or 0 for row in causal_rows), 6),
         "paper_tp_closed": sum(row.get("status") == "paper_tp_closed" for row in causal_rows),

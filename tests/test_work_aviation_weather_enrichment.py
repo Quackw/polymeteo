@@ -1,8 +1,28 @@
+import subprocess
+import sys
+from pathlib import Path
+
 from work.aviation_weather_enrichment import (
     SHADOW_STATION_SUPPLEMENTS,
     assess_quality,
     build_enrichment,
 )
+
+
+def test_direct_entrypoint_resolves_project_core_from_foreign_working_directory(tmp_path):
+    entrypoint = (
+        Path(__file__).resolve().parents[1] / "work" / "aviation_weather_enrichment.py"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-B", str(entrypoint), "--help"],
+        cwd=tmp_path,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert "--station-source" in completed.stdout
 
 
 def _forecast(time="2026-08-05T04:00:00Z", temperature=31.5):

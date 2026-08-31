@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -56,13 +57,23 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         f"ConnectTimeout={args.timeout}",
         f"{args.user}@{args.host}",
     ]
-    completed = subprocess.run(
-        command,
-        check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=args.timeout + 5,
-    )
+    completed: subprocess.CompletedProcess[bytes] | None = None
+    attempts = max(1, int(args.attempts))
+    for attempt in range(1, attempts + 1):
+        try:
+            completed = subprocess.run(
+                command,
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=args.timeout + 5,
+            )
+            break
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+            if attempt >= attempts:
+                raise
+            time.sleep(max(0.0, float(args.retry_delay_sec)))
+    assert completed is not None
     payload = json.loads(completed.stdout.decode("utf-8"))
     validate(payload)
     atomic_write(args.output, payload)
@@ -82,6 +93,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--identity", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--timeout", type=int, default=15)
+    parser.add_argument("--attempts", type=int, default=2)
+    parser.add_argument("--retry-delay-sec", type=float, default=1.0)
     return parser.parse_args()
 
 

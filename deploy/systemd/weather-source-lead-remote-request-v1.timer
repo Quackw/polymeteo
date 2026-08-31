@@ -1,0 +1,11 @@
+[Unit]
+Description=Create immutable Source Lead remote-compute request every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:05
+AccuracySec=2s
+Persistent=true
+Unit=weather-source-lead-remote-request-v1.service
+
+[Install]
+WantedBy=timers.target

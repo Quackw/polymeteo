@@ -1,5 +1,5 @@
 import unittest
-from datetime import date
+from datetime import date, datetime, timezone
 
 from zoneinfo import ZoneInfo
 
@@ -24,9 +24,10 @@ LOCAL_TZ = ZoneInfo("Europe/Istanbul")
 
 
 def _obs_row(hour_local: int, temp_c: float, cloud_fraction: float, weather: str = ""):
-    utc_hour = hour_local - 3
-    timestamp_utc = f"2026-04-17T{utc_hour:02d}:00:00Z"
-    timestamp_local = f"2026-04-17T{hour_local:02d}:00:00+03:00"
+    # Midnight in Istanbul is on the previous UTC day, never hour -03.
+    local_time = datetime(2026, 4, 17, hour_local, tzinfo=LOCAL_TZ)
+    timestamp_utc = local_time.astimezone(timezone.utc).isoformat()
+    timestamp_local = local_time.isoformat()
     return {
         "timestamp_utc": timestamp_utc,
         "timestamp_local": timestamp_local,
@@ -59,6 +60,14 @@ def _obs_row(hour_local: int, temp_c: float, cloud_fraction: float, weather: str
     f"optional LTAC dependency is not installed: {missing_optional_dependency}",
 )
 class LtacTmaxDailyFeaturesTests(unittest.TestCase):
+    def test_midnight_fixture_retains_exact_timezone_identity(self):
+        row = _obs_row(0, 10.0, 0.05)
+        self.assertEqual(row["timestamp_utc"], "2026-04-16T21:00:00+00:00")
+        self.assertEqual(
+            datetime.fromisoformat(row["timestamp_utc"]),
+            datetime.fromisoformat(row["timestamp_local"]),
+        )
+
     def test_aggregate_daily_features_builds_valid_day_and_flags(self):
         observations = pd.DataFrame(
             [_obs_row(hour, 10.0 + hour / 2.0, 0.05 if hour < 12 else 0.25) for hour in range(0, 24)]

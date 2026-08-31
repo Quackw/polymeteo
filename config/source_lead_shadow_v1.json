@@ -1,0 +1,23 @@
+{
+  "schema_version": "source_lead_shadow_contract_v1",
+  "contract_id": "SOURCE_LEAD_CAUSAL_MODEL_BRIDGE_V1_20260826T033000Z",
+  "status": "ACTIVE_FORWARD_RESULT_NEEDS_EVIDENCE",
+  "activated_at_utc": "2026-08-26T03:30:00Z",
+  "mode": "OFFICIAL_X_TO_LEADING_EXACT_X_PLUS_1",
+  "allowed_leading_providers": ["WU", "METAR", "NOAA_RAW"],
+  "significant_reprice_absolute": 0.10,
+  "model_card_delivery_grace_seconds": 300,
+  "paper_only": true,
+  "fee_rate": 0.05,
+  "safety": {
+    "transition_v2_influence": false,
+    "official_reached_mutations": false,
+    "main_owner_mutations": false,
+    "main_position_mutations": false,
+    "main_pnl_influence": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_sent": false
+  }
+}

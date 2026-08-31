@@ -46,6 +46,7 @@ from scripts.ltac_runtime_paths import (
     INFERENCE_AUDIT_LOG_PATH,
 )
 from scripts.ltac_today_nowcast_models import (
+    feature_sets,
     load_history,
     model_factory,
     to_bias,

@@ -411,6 +411,18 @@ def compact_runtime_state(
         for source_key, target in group.items():
             if not isinstance(target, dict):
                 continue
+            # Once the source market is officially settled, no future weather
+            # observation can change this paper case.  Keep the last diagnostic
+            # row for inspection and preserve the full raw chronology in the
+            # canonical weather journals, but do not carry a 24-row live cache
+            # forever.  Entry, exit and settlement receipts remain untouched.
+            terminal_status = str(target.get("status") or "").upper()
+            timeline_limit = (
+                1 if terminal_status in {
+                    "SETTLED", "SETTLEMENT_EVIDENCE_PENDING",
+                }
+                else WEATHER_TIMELINE_LIMIT
+            )
             for timeline_name in (
                 "weather_timeline",
                 "fifth_layer_management_timeline",
@@ -418,9 +430,9 @@ def compact_runtime_state(
                 timeline = target.get(timeline_name)
                 if not isinstance(timeline, list):
                     continue
-                if len(timeline) > WEATHER_TIMELINE_LIMIT:
-                    removed[timeline_name] += len(timeline) - WEATHER_TIMELINE_LIMIT
-                    del timeline[:-WEATHER_TIMELINE_LIMIT]
+                if len(timeline) > timeline_limit:
+                    removed[timeline_name] += len(timeline) - timeline_limit
+                    del timeline[:-timeline_limit]
             weather_timeline = target.get("weather_timeline")
             if isinstance(weather_timeline, list) and weather_timeline:
                 if weather_signature(weather_timeline[-1]) == weather_signature(
@@ -498,6 +510,7 @@ def compact_runtime_state(
                 removed["observed_case_full_entry_legs"] += len(legs)
     state["runtime_compaction"] = {
         "detailed_history_limit": WEATHER_TIMELINE_LIMIT,
+        "settled_case_history_limit": 1,
         "rotation_observation_detail_limit": ROTATION_OBSERVATION_LIMIT,
         "raw_observations_preserved_in_source_journals": True,
         "entry_or_settlement_evidence_removed": False,
@@ -2160,6 +2173,51 @@ def dynamic_watch_case(
     return target
 
 
+def settle_dynamic_watch(
+    target: dict[str, Any], source_case: dict[str, Any]
+) -> bool:
+    """Close a dynamic watch when its source market is officially settled.
+
+    A watch without an active paper position has no payout to calculate, but
+    it is still terminal.  Previously those cases stayed ``WATCHING`` forever
+    and accumulated weather caches for already closed markets.  An active
+    paper position still requires its exact official token payout; missing
+    payout evidence remains explicitly pending rather than being guessed.
+    """
+    if source_case.get("settlement_status") != "SETTLED":
+        return False
+    lane = target.get("dynamic_rotation_lane")
+    if not isinstance(lane, dict):
+        lane = initialize_dynamic_watch_lane()
+        target["dynamic_rotation_lane"] = lane
+    target["settlement_status"] = "SETTLED"
+    target["settled_at_utc"] = source_case.get("settled_at_utc")
+    active = lane.get("active_position") if isinstance(
+        lane.get("active_position"), dict
+    ) else None
+    if not active:
+        lane["status"] = "SETTLED_NO_ACTIVE_POSITION"
+        lane["settled_at_utc"] = source_case.get("settled_at_utc")
+        target["status"] = "SETTLED"
+        return True
+    settlements = source_case.get("settlement_token_prices") or {}
+    settlement = fnum(settlements.get(str(active.get("token_id") or "")))
+    shares = fnum(active.get("shares"))
+    if settlement is None or shares is None:
+        lane["status"] = "SETTLEMENT_EVIDENCE_PENDING"
+        target["status"] = "SETTLEMENT_EVIDENCE_PENDING"
+        return True
+    payout = settlement * shares
+    lane["status"] = "SETTLED"
+    lane["official_payout_usd"] = round(payout, 8)
+    lane["settlement_pnl_after_costs_usd"] = round(
+        payout - float(lane.get("initial_total_cost_usd") or 0.0), 8
+    )
+    lane["settled_at_utc"] = source_case.get("settled_at_utc")
+    target["status"] = "SETTLED"
+    return True
+
+
 def update_dynamic_rotation_lane(
     target: dict[str, Any],
     source_case: dict[str, Any],
@@ -2168,6 +2226,8 @@ def update_dynamic_rotation_lane(
     *,
     now: datetime,
 ) -> None:
+    if settle_dynamic_watch(target, source_case):
+        return
     timeline = (
         target.get("weather_timeline")
         if isinstance(target.get("weather_timeline"), list)
@@ -2409,27 +2469,6 @@ def update_dynamic_rotation_lane(
         lane.setdefault("observations", []).append(observation)
         if len(lane["observations"]) > WEATHER_TIMELINE_LIMIT:
             del lane["observations"][:-WEATHER_TIMELINE_LIMIT]
-
-    active = (
-        lane.get("active_position")
-        if isinstance(lane.get("active_position"), dict)
-        else {}
-    )
-    if source_case.get("settlement_status") == "SETTLED" and active:
-        settlements = source_case.get("settlement_token_prices") or {}
-        settlement = fnum(settlements.get(str(active.get("token_id") or "")))
-        shares = fnum(active.get("shares"))
-        if settlement is not None and shares is not None:
-            payout = settlement * shares
-            lane["status"] = "SETTLED"
-            lane["official_payout_usd"] = round(payout, 8)
-            lane["settlement_pnl_after_costs_usd"] = round(
-                payout - float(lane.get("initial_total_cost_usd") or 0.0),
-                8,
-            )
-            lane["settled_at_utc"] = source_case.get("settled_at_utc")
-            target["status"] = "SETTLED"
-
 
 def prospective_case(
     source_key: str,
@@ -2701,6 +2740,7 @@ def build(
     book_index: dict[tuple[str, str, str], dict[str, Any]] | None = None,
     hko_official: dict[str, Any] | None = None,
     now: datetime | None = None,
+    allow_new_entries: bool = True,
 ) -> tuple[dict[str, Any], list[dict[str, Any]], Counter]:
     now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
     aviation = aviation or {}
@@ -2773,6 +2813,7 @@ def build(
             source_key not in dynamic_cases
             and opened_at is not None
             and opened_at >= dynamic_cutoff
+            and allow_new_entries
         ):
             dynamic_cases[source_key] = dynamic_watch_case(
                 source_key,
@@ -2780,7 +2821,8 @@ def build(
                 weather,
             )
         if source_key in dynamic_cases:
-            append_weather_snapshot(dynamic_cases[source_key], weather)
+            if source_case.get("settlement_status") != "SETTLED":
+                append_weather_snapshot(dynamic_cases[source_key], weather)
             update_dynamic_rotation_lane(
                 dynamic_cases[source_key],
                 source_case,
@@ -2789,6 +2831,9 @@ def build(
                 now=now,
             )
         if source_key not in cases:
+            if not allow_new_entries:
+                observations["closeout_only_new_entry_blocked"] += 1
+                continue
             if opened_at is None or opened_at < cutoff:
                 observations["before_prospective_start"] += 1
                 continue
@@ -3228,6 +3273,11 @@ def write(out: Path, state: dict[str, Any], payload: dict[str, Any], opened: lis
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--outputs", type=Path, default=OUT)
+    parser.add_argument(
+        "--closeout-only",
+        action="store_true",
+        help="update and settle existing paper cases without opening new ones",
+    )
     args = parser.parse_args()
     run_at = datetime.now(timezone.utc)
     # The latest book files repeat a large weather passport on every token.
@@ -3279,6 +3329,7 @@ def main() -> int:
         book_index=books,
         hko_official=hko_official,
         now=run_at,
+        allow_new_entries=not args.closeout_only,
     )
     trace_memory("state_built")
     # Each input may contain many full book levels or weather rows.  The
@@ -3301,6 +3352,13 @@ def main() -> int:
     trace_memory("report_built")
     write(args.outputs, state, payload, opened)
     trace_memory("canonical_outputs_written")
+    # The city-passport join only consumes the durable report payload.  Drop
+    # the much larger mutable state graph and build-only collections before
+    # loading the early-value report; otherwise those independent decoded JSON
+    # trees overlap and push the fixed 500 MB paper observer to its cgroup cap.
+    del state, historical, opened, observations, archived_runtime_observations
+    gc.collect()
+    trace_memory("post_write_state_released")
     # Learning passports consume reports already produced by the paper system.
     # They are intentionally written after the canonical state and cannot feed
     # an entry, exit, Telegram alert, live order, risk, or orders path.

@@ -140,6 +140,9 @@ DEFAULT_RUNNER_MODE = "full"
 FAST_QUOTE_MODE_MAX_TARGETS = 10
 FAST_QUOTE_MODE_EXPENSIVE_PROBE_LIMIT = 9
 FAST_QUOTE_MODE_RAW_WATCH_REPLAY_LIMIT = 4
+FULL_MODE_MAX_TARGETS = 16
+FULL_MODE_EXPENSIVE_PROBE_LIMIT = 9
+FULL_MODE_RAW_WATCH_REPLAY_LIMIT = 4
 
 
 def now_utc() -> str:
@@ -172,6 +175,17 @@ def run_weather_market_inertia_fast_quote_radar_with_expensive_probes() -> dict[
     )
 
 
+def run_weather_market_inertia_fast_quote_radar_full_serialized() -> dict[str, Any]:
+    """Preserve the former direct-cron coverage inside the serialized full run."""
+    return run_weather_market_inertia_fast_quote_radar(
+        max_targets=FULL_MODE_MAX_TARGETS,
+        include_raw_watch_replay=True,
+        raw_watch_replay_limit=FULL_MODE_RAW_WATCH_REPLAY_LIMIT,
+        include_expensive_seed_probes=True,
+        expensive_probe_limit=FULL_MODE_EXPENSIVE_PROBE_LIMIT,
+    )
+
+
 def upstream_board_runners() -> list[tuple[str, BoardRunner]]:
     return [
         ("bucket_probability_core", run_bucket_probability_core_board),
@@ -193,7 +207,7 @@ def default_board_runners() -> list[tuple[str, BoardRunner]]:
     return upstream_board_runners() + [
         ("pre_flip_alert", run_weather_brain_pre_flip_alert_board),
         ("paper_trade_simulator", run_weather_brain_paper_trade_simulator),
-        ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar),
+        ("fast_quote_radar", run_weather_market_inertia_fast_quote_radar_full_serialized),
         ("expensive_seed", run_weather_market_inertia_expensive_seed_board),
         ("late_reprice", run_weather_market_inertia_late_reprice_board),
         ("early_focus", run_weather_market_inertia_early_focus_board),

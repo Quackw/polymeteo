@@ -13,16 +13,24 @@ from pathlib import Path
 from typing import Any
 
 
-ROOT = Path(__file__).resolve().parents[1]
+# Preserve the canonical runtime path instead of pinning this long-lived loop
+# and every child it launches to an obsolete immutable release.
+ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents[1]))
 PM_CANDIDATES = [
-    Path("/Users/mac/Projects/polymeteo"),
     Path("/opt/polymeteo_executor"),
+    Path("/Users/mac/Projects/polymeteo"),
     ROOT.parent / "polymeteo",
 ]
 PM = next((path for path in PM_CANDIDATES if path.exists()), PM_CANDIDATES[0])
+TOPOLOGY_ROOT = (
+    ROOT
+    if (ROOT / "scripts" / "polymarket_weather_topology_watchdog.py").is_file()
+    else PM
+)
 WORK = ROOT / "work"
 OUT = ROOT / "outputs"
 CHILD_ENV = os.environ.copy()
+CHILD_ENV["WEATHER_HUNT_ROOT"] = str(ROOT)
 CHILD_ENV["PYTHONPATH"] = os.pathsep.join(
     part for part in (str(WORK), CHILD_ENV.get("PYTHONPATH", "")) if part
 )
@@ -30,6 +38,9 @@ NON_FATAL_STEPS = {
     "capture_execution_proof_direct_source_lag",
     "capture_execution_proof",
     "build_execution_snapshot",
+    # Derived timing evidence can be rebuilt on the next cycle. A bounded
+    # timeout must remain visible without restarting the source observer.
+    "build_execution_timing_proof_board",
     "build_project_integrity_audit",
 }
 
@@ -276,7 +287,7 @@ def main() -> None:
                         ),
                         ("build_weather_decision_cockpit", [str(WORK / "build_weather_decision_cockpit.py")], 60),
                         ("build_weather_city_product_layer", [str(WORK / "build_weather_city_product_layer.py")], 60),
-                        ("refresh_market_topology", [str(PM / "scripts/polymarket_weather_topology_watchdog.py")], 120),
+                        ("refresh_market_topology", [str(TOPOLOGY_ROOT / "scripts/polymarket_weather_topology_watchdog.py")], 120),
                         ("refresh_market_quotes", [str(PM / "scripts/polymarket_connection_hub.py")], 120),
                         ("build_live_preprint_pult", [str(WORK / "build_live_preprint_pult.py")], 60),
                         ("build_money_hunt_board_early", [str(WORK / "build_weather_money_hunt_board.py")], 30),

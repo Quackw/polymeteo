@@ -56,6 +56,13 @@ FIELDNAMES = [
     "hub_accepting_rows",
     "actual_sources",
     "source_policy",
+    "operational_ready",
+    "settlement_identity_ready",
+    "settlement_finalization_ready",
+    "decision_ready",
+    "source_readiness",
+    "settlement_status",
+    "identity_migration_status",
     "notes",
     "next_action",
 ]
@@ -169,6 +176,13 @@ def build_payload(
         family = next((item for item in families if item and item != "UNKNOWN"), families[0] if families else "")
         station_hint = station_hints[0] if station_hints else code
         issues: list[str] = []
+        identity_migration_status = "CURRENT_IDENTITY"
+        if station_hint.upper() == "HONG":
+            # HONG was produced by the old generic four-letter word parser
+            # reading "HONG KONG".  Keep the old value visible and reject it;
+            # never turn it into HKO through a silent alias.
+            issues.append("legacy_hong_word_token_rejected")
+            identity_migration_status = "LEGACY_HONG_REQUIRES_EVENT_CONTRACT_MIGRATION"
         if not settlement_rows:
             issues.append("missing_settlement_audit_row")
         if statuses.count("event_missing"):
@@ -177,6 +191,21 @@ def build_payload(
             issues.append("settlement_source_mismatch")
         if statuses.count("needs_manual_review"):
             issues.append("needs_manual_review")
+        exact_identity_rows = [
+            row for row in settlement_rows
+            if row.get("settlement_identity_ready") is True
+            and row.get("resolution_source_url")
+            and row.get("contract_hash")
+        ]
+        settlement_identity_ready = bool(exact_identity_rows and station_hint.upper() != "HONG")
+        settlement_finalization_ready = bool(
+            settlement_identity_ready
+            and any(row.get("final_settlement_value") is not None for row in exact_identity_rows)
+        )
+        operational_ready = bool(quote_counts.get(code, 0))
+        decision_ready = settlement_identity_ready
+        if not settlement_identity_ready:
+            issues.append("SETTLEMENT_IDENTITY_MISSING")
         next_action = "eligible for dispatcher source contract; runtime freshness still required"
         if grade == "C":
             next_action = "keep watch/shadow until manual source review"
@@ -206,6 +235,13 @@ def build_payload(
                 "hub_accepting_rows": accepting_counts.get(code, 0),
                 "actual_sources": passport.actual_sources,
                 "source_policy": passport.source_policy,
+                "operational_ready": operational_ready,
+                "settlement_identity_ready": settlement_identity_ready,
+                "settlement_finalization_ready": settlement_finalization_ready,
+                "decision_ready": decision_ready,
+                "source_readiness": "ready" if decision_ready else "not_ready",
+                "settlement_status": "READY" if settlement_identity_ready else "SETTLEMENT_IDENTITY_MISSING",
+                "identity_migration_status": identity_migration_status,
                 "notes": [*passport.notes, *issues],
                 "next_action": next_action,
             }

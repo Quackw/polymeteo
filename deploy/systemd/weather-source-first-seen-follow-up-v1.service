@@ -1,0 +1,20 @@
+[Unit]
+Description=Defer exact source-first pending-claim recheck until ladder is inactive
+After=weather-temperature-ladder-books.service
+
+[Service]
+Type=oneshot
+User=root
+# Let the completed source unit leave its OnSuccess transaction before the
+# existing fail-closed gate can request another generation.
+ExecStartPre=/usr/bin/sleep 1
+ExecStart=/usr/bin/systemctl --no-block start weather-source-first-seen-reached-trigger-v1.service
+TimeoutStartSec=10
+Nice=15
+CPUQuota=5%
+MemoryMax=32M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX

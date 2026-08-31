@@ -1,0 +1,12 @@
+[Unit]
+Description=Hourly exact weather event settlement-source identity refresh
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+AccuracySec=1min
+Persistent=true
+Unit=weather-settlement-source-identity-v1.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,12 @@
+[Unit]
+Description=Collect new ensemble technologies every three hours
+
+[Timer]
+OnCalendar=*-*-* 01,04,07,10,13,16,19,22:20:00 UTC
+Persistent=true
+RandomizedDelaySec=120
+Unit=weather-new-tech-ensemble-shadow-v1.service
+
+[Install]
+WantedBy=timers.target
+

@@ -24,15 +24,7 @@ TASKS = {
         ("work/audit_three_weather_layers.py",),
     ),
     "b06_route": (
-        ("work/build_b11_provisional_official_floor.py",),
-        ("work/build_official_max_revision_journal.py",),
-        ("work/build_b06_source_lag_recovery.py", "--stake-usd", "1"),
-        ("work/build_wu_only_lag_shadow.py", "--stake-usd", "1"),
-        ("work/build_wu_fast_lag_shadow.py", "--stake-usd", "1"),
-        ("work/build_strategy_ledger.py",),
-        ("work/build_b10_shadow_signal_router.py", "--start-date", "2026-07-17"),
-        ("work/build_active_market_coverage_reconciliation.py",),
-        ("work/build_system_end_to_end_contract.py",),
+        ("work/report_b06_retired_v1.py",),
     ),
     "us_range": (
         ("work/build_us_range_flip_radar.py",),
@@ -106,11 +98,23 @@ def run_script(relative: str, arguments: tuple[str, ...]) -> str:
     return completed.stdout.strip()
 
 
+def validate_task_closure(task: str) -> None:
+    missing = [
+        command[0] for command in TASKS[task]
+        if not (ROOT / command[0]).is_file()
+    ]
+    if missing:
+        raise FileNotFoundError(
+            f"task {task} has missing runtime dependencies: {', '.join(missing)}"
+        )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--task", choices=sorted(TASKS), required=True)
     parser.add_argument("--lock-timeout-sec", type=int, default=60)
     args = parser.parse_args()
+    validate_task_closure(args.task)
     started_at = now_utc()
     started = time.monotonic()
     LOCK.parent.mkdir(parents=True, exist_ok=True)

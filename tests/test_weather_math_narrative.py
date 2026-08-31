@@ -258,6 +258,16 @@ class WeatherMathNarrativeTests(unittest.TestCase):
         self.assertEqual(parsed.get("precip_start_utc"), (9, 15))
         self.assertEqual(parsed.get("ts_start_utc"), (9, 15))
 
+    def test_parse_taf_skips_short_tempo_marker_without_crashing(self):
+        raw = (
+            "TAF TEST 281100Z 2812/2912 18008KT 9999 SCT020 "
+            "TEMPO 28 TSRA BKN020 "
+            "FM281800 24010KT 5000 RA BKN015"
+        )
+        parsed = parse_taf(raw, today_utc_day=28)
+        self.assertEqual(parsed.get("precip_start_utc"), (28, 18))
+        self.assertIsNone(parsed.get("ts_start_utc"))
+
     def test_parse_taf_precip_probability_reads_prob_markers(self):
         self.assertEqual(parse_taf_precip_probability("PROB40 TSRA"), 40)
         self.assertEqual(parse_taf_precip_probability("PROB30 RA"), 30)

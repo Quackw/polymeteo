@@ -1,0 +1,19 @@
+[Unit]
+Description=Verify Polymeteo hard freeze and forward evidence targets
+After=weather-transition-v2-natural-paper-bridge-v1.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/polymeteo_stabilization_freeze_v1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_polymeteo_stabilization_status_v1.py --root /opt/weather-hunt/new-chat --contract /opt/weather-hunt/new-chat/config/polymeteo_stabilization_freeze_v1.json --card-journal /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1/cards.jsonl --bridge-state /opt/weather-hunt/state/server68/outputs/transition_v2_natural_paper_bridge_v1/state.json --bridge-report /opt/weather-hunt/state/server68/outputs/transition_v2_natural_paper_bridge_v1/latest.json --canary-report /opt/weather-hunt/state/server68/outputs/transition_v2_canary1_observer_v1/latest.json --output-json /opt/weather-hunt/new-chat/outputs/polymeteo_stabilization_freeze_v1/latest.json --output-md /opt/weather-hunt/new-chat/outputs/polymeteo_stabilization_freeze_v1/latest.md
+Nice=15
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs
+InaccessiblePaths=/root/.ssh /root/.config

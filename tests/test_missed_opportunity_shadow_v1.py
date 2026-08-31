@@ -4,6 +4,8 @@ import json
 from pathlib import Path
 
 from work.build_missed_opportunity_shadow_v1 import (
+    LedgerProjectionStore,
+    _jsonl_from_offset,
     _append_jsonl_rows,
     build_rows,
     build_settlement_transition_rows,
@@ -11,6 +13,7 @@ from work.build_missed_opportunity_shadow_v1 import (
     incremental_candidate_rows,
     incremental_records,
     retain_material_transitions,
+    retain_material_transitions_from_projection,
 )
 
 
@@ -478,6 +481,70 @@ def test_batched_jsonl_append_preserves_individual_rows(tmp_path: Path) -> None:
 
     assert _append_jsonl_rows(ledger, (row for row in rows)) == 2
     assert [json.loads(line) for line in ledger.read_text().splitlines()] == rows
+
+
+def test_active_ledger_tail_recovery_retries_partial_record(tmp_path: Path) -> None:
+    ledger = tmp_path / "active.jsonl"
+    ledger.write_bytes(b'{"id":1}\n{"id":2')
+
+    rows, offset = _jsonl_from_offset(ledger, offset=0)
+    assert rows == [{"id": 1}]
+    assert offset == len(b'{"id":1}\n')
+    with ledger.open("ab") as stream:
+        stream.write(b"}\n")
+    rows, final_offset = _jsonl_from_offset(ledger, offset=offset)
+    assert rows == [{"id": 2}]
+    assert final_offset == ledger.stat().st_size
+
+
+def test_sqlite_projection_matches_full_report_and_dedup(tmp_path: Path) -> None:
+    first = build_rows([record(token="token-a")], settlement_cache={})[0]
+    second = build_rows(
+        [record(token="token-b", executable=False)], settlement_cache={}
+    )[0]
+    rows = [first, dict(first), second]
+    projection_path = tmp_path / "projection.sqlite3"
+    with LedgerProjectionStore(projection_path) as store:
+        store.initialize_schema()
+        store.set_metadata("report_date_utc", "2026-08-08")
+        assert store.merge_rows(
+            rows, retained_report_dates={"2026-08-08"}
+        ) == 3
+        compact = daily_report(
+            store.report_rows(report_date="2026-08-08"),
+            report_date="2026-08-08",
+        )
+        legacy = daily_report(rows, report_date="2026-08-08")
+        compact.pop("generated_at_utc")
+        legacy.pop("generated_at_utc")
+        assert compact == legacy
+        retained, suppressed = retain_material_transitions_from_projection(
+            [dict(first)],
+            projection={
+                "latest_fingerprint_by_path": store.latest_fingerprints()
+            },
+        )
+        assert retained == []
+        assert suppressed == 1
+        assert store.stats() == {
+            "candidate_paths": 2,
+            "daily_rows": 3,
+            "source_rows": 3,
+        }
+        assert len(list(store.unsettled_global_rows())) == 1
+        transition = build_settlement_transition_rows(
+            store.unsettled_global_rows(),
+            settlement_cache={
+                "wsss-aug-8": {
+                    "resolution_status": "resolved",
+                    "token_settlements": {"token-a": 1.0},
+                }
+            },
+        )[0]
+        store.merge_rows(
+            [transition], retained_report_dates={"2026-08-08"}
+        )
+        assert list(store.unsettled_global_rows()) == []
 
 
 def test_incremental_reader_suppresses_backlog_then_reads_one_append(tmp_path: Path) -> None:

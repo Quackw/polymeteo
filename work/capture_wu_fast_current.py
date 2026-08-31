@@ -14,6 +14,7 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 from zoneinfo import ZoneInfo
 
 
@@ -21,10 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from work.wu_registry import WU_META, observation_url
+from core.transition_reached_advance_v1 import build_reached_advance
+from work.wu_registry import WU_META, settlement_observation_url
 
 
 OUT = ROOT / "outputs"
+DEFAULT_SETTLEMENT_SOURCE_AUDIT = (
+    ROOT / "reports" / "analysis" / "polymarket_settlement_source_audit.json"
+)
 MAX_HOT_STATIONS = 8
 MARKET_FIELDS = (
     "city", "market_date", "market_timing_status", "distance_to_next_bucket",
@@ -80,6 +85,151 @@ def read_json(path: Path) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _clean_url(value: Any) -> str:
+    text = str(value or "").strip()
+    if not text:
+        return ""
+    parsed = urlsplit(text)
+    return urlunsplit(
+        (
+            parsed.scheme.lower(),
+            parsed.netloc.lower(),
+            parsed.path.rstrip("/"),
+            parsed.query,
+            "",
+        )
+    )
+
+
+def event_source_authority(
+    payload: dict[str, Any],
+    *,
+    station: str,
+    local_date: str,
+    event_url: Any,
+) -> dict[str, Any]:
+    """Prove that WU is the exact event's settlement provider.
+
+    The fast endpoint is always Weather Underground.  A matching ICAO alone
+    is insufficient: the exact station-day event contract must independently
+    prove that the market also settles from WU.  Missing, duplicate, stale-day
+    or other-provider rows fail closed while the raw weather observation stays
+    available for diagnostics.
+    """
+
+    expected_url = _clean_url(event_url)
+    rows = payload.get("rows") if isinstance(payload.get("rows"), list) else []
+    exact = [
+        row for row in rows
+        if isinstance(row, dict)
+        and str(row.get("icao") or "").strip().upper() == station
+        and str(row.get("local_date") or "").strip() == local_date
+        and (
+            not expected_url
+            or _clean_url(row.get("event_url")) == expected_url
+        )
+    ]
+    base = {
+        "schema_version": "wu_fast_event_source_authority_v1",
+        "station": station,
+        "local_date": local_date,
+        "event_url": expected_url or None,
+        "operational_provider": "WU",
+        "contract_hash": None,
+        "contract_fetched_at_utc": None,
+        "settlement_provider": None,
+        "status": "SETTLEMENT_IDENTITY_MISSING",
+        "reason": "exact_event_contract_missing",
+        "decision_influence": False,
+    }
+    if len(exact) != 1:
+        if len(exact) > 1:
+            base.update({
+                "status": "OFFICIAL_SOURCE_CONTRADICTION",
+                "reason": "duplicate_exact_event_contracts",
+            })
+        return base
+
+    row = exact[0]
+    provider = str(row.get("polymarket_resolution_family") or "").strip().upper()
+    base.update({
+        "settlement_provider": provider or None,
+        "contract_hash": row.get("contract_hash"),
+        "contract_fetched_at_utc": row.get("contract_fetched_at_utc"),
+        "declared_station_code": str(
+            row.get("declared_station_code") or ""
+        ).strip().upper() or None,
+        "resolution_source_url": row.get("resolution_source_url"),
+        "source_match_status": row.get("source_match_status"),
+        "settlement_identity_status": row.get("settlement_identity_status"),
+        "settlement_identity_ready": row.get("settlement_identity_ready"),
+    })
+    if row.get("event_found") is not True:
+        base["reason"] = "exact_event_not_found"
+    elif provider != "WU":
+        base.update({
+            "status": "SOURCE_IDENTITY_CONFLICT",
+            "reason": (
+                f"operational_wu_vs_settlement_"
+                f"{(provider or 'unknown').lower()}"
+            ),
+        })
+    elif row.get("settlement_identity_ready") is not True:
+        base["reason"] = "event_settlement_identity_unproven"
+    elif row.get("source_match_status") != "match":
+        base.update({
+            "status": "SOURCE_IDENTITY_CONFLICT",
+            "reason": "event_source_contract_not_config_aligned",
+        })
+    elif not str(row.get("contract_hash") or "").strip():
+        base["reason"] = "event_contract_hash_missing"
+    elif str(row.get("declared_station_code") or "").strip().upper() != station:
+        base.update({
+            "status": "SOURCE_IDENTITY_CONFLICT",
+            "reason": "event_declared_station_mismatch",
+        })
+    else:
+        base.update({
+            "status": "PROVEN",
+            "reason": "exact_event_wu_provider_station_date",
+        })
+    return base
+
+
+def apply_event_source_authority(
+    row: dict[str, Any], authority: dict[str, Any],
+) -> dict[str, Any]:
+    """Combine event-provider proof with any stricter endpoint identity."""
+
+    updated = dict(row)
+    endpoint_status = str(
+        row.get("causal_reached_source_identity_status") or "NOT_REQUIRED"
+    )
+    endpoint_reason = row.get("causal_reached_source_identity_reason")
+    event_status = str(authority.get("status") or "SETTLEMENT_IDENTITY_MISSING")
+    if endpoint_status in {"SOURCE_IDENTITY_CONFLICT", "SOURCE_IDENTITY_MISSING"}:
+        combined_status = endpoint_status
+        combined_reason = endpoint_reason
+    elif event_status != "PROVEN":
+        combined_status = event_status
+        combined_reason = authority.get("reason")
+    else:
+        combined_status = "PROVEN"
+        combined_reason = "event_provider_station_date_proven"
+    updated.update({
+        "operational_observation_identity_status": endpoint_status,
+        "operational_observation_identity_reason": endpoint_reason,
+        "event_source_contract": authority,
+        "event_source_contract_status": event_status,
+        "event_source_contract_reason": authority.get("reason"),
+        "event_source_contract_hash": authority.get("contract_hash"),
+        "causal_reached_source_identity_required": True,
+        "causal_reached_source_identity_status": combined_status,
+        "causal_reached_source_identity_reason": combined_reason,
+    })
+    return updated
+
+
 def atomic_json(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     incoming = path.with_name(path.name + ".incoming")
@@ -114,6 +264,9 @@ def station_max_jump_request(
     new_max = fnum(row.get("local_day_max_native"))
     observed_at = str(row.get("observed_at_utc") or "")
     captured_at = str(row.get("captured_at_utc") or "")
+    identity_required = row.get("causal_reached_source_identity_required") is True
+    identity_status = str(row.get("causal_reached_source_identity_status") or "")
+    event_contract_status = str(row.get("event_source_contract_status") or "")
     if (
         station not in WU_META
         or not local_date
@@ -123,8 +276,32 @@ def station_max_jump_request(
         or new_max <= previous_max_native
         or not observed_at
         or not captured_at
+        or not identity_required
+        or identity_status != "PROVEN"
+        or event_contract_status != "PROVEN"
     ):
         return None
+    source_event_id = str(row.get("obs_id") or "")
+    if not source_event_id:
+        source_event_id = hashlib.sha256(json.dumps({
+            "station": station,
+            "local_date": local_date,
+            "observed_at_utc": observed_at,
+            "reached_temperature": new_max,
+            "trigger_source": "wu_fast_current",
+        }, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    transition_identity = {
+        "station": station,
+        "local_date": local_date,
+        "reached_temperature": new_max,
+        "target_temperature": new_max + 1.0,
+        "source_event_id": source_event_id,
+    }
+    transition_event_id = hashlib.sha256(
+        json.dumps(
+            transition_identity, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
+    ).hexdigest()
     identity = {
         "station": station,
         "local_date": local_date,
@@ -133,21 +310,53 @@ def station_max_jump_request(
         "observed_at_utc": observed_at,
         "captured_at_utc": captured_at,
     }
-    request_id = hashlib.sha256(
-        json.dumps(identity, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    ).hexdigest()
+    request_id = transition_event_id
+    reached_advance = build_reached_advance(
+        station=station,
+        local_date=local_date,
+        previous_reached=previous_max_native,
+        new_reached=new_max,
+        native_unit=row.get("native_unit"),
+        observation_time_utc=observed_at,
+        source="wu_fast_current",
+    )
     return {
         "schema_version": "station_max_jump_atomic_request_v1",
         "request_id": request_id,
         **identity,
+        "transition_identity_schema_version": "transition_event_identity_v1",
+        "transition_event_id": transition_event_id,
+        "source_event_id": source_event_id,
+        "reached_temperature": new_max,
+        "target_temperature": new_max + 1.0,
         "city": row.get("city"),
         "event_url": row.get("event_url"),
         "native_unit": row.get("native_unit"),
         "market_unit": row.get("market_unit"),
+        "station_timezone": (WU_META.get(station) or {}).get("timezone"),
         "jump_native": round(new_max - previous_max_native, 6),
         "trigger_source": "wu_fast_current",
         "trigger_source_role": "observation_only",
-        "reason": "station_day_max_advanced",
+        "reason": (
+            reached_advance.get("reason_code")
+            if reached_advance else "station_day_max_advanced"
+        ),
+        "reached_advance": reached_advance,
+        "causal_reached_source_identity_required": identity_required,
+        "causal_reached_source_identity_status": identity_status or "NOT_REQUIRED",
+        "causal_reached_source_identity_reason": row.get(
+            "causal_reached_source_identity_reason"
+        ),
+        "event_source_contract_status": event_contract_status,
+        "event_source_contract_reason": row.get("event_source_contract_reason"),
+        "event_source_contract_hash": row.get("event_source_contract_hash"),
+        "settlement_provider": (
+            row.get("event_source_contract") or {}
+        ).get("settlement_provider") if isinstance(
+            row.get("event_source_contract"), dict
+        ) else None,
+        "expected_observation_id": row.get("expected_observation_id"),
+        "observed_observation_id": row.get("obs_id"),
         "decision_influence": False,
         "paper_only": True,
         "shadow_only": True,
@@ -297,7 +506,7 @@ def retain_same_day_stations(
 def current_url(station: str, api_key: str) -> str:
     meta = WU_META[station]
     return (
-        observation_url(meta, "current")
+        settlement_observation_url(meta, "current")
         +
         f"?apiKey={api_key}&units={meta['units']}&language=en-US"
     )
@@ -343,6 +552,28 @@ def parse_current(station: str, payload: dict[str, Any], captured: datetime) -> 
         temp_c = (native_temp - 32.0) * 5.0 / 9.0
     if temp_f is None and meta["units"] == "m":
         temp_f = native_temp * 9.0 / 5.0 + 32.0
+    observation_id = str(
+        observation.get("obs_id") or observation.get("key") or ""
+    ).strip()
+    observation_name = str(observation.get("obs_name") or "").strip()
+    block_reason = str(meta.get("causal_reached_block_reason") or "").strip()
+    expected_id = str(meta.get("settlement_expected_observation_id") or "").strip()
+    identity_required = bool(block_reason or expected_id)
+    if block_reason:
+        identity_status = "SOURCE_IDENTITY_CONFLICT"
+        identity_reason = block_reason
+    elif expected_id and not observation_id:
+        identity_status = "SOURCE_IDENTITY_MISSING"
+        identity_reason = "settlement_observation_id_missing"
+    elif expected_id and observation_id.upper() != expected_id.upper():
+        identity_status = "SOURCE_IDENTITY_CONFLICT"
+        identity_reason = "settlement_observation_id_mismatch"
+    elif expected_id:
+        identity_status = "PROVEN"
+        identity_reason = "settlement_observation_id_exact"
+    else:
+        identity_status = "NOT_REQUIRED"
+        identity_reason = "legacy_station_location_identity"
     return {
         "schema_version": "wu-fast-current-v1",
         "station": station,
@@ -360,7 +591,12 @@ def parse_current(station: str, payload: dict[str, Any], captured: datetime) -> 
         "captured_at_utc": captured.replace(microsecond=0).isoformat(),
         "received_at_utc": captured.replace(microsecond=0).isoformat(),
         "observation_age_sec": max(0, int((captured - obs_dt).total_seconds())),
-        "obs_name": observation.get("obs_name"),
+        "obs_id": observation_id or None,
+        "obs_name": observation_name or None,
+        "expected_observation_id": expected_id or None,
+        "causal_reached_source_identity_required": identity_required,
+        "causal_reached_source_identity_status": identity_status,
+        "causal_reached_source_identity_reason": identity_reason,
         "source": "weather.com/Wunderground current API",
         "paper_only": True,
         "telegram_enabled": False,
@@ -496,6 +732,7 @@ def run(
     timeout: int,
     active_targets_path: Path | None = None,
     max_jump_request_journal: Path | None = None,
+    settlement_source_audit_path: Path | None = None,
 ) -> dict[str, Any]:
     captured = now_utc()
     rows: list[dict[str, Any]] = read_csv(pult_path)
@@ -504,6 +741,10 @@ def run(
     )
     coverage_rows = active_source_rows(coverage_path)
     rows.extend(coverage_rows)
+    source_audit_path = (
+        settlement_source_audit_path or DEFAULT_SETTLEMENT_SOURCE_AUDIT
+    )
+    source_audit = read_json(source_audit_path)
     state = read_json(state_path)
     stations = state.get("stations") if isinstance(state.get("stations"), dict) else {}
     station_days = (
@@ -589,6 +830,14 @@ def run(
             ),
             "collector_sha256": collector_sha256(),
         }
+        if market_aligned:
+            authority = event_source_authority(
+                source_audit,
+                station=station,
+                local_date=observed_date,
+                event_url=row.get("event_url"),
+            )
+            row = apply_event_source_authority(row, authority)
         stations[station] = row
         station_days[station_day_key] = row
         results.append(row)
@@ -612,10 +861,24 @@ def run(
         "successful_station_count": sum(row.get("fetch_status") == "ok" for row in results),
         "daily_request_ceiling_at_60s": limit * 1440,
         "active_source_target_count": len(coverage_rows),
+        "settlement_source_audit_path": str(source_audit_path),
+        "settlement_source_audit_generated_at_utc": source_audit.get(
+            "generated_at_utc"
+        ),
         "stations": stations,
         "station_days": station_days,
         "last_cycle": results,
         "station_max_jump_request_count": len(max_jump_requests),
+        "source_identity_suppressed_jump_count": sum(
+            1 for row in results
+            if row.get("is_new_local_day_max") is True
+            and row.get("causal_reached_source_identity_required") is True
+            and row.get("causal_reached_source_identity_status") != "PROVEN"
+        ),
+        "event_source_contract_proven_count": sum(
+            1 for row in results
+            if row.get("event_source_contract_status") == "PROVEN"
+        ),
     }
     atomic_json(state_path, state_payload)
     journal = OUT / f"wu_fast_current_snapshots_{date}.jsonl"
@@ -655,6 +918,11 @@ def main() -> int:
     parser.add_argument("--timeout", type=int, default=10)
     parser.add_argument("--active-targets", type=Path)
     parser.add_argument("--max-jump-request-journal", type=Path)
+    parser.add_argument(
+        "--settlement-source-audit",
+        type=Path,
+        default=DEFAULT_SETTLEMENT_SOURCE_AUDIT,
+    )
     args = parser.parse_args()
     pult = args.pult or OUT / f"weather_live_preprint_pult_{args.date}.csv"
     report = run(
@@ -665,6 +933,7 @@ def main() -> int:
         args.timeout,
         args.active_targets,
         args.max_jump_request_journal,
+        args.settlement_source_audit,
     )
     print(json.dumps({k: report[k] for k in ("date", "selected_station_count", "successful_station_count")}, sort_keys=True))
     return 0 if report["successful_station_count"] or report["selected_station_count"] == 0 else 2

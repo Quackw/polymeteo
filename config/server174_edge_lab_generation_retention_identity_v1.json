@@ -1,0 +1,33 @@
+{
+  "activation_boundary": "SERVER174_EDGE_LAB_GENERATION_RETENTION_V1_20260830",
+  "canonical_base_commit": "854a9966",
+  "entries": [
+    {
+      "installed_path": "/opt/polymeteo_executor/scripts/prune_edge_lab_generations_v1.py",
+      "path": "scripts/prune_edge_lab_generations_v1.py",
+      "sha256": "d5f15e97cef170b59ed9dc9049b103f2293f77f0a0e4d2aabef98bb204e7c2f7"
+    },
+    {
+      "installed_path": "/etc/systemd/system/polymeteo-edge-lab-generation-retention-v1.service",
+      "path": "deploy/systemd/polymeteo-edge-lab-generation-retention-v1.service",
+      "sha256": "2c58501f5ac0816a26e34d64987594f6d3d43c507117d8bbd61f70c4e931683c"
+    },
+    {
+      "installed_path": "/etc/systemd/system/polymeteo-edge-lab-generation-retention-v1.timer",
+      "path": "deploy/systemd/polymeteo-edge-lab-generation-retention-v1.timer",
+      "sha256": "fee5849351da12200af2698cdbef3fa2f50398954d7537ef87e641d727bd3d7a"
+    }
+  ],
+  "manifest_id": "server174-edge-lab-generation-retention-v1-20260830",
+  "mode": "paper_shadow_maintenance",
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  },
+  "schema_version": "runtime_code_identity_manifest_v1"
+}

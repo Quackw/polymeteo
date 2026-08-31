@@ -76,6 +76,21 @@ def test_release_activator_installs_bounded_heavy_context_timer():
     assert "systemctl is-active --quiet polymeteo-heavy-context-refresh.timer" in activator
 
 
+def test_release_activator_installs_event_driven_high_water_receipt_publisher():
+    activator = read("deploy/bin/activate_polymeteo_executor_release.sh")
+    assert (
+        '"polymeteo-source-high-water-receipt-publish.service:'
+        'polymeteo-source-high-water-receipt-publish.service"'
+        in activator
+    )
+    assert (
+        '"polymeteo-source-high-water-receipt-publish.path:'
+        'polymeteo-source-high-water-receipt-publish.path"'
+        in activator
+    )
+    assert "systemctl restart polymeteo-source-high-water-receipt-publish.path" in activator
+
+
 def test_state_pull_uses_canonical_executor_host_and_safe_contract():
     puller = read("deploy/bin/pull_executor_state.py")
     assert 'host = "174.138.0.113"' in puller
@@ -86,6 +101,8 @@ def test_state_pull_uses_canonical_executor_host_and_safe_contract():
 
 def test_release_builder_rejects_every_persistent_top_level_directory():
     builder = read("deploy/bin/build_polymeteo_executor_release.sh")
+    assert "rev-parse --is-inside-work-tree" in builder
+    assert '[[ ! -d "${source_repo}/.git" ]]' not in builder
     for name in (
         "data",
         "reports",

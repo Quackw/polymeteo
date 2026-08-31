@@ -536,7 +536,7 @@ while true; do
     run_py scripts/bucket_ladder_health_board.py
     run_py scripts/weather_brain_city_profile_board.py
     run_py scripts/weather_brain_decision_board.py
-    run_py scripts/weather_brain_truth_audit.py
+    run_py scripts/run_weather_brain_truth_audit_if_inputs_changed.py --audit scripts/weather_brain_truth_audit.py
     run_py scripts/source_truth_scoreboard.py
     run_py scripts/weather_brain_gap_repair_board.py
     run_py scripts/weather_brain_settled_truth_monitor.py

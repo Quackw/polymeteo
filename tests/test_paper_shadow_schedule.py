@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-UNITS = ROOT / "ops" / "polymeteo" / "systemd"
+UNITS = ROOT / "deploy" / "systemd"
 
 
 def unit(name: str) -> str:

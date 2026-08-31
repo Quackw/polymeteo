@@ -1,6 +1,7 @@
 # Active Runtime Map
 
-Status: operational reference for the current Polymeteo executor surface.
+Status: operational reference refreshed from Server68 and Server174 on
+`2026-08-27T06:50Z`.
 
 This document is a map, not a permission change. It does not enable live trading,
 change risk limits, change Telegram behavior, or modify settlement/truth logic.
@@ -11,30 +12,51 @@ change risk limits, change Telegram behavior, or modify settlement/truth logic.
 |---|---|---|---|
 | Local canonical workspace | `/Users/mac/Projects/polymeteo` | active | Git root used for development and tests. |
 | Local compatibility path | `/Users/mac/Documents/Погода` | active alias | Convenience path that resolves to the canonical workspace. |
-| VPS executor workspace | `/opt/polymeteo_executor` | active | Current server runtime path. |
+| Server174 active code | `/opt/polymeteo_releases/current` | active symlink | Resolves to the installed immutable release used by `polymeteo-executor.service`. |
+| Server174 shared state | `/opt/polymeteo_executor/data`, `/opt/polymeteo_executor/runtime` | active | Writable state consumed/published by the active release; not the canonical code identity. |
 | Planned prod/staging templates | `/opt/polymeteo/prod/app`, `/opt/polymeteo/staging/app` | template only | Keep as deployment-plan material until a separate migration is approved. |
 
 ## Active VPS Services
 
 | Unit | Status | Role | Safety boundary |
 |---|---|---|---|
-| `polymeteo-executor.service` | active on VPS | Main executor/service wrapper. | Do not change from cleanup tasks. |
-| `polymeteo-executor-autobot.service` | active on VPS | Runs the current automation loop in guarded mode. | Cleanup must not enable live orders or change risk flags. |
-| `polymeteo-vps-health.timer` | active on VPS | Runs the lightweight VPS health board every 5 minutes. | Read-only health artifact only. |
-| `polymeteo-vps-health.service` | timer-triggered | Writes `reports/analysis/vps_health_board.*`. | No restarts, no orders, no live flag changes. |
+| `polymeteo-executor.service` | active on Server174 | Main collector from `/opt/polymeteo_releases/current`; shared data/runtime remain under `/opt/polymeteo_executor`. | Collector-only, strategy surfaces disabled, live/orders/Telegram off. |
+| `polymeteo-paper-outcome-observer.service` | active on Server174 | Read-only paper outcome observer. | No live/order authority. |
+| `polymeteo-strict-window-observer.service` | active on Server174 | Read-only strict-window observer. | No live/order authority. |
+| `polymeteo-resource-growth-radar.timer` | active on Server174 | Samples executor memory/restarts and bounded file-growth policies every five minutes. | Read-only; CPU 10%, RAM 128 MB, no network access. |
+| `polymeteo-executor-autobot.service` | masked | Legacy automation surface. | Must remain masked. |
+| `polymeteo-weather-observer.service` | masked | Superseded observer surface. | Must remain masked. |
+| `weather-hunt.service` | masked on Server174 | Server68-owned runtime name. | Must never run on Server174. |
+| `polymeteo-vps-health.timer` | masked | Superseded by current dead-man/minute-state health surfaces. | Do not infer current health from its old report. |
 
-## Active Runner
+## Scheduler Ownership On Server174
 
-| Runner | Path | Status | Notes |
-|---|---|---|---|
-| Thermal core live micro runner | `scripts/thermal_core_live_micro_runner.sh` | active operational runner | Name is legacy/live-adjacent, but the runner exports live-disabled safeguards by default. |
+Server174 currently has two scheduler surfaces. Both must be inspected before
+declaring its topology complete:
 
-Guardrails at runner startup:
+- `13` active systemd timers for state publication, dead-man/Cloudflare
+  health, bounded forecast compute, context refresh, journal archive, storm
+  context and the canonical resource-growth observer;
+- `9` root-crontab entries for the read-only market-inertia quote/passport
+  observers and their bounded regional pre-open loops.
+
+The cron observers are registered in
+`config/server174_root_crontab_manifest_v1.json` and checked by
+`scripts/audit_server174_root_crontab.py`. The former second ten-minute writer
+for `weather_market_inertia_fast_quote_radar` was removed after its wider
+read-only capture arguments were preserved inside the serialized daytime
+runner. Root-crontab ownership is therefore `PROVEN`; this does not silently
+promote the separate systemd scheduler surface or trading readiness.
+
+Guardrails on the active executor:
 
 - `POLYMETEO_LIVE_TRADING_ENABLED=false`
-- `POLYMETEO_AUTO_BOT_MODE=shadow`
+- `POLYMETEO_AUTO_BOT_ENABLED=false`
 - `POLYMETEO_AUTO_BOT_NOTIFY_TELEGRAM=false`
-- legacy early executors, auto bot, near-deal alerts, upper-NO combined alerts, and live fill alerts run only behind explicit env flags.
+- `POLYMETEO_COLLECTOR_ONLY=true`
+- `POLYMETEO_DISABLE_STRATEGY_SURFACES=true`
+- `POLYMETEO_TELEGRAM_LISTENER_ENABLED=false`
+- `POLYMETEO_TELEGRAM_OUTBOUND_ENABLED=false`
 
 ## Active Boards In The Current Money/Weather-Brain Surface
 

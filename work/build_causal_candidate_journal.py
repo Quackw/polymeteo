@@ -73,6 +73,29 @@ def apply_token_settlement(case:dict[str,Any],cache:dict[str,Any]):
 def model_vote(row:dict[str,Any]):
  f=row.get("model_features") if isinstance(row.get("model_features"),dict) else {}; votes={m:(f.get(m,{}).get("relation") if isinstance(f.get(m),dict) else "missing") for m in ("herbie","ifs","aifs")}
  return votes,sum(v=="supports" for v in votes.values()),sum(v=="against" for v in votes.values())
+def source_authority_blockers(row:dict[str,Any]):
+ """Fail closed for new exact-NO research entries when WU authority is degraded."""
+ if str(row.get("side") or "").upper()!="NO":return []
+ bucket=exact_bucket_value(row.get("bucket_label"))
+ if bucket is None:return []
+ weather=row.get("weather_facts") if isinstance(row.get("weather_facts"),dict) else {}
+ contract=weather.get("market_source_contract_v10") if isinstance(weather.get("market_source_contract_v10"),dict) else {}
+ proof=contract.get("wu_intraday_settlement_station_observation") if isinstance(contract.get("wu_intraday_settlement_station_observation"),dict) else None
+ # Other source families retain their existing contracts. This guard applies
+ # only when the row explicitly carries the WU settlement-station receipt.
+ if proof is None:return []
+ if proof.get("status")!="PROVEN":return ["source_degraded_no_new_opposite_position"]
+ observed=fnum(proof.get("station_day_max_native"))
+ if observed is None or observed<bucket:return []
+ features=row.get("model_features") if isinstance(row.get("model_features"),dict) else {}
+ interval=features.get("bucket_interval_c") if isinstance(features.get("bucket_interval_c"),dict) else {}
+ low=fnum(interval.get("low"));model_tmax=[]
+ for name in ("herbie","ifs","aifs"):
+  model=features.get(name) if isinstance(features.get(name),dict) else {}
+  value=fnum(model.get("adjusted_tmax_c") if name=="herbie" else model.get("tmax_c"))
+  if value is not None:model_tmax.append(value)
+ if low is not None and model_tmax and max(model_tmax)<low:return ["reached_bucket_conflicts_with_model_below_no"]
+ return []
 def qualify(row:dict[str,Any]):
  fill=row.get("fill_1usd") if isinstance(row.get("fill_1usd"),dict) else {};price=fnum(fill.get("avg_price"));bid=fnum(row.get("best_bid"));votes,supports,against=model_vote(row); blockers=[]
  if is_range_bucket(row.get("bucket_label")) and not isinstance((row.get("model_features") or {}).get("bucket_interval_c"),dict):blockers.append("range_interval_missing")
@@ -84,10 +107,11 @@ def qualify(row:dict[str,Any]):
  if bid is None:blockers.append("exit_bid_missing")
  elif price is not None and price-bid>MAX_SPREAD:blockers.append("spread_above_8c")
  if row.get("fetch_status")!="ok":blockers.append("book_error")
+ blockers.extend(source_authority_blockers(row))
  return not blockers,price,votes,blockers
 def build(rows:list[dict[str,Any]],date:str,state:dict[str,Any],settlement_proofs:dict[tuple[str,str],dict[str,Any]]|None=None,settlement_cache:dict[str,Any]|None=None):
  settlement_proofs=settlement_proofs or {}
- cases=state.get("cases",{}) if isinstance(state.get("cases"),dict) else {};opened=0
+ cases=state.get("cases",{}) if isinstance(state.get("cases"),dict) else {};opened=0;blocked_admissions={}
  for c in cases.values():
   if isinstance(c,dict) and c.get("physical_lock") and (c.get("physical_lock") or {}).get("evidence")!="wunderground_history_aligned" and not c.get("closed_at_utc"):
    c.pop("physical_lock",None);c.pop("physical_lock_at_utc",None)
@@ -101,6 +125,9 @@ def build(rows:list[dict[str,Any]],date:str,state:dict[str,Any],settlement_proof
   token=str(r["token_id"])
   if token not in cases:
    ok,price,votes,blockers=qualify(r)
+   authority_blockers=[reason for reason in blockers if reason in {"source_degraded_no_new_opposite_position","reached_bucket_conflicts_with_model_below_no"}]
+   if authority_blockers:
+     blocked_admissions.setdefault(token,{"schema_version":"causal_candidate_blocked_admission_v1","status":"BLOCKED_PROPOSAL","station":r.get("icao"),"date":date,"side":r.get("side"),"bucket":r.get("bucket_label"),"token_id":token,"captured_at_utc":r.get("captured_at_utc"),"reasons":authority_blockers,"accounting_eligible":False,"paper_position_created":False,"decision_influence":False})
    if ok:
      lane = "promising_cheap_exact_yes" if str(r.get("side"))=="YES" and price<=.05 and str(r.get("bucket_label") or "").replace(".","",1).isdigit() else ("research_no" if str(r.get("side"))=="NO" else "research_5_35c")
      shares=1/price;entry_fee=taker_fee(shares,price)
@@ -131,13 +158,14 @@ def build(rows:list[dict[str,Any]],date:str,state:dict[str,Any],settlement_proof
      c["tp_25_touch_unproven"]=True;c["status"]="tp_25_touch_unproven"
  for c in cases.values():
   if isinstance(c,dict):apply_token_settlement(c,settlement_cache or {})
- state={"schema_version":"causal_candidate_state_v1","updated_at_utc":datetime.now(timezone.utc).replace(microsecond=0).isoformat(),"cases":cases}
+ blocked_admission_rows=sorted(blocked_admissions.values(),key=lambda row:(str(row.get("captured_at_utc")),str(row.get("token_id"))))
+ state={"schema_version":"causal_candidate_state_v1","updated_at_utc":datetime.now(timezone.utc).replace(microsecond=0).isoformat(),"cases":cases,"last_blocked_admissions":blocked_admission_rows}
  selected=sorted((c for c in cases.values() if str(c.get("date"))==date),key=lambda c:str(c.get("opened_at_utc")))
  invalidated=[c for c in selected if str(c.get("status") or "").startswith("invalidated_range_semantics")];closed=[c for c in selected if c not in invalidated and c.get("closed_at_utc") and c.get("realized_pnl_usd") is not None];open_cases=[c for c in selected if c not in closed and c not in invalidated]
- summary={"generated_at_utc":state["updated_at_utc"],"date":date,"opened_this_run":opened,"causal_candidates":len(selected),"open":len(open_cases),"physical_no_locks":sum(bool(c.get("physical_lock")) and not c.get("closed_at_utc") for c in open_cases),"invalidated_range_semantics":len(invalidated),"tp_25_hits":len(closed),"tp_25_touches_unproven":sum(bool(c.get("tp_25_touch_unproven")) for c in open_cases),"realized_pnl_usd":round(sum(fnum(c.get("realized_pnl_usd")) or 0 for c in closed),6),"open_latest_pnl_usd":round(sum(fnum(c.get("latest_pnl_usd")) or 0 for c in open_cases),6),"latest_pnl_usd":round(sum(fnum(c.get("realized_pnl_usd")) or 0 for c in closed)+sum(fnum(c.get("latest_pnl_usd")) or 0 for c in open_cases),6),"policy":"paper-only; exact NO holds after a fresh verified maximum above its bucket; other positions use full-depth post-entry TP exit with fees; unproven price touches stay open; malformed legacy range entries excluded; token dedup"}
+ summary={"generated_at_utc":state["updated_at_utc"],"date":date,"opened_this_run":opened,"blocked_source_authority_admissions":len(blocked_admissions),"causal_candidates":len(selected),"open":len(open_cases),"physical_no_locks":sum(bool(c.get("physical_lock")) and not c.get("closed_at_utc") for c in open_cases),"invalidated_range_semantics":len(invalidated),"tp_25_hits":len(closed),"tp_25_touches_unproven":sum(bool(c.get("tp_25_touch_unproven")) for c in open_cases),"realized_pnl_usd":round(sum(fnum(c.get("realized_pnl_usd")) or 0 for c in closed),6),"open_latest_pnl_usd":round(sum(fnum(c.get("latest_pnl_usd")) or 0 for c in open_cases),6),"latest_pnl_usd":round(sum(fnum(c.get("realized_pnl_usd")) or 0 for c in closed)+sum(fnum(c.get("latest_pnl_usd")) or 0 for c in open_cases),6),"policy":"paper-only; new WU exact-NO admissions fail closed when settlement authority is degraded or a reached bucket conflicts with model-below NO; existing positions are immutable; other positions use full-depth post-entry TP exit with fees; unproven price touches stay open; malformed legacy range entries excluded; token dedup"}
  return state,selected,summary
 def write(out:Path,date:str,state,rows,summary):
- atomic(out/"causal_candidate_state.json",state);atomic(out/f"weather_causal_candidates_{date}.json",{"summary":summary,"rows":rows})
+ atomic(out/"causal_candidate_state.json",state);atomic(out/f"weather_causal_candidates_{date}.json",{"summary":summary,"rows":rows,"blocked_admissions":state.get("last_blocked_admissions") or []})
  fields=["candidate_key","opened_at_utc","station","city","date","side","bucket","entry_fill","entry_bid","status","max_bid","latest_bid","tp_25_hit","tp_25_exit_at_utc","realized_pnl_usd","max_pnl_usd","latest_pnl_usd","token_id","event_url"]
  with (out/f"weather_causal_candidates_{date}.csv").open("w",encoding="utf-8",newline="") as h:w=csv.DictWriter(h,fieldnames=fields);w.writeheader();w.writerows({k:r.get(k,"") for k in fields} for r in rows)
  lines=["# P15 Causal Candidate Journal","",f"- date: `{date}`",f"- candidates: `{summary['causal_candidates']}`",f"- opened this run: `{summary['opened_this_run']}`",f"- depth-proven TP +25% closes: `{summary['tp_25_hits']}`",f"- realized PnL: `${summary['realized_pnl_usd']}`",f"- open liquidation mark, not realized: `${summary['open_latest_pnl_usd']}`",f"- unproven TP touches: `{summary['tp_25_touches_unproven']}`","","Only candidates whose models and executable book were captured together before the measured movement are admitted. Open marks and unproven price touches are excluded from realized PnL."]

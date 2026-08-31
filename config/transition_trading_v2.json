@@ -1,0 +1,28 @@
+{
+  "schema_version": "transition_trading_v2_contract_v1",
+  "cohort_id": "TRANSITION_TRADING_V2",
+  "activation": {
+    "economic_enabled": false,
+    "activated_at_utc": null,
+    "status": "LOCAL_CONTRACT_ONLY"
+  },
+  "early_forecast_value": {
+    "economic_entry": false,
+    "owner_creation": false,
+    "position_creation": false,
+    "observation_retained": true
+  },
+  "legacy": {
+    "positions_rewritten": false,
+    "pnl_rewritten": false,
+    "closeout_under_original_contract": true
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only_until_activation": true,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_decision_influence": false
+  }
+}

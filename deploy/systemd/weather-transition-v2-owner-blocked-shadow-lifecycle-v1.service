@@ -1,0 +1,15 @@
+[Unit]
+Description=Polymeteo Transition V2 owner-blocked exact-token lifecycle
+After=network-online.target weather-transition-v2-owner-blocked-shadow-v1.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONPATH=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-transition-v2-owner-blocked-shadow-lifecycle-v1
+ExecStart=/usr/bin/flock --nonblock /run/weather-transition-v2-owner-blocked-shadow-lifecycle-v1/lifecycle.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_transition_owner_blocked_shadow_lifecycle_v1.py --shadow-contract /opt/weather-hunt/new-chat/config/transition_v2_owner_blocked_shadow_v1.json --lifecycle-contract /opt/weather-hunt/new-chat/config/transition_v2_natural_paper_lifecycle_v1.json --shadow-state /opt/weather-hunt/state/server68/outputs/transition_v2_owner_blocked_shadow_v1/state.json --lifecycle-journal /opt/weather-hunt/state/server68/outputs/transition_v2_owner_blocked_shadow_v1/lifecycle.jsonl --report /opt/weather-hunt/state/server68/outputs/transition_v2_owner_blocked_shadow_v1/lifecycle_latest.json
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=128M
+NoNewPrivileges=true

@@ -12,16 +12,25 @@ from pathlib import Path
 from typing import Any
 
 
-ROOT = Path(__file__).resolve().parents[1]
+# A long-lived loop must keep using the canonical runtime symlink across
+# immutable-release switches. Resolving __file__ pins children to the release
+# that happened to be active when the loop started.
+ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents[1]))
 PM_CANDIDATES = [
-    Path("/Users/mac/Projects/polymeteo"),
     Path("/opt/polymeteo_executor"),
+    Path("/Users/mac/Projects/polymeteo"),
     ROOT.parent / "polymeteo",
 ]
 PM = next((path for path in PM_CANDIDATES if path.exists()), PM_CANDIDATES[0])
+TOPOLOGY_ROOT = (
+    ROOT
+    if (ROOT / "scripts" / "polymarket_weather_topology_watchdog.py").is_file()
+    else PM
+)
 WORK = ROOT / "work"
 OUT = ROOT / "outputs"
 CHILD_ENV = os.environ.copy()
+CHILD_ENV["WEATHER_HUNT_ROOT"] = str(ROOT)
 CHILD_ENV["PYTHONPATH"] = os.pathsep.join(
     part for part in (str(WORK), CHILD_ENV.get("PYTHONPATH", "")) if part
 )
@@ -29,6 +38,9 @@ NON_FATAL_STEPS = {
     "capture_execution_proof_direct_source_lag",
     "build_execution_proof_capture",
     "build_execution_snapshot",
+    # Derived timing evidence can be rebuilt on the next cycle. A bounded
+    # timeout must remain visible without restarting the source observer.
+    "build_execution_timing_proof_board",
     # This is a derived paper exit simulation.  A timeout must stay visible as
     # incomplete evidence, but it must not restart the weather/source observer
     # or interrupt preservation of the current cycle's observations.
@@ -277,7 +289,7 @@ def main() -> None:
                 steps.append(
                     run_step(
                         "refresh_market_topology",
-                        [str(PM / "scripts/polymarket_weather_topology_watchdog.py")],
+                        [str(TOPOLOGY_ROOT / "scripts/polymarket_weather_topology_watchdog.py")],
                         timeout=120,
                     )
                 )

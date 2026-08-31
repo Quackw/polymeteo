@@ -60,7 +60,9 @@ def test_write_taxonomy_report_handles_empty_and_nonempty_cases(tmp_path: Path) 
     text = filled_path.read_text(encoding="utf-8")
 
     assert "Representative cases" in text
-    assert "actual `29.0" not in text
+    # The exact, unit-bearing observation must appear once. The former
+    # negative substring assertion contradicted the positive assertion below.
+    assert text.count("actual `29.0°C`") == 1
     assert "forecast `27.0°C`, actual `29.0°C`" in text
 
 

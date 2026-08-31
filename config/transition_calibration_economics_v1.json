@@ -1,0 +1,27 @@
+{
+  "schema_version": "transition_calibration_economics_contract_v1",
+  "contract_version": "transition_calibration_economics_v1_20260822",
+  "raw_cohort": {
+    "name": "RAW_POSITIVE_EDGE",
+    "eligibility_rule": "CAUSAL_EXECUTABLE_RAW_EDGE_STRICTLY_GREATER_THAN_ZERO",
+    "freeze_time": "EARLIEST_SHADOW_EXECUTION_TIME_BEFORE_OUTCOME"
+  },
+  "calibrated_cohort": {
+    "name": "CALIBRATED_POSITIVE_EDGE",
+    "eligibility_rule": "VALID_CALIBRATOR_AND_CALIBRATED_NET_EDGE_STRICTLY_GREATER_THAN_ZERO",
+    "unknown_fee_policy": "EXCLUDE_FROM_NET_COHORT"
+  },
+  "hold_payout_per_winning_share": "1",
+  "alternatives_policy": "FULL_AND_SIMPLIFIED_REPORTED_SEPARATELY_NOT_SUMMED",
+  "zero_edge_policy": "NOT_A_HYPOTHETICAL_ENTRY_BUT_RETAINED_IN_COVERAGE",
+  "safety": {
+    "shadow_only": true,
+    "economic_authority": false,
+    "paper_entry_allowed": false,
+    "owner_creation_allowed": false,
+    "position_creation_allowed": false,
+    "order_path_allowed": false,
+    "portfolio_mutation_allowed": false,
+    "risk_mutation_allowed": false
+  }
+}

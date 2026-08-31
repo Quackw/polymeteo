@@ -10,6 +10,140 @@ SPEC = importlib.util.spec_from_file_location("ladder_books", PATH)
 MODULE = importlib.util.module_from_spec(SPEC); SPEC.loader.exec_module(MODULE)
 
 
+def test_journal_heartbeat_cycles_is_bounded_and_configurable(monkeypatch):
+    monkeypatch.delenv("WEATHER_LADDER_HEARTBEAT_CYCLES", raising=False)
+    assert MODULE.journal_heartbeat_cycles() == 12
+    monkeypatch.setenv("WEATHER_LADDER_HEARTBEAT_CYCLES", "72")
+    assert MODULE.journal_heartbeat_cycles() == 72
+    monkeypatch.setenv("WEATHER_LADDER_HEARTBEAT_CYCLES", "1")
+    assert MODULE.journal_heartbeat_cycles() == 12
+    monkeypatch.setenv("WEATHER_LADDER_HEARTBEAT_CYCLES", "999")
+    assert MODULE.journal_heartbeat_cycles() == 288
+
+
+def test_causal_market_clock_preserves_subsecond_precision():
+    value = datetime(2026, 8, 24, 6, 32, 52, 287431, tzinfo=timezone.utc)
+
+    assert MODULE.causal_clock_utc(value) == (
+        "2026-08-24T06:32:52.287431+00:00"
+    )
+
+
+def test_event_source_contract_requires_exact_station_date_and_event_slug(tmp_path):
+    contract_path = tmp_path / "source_contract.json"
+    exact = {
+        "icao": "CYYZ",
+        "local_date": "2026-08-26",
+        "event_slug": "highest-temperature-in-toronto-on-august-26-2026",
+        "contract_hash": "a" * 64,
+    }
+    contract_path.write_text(json.dumps({"rows": [exact]}), encoding="utf-8")
+    rows, status = MODULE.load_event_source_contract_rows(contract_path)
+    assert status == "AVAILABLE"
+    found, match = MODULE.exact_event_source_contract(dict(exact), rows)
+    assert match == "EXACT_MATCH"
+    assert found["contract_hash"] == "a" * 64
+
+    wrong_generation_of_identity = dict(exact, local_date="2026-08-27")
+    found, mismatch = MODULE.exact_event_source_contract(
+        wrong_generation_of_identity, rows
+    )
+    assert found == {}
+    assert mismatch == "SOURCE_CONTRACT_LOCAL_DATE_MISMATCH"
+
+
+def test_event_source_contract_never_falls_back_to_neighbor_event() -> None:
+    rows = [{
+        "icao": "CYYZ",
+        "local_date": "2026-08-26",
+        "event_slug": "neighbor-event",
+        "contract_hash": "b" * 64,
+    }]
+    found, status = MODULE.exact_event_source_contract({
+        "icao": "CYYZ",
+        "local_date": "2026-08-26",
+        "event_slug": "wanted-event",
+    }, rows)
+    assert found == {}
+    assert status == "SOURCE_CONTRACT_EVENT_SLUG_MISMATCH"
+
+
+def _signature_row() -> dict:
+    return {
+        "fetch_status": "ok",
+        "best_ask": 0.1,
+        "best_bid": 0.09,
+        "fill_1usd": {"fully_filled": True, "avg_price": 0.1},
+        "weather_facts": {
+            "current_temp_c": 30.0,
+            "observed_max_c": 30.0,
+            "wu_age_minutes": 5.0,
+            "wu_fast_current": {
+                "station": "ZHHH",
+                "local_date": "2026-08-20",
+                "observed_at_utc": "2026-08-20T10:00:00+00:00",
+                "temp_c": 30.0,
+                "running_daily_max_c": 30.0,
+                "capture_generation_id": "g1",
+            },
+            "wu_intraday_settlement_station_observation": {
+                "status": "PROVEN",
+                "station": "ZHHH",
+                "local_date": "2026-08-20",
+                "station_day_max_native": 30.0,
+                "source_payload_sha256": "a" * 64,
+                "fetched_at_utc": "2026-08-20T10:01:00+00:00",
+                "receipt_age_minutes_at_book_capture": 1.0,
+                "capture_generation_id": "g1",
+            },
+        },
+    }
+
+
+def test_compact_signature_ignores_receipt_refresh_without_causal_change():
+    row = _signature_row()
+    refreshed = json.loads(json.dumps(row))
+    refreshed["weather_facts"]["wu_age_minutes"] = 10.0
+    refreshed["weather_facts"]["wu_fast_current"]["capture_generation_id"] = "g2"
+    receipt = refreshed["weather_facts"]["wu_intraday_settlement_station_observation"]
+    receipt["fetched_at_utc"] = "2026-08-20T10:06:00+00:00"
+    receipt["receipt_age_minutes_at_book_capture"] = 0.5
+    receipt["capture_generation_id"] = "g2"
+
+    assert MODULE.compact_signature(refreshed) == MODULE.compact_signature(row)
+
+
+def test_compact_signature_keeps_reached_temperature_changes():
+    row = _signature_row()
+    advanced = json.loads(json.dumps(row))
+    advanced["weather_facts"]["current_temp_c"] = 31.0
+    advanced["weather_facts"]["observed_max_c"] = 31.0
+    advanced["weather_facts"]["wu_fast_current"]["temp_c"] = 31.0
+    advanced["weather_facts"]["wu_fast_current"]["running_daily_max_c"] = 31.0
+    source_changed = json.loads(json.dumps(row))
+    source_changed["weather_facts"]["wu_intraday_settlement_station_observation"][
+        "station_day_max_native"
+    ] = 31.0
+
+    assert MODULE.compact_signature(advanced) != MODULE.compact_signature(row)
+    assert MODULE.compact_signature(source_changed) != MODULE.compact_signature(row)
+
+
+def test_compact_signature_ignores_noncausal_weather_refresh():
+    row = _signature_row()
+    refreshed = json.loads(json.dumps(row))
+    weather = refreshed["weather_facts"]
+    weather["observation_utc"] = "2026-08-20T10:05:00+00:00"
+    weather["current_temp_c"] = 29.5
+    weather["wind_speed_knots"] = 12
+    weather["dewpoint_c"] = 24.0
+    weather["wu_intraday_settlement_station_observation"][
+        "source_payload_sha256"
+    ] = "b" * 64
+
+    assert MODULE.compact_signature(refreshed) == MODULE.compact_signature(row)
+
+
 def test_target_map_deduplicates_token_and_keeps_both_real_sides(tmp_path):
     rows = [
         {"active": True, "closed": False, "accepting_orders": True, "local_date": "2026-07-10", "icao": "VHHH", "side": "YES", "token_id": "yes", "bucket_label": "33"},
@@ -145,6 +279,118 @@ def test_one_dollar_fill_walks_real_asks():
     assert fill["fully_filled"] is True
     assert fill["cost_usd"] == 1.0
     assert fill["avg_price"] == 0.13333333
+
+
+def test_source_first_seen_overlay_copies_only_proven_same_station_day() -> None:
+    weather = {
+        "UUWW": {
+            "date": "2026-08-23",
+            "day_max": 20.0,
+            "temperature_phase": "morning_build",
+        }
+    }
+    direct = {
+        "UUWW": {
+            "date": "2026-08-23",
+            "day_max": 99.0,
+            "last_good_metar_observation_id": "metar-id",
+            "last_good_metar_first_seen_at": "2026-08-23T08:14:06+00:00",
+            "last_good_metar_first_seen_status": "PROVEN",
+            "last_good_metar_first_seen_by_id": {
+                "metar-id": "2026-08-23T08:14:06+00:00"
+            },
+        }
+    }
+
+    merged = MODULE.overlay_source_first_seen_clocks(weather, direct)
+
+    assert merged["UUWW"]["last_good_metar_observation_id"] == "metar-id"
+    assert merged["UUWW"]["last_good_metar_first_seen_at"] == "2026-08-23T08:14:06+00:00"
+    assert merged["UUWW"]["last_good_metar_first_seen_status"] == "PROVEN"
+    assert merged["UUWW"]["day_max"] == 20.0
+    assert merged["UUWW"]["temperature_phase"] == "morning_build"
+
+
+def test_source_first_seen_overlay_prefers_exact_day_max_source_receipt() -> None:
+    weather = {"LIMC": {"date": "2026-08-28", "day_max": 29.0}}
+    direct = {
+        "LIMC": {
+            "date": "2026-08-28",
+            "day_max": 30.0,
+            "last_good_metar_observation_id": "metar-29",
+            "last_good_metar_first_seen_at": "2026-08-28T12:29:09+00:00",
+            "last_good_metar_first_seen_status": "PROVEN",
+            "day_max_source_provider": "weather_underground",
+            "day_max_source_observation": {
+                "observed_at_utc": "2026-08-28T12:20:00+00:00",
+                "temp_c": 30.0,
+                "source": "weather_underground",
+            },
+            "day_max_source_observation_id": "wu-30",
+            "day_max_source_first_seen_at": "2026-08-28T12:31:33+00:00",
+            "day_max_source_first_seen_status": "PROVEN",
+            "day_max_source_first_seen_by_id": {
+                "wu-30": "2026-08-28T12:31:33+00:00"
+            },
+        }
+    }
+
+    merged = MODULE.overlay_source_first_seen_clocks(weather, direct)
+
+    assert merged["LIMC"]["last_good_metar_observation_id"] == "wu-30"
+    assert merged["LIMC"]["last_good_metar_first_seen_at"] == "2026-08-28T12:31:33+00:00"
+    assert merged["LIMC"]["day_max_source_provider"] == "weather_underground"
+    assert merged["LIMC"]["day_max_source_observation"]["temp_c"] == 30.0
+
+
+def test_source_first_seen_overlay_rejects_date_mismatch_and_incomplete_clock() -> None:
+    weather = {"UUWW": {"date": "2026-08-23", "day_max": 20.0}}
+    mismatched = {
+        "UUWW": {
+            "date": "2026-08-24",
+            "last_good_metar_observation_id": "future-id",
+            "last_good_metar_first_seen_at": "2026-08-24T00:00:01+00:00",
+            "last_good_metar_first_seen_status": "PROVEN",
+        }
+    }
+    incomplete = {
+        "UUWW": {
+            "date": "2026-08-23",
+            "last_good_metar_observation_id": "missing-clock",
+            "last_good_metar_first_seen_status": "PROVEN",
+        }
+    }
+
+    assert "last_good_metar_observation_id" not in MODULE.overlay_source_first_seen_clocks(
+        weather, mismatched
+    )["UUWW"]
+    assert "last_good_metar_observation_id" not in MODULE.overlay_source_first_seen_clocks(
+        weather, incomplete
+    )["UUWW"]
+
+
+def test_fetch_preserves_venue_minimum_order_and_tick_provenance(monkeypatch):
+    payload = {
+        "asks": [{"price": "0.06", "size": "20"}],
+        "bids": [{"price": "0.04", "size": "20"}],
+        "timestamp": "1787385293624", "hash": "book-hash",
+        "min_order_size": "5", "tick_size": "0.01",
+        "asset_id": "yes18", "market": "0xmarket",
+    }
+
+    class Response:
+        def __enter__(self): return self
+        def __exit__(self, *args): return None
+        def read(self): return json.dumps(payload).encode()
+
+    monkeypatch.setattr(MODULE.urllib.request, "urlopen", lambda *args, **kwargs: Response())
+    row = MODULE.fetch({
+        "icao": "EHAM", "local_date": "2099-08-22", "token_id": "yes18",
+    }, timeout=1)
+    assert row["order_min_size"] == "5"
+    assert row["min_tick"] == "0.01"
+    assert row["book_asset_id"] == "yes18"
+    assert row["book_market"] == "0xmarket"
 
 
 def test_elapsed_station_day_is_preserved_without_fetching_removed_book(monkeypatch):
@@ -1305,6 +1551,233 @@ def test_wrong_local_date_aviation_cannot_seed_capture_high_water():
     ]["running_daily_max_c"] == 29.0
 
 
+def test_new_aviation_high_water_retains_matching_first_seen_identity():
+    row = {
+        "icao": "LLBG",
+        "local_date": "2026-08-23",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-23T07:36:12+00:00",
+            "market_source_contract_v10": {
+                "market_station": "LLBG",
+                "settlement_station": "LLBG",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "LLBG",
+                    "current_temp_c": 31.0,
+                    "running_daily_max_c": 31.0,
+                    "observation_utc": "2026-08-23T07:20:00+00:00",
+                    "source_first_seen_at_utc": "2026-08-23T07:22:56+00:00",
+                    "source_observation_id": "llbg-0720-metar",
+                    "source_first_seen_status": "PROVEN",
+                },
+            },
+        },
+    }
+    previous = {
+        "LLBG|2026-08-23": {
+            "station": "LLBG",
+            "local_date": "2026-08-23",
+            "retained_station_day_high_water_c": 30.0,
+            "high_water_observation_utc": "2026-08-23T06:20:00+00:00",
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        }
+    }
+
+    updated = MODULE.enforce_monotonic_aviation_max([row], previous)
+    evidence = row["weather_facts"][
+        "same_station_aviation_high_water_evidence"
+    ]
+    assert evidence["high_water_first_seen_status"] == "PROVEN"
+    assert evidence["high_water_first_seen_at_utc"] == (
+        "2026-08-23T07:22:56+00:00"
+    )
+    assert evidence["high_water_source_observation_id"] == "llbg-0720-metar"
+    assert updated["LLBG|2026-08-23"]["high_water_first_seen_status"] == (
+        "PROVEN"
+    )
+
+
+def test_required_high_water_identity_fails_closed_when_clock_is_missing():
+    row = {
+        "icao": "KSEA",
+        "local_date": "2026-08-28",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-28T18:25:00+00:00",
+            "market_source_contract_v10": {
+                "market_station": "KSEA",
+                "settlement_station": "KSEA",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "KSEA",
+                    "current_temp_c": 17.2,
+                    "running_daily_max_c": 18.0,
+                    "observation_utc": "2026-08-28T18:20:00+00:00",
+                    "source_first_seen_at_utc": None,
+                    "source_observation_id": None,
+                    "source_first_seen_status": "NO_EVIDENCE",
+                    "high_water_source_identity_required": True,
+                },
+            },
+        },
+    }
+    previous = {
+        "KSEA|2026-08-28": {
+            "station": "KSEA",
+            "local_date": "2026-08-28",
+            "retained_station_day_high_water_c": 17.2,
+            "high_water_observation_utc": "2026-08-28T17:53:00+00:00",
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        }
+    }
+
+    MODULE.enforce_monotonic_aviation_max([row], previous)
+    evidence = row["weather_facts"]["same_station_aviation_high_water_evidence"]
+
+    assert evidence["status"] == "NO_EVIDENCE"
+    assert evidence["reason"] == "high_water_source_identity_unproven"
+    assert evidence["high_water_first_seen_status"] == "NO_EVIDENCE"
+    assert evidence["high_water_source_observation_id"] is None
+
+
+def test_existing_high_water_enriches_missing_clock_only_for_same_observation():
+    row = {
+        "icao": "UUWW",
+        "local_date": "2026-08-23",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-23T08:20:34+00:00",
+            "market_source_contract_v10": {
+                "market_station": "UUWW",
+                "settlement_station": "UUWW",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "UUWW",
+                    "current_temp_c": 20.0,
+                    "running_daily_max_c": 20.0,
+                    "observation_utc": "2026-08-23T08:00:00+00:00",
+                    "source_first_seen_at_utc": "2026-08-23T08:14:06+00:00",
+                    "source_observation_id": "uuww-0800-metar",
+                    "source_first_seen_status": "PROVEN",
+                },
+            },
+        },
+    }
+    previous = {
+        "UUWW|2026-08-23": {
+            "station": "UUWW",
+            "local_date": "2026-08-23",
+            "retained_station_day_high_water_c": 20.0,
+            "high_water_observation_utc": "2026-08-23T08:00:00+00:00",
+            "high_water_first_seen_at_utc": None,
+            "high_water_source_observation_id": None,
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        }
+    }
+
+    updated = MODULE.enforce_monotonic_aviation_max([row], previous)
+    evidence = row["weather_facts"]["same_station_aviation_high_water_evidence"]
+
+    assert evidence["high_water_first_seen_status"] == "PROVEN"
+    assert evidence["high_water_first_seen_at_utc"] == "2026-08-23T08:14:06+00:00"
+    assert evidence["high_water_source_observation_id"] == "uuww-0800-metar"
+    assert updated["UUWW|2026-08-23"]["high_water_first_seen_status"] == "PROVEN"
+
+
+def test_existing_high_water_does_not_take_clock_from_later_equal_temperature():
+    row = {
+        "icao": "UUWW",
+        "local_date": "2026-08-23",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-23T08:50:00+00:00",
+            "market_source_contract_v10": {
+                "market_station": "UUWW",
+                "settlement_station": "UUWW",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "UUWW",
+                    "current_temp_c": 20.0,
+                    "running_daily_max_c": 20.0,
+                    "observation_utc": "2026-08-23T08:30:00+00:00",
+                    "source_first_seen_at_utc": "2026-08-23T08:34:00+00:00",
+                    "source_observation_id": "uuww-0830-metar",
+                    "source_first_seen_status": "PROVEN",
+                },
+            },
+        },
+    }
+    previous = {
+        "UUWW|2026-08-23": {
+            "station": "UUWW",
+            "local_date": "2026-08-23",
+            "retained_station_day_high_water_c": 20.0,
+            "high_water_observation_utc": "2026-08-23T08:00:00+00:00",
+            "high_water_first_seen_at_utc": None,
+            "high_water_source_observation_id": None,
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        }
+    }
+
+    MODULE.enforce_monotonic_aviation_max([row], previous)
+    evidence = row["weather_facts"]["same_station_aviation_high_water_evidence"]
+
+    assert evidence["high_water_first_seen_status"] == "NO_EVIDENCE"
+    assert evidence["high_water_first_seen_at_utc"] is None
+    assert evidence["high_water_source_observation_id"] is None
+
+
+def test_required_exact_identity_can_refresh_later_equal_high_water_without_advance():
+    row = {
+        "icao": "KDAL",
+        "local_date": "2026-08-28",
+        "weather_facts": {
+            "weather_snapshot_utc": "2026-08-28T19:30:52+00:00",
+            "market_source_contract_v10": {
+                "market_station": "KDAL",
+                "settlement_station": "KDAL",
+                "date_aligned": True,
+                "aviation_context": {
+                    "station": "KDAL",
+                    "current_temp_c": 38.0,
+                    "running_daily_max_c": 38.0,
+                    "observation_utc": "2026-08-28T19:10:00+00:00",
+                    "source_first_seen_at_utc": "2026-08-28T19:26:57+00:00",
+                    "source_observation_id": "nws-1910-38.0",
+                    "source_first_seen_status": "PROVEN",
+                    "high_water_source_identity_required": True,
+                },
+            },
+        },
+    }
+    previous = {
+        "KDAL|2026-08-28": {
+            "station": "KDAL",
+            "local_date": "2026-08-28",
+            "retained_station_day_high_water_c": 38.0,
+            "high_water_observation_utc": "2026-08-28T18:53:00+00:00",
+            "high_water_first_seen_at_utc": "2026-08-28T18:56:53+00:00",
+            "high_water_source_observation_id": "legacy-rounded-1853-38",
+            "high_water_first_seen_status": "NO_EVIDENCE",
+            "physical_pass_guard_influence": True,
+            "positive_selection_influence": False,
+        }
+    }
+
+    updated = MODULE.enforce_monotonic_aviation_max([row], previous)
+    evidence = row["weather_facts"]["same_station_aviation_high_water_evidence"]
+
+    assert evidence["previous_station_day_high_water_c"] == 38.0
+    assert evidence["retained_station_day_high_water_c"] == 38.0
+    assert evidence["high_water_observation_utc"] == "2026-08-28T19:10:00+00:00"
+    assert evidence["high_water_first_seen_at_utc"] == "2026-08-28T19:26:57+00:00"
+    assert evidence["high_water_source_observation_id"] == "nws-1910-38.0"
+    assert evidence["high_water_first_seen_status"] == "PROVEN"
+    assert evidence["status"] == "PROVEN"
+    assert updated["KDAL|2026-08-28"]["retained_station_day_high_water_c"] == 38.0
+
+
 def test_source_contract_change_is_part_of_journal_signature():
     base = {
         "fetch_status": "ok",
@@ -1881,7 +2354,7 @@ def test_independent_wu_cache_supplies_contract_when_day_state_lacks_it(monkeypa
 
 def test_weather_snapshot_is_temporally_aligned_and_immutable():
     target = {"icao": "EFHK", "local_date": "2026-07-12"}
-    states = {"EFHK": {"date": "2026-07-12", "day_max": 27, "day_max_time_local": "13:10", "last_good_metar": {"obs_dt": "2026-07-12T10:00:00+00:00", "temp_c": 26, "phenomena": ["TSRA"]}, "last_day_state_info": {"state": "STALLING", "temperature_phase": "past_peak", "remaining_gain": .3, "trading_bias": "cancel_upper_tail"}, "last_source_qc_info": {"source_quality_grade": "A", "observation_trust_score": .9, "source_consistency_score": .95, "verification_ready_flag": True, "wu_present": True, "wu_age_min": 2, "wu_metar_delta": 0.1}}}
+    states = {"EFHK": {"date": "2026-07-12", "day_max": 27, "day_max_time_local": "13:10", "last_good_metar": {"obs_dt": "2026-07-12T10:00:00+00:00", "temp_c": 26, "phenomena": ["TSRA"]}, "last_good_metar_first_seen_at": "2026-07-12T10:01:05+00:00", "last_good_metar_observation_id": "efhk-metar-1000", "last_good_metar_first_seen_status": "PROVEN", "last_day_state_info": {"state": "STALLING", "temperature_phase": "past_peak", "remaining_gain": .3, "trading_bias": "cancel_upper_tail"}, "last_source_qc_info": {"source_quality_grade": "A", "observation_trust_score": .9, "source_consistency_score": .95, "verification_ready_flag": True, "wu_present": True, "wu_age_min": 2, "wu_metar_delta": 0.1}}}
     fact = MODULE.weather_snapshot(target, states, "2026-07-12T10:10:00+00:00", "2026-07-12T10:09:00+00:00")
     assert fact["fresh"] is True
     assert fact["observed_max_c"] == 27
@@ -1892,6 +2365,9 @@ def test_weather_snapshot_is_temporally_aligned_and_immutable():
     assert fact["wu_present"] is True
     assert fact["wu_metar_delta_c"] == .1
     assert fact["observation_utc"] == "2026-07-12T10:00:00+00:00"
+    assert fact["source_first_seen_at_utc"] == "2026-07-12T10:01:05+00:00"
+    assert fact["source_observation_id"] == "efhk-metar-1000"
+    assert fact["source_first_seen_status"] == "PROVEN"
     assert fact["observation_local_time"] == "2026-07-12T13:00:00+03:00"
     assert fact["local_time"] == "2026-07-12T13:10:00+03:00"
     assert fact["capture_local_time"] == "2026-07-12T13:10:00+03:00"
@@ -1959,6 +2435,171 @@ def test_us_official_fallback_adds_source_time_without_changing_v9_freshness():
     assert fact["observation_local_time"] == "2026-08-01T02:52:00-04:00"
     assert fact["capture_local_time"] == "2026-08-01T03:14:00-04:00"
     assert fact["observed_max_market_unit"] == 77.0
+
+
+def test_us_official_high_water_uses_its_own_observation_identity_not_awc_clock():
+    states = {
+        "KSEA": {
+            "date": "2026-08-28",
+            "day_max": 17.2,
+            "day_max_source_observation": {
+                "obs_dt": "2026-08-28T17:53:00+00:00",
+                "temp_c": 17.2,
+                "source": "aviationweather_metar",
+            },
+            "day_max_source_observation_id": "awc-1753-17.2",
+            "day_max_source_first_seen_at": "2026-08-28T17:56:35+00:00",
+            "day_max_source_first_seen_status": "PROVEN",
+            "last_good_metar": {
+                "obs_dt": "2026-08-28T17:53:00+00:00",
+                "temp_c": 17.2,
+                "source": "aviationweather_metar",
+            },
+        }
+    }
+    official = {
+        "KSEA": {
+            "local_date": "2026-08-28",
+            "freshest_temp_c": 18.0,
+            "freshest_source": "nws_madis_latest",
+            "day_max_c": 18.0,
+            "day_max_observation_utc": "2026-08-28T18:20:00+00:00",
+            "day_max_first_seen_at_utc": "2026-08-28T18:22:56+00:00",
+            "day_max_source_observation_id": "nws-1820-18.0",
+            "day_max_source": "nws_madis_latest",
+            "day_max_source_temp_c": 18.0,
+            "day_max_first_seen_status": "PROVEN",
+            "nws": {
+                "observation_utc": "2026-08-28T18:20:00+00:00",
+                "temp_c": 18.0,
+                "temp_precision": "nws_decoded",
+            },
+        }
+    }
+
+    fact = MODULE.weather_snapshot(
+        {"icao": "KSEA", "local_date": "2026-08-28", "market_unit": "F"},
+        states,
+        "2026-08-28T18:25:00+00:00",
+        "2026-08-28T18:24:00+00:00",
+        official,
+    )
+
+    assert fact["observed_max_c"] == 18.0
+    assert fact["observation_utc"] == "2026-08-28T18:20:00+00:00"
+    assert fact["source_first_seen_at_utc"] == "2026-08-28T18:22:56+00:00"
+    assert fact["source_observation_id"] == "nws-1820-18.0"
+    assert fact["source"] == "nws_madis_latest"
+    assert fact["source_role"] == "us_official_station_day_high_water"
+    assert fact["official_day_max_identity_status"] == "PROVEN"
+    assert fact["high_water_source_identity_required"] is True
+
+
+def test_unproven_hotter_us_official_max_cannot_borrow_day_state_identity():
+    states = {
+        "KSEA": {
+            "date": "2026-08-28",
+            "day_max": 17.2,
+            "day_max_source_observation": {
+                "obs_dt": "2026-08-28T17:53:00+00:00",
+                "temp_c": 17.2,
+                "source": "aviationweather_metar",
+            },
+            "day_max_source_observation_id": "awc-1753-17.2",
+            "day_max_source_first_seen_at": "2026-08-28T17:56:35+00:00",
+            "day_max_source_first_seen_status": "PROVEN",
+            "last_good_metar": {
+                "obs_dt": "2026-08-28T17:53:00+00:00",
+                "temp_c": 17.2,
+                "source": "aviationweather_metar",
+            },
+        }
+    }
+    official = {
+        "KSEA": {
+            "local_date": "2026-08-28",
+            "freshest_temp_c": 18.0,
+            "freshest_source": "nws_madis_latest",
+            "day_max_c": 18.0,
+            "day_max_first_seen_status": "NO_EVIDENCE",
+        }
+    }
+
+    fact = MODULE.weather_snapshot(
+        {"icao": "KSEA", "local_date": "2026-08-28", "market_unit": "F"},
+        states,
+        "2026-08-28T18:25:00+00:00",
+        "2026-08-28T18:24:00+00:00",
+        official,
+    )
+
+    assert fact["observed_max_c"] == 18.0
+    assert fact["source_observation_id"] is None
+    assert fact["source_first_seen_at_utc"] is None
+    assert fact["source_first_seen_status"] == "NO_EVIDENCE"
+    assert fact["source_role"] == "us_official_station_day_high_water_unproven"
+    assert fact["high_water_source_identity_required"] is True
+
+
+def test_precise_us_official_max_owns_identity_for_same_rounded_metar_observation():
+    states = {
+        "KBKF": {
+            "date": "2026-08-28",
+            "day_max": 34.0,
+            "day_max_source_observation": {
+                "obs_dt": "2026-08-28T18:58:00+00:00",
+                "temp_c": 34.0,
+                "source": "aviationweather_metar",
+            },
+            # This legacy clock is deliberately impossible: it predates the
+            # observation and must not survive merely because 33.7 C rounded
+            # to 34 C in the primary day-state.
+            "day_max_source_observation_id": "rounded-awc-34",
+            "day_max_source_first_seen_at": "2026-08-28T18:56:59+00:00",
+            "day_max_source_first_seen_status": "PROVEN",
+            "last_good_metar": {
+                "obs_dt": "2026-08-28T18:58:00+00:00",
+                "temp_c": 34.0,
+                "source": "aviationweather_metar",
+            },
+        }
+    }
+    official = {
+        "KBKF": {
+            "local_date": "2026-08-28",
+            "freshest_temp_c": 33.7,
+            "freshest_source": "aviationweather_metar",
+            "day_max_c": 33.7,
+            "day_max_observation_utc": "2026-08-28T18:58:00+00:00",
+            "day_max_first_seen_at_utc": "2026-08-28T18:58:56+00:00",
+            "day_max_source_observation_id": "precise-awc-1858-33.7",
+            "day_max_source": "aviationweather_metar",
+            "day_max_source_temp_c": 33.7,
+            "day_max_first_seen_status": "PROVEN",
+            "awc": {
+                "observation_utc": "2026-08-28T18:58:00+00:00",
+                "temp_c": 33.7,
+                "temp_precision": "metar_t_group_0.1c",
+            },
+        }
+    }
+
+    fact = MODULE.weather_snapshot(
+        {"icao": "KBKF", "local_date": "2026-08-28", "market_unit": "F"},
+        states,
+        "2026-08-28T19:13:14+00:00",
+        "2026-08-28T19:12:56+00:00",
+        official,
+    )
+
+    assert fact["observed_max_c"] == 34.0
+    assert fact["official_day_max_c"] == 33.7
+    assert fact["observation_utc"] == "2026-08-28T18:58:00+00:00"
+    assert fact["source_first_seen_at_utc"] == "2026-08-28T18:58:56+00:00"
+    assert fact["source_observation_id"] == "precise-awc-1858-33.7"
+    assert fact["source_first_seen_status"] == "PROVEN"
+    assert fact["official_day_max_identity_status"] == "PROVEN"
+    assert fact["high_water_source_identity_required"] is True
 
 
 def test_metar_time_reconstruction_handles_month_boundary():

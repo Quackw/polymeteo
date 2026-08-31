@@ -1,0 +1,12 @@
+[Unit]
+Description=Pull verified Edge Lab staging generations twice per hour
+
+[Timer]
+OnCalendar=*:25,55
+AccuracySec=10s
+Persistent=true
+Unit=weather-edge-lab-remote-pull-v1.service
+
+[Install]
+WantedBy=timers.target
+

@@ -164,6 +164,7 @@ def initialize_state(
         "evaluations_by_observation_id": {},
         "active_positions": {},
         "closed_positions": {},
+        "shadow_learning_positions": {},
         "seen_market_observation_ids": [],
         "quarantined_preboundary_source_observation_ids": [],
         "all_preexisting_sources_excluded": True,
@@ -343,6 +344,93 @@ def _position(receipt: Mapping[str, Any], evaluation: Mapping[str, Any]) -> dict
         "horizon_outcomes": {},
         "paper_exit": None,
         "official_settlement": None,
+        "monetary_permission": False,
+        **SAFETY,
+    }
+
+
+def _ask_fill(asks: Any, target_cost: float) -> tuple[float, float, float] | None:
+    levels: list[tuple[float, float]] = []
+    for row in asks if isinstance(asks, list) else []:
+        if not isinstance(row, Mapping):
+            continue
+        price, size = number(row.get("price")), number(row.get("size"))
+        if price is not None and size is not None and 0.0 < price < 1.0 and size > 0.0:
+            levels.append((price, size))
+    remaining, shares, cost = target_cost, 0.0, 0.0
+    for price, size in sorted(levels):
+        take = min(size, remaining / price)
+        shares += take
+        cost += take * price
+        remaining -= take * price
+        if remaining <= 1e-9:
+            break
+    if remaining > 1e-9 or shares <= 0.0:
+        return None
+    return shares, cost / shares, cost
+
+
+def _shadow_learning_position(
+    receipt: Mapping[str, Any], evaluation: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    """Keep an exact executable counterfactual outside paper/official PnL."""
+
+    reasons = {str(value) for value in receipt.get("entry_reasons") or []}
+    allowed = {
+        "producer_validation_not_proven",
+        "producer_validation:atomic_event_source_incomplete",
+        "one_dollar_ask_not_fully_filled",
+        "order_minimum_not_met",
+    }
+    if not reasons or not reasons.issubset(allowed):
+        return None
+    if not str(receipt.get("token_id") or "") or not str(receipt.get("book_hash") or ""):
+        return None
+    best_ask = number(receipt.get("entry_best_ask"))
+    minimum = number(receipt.get("order_min_size"))
+    if best_ask is None or minimum is None or minimum <= 0.0:
+        return None
+    requested = max(1.0, minimum * best_ask)
+    fill = _ask_fill(receipt.get("entry_asks_top"), requested)
+    if fill is None:
+        return None
+    shares, average, cost = fill
+    if shares + 1e-9 < minimum:
+        return None
+    fee = taker_fee(shares, average, 0.05)
+    position_id = hashlib.sha256(
+        f"{receipt.get('observation_id')}|shadow_learning_v1".encode("utf-8")
+    ).hexdigest()
+    return {
+        "schema_version": "station_jump_transition_shadow_learning_position_v1",
+        "position_id": position_id,
+        "source_observation_id": receipt.get("observation_id"),
+        "station": receipt.get("station"),
+        "city": receipt.get("city"),
+        "local_date": receipt.get("local_date"),
+        "event_slug": receipt.get("event_slug"),
+        "side": "YES",
+        "bucket_label": receipt.get("bucket_label"),
+        "bucket_market_unit": receipt.get("bucket_market_unit"),
+        "market_unit": receipt.get("market_unit"),
+        "token_id": receipt.get("token_id"),
+        "entry_at_utc": receipt.get("quote_captured_at_utc"),
+        "entry_average_ask": round(average, 8),
+        "entry_best_bid": receipt.get("entry_best_bid"),
+        "entry_total_cost_usd": round(cost + fee, 8),
+        "shares": round(shares, 8),
+        "order_min_size": minimum,
+        "adaptive_minimum_order_used": requested > 1.0,
+        "trigger_max_native": receipt.get("new_max_native"),
+        "transition_context": evaluation.get("transition_context"),
+        "canonical_rejection_reasons": evaluation.get("reasons"),
+        "source_envelope_reasons": sorted(reasons),
+        "status": "ACTIVE_SHADOW_LEARNING",
+        "last_observation": None,
+        "observation_count": 0,
+        "economic_overlap_group": f"{receipt.get('station')}|{receipt.get('local_date')}",
+        "official_pnl_eligible": False,
+        "paper_pnl_eligible": False,
         "monetary_permission": False,
         **SAFETY,
     }
@@ -650,6 +738,7 @@ def _build_source_hit_index(
 def build_report(state: Mapping[str, Any], contract: Mapping[str, Any], *, reference: datetime) -> dict[str, Any]:
     active = state.get("active_positions") or {}
     closed = state.get("closed_positions") or {}
+    shadow_learning = state.get("shadow_learning_positions") or {}
     evaluations = state.get("evaluations_by_observation_id") or {}
     all_positions = [*active.values(), *closed.values()]
     exits = [
@@ -714,6 +803,7 @@ def build_report(state: Mapping[str, Any], contract: Mapping[str, Any], *, refer
             "entry_rejection_counts": dict(sorted(rejection_counts.items())),
             "active_paper_positions": len(active),
             "closed_paper_positions": len(closed),
+            "active_shadow_learning_positions": len(shadow_learning),
             "causal_degree_hits": sum(row.get("first_hit_known_at_utc") is not None for row in all_positions),
             "tp25_causal_exits": len(exits),
             "official_hold_closes": len(official),
@@ -747,12 +837,14 @@ def build_report(state: Mapping[str, Any], contract: Mapping[str, Any], *, refer
         },
         "active_positions": active,
         "closed_positions": closed,
+        "shadow_learning_positions": shadow_learning,
         "research_contract": {
             "terminal_probability_used_for_entry_permission": False,
             "transition_probability_status": "FORWARD_CALIBRATION_ONLY",
             "exit_requires_causal_degree_hit": True,
             "exit_requires_real_bid_depth": True,
             "overlapping_positions_are_forbidden_per_station_date": True,
+            "shadow_learning_positions_are_excluded_from_all_pnl": True,
             "strict_airport_filters_unchanged": True,
         },
         "monetary_permission": False,
@@ -817,6 +909,7 @@ def render_markdown(report: Mapping[str, Any]) -> str:
 def process_cycle(
     *, source_state: Mapping[str, Any], atomic: Mapping[str, Any], state: dict[str, Any],
     contract: Mapping[str, Any], contract_sha256: str, reference: datetime,
+    new_entries_allowed: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     if state.get("schema_version") != STATE_SCHEMA:
         raise ValueError("transition lifecycle must be explicitly initialized")
@@ -836,6 +929,7 @@ def process_cycle(
     evaluations = dict(state.get("evaluations_by_observation_id") or {})
     active = dict(state.get("active_positions") or {})
     closed = dict(state.get("closed_positions") or {})
+    shadow_learning = dict(state.get("shadow_learning_positions") or {})
     actions: list[dict[str, Any]] = []
     market_rows: list[dict[str, Any]] = []
     exposure_keys = {
@@ -877,9 +971,18 @@ def process_cycle(
             quarantined_preboundary.add(str(observation_id))
             continue
         evaluation = _entry_evaluation(receipt, contract, scoring_boundary)
+        if not new_entries_allowed and evaluation["status"] == "PAPER_ENTRY":
+            evaluation = {
+                **evaluation,
+                "status": "OBSERVATION_ONLY",
+                "reasons": ["single_owner_forward_cutoff"],
+            }
         evaluations[str(observation_id)] = evaluation
         exposure = f"{receipt.get('station')}|{receipt.get('local_date')}"
         if evaluation["status"] != "PAPER_ENTRY":
+            shadow = _shadow_learning_position(receipt, evaluation)
+            if shadow is not None:
+                shadow_learning.setdefault(shadow["position_id"], shadow)
             continue
         if exposure in exposure_keys:
             evaluation["status"] = "REJECTED"
@@ -973,6 +1076,13 @@ def process_cycle(
         else:
             active[position_id] = position
 
+    for position_id, original in list(shadow_learning.items()):
+        position = dict(original)
+        observation = _observe(atomic, position, contract, reference=reference)
+        position["last_observation"] = observation
+        position["observation_count"] = int(position.get("observation_count") or 0) + 1
+        shadow_learning[position_id] = position
+
     next_state = dict(state)
     next_state.update({
         "updated_at_utc": reference.isoformat(),
@@ -985,6 +1095,7 @@ def process_cycle(
         "evaluations_by_observation_id": evaluations,
         "active_positions": active,
         "closed_positions": closed,
+        "shadow_learning_positions": shadow_learning,
         "safety": dict(SAFETY),
     })
     return next_state, build_report(next_state, contract, reference=reference), market_rows, actions
@@ -998,6 +1109,7 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=ROOT / "outputs/station_jump_transition_lifecycle_v1")
     parser.add_argument("--initialize", action="store_true")
     parser.add_argument("--migrate-contract", action="store_true")
+    parser.add_argument("--closeout-only", action="store_true")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     contract, digest = read_contract(args.config)
@@ -1042,6 +1154,7 @@ def main() -> int:
     next_state, report, observations, actions = process_cycle(
         source_state=source, atomic=atomic, state=state, contract=contract,
         contract_sha256=digest, reference=now,
+        new_entries_allowed=not args.closeout_only,
     )
     append_jsonl(args.output_dir / f"market_observations_{now.date().isoformat()}.jsonl", observations)
     append_jsonl(args.output_dir / "actions.jsonl", actions)

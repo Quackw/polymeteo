@@ -1,0 +1,11 @@
+[Unit]
+Description=Prune obsolete Edge Lab generations every 30 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00,30:00
+AccuracySec=30s
+Persistent=true
+Unit=polymeteo-edge-lab-generation-retention-v1.service
+
+[Install]
+WantedBy=timers.target

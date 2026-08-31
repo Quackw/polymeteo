@@ -11,13 +11,59 @@
       "state_sha256": "f3439d53e66ffa89348d01e05a807b32caf2c34c8880670476933dbe66cc3d0a"
     },
     {
-      "timer": "weather-noaa-wrh-moscow.timer",
-      "service": "weather-noaa-wrh-moscow.service",
-      "retired_at_utc": "2026-08-07T02:00:00+00:00",
-      "reason": "source unavailable: 5628/5628 captures lacked observations; latest upstream response HTTP 403",
+      "timer": "weather-weatherbuck-early-paper.timer",
+      "service": "weather-weatherbuck-early-paper.service",
+      "retired_at_utc": "2026-08-26T14:00:03+00:00",
+      "reason": "portfolio-negative paper hypothesis and recurring closeout timeout; common-cohort ROI Quick -39.46%, TP25 -39.15%, TP75 -38.23%, HOLD -44.61%",
       "history_preserved": true,
-      "latest_sha256": "93e40b4bbdf87d0afe075a284e02f54fab7f69f3069bb6167bdfd36160eb83bc",
-      "history_sha256": "d74a572072eebc8e5e7733bc5a0ba91584800a1fcb89967da741b669e4c82b94"
+      "unresolved_paper_positions_at_retirement": 884,
+      "backup": "/opt/weather-hunt/backups/weatherbuck-retirement-v1-20260826T135907Z",
+      "state_sha256": "97da7e5b4704a3b1715cd83033e13d8b081d27f623c9536568a9c6257e68b6c6",
+      "journal_sha256": "07564dcd49e64c468fe9875ff77138c136d2b62ce28d3a19d69dff9119b8a7c3"
+    },
+    {
+      "timer": "weather-dynamics-research.timer",
+      "service": "weather-dynamics-research.service",
+      "retired_at_utc": "2026-08-28T09:02:00+00:00",
+      "reason": "active research producer has zero proven machine consumers; retirement removes duplicate historical load without changing causal or economic paths",
+      "history_preserved": true,
+      "backup": "/opt/weather-hunt/state/server68/archive/research_retirement/20260828T090200Z_weather_dynamics_archive_v1",
+      "archive_bytes": 77018637,
+      "archive_file_count": 6,
+      "archive_tree_sha256": "25e87e847ba6b45b898b0399b8172e158bccf05a4b9f8416b204f87a870e6722"
+    },
+    {
+      "timer": "weather-b06-source-lag-shadow.timer",
+      "service": "weather-b06-source-lag-shadow.service",
+      "retired_at_utc": "2026-08-28T09:30:00+00:00",
+      "reason": "B-series dependency audit proved no direct Transition V2 or paper/economy consumer; legacy B06 and WU-only cohorts are sealed into an immutable receipt and B11 source alignment is replaced by the exact published event-source contract",
+      "history_preserved": true,
+      "receipt_generation_id": "B06_LEGACY_RETIREMENT_20260828T093000Z",
+      "forward_b06_admissions_allowed": false
+    },
+    {
+      "timer": "weather-edge-lab.timer",
+      "service": "weather-edge-lab.service",
+      "retired_at_utc": "2026-08-28T11:00:00+00:00",
+      "reason": "canonical Edge Lab compute moved to Server174 after two natural immutable-generation canaries matched the Server68 oracle; Server68 remains the only canonical publisher",
+      "history_preserved": true,
+      "replacement_request_timer": "weather-edge-lab-remote-request-v1.timer",
+      "replacement_compute_timer": "polymeteo-edge-lab-remote-compute-v1.timer",
+      "replacement_publish_timer": "weather-edge-lab-remote-pull-v1.timer",
+      "activation_boundary": "EDGE_LAB_REMOTE_CANONICAL_V1_20260828T110000Z"
+    },
+    {
+      "timer": "weather-missed-opportunity-shadow.timer",
+      "service": "weather-missed-opportunity-shadow.service",
+      "retired_at_utc": "2026-08-29T10:05:00+00:00",
+      "reason": "research-only full replay exceeded its 120-second bound as causal journals grew; the only consumer treats the report as optional research with decision_influence=false, while immutable source journals remain available for separate offline reconstruction",
+      "history_preserved": true,
+      "forward_runtime_admissions_allowed": false,
+      "backup": "/opt/weather-hunt/backups/missed-opportunity-runtime-retirement-v1-20260829T100500Z",
+      "state_sha256": "81db8a819b7016c7e82b62fe8df4d23ffa00d999df2cb42d794132fbb5180cb4",
+      "ledger_sha256": "4ed0e41d40b9d06be814603ba1d7cb80dab913fb37af47b927584790a22d58b7",
+      "projection_sha256": "a0372292d8878d34b88b181bb2b4bba76f46164a973c567ad8067ff7b8013829",
+      "latest_sha256": "6018d0bf556c8fa71d5daa16e8f23dee4deaa460c687839815e035f4d7731484"
     }
   ],
   "safety": {

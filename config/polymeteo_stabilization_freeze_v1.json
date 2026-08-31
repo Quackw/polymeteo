@@ -1,0 +1,191 @@
+{
+  "schema_version": "polymeteo_stabilization_freeze_contract_v1",
+  "contract_id": "POLYMETEO_STABILIZATION_FREEZE_V1_20260827T190000Z",
+  "status": "ACTIVE_HARD_FREEZE",
+  "activated_at_utc": "2026-08-27T19:00:00Z",
+  "purpose": "Freeze the proven Transition V2 paper chain while collecting strict forward evidence",
+  "permitted_repair_revisions": [
+    {
+      "boundary_id": "SHADOW_RETRY_ATTEMPT_DELIVERY_V1_20260830T221800Z",
+      "activated_at_utc": "2026-08-30T22:18:00Z",
+      "scope": "CAUSAL_DELIVERY_EVIDENCE_PROJECTION_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true,
+      "paper_state_rewritten": false,
+      "model_or_economic_semantics_changed": false,
+      "retry_scope": "Only requests first recorded with source_attempt v1; legacy receipts stay terminal"
+    },
+    {
+      "boundary_id": "POST_REPAIR_CAUSAL_LATENCY_HEALTH_V1_20260828T071100Z",
+      "activated_at_utc": "2026-08-28T07:11:00Z",
+      "scope": "TRUE_HEALTH_FAILURE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "HKO_WU_EXACT_SOURCE_TRANSITION_ROUTE_V1_20260828T131600Z",
+      "activated_at_utc": "2026-08-28T13:16:00Z",
+      "scope": "SOURCE_IDENTITY_AND_DELIVERY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_MARKET_INTERVAL_ROUTE_V1_20260828T141500Z",
+      "activated_at_utc": "2026-08-28T14:15:00Z",
+      "scope": "SOURCE_DELIVERY_AND_EXACT_MARKET_INTERVAL_IDENTITY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_ATOMIC_SOURCE_BINDING_V1_20260828T143000Z",
+      "activated_at_utc": "2026-08-28T14:30:00Z",
+      "scope": "ATOMIC_AUTHORITATIVE_SOURCE_AND_EXACT_BOOK_IDENTITY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "DEADMAN_RECENT_GROWTH_PROJECTION_V1_20260828T144000Z",
+      "activated_at_utc": "2026-08-28T14:40:00Z",
+      "scope": "TRUE_HEALTH_FAILURE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_FORWARD_BOUNDARY_AND_DEADMAN_STABLE_RATE_V1_20260828T150000Z",
+      "activated_at_utc": "2026-08-28T15:00:00Z",
+      "scope": "SOURCE_DELIVERY_BOUNDARY_AND_TRUE_HEALTH_FAILURE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_PREBOUNDARY_LATENCY_CLASSIFICATION_V1_20260828T163500Z",
+      "activated_at_utc": "2026-08-28T16:35:00Z",
+      "scope": "TRUE_HEALTH_FAILURE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_SOURCE_FIRST_TRIGGER_V1_20260828T164500Z",
+      "activated_at_utc": "2026-08-28T16:45:00Z",
+      "scope": "SOURCE_DELIVERY_SCHEDULING_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_ROUTE_PROOF_DURABILITY_V1_20260828T164900Z",
+      "activated_at_utc": "2026-08-28T16:49:00Z",
+      "scope": "SOURCE_ROUTE_HEALTH_EVIDENCE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "CANONICAL_TOPOLOGY_CHILD_ROOT_V1_20260828T170000Z",
+      "activated_at_utc": "2026-08-28T17:00:00Z",
+      "scope": "RUNTIME_IDENTITY_AND_OBSERVER_TOPOLOGY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "CAUSAL_REQUEST_ATOMIC_SOURCE_BINDING_V1_20260828T171500Z",
+      "activated_at_utc": "2026-08-28T17:15:00Z",
+      "scope": "ATOMIC_AUTHORITATIVE_SOURCE_AND_CAUSAL_DELIVERY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "FAHRENHEIT_PAPER_BRIDGE_INTERVAL_IDENTITY_V1_20260828T181100Z",
+      "activated_at_utc": "2026-08-28T18:11:00Z",
+      "scope": "EXACT_MARKET_INTERVAL_IDENTITY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true
+    },
+    {
+      "boundary_id": "EXACT_CAUSAL_FAST_PATH_V1_20260829T073000Z",
+      "activated_at_utc": "2026-08-29T07:30:00Z",
+      "scope": "CAUSAL_DELIVERY_AND_EXACT_BOOK_TIMING_EVIDENCE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true,
+      "causal_latency_evaluation_boundary_changed": true
+    },
+    {
+      "boundary_id": "EXACT_CAUSAL_METAR_CLOCK_V1_20260829T074800Z",
+      "activated_at_utc": "2026-08-29T07:48:00Z",
+      "scope": "SOURCE_OBSERVATION_CLOCK_RECOVERY_AND_CAUSAL_DELIVERY_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true,
+      "causal_latency_evaluation_boundary_changed": true
+    },
+    {
+      "boundary_id": "PAPER_LIFECYCLE_INCREMENTAL_PROJECTION_V1_20260829T154500Z",
+      "activated_at_utc": "2026-08-29T15:45:00Z",
+      "scope": "LIFECYCLE_DELIVERY_AND_TRUE_HEALTH_FAILURE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true,
+      "paper_state_rewritten": false,
+      "model_or_economic_semantics_changed": false
+    },
+    {
+      "boundary_id": "OWNER_BLOCKED_LIFECYCLE_INCREMENTAL_PROJECTION_V1_20260829T182000Z",
+      "activated_at_utc": "2026-08-29T18:20:00Z",
+      "scope": "LIFECYCLE_DELIVERY_AND_TRUE_HEALTH_FAILURE_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true,
+      "paper_state_rewritten": false,
+      "model_or_economic_semantics_changed": false
+    },
+    {
+      "boundary_id": "CANARY1_INCREMENTAL_ATOMIC_BUNDLE_INDEX_V1_20260830T155600Z",
+      "activated_at_utc": "2026-08-30T15:56:00Z",
+      "scope": "CAUSAL_DELIVERY_EVIDENCE_PROJECTION_ONLY",
+      "strategy_artifacts_changed": 0,
+      "historical_evidence_boundary_unchanged": true,
+      "paper_state_rewritten": false,
+      "model_or_economic_semantics_changed": false
+    }
+  ],
+  "evidence_targets": {
+    "minimum_strict_completed_trades": 3,
+    "preferred_strict_completed_trades": 5,
+    "minimum_independent_station_days": 30,
+    "conclusion_requires_zero_delivery_gaps": true
+  },
+  "protected_artifacts": [
+    {"path": "core/transition_weather_decision_v2.py", "category": "MODEL_DECISION", "sha256": "2c346512fa851d07897a5e27fa5f789b8b888e1fe68bf8ea0a5b2479844a4359"},
+    {"path": "core/transition_exact_next_semantics_v1.py", "category": "EXACT_NEXT", "sha256": "fe68c446fbf08339ecd74fd65aff1ae1d3c2053ca7aaba613bc8f8d45c6e1783"},
+    {"path": "core/transition_market_interval_v1.py", "category": "EXACT_NEXT_INTERVAL_IDENTITY", "sha256": "da3fd5cfe4d74ccf58527fbf761cd78cdf4f8292a13855d0f59b18a3c3039e4d"},
+    {"path": "core/transition_natural_paper_bridge_v1.py", "category": "ENTRY_OWNER_SIZING", "sha256": "2ab70fa55645f1d99dbf298ad77cf2e66bb40ac5c36d94e91a31c9d5b10d2e0f"},
+    {"path": "core/transition_natural_paper_lifecycle_v1.py", "category": "TP_LIFECYCLE", "sha256": "07f3d17690339ee956e20fe06b6914d694b35b3add595acdfc096cd4939abc60"},
+    {"path": "core/transition_canary_readiness_v2.py", "category": "CAUSAL_READINESS", "sha256": "e05065e02b01d3bc1e1a668c655718f67147565f9d9b2b27b403b28ea6e9921c"},
+    {"path": "core/transition_shadow_observer_v1.py", "category": "STRICT_AND_RESEARCH_OBSERVATION", "sha256": "461d3a65300bb2cafa699a8e776e143e1d8105fe53caa781a149812828cfe127"},
+    {"path": "core/transition_shadow_probability_v1.py", "category": "STRICT_AND_COLD_START_RESEARCH_SCORING", "sha256": "bc7c0c17323d749e6b7317c657a69e49cfc30ed01592696f9725fb2b3e49b04b"},
+    {"path": "work/build_transition_source_fleet_health_v1.py", "category": "SOURCE_AND_MODEL_CONTEXT_HEALTH", "sha256": "d23a255779d4a87fe58233d48508329cfc6609241012a739954abdf4c92d7c9d"},
+    {"path": "work/capture_station_max_jump_atomic_v1.py", "category": "ATOMIC_AUTHORITATIVE_SOURCE_AND_BOOK_BINDING", "sha256": "8c2d22dd4c110e613f6b0c0efb61ef62da1852abdcf83f7d48f396718e79529b"},
+    {"path": "work/polymeteo_deadman_monitor.py", "category": "INFRASTRUCTURE_HEALTH_ONLY", "sha256": "32799f11ce6892bac79f0eb099452ca3f511490f4ff8dc9af527fab693f12bd9"},
+    {"path": "work/run_transition_canary1_observer_v1.py", "category": "CAUSAL_DELIVERY", "sha256": "1390847289867048b03b76ee96839fd93ced4d1dbcf492b2a014cfe0844163f1"},
+    {"path": "work/run_transition_natural_paper_bridge_v1.py", "category": "PAPER_ENTRY_RUNNER", "sha256": "f05e63a11c420c12c72acc86f2d93d613872e207f22c5660f655da0403177850"},
+    {"path": "work/run_transition_natural_paper_lifecycle_v1.py", "category": "PAPER_LIFECYCLE_RUNNER", "sha256": "ed640db95b1d33a81639f539647f389c0808c4fa9850ca26837d4aef17ad2d9b"},
+    {"path": "config/transition_trading_v2_shadow_model_registry_v1.json", "category": "MODEL_REGISTRY", "sha256": "c29f37a6a59954e3867fb875621e68fa8ae04fc7e63a989dd489171bf77bda77"},
+    {"path": "config/transition_v2_execution_observation_v1.json", "category": "FEES_EXECUTION", "sha256": "d07ac6f58a04617674a7a823ff71900bccc1d89f8f01d4093a5974d48b66cd31"},
+    {"path": "config/transition_v2_value_policy_v1.json", "category": "VALUE_THRESHOLD", "sha256": "e7ccc9918ce97b7e2b97d7e3ce8af2cfb57f229bfb8679690ebbb66b83ee0d30"},
+    {"path": "config/transition_v2_natural_paper_bridge_multi_v1.json", "category": "PAPER_ACTIVATION_OWNER", "sha256": "dbc2a75cd1c2c8b5994955e1b65d4152dd6b4ac727e0d12ed5f46630a5e2b94c"},
+    {"path": "config/transition_v2_natural_paper_lifecycle_v1.json", "category": "TP_POLICY", "sha256": "9e6d1676d9962b0a482422c49f138c33dc5144d10f52d2ca9d61d2fd30e0c322"},
+    {"path": "config/transition_v2_paper_evidence_classification_v1.json", "category": "STRICT_EVIDENCE", "sha256": "4d4d10e245211e17453b14419b92bde55bcf9f133f8c6ec210a4a3845788a1c1"}
+  ],
+  "allowed_repairs_without_strategy_change": [
+    "DELIVERY_GAP",
+    "SOURCE_IDENTITY",
+    "EXACT_BOOK_IDENTITY",
+    "MARKET_INTERVAL_IDENTITY",
+    "LIFECYCLE_DELIVERY",
+    "TRUE_HEALTH_FAILURE",
+    "RESEARCH_ONLY_COLD_START_VISIBILITY"
+  ],
+  "safety": {
+    "paper_only": true,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_decision_influence": false,
+    "historical_pnl_rewritten": false
+  }
+}

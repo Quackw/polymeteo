@@ -1,0 +1,24 @@
+{
+  "schema_version": "far_heating_observation_contract_v1",
+  "strategy_id": "far_heating_observation_v1",
+  "description": "Наблюдение дальнего прогрева: фиксирует дальние YES-корзины и причинный стакан, но не выбирает каноническую корзину и не открывает позицию.",
+  "minimum_distance_degrees": 2,
+  "minimum_causal_heating_observations": 3,
+  "activation": {
+    "status": "NOT_ACTIVATED",
+    "cohort_before_boundary": "HISTORICAL_DIAGNOSTIC",
+    "eligible_for_profit_proof_before_boundary": false
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "fail_open_for_paper_entry": true,
+    "canonical_owner": false,
+    "new_economic_entries": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}

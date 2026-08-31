@@ -1,0 +1,22 @@
+[Unit]
+Description=Pull validated immutable source high-water receipt from Server174
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/deploy/bin/pull_source_high_water_receipt.py
+Nice=0
+CPUQuota=15%
+CPUWeight=900
+MemoryMax=48M
+TimeoutStartSec=30
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/etc/weather-hunt/compute_worker_ed25519 /etc/weather-hunt/compute_known_hosts
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/source_high_water_receipt_v1

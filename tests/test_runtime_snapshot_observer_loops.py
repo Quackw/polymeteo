@@ -69,6 +69,27 @@ def test_unknown_step_timeout_remains_fatal(monkeypatch, filename: str) -> None:
     assert result["returncode"] is None
 
 
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "run_live_preprint_pult_loop.py",
+        "run_hot_city_watch_loop.py",
+    ],
+)
+def test_long_lived_loop_keeps_canonical_runtime_root(
+    monkeypatch, tmp_path: Path, filename: str,
+) -> None:
+    canonical = tmp_path / "new-chat"
+    monkeypatch.setenv("WEATHER_HUNT_ROOT", str(canonical))
+
+    module = load_runtime_module(filename)
+
+    assert module.ROOT == canonical
+    assert module.WORK == canonical / "work"
+    assert module.OUT == canonical / "outputs"
+    assert module.CHILD_ENV["WEATHER_HUNT_ROOT"] == str(canonical)
+
+
 def test_profit_protection_timeout_is_visible_without_restarting_weather(
     monkeypatch,
 ) -> None:
@@ -89,6 +110,34 @@ def test_profit_protection_timeout_is_visible_without_restarting_weather(
     assert result["returncode"] is None
     assert "TimeoutExpired" in result["stderr_tail"]
     assert module.aggregate_cycle_status([result]) == "warning_observation_incomplete"
+
+
+@pytest.mark.parametrize(
+    ("filename", "expected"),
+    [
+        ("run_live_preprint_pult_loop.py", "warning"),
+        ("run_hot_city_watch_loop.py", "degraded"),
+    ],
+)
+def test_timing_board_timeout_is_visible_without_restarting_observers(
+    monkeypatch, filename: str, expected: str,
+) -> None:
+    module = load_runtime_module(filename)
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(cmd=args[0], timeout=kwargs["timeout"])
+
+    monkeypatch.setattr(module.subprocess, "run", timeout)
+
+    result = module.run_step(
+        "build_execution_timing_proof_board",
+        ["/unused/derived_timing_board.py"],
+        timeout=30,
+    )
+
+    assert result["status"] == expected
+    assert result["returncode"] is None
+    assert "TimeoutExpired" in result["stderr_tail"]
 
 
 def test_integrity_warning_is_not_mislabelled_as_observation_gap() -> None:

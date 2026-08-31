@@ -10,6 +10,8 @@ from core.operator_paper_portfolio_v1 import (
     EXPERIMENTAL_PRE_HIT_NEXT_YES,
     HOLD_TO_SETTLEMENT,
     PRE_HIT_NEXT_BUCKET_NO,
+    REHEAT_REVERSAL_DISABLED_REASON,
+    REHEAT_REVERSAL_YES,
     REVERSIBLE_TAKER,
     SAFETY,
     build_operator_paper_portfolio,
@@ -155,6 +157,70 @@ def test_allowed_research_gap_opens_separate_experimental_position() -> None:
     assert position["execution_mode"] == REVERSIBLE_TAKER
     assert state["cash_usd"] == 98.96
     assert board["accounting"]["strict_and_experimental_pnl_are_non_additive"] is True
+
+
+def test_subminimum_entry_is_normalized_and_opens_minimal_executable_position() -> None:
+    source = event(station="EGLC", token="yes-22")
+    row = source["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+    row["quote"]["best_ask"] = 0.26
+    row["quote"]["order_min_size"] = 5.0
+    row["economics"].update({
+        "allocated_stake_usd": 1.0,
+        "shares": 1.0 / 0.26,
+        "entry_fee_usd": 0.037,
+        "expected_settlement_pnl_usd": 0.4,
+    })
+    row["economics"]["fill"].update({
+        "average_ask": 0.26,
+        "cost_usd": 1.0,
+        "shares": 1.0 / 0.26,
+    })
+
+    board, state, actions = build_operator_paper_portfolio(
+        airport_board(source),
+        atomic(station="EGLC", token="yes-22"),
+        generated_at_utc="2026-08-20T08:02:00+00:00",
+    )
+
+    assert len(state["active_positions"]) == 1
+    assert len(actions) == 1
+    position = next(iter(state["active_positions"].values()))
+    assert position["shares"] == 5.0
+    assert position["principal_usd"] == pytest.approx(1.30)
+    assert position["entry_normalization"]["status"] == "NORMALIZED"
+    assert board["levels"]["REJECTED"]["reason_counts"] == {}
+    accepted_rows, rejected_rows = evaluate_board_candidates(
+        airport_board(source),
+    )
+    assert rejected_rows == []
+    accepted = accepted_rows[0]
+    assert accepted["entry"]["shares"] == 5.0
+    assert accepted["entry"]["order_min_size"] == 5.0
+    assert accepted["entry"]["normalization"]["original_shares"] == pytest.approx(1.0 / 0.26)
+
+
+def test_normalization_hard_cap_rejects_by_cap_not_minimum() -> None:
+    source = event(station="EGLC", token="yes-22")
+    row = source["strategy_observations"]["PRE_HIT_NEXT_YES"]["candidate"]
+    row["quote"].update({"best_ask": 0.70, "order_min_size": 5.0})
+    row["economics"].update({
+        "allocated_stake_usd": 0.70,
+        "shares": 1.0,
+        "entry_fee_usd": 0.02,
+        "expected_settlement_pnl_usd": 0.20,
+        "maximum_total_cost_usd": 3.0,
+    })
+    row["economics"]["fill"].update({
+        "average_ask": 0.70,
+        "cost_usd": 0.70,
+        "shares": 1.0,
+    })
+
+    accepted, rejected = evaluate_board_candidates(airport_board(source))
+
+    assert accepted == []
+    assert "entry_normalization_hard_total_cost_cap_exceeded" in rejected[0]["reasons"]
+    assert "entry_minimum_shares_not_met" not in rejected[0]["reasons"]
 
 
 def test_evidence_and_contract_failures_never_open_position() -> None:
@@ -328,10 +394,72 @@ def test_duplicate_hypotheses_and_station_day_are_grouped() -> None:
 
     assert len(state["active_positions"]) == 1
     position = next(iter(state["active_positions"].values()))
-    assert set(position["strategy_hypotheses"]) == {"PRE_HIT_NEXT_YES", "REHEAT_REVERSAL_YES"}
+    assert set(position["strategy_hypotheses"]) == {"PRE_HIT_NEXT_YES"}
     reasons = board["levels"]["REJECTED"]["reason_counts"]
-    assert reasons["duplicate_token_hypothesis_grouped"] == 1
+    assert reasons[REHEAT_REVERSAL_DISABLED_REASON] == 1
     assert reasons["one_experimental_position_per_station_date"] == 1
+
+
+def test_reheat_reversal_cannot_open_but_fast_reached_receipt_stays_visible() -> None:
+    source = event(station="WMKK", token="yes-33")
+    source["weather"] = {
+        "current_temp_c": 32.0,
+        "operational_running_daily_max_c": 32.0,
+        "running_daily_max_c": 31.0,
+    }
+    observation = source["strategy_observations"].pop("PRE_HIT_NEXT_YES")
+    source["strategy_observations"][REHEAT_REVERSAL_YES] = observation
+    observation["candidate"].update(
+        strategy=REHEAT_REVERSAL_YES,
+        bucket_label="33",
+        token_id="yes-33",
+    )
+    observation["candidate"]["quote"]["token_id"] = "yes-33"
+
+    board, state, actions = build_operator_paper_portfolio(
+        airport_board(source), atomic(station="WMKK", token="yes-33"),
+        generated_at_utc="2026-08-21T02:35:00+00:00",
+    )
+
+    assert state["active_positions"] == {}
+    assert actions == []
+    rejected = next(
+        row for row in board["levels"]["REJECTED"]["examples"]
+        if row["strategy"] == REHEAT_REVERSAL_YES
+    )
+    assert REHEAT_REVERSAL_DISABLED_REASON in rejected["reasons"]
+    assert rejected["token_id"] == "yes-33"
+    assert rejected["entry"]["book_hash"] == "b" * 64
+    assert rejected["weather_context"] == {
+        "current_temp_c": 32.0,
+        "operational_running_daily_max_c": 32.0,
+        "strict_running_daily_max_c": 31.0,
+        "fast_source_decision_influence": False,
+    }
+    assert board["accounting"]["reheat_reversal_economic_entry_disabled"] is True
+
+
+def test_existing_reheat_reversal_position_remains_closeout_only() -> None:
+    _, previous, _ = build_operator_paper_portfolio(
+        airport_board(event(station="WMKK", token="yes-31")),
+        atomic(station="WMKK", token="yes-31"),
+        generated_at_utc="2026-08-20T01:26:30+00:00",
+    )
+    position = next(iter(previous["active_positions"].values()))
+    position["strategy"] = REHEAT_REVERSAL_YES
+    position["strategy_hypotheses"] = [REHEAT_REVERSAL_YES]
+
+    board, state, actions = build_operator_paper_portfolio(
+        airport_board(), atomic(station="WMKK", token="yes-31"),
+        previous_state=previous,
+        generated_at_utc="2026-08-21T03:00:00+00:00",
+    )
+
+    assert len(state["active_positions"]) == 1
+    retained = next(iter(state["active_positions"].values()))
+    assert retained["strategy"] == REHEAT_REVERSAL_YES
+    assert actions == []
+    assert board["accounting"]["existing_early_positions_closeout_only"] is True
 
 
 def test_stale_atomic_quote_is_visible_as_no_evidence_not_a_mark() -> None:
@@ -529,12 +657,16 @@ def test_missed_pre_hit_yes_becomes_visible_only_in_experimental_portfolio() -> 
 
     accepted, rejected = evaluate_board_candidates(airport_board(source))
 
-    experimental = [
-        row for row in accepted
+    assert all(
+        row["strategy"] != EXPERIMENTAL_PRE_HIT_NEXT_YES
+        for row in accepted
+    )
+    experimental = next(
+        row for row in rejected
         if row["strategy"] == EXPERIMENTAL_PRE_HIT_NEXT_YES
-    ]
-    assert len(experimental) == 1
-    assert experimental[0]["contract_status"] == "OBSERVATION_ONLY"
+    )
+    assert experimental["contract_status"] == "OBSERVATION_ONLY"
+    assert "early_forecast_value_economic_entry_disabled" in experimental["reasons"]
     assert all(row["strategy"] != "PRE_HIT_NEXT_YES" for row in accepted)
     assert any(row["strategy"] == "PRE_HIT_NEXT_YES" for row in rejected)
 
@@ -570,14 +702,131 @@ def test_pre_hit_next_bucket_no_is_visible_without_weakening_post_peak_formula()
 
     accepted, rejected = evaluate_board_candidates(airport_board(source))
 
-    experimental = [
-        candidate for candidate in accepted
+    assert all(
+        candidate["strategy"] != PRE_HIT_NEXT_BUCKET_NO
+        for candidate in accepted
+    )
+    experimental = next(
+        candidate for candidate in rejected
         if candidate["strategy"] == PRE_HIT_NEXT_BUCKET_NO
-    ]
-    assert len(experimental) == 1
-    assert experimental[0]["side"] == "NO"
-    assert experimental[0]["bucket_label"] == "14"
+    )
+    assert experimental["side"] == "NO"
+    assert experimental["bucket_label"] == "14"
+    assert "early_forecast_value_economic_entry_disabled" in experimental["reasons"]
     assert any(row["strategy"] == "POST_PEAK_UPPER_NO" for row in rejected)
+
+
+def test_derived_early_no_cannot_open_but_remains_visible() -> None:
+    source = event(station="RKSI", token="no-27")
+    source["weather"] = {"current_temp_c": 26.0, "running_daily_max_c": 26.0}
+    source["timing_evidence"].update(
+        phase="EXPECTED_PEAK_WINDOW", fifth_layer_verdict="DAILY_REVIEW",
+    )
+    observation = source["strategy_observations"]["PRE_HIT_NEXT_YES"]
+    source["strategy_observations"] = {"POST_PEAK_UPPER_NO": observation}
+    observation.update(status="NO_EVIDENCE", reasons=["post_peak_cooling_not_confirmed"])
+    candidate = observation["candidate"]
+    candidate.update(
+        strategy="POST_PEAK_UPPER_NO", side="NO", role="higher_step_1_no",
+        bucket_label="27",
+    )
+    candidate["quote"]["token_id"] = "no-27"
+    candidate["monetary_shadow_contract"].update({
+        "reasons": ["post_peak_cooling_not_confirmed"],
+        "same_station_physical_bucket": {
+            "candidate_bucket_physically_reached": False,
+        },
+        "settlement_source_candidate_confirmation": {
+            "candidate_bucket_confirmed": False,
+        },
+    })
+
+    board, state, actions = build_operator_paper_portfolio(
+        airport_board(source), atomic(station="RKSI", token="no-27"),
+        generated_at_utc="2026-08-21T13:00:00+00:00",
+    )
+
+    assert state["active_positions"] == {}
+    assert actions == []
+    assert board["levels"]["REJECTED"]["reason_counts"][
+        "early_forecast_value_economic_entry_disabled"
+    ] == 1
+    assert board["accounting"]["existing_early_positions_closeout_only"] is True
+
+
+def test_literal_early_forecast_value_cannot_open_but_remains_visible() -> None:
+    source = event(station="RKSI", token="yes-28")
+    observation = source["strategy_observations"].pop("PRE_HIT_NEXT_YES")
+    source["strategy_observations"]["EARLY_FORECAST_VALUE"] = observation
+    observation["candidate"]["strategy"] = "EARLY_FORECAST_VALUE"
+    observation["candidate"]["monetary_shadow_contract"]["reasons"] = [
+        "forecast_only_requires_causal_forward_calibration",
+    ]
+
+    board, state, actions = build_operator_paper_portfolio(
+        airport_board(source), atomic(station="RKSI", token="yes-28"),
+        generated_at_utc="2026-08-22T01:00:00+00:00",
+    )
+
+    assert state["active_positions"] == {}
+    assert actions == []
+    rejected = board["levels"]["REJECTED"]
+    assert rejected["reason_counts"][
+        "early_forecast_value_economic_entry_disabled"
+    ] == 1
+    candidate = rejected["examples"][0]
+    assert candidate["strategy"] == "EARLY_FORECAST_VALUE"
+    assert candidate["contract_status"] == "OBSERVATION_ONLY"
+    assert candidate["token_id"] == "yes-28"
+
+
+def test_existing_early_position_is_preserved_for_closeout_only() -> None:
+    _, previous, _ = build_operator_paper_portfolio(
+        airport_board(event(station="RKSI", token="yes-27")),
+        atomic(station="RKSI", token="yes-27"),
+        generated_at_utc="2026-08-20T15:26:30+00:00",
+    )
+    position = next(iter(previous["active_positions"].values()))
+    position["strategy"] = PRE_HIT_NEXT_BUCKET_NO
+    position["strategy_hypotheses"] = [PRE_HIT_NEXT_BUCKET_NO]
+
+    board, state, actions = build_operator_paper_portfolio(
+        airport_board(), atomic(station="RKSI", token="yes-27"),
+        previous_state=previous,
+        generated_at_utc="2026-08-21T13:05:00+00:00",
+    )
+
+    assert len(state["active_positions"]) == 1
+    retained = next(iter(state["active_positions"].values()))
+    assert retained["strategy"] == PRE_HIT_NEXT_BUCKET_NO
+    assert actions == []
+    assert board["accounting"]["existing_early_positions_closeout_only"] is True
+
+
+def test_existing_literal_early_forecast_position_is_preserved_for_closeout_only() -> None:
+    _, previous, _ = build_operator_paper_portfolio(
+        airport_board(event(station="RKSI", token="yes-28")),
+        atomic(station="RKSI", token="yes-28"),
+        generated_at_utc="2026-08-21T15:26:30+00:00",
+    )
+    position = next(iter(previous["active_positions"].values()))
+    position["strategy"] = "EARLY_FORECAST_VALUE"
+    position["strategy_hypotheses"] = ["EARLY_FORECAST_VALUE"]
+    before_position = deepcopy(position)
+
+    board, state, actions = build_operator_paper_portfolio(
+        airport_board(), atomic(station="RKSI", token="yes-28"),
+        previous_state=previous,
+        generated_at_utc="2026-08-22T01:05:00+00:00",
+    )
+
+    assert len(state["active_positions"]) == 1
+    retained = next(iter(state["active_positions"].values()))
+    assert retained["position_id"] == before_position["position_id"]
+    assert retained["strategy"] == "EARLY_FORECAST_VALUE"
+    assert retained["principal_usd"] == before_position["principal_usd"]
+    assert actions == []
+    assert board["accounting"]["existing_early_positions_closeout_only"] is True
 
 
 def test_generic_pre_hit_derivation_never_applies_to_hko() -> None:

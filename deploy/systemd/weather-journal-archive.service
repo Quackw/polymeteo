@@ -4,11 +4,16 @@ After=local-fs.target
 
 [Service]
 Type=oneshot
+ExecStartPre=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/seal_large_runtime_journals.py --config /opt/weather-hunt/new-chat/config/large_runtime_journal_sealing.server68.json
 ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/archive_closed_daily_journals.py --config /etc/weather-journal-archive.json --apply
 Nice=15
 IOSchedulingClass=idle
 CPUQuota=50%
 MemoryMax=512M
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadOnlyPaths=/opt/weather-hunt/new-chat/work /opt/weather-hunt/new-chat/config
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs /opt/weather-hunt/new-chat/archive /run
 
 [Install]
 WantedBy=multi-user.target

@@ -46,6 +46,7 @@ ACTION_SCHEMA = "weather_reprice_paper_action_v1"
 CAUSAL_INVALIDATION_SHADOW_SCHEMA = "weather_causal_invalidation_shadow_v1"
 CAUSAL_INVALIDATION_SHADOW_EPOCH = "prospective_certain_loss_exit_v1"
 EVALUATION_ARCHIVE_SCHEMA = "weather_reprice_evaluation_archive_record_v1"
+EVALUATION_ARCHIVE_GAP_SCHEMA = "weather_reprice_evaluation_archive_gap_v1"
 CYCLE_BOUNDARY_SCHEMA = "weather_reprice_strategy_lab_cycle_boundary_v1"
 PRE_PRICE_RECHECK_SIGNAL_FAMILIES = (
     "ADJACENT_EXCLUSION",
@@ -125,6 +126,14 @@ def canonical(value: Any) -> str:
 
 def sha256_json(value: Any) -> str:
     return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def number(value: Any) -> float | None:
@@ -385,6 +394,88 @@ def evaluation_archive_count(archive_path: Path) -> int:
         return int(row[0]) if row else 0
     finally:
         connection.close()
+
+
+def _gap_unsigned(receipt: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in receipt.items() if key != "receipt_sha256"}
+
+
+def evaluation_archive_gap_count(state: Mapping[str, Any]) -> int:
+    """Return an explicitly quarantined historical payload gap.
+
+    A gap is not evidence and never recreates payloads.  It only lets the
+    closeout-only lifecycle distinguish a proven missing historical range from
+    a fresh archive write failure.  The physical SQLite rows plus this frozen
+    gap must equal the cumulative logical summary on every later cycle.
+    """
+
+    receipt = state.get("evaluation_archive_gap_receipt")
+    if receipt in (None, {}):
+        return 0
+    if not isinstance(receipt, Mapping) or receipt.get("schema_version") != EVALUATION_ARCHIVE_GAP_SCHEMA:
+        raise ValueError("evaluation archive gap receipt invalid")
+    if receipt.get("status") != "NO_EVIDENCE_HISTORICAL_PAYLOAD_GAP":
+        raise ValueError("evaluation archive gap status invalid")
+    if receipt.get("decision_influence") is not False:
+        raise ValueError("evaluation archive gap decision contract invalid")
+    missing = int(receipt.get("missing_payload_count") or 0)
+    recovered = int(receipt.get("recovered_sqlite_count") or 0)
+    logical = int(receipt.get("logical_summary_count_at_repair") or 0)
+    if missing <= 0 or recovered < 0 or recovered + missing != logical:
+        raise ValueError("evaluation archive gap arithmetic invalid")
+    if receipt.get("receipt_sha256") != sha256_json(_gap_unsigned(receipt)):
+        raise ValueError("evaluation archive gap receipt integrity mismatch")
+    return missing
+
+
+def validate_evaluation_archive_accounting(
+    archive_path: Path, state: Mapping[str, Any],
+) -> int:
+    physical = evaluation_archive_count(archive_path)
+    logical = int((state.get("evaluation_summary") or {}).get("archived_unique_triggers") or 0)
+    gap = evaluation_archive_gap_count(state)
+    if physical + gap != logical:
+        raise ValueError("evaluation archive physical ids plus explicit gap do not match logical summary")
+    return physical
+
+
+def adopt_evaluation_archive_gap(
+    state: Mapping[str, Any], archive_path: Path, *, reference: datetime,
+    reason: str, source_artifact: str, source_sha256: str,
+) -> dict[str, Any]:
+    """Freeze an already-existing irrecoverable gap without changing trades."""
+
+    if state.get("evaluation_archive_gap_receipt"):
+        raise ValueError("evaluation archive gap receipt already exists")
+    if state.get("evaluation_archive_outbox"):
+        raise ValueError("cannot adopt archive gap with pending outbox")
+    if not reason or not source_artifact or len(source_sha256) != 64:
+        raise ValueError("archive gap provenance incomplete")
+    physical = evaluation_archive_count(archive_path)
+    logical = int((state.get("evaluation_summary") or {}).get("archived_unique_triggers") or 0)
+    missing = logical - physical
+    if physical <= 0 or missing <= 0:
+        raise ValueError("archive gap adoption requires recovered rows and a positive gap")
+    receipt = {
+        "schema_version": EVALUATION_ARCHIVE_GAP_SCHEMA,
+        "status": "NO_EVIDENCE_HISTORICAL_PAYLOAD_GAP",
+        "reason": reason,
+        "adopted_at_utc": reference.isoformat(),
+        "source_artifact": source_artifact,
+        "source_sha256": source_sha256,
+        "recovered_sqlite_count": physical,
+        "logical_summary_count_at_repair": logical,
+        "missing_payload_count": missing,
+        "positions_changed": False,
+        "pnl_changed": False,
+        "decision_influence": False,
+    }
+    receipt["receipt_sha256"] = sha256_json(receipt)
+    result = dict(state)
+    result["evaluation_archive_gap_receipt"] = receipt
+    result["evaluation_archive_committed_count"] = physical
+    result["updated_at_utc"] = reference.isoformat()
+    return result
 
 
 def read_archived_evaluation(
@@ -3386,6 +3477,10 @@ def build_report(
             "cycle_boundary_capture_generation_id"
         ),
         "summary": {
+            "entry_mode": state.get("entry_mode") or "FORWARD_ENTRIES_ENABLED",
+            "closeout_only_input_diagnostics": state.get(
+                "closeout_only_input_diagnostics"
+            ),
             "strategy_lines": len(SIGNAL_FAMILIES) * len(EXIT_POLICIES),
             "signal_families": len(SIGNAL_FAMILIES),
             "exit_policies": len(EXIT_POLICIES),
@@ -3398,6 +3493,9 @@ def build_report(
             "hot_pending_evaluations": len(evaluations),
             "evaluation_archive_committed_count": int(
                 state.get("evaluation_archive_committed_count") or 0
+            ),
+            "evaluation_archive_missing_payload_count": (
+                evaluation_archive_gap_count(state)
             ),
             "pending_triggers": len(state.get("pending_triggers") or {}),
             "entry_groups": len({str(row.get("entry_group_id")) for row in all_positions}),
@@ -3437,6 +3535,9 @@ def build_report(
                 "family_disposition_boundary_utc"
             ),
         },
+        "evaluation_archive_gap_receipt": state.get(
+            "evaluation_archive_gap_receipt"
+        ),
         "family_disposition_truth": family_disposition_truth,
         "deduplicated_forward_hold_portfolio": deduplicated_forward_hold,
         "causal_invalidation_shadow": causal_invalidation_shadow,
@@ -3621,6 +3722,7 @@ def process_cycle(
     source_authority: Mapping[str, Any],
     settlements: Mapping[str, tuple[float, str | None]], state: Mapping[str, Any],
     contract: Mapping[str, Any], contract_sha256: str, reference: datetime,
+    new_entries_allowed: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
     if state.get("schema_version") != STATE_SCHEMA:
         raise ValueError("weather reprice lab state schema mismatch")
@@ -3657,7 +3759,7 @@ def process_cycle(
         atomic, reference=reference,
         max_age_seconds=float(contract["entry"]["maximum_atomic_age_seconds"]),
     )
-    if atomic_reasons:
+    if atomic_reasons and new_entries_allowed:
         raise ValueError("atomic input not proven: " + ",".join(atomic_reasons))
     atomic_generation = str(atomic.get("capture_generation_id") or "")
     atomic_captured_at = parse_time(atomic.get("captured_at_utc"))
@@ -3667,7 +3769,7 @@ def process_cycle(
         atomic_captured_at=atomic_captured_at,
         reference=reference,
     )
-    if authority_reasons:
+    if authority_reasons and new_entries_allowed:
         raise ValueError(
             "source authority input not proven: " + ",".join(authority_reasons)
         )
@@ -3853,6 +3955,8 @@ def process_cycle(
             )
             if _new_family_trigger_is_prospective(trigger, state)
         )
+    if not new_entries_allowed:
+        new_triggers = []
 
     pending = {key: dict(value) for key, value in (state.get("pending_triggers") or {}).items()}
     legacy_pending_trigger_ids = set(state.get("legacy_pending_trigger_ids") or [])
@@ -3869,6 +3973,23 @@ def process_cycle(
             if _trigger_precedes_family_disposition_boundary(trigger, state):
                 legacy_disposition_pending_ids.add(trigger_id)
     evaluations = dict(state.get("evaluations_by_trigger_id") or {})
+    if not new_entries_allowed:
+        for trigger_id, trigger in list(pending.items()):
+            evaluations[trigger_id] = {
+                "schema_version": EVALUATION_SCHEMA,
+                "evaluation_id": trigger_id,
+                "signal_family": trigger.get("signal_family"),
+                "station": trigger.get("station"),
+                "local_date": trigger.get("local_date"),
+                "evaluated_at_utc": reference.isoformat(),
+                "status": "REJECTED_FINAL",
+                "reasons": ["entry_cutoff_cycle5_closeout_only"],
+                **SAFETY,
+            }
+            pending.pop(trigger_id, None)
+            legacy_pending_trigger_ids.discard(trigger_id)
+            legacy_disposition_pending_ids.discard(trigger_id)
+            seen_triggers.add(trigger_id)
     exposure_keys = {
         _position_exposure_key(row)
         for row in [*active.values(), *closed.values()]
@@ -4084,6 +4205,17 @@ def process_cycle(
     next_state.update({
         "updated_at_utc": reference.isoformat(),
         "last_capture_generation_id": atomic.get("capture_generation_id"),
+        "entry_mode": (
+            "FORWARD_ENTRIES_ENABLED" if new_entries_allowed
+            else "CLOSEOUT_ONLY_CYCLE5_CUTOFF"
+        ),
+        "closeout_only_input_diagnostics": {
+            "atomic_reasons": atomic_reasons if not new_entries_allowed else [],
+            "source_authority_reasons": (
+                authority_reasons if not new_entries_allowed else []
+            ),
+            "entry_influence": False,
+        },
         "last_event_contexts": current_contexts,
         "known_timing_state": next_known_timing,
         "pending_triggers": pending,
@@ -4122,7 +4254,11 @@ def main() -> int:
     parser.add_argument("--migrate-signal-families", action="store_true")
     parser.add_argument("--migrate-family-dispositions", action="store_true")
     parser.add_argument("--migrate-entry-integrity", action="store_true")
+    parser.add_argument("--adopt-evaluation-archive-gap", action="store_true")
+    parser.add_argument("--archive-gap-reason")
+    parser.add_argument("--archive-gap-source", type=Path)
     parser.add_argument("--start-cycle-id")
+    parser.add_argument("--closeout-only", action="store_true")
     args = parser.parse_args()
     now = datetime.now(timezone.utc)
     contract, digest = read_contract(args.config)
@@ -4137,10 +4273,37 @@ def main() -> int:
         args.migrate_signal_families,
         args.migrate_family_dispositions,
         args.migrate_entry_integrity,
+        args.adopt_evaluation_archive_gap,
         args.start_cycle_id,
     ))
     if migration_modes > 1:
         raise ValueError("choose exactly one weather reprice migration mode")
+    if args.adopt_evaluation_archive_gap:
+        if not state_path.exists():
+            raise ValueError("weather reprice state missing")
+        if args.archive_gap_source is None or not args.archive_gap_source.is_file():
+            raise ValueError("archive gap source artifact missing")
+        state = adopt_evaluation_archive_gap(
+            read_json(state_path), evaluation_archive_path, reference=now,
+            reason=str(args.archive_gap_reason or ""),
+            source_artifact=str(args.archive_gap_source),
+            source_sha256=sha256_file(args.archive_gap_source),
+        )
+        validate_evaluation_archive_accounting(evaluation_archive_path, state)
+        atomic_json(state_path, state)
+        report = build_report(state, contract, reference=now)
+        atomic_json(args.output_dir / "latest.json", report)
+        atomic_text(args.output_dir / "latest.md", render_markdown(report))
+        receipt = state["evaluation_archive_gap_receipt"]
+        print(canonical({
+            "archive_gap_adopted": True,
+            "recovered_sqlite_count": receipt["recovered_sqlite_count"],
+            "missing_payload_count": receipt["missing_payload_count"],
+            "positions_changed": False,
+            "pnl_changed": False,
+            "paper_only": True,
+        }))
+        return 0
     if args.start_cycle_id:
         if not state_path.exists():
             raise ValueError("weather reprice state missing; initialize instead")
@@ -4164,14 +4327,9 @@ def main() -> int:
             evaluation_archive_path,
             state.get("evaluation_archive_outbox") or [],
         )
-        committed_count = evaluation_archive_count(evaluation_archive_path)
-        expected_count = int(
-            (state.get("evaluation_summary") or {}).get(
-                "archived_unique_triggers"
-            ) or 0
+        committed_count = validate_evaluation_archive_accounting(
+            evaluation_archive_path, state,
         )
-        if committed_count != expected_count:
-            raise ValueError("evaluation archive count mismatch after cycle boundary")
         state = clear_evaluation_archive_outbox(
             state, committed_total=committed_count,
         )
@@ -4213,14 +4371,9 @@ def main() -> int:
         # Persist the outbox before touching the public state.  A repeated
         # migration is idempotent because evaluation_id is the archive key.
         commit_evaluation_archive(evaluation_archive_path, rows)
-        committed_count = evaluation_archive_count(evaluation_archive_path)
-        expected_count = int(
-            (state.get("evaluation_summary") or {}).get(
-                "archived_unique_triggers"
-            ) or 0
+        committed_count = validate_evaluation_archive_accounting(
+            evaluation_archive_path, state,
         )
-        if committed_count != expected_count:
-            raise ValueError("evaluation archive count mismatch after migration")
         state = clear_evaluation_archive_outbox(
             state, committed_total=committed_count,
         )
@@ -4363,14 +4516,9 @@ def main() -> int:
     existing_outbox = state.get("evaluation_archive_outbox") or []
     if existing_outbox:
         commit_evaluation_archive(evaluation_archive_path, existing_outbox)
-        committed_count = evaluation_archive_count(evaluation_archive_path)
-        expected_count = int(
-            (state.get("evaluation_summary") or {}).get(
-                "archived_unique_triggers"
-            ) or 0
+        committed_count = validate_evaluation_archive_accounting(
+            evaluation_archive_path, state,
         )
-        if committed_count != expected_count:
-            raise ValueError("evaluation archive count mismatch before cycle")
         state = clear_evaluation_archive_outbox(
             state, committed_total=committed_count,
         )
@@ -4384,6 +4532,7 @@ def main() -> int:
         contract=contract,
         contract_sha256=digest,
         reference=now,
+        new_entries_allowed=not args.closeout_only,
     )
     rendered = render_markdown(report)
     append_jsonl(args.output_dir / f"market_observations_{now.date().isoformat()}.jsonl", observations)
@@ -4395,14 +4544,9 @@ def main() -> int:
         evaluation_archive_path,
         next_state.get("evaluation_archive_outbox") or [],
     )
-    committed_count = evaluation_archive_count(evaluation_archive_path)
-    expected_count = int(
-        (next_state.get("evaluation_summary") or {}).get(
-            "archived_unique_triggers"
-        ) or 0
+    committed_count = validate_evaluation_archive_accounting(
+        evaluation_archive_path, next_state,
     )
-    if committed_count != expected_count:
-        raise ValueError("evaluation archive count mismatch after cycle")
     next_state = clear_evaluation_archive_outbox(
         next_state, committed_total=committed_count,
     )

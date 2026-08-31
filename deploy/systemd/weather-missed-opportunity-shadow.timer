@@ -3,11 +3,12 @@ Description=Refresh Polymeteo missed-opportunity shadow research
 
 [Timer]
 OnBootSec=10min
-OnUnitActiveSec=15min
+# The bounded projection preserves every causal transition; hourly report
+# refresh avoids four expensive research-only report passes per hour.
+OnUnitActiveSec=1h
 AccuracySec=30s
 Persistent=true
 Unit=weather-missed-opportunity-shadow.service
 
 [Install]
 WantedBy=timers.target
-

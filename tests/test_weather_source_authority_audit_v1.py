@@ -16,8 +16,9 @@ def book_row(
     *,
     unit: str = "C",
     settlement_station: str | None = None,
+    exact_provider: str | None = None,
 ) -> dict:
-    return {
+    row = {
         "icao": station,
         "city": "Warsaw",
         "local_date": "2026-08-12",
@@ -32,6 +33,22 @@ def book_row(
             }
         },
     }
+    if exact_provider:
+        row.update({
+            "event_source_contract_required": True,
+            "event_source_contract_match_status": "EXACT_MATCH",
+            "event_source_contract": {
+                "icao": station,
+                "local_date": "2026-08-12",
+                "event_slug": "warsaw-august-12",
+                "market_unit": unit,
+                "polymarket_resolution_family": exact_provider,
+                "settlement_identity_status": "MATCH",
+                "settlement_identity_ready": True,
+                "contract_hash": "a" * 64,
+            },
+        })
+    return row
 
 
 def atomic_event(
@@ -203,6 +220,33 @@ def test_ltfm_uses_noaa_metar_contract_without_wu_registry() -> None:
     assert row["verdict"] == "GREEN"
     assert row["source_authority"]["basis"] == "noaa_metar_settlement_station"
     assert "settlement_station_missing_from_registry" not in row["blockers"]
+
+
+def test_exact_noaa_contract_keeps_wu_diagnostic_and_uses_noaa_running_max() -> None:
+    event = atomic_event("KAUS", unit="F", operational=37.0, settlement=100.0, running=37.0)
+    event["weather"]["source"] = "accumulated_noaa_metar"
+    event["weather"]["source_status"] = "metar_running_max_available"
+    result = payload(
+        event,
+        rows=[book_row("KAUS", unit="F", exact_provider="NOAA_WRH")],
+        registry={"KAUS": {"settlement_expected_observation_id": "KAUS"}},
+    )
+    row = result["rows"][0]
+    assert row["verdict"] == "GREEN"
+    assert row["source_authority"]["basis"] == "noaa_event_contract_running_max"
+    assert row["source_authority"]["event_source_contract_provider"] == "NOAA_WRH"
+    assert row["source_authority"]["authorized_max_c"] == 37.0
+    assert row["source_authority"]["diagnostic_settlement_max_c"] == 37.777778
+    assert "operational_only_source_controls_probability_surface" not in row["blockers"]
+
+
+def test_required_event_source_contract_fails_closed_when_not_exact() -> None:
+    row = book_row("KAUS", unit="F", exact_provider="NOAA_WRH")
+    row["event_source_contract_match_status"] = "TOKEN_NEIGHBOR"
+    result = payload(atomic_event("KAUS", unit="F"), rows=[row], registry={})
+    audited = result["rows"][0]
+    assert audited["verdict"] == "BROKEN"
+    assert "event_source_contract_unproven" in audited["blockers"]
 
 
 def test_future_event_is_pending_not_missing_evidence() -> None:

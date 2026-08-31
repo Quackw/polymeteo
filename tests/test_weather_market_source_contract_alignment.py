@@ -39,6 +39,70 @@ def contract(station: str, bucket: int, wu_max: float, legacy_max: float) -> dic
     )
 
 
+def exact_source_target(station: str, bucket: int, provider: str) -> dict:
+    result = target(station, bucket)
+    slug = f"highest-temperature-in-test-on-august-3-2026-{station.lower()}"
+    result.update({
+        "event_slug": slug,
+        "event_source_contract_required": True,
+        "event_source_contract": {
+            "icao": station,
+            "local_date": "2026-08-03",
+            "event_slug": slug,
+            "polymarket_resolution_family": provider,
+            "settlement_identity_ready": True,
+            "settlement_identity_status": "MATCH",
+            "contract_hash": "a" * 64,
+        },
+    })
+    return result
+
+
+def test_exact_noaa_contract_keeps_wu_diagnostic_only() -> None:
+    result = build_weather_market_source_contract(
+        exact_source_target("CYYZ", 30, "NOAA_WRH"),
+        {},
+        weather("CYYZ", 32.0, 30.0),
+        interval_market_unit={"low": 29.5, "high": 30.5},
+        captured_at_utc="2026-08-03T14:25:00+00:00",
+    )
+    assert result["event_source_contract_status"] == "PROVEN"
+    assert result["event_source_contract_provider"] == "NOAA_WRH"
+    assert result["market_reference_max_c"] == 30.0
+    assert result["market_reference_source"] == "accumulated_noaa_metar"
+    assert result["source_provenance"]["wu_fast_current"]["running_daily_max_c"] == 32.0
+    assert result["source_provenance"]["wu_decision_influence"] is False
+
+
+def test_exact_wu_contract_retains_wu_authority() -> None:
+    result = build_weather_market_source_contract(
+        exact_source_target("ZSJN", 31, "WU"),
+        {},
+        weather("ZSJN", 31.0, 30.0),
+        interval_market_unit={"low": 30.5, "high": 31.5},
+        captured_at_utc="2026-08-03T14:25:00+00:00",
+    )
+    assert result["event_source_contract_status"] == "PROVEN"
+    assert result["market_reference_max_c"] == 31.0
+    assert result["market_reference_source"] == "wu_fast_station_day_high_water"
+
+
+def test_event_slug_mismatch_fails_closed_without_source_substitution() -> None:
+    exact = exact_source_target("CYYZ", 30, "NOAA_WRH")
+    exact["event_source_contract"]["event_slug"] = "different-event"
+    result = build_weather_market_source_contract(
+        exact,
+        {},
+        weather("CYYZ", 32.0, 30.0),
+        interval_market_unit={"low": 29.5, "high": 30.5},
+        captured_at_utc="2026-08-03T14:25:00+00:00",
+    )
+    assert result["event_source_contract_status"] == "EVENT_SOURCE_CONTRACT_UNPROVEN"
+    assert result["market_reference_max_c"] is None
+    assert result["source_status"] == "event_source_contract_unproven"
+    assert result["physical_bucket_state"]["state"] == "date_mismatch"
+
+
 def test_london_wu_29_controls_market_bucket_not_false_metar_31() -> None:
     result = contract("EGLC", 29, 29.0, 31.0)
 

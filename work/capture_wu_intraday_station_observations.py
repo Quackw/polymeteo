@@ -37,7 +37,13 @@ from work.wu_registry import WU_META, settlement_observation_url  # noqa: E402
 SCHEMA_VERSION = "wu_intraday_station_observations_state_v1"
 ROW_SCHEMA_VERSION = "wu_intraday_settlement_station_observation_v1"
 NORMALIZED_OBSERVATION_SCHEMA_VERSION = "wu_intraday_normalized_observation_v1"
-MAX_REQUESTS_PER_CYCLE = 8
+# Twelve requests is the already-proved bounded fast-WU envelope on server68.
+# The intraday settlement collector used to keep the older eight-request cap,
+# which meant a decision-relevant ninth station could not receive a causal
+# receipt before the paired ladder capture.  Priority selection still happens
+# before fair rotation; this raises evidence throughput only and grants no
+# weather or money authority.
+MAX_REQUESTS_PER_CYCLE = 12
 MAX_PRIORITY_SOURCE_AGE_SECONDS = 15 * 60
 SOURCE_ONLY_PRIORITY_REASONS = {
     "settlement_source_candidate_bucket_not_confirmed",
@@ -241,6 +247,41 @@ def _load_priority_target_tiers_one(
             ):
                 tiers[(station, local_date)] = 0
         return tiers, "PROVEN"
+    # The single owner may discover a causal, paper-only exact-next candidate
+    # between two settlement receipts.  While that candidate is inside its
+    # bounded authority wait window, refresh its exact settlement station on
+    # the next collector pass.  This is scheduling only: the board cannot
+    # authorize the weather fact, create a position, or relax freshness.
+    if payload.get("schema_version") == "single_owner_proposal_board_v2":
+        tiers: dict[tuple[str, str], int] = {}
+        for card in payload.get("cards") or []:
+            if not isinstance(card, dict):
+                continue
+            station = str(card.get("station") or "").upper()
+            local_date = str(card.get("local_date") or "")
+            selection = (
+                card.get("selection")
+                if isinstance(card.get("selection"), dict) else {}
+            )
+            policies = (
+                card.get("execution_policies")
+                if isinstance(card.get("execution_policies"), dict) else {}
+            )
+            policy = (
+                policies.get("EXACT_BOUNDARY_ADAPTIVE")
+                if isinstance(policies.get("EXACT_BOUNDARY_ADAPTIVE"), dict)
+                else {}
+            )
+            if (
+                policy.get("status") == "WAITING_SETTLEMENT_AUTHORITY"
+                and card.get("strategy_id") == "causal_transaction_orchestrator_v1"
+                and card.get("side") == "YES"
+                and selection.get("proposal_class") == "EXACT_NEXT_CAUSAL"
+                and selection.get("weather_selected_before_sizing") is True
+                and station in WU_META and station != "HKO" and local_date
+            ):
+                tiers[(station, local_date)] = -2
+        return tiers, "PROVEN"
     events = payload.get("events") if isinstance(payload.get("events"), list) else []
     tiers: dict[tuple[str, str], int] = {}
     portfolio = (
@@ -425,6 +466,39 @@ def select_priority_then_rotation(
             str(row["station"]), str(row["local_date"]),
         ),
     )
+    if len(priority) > limit:
+        # Preserve strict tier precedence, but rotate inside the first tier
+        # that does not fit.  The previous ``priority[:limit]`` permanently
+        # starved alphabetically later station-days whenever the actionable
+        # set exceeded the eight-request source budget.  Rotation changes only
+        # evidence scheduling: it does not authorize a weather fact, relax a
+        # gate, or raise the bounded API request ceiling.
+        selected_priority: list[dict[str, Any]] = []
+        next_cursor = cursor
+        for tier in sorted(set(priority_tiers.values())):
+            tier_rows = [
+                row for row in priority
+                if priority_tiers[(
+                    str(row["station"]), str(row["local_date"]),
+                )] == tier
+            ]
+            remaining_capacity = limit - len(selected_priority)
+            if remaining_capacity <= 0:
+                break
+            if len(tier_rows) <= remaining_capacity:
+                selected_priority.extend(tier_rows)
+                continue
+            rotated, next_cursor = select_rotation(
+                tier_rows, cursor=cursor, limit=remaining_capacity,
+            )
+            selected_priority.extend(rotated)
+            break
+        return (
+            selected_priority,
+            next_cursor,
+            len(priority),
+            len(priority) - len(selected_priority),
+        )
     selected_priority = priority[:limit]
     selected_keys = {
         (str(row["station"]), str(row["local_date"]))
@@ -503,8 +577,9 @@ def normalize_payload(
         observations = []
         reasons.append("observations_missing")
     scoped: list[dict[str, Any]] = []
+    row_quarantine: list[dict[str, Any]] = []
     identity_rows: list[tuple[str, str, str]] = []
-    for raw in observations:
+    for row_index, raw in enumerate(observations):
         if not isinstance(raw, dict):
             continue
         epoch = number(raw.get("valid_time_gmt"))
@@ -525,7 +600,16 @@ def normalize_payload(
         identity_rows.append((observation_id, key, observation_name))
         temperature = number(raw.get("temp"))
         if temperature is None:
-            reasons.append("observation_temperature_missing")
+            row_quarantine.append({
+                "row_index": row_index,
+                "reasons": ["observation_temperature_missing"],
+                "observation_id": observation_id or None,
+                "observation_key": key or None,
+                "observation_name": observation_name or None,
+                "observed_at_utc": iso(observed_at),
+                "source_payload_sha256": payload_hash,
+                "decision_influence": False,
+            })
             continue
         if observed_at > fetched_at:
             reasons.append("observation_after_fetch")
@@ -547,6 +631,11 @@ def normalize_payload(
             "decision_influence": False,
         })
     if not scoped:
+        reasons.extend(
+            reason
+            for quarantined in row_quarantine
+            for reason in quarantined["reasons"]
+        )
         reasons.append("station_day_observations_empty")
     ids = {row[0] for row in identity_rows if row[0]}
     keys = {row[1] for row in identity_rows if row[1]}
@@ -583,14 +672,31 @@ def normalize_payload(
     if freshness == "future":
         reasons.append("latest_observation_after_fetch")
     status = "PROVEN" if not reasons else "NO_EVIDENCE"
+    row_rejection_reasons = sorted({
+        reason
+        for quarantined in row_quarantine
+        for reason in quarantined["reasons"]
+    })
+    payload_quality_status = (
+        "PROVEN_WITH_ROW_QUARANTINE"
+        if status == "PROVEN" and row_quarantine else status
+    )
     row = {
         "schema_version": ROW_SCHEMA_VERSION,
         "status": status,
         "reason": (
-            "exact_settlement_station_observations_collected"
+            (
+                "exact_settlement_station_observations_collected_with_row_quarantine"
+                if row_quarantine else "exact_settlement_station_observations_collected"
+            )
             if status == "PROVEN" else "settlement_station_observations_not_usable"
         ),
         "rejection_reasons": sorted(set(reasons)),
+        "payload_quality_status": payload_quality_status,
+        "row_rejection_reasons": row_rejection_reasons,
+        "quarantined_row_count": len(row_quarantine),
+        "quarantined_rows": row_quarantine,
+        "valid_row_count": len(scoped),
         "station": station,
         "local_date": local_date,
         "timezone": timezone_name,
@@ -992,11 +1098,18 @@ def run_cycle(
         seen = set(previous.get("seen_observation_keys") or [])
         new_observations = []
         validation_reasons = sorted(set(current.get("rejection_reasons") or []))
+        row_quarantine_reasons = sorted(set(
+            current.get("row_rejection_reasons") or []
+        ))
         for observation in observations:
             retained_observation = {
                 **observation,
                 "capture_validation_status": current.get("status"),
                 "capture_rejection_reasons": validation_reasons,
+                "capture_payload_quality_status": current.get(
+                    "payload_quality_status"
+                ),
+                "capture_row_quarantine_reasons": row_quarantine_reasons,
                 "settlement_source_identity_status": current.get(
                     "settlement_source_identity_status"
                 ),

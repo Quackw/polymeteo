@@ -1,0 +1,13 @@
+[Unit]
+Description=Create Edge Lab immutable remote-compute requests twice per hour
+
+[Timer]
+OnCalendar=*:21,51
+AccuracySec=10s
+RandomizedDelaySec=10s
+Persistent=true
+Unit=weather-edge-lab-remote-request-v1.service
+
+[Install]
+WantedBy=timers.target
+

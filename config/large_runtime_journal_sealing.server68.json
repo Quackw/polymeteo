@@ -1,0 +1,30 @@
+{
+  "report_path": "/opt/weather-hunt/new-chat/outputs/LARGE_RUNTIME_JOURNAL_SEALING.json",
+  "targets": [
+    {
+      "name": "missed_opportunity_projection_ledger",
+      "path": "/opt/weather-hunt/new-chat/outputs/missed_opportunity_shadow_v1/ledger.jsonl",
+      "lock_path": "/run/weather-missed-opportunity-shadow/worker.lock",
+      "min_bytes": 536870912,
+      "proof_json": "/opt/weather-hunt/new-chat/outputs/missed_opportunity_shadow_v1/latest.json",
+      "proof_field": "bounded_projection_mode",
+      "proof_equals": true,
+      "projection_sqlite": "/opt/weather-hunt/new-chat/outputs/missed_opportunity_shadow_v1/projection.sqlite3"
+    },
+    {
+      "name": "degree_transition_accounting_ledger",
+      "path": "/opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v7/journal.jsonl",
+      "lock_path": "/run/weather-degree-transition/accounting.lock",
+      "min_bytes": 536870912,
+      "proof_json": "/opt/weather-hunt/new-chat/outputs/degree_transition_accounting_shadow_v7/report.json",
+      "proof_field": "remaining_source_rows",
+      "proof_equals": 0
+    },
+    {
+      "name": "flip_paper_event_ledger",
+      "path": "/opt/weather-hunt/new-chat/outputs/flip_paper_journal.jsonl",
+      "lock_path": "/run/weather-flip-paper-shadow/worker.lock",
+      "min_bytes": 536870912
+    }
+  ]
+}

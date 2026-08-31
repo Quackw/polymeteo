@@ -180,8 +180,30 @@ def _complete_four_book_capture(
         or "or above" in next_label
         or "or higher" in next_label
     )
+    current_quote = roles.get("current_yes")
+    current_label = str(
+        current_quote.get("bucket_label")
+        if isinstance(current_quote, Mapping) else ""
+    ).strip().lower()
+    terminal_current = (
+        current_label.startswith("≥")
+        or "or above" in current_label
+        or "or higher" in current_label
+    )
+    next_no = roles.get("higher_step_1_no")
     plus_two = roles.get("higher_step_2_yes")
-    explicitly_unavailable = ["higher_step_2_yes"] if (
+    explicitly_unavailable = ["higher_step_1_yes", "higher_step_1_no", "higher_step_2_yes"] if (
+        terminal_current
+        and isinstance(next_quote, Mapping)
+        and next_quote.get("present") is False
+        and next_quote.get("status") == "market_bucket_not_listed"
+        and isinstance(next_no, Mapping)
+        and next_no.get("present") is False
+        and next_no.get("status") == "market_bucket_not_listed"
+        and isinstance(plus_two, Mapping)
+        and plus_two.get("present") is False
+        and plus_two.get("status") == "market_bucket_not_listed"
+    ) else ["higher_step_2_yes"] if (
         isinstance(plus_two, Mapping)
         and plus_two.get("present") is False
         and plus_two.get("status") == "market_bucket_not_listed"

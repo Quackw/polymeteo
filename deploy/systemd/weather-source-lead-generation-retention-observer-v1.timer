@@ -1,0 +1,11 @@
+[Unit]
+Description=Prune obsolete Server68 Source Lead consumer generations
+
+[Timer]
+OnCalendar=*-*-* *:10,40:20
+AccuracySec=10s
+Persistent=true
+Unit=weather-source-lead-generation-retention-observer-v1.service
+
+[Install]
+WantedBy=timers.target

@@ -90,6 +90,12 @@ def _context_from_legacy(weather: dict[str, Any]) -> dict[str, Any]:
         "current_temp_c": weather.get("current_temp_c"),
         "running_daily_max_c": weather.get("observed_max_c"),
         "observation_utc": weather.get("observation_utc"),
+        "source_first_seen_at_utc": weather.get("source_first_seen_at_utc"),
+        "source_observation_id": weather.get("source_observation_id"),
+        "source_first_seen_status": weather.get("source_first_seen_status"),
+        "high_water_source_identity_required": weather.get(
+            "high_water_source_identity_required"
+        ) is True,
         "phenomena": deepcopy(weather.get("phenomena") or []),
         "cloud_cover_category": weather.get("cloud_cover_category"),
         "dewpoint_c": weather.get("dewpoint_c"),
@@ -125,8 +131,39 @@ def build_weather_market_source_contract(
     source_provenance: dict[str, Any] = {}
     hko_source_fields: dict[str, Any] = {}
     intraday_settlement_observation: dict[str, Any] = {}
+    history_finalized = False
+    history_confirm_status = "source_missing"
+    event_contract = (
+        target.get("event_source_contract")
+        if isinstance(target.get("event_source_contract"), dict)
+        else {}
+    )
+    event_contract_required = target.get("event_source_contract_required") is True
+    event_provider = str(
+        event_contract.get("polymarket_resolution_family") or ""
+    ).upper()
+    target_event_slug = str(target.get("event_slug") or "").strip()
+    event_contract_proven = bool(
+        event_contract_required
+        and str(event_contract.get("icao") or "").upper() == station
+        and str(event_contract.get("local_date") or "") == market_date
+        and target_event_slug
+        and str(event_contract.get("event_slug") or "").strip()
+        == target_event_slug
+        and event_contract.get("settlement_identity_ready") is True
+        and event_contract.get("settlement_identity_status") == "MATCH"
+        and event_provider in {"NOAA_WRH", "WU", "HKO"}
+        and str(event_contract.get("contract_hash") or "")
+    )
+    event_contract_status = (
+        "PROVEN" if event_contract_proven
+        else "NOT_REQUIRED" if not event_contract_required
+        else "EVENT_SOURCE_CONTRACT_UNPROVEN"
+    )
 
-    if station == "HKO":
+    if station == "HKO" and (
+        not event_contract_required or (event_contract_proven and event_provider == "HKO")
+    ):
         aligned = bool(weather.get("date_aligned"))
         running_c = _number(weather.get("hko_running_daily_max_c"))
         final_c = _number(weather.get("hko_final_daily_max_c"))
@@ -199,6 +236,35 @@ def build_weather_market_source_contract(
             "vhhh_decision_influence": False,
         }
         operational_running_c = running_c
+    elif event_contract_required and not event_contract_proven:
+        aligned = False
+        current_c = None
+        running_c = None
+        final_c = None
+        reference_c = None
+        reference_source = "event_source_contract_unproven"
+        status = "event_source_contract_unproven"
+        roles = {
+            "operational_temperature": "diagnostic_only",
+            "running_daily_max": "event_source_contract_unproven",
+            "official_settlement": "event_source_contract_unproven",
+            "aviation_context": "metar",
+        }
+        market_station = physical_station = settlement_station = station
+        nearby_station = station
+        bucket_rule = "nearest_integer"
+        observed_at = None
+        source_snapshot = captured_at_utc
+        context = legacy_context
+        operational_running_c = _number(weather.get("observed_max_c"))
+        history_running_for_contract = None
+        hko_day_epoch = None
+        source_provenance = {
+            "wu_fast_current": deepcopy(weather.get("wu_fast_current") or {}),
+            "legacy_weather": deepcopy(legacy_context),
+            "event_source_contract": deepcopy(event_contract),
+            "decision_influence": False,
+        }
     else:
         hko_day_epoch = None
         intraday_settlement_observation = (
@@ -269,6 +335,11 @@ def build_weather_market_source_contract(
             station_state.get(key) is not None
             for key in ("wu_temp", "wu_time_utc", "last_wu_obs")
         )
+        if event_contract_required:
+            # Presence of WU observations never makes WU authoritative.  The
+            # exact event-date rules own this choice; NOAA events retain WU as
+            # diagnostic provenance only.
+            wu_market = event_provider == "WU"
         if wu_market:
             aligned = fast_day_aligned or history_aligned
             current_c = (
@@ -360,7 +431,11 @@ def build_weather_market_source_contract(
             roles = {
                 "operational_temperature": "metar",
                 "running_daily_max": "accumulated_metar",
-                "official_settlement": "market_station_contract",
+                "official_settlement": (
+                    "noaa_wrh_timeseries_temp"
+                    if event_contract_required and event_provider == "NOAA_WRH"
+                    else "market_station_contract"
+                ),
                 "aviation_context": "metar",
             }
             market_station = physical_station = settlement_station = station
@@ -369,6 +444,14 @@ def build_weather_market_source_contract(
             observed_at = weather.get("observation_utc")
             source_snapshot = weather.get("source_snapshot_utc")
             context = legacy_context
+            if event_contract_required and event_provider == "NOAA_WRH":
+                reference_source = "accumulated_noaa_metar"
+            source_provenance.update({
+                "wu_fast_current": deepcopy(fast),
+                "wu_daily_history_confirm": deepcopy(confirm),
+                "event_source_contract": deepcopy(event_contract),
+                "wu_decision_influence": False,
+            })
 
     # The surrounding passport identifies the market and settlement station,
     # but the retained aviation observation must carry its own identity too.
@@ -401,6 +484,15 @@ def build_weather_market_source_contract(
     return {
         "schema_version": SCHEMA_VERSION,
         "decision_influence": False,
+        "event_source_contract_required": event_contract_required,
+        "event_source_contract_status": event_contract_status,
+        "event_source_contract_provider": event_provider or None,
+        "event_source_contract_hash": event_contract.get("contract_hash"),
+        "event_source_contract_event_slug": event_contract.get("event_slug"),
+        "event_source_contract_target_event_slug": target_event_slug or None,
+        "event_source_contract_match_status": target.get(
+            "event_source_contract_match_status"
+        ),
         "market_date": market_date,
         "market_temperature_unit": unit,
         "market_station": market_station,

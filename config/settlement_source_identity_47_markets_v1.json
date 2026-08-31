@@ -1,0 +1,67 @@
+{
+  "schema_version": "settlement_source_identity_47_markets_v1",
+  "scope_note": "Frozen 47-market fixture requested for local settlement identity audit; KAUS and KDAL are outside this frozen fixture.",
+  "markets": [
+    "CYYZ", "EDDM", "EFHK", "EGLC", "EHAM", "EPWA", "FACT", "HKO",
+    "KATL", "KBKF", "KHOU", "KLAX", "KLGA", "KMIA", "KORD", "KSEA",
+    "KSFO", "LEMD", "LFPB", "LIMC", "LLBG", "LTAC", "LTFM", "MMMX",
+    "MPMG", "NZWN", "OEJN", "OPKC", "RCSS", "RJTT", "RKPK", "RKSI",
+    "RPLL", "SAEZ", "SBGR", "UUWW", "VILK", "WMKK", "WSSS", "ZBAA",
+    "ZGGG", "ZGSZ", "ZHHH", "ZSPD", "ZSQD", "ZUCK", "ZUUU"
+  ],
+  "known_contracts": {
+    "HKO": {
+      "declared_station_code": "HKO",
+      "declared_station_name": "Hong Kong Observatory",
+      "resolutionSource": "https://www.weather.gov.hk/en/cis/climat.htm"
+    },
+    "ZGSZ": {
+      "declared_station_code": "ZGSZ",
+      "declared_station_name": "Shenzhen Bao'an International Airport Station",
+      "resolutionSource": "https://www.wunderground.com/history/daily/cn/shenzhen/ZGSZ",
+      "resolution_table_or_field": "Daily Observations"
+    },
+    "CYYZ": {
+      "declared_station_code": "CYYZ",
+      "declared_station_name": "Toronto Pearson / Mississauga",
+      "resolutionSource": "https://www.wunderground.com/history/daily/ca/mississauga/CYYZ"
+    },
+    "LFPB": {
+      "description": "This market will resolve to the temperature range that contains the highest temperature recorded at the Paris-Le Bourget Airport Station in degrees Celsius on 22 Aug '26.",
+      "resolutionSource": "https://www.wunderground.com/history/daily/fr/bonneuil-en-france/LFPB",
+      "resolution_table_or_field": "Daily Observations"
+    },
+    "FACT": {
+      "description": "This market will resolve to the temperature range that contains the highest temperature recorded at the Cape Town International Airport Station in degrees Celsius on 22 Aug '26.",
+      "resolutionSource": "https://www.wunderground.com/history/daily/za/matroosfontein/FACT",
+      "resolution_table_or_field": "Daily Observations"
+    },
+    "RKSI": {
+      "declared_station_code": "RKSI",
+      "declared_station_name": "Incheon International Airport",
+      "resolutionSource": "https://www.wunderground.com/history/daily/kr/incheon/RKSI"
+    },
+    "SAEZ": {
+      "declared_station_code": "SAEZ",
+      "declared_station_name": "Ezeiza International Airport",
+      "resolutionSource": "https://www.wunderground.com/history/daily/ar/ezeiza/SAEZ"
+    },
+    "SBGR": {
+      "declared_station_code": "SBGR",
+      "declared_station_name": "Guarulhos International Airport",
+      "resolutionSource": "https://www.wunderground.com/history/daily/br/guarulhos/SBGR"
+    },
+    "WMKK": {
+      "declared_station_code": "WMKK",
+      "declared_station_name": "Kuala Lumpur International Airport",
+      "resolutionSource": "https://www.wunderground.com/history/daily/my/sepang-district/WMKK"
+    },
+    "ZSQD": {
+      "description": "This market will resolve to the temperature range that contains the highest temperature recorded at the Qingdao Jiaodong International Airport Station in degrees Celsius on 22 Aug '26.",
+      "resolutionSource": "https://www.wunderground.com/history/daily/cn/qingdao/ZSQD",
+      "resolution_table_or_field": "Daily Observations"
+    }
+  },
+  "forced_unproven": ["EDDM", "EFHK", "EPWA", "ZSPD"],
+  "forced_mismatch": ["OPKC"]
+}

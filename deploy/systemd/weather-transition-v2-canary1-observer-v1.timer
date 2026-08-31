@@ -1,0 +1,13 @@
+[Unit]
+Description=Retry natural Transition V2 Canary 1 observation every five minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=20s
+AccuracySec=10s
+Persistent=true
+Unit=weather-transition-v2-canary1-observer-v1.service
+
+[Install]
+WantedBy=timers.target

@@ -1,32 +1,252 @@
 {
   "entries": [
     {
-      "path": "config/station_max_jump_forward_cohort_v1.json",
-      "sha256": "8042923eafcc3453762cb1a95f6318f068b54439ccd27117d873040294506c39"
+      "path": "config/adaptive_minimum_receiver_paper_v1.json",
+      "sha256": "bb711e81a2f255a1fbefdb7596d9b7102803343943e2a26b11f119883e381ea0"
+    },
+    {
+      "path": "config/b06_legacy_retirement_v1.json",
+      "sha256": "d5f615fb6d276bf620de55ec5869d8df99d5d3a1111acbc56edf3d941831cfe6"
+    },
+    {
+      "path": "config/canonical_core_contracts_v1.json",
+      "sha256": "33ecbca0a2cce1cc6d06d218fd1fceca50996356a6a21ff5184ea2ae390fedce"
+    },
+    {
+      "path": "config/canonical_event_ledger_v1.json",
+      "sha256": "dad0f3ea84e37f49827664c6927218ec4c48eec0a7551e702dc555469cd67034"
+    },
+    {
+      "path": "config/city_dna_forward_triplet_v1.json",
+      "sha256": "3cfad51b63ccfd0c543298cfd370aec3db39cab9e782e54869e60a7bbfccd61e"
+    },
+    {
+      "path": "config/city_heating_context_v1.json",
+      "sha256": "5309935c042837f318a4a532a9299cdc49312b3ca179c845c9ed9360b8c56acc"
+    },
+    {
+      "path": "config/city_passport_v2.json",
+      "sha256": "61fa24e20f3e3cdd88291e2a825e07114fc36528baadb79240d9ee0e463750b0"
+    },
+    {
+      "path": "config/early_double_boundary_heat_shadow_v1.json",
+      "sha256": "b5afef060e461512125e8190d5f7cb152fda5cc35e74b83d0105cc433c2dfda3"
+    },
+    {
+      "path": "config/early_inertia_causal_shadow_v1.json",
+      "sha256": "0ecf60a578f3cc75440b01573f84407fe0682d0a23139468e4ad208d07600acc"
+    },
+    {
+      "path": "config/edge_receipt_v1.json",
+      "sha256": "306a614774b0dc4384b4a466876167366791004ff5c3536fa4dde700a33c8f0d"
+    },
+    {
+      "path": "config/exact_bucket_boundary_remaining_heat_v1.json",
+      "sha256": "24090b38db8cad11903e0b72b5b7c55eff8f71782e58432d2754f82e10a2e8d6"
+    },
+    {
+      "path": "config/fast_causal_heating_forward_v1.json",
+      "sha256": "9d6087d46c137d27dcecc772f0c37eb8d4a9a90bf78270161f68a0dbefc71be6"
+    },
+    {
+      "path": "config/fast_causal_heating_remaining_gain_calibration_v1.json",
+      "sha256": "6e2d1b256cf576725bbfee79117a42ba8fcc304e7612fe7bf8e51fb9783c9e92"
+    },
+    {
+      "path": "config/fast_causal_heating_v1.json",
+      "sha256": "ae4a00874ab3540e00bded8850feb6ccd6cbe2d741d34d16fff5c4c27e0c8ea6"
+    },
+    {
+      "path": "config/hko_transition_replacement_paper_v1.json",
+      "sha256": "5e93eabcdbb4111150763305e99d041b115119fc49cf3b6e1dc878871671392a"
+    },
+    {
+      "path": "config/large_runtime_journal_sealing.server68.json",
+      "sha256": "760b87f7a4d0b2bbd06cadeaa88db3949bd6536e46e0dc3ccb5986ad23d37845"
+    },
+    {
+      "path": "config/local_day_max_provenance_guard_v1.json",
+      "sha256": "284cb453a30bee9d2c088cd3aff023724882a558ea8f617cf8340598859f7331"
+    },
+    {
+      "path": "config/new_tech_ensemble_shadow_v1.json",
+      "sha256": "6dabb935f01afc1ec44099f9be7637ff7e87c8f0ffe914a4672577edfb8e7448"
+    },
+    {
+      "path": "config/new_tech_noaa_hgefs_v1_boundary.json",
+      "sha256": "446b29d9775d07d75f0f4f85151b423a2057a02dc2b6e1cd369e1fd6d585c7ef"
+    },
+    {
+      "path": "config/new_tech_noaa_hgefs_v1_stations.json",
+      "sha256": "658e460c33907785cdd7fcc3090b0da9c1bb36f31b4dee85857496201cd24293"
+    },
+    {
+      "path": "config/operational_edge_shadow_v1.json",
+      "sha256": "43de05b0731361155c3d579daa954f503f65b5956432afea9577cdad2cd89cb5"
+    },
+    {
+      "path": "config/opportunity_lifecycle_v1.json",
+      "sha256": "7ddac6497e80bb059234eca6bd14b43eee9bd47574d3b36a7ead27c08831aa92"
+    },
+    {
+      "path": "config/paper_exposure_conflict_gate_v1.json",
+      "sha256": "58d09289d22c8fde32a8d5eb1e0752c7da874703a2f8991204ae9b5f1124c5a6"
+    },
+    {
+      "path": "config/post_lock_upper_reentry_guard_shadow_v1.json",
+      "sha256": "b6b8a409adb7035b05991ca8ce6ed2b8dbed607d09fb8c39cec9247ffd992b9d"
+    },
+    {
+      "path": "config/pre_reached_next_degree_flip_shadow_v1.json",
+      "sha256": "02ca6d9b510581073f833c4850602a796f01fa7bf9044ae539e4031b6a14332d"
+    },
+    {
+      "path": "config/pre_rotation_market_lag_receiver_v1.json",
+      "sha256": "d378d3189ef78741f358cf429909c2b9ee54597c19179e7c8ed27480134a7d96"
+    },
+    {
+      "path": "config/pre_rotation_market_lag_receiver_v2.json",
+      "sha256": "cc636b7f0d08e7fbfa4711c88e34b54570563d1cc38c0ed294f6f594d6fe6756"
+    },
+    {
+      "path": "config/product_component_registry_v1.json",
+      "sha256": "39df3984f8c61fd4c0489b347d4fda83e408ac58ed0ff6c61f4bdaefd25daa49"
+    },
+    {
+      "path": "config/product_read_model_v1.json",
+      "sha256": "86cd380d46e9d33e584f86cf3079ae3f5566d0ad1aee75313c9d2308fcb30abc"
+    },
+    {
+      "path": "config/runtime_hosts.json",
+      "sha256": "2cb4949ebe736ab232c2350ceb8968ecf0afdaee4a1265967ad93c7d92497b85"
+    },
+    {
+      "path": "config/runtime_retired_units_manifest.json",
+      "sha256": "87473106caadc2a921eeb90c3134bd3f063b0e9781936efc4c83aba0bfd31c81"
+    },
+    {
+      "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
+      "sha256": "890d5518ba4ea260a64e14e8ec159705d2b16504f6d211b91f7ece75174658db"
+    },
+    {
+      "path": "config/single_owner_lifecycle_v2.json",
+      "sha256": "e3022060c165d8dd61a759cc13faf8d69303e51645a026e9941f0acb4375fbc6"
+    },
+    {
+      "path": "config/single_owner_replacement_v1.json",
+      "sha256": "4c060886670e104b8d3c6f2d6cb3df259fd0dbd01187876bde5a80f67114bd87"
+    },
+    {
+      "path": "config/source_divergence_shadow_v1.json",
+      "sha256": "948446e1addbc0e987d5ebbdb1f6c98c5df8a5aaf485f1b7a1c3212ccfa748ec"
+    },
+    {
+      "path": "config/source_lead_shadow_v1.json",
+      "sha256": "aa0619d597e6ff6a709f4a559f8d8977a87dac6575558aef273a1f0acccaa481"
     },
     {
       "path": "config/station_jump_transition_lifecycle_v1.json",
       "sha256": "4b18136c27510f1d4d3fa864b1aa13ae580da8b151cc43b84fd8cd54a6fc8a19"
     },
     {
-      "path": "config/weather_reprice_strategy_lab_v1.json",
-      "sha256": "403ec342e6cd6231f0bd4d9c5a67e10b52244a75f118b7e3d1b864e4abe3e0e4"
-    },
-    {
-      "path": "config/weather_reprice_selector_v2.json",
-      "sha256": "c9511e005281487a02449e41fed70689c16d1ded6509f2fd69ea605c28b76d92"
-    },
-    {
-      "path": "config/weather_execution_entry_lab_v1.json",
-      "sha256": "2c9512c059aefbec42d7e6fcdd102037fcc4efc462a3d4876a6530fad70c99c3"
+      "path": "config/station_max_jump_forward_cohort_v1.json",
+      "sha256": "8042923eafcc3453762cb1a95f6318f068b54439ccd27117d873040294506c39"
     },
     {
       "path": "config/station_model_calibration_run_matched_v1/manifest.json",
       "sha256": "479e8a1fd39f4ef50f096cce57fb6cd1a645c3a5233de0a40c9f2db679ebe079"
     },
     {
+      "path": "config/terminal_reached_receiver_shadow_v2.json",
+      "sha256": "67af7c3e83e80d511aff474f544c9624c4555a1d1a78e84a95f7388fdebd019c"
+    },
+    {
+      "path": "config/transition_calibration_edge_v1.json",
+      "sha256": "2ca8e40e391979df283c345fbe12a2314795c165942b9cee5ca49c8ba329f4c5"
+    },
+    {
+      "path": "config/transition_v2_exact_next_adjacency_boundary_v1.json",
+      "sha256": "761ff338b6a2e504827fd0c25926d6534ceb82bea33854772aaddfad09e6df19"
+    },
+    {
+      "path": "config/transition_v2_natural_paper_bridge_multi_v1.json",
+      "sha256": "dbc2a75cd1c2c8b5994955e1b65d4152dd6b4ac727e0d12ed5f46630a5e2b94c"
+    },
+    {
+      "path": "config/transition_v2_natural_paper_bridge_single_canary_v1.json",
+      "sha256": "54ad6337193671c1c671f621eb21cb0a5fb56bcd09fabc08673ce91ee33a0ec7"
+    },
+    {
+      "path": "config/transition_v2_natural_paper_bridge_v1.json",
+      "sha256": "0f49f9528f869a9e66b4cd267701526d49ca1082b92340b30e66254b528fffae"
+    },
+    {
+      "path": "config/transition_v2_owner_blocked_shadow_v1.json",
+      "sha256": "c5c2c85dfcdd8349137d77c586e4539f6775bb83461153a1f0dbaff2fad266f5"
+    },
+    {
+      "path": "config/transition_v2_paper_evidence_classification_v1.json",
+      "sha256": "4d4d10e245211e17453b14419b92bde55bcf9f133f8c6ec210a4a3845788a1c1"
+    },
+    {
+      "path": "config/transition_v2_paper_proof_exclusions_v1.json",
+      "sha256": "c1e0caff5ce147f0b4d4cb190e1d8947644b1d8e9222c42eb0c74c89e7bc8fdc"
+    },
+    {
+      "path": "config/transition_v2_reached_multi_degree_advance_boundary_v1.json",
+      "sha256": "39482009759e921d9e570f1dba4649a936a4c82cb4498d9f88df28cb619770b4"
+    },
+    {
+      "path": "config/transition_v2_single_natural_canary_proof_v1.json",
+      "sha256": "52c57bc40f53ae41dd3265ef2bb21c026d5e6708d8b3992e794adc27e1a1f15b"
+    },
+    {
+      "path": "config/unified_opportunity_lifecycle_v2.json",
+      "sha256": "e6f943822555b2058dede39e12f8a1b5f1ced1e5df2d6e54a722a0009f4bed60"
+    },
+    {
+      "path": "config/weather_confirmed_rotation_cycle6_v1.json",
+      "sha256": "5e4f2dbe885ec26a429790d0f116e878de154f70ee39ea2594f53ea96a38c95c"
+    },
+    {
+      "path": "config/weather_confirmed_transition_cycle6_immediate_tp_v1.json",
+      "sha256": "35773406d85f19063cb34c951964873b6098797bb84e4635d860246454b3b5e9"
+    },
+    {
+      "path": "config/weather_confirmed_transition_cycle6_v1.json",
+      "sha256": "e7199f49a1bcdb7d0da5bc4ecac6744af2632446a89e4cebd20a1785864e2722"
+    },
+    {
+      "path": "config/weather_exact_next_degree_cycle5.json",
+      "sha256": "7188b96f28ed033fd28925339b04e798e95ef45f936f858958634defb5b2428a"
+    },
+    {
+      "path": "config/weather_exact_next_degree_cycle5_evidence_v2.json",
+      "sha256": "a4f798f5a51b1b3551a4e902db68101a1b135079eec9fbb2f7dc678bc54115fb"
+    },
+    {
+      "path": "config/weather_execution_entry_lab_v1.json",
+      "sha256": "2c9512c059aefbec42d7e6fcdd102037fcc4efc462a3d4876a6530fad70c99c3"
+    },
+    {
+      "path": "config/weather_first_adaptive_bridge_v1.json",
+      "sha256": "8e90cdfe035022011da237cd25ada1aaddbe7a4561f370355e65680e3a08604d"
+    },
+    {
       "path": "config/weather_journal_archive.server68.json",
-      "sha256": "cac047b0e916272c4c4c6c21319247f8f8ab22d2869d0d0ae3a655a759ba471a"
+      "sha256": "ee725c6468fb4bf714df4bfcd9e16279405da3568746eacf06bf9b3a9d2fa83d"
+    },
+    {
+      "path": "config/weather_reprice_selector_v2.json",
+      "sha256": "c9511e005281487a02449e41fed70689c16d1ded6509f2fd69ea605c28b76d92"
+    },
+    {
+      "path": "config/weather_reprice_strategy_lab_v1.json",
+      "sha256": "403ec342e6cd6231f0bd4d9c5a67e10b52244a75f118b7e3d1b864e4abe3e0e4"
+    },
+    {
+      "path": "config/weather_strategy_economic_dedup_v1.json",
+      "sha256": "e7238c10efeb7a5ed36f3b8d2aa54c46795e66b6e7f53aa662cbc6e8702c8efd"
     },
     {
       "path": "core/airport_degree_transition_shadow_v1.py",
@@ -34,7 +254,11 @@
     },
     {
       "path": "core/atomic_probability_passport.py",
-      "sha256": "5043038a83e4974523cd43fc4b43f00b77ddcfbe63803c09c9f36a9e1143e6bf"
+      "sha256": "0f18cd79f6df59200353fbc741b61573973305a50deee880878a91fd13b7ec26"
+    },
+    {
+      "path": "core/city_passport_v2.py",
+      "sha256": "ed749c535b4bf9a048b18f7bb905a769da5092f71888a1ed53cf24ee001adcaa"
     },
     {
       "path": "core/city_weather_adaptation_shadow_v1.py",
@@ -49,16 +273,144 @@
       "sha256": "fdd61a12ffb67b26b0aa99c6c13b2b4c2b18cbaae56ddfc2d7448da226d91ebe"
     },
     {
+      "path": "core/event_source_authority_v1.py",
+      "sha256": "832a4fc34ec9433277167efda6020ecf70115104b9b40cd1fbcc5478de8eabf7"
+    },
+    {
+      "path": "core/fast_causal_heating_v1.py",
+      "sha256": "3729a1bd5ae75e5517698d1382fd2569e7582a6ea03ddb5d0ba8475ae149dbce"
+    },
+    {
       "path": "core/market_source_passports.py",
-      "sha256": "3413b5ea94ecafbe9e6246d0a51fbe2519b997b7998dc04b19d0efa874340323"
+      "sha256": "c753006bf54a4d03e82e8e422c05f2136609acc5832d349ff93b7679cc505805"
+    },
+    {
+      "path": "core/new_tech_ensemble_shadow_v1.py",
+      "sha256": "5b60f618e9059d862db6f20f84907ac7d932d2dc16d20c67ea179a289b616d66"
+    },
+    {
+      "path": "core/open_meteo_shared_cache.py",
+      "sha256": "0ce35da90f887c284e05d16439679309813bf1defcf4082279b608c265b7287f"
+    },
+    {
+      "path": "core/operational_edge_shadow_v1.py",
+      "sha256": "9b2bd904bcbd6e87a2f1b8ce946c6c370575a9de13145eb18aa6774f4a9a2e75"
     },
     {
       "path": "core/operator_paper_portfolio_v1.py",
-      "sha256": "1e51ce80f2a3f2d283725858d1bee8998d7a170e2ce67c6ff5834046a277fb95"
+      "sha256": "925b16f8cb5dd38f7ad4d19d6a6c9f4f0b843e9c9f7601ab55149bf6687349ac"
+    },
+    {
+      "path": "core/paper_entry_normalization_v1.py",
+      "sha256": "c21d5f13e08bbfcbf58c05618e3b03f2b4d8adfa088678795201f5a23c3e77ab"
+    },
+    {
+      "path": "core/paper_execution_engine_v1.py",
+      "sha256": "2f0769495acf81c206d7de4c83c91f279aeb96ead7d967190fade717c157b6d9"
     },
     {
       "path": "core/peak_timing_advisory.py",
       "sha256": "fa5e93e4ca54d3b270f1ea5e81aae12ec2db8ba80f79927230cc5e527742290d"
+    },
+    {
+      "path": "core/settlement_source_identity_v1.py",
+      "sha256": "926b52bace7a32867c7261a3625d3d9095e6e6418b47566bfe3d01cfb3a2df84"
+    },
+    {
+      "path": "core/source_divergence_shadow_v1.py",
+      "sha256": "2f7585143c7d5487c9ed7a3704519416c667682be7aead170a0843b63cd30fba"
+    },
+    {
+      "path": "core/source_first_seen_clock_v1.py",
+      "sha256": "a502b0be2b6e63eae64fcff5903ce58c4fe5edba15d295b5c9f12e8e4fbc8ca2"
+    },
+    {
+      "path": "core/source_lead_causal_model_v1.py",
+      "sha256": "d2d57fa30b5c014e23c38c5808e95de7bca8a376aa3e034d31a194ef4784f28e"
+    },
+    {
+      "path": "core/source_lead_shadow_v1.py",
+      "sha256": "b9a4c52930065f1eea927eed4c81675c8a7c05a66022048e4460fd6daca998a6"
+    },
+    {
+      "path": "core/temperature_market_settlement_v1.py",
+      "sha256": "7984a4044d04e16c82ee30ded014ffe0927d40db131f8e3d824ab9209fe6a07f"
+    },
+    {
+      "path": "core/transition_calibration_canary_v1.py",
+      "sha256": "277653a79c15f2461347e5a8770904f3956c6191fd7872a3c35e442375fb1cb0"
+    },
+    {
+      "path": "core/transition_calibration_economics_v1.py",
+      "sha256": "a35e88b6679baed8343bb2964dfb3ae78739c032cee5fd692392d571fae6040b"
+    },
+    {
+      "path": "core/transition_calibration_edge_v1.py",
+      "sha256": "cd813f15af912604637f447f413e29e1db156237c86c1ab9efa8127354ca025f"
+    },
+    {
+      "path": "core/transition_calibration_latency_v1.py",
+      "sha256": "9c1f1affb93545c32d34cd6efd01e4d648d47ad62c33b35422cca20b806346f5"
+    },
+    {
+      "path": "core/transition_calibration_market_adapter_v1.py",
+      "sha256": "0f804c560787efc82e982901380c6bb6c9d8f366763a44c4218b3ac7c5e717d0"
+    },
+    {
+      "path": "core/transition_canary_readiness_v2.py",
+      "sha256": "e05065e02b01d3bc1e1a668c655718f67147565f9d9b2b27b403b28ea6e9921c"
+    },
+    {
+      "path": "core/transition_dataset_adapters_v2.py",
+      "sha256": "1de444632fc529e80e0261c467eb2ccd5480b811cdd56ada2e4b7c910ca6196a"
+    },
+    {
+      "path": "core/transition_dataset_v2.py",
+      "sha256": "d9ec4e053a316ff679f809bf515b3dcceac7abbd2c46e95d2ed51e4c26cf7c8c"
+    },
+    {
+      "path": "core/transition_exact_next_semantics_v1.py",
+      "sha256": "fe68c446fbf08339ecd74fd65aff1ae1d3c2053ca7aaba613bc8f8d45c6e1783"
+    },
+    {
+      "path": "core/transition_historical_context_v2.py",
+      "sha256": "5c54a6e6b0acf15f84e357a6b53dae19a271b112203a0567feaa8288aabb4a1b"
+    },
+    {
+      "path": "core/transition_market_interval_v1.py",
+      "sha256": "da3fd5cfe4d74ccf58527fbf761cd78cdf4f8292a13855d0f59b18a3c3039e4d"
+    },
+    {
+      "path": "core/transition_natural_paper_bridge_v1.py",
+      "sha256": "2ab70fa55645f1d99dbf298ad77cf2e66bb40ac5c36d94e91a31c9d5b10d2e0f"
+    },
+    {
+      "path": "core/transition_owner_blocked_shadow_v1.py",
+      "sha256": "790a8d68ab4e9cb0534c2ad64addfe791cf3bca51ee6b104fa188a09ad278cb9"
+    },
+    {
+      "path": "core/transition_pnext_feature_vector_v1.py",
+      "sha256": "5720980afd424e6e038379de28d8b73fda310b0b1b1c7201062f082b23299cc1"
+    },
+    {
+      "path": "core/transition_reached_advance_v1.py",
+      "sha256": "9f14c3cbe316c018f86c011d9558423a147198255ec5e64585bbc8fc6c903b19"
+    },
+    {
+      "path": "core/transition_shadow_model_registry_v1.py",
+      "sha256": "e1817af68c924a62403859b77b28ef0d0d5d8f8a25d3ee94f966d22aa19053ca"
+    },
+    {
+      "path": "core/transition_shadow_observer_v1.py",
+      "sha256": "461d3a65300bb2cafa699a8e776e143e1d8105fe53caa781a149812828cfe127"
+    },
+    {
+      "path": "core/transition_shadow_probability_v1.py",
+      "sha256": "bc7c0c17323d749e6b7317c657a69e49cfc30ed01592696f9725fb2b3e49b04b"
+    },
+    {
+      "path": "deploy/bin/cloudflare_status_export.py",
+      "sha256": "8cd7fa5f76f13ab37d475edb2e469540287b553c51a766674f097aac1e33205f"
     },
     {
       "path": "deploy/bin/pull_compute_worker_outputs.py",
@@ -74,11 +426,11 @@
     },
     {
       "path": "deploy/bin/run_serialized_weather_analysis.py",
-      "sha256": "73574eff28ceb986a17a70dcce6054236d02e7626cf99d0115d4d3909a2fb119"
+      "sha256": "ca1a5c0df38c4fe6edb55434a877e05742e1b3966e5a8d46b01c35b96467bc27"
     },
     {
       "path": "deploy/bin/weather_hunt_freshness_guard.py",
-      "sha256": "9e3f5a7cfdc9874e54599a9d0c794321181152b449846e631f52643188400d7c"
+      "sha256": "23aa222cb5f8b70449dd011279d6775131b1b73fb47bc02b343168ed62403e2b"
     },
     {
       "path": "deploy/bin/weather_hunt_supervisor.py",
@@ -117,6 +469,34 @@
       "sha256": "d66042ce74e1e1a77cdf5846e57d11db34ed23840ab7f8472be39459df6366c0"
     },
     {
+      "path": "deploy/systemd/polymeteo-new-tech-noaa-hgefs-v1.service",
+      "sha256": "e1330afd3804b945fca875190336beb9b1cfba2ee9f1c69d792b277fd9b73785"
+    },
+    {
+      "path": "deploy/systemd/polymeteo-new-tech-noaa-hgefs-v1.timer",
+      "sha256": "05845363ba48f4699c2626808cfdbe4d0cb3880d74fa73bc89a63ead59773eea"
+    },
+    {
+      "path": "deploy/systemd/weather-adaptive-minimum-receiver-paper-v1.path",
+      "sha256": "e04e16379b5441811ceb0a41525bf2949b5d4833422b0c03892763b80b89c475"
+    },
+    {
+      "path": "deploy/systemd/weather-adaptive-minimum-receiver-paper-v1.service",
+      "sha256": "9f48362a8d637dd75f8619a18510b92df62331e83bc2e61d69d15f4c566135cd"
+    },
+    {
+      "path": "deploy/systemd/weather-adaptive-minimum-receiver-paper-v1.timer",
+      "sha256": "cae221b9518dc0af5a5bb089fc1f47dce4aa148ab5e30df930404703f360ec42"
+    },
+    {
+      "path": "deploy/systemd/weather-aerosol-context-shadow.service",
+      "sha256": "808ea0ceba5229a1683482290702f0b3baffdb363b913bc12ff0733d9d4b246b"
+    },
+    {
+      "path": "deploy/systemd/weather-aerosol-context-shadow.timer",
+      "sha256": "a5bc5f26e9f3a73a1e84f3d98af6169b5d910fbd8621f3a6443ae307e14fa86a"
+    },
+    {
       "path": "deploy/systemd/weather-airport-degree-transition-shadow-v1.service",
       "sha256": "9901b32e169788f78f5561007baf31f27e6ebd5af642a0c2d801df0ce83c686e"
     },
@@ -125,88 +505,8 @@
       "sha256": "21328dab22ca248fc464a210a1cd02974289e9ac5ae16cfe75330afa7732f715"
     },
     {
-      "path": "deploy/systemd/weather-atomic-probability-passport.service",
-      "sha256": "bbb6f85615c5657c685bac955f9ec4ad3ad14e8fdd97d5e0179177c7ce66923b"
-    },
-    {
-      "path": "deploy/systemd/weather-atomic-probability-passport.timer",
-      "sha256": "4d1f7395b1cdd0605ccbf330a2528c41ebf32990c9577d6c499968314cf8ccaa"
-    },
-    {
-      "path": "deploy/systemd/weather-b06-source-lag-shadow.timer",
-      "sha256": "728f48da580239224b3795f7fc49a9e0e75eb773aff3c664c5f8516816964865"
-    },
-    {
-      "path": "deploy/systemd/weather-compact-portfolio-execution-shadow.timer",
-      "sha256": "d7b5ca1ba3da5a7b7998d951c4116f48470dd473f9ebc8e8372fe509bfe49ef6"
-    },
-    {
-      "path": "deploy/systemd/weather-degree-transition-v10-shadow.timer",
-      "sha256": "ac95cc450ac9f98c0cc04decd8dee50bde03848b34acb82651dda991bfaecce4"
-    },
-    {
-      "path": "deploy/systemd/weather-journal-archive.service",
-      "sha256": "66f7d6145ebf3ef2e8f3804531406cedca85b9849bf7394d44e3ef1ac209d0e0"
-    },
-    {
-      "path": "deploy/systemd/weather-journal-archive.timer",
-      "sha256": "32753600244a090a34badc81c40a8471f0a75c4ca19211eb42ae751a04d7f93b"
-    },
-    {
-      "path": "deploy/systemd/weather-next-degree-limit-entry-shadow.timer",
-      "sha256": "95adabf4f1db637f72c83c40e2afbd1630d60ec284cbdd88379a74f7b09816c1"
-    },
-    {
-      "path": "deploy/systemd/weather-operator-paper-portfolio-v1.service",
-      "sha256": "0d3eb893262a496c4ef075c425b03e24c5d576993914b693edf8fd155feb5a0c"
-    },
-    {
-      "path": "deploy/systemd/weather-paper-operator-digest.service",
-      "sha256": "af46f0734fe6d5114f72e941d1b33b04a3e5b1d52ad737fab6f42e6c1dc9b3c7"
-    },
-    {
-      "path": "deploy/systemd/weather-paper-operator-digest.timer",
-      "sha256": "759ca288dd30e4dddcf19b90641c61d0cb64cdedf5f72b6766d1816e2f4017b0"
-    },
-    {
-      "path": "deploy/systemd/weather-peak-timing-shadow.service",
-      "sha256": "c85c8f776724e6cf2f3f642aca19d09d6ce2b9ce20d8e71a3519eed67e6a0e5a"
-    },
-    {
-      "path": "deploy/systemd/weather-source-aligned-v12-forward-score.timer",
-      "sha256": "2c97e31634fdf8279683c66d6af47ab2c59624723522766157bbf360ecb30556"
-    },
-    {
-      "path": "deploy/systemd/weather-station-max-jump-atomic-v1.path",
-      "sha256": "86e4f924a07cd7d6bd2b672577102cb7e51e1ddda45d1b18fe6ecf0d5d57e933"
-    },
-    {
-      "path": "deploy/systemd/weather-station-max-jump-atomic-v1.service",
-      "sha256": "fa13ecad20eb843c73fd61573e61aa29b184d5179384ef1409a909ae42064722"
-    },
-    {
-      "path": "deploy/systemd/weather-station-max-jump-forward-cohort-v1.path",
-      "sha256": "e1370972b5dc6b821689da9851b30581304f63d9ded456c19d4703ea1afe8c3f"
-    },
-    {
-      "path": "deploy/systemd/weather-station-max-jump-forward-cohort-v1.service",
-      "sha256": "3e1e44cb68a96fb04bc6b5fbbb9e997dc0d67273ae4762fceb7ae9cbbb7e2a4c"
-    },
-    {
-      "path": "deploy/systemd/weather-station-max-jump-forward-cohort-v1.timer",
-      "sha256": "cb844b8d7b12b46d0ee76094c84e3b3ff93f4100f6851579ae40b08932857401"
-    },
-    {
-      "path": "deploy/systemd/weather-station-jump-transition-lifecycle-v1.path",
-      "sha256": "a95533f37f546e3cdeb18e0c26d1092da701456824635eb9d1db651c64ac66f1"
-    },
-    {
-      "path": "deploy/systemd/weather-station-jump-transition-lifecycle-v1.service",
-      "sha256": "326b32da1cc216b84cd304f6705613347e17b612856f3e2642b2938a94582087"
-    },
-    {
-      "path": "deploy/systemd/weather-station-jump-transition-lifecycle-v1.timer",
-      "sha256": "1b1f5b7651a93eae7d2a1b5ae9f72378665f7077c045a35ec7331b66fa3257e2"
+      "path": "deploy/systemd/weather-airport-degree-transition-shadow-v1.timer",
+      "sha256": "f3cf67ecb441b795d899a91d82e7e1d42af63a187ac29e0ab14508f94bb72037"
     },
     {
       "path": "deploy/systemd/weather-architecture-repair-shadow-v1.path",
@@ -221,64 +521,326 @@
       "sha256": "89d6de6d2b8c1933714b102b051f68c35231412e468a89f529c6a66b27b1ca4c"
     },
     {
-      "path": "deploy/systemd/weather-reached-vs-next-calibration-shadow-v1.path",
-      "sha256": "16912b03a2b96f8b99caccadaeafa4dbad9c750da0e66a661d27625d011465ef"
+      "path": "deploy/systemd/weather-atomic-probability-passport.service",
+      "sha256": "beadea5e3dca97e1ec250002cb98a72dbc1b29cbf920bda9ad6df44eb8460dfb"
     },
     {
-      "path": "deploy/systemd/weather-reached-vs-next-calibration-shadow-v1.service",
-      "sha256": "0e8bc050ae23b5e4d244aeb11e9036936ec5f4f7b0aa404c54963070b67d7de2"
+      "path": "deploy/systemd/weather-atomic-probability-passport.timer",
+      "sha256": "4d1f7395b1cdd0605ccbf330a2528c41ebf32990c9577d6c499968314cf8ccaa"
     },
     {
-      "path": "deploy/systemd/weather-reached-vs-next-calibration-shadow-v1.timer",
-      "sha256": "0abaa3b37dd50343b09965dba7b18027c39686f3950768795ea92f0cf5b8c2b4"
+      "path": "deploy/systemd/weather-aviation-enrichment-shadow.service",
+      "sha256": "c9636905e62543726ad66b63375446a38df077e3f69cac6d930fe742da5c84cc"
     },
     {
-      "path": "deploy/systemd/weather-portfolio-repair-shadow-v1.path",
-      "sha256": "f92e79dc0b042736154b4995b215bdb61ea89c135ada52b005a0c480bde3456d"
+      "path": "deploy/systemd/weather-aviation-enrichment-shadow.timer",
+      "sha256": "ed7ae4d7b0ecceb91522ac3bba046840317b9626765c0997ab72cf1f919bc5f5"
     },
     {
-      "path": "deploy/systemd/weather-portfolio-repair-shadow-v1.service",
-      "sha256": "3aea2179e82313d6f0ac329627cdd8498716d93dd8cfc64573b2f793c777f96f"
+      "path": "deploy/systemd/weather-aviation-physics-shadow-himawari.conf",
+      "sha256": "f377ab7832d079b716f26b1d2256ab6d11b69d74b6470b8decfa1428bd33eade"
     },
     {
-      "path": "deploy/systemd/weather-portfolio-repair-shadow-v1.timer",
-      "sha256": "c79b58b9b8c31ec18c95e5a4473221d83f0901042f8b6752fc673f4ee8a37326"
+      "path": "deploy/systemd/weather-aviation-physics-shadow.service",
+      "sha256": "852fc313eb070a14497a9703f8a08eb823210cfa99f803e4571100855ecd3d6b"
     },
     {
-      "path": "deploy/systemd/weather-source-authority-audit-v1.path",
-      "sha256": "2ebba6439691838fc792d06f1a92e994114c91bac5f7aa794aae53d4d5ca9876"
+      "path": "deploy/systemd/weather-aviation-physics-shadow.timer",
+      "sha256": "58c3bcae60746a466124f24d4ec6605c59cae727ad35b767063d1cbd23609484"
     },
     {
-      "path": "deploy/systemd/weather-source-authority-audit-v1.service",
-      "sha256": "b773ce0af6fd912f56f39ae4e471c9f24e9d2e50521944197027e165f9958ab7"
+      "path": "deploy/systemd/weather-b06-source-lag-shadow.timer",
+      "sha256": "728f48da580239224b3795f7fc49a9e0e75eb773aff3c664c5f8516816964865"
     },
     {
-      "path": "deploy/systemd/weather-source-authority-audit-v1.timer",
-      "sha256": "f82e06e3e52a7261c44a51fc2c38272650d6975830b3051964cad55828cadb8a"
+      "path": "deploy/systemd/weather-canonical-event-ledger-v1.path",
+      "sha256": "4635a983d05727cdfb3e9097487538a7885cfbbd66b69d8a873e69749c405828"
     },
     {
-      "path": "deploy/systemd/weather-reprice-strategy-lab-v1.path",
-      "sha256": "bd7928dff19523c64e639901d431b466725e7ce8f780ed034003e4243d51715f"
+      "path": "deploy/systemd/weather-canonical-event-ledger-v1.service",
+      "sha256": "a21526e0a1673cb8ec4423ce608ae67fc4347671acf90bef107da33480e504de"
     },
     {
-      "path": "deploy/systemd/weather-reprice-strategy-lab-v1.service",
-      "sha256": "449278154d569111373cd3a107fc1da866726346783faa64a2fdf7a4021cd7ed"
+      "path": "deploy/systemd/weather-canonical-event-ledger-v1.timer",
+      "sha256": "66c5ffa0adef229a2b77ccb82879db43c0af088b99810d92ffa41e3521bcbc4d"
     },
     {
-      "path": "deploy/systemd/weather-reprice-strategy-lab-v1.timer",
-      "sha256": "ef33ca5bf4f533afb5427263cbe80e8c0b170c23320ff7c5aaa8c565a351cba3"
+      "path": "deploy/systemd/weather-causal-candidates.timer",
+      "sha256": "52ac0059220b05edf978ca82de5b614b765339c14d0d8a32781acb6db4b0857e"
     },
     {
-      "path": "deploy/systemd/weather-reprice-selector-v2.path",
-      "sha256": "34c10b84b06fb5b366c1d8c15e4e9102cd57fab38c0fd2a83a7be8becca6c3cc"
+      "path": "deploy/systemd/weather-causal-transaction-orchestrator-v1.path",
+      "sha256": "308488f65a4c7097b7f32978db6d4d6594818bab06087bee5ef56e5f99e2c738"
     },
     {
-      "path": "deploy/systemd/weather-reprice-selector-v2.service",
-      "sha256": "5d0f4ab154b7c5e654458c95a39a2682b9b473bf15b4d9860d152c6b6b7842e1"
+      "path": "deploy/systemd/weather-causal-transaction-orchestrator-v1.service",
+      "sha256": "ddbcbb3c8ab73a5cebdfaa5f7f9ec24862f08709088ccccead0608a9b66c5a5d"
     },
     {
-      "path": "deploy/systemd/weather-reprice-selector-v2.timer",
-      "sha256": "d4c75eb8a5d2a84697124c7f6cacfba945936b31d1523a3e07f602bc935f5cb8"
+      "path": "deploy/systemd/weather-causal-transaction-orchestrator-v1.timer",
+      "sha256": "f06d956f2d3f23cbfdabb08675ace2f2afce844206c5761e1f7bb846cfa95142"
+    },
+    {
+      "path": "deploy/systemd/weather-city-dna-forward-triplet-v1.service",
+      "sha256": "220d4a37c87a0b8d0f9b20ca74a8404228356e05916a6cad503dab95c0b505ca"
+    },
+    {
+      "path": "deploy/systemd/weather-city-dna-forward-triplet-v1.timer",
+      "sha256": "44e5a0734faeeac785e04a3d648bc3fe8f54d31aa1d01a67802e51591d12aebd"
+    },
+    {
+      "path": "deploy/systemd/weather-city-learning-board.path",
+      "sha256": "4fd80955f1a46521c590ec3affbc08b0266b6e4e348d527307fe2993c8e35927"
+    },
+    {
+      "path": "deploy/systemd/weather-city-learning-board.service",
+      "sha256": "8f57004f126f93bda3e915de438d82ad3c6a5786482f24f15d4dffe4614db827"
+    },
+    {
+      "path": "deploy/systemd/weather-city-passport-v2.path",
+      "sha256": "8d63e26c11515cb5260e3820cb2429840471ef07182aeae4fc2b3f0f73c88dc4"
+    },
+    {
+      "path": "deploy/systemd/weather-city-passport-v2.service",
+      "sha256": "d5b58f677190e1c2835d8f83cf6aa63633688fda1f8f05f0ff3cca4851cb54a2"
+    },
+    {
+      "path": "deploy/systemd/weather-city-passport-v2.timer",
+      "sha256": "87cabe74fb6eaf0530281be395de162b26db95da5f85b17cc14664a1127125f1"
+    },
+    {
+      "path": "deploy/systemd/weather-compact-portfolio-execution-shadow.timer",
+      "sha256": "d7b5ca1ba3da5a7b7998d951c4116f48470dd473f9ebc8e8372fe509bfe49ef6"
+    },
+    {
+      "path": "deploy/systemd/weather-compact-strategy-portfolio-shadow.timer",
+      "sha256": "7a1f7eb2fa65c0b12c41684d8763bcdda7f6f7de3742a92fe0b120018a62607e"
+    },
+    {
+      "path": "deploy/systemd/weather-confirmed-rotation-cycle6-v1.path",
+      "sha256": "362ee6485a4d7afad6524fa777d138d6a76ce8260a462758d8faf1e7e456f9f3"
+    },
+    {
+      "path": "deploy/systemd/weather-confirmed-rotation-cycle6-v1.service",
+      "sha256": "55375e112e3a6cec94a77c8477dcff1cc784f801b4c0114ac14ec49a079db344"
+    },
+    {
+      "path": "deploy/systemd/weather-confirmed-rotation-cycle6-v1.timer",
+      "sha256": "b03e768035791c8980b7e286966506bb7f0be1afe2908c26b3a948740aeb4477"
+    },
+    {
+      "path": "deploy/systemd/weather-confirmed-transition-cycle6-immediate-tp-v1.path",
+      "sha256": "83eece96e116461ffac43ad7d02f2a2fabe87e041345ebb607608b59c49921ca"
+    },
+    {
+      "path": "deploy/systemd/weather-confirmed-transition-cycle6-immediate-tp-v1.service",
+      "sha256": "fab2deea079d68c108abf9b4fd12eed49e5a48086d855d58b0f4206e99414e98"
+    },
+    {
+      "path": "deploy/systemd/weather-confirmed-transition-cycle6-immediate-tp-v1.timer",
+      "sha256": "892751e5562207452e14af3414fd9f8bed79176f79dff169918354af0bf588cc"
+    },
+    {
+      "path": "deploy/systemd/weather-confirmed-transition-cycle6-v1.path",
+      "sha256": "bad96456c71c2fbe7edf735f33f452698984fb6b46f302cd14f260b6d2d5626a"
+    },
+    {
+      "path": "deploy/systemd/weather-confirmed-transition-cycle6-v1.service",
+      "sha256": "583f8b96d4367be5170745288829fa40ca6c00dd60f736f6083ce8ba38301e6e"
+    },
+    {
+      "path": "deploy/systemd/weather-confirmed-transition-cycle6-v1.timer",
+      "sha256": "4cb887c5d5122f36aebe7828205a4a3863bd341e9852e4d6c25dc4611019bfba"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-accounting-shadow.service",
+      "sha256": "81820719d3977385844920286f6d7a3f5f6f181fb01513df6718aa7107170932"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-accounting-shadow.timer",
+      "sha256": "2f37dcfa28fea6f863b09eb2a7658b07028e8b26ba0b1f82938a39b1460109aa"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-prospective-shadow.service",
+      "sha256": "eeb770238c74d3a220e38397eba51ccac4558407b568f713e77055d6462faaa9"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-prospective-shadow.timer",
+      "sha256": "67914370490e8c393538f46e253c8a6e05dbb415b717bb6b776e1562bab2e0a4"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-reconciliation-shadow.service",
+      "sha256": "b07cb5892edc2a0a1fd38b475637cf7c6d62c3c1301fe079d7a2052d849574a4"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-reconciliation-shadow.timer",
+      "sha256": "0cef1d5c08f213d4241c6ed44958a8d4dcfef9ef1a6be70412fb88d259faf4f6"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-settlement-shadow.service",
+      "sha256": "d159d5397e530b51680d4f493dfaf2f5b31a82bede8c741c2d8acd3b50ce7a90"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-settlement-shadow.timer",
+      "sha256": "552c239bd08675788784a47a2adbc252af6b088110cdfe9b35b56b9c0bf2cdab"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-v10-forward.service",
+      "sha256": "b23e32a51594192a75de4707952f52ec9c12e43aa5dc892f254841e70302cbd9"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-v10-forward.timer",
+      "sha256": "0ea8337bc5a92760aba025405543d339043b755fa56eed5ce23b238a19b9eed8"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-v10-shadow.service",
+      "sha256": "3498ad05e9a96fc56b34fc5f48e230f7c8d594c9539eaf2d2ffd8ef0bb929c24"
+    },
+    {
+      "path": "deploy/systemd/weather-degree-transition-v10-shadow.timer",
+      "sha256": "ac95cc450ac9f98c0cc04decd8dee50bde03848b34acb82651dda991bfaecce4"
+    },
+    {
+      "path": "deploy/systemd/weather-early-double-boundary-heat-shadow-v1.path",
+      "sha256": "fc44616705ce1211d955eb41ac0f1f483ab90b24e52c54f94556b276392ffda3"
+    },
+    {
+      "path": "deploy/systemd/weather-early-double-boundary-heat-shadow-v1.service",
+      "sha256": "9d6c50517d00e2b90619705529cfc8d3a44b94a9c73e232f6623a2b55ac147da"
+    },
+    {
+      "path": "deploy/systemd/weather-early-double-boundary-heat-shadow-v1.timer",
+      "sha256": "01b532759340e0a1a62bad97ba3dc1f18000ddb064bcb34c3e8f8a03763f99c6"
+    },
+    {
+      "path": "deploy/systemd/weather-early-inertia-causal-shadow-v1.path",
+      "sha256": "9ef3ac0152477cda83ad5b4aa36269604ceb694885766be02ec65de213e250ef"
+    },
+    {
+      "path": "deploy/systemd/weather-early-inertia-causal-shadow-v1.service",
+      "sha256": "6ddada04da199b92912c5221576269f53f9baaf75bcd9e6620948d975daeb237"
+    },
+    {
+      "path": "deploy/systemd/weather-early-inertia-causal-shadow-v1.timer",
+      "sha256": "7b6120e4d0ce77fb53f3ed2e8ff1821314ad0f32369f725bfb7a02b027361167"
+    },
+    {
+      "path": "deploy/systemd/weather-early-tail-value-shadow-v1.service",
+      "sha256": "70025611c1a741d48e56a8fa50e26864ab6a6d939fd615dd07885d3bf8f8092d"
+    },
+    {
+      "path": "deploy/systemd/weather-early-tail-value-shadow-v1.timer",
+      "sha256": "2cf90e95fbd83a60d99c32be3734582e0bd368cf550eb0942ad07650aab77809"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-remote-pull-v1.service",
+      "path": "deploy/systemd/weather-edge-lab-remote-pull-v1.service",
+      "sha256": "7c43c968d79e9be9383532d49d031ea77bd6c30b3c721698ddd23cdd2a5f4d99"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-remote-pull-v1.timer",
+      "path": "deploy/systemd/weather-edge-lab-remote-pull-v1.timer",
+      "sha256": "ef2edca630eaf6d48054b8322261bf8450aaf9c97c1e38e83c77f58792948548"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-remote-request-v1.service",
+      "path": "deploy/systemd/weather-edge-lab-remote-request-v1.service",
+      "sha256": "0a4284635d62e7a687936de885d35db932f3fd391e9a035fb9ab705953f322f7"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-remote-request-v1.timer",
+      "path": "deploy/systemd/weather-edge-lab-remote-request-v1.timer",
+      "sha256": "21ee9583a0367944c4dd2109fee2869e57e4adade91e0d24cf4f9d2b356913c5"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-edge-lab-remote-staging-v1.conf",
+      "path": "deploy/tmpfiles.d/weather-edge-lab-remote-staging-v1.conf",
+      "sha256": "995e612c09e39e20a143671306cbafb87cf82dd162e09ac755ff43f0ab1a960f"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-lead-remote-pull-v1.service",
+      "path": "deploy/systemd/weather-source-lead-remote-pull-v1.service",
+      "sha256": "16cf52e12a99202cb406bea105fea4dca73b2a247c49e13e5ef19358349d5f42"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-lead-remote-pull-v1.timer",
+      "path": "deploy/systemd/weather-source-lead-remote-pull-v1.timer",
+      "sha256": "d912e9254300816b9ed2edf027db4f424f9638d0a1e062cf2b8321b455f3d9b0"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-lead-remote-request-v1.service",
+      "path": "deploy/systemd/weather-source-lead-remote-request-v1.service",
+      "sha256": "5c0eb8f24cf5aba34682770459f545cd58500ee2b85cefeb2e7889e267cef713"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-lead-remote-request-v1.timer",
+      "path": "deploy/systemd/weather-source-lead-remote-request-v1.timer",
+      "sha256": "fbb57a412ab61661259dea88b81adf68a23f2b298ca45875becba60b49fe724f"
+    },
+    {
+      "installed_path": "/etc/tmpfiles.d/weather-source-lead-remote-staging-v1.conf",
+      "path": "deploy/tmpfiles.d/weather-source-lead-remote-staging-v1.conf",
+      "sha256": "49604875f76a2ed5e865c17f5c37da1fbfb982e00848d087890919d85b7b1982"
+    },
+    {
+      "path": "deploy/systemd/weather-edge-lab.timer",
+      "sha256": "e8008357b314be8a3c77fd3ab34762787aff351a6ccb1e7ad60bb2b0c40de812"
+    },
+    {
+      "path": "deploy/systemd/weather-edge-receipt-v1.path",
+      "sha256": "2a772a88adbc13bcfc303f53ab43f9bbb224bfefaaa233cf9562c539867749c3"
+    },
+    {
+      "path": "deploy/systemd/weather-edge-receipt-v1.service",
+      "sha256": "43bf0cf66767b112c6ed2c9ae9039f2578b8f303ac935946edcd9b3283ca6660"
+    },
+    {
+      "path": "deploy/systemd/weather-edge-receipt-v1.timer",
+      "sha256": "81f9180d5946cc122b69f08105d6acac7545c21a7d5bb78bf0689c623725e288"
+    },
+    {
+      "path": "deploy/systemd/weather-event-shadow.service",
+      "sha256": "623920d934d12ef3ee2bee96c3026f532db2705c6f0cbe8ae7f72975748202c9"
+    },
+    {
+      "path": "deploy/systemd/weather-event-shadow.timer",
+      "sha256": "5f69579dffeed01c4635f045120e5d03cd1f7e2fa669e391a4607f65d5519d1a"
+    },
+    {
+      "path": "deploy/systemd/weather-exact-bucket-boundary-remaining-heat-v1.path",
+      "sha256": "59ff23d70652fe6837f3ab1605357b040e4a196dd48bb144fd5704effaac0c8b"
+    },
+    {
+      "path": "deploy/systemd/weather-exact-bucket-boundary-remaining-heat-v1.service",
+      "sha256": "1c89fa6b888b394065a438d3df56f80a09d003caf392e8d20b9ab032bac5afdb"
+    },
+    {
+      "path": "deploy/systemd/weather-exact-bucket-boundary-remaining-heat-v1.timer",
+      "sha256": "49fa30a54a973ce694a7498dde9d5c5f5efe084b8eea7ac79493dd937379e43e"
+    },
+    {
+      "path": "deploy/systemd/weather-exact-next-degree-cycle5-evidence-v2.path",
+      "sha256": "cb219ab4c5bb093d56eb8305ceeb8d6faa9aa8bcdd0bdfec181f13408d97fce8"
+    },
+    {
+      "path": "deploy/systemd/weather-exact-next-degree-cycle5-evidence-v2.service",
+      "sha256": "c9c6325b19309a80ef9b97b796d7462254b41166b9a3229aefce6fa8070014f0"
+    },
+    {
+      "path": "deploy/systemd/weather-exact-next-degree-cycle5-evidence-v2.timer",
+      "sha256": "d772db4729c3d02b8b179ed05339418579cfc15d0bd0b97ea4d13c109881b6c5"
+    },
+    {
+      "path": "deploy/systemd/weather-exact-next-degree-cycle5.path",
+      "sha256": "8db528c1a13546a638ee148a228f0bdad1e29a08daedfda4f613f8a6df8d7232"
+    },
+    {
+      "path": "deploy/systemd/weather-exact-next-degree-cycle5.service",
+      "sha256": "14d015490003ff9ff8fbbc44964ca9f260410a748001257149beae0df2e2c42d"
+    },
+    {
+      "path": "deploy/systemd/weather-exact-next-degree-cycle5.timer",
+      "sha256": "3fc282f4cc6f0185ff7820fbfa3001fcce81c0b1b5d3c29118871d2842b793ae"
     },
     {
       "path": "deploy/systemd/weather-execution-entry-lab-v1.path",
@@ -293,12 +855,540 @@
       "sha256": "986c8a49df60da0ab3e2ef96d1551d91523c3dad146f347d605afeae84ea23bd"
     },
     {
-      "path": "deploy/systemd/weather-weatherbuck-early-paper.timer",
-      "sha256": "fb90770fd8d70fae089424b0b5a14aa5bebaffb9d8b10b83f4adb636e3cc1ee6"
+      "path": "deploy/systemd/weather-executor-state-pull.service",
+      "sha256": "34c6246e110f5cbec312b3fa8063128d7b29a989cc951ccc7bb59dd3410298ce"
+    },
+    {
+      "path": "deploy/systemd/weather-executor-state-pull.timer",
+      "sha256": "9d898a248cbbf9506fca9f1bce37a5a0fb8504dccacbf0d4d6a2cbefc567828e"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-forward-v1.path",
+      "sha256": "45585fcab3486ceb643a2cf325c7d80f37bc046d63af8ae6f67fdec72059303e"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-forward-v1.service",
+      "sha256": "ce42170464586c427984f7e9bf8c0fa96fc5e9cdcc77ac44117b06520feba658"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-forward-v1.timer",
+      "sha256": "6cff4cf27ed38df5ef58523397c8d3acd3e82b3bda26273e3245644be922c0d8"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-v1.path",
+      "sha256": "5e992585ad3e40cd2f20fc946337bdf52973608a222da2f076b691b63b216e8f"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-v1.service",
+      "sha256": "ef35d119dc9277892b584b8dcc983f4c02552ecce387d1d43e2e591505b55846"
+    },
+    {
+      "path": "deploy/systemd/weather-fast-causal-heating-v1.timer",
+      "sha256": "2546c5a4e14f12c077619f793480ec90fd73e232e107d6871152bf5d52aa138a"
+    },
+    {
+      "path": "deploy/systemd/weather-flip-paper-shadow.service",
+      "sha256": "d2fa4bf1de5ca9727a73a85b46b0f1edfee62aa3686ce3812356d6ea95b6d677"
+    },
+    {
+      "path": "deploy/systemd/weather-flip-paper-shadow.timer",
+      "sha256": "15d48ec601815ef03224f47f20be0eeff2ad8b8f781ddb0310ced7146b1d0af7"
+    },
+    {
+      "path": "deploy/systemd/weather-generic-invalidated-target-reopen-v1.service",
+      "sha256": "8a30c70bbfdecd022995a7f987dd8188f95fdf4a4150af3c20745352705eb364"
+    },
+    {
+      "path": "deploy/systemd/weather-generic-invalidated-target-reopen-v1.timer",
+      "sha256": "0a12be726a314def4cdd9b57e9fc9904f824e5d97ba70c9efd26c1d7f149b758"
+    },
+    {
+      "path": "deploy/systemd/weather-himawari-cloud-shadow.service",
+      "sha256": "c355e04a424295b32908b2117754645c403a453012cbf69d6a7ffe8e9f4ff4a8"
+    },
+    {
+      "path": "deploy/systemd/weather-himawari-cloud-shadow.timer",
+      "sha256": "abd69aa9c82310465d5928bfffa675c6f6669dd997001ee1436a4fa2457c4531"
+    },
+    {
+      "path": "deploy/systemd/weather-hko-transition-replacement-paper-v1.service",
+      "sha256": "be0cdf8253c0ac6bde28d6a03aee6624cc163a9244497b3ad6297b62eaf08ae7"
+    },
+    {
+      "path": "deploy/systemd/weather-hko-transition-replacement-paper-v1.timer",
+      "sha256": "0a079bc195ef26efcfb4e1689f7838aa038abcf5c1bfcfa593a356eb3d5484c7"
+    },
+    {
+      "path": "deploy/systemd/weather-hunt-healthcheck.service.d/70-paper-evidence-warning-only.conf",
+      "sha256": "b6ae0a5c3daae94a2414c14fba0ee7498569683d0e24bef621a2b7e0d9a95372"
+    },
+    {
+      "path": "deploy/systemd/weather-hunt-recover.service",
+      "sha256": "105b0dbf70d5b08503a585235a524d6ea05aa7c08e940b6ba2f28da061b3e0d6"
+    },
+    {
+      "path": "deploy/systemd/weather-hunt.service",
+      "sha256": "d36d01a5ac21983518efba54c06aa6f07c5d0c0ad409564429ac31d804915a2e"
+    },
+    {
+      "path": "deploy/systemd/weather-journal-archive.service",
+      "sha256": "7aa891fcbc558c8f1958f99c2bc9199194a5c06957e4fa820f6b228e59865cb4"
+    },
+    {
+      "path": "deploy/systemd/weather-journal-archive.timer",
+      "sha256": "c1b4ccc51f676a06e7afd61b330d5ce9ef2cb5fb1429850893a89d983e03deb5"
+    },
+    {
+      "path": "deploy/systemd/weather-marine-context-shadow.service",
+      "sha256": "58bc2c71313ec655887b92e31076df53da3ac8615dd14c693ab06068f5a4d772"
+    },
+    {
+      "path": "deploy/systemd/weather-marine-context-shadow.timer",
+      "sha256": "a0220db8845b2c3231838d60d2b74066b067ff72b984fec1919837e958f59028"
+    },
+    {
+      "path": "deploy/systemd/weather-missed-opportunity-shadow.service",
+      "sha256": "d8fa5b385a0bc2bc690097b873e1b916e68c09c731de0d34fae9959827517db1"
+    },
+    {
+      "path": "deploy/systemd/weather-missed-opportunity-shadow.timer",
+      "sha256": "fe014c704492e360be2f9f4f0ccbdf1f70f6b7bfc4d8688c11e85f5eb598b1a0"
+    },
+    {
+      "path": "deploy/systemd/weather-new-tech-ensemble-shadow-v1.service",
+      "sha256": "70e3e1fe7a5322cb3fa11a8819158d0fcbcbc4925c73221c6221bc10791075e9"
+    },
+    {
+      "path": "deploy/systemd/weather-new-tech-ensemble-shadow-v1.timer",
+      "sha256": "aedd66331999b89dc88438081fb1abda049a3ce6a9ab2ce508137ac2119479c1"
+    },
+    {
+      "path": "deploy/systemd/weather-next-degree-limit-entry-shadow.timer",
+      "sha256": "95adabf4f1db637f72c83c40e2afbd1630d60ec284cbdd88379a74f7b09816c1"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-wrh-moscow.service",
+      "sha256": "28775271dc0cd73a6b223196dd541ff0bf066aa74c6c36a13391124c25242c3f"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-wrh-moscow.timer",
+      "sha256": "c5f022ad840e1e5097754107f67168d9b41fa4b0edc865beb23c8e347fbb0ab0"
+    },
+    {
+      "path": "deploy/systemd/weather-official-closeout-shadow.service",
+      "sha256": "f27c1fcecc4136f922b131d6f3d83c382c93b9f464a8e7d1b95dc840f6c0ba85"
+    },
+    {
+      "path": "deploy/systemd/weather-official-closeout-shadow.timer",
+      "sha256": "ef99b1f0084197093d62e9e2a9dce4963a1918cb951b5d076e5fad9b8d19618d"
+    },
+    {
+      "path": "deploy/systemd/weather-operational-edge-shadow-v1.service",
+      "sha256": "7cab14a9c85cf0b3b19f6e699605529ad5792e53436c06431cfc251699cb7e25"
+    },
+    {
+      "path": "deploy/systemd/weather-operational-edge-shadow-v1.timer",
+      "sha256": "1c7e23043f48968000b9590729479dd6ad50c4367e6df1ad66b28979869e80d0"
+    },
+    {
+      "path": "deploy/systemd/weather-operator-paper-portfolio-v1.service",
+      "sha256": "0d3eb893262a496c4ef075c425b03e24c5d576993914b693edf8fd155feb5a0c"
+    },
+    {
+      "path": "deploy/systemd/weather-opportunity-lifecycle-v1.path",
+      "sha256": "9eeb293c08d9fab3f21bbea60c24dc930ada3459124ab411ed9d2991bb14b139"
+    },
+    {
+      "path": "deploy/systemd/weather-opportunity-lifecycle-v1.service",
+      "sha256": "aba076f4b2d0a44c305030fe0ce95b3da9aa637eb784c46a207ca4d4ad0dc243"
+    },
+    {
+      "path": "deploy/systemd/weather-opportunity-lifecycle-v1.timer",
+      "sha256": "a380ea171d8069382bc4ae3f64f3bacfcb472ef1ac364b8c35c2dde829358685"
+    },
+    {
+      "path": "deploy/systemd/weather-pair-settlement-refresh-shadow.service",
+      "sha256": "d8738bd99441ba9798d102d4c2bb88de5711774209721411993e62d82aa375e0"
+    },
+    {
+      "path": "deploy/systemd/weather-pair-settlement-refresh-shadow.timer",
+      "sha256": "c2c14d02e1b7409a3e980d162f2982ceada5e6fc81921ffce00950f8cd663fbf"
+    },
+    {
+      "path": "deploy/systemd/weather-paper-evidence-health.service",
+      "sha256": "d4cd844d9db2555e0583f31c9d431df64b2da96b665db52b6040cefc6aa4d94e"
+    },
+    {
+      "path": "deploy/systemd/weather-paper-evidence-health.timer",
+      "sha256": "a1c7a775c89d3f53198d77bbc6a4032e1f7a6b837b09b2a284e4963faa5693c7"
+    },
+    {
+      "path": "deploy/systemd/weather-paper-exposure-conflict-gate-v1.path",
+      "sha256": "adfd5dcc4ac81053cfef28394265e40ab5986d585cefbb7b1ac1c782894c4a66"
+    },
+    {
+      "path": "deploy/systemd/weather-paper-exposure-conflict-gate-v1.service",
+      "sha256": "29b047920c999b3098e91237cc50ae2c027b068d6c0308f749c48f963bc6e286"
+    },
+    {
+      "path": "deploy/systemd/weather-paper-exposure-conflict-gate-v1.timer",
+      "sha256": "b9f9a84c44add7b8443dc1e7023055e776f7583706c02a6792e650c88dad88ff"
+    },
+    {
+      "path": "deploy/systemd/weather-paper-operator-digest.service",
+      "sha256": "af46f0734fe6d5114f72e941d1b33b04a3e5b1d52ad737fab6f42e6c1dc9b3c7"
+    },
+    {
+      "path": "deploy/systemd/weather-paper-operator-digest.timer",
+      "sha256": "759ca288dd30e4dddcf19b90641c61d0cb64cdedf5f72b6766d1816e2f4017b0"
+    },
+    {
+      "path": "deploy/systemd/weather-peak-timing-shadow.service",
+      "sha256": "c85c8f776724e6cf2f3f642aca19d09d6ce2b9ce20d8e71a3519eed67e6a0e5a"
+    },
+    {
+      "path": "deploy/systemd/weather-peak-timing-shadow.timer",
+      "sha256": "90da95401bd6bf17542020b13c271de5fee7ce6b58a59e349ae6cedae50a4a8b"
+    },
+    {
+      "path": "deploy/systemd/weather-polymeteo-stabilization-freeze-v1.service",
+      "sha256": "8fb77b24102307ee2b68733d2179509216c1a9b28e510d99fef02dd1b2d381a9"
+    },
+    {
+      "path": "deploy/systemd/weather-polymeteo-stabilization-freeze-v1.timer",
+      "sha256": "82e4e1c6f52dcc901d44cf4f0a7257172e25106a72cb5aa788e4b2e6d80fbdf0"
+    },
+    {
+      "path": "deploy/systemd/weather-portfolio-repair-shadow-v1.path",
+      "sha256": "f92e79dc0b042736154b4995b215bdb61ea89c135ada52b005a0c480bde3456d"
+    },
+    {
+      "path": "deploy/systemd/weather-portfolio-repair-shadow-v1.service",
+      "sha256": "3aea2179e82313d6f0ac329627cdd8498716d93dd8cfc64573b2f793c777f96f"
+    },
+    {
+      "path": "deploy/systemd/weather-portfolio-repair-shadow-v1.timer",
+      "sha256": "c79b58b9b8c31ec18c95e5a4473221d83f0901042f8b6752fc673f4ee8a37326"
+    },
+    {
+      "path": "deploy/systemd/weather-post-lock-upper-reentry-guard-shadow-v1.path",
+      "sha256": "635111f3eacf1bbdf13970870575ecbd0fc3132313554561a52462b7df75fdee"
+    },
+    {
+      "path": "deploy/systemd/weather-post-lock-upper-reentry-guard-shadow-v1.service",
+      "sha256": "1827b4fb1a896584994524dd411f17632f194b76350d7482be631aafc7ed48ed"
+    },
+    {
+      "path": "deploy/systemd/weather-post-lock-upper-reentry-guard-shadow-v1.timer",
+      "sha256": "55d7575b8bcafae3748e1e93f30c5014a4c6df902b8381bb93d3bdc4a7792855"
+    },
+    {
+      "path": "deploy/systemd/weather-post-peak-upper-no-timing-price-v1.service",
+      "sha256": "cbfde72c7c60435b44986aafb0868786e3635e2cd8074d9c4e6b61f32265f1a9"
+    },
+    {
+      "path": "deploy/systemd/weather-post-peak-upper-no-timing-price-v1.timer",
+      "sha256": "59af194c0eb8aaa18319769a238d3ec6a2f513ad150ff6add9e42c154bc9ebb8"
+    },
+    {
+      "path": "deploy/systemd/weather-post-peak-upper-no-v11-forward.service",
+      "sha256": "02209cfeb5236e66249d3aa9e3b1915288c2fdaaabd8d84e2c45ae86b9030d8a"
+    },
+    {
+      "path": "deploy/systemd/weather-post-peak-upper-no-v11-forward.timer",
+      "sha256": "32d3cb4c0c5f0a80423c57e7d86732227b0694a31b42cff0ae6bf5672c537e23"
+    },
+    {
+      "path": "deploy/systemd/weather-post-peak-upper-no-v11-shadow.service",
+      "sha256": "b39326e17c63baba4cb0ea81020f2412692f19b5a98506611833e8b71c9e3ca1"
+    },
+    {
+      "path": "deploy/systemd/weather-post-peak-upper-no-v11-shadow.timer",
+      "sha256": "a62482c29cc7a1b4bbcdca72f2bf8b9a3954529105aff6fcc434ae21763f24e4"
+    },
+    {
+      "path": "deploy/systemd/weather-pre-reached-next-degree-flip-shadow-v1.path",
+      "sha256": "2b58ff482b692f4a76cf80c74ec2066df6db4ad0595cb125bcbe8fbfda321c84"
+    },
+    {
+      "path": "deploy/systemd/weather-pre-reached-next-degree-flip-shadow-v1.service",
+      "sha256": "45a442531a316c8f8e33e50d5ae0bfd5b733dfda527007ed57a44afce5d8ef8b"
+    },
+    {
+      "path": "deploy/systemd/weather-pre-reached-next-degree-flip-shadow-v1.timer",
+      "sha256": "fd440a92951351c12b5978f63aa661eb94f4b4604b3288f465baeee0ffdacf0a"
+    },
+    {
+      "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v1.path",
+      "sha256": "aaffb3f6d905ce4f4e0120afd0fbad0644172f7a41feb945d664b12845cee862"
+    },
+    {
+      "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v1.service",
+      "sha256": "a95f742b8b0a8fa4bf06debc10b833279aaab52dc06bd5ab61d5d1eb4ba58749"
+    },
+    {
+      "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v1.timer",
+      "sha256": "63266099e9492620bc32f6f132717cef895ec0ea416da1d040645d559792ae28"
+    },
+    {
+      "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v2.path",
+      "sha256": "e27f66d475297810bdad628b9f983592b9ab358186b879d940f0c11c0261acfa"
+    },
+    {
+      "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v2.service",
+      "sha256": "45c3138667f2b3acf0725d1f5017f40061224456179d7a7c52ff6f7bd0d7819d"
+    },
+    {
+      "path": "deploy/systemd/weather-pre-rotation-market-lag-receiver-v2.timer",
+      "sha256": "62b9e6e4d0d86dacefeeb3d77a01dd0002e1d0039448384ae218703ae9bacdb1"
+    },
+    {
+      "path": "deploy/systemd/weather-price-dislocation-observer.service",
+      "sha256": "cc3eb74144e3333cf0b14fdd79b3f1ec5bda40289df01dd9de4af1e2b698ad4d"
+    },
+    {
+      "path": "deploy/systemd/weather-price-dislocation-observer.timer",
+      "sha256": "d554c5276b7cc14a29e37c0c1c563c690f326949164257d658ab34518be60594"
+    },
+    {
+      "path": "deploy/systemd/weather-product-read-model-v1.path",
+      "sha256": "3a4bd0bd7bb4ac17a906a1987a3e2aac144a4dc4632a51ccc84529208cb10a91"
+    },
+    {
+      "path": "deploy/systemd/weather-product-read-model-v1.service",
+      "sha256": "04c90f5302e35ad38c56aa582108c74d50d6869a9e97a0dded9fbcb8bd83c3f0"
+    },
+    {
+      "path": "deploy/systemd/weather-product-read-model-v1.timer",
+      "sha256": "a30c7c335aabdca3640cd208e19b8bee51dd20e960ff422cc67b3e2fb3f94cc6"
+    },
+    {
+      "path": "deploy/systemd/weather-project-paper-accounting-v1.service",
+      "sha256": "cb0fc17e35b591a7ff676d1cb773bfe9fae6025571b81654486e8fd3477451d0"
+    },
+    {
+      "path": "deploy/systemd/weather-project-paper-accounting-v1.timer",
+      "sha256": "3307b1439d6c77bf5b9900dcc22fdb4f7450655cf067ffee28da64d2a122ddd5"
+    },
+    {
+      "path": "deploy/systemd/weather-reached-vs-next-calibration-shadow-v1.path",
+      "sha256": "16912b03a2b96f8b99caccadaeafa4dbad9c750da0e66a661d27625d011465ef"
+    },
+    {
+      "path": "deploy/systemd/weather-reached-vs-next-calibration-shadow-v1.service",
+      "sha256": "0e8bc050ae23b5e4d244aeb11e9036936ec5f4f7b0aa404c54963070b67d7de2"
+    },
+    {
+      "path": "deploy/systemd/weather-reached-vs-next-calibration-shadow-v1.timer",
+      "sha256": "0abaa3b37dd50343b09965dba7b18027c39686f3950768795ea92f0cf5b8c2b4"
+    },
+    {
+      "path": "deploy/systemd/weather-regional-model-lab.service",
+      "sha256": "a4e0c7bbe4a158b0a4883832fd221e1046a125b66b114a6c39740235c8c84900"
+    },
+    {
+      "path": "deploy/systemd/weather-reprice-selector-v2.path",
+      "sha256": "34c10b84b06fb5b366c1d8c15e4e9102cd57fab38c0fd2a83a7be8becca6c3cc"
+    },
+    {
+      "path": "deploy/systemd/weather-reprice-selector-v2.service",
+      "sha256": "5d0f4ab154b7c5e654458c95a39a2682b9b473bf15b4d9860d152c6b6b7842e1"
+    },
+    {
+      "path": "deploy/systemd/weather-reprice-selector-v2.timer",
+      "sha256": "d4c75eb8a5d2a84697124c7f6cacfba945936b31d1523a3e07f602bc935f5cb8"
+    },
+    {
+      "path": "deploy/systemd/weather-reprice-strategy-lab-v1.path",
+      "sha256": "bd7928dff19523c64e639901d431b466725e7ce8f780ed034003e4243d51715f"
+    },
+    {
+      "path": "deploy/systemd/weather-reprice-strategy-lab-v1.service",
+      "sha256": "faf56fe02c2cb270a868a0ffc6721b74d99af81751bf35cf5e604bf75a93478f"
+    },
+    {
+      "path": "deploy/systemd/weather-reprice-strategy-lab-v1.timer",
+      "sha256": "ef33ca5bf4f533afb5427263cbe80e8c0b170c23320ff7c5aaa8c565a351cba3"
+    },
+    {
+      "path": "deploy/systemd/weather-settlement-source-identity-v1.service",
+      "sha256": "206efe728c5de8269914cb5c0aba6f85ed453a8940202b4615be84f8b447484f"
+    },
+    {
+      "path": "deploy/systemd/weather-settlement-source-identity-v1.timer",
+      "sha256": "9648b60c76dc73d0cacbd1e81dda9c4507a4ef38e52d3234161b4b4b83e6ccc1"
+    },
+    {
+      "path": "deploy/systemd/weather-single-owner-lifecycle-v2.path",
+      "sha256": "9a1e6290a01f4f21cefac9cdd715553693263f95cdcffbf48dcf30677bd59727"
+    },
+    {
+      "path": "deploy/systemd/weather-single-owner-lifecycle-v2.service",
+      "sha256": "6ba4d400dd44994a4bbecdda3baf08ff5cc99ec17e3b5993ad1a98fb92355856"
+    },
+    {
+      "path": "deploy/systemd/weather-single-owner-lifecycle-v2.timer",
+      "sha256": "7bfbe8a250c7cfd51e03d2eb1d4ee856cef0d87e30867483149dacf2d7f61ab9"
+    },
+    {
+      "path": "deploy/systemd/weather-single-owner-proposal-board-v2.path",
+      "sha256": "294de45b85016a91b6d7c758e4cfedcfec7d4a897e4eaca9be76000e655d058d"
+    },
+    {
+      "path": "deploy/systemd/weather-single-owner-proposal-board-v2.service",
+      "sha256": "b69406b7cfbc3609e5481a36614f722c71424b15a2adb2a9ede4ad035424f6a0"
+    },
+    {
+      "path": "deploy/systemd/weather-single-owner-replacement-v1.path",
+      "sha256": "acc83befc35f3cf112161e58f93af37d22907865965e97e8357eda3e4a5bd140"
+    },
+    {
+      "path": "deploy/systemd/weather-single-owner-replacement-v1.service",
+      "sha256": "6edcd0adb235e765f6e28d19646cad5e755034473707cf77f133d993b437da69"
+    },
+    {
+      "path": "deploy/systemd/weather-single-owner-replacement-v1.timer",
+      "sha256": "ae8d63b53d752f1880a17f3020d3143bea8af80700401257be143cb76f4c149d"
+    },
+    {
+      "path": "deploy/systemd/weather-source-aligned-v12-forward-score.service",
+      "sha256": "397c9e3bd6a22314e8b6a43f4068ad6dcd4c6579eb8e90da8b4995968590058e"
+    },
+    {
+      "path": "deploy/systemd/weather-source-aligned-v12-forward-score.timer",
+      "sha256": "2c97e31634fdf8279683c66d6af47ab2c59624723522766157bbf360ecb30556"
+    },
+    {
+      "path": "deploy/systemd/weather-source-aligned-v12-shadow.service",
+      "sha256": "0fb812bbe32e00bea908f73c53d30e1089e014bc26bf1d3a7ba9702b97f8563c"
+    },
+    {
+      "path": "deploy/systemd/weather-source-aligned-v12-shadow.timer",
+      "sha256": "ebf4daac5185363b3b77c518f4507feaaf96f7c3d15eed1d84c6f323c971afab"
+    },
+    {
+      "path": "deploy/systemd/weather-source-authority-audit-v1.path",
+      "sha256": "2ebba6439691838fc792d06f1a92e994114c91bac5f7aa794aae53d4d5ca9876"
+    },
+    {
+      "path": "deploy/systemd/weather-source-authority-audit-v1.service",
+      "sha256": "7da6b28ab413aaf2047bfaff9a841e7d1bcf32a340687d4de3e34d7fe78d4553"
+    },
+    {
+      "path": "deploy/systemd/weather-source-authority-audit-v1.timer",
+      "sha256": "f82e06e3e52a7261c44a51fc2c38272650d6975830b3051964cad55828cadb8a"
+    },
+    {
+      "path": "deploy/systemd/weather-source-divergence-shadow-v1.service",
+      "sha256": "abf60ec01e0371eee56966a267cfc9e4f28e1855c205eac3a740b432bb8952b7"
+    },
+    {
+      "path": "deploy/systemd/weather-source-divergence-shadow-v1.timer",
+      "sha256": "7758e7606f911cb9f8c95775d590b28b407f10b937d730bbe493b103f0de3644"
+    },
+    {
+      "path": "deploy/systemd/weather-source-first-seen-follow-up-v1.service",
+      "sha256": "c78047d93b12fec3396141ccde7953e79bdd508d33cb1c99a56b97c7ec5e4b96"
+    },
+    {
+      "path": "deploy/systemd/weather-source-first-seen-reached-trigger-v1.service",
+      "sha256": "b93bea7a522f3bbe91853260e52eb2a2883c141d045de0549481019ac15d0ab4"
+    },
+    {
+      "path": "deploy/systemd/weather-source-lead-causal-model-v1.service",
+      "sha256": "c76356bf4c938a21d05840d57c53d306f5234c0115d45494d7f116e109fdc7c3"
+    },
+    {
+      "path": "deploy/systemd/weather-source-lead-causal-model-v1.timer",
+      "sha256": "429db4642c320e91991cb42e0a8008f6b0462a0e883b5bee20b3cc9a1b5df6a1"
+    },
+    {
+      "path": "deploy/systemd/weather-source-lead-shadow-v1.service",
+      "sha256": "5c2a10244dd736f05dbbf224e4c74bda0816182be4d1ba21d0fea217de05c092"
+    },
+    {
+      "path": "deploy/systemd/weather-source-lead-shadow-v1.timer",
+      "sha256": "bb705df9e0bd727b5228b914ce6af5fcf86e16f104529b11db917b37ca1dd15a"
+    },
+    {
+      "path": "deploy/systemd/weather-source-pipeline-health-v1.service",
+      "sha256": "5acc6efb43f47a040def25c9d1e843de45b8ffd79aeb46e43c2b37a7d52c8e6e"
+    },
+    {
+      "path": "deploy/systemd/weather-source-pipeline-health-v1.timer",
+      "sha256": "6a0f15658255a727af185888b8cfe73441792749a0a2d2ae18e72d7a69880a2b"
+    },
+    {
+      "path": "deploy/systemd/weather-station-jump-transition-lifecycle-v1.path",
+      "sha256": "a95533f37f546e3cdeb18e0c26d1092da701456824635eb9d1db651c64ac66f1"
+    },
+    {
+      "path": "deploy/systemd/weather-station-jump-transition-lifecycle-v1.service",
+      "sha256": "2f3ee558d31645d0d4fd8677f7b8f43c72e71df1e478c020ebd219d42016c907"
+    },
+    {
+      "path": "deploy/systemd/weather-station-jump-transition-lifecycle-v1.timer",
+      "sha256": "1b1f5b7651a93eae7d2a1b5ae9f72378665f7077c045a35ec7331b66fa3257e2"
+    },
+    {
+      "path": "deploy/systemd/weather-station-max-jump-atomic-v1.path",
+      "sha256": "86e4f924a07cd7d6bd2b672577102cb7e51e1ddda45d1b18fe6ecf0d5d57e933"
+    },
+    {
+      "path": "deploy/systemd/weather-station-max-jump-atomic-v1.service",
+      "sha256": "db2304af6c484b0bc96ba7b2e7f49875412300f2a19fd31f2edcb6b5496538bf"
+    },
+    {
+      "path": "deploy/systemd/weather-station-max-jump-forward-cohort-v1.path",
+      "sha256": "e1370972b5dc6b821689da9851b30581304f63d9ded456c19d4703ea1afe8c3f"
+    },
+    {
+      "path": "deploy/systemd/weather-station-max-jump-forward-cohort-v1.service",
+      "sha256": "bc4248a2e696ae23ded3094dc6743a2294f9c58f81de4bfff173a3288aefa3b9"
+    },
+    {
+      "path": "deploy/systemd/weather-station-max-jump-forward-cohort-v1.timer",
+      "sha256": "cb844b8d7b12b46d0ee76094c84e3b3ff93f4100f6851579ae40b08932857401"
+    },
+    {
+      "path": "deploy/systemd/weather-station-max-jump-source-bridge-v1.service",
+      "sha256": "279d0823eb6594bc7fc6620655134f0c2dd019d5d2accdb0779a61633db3b0c5"
+    },
+    {
+      "path": "deploy/systemd/weather-station-max-jump-source-fast-bridge-v1.service",
+      "sha256": "d1d236fe313c3b6a38c235ed94ac5aed1b78308497f80bc73b7b14fda363b1b7"
+    },
+    {
+      "path": "deploy/systemd/weather-storm-context-pull.service",
+      "sha256": "56aeb0beb87f3179907f83bd15c2371ccf18c347be7c42b1bb4ff2b5f36f229a"
+    },
+    {
+      "path": "deploy/systemd/weather-storm-context-pull.timer",
+      "sha256": "1dc6ed97674d745815bcab3b503272360f837f348737359c0c4607ce334e2924"
+    },
+    {
+      "path": "deploy/systemd/weather-storm-context-shadow.service",
+      "sha256": "bdaa964fd42b3b06934cb339e64da23b8f17684ed65c9a578ec61a0044ed2792"
+    },
+    {
+      "path": "deploy/systemd/weather-storm-context-shadow.timer",
+      "sha256": "d347973caa9de36fd25c27ccc216e5f6bfd6e2617a6ee0df8924dbd802b38dab"
     },
     {
       "path": "deploy/systemd/weather-strategy-arbiter.timer",
       "sha256": "7e6927986b8de6bd3b464a0bc3d7ef53e001298dc94720f6b856a72e0b858957"
+    },
+    {
+      "path": "deploy/systemd/weather-strategy-economic-dedup-v1.path",
+      "sha256": "f14013b37e14b6652a971bcb0804e886a4a8399463758e8c58d39a65bb28ade7"
+    },
+    {
+      "path": "deploy/systemd/weather-strategy-economic-dedup-v1.service",
+      "sha256": "764731896c50c8e4b7da83520f28313216d8b19a0804bc5aa7ecc0853b4cac7a"
+    },
+    {
+      "path": "deploy/systemd/weather-strategy-economic-dedup-v1.timer",
+      "sha256": "55055958d78bdcce58efbb409e6a2e6007915d8a4cb2ec14c3ec8ac5f27450e1"
     },
     {
       "path": "deploy/systemd/weather-temperature-ladder-books.service.d/55-wu-intraday-settlement-station.conf",
@@ -309,24 +1399,424 @@
       "sha256": "79242920cccfb1da3e519ae84dc3f4dff96399420242bc868306acc955db5c09"
     },
     {
+      "path": "deploy/systemd/weather-temperature-ladder-books.service.d/75-station-max-jump-source-bridge.conf",
+      "sha256": "4680f1b7db21c6561745e8336ef190913c3d0eb80daa7ffd681236f41ed86a4a"
+    },
+    {
+      "path": "deploy/systemd/weather-temperature-ladder-source-fast-path-v1.service",
+      "sha256": "6ece785b9982188c97e69cbd3f7940b883155f8a153b4ece3adaa787949a1501"
+    },
+    {
+      "path": "deploy/systemd/weather-us-official-sources.service.d/75-temperature-ladder-source-fast-path-v1.conf",
+      "sha256": "6f1536df993db0409b9e1dc90e086173d98db743edbe868138ce518d94b8c14a"
+    },
+    {
       "path": "deploy/systemd/weather-temperature-ladder-books.service.d/80-cpu-priority.conf",
-      "sha256": "44b96de4cf4967ff4c5b4378c36e4a2c2336c3940061854c845b636e92e92072"
+      "sha256": "b2ceec5d5a30778b5260e9d8fcff7a9994ef1c9317509c54fee59ca726798d96"
+    },
+    {
+      "path": "deploy/systemd/weather-temperature-ladder-capture-canary.service",
+      "sha256": "b8a03cc2bc864604102af5bb370a2e8de0abd66855abfde962cf21e2d89087d3"
+    },
+    {
+      "path": "deploy/systemd/weather-temperature-ladder-capture-health.service",
+      "sha256": "f203293abaffbec5af22052204bf80dc29f087a2be75e0ad138bdfbed6865b5a"
+    },
+    {
+      "path": "deploy/systemd/weather-temperature-ladder-capture-health.timer",
+      "sha256": "b5ace86ce13f6b76b30df591b1bd7ed88dcb204f5370569a5c07f433c7faa067"
+    },
+    {
+      "path": "deploy/systemd/weather-temperature-ladder-radar.service",
+      "sha256": "f634f9fc42fee0f026d96e18f1fb9d16d247d8d8c9e02e9533450720201ae31a"
+    },
+    {
+      "path": "deploy/systemd/weather-temperature-ladder-radar.timer",
+      "sha256": "b65925b5cba7e4c1b1c62070e580fad1ac373f353126a6ffa436ed281db7686e"
+    },
+    {
+      "path": "deploy/systemd/weather-terminal-reached-receiver-shadow-v1.path",
+      "sha256": "8c3be6be9c1af691082c8564f0c8c7ccc04f78bff4894d094ee4e730e0ceaa4d"
+    },
+    {
+      "path": "deploy/systemd/weather-terminal-reached-receiver-shadow-v1.service",
+      "sha256": "0dbcc1eb1ffcfe11f2f0cb9e2bdd412bef1e1f9f3574d62e7c45d184bd56697c"
+    },
+    {
+      "path": "deploy/systemd/weather-terminal-reached-receiver-shadow-v1.timer",
+      "sha256": "b3755df154c2e4f12e642f677ed658d48e1c56cf924dfbd2692a3db2bbf16985"
+    },
+    {
+      "path": "deploy/systemd/weather-terminal-reached-receiver-shadow-v2.path",
+      "sha256": "099e7e7d712adc36817d96896aced45319c72c1e14dba2477c8da66d3b234f06"
+    },
+    {
+      "path": "deploy/systemd/weather-terminal-reached-receiver-shadow-v2.service",
+      "sha256": "a177c06fdcce784014cfe4647b8eec357369fabf7e4e789d7f69281fd133f912"
+    },
+    {
+      "path": "deploy/systemd/weather-terminal-reached-receiver-shadow-v2.timer",
+      "sha256": "c18cf359c991cbb612312aac219c8cc65afb3aa97e4494ee9b715958097fcb10"
+    },
+    {
+      "path": "deploy/systemd/weather-three-layers-audit.timer",
+      "sha256": "66e7f5d11aae18d5118a0993c99956334d4780df71dc4189c85359b933dc4149"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-calibration-edge-v1.path",
+      "sha256": "b1558025e898ce063df0956b67b39f7dc6ee80035ac8e9692dbd9e70e6c0860f"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-calibration-edge-v1.service",
+      "sha256": "534124740a3c905c0e1e67e9b7461e2209e8edb0e2f9c42330b2e07ec867a6a7"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-calibration-edge-v1.timer",
+      "sha256": "d5436522d3e7cbdb67b6f298842ab5fab6c1dee34fd20573131708663292b581"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-calibration-market-v1.path",
+      "sha256": "a6c50797d0b5aa340dfbe986f13fa8747158f87d4f9cb42d17fc4b1de76ac5e1"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-calibration-market-v1.service",
+      "sha256": "60bb426a906701cf330d46f5e3c5a379a4f11ea986745004fe95499976025aa8"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-calibration-market-v1.timer",
+      "sha256": "1d16d555c5b19c68299584655153cdbbf0169682f8e8d570738826bd34ee531d"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-forward-model-context-v1.service",
+      "sha256": "6b515e5fa3b3ea9bcda92e67edf6a2ea9e719f880c3b3e4bff485c4edf8f0c98"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-forward-model-context-v1.timer",
+      "sha256": "fc12b5d552e16db0e0e7bcec05fc84bcb19916a7d9af4cb562f73594c2e7cf0d"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-source-fleet-health-v1.service",
+      "sha256": "2110caf90217ea1818b3026e542b68e352afee1cfd686a3d24775220bfde620a"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-source-fleet-health-v1.timer",
+      "sha256": "602bc5dd33b20c57fada54e314da3fb862b0842e4c233cdd3f1af253c06f52cb"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.path",
+      "sha256": "598dfe935d95085d38fb056c8d9c557d44eee8842ddc9fbbe0a5688074df9b6f"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.service",
+      "sha256": "78164dc2c6151071f3ca08f575f553e678380dff6d560a0aab17b017673e8aa8"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-canary1-observer-v1.timer",
+      "sha256": "c3f973eabe7ea16890b26f32b711420c10dce3943cf4032341d789dc72f7053f"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.path",
+      "sha256": "9c4101de47e6e5e98dce762f192a7775d19166c0fd47be1f4182ec6979314d5a"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.service",
+      "sha256": "3438005b403c1c3adceca3a96b2effb3cf41bce9b035cb54b1684b8cf3f2f64c"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-bridge-v1.timer",
+      "sha256": "3ea6d469da68b7cd60674e2cb1e8860a6fabaad83942d41025b6e8b131f96c6a"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-lifecycle-v1.service",
+      "sha256": "a7c4611333ca360fabd18639fdda0711660a39cb1cfc148adcfa445bf7c89462"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-natural-paper-lifecycle-v1.timer",
+      "sha256": "e512ce7bad0bf3690df7c26b01582bb96b7586f007877225fc8b43d47df33a51"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.service",
+      "sha256": "3533eb9c4af34ccd927e7174765ce6ebd4d3f5558ba906368eed344e6515f386"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-lifecycle-v1.timer",
+      "sha256": "285adc0171518226e8918ba9b3d7e1b64e5b54bc381763be906bbf869990a089"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.service",
+      "sha256": "583a5d4bc5de208f05f6bd5e450a7cc6c21bbffea5e6822ee8c81d62a76ba39d"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-owner-blocked-shadow-v1.timer",
+      "sha256": "4210b8585b894dbf76cbb4cf05a9028eb914f3de3e276df580d360f6dad719fb"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-shadow-observer-v1.path",
+      "sha256": "095686b79de78358d3dea2b644375128dafd8b2ab10fef06786ffe4f8a92b23a"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-shadow-observer-v1.service",
+      "sha256": "1bb4253ee1d78a393d2e0488c6d3a60a4ab896449573413b04fa2ad59ba6a1c9"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-shadow-observer-v1.timer",
+      "sha256": "86d7b3280d7bbd4470899f88696d3fd131ff7615f58c159cdf3b40cf95271d41"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-shadow-outcomes-v1.service",
+      "sha256": "897ed3069a9554df07dd3d16fc6e9c494ae15449d19d0a7f453115ed79635b61"
+    },
+    {
+      "path": "deploy/systemd/weather-transition-v2-shadow-outcomes-v1.timer",
+      "sha256": "50d4adce99879aa7e361e67289ba1acb41f874eab2e9209d4e9bb589c87d51bc"
+    },
+    {
+      "path": "deploy/systemd/weather-unified-opportunity-lifecycle-v2.path",
+      "sha256": "95a73746156a472e829cb289d270be6081d80cf629aa7fc73359d45cacd83e14"
+    },
+    {
+      "path": "deploy/systemd/weather-unified-opportunity-lifecycle-v2.service",
+      "sha256": "7bf9f1dc1d8e15c6b38decb375c967f1a5f84bd69aa4ba2f297400a5acda9596"
+    },
+    {
+      "path": "deploy/systemd/weather-unified-opportunity-lifecycle-v2.timer",
+      "sha256": "5b4209c0345c6b1eb20b5cebd264ce80dc6cc1d902c7d10c713b716d5e3e790f"
     },
     {
       "path": "deploy/systemd/weather-us-ladder-books.timer",
       "sha256": "965b6d117d5ab49269acfcc269e8b959f2eb27a1af06e6e847f2c2cad027679b"
     },
     {
-      "path": "deploy/systemd/weather-wu-intraday-station-observations.service",
-      "sha256": "aa08d8db8488a1783efe7a6e55fd0d2579c9beec9012411e54aac0bced19d3ef"
+      "path": "deploy/systemd/weather-v11-v12-causal-comparison.service",
+      "sha256": "1757cd83972672806a9e39987239850b539a2867d91f3d1fd70b733cd34368a6"
+    },
+    {
+      "path": "deploy/systemd/weather-v11-v12-causal-comparison.timer",
+      "sha256": "b0ba8ff9e326712d00be35ff6ce282f13a4c29690df8e78044160954b954827e"
+    },
+    {
+      "path": "deploy/systemd/weather-weather-first-adaptive-bridge-v1.path",
+      "sha256": "6ddee83e4eebafdf6b4697c2e71076e17fcc22c219bfd7bc7ad6b49c3a34d187"
+    },
+    {
+      "path": "deploy/systemd/weather-weather-first-adaptive-bridge-v1.service",
+      "sha256": "65c200143976b471480d4c115067c7e395f8bb8bba9e3b3103cc10286c66a7dd"
+    },
+    {
+      "path": "deploy/systemd/weather-weather-first-adaptive-bridge-v1.timer",
+      "sha256": "69ff6b20311f05d2247f34b2d817f1f239b87b3a4a78ffb43cba4b4a93141944"
+    },
+    {
+      "path": "deploy/systemd/weather-weatherbuck-early-paper.service",
+      "sha256": "830499f55fa83d943b51db0904b2f6761169f3216c248532c58733a4c37bf945"
+    },
+    {
+      "path": "deploy/systemd/weather-weatherbuck-early-paper.timer",
+      "sha256": "fb90770fd8d70fae089424b0b5a14aa5bebaffb9d8b10b83f4adb636e3cc1ee6"
+    },
+    {
+      "path": "deploy/systemd/weather-weatherbuck-market-first.service",
+      "sha256": "1e94cb15095534e854acf2d43a1f8d7abd0cd2819ded0d4068e574fbf88e8ba9"
+    },
+    {
+      "path": "deploy/systemd/weather-weatherbuck-market-first.timer",
+      "sha256": "0ce73e9b18e7de7ddf3967e991ebebcc3b5ec35cd429ae82fd2ba8e5708472a6"
+    },
+    {
+      "path": "deploy/systemd/weather-weatherbuck-market-hybrid.timer",
+      "sha256": "99d43c27c95035a7c6e63f476a90549e0646ec6ce1e7bede6d7a8676c8026c18"
+    },
+    {
+      "path": "deploy/systemd/weather-weatherbuck-v2.service",
+      "sha256": "e3a36d9104ed2e8eedc80d2261a84c49f66898ea8a55c10d641e7c63d9f1f33c"
     },
     {
       "path": "deploy/systemd/weather-weatherbuck-v2.timer",
       "sha256": "7003d8af523129dd800ee57fbacbe6db1cfd8dab23db93eb115224b7ba65b677"
     },
     {
+      "path": "deploy/systemd/weather-weatherbuck.timer",
+      "sha256": "fc6355afd2607c51adb7115865baabfa2d3953cc17963af8b7910f778c2707a8"
+    },
+    {
+      "path": "deploy/systemd/weather-world-cloud-shadow.service",
+      "sha256": "0bae309e227053a2c5d7f1904c2ffa8badc712ee64e81475a99857972a51ead5"
+    },
+    {
+      "path": "deploy/systemd/weather-world-cloud-shadow.timer",
+      "sha256": "41cebe682dc03998cec8a95bd7c5403bcbb35868696b8f925c876cfa7af9e36e"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-fast-current.service",
+      "sha256": "7af9092fc7b1f872eac1b3847d1cd57dd52e120cdbc4d5b6267e645b7343cea6"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-fast-current.service.d/90-event-source-authority.conf",
+      "sha256": "60d8958899d1cab1b91afe273866a03ff0f183a9a815434aa9238fbdd51539d1"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-fast-current.timer",
+      "sha256": "35614f5083a78301f8deab62de89d69eac4017a098e0b581474da101d9e89fd5"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-history-source-shadow.service",
+      "sha256": "7510e7e9164bf1791301190cf870a5c6dce74a6c7ea7c17c0942bed6c1185580"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-history-source-shadow.timer",
+      "sha256": "212256917b085a31655f3f90aca9fa07ff655087afb86a49cca09f741feb2a90"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-intraday-station-observations.service",
+      "sha256": "61bbdea8d266573b5c4fdc577aec555827e63e22f3d43239a1ef325a240d29ce"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-source-reconciliation-v1.service",
+      "sha256": "c9fc06f17382e26eb2984bfdc6ca924113abca777177ee8d0cddd270bbe943dc"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-source-reconciliation-v1.timer",
+      "sha256": "607d6e8f73daa8912dbea0ab9a5ecc17cb1f7ec11bcb1929c6f6119b018c8fa0"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-transition-evidence.service",
+      "sha256": "9cd1e625d436bd63cdb0bcb4890626081ebfcea59eb890130a190a9d89ce0a0d"
+    },
+    {
+      "path": "deploy/systemd/weather-wu-transition-evidence.timer",
+      "sha256": "ed85b2597e8a1bdd349ccc5ed9bf3077ae70d334a8fa309793937284d65c72e9"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-adaptive-minimum-receiver-paper-v1.conf",
+      "sha256": "cd73e4139b7d9a963a02feb75bbd214e969284327fc1e3e0050d1fc586a9d154"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-architecture-repair-shadow-v1.conf",
+      "sha256": "e70880655b9b9982e294527b001a5bd30e4b68224b40eafc4bd977e7f51ec1d2"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-canonical-event-ledger-v1.conf",
+      "sha256": "10bd6be01487bad486ca60d0a51196fafb248decce1531da80aae74062e3c9cc"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-causal-transaction-orchestrator-v1.conf",
+      "sha256": "5a45489ecc6e1aeffe604c6c3323917ee4ebea00169a10d32625a172e63b0687"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-confirmed-rotation-cycle6-v1.conf",
+      "sha256": "80732782cefe12d854f443a2172202dd0e4d944ab835bf8016bf7e05a744afb0"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-confirmed-transition-cycle6-immediate-tp-v1.conf",
+      "sha256": "92ec01248115b3e9527e5aecbc65cf9300b1726ce16146ff75827b47b4e245d4"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-confirmed-transition-cycle6-v1.conf",
+      "sha256": "38e0d4315b129a1951e9a7c66639d411521ac96c2053ae7ae2997292fdbb9bc6"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-early-double-boundary-heat-shadow-v1.conf",
+      "sha256": "ca953e5b8f42531db682b53cf92e6d824deb24a2e97accaf64d14477eb89d042"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-early-inertia-causal-shadow-v1.conf",
+      "sha256": "1d326bdb14a16ec34387a232f06d05e3b0dba6c7de17f2fe3ea137f445779e9f"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-edge-receipt-v1.conf",
+      "sha256": "4bf829e1b683ce91809c305212e683ffbe648d3b8a798581f9165a6820e3db2f"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-exact-bucket-boundary-remaining-heat-v1.conf",
+      "sha256": "ca3d77c6e63d193140c5130891b17929c25ba548f4adf353f560d363df1f2c79"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-exact-next-degree-cycle5-evidence-v2.conf",
+      "sha256": "773e19d652ebc8015d2463ea9112846c78a92b2eefcc242015ae4fee21c89017"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-exact-next-degree-cycle5.conf",
+      "sha256": "f3759fc94fb0385c2d645f248e329af4390103ef5afc5967e00534be16809919"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-execution-entry-lab-v1.conf",
+      "sha256": "4eff0750a3106b29991a25bc3c9264972c1b1ebd0ec259667d1067528c0c2238"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-fast-causal-heating-forward-v1.conf",
+      "sha256": "90a93d3e6f48da867b79ff4e91ac0b65e7bc70ed9c19fa1466c1acddc37e906b"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-fast-causal-heating-v1.conf",
+      "sha256": "c940ff3cd2919d0317f0f450b4e4ed1e64e9ba3ff8b4f09edc9bf27e527d8d2b"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-generic-invalidated-target-reopen-v1.conf",
+      "sha256": "29ffbea77b2894f5e422741ad2959cceb4877fc251b0951c94c0c451607e1221"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-hko-transition-replacement-paper-v1.conf",
+      "sha256": "57f38737a307ba721603ef78dfb433c476c861306b6733aff6f20a8f68240618"
+    },
+    {
       "path": "deploy/tmpfiles/weather-operator-paper-portfolio-v1.conf",
       "sha256": "cc08b0e1b8f80b76e176cf5593ef36be91958aaef6a588c1a9830c6dd808ebd9"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-opportunity-lifecycle-v1.conf",
+      "sha256": "68d519006666ede8bc6caef361b7356ea6c1cea1dc30e7f7a7b89a374207bbb1"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-portfolio-repair-shadow-v1.conf",
+      "sha256": "2df74a325e4041504738c8b1a2fe150174e2ca5b9a3533f8b170af413e0ed032"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-post-lock-upper-reentry-guard-shadow-v1.conf",
+      "sha256": "53a7f8ea107f59576644c693f4963f5dbe8add3a1ce32ff0fc7008f83ce38c49"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-pre-reached-next-degree-flip-shadow-v1.conf",
+      "sha256": "44a08ee44a3c8d9ad29fd04b8b85d57e00db94bedd5032360c4128c048067a3e"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-pre-rotation-market-lag-receiver-v1.conf",
+      "sha256": "cf7aa4203621162d704e3e1efcc9e2878c310218592bdf4c19b55aecdb315010"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-pre-rotation-market-lag-receiver-v2.conf",
+      "sha256": "59a0ad3a13a1280881e5d0cc3dc2085d875ace1a4becf8257fdf9062545cda81"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-product-read-model-v1.conf",
+      "sha256": "088bc3ec55d30c4713bc0338fc1f58250381d2303edf3f9cc238532fecb5d1c5"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-reached-vs-next-calibration-shadow-v1.conf",
+      "sha256": "9940bf14b0391e6b1f1b087f86cf2d42f9c6c3fb6625fd39c732afd309608c0a"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-reprice-selector-v2.conf",
+      "sha256": "77a84d1941c43d17dac7a7964948bf158947cb4ba7b6d91a8d2d36206fcfe68f"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-reprice-strategy-lab-v1.conf",
+      "sha256": "b2a2ff856ce282083bdce4ef812a17b0c19c189409a39f69a8a959586525599d"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-settlement-source-identity-v1.conf",
+      "sha256": "863f1d2fa8f87fc011aa76ff593ab8fd44177c5ea185dc65ce1df47f8c8cade0"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-source-authority-audit-v1.conf",
+      "sha256": "7b72cce38df47bf5d78840edd4e143d58d77f252e7985a6c35b961398ed9667f"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-source-divergence-shadow-v1.conf",
+      "sha256": "cea1016ddd929e3b91b857c29206e516e6319fd255532fd5b6a0c82862ccff5f"
+    },
+    {
+      "path": "deploy/tmpfiles/weather-station-jump-transition-lifecycle-v1.conf",
+      "sha256": "03e9f97411376bb5d10c6c771579048bd03afd0f51a1a8d8adaeff8fee5036ad"
     },
     {
       "path": "deploy/tmpfiles/weather-station-max-jump-atomic-v1.conf",
@@ -337,70 +1827,66 @@
       "sha256": "d3e651d63a0cd14a9aad7d9d2fe62ae1f7a95d5cfd8ce47da110271d01c895aa"
     },
     {
-      "path": "deploy/tmpfiles/weather-station-jump-transition-lifecycle-v1.conf",
-      "sha256": "03e9f97411376bb5d10c6c771579048bd03afd0f51a1a8d8adaeff8fee5036ad"
+      "path": "deploy/tmpfiles/weather-temperature-ladder-source-fast-path-v1.conf",
+      "sha256": "640d3cfd50609fddef882ceb54ab9df3a5a9938dc1e4e9aa6e0d17020832a70f"
     },
     {
-      "path": "deploy/tmpfiles/weather-architecture-repair-shadow-v1.conf",
-      "sha256": "e70880655b9b9982e294527b001a5bd30e4b68224b40eafc4bd977e7f51ec1d2"
+      "path": "deploy/tmpfiles/weather-strategy-economic-dedup-v1.conf",
+      "sha256": "05e96ccf0a0c5b7ce7380e512406782ded858fc8c993a79310e83cab6aee9a14"
     },
     {
-      "path": "deploy/tmpfiles/weather-reached-vs-next-calibration-shadow-v1.conf",
-      "sha256": "9940bf14b0391e6b1f1b087f86cf2d42f9c6c3fb6625fd39c732afd309608c0a"
+      "path": "deploy/tmpfiles/weather-terminal-reached-receiver-shadow-v1.conf",
+      "sha256": "5c318075de9b1bdeae02e42ba76b86465d3a0747a5e42c64a8c900d75ad82fc2"
     },
     {
-      "path": "deploy/tmpfiles/weather-portfolio-repair-shadow-v1.conf",
-      "sha256": "2df74a325e4041504738c8b1a2fe150174e2ca5b9a3533f8b170af413e0ed032"
+      "path": "deploy/tmpfiles/weather-terminal-reached-receiver-shadow-v2.conf",
+      "sha256": "fad992bb320a310917af2bdf5a891e6b2379ef55408fc164f823e9beeb25c8dc"
     },
     {
-      "path": "deploy/tmpfiles/weather-source-authority-audit-v1.conf",
-      "sha256": "7b72cce38df47bf5d78840edd4e143d58d77f252e7985a6c35b961398ed9667f"
+      "path": "deploy/tmpfiles/weather-unified-opportunity-lifecycle-v2.conf",
+      "sha256": "42a4f834fdd29f41629b30f37019b20c81bd4a321b1d322c5d7167d2af0f7cdf"
     },
     {
-      "path": "deploy/tmpfiles/weather-reprice-strategy-lab-v1.conf",
-      "sha256": "b2a2ff856ce282083bdce4ef812a17b0c19c189409a39f69a8a959586525599d"
-    },
-    {
-      "path": "deploy/tmpfiles/weather-reprice-selector-v2.conf",
-      "sha256": "77a84d1941c43d17dac7a7964948bf158947cb4ba7b6d91a8d2d36206fcfe68f"
-    },
-    {
-      "path": "deploy/tmpfiles/weather-execution-entry-lab-v1.conf",
-      "sha256": "4eff0750a3106b29991a25bc3c9264972c1b1ebd0ec259667d1067528c0c2238"
+      "path": "deploy/tmpfiles/weather-weather-first-adaptive-bridge-v1.conf",
+      "sha256": "98094ebd62e7aa7766a775cf77bbf367ecc062e9de90140f23ebb73d1c5a2377"
     },
     {
       "path": "deploy/tmpfiles/weather-wu-intraday-station-observations.conf",
       "sha256": "81ea52a722fd3e3163e43c9485d0c46a2d86ae961fab93f92da028c0f27fc775"
     },
     {
+      "path": "deploy/tmpfiles/weather-wu-source-reconciliation-v1.conf",
+      "sha256": "b13edc2d55b31993de990b5e4e8318605075f64cfa23f7e7acaece2466929053"
+    },
+    {
+      "path": "docs/control_cases/city_dna_audit_v1.json",
+      "sha256": "b46ce113eb3d9690d6753eda7c519ffadcbe53e9bc178dca4760917609cd1f66"
+    },
+    {
+      "path": "forecast/ensemble_registry.py",
+      "sha256": "e8aad5d97f642841357aa56ce398c383042d7d4d52852e8078f3f1007093e0e5"
+    },
+    {
       "path": "forecast/normal_bucket_probabilities.py",
       "sha256": "5807a67f4eabb2bb628a49420eb28f0c2a5f85f18078ee5aea7f2f940438ab0f"
     },
     {
-      "path": "ops/polymeteo/systemd/weather-weatherbuck-market-first.timer",
-      "sha256": "0ce73e9b18e7de7ddf3967e991ebebcc3b5ec35cd429ae82fd2ba8e5708472a6"
-    },
-    {
-      "path": "ops/polymeteo/systemd/weather-edge-lab.timer",
-      "sha256": "e8008357b314be8a3c77fd3ab34762787aff351a6ccb1e7ad60bb2b0c40de812"
-    },
-    {
-      "path": "ops/polymeteo/systemd/weather-weatherbuck-v2.timer",
-      "sha256": "c65a8c1761a83ac8ef2b51dbaf965153639fd954a515b3f6828d94f0210c4fcc"
+      "path": "forecast/source_passports.py",
+      "sha256": "f5571b7335187358a54d61c6c0b6f8836aa70040d628858c325df337f9635b7f"
     },
     {
       "path": "runtime_snapshot/run_hot_city_watch_loop.py",
       "runtime_paths": [
         "work/run_hot_city_watch_loop.py"
       ],
-      "sha256": "d94b6cd43adbf90f964ba526a877947e006aa1674d32b667a36ac733a07fa811"
+      "sha256": "31706c82b52c4c587c0f7646fbe68b9574250e5a09c6d871cb748889ec589846"
     },
     {
       "path": "runtime_snapshot/run_live_preprint_pult_loop.py",
       "runtime_paths": [
         "work/run_live_preprint_pult_loop.py"
       ],
-      "sha256": "67268cc22345c6c45004613a073fa6a2bf1665f6ee81670842de76bb326f3460"
+      "sha256": "21de5a0a9d520f05e62b6e7f1d751907e79ef96535e9044c06fa7a85517c140c"
     },
     {
       "path": "scripts/aerosol_context_shadow.py",
@@ -425,6 +1911,14 @@
       "sha256": "d80997bee7d8079f59d8344dc8b4fc80c49b04d3267e22bb740fa08095c811dd"
     },
     {
+      "path": "scripts/build_polymeteo_pnl_source_identity.py",
+      "sha256": "f7542bfae3186abfd0d4d6d48599a2043df28366fed62843bbae3aa08050c60a"
+    },
+    {
+      "path": "scripts/build_server_safe_package.py",
+      "sha256": "52565964198dd8d6f1cc3b52cae7de0312c7b633905f5873eaefc38103df438d"
+    },
+    {
       "path": "scripts/build_station_model_run_matched_calibration_v1.py",
       "sha256": "de6f5f32d4c139c957f1a560d6f2f54786f79bd353b688d0ea8ea8e8ddd1cd37"
     },
@@ -447,6 +1941,10 @@
       "sha256": "c667f3102cb8dc459cd66be1098b6573db316e7c35c503259758396cc923642a"
     },
     {
+      "path": "scripts/new_tech_noaa_hgefs_v1.py",
+      "sha256": "b558d95f5268646b483198b14b743543bd5a7877338f039105637ee87ae66a4c"
+    },
+    {
       "path": "scripts/paper_signal_accountant.py",
       "runtime_paths": [
         "work/paper_signal_accountant.py"
@@ -454,8 +1952,44 @@
       "sha256": "5edd6727645b000538a0aba2fc99809b961ca63a63080bc5616ba81d1de6210f"
     },
     {
+      "path": "scripts/polymarket_connection_hub.py",
+      "sha256": "d8278fb6a2b46a4a4306d5f4a96c7737cb3eb6920a82b235149941641795559c"
+    },
+    {
+      "path": "scripts/polymarket_settlement_source_audit.py",
+      "sha256": "3b083bfed00bfc44fdf76ca2d2c4a9723dffc34976b643a5d6f3e20be47be7e8"
+    },
+    {
+      "path": "scripts/polymarket_weather_topology_watchdog.py",
+      "sha256": "2c88f672e339f4806f6439448b51fc840659311856c4d794320cce3a18811836"
+    },
+    {
+      "path": "scripts/post_peak_upper_no_timing_price_v1.py",
+      "sha256": "b042fcdbc00763435287942adbf6d163fbd6942eb7cdb0e8fcfe8f35ec5f2541"
+    },
+    {
+      "path": "scripts/remote_shadow_edge_lab_v1.py",
+      "sha256": "e27e439b06a202078e18f1065ffec430ad53e576a91e755c8cf2d92fbe656b03"
+    },
+    {
+      "path": "scripts/remote_source_lead_shadow_v1.py",
+      "sha256": "34e59ab0b070de0cb11762df2b62b5abf29646f0a18120f84637244aed4ae627"
+    },
+    {
+      "path": "scripts/resource_growth_radar.py",
+      "sha256": "61f5dc823c95cf4d0b0395a7960b9c331b9915082a68cdfade875224d037d652"
+    },
+    {
+      "path": "scripts/run_weather_brain_truth_audit_if_inputs_changed.py",
+      "sha256": "87fef1143f2bd9747d1cc21b239947c09a5e06b438fc4221ec5aef4562dd3ec3"
+    },
+    {
+      "path": "scripts/verify_runtime_orientation.py",
+      "sha256": "f25cd53c8bb3e8781a900936e65f6c603973b4bcd6c37f625b54b93954ce8271"
+    },
+    {
       "path": "scripts/verify_temperature_ladder_capture.py",
-      "sha256": "048cf238a0fb152aa77d84332031303527bcb2bde19ed9377fc8e8c6dea32d1e"
+      "sha256": "043aec5622bc20065299a33c5e7cf0207356ab1e2e456f28812a8a277194bc52"
     },
     {
       "path": "scripts/weather_event_shadow.py",
@@ -465,11 +1999,15 @@
       "sha256": "b3994031865d218a03b66ba61729cf0b812a22f17e6a0dbbaf552c07da4923b8"
     },
     {
+      "path": "scripts/weather_market_inertia_daytime_trigger.sh",
+      "sha256": "09a84532514efde51a3688b163e00d38ab5d5fba3b34bce2b542594cc49c194b"
+    },
+    {
       "path": "scripts/weather_storm_context_pull.py",
       "runtime_paths": [
         "work/weather_storm_context_pull.py"
       ],
-      "sha256": "25b0b9096980163e9c8edb14aba7351d15c3aee76aa8787f0d7341766219596c"
+      "sha256": "f5c5c9b20f8343e088e850fd8cfc88ec78f395ad4f8f8a4a2a3359b09a9ce911"
     },
     {
       "path": "scripts/world_cloud_shadow.py",
@@ -488,11 +2026,15 @@
     },
     {
       "path": "work/archive_closed_daily_journals.py",
-      "sha256": "b320f196dbff34bf204f79b2e5c1d5664f5ab38970332c6d7b17f7063aa4e9f9"
+      "sha256": "44896d315def141d3cb057c927c1753fe0ef4b16bcd80a74e935731351ca7ed1"
     },
     {
       "path": "work/audit_degree_transition_cohort.py",
       "sha256": "04c1c979066ad57ff092d686fc52fa9be30c6773348101e5dc342725a5664ee5"
+    },
+    {
+      "path": "work/audit_paper_execution_compatibility_v1.py",
+      "sha256": "0656d5ebcb4e1ea316eb94eeee3ad218db125f17fff707495d21a8cc762c8a82"
     },
     {
       "path": "work/audit_runtime_code_identity.py",
@@ -500,11 +2042,19 @@
     },
     {
       "path": "work/audit_runtime_topology.py",
-      "sha256": "01c44a1674ec9860cdc28382799626d3734b6292fb631de18d8d7ce78778775a"
+      "sha256": "6a4d6f4b550c5976f2bccd99911702be2f26f7ebffd6ee06b1207466a1bfe193"
     },
     {
       "path": "work/aviation_weather_enrichment.py",
-      "sha256": "19f47147927fedf5331f2605821229987baf4185536862dc586b0a780298551c"
+      "sha256": "d31dddce8db155fdad049e62d73fc7ce210eb778f12b64d30a076ef8fdeede26"
+    },
+    {
+      "path": "work/bridge_station_max_jump_source_v1.py",
+      "sha256": "db50af91bcc834d92ee54f251f2cb84ad6ef98c1bc88210eea8cba904c826f28"
+    },
+    {
+      "path": "work/build_adaptive_minimum_receiver_paper_v1.py",
+      "sha256": "41e02e78b21fc81deee88dd095e1bbb03ae62853a85c68b6186b58f13d512b4e"
     },
     {
       "path": "work/build_adjacent_exclusion_pair_scorecard.py",
@@ -512,7 +2062,15 @@
     },
     {
       "path": "work/build_airport_degree_transition_shadow_v1.py",
-      "sha256": "402bd7a66461ac5ed359568483da36ec2b149c4b132fa927cb74dd85e331bc30"
+      "sha256": "ce3dc92e3612f22dd1ecfd0aecc511e5691b72588d69155301c15a844c018b38"
+    },
+    {
+      "path": "work/build_all_cities_weather_conditions_audit.py",
+      "sha256": "7039da03f2afdc99bf35ab7c13e862585c4031a3ef03a390a0fec316230f41e5"
+    },
+    {
+      "path": "work/build_all_city_source_lag_radar.py",
+      "sha256": "82d0b732816c8c76dcfcdcb4ae2e7d6389a7ad9b9986ae55fdf18d37e1fa2a27"
     },
     {
       "path": "work/build_asia_fast_flip_radar.py",
@@ -527,12 +2085,36 @@
       "sha256": "9f8711a448aa348cb46d7ff4bdd8b79d7c66e0dafa6063f6fce835e6473a570d"
     },
     {
+      "path": "work/build_b06_legacy_receipt_v1.py",
+      "sha256": "7a7ad2ce019c0823ec759649fb8e44db668a0362cfebfb93660db1de7488f696"
+    },
+    {
+      "path": "work/build_bottom_entry_lab.py",
+      "sha256": "56e50eb71e62ab2c6d3c9a2e9b2a1b2ea64f3ed7b8480213de5bbacc4a7a485f"
+    },
+    {
+      "path": "work/build_canonical_event_ledger_v1.py",
+      "sha256": "fc178646883959cfeea7b409f9279be59a9d14dd34ace9ca6ae52a47cffa0b4a"
+    },
+    {
       "path": "work/build_causal_candidate_journal.py",
-      "sha256": "6a5e01a5bd3cdcf76504a1a93fc6f5e377a681f1b50c0d99abc5dd6eae6630ca"
+      "sha256": "907df025a7519e6180d047dbcb9ed6e59d42206ee467e7f0186e057e96ecf790"
+    },
+    {
+      "path": "work/build_causal_transaction_orchestrator_v1.py",
+      "sha256": "622b5acb5949bfe5167512bfa06d166d462f0092ce23a291fba5703a2ad8abdd"
+    },
+    {
+      "path": "work/build_city_dna_forward_triplet_v1.py",
+      "sha256": "6af09cf7c3f132bb00494217df062688de0c712e0a8ac594d545474911a766a4"
+    },
+    {
+      "path": "work/build_city_passport_v2.py",
+      "sha256": "f717beff058d24a0aea02a1f4a949402bc8aeec2dfdfd63d46ebaefaf0780362"
     },
     {
       "path": "work/build_city_station_day_health.py",
-      "sha256": "8947523beaa68b974f1390b46cde685ddfa3e9c4b020820d52fd23e59afa6e04"
+      "sha256": "7e7d3b1d311dedcf801857bab2fa098f534b259749d71683b95669f099253822"
     },
     {
       "path": "work/build_compact_strategy_portfolio_shadow.py",
@@ -547,6 +2129,10 @@
       "sha256": "1eeb2d0d7f6a1ac3498da1007a9e439d030cbe8b13ece614486aa279c31a7e8c"
     },
     {
+      "path": "work/build_cycle4_readiness_v1.py",
+      "sha256": "10361a68893ca31f4298ae455ebba0d77676f6f48ea14adf1e6c4cb206a1c8ae"
+    },
+    {
       "path": "work/build_degree_choice_shadow.py",
       "sha256": "3bb0d48dd25e1372107ce4238edf671fc5ad5f9f92972ba6fd0ebb6894336f16"
     },
@@ -559,12 +2145,32 @@
       "sha256": "0ca8c51cc92a9024f43697a1c9c0fb1d1b79f527f28a8acf167fbd901b4edfd1"
     },
     {
+      "path": "work/build_early_double_boundary_heat_shadow_v1.py",
+      "sha256": "7d104e815802a1db9a038c27ba66f6ff063dfb087d1191473d0f4c4427fab263"
+    },
+    {
+      "path": "work/build_early_inertia_causal_shadow_v1.py",
+      "sha256": "5e9cb07e364524c9fc17fe01500a1c2e7c033fd0e3c4d3fd47b0eece49d2eb19"
+    },
+    {
+      "path": "work/build_early_price_gap_watch.py",
+      "sha256": "e8e1aae78f041f3293bba08b7b75f83ed8c35e92777ff74370b1556effc0604e"
+    },
+    {
       "path": "work/build_early_tail_value_shadow_v1.py",
       "sha256": "ca2742f4d54cd228e4fb958c30e0ae5a2761df0ba003681d6c95a699746d733a"
     },
     {
       "path": "work/build_edge_lab.py",
       "sha256": "9676dc1864510a07412d2e13c7c316622178c19986982d5e7fce8626adcbbd93"
+    },
+    {
+      "path": "work/build_edge_receipt_v1.py",
+      "sha256": "6f48a2302e9a3b6067c74348bf1e30bddddd004567de6f56576a7f1d90ad40ae"
+    },
+    {
+      "path": "work/build_exact_bucket_boundary_remaining_heat_v1.py",
+      "sha256": "5bfebd903f7e625984f5fdaaafcc5cc69795497d3d26d1fab48ce3123d26cafa"
     },
     {
       "path": "work/build_exact_bucket_calibration.py",
@@ -579,6 +2185,18 @@
       "sha256": "cd21d5cea5eaed6c70a70092c4a68808ac1af09e49d0bfc7018cf1f5d17d53eb"
     },
     {
+      "path": "work/build_fast_causal_heating_forward_v1.py",
+      "sha256": "0194343eead6798539a434425fabf1c6c0a3bef7c3a99a48262592a3133d90e3"
+    },
+    {
+      "path": "work/build_fast_causal_heating_v1.py",
+      "sha256": "87905e183b94b0a36d1d58e34a06a1d6c83fc8e93bc02acfe8c49658c1375df7"
+    },
+    {
+      "path": "work/build_generic_invalidated_target_reopen_v1.py",
+      "sha256": "d63897afd46434fa5c4016ad3fe1952ff907ed74fb886d7355f4d5ca512fb444"
+    },
+    {
       "path": "work/build_heating_ceiling_peak_radar.py",
       "sha256": "b61fcd47c17eae506831f7d72cbfb621e158d133047413de78bb9e640175c8b9"
     },
@@ -587,8 +2205,24 @@
       "sha256": "bcef6e3505e8a296bf9b3499237efec3eed6728e1ba3b046ec3c32dc45a2d01d"
     },
     {
+      "path": "work/build_herbie_live_fusion.py",
+      "sha256": "a98ac1f52fc39c231fa0700ff4e36897de8449002ce16f5379c924db0d2f1db0"
+    },
+    {
+      "path": "work/build_hko_transition_replacement_paper_v1.py",
+      "sha256": "e1cbd78da80e26feef537ae04b89a75cc2751eb5b08dab63b603f1391f604e53"
+    },
+    {
+      "path": "work/build_hot_city_watchlist.py",
+      "sha256": "8dca2136b4aacf84d3cc748e96e6508951be35b96ab996ec0195183ec1ade4c6"
+    },
+    {
+      "path": "work/build_live_preprint_pult.py",
+      "sha256": "ebeb7c4f1eb226c68eae138875aa72fb3085766b78845ebd9fb06ff02f623027"
+    },
+    {
       "path": "work/build_missed_opportunity_shadow_v1.py",
-      "sha256": "dae9c3a65d5a5973cade482e17e8bb7f4db88e9360068a64b9183d24d62a28f2"
+      "sha256": "82862ef1c3fdc882cd34f00ea3844ffd730548dfa311396890e73cb04e274b01"
     },
     {
       "path": "work/build_multi_degree_choice_shadow.py",
@@ -604,7 +2238,7 @@
     },
     {
       "path": "work/build_official_weather_closeouts.py",
-      "sha256": "21b3e4c835d1d874078db390500b6e078ae3bc004794835a3a3ba20995b2ffcc"
+      "sha256": "1d671f95212a9fed6df47f6a06ad7252650c42639a58de492190f80360c31b13"
     },
     {
       "path": "work/build_one_active_degree_city_shadow.py",
@@ -615,28 +2249,88 @@
       "sha256": "a8f77c00bc9576cd6f925be8cc408da7c2c8cc5b6455397acd7945a674844d4b"
     },
     {
+      "path": "work/build_opportunity_lifecycle_v1.py",
+      "sha256": "e117e2ea83f37689d86834b93a573d41a1ea280df6f30e7b2c1756982295a1be"
+    },
+    {
       "path": "work/build_overnight_profit_audit.py",
       "sha256": "c3e46882b5aed591e74f68ffab0d49294d85a177ef8a222dde068fcb99540c00"
     },
     {
       "path": "work/build_paper_evidence_health.py",
-      "sha256": "6294c63cb64dd21969f51401d2911c14467914815003ff5f8f96fe72249ba0d4"
+      "sha256": "269c5b325e6ac961651add8f49d6a291b2c3d6294efa79cd26f18880350ee9ac"
+    },
+    {
+      "path": "work/build_paper_exposure_conflict_gate_v1.py",
+      "sha256": "ace63f69fab540bd0e50892c1989f4f08258aab4fa5c6da7e46d109c99641ddb"
+    },
+    {
+      "path": "work/build_peak_shift_detector.py",
+      "sha256": "c8d2b6b28c0be4215c86c0060996af60c34a6097f0893fb39d52eddd9b1e9d71"
     },
     {
       "path": "work/build_peak_timing_shadow.py",
-      "sha256": "1845e56cbea5cfbcf4fead05da9309cddfe672107fcdc48bad8eb8afdc868fb0"
+      "sha256": "eedf66c589d7d2e4049ffafec46b03b39fbca756d7bbdc15de198902895903ae"
+    },
+    {
+      "path": "work/build_polymeteo_stabilization_status_v1.py",
+      "sha256": "98377bfc574701991470060f4a97c8c04b52d8a43156336c9b4dc090ec18c8c7"
+    },
+    {
+      "path": "work/build_post_lock_upper_reentry_guard_shadow_v1.py",
+      "sha256": "f09634881441dfb27c3fda0a2ff2a08b3eb38736f71c05010e70c6e53a9f8d0c"
     },
     {
       "path": "work/build_post_peak_upper_no_v11_shadow.py",
       "sha256": "4c01daa5f2feecf5056175fb33211c241977b2dad4035c055da061dee28f4019"
     },
     {
+      "path": "work/build_pre_print_weather_watch.py",
+      "sha256": "851a1ae3aedbb067b6494b32d2cf6aae00219406c31ae07fd7e5af8cb2357b3d"
+    },
+    {
+      "path": "work/build_pre_reached_next_degree_flip_shadow_v1.py",
+      "sha256": "f57ee69e1a8532c51656d3cc8f528ae814b20592f6c3959631f9c6b4c7059de3"
+    },
+    {
+      "path": "work/build_pre_rotation_market_lag_receiver_v1.py",
+      "sha256": "bff09e3915d0745eb3b6405086b3b2c31315fdfc5c8cab4fd2cf7b5876a3b007"
+    },
+    {
+      "path": "work/build_pre_rotation_market_lag_receiver_v2.py",
+      "sha256": "0aa653c75966927c56b9f6518e1110dbf762d48e5b1801576249abb6360a3eb5"
+    },
+    {
       "path": "work/build_priority_city_comparison.py",
       "sha256": "d72c04b06970852d911daa40314ff17129f01b7fb2b891e7b7886782bd0feffb"
     },
     {
+      "path": "work/build_product_read_model_v1.py",
+      "sha256": "470808ec9be7e07b103a1ca04d12d5674fa370b51d094989aa7246e297e36938"
+    },
+    {
       "path": "work/build_project_paper_master_ledger.py",
       "sha256": "6017cb15e19e38744a65e3419a82fb87c03e9691832cbda3df9cbd9a9ae91b69"
+    },
+    {
+      "path": "work/build_reached_vs_next_calibration_shadow_v1.py",
+      "sha256": "dada87c05aedb86c82d59eb075c70e0cd92923cb5ee87ab59b0485e87177ee64"
+    },
+    {
+      "path": "work/build_settlement_source_alignment_audit.py",
+      "sha256": "078dbf479258efe5bf8aca775bc49d4cf15d5396c072f0994aa3277c662f92d4"
+    },
+    {
+      "path": "work/build_single_owner_lifecycle_v2.py",
+      "sha256": "723c9b10e4a735d99ae89bee763005fd08a11474f116f54a1206c648e5538f30"
+    },
+    {
+      "path": "work/build_single_owner_proposal_board_v2.py",
+      "sha256": "23cd82d442cef785d1ac9411aa3d8ff9dd6225e9bba76fc10c4344aec63fc4f0"
+    },
+    {
+      "path": "work/build_single_owner_replacement_v1.py",
+      "sha256": "3c3a2a0552e409eb6f948a86485c2bb9551d9028d6e52082ef3b2f7b432d26d9"
     },
     {
       "path": "work/build_source_aligned_v12_shadow.py",
@@ -647,40 +2341,20 @@
       "sha256": "ed9ac54c3f1716775fdf964b60c134510e1765b1d15bf9f5930c06a5face7c3f"
     },
     {
-      "path": "work/build_station_max_jump_forward_cohort_v1.py",
-      "sha256": "c93967e468f83ba488b08f176bbb11837318ef99264e6c82e603e0b848b01271"
+      "path": "work/build_source_pipeline_health_v1.py",
+      "sha256": "4657764299d9f11bf5efa8826119209f4883c4937d2505b5c7dc20a396c6cab0"
+    },
+    {
+      "path": "work/build_source_review_paper_candidates.py",
+      "sha256": "85de0da0de85d6eeed0c66f6288176953c78540b3c9a96eaa4f15490d2962a8c"
     },
     {
       "path": "work/build_station_jump_transition_lifecycle_v1.py",
-      "sha256": "8aabed7612b47eec95b4950c4ee4c3c4a64ff11e8db9c09cd1644efcc335f8ba"
+      "sha256": "49118006ce4e4f3862792d82e0657082919de836f9ce51892e55ca17cf4652f9"
     },
     {
-      "path": "work/build_reached_vs_next_calibration_shadow_v1.py",
-      "sha256": "dada87c05aedb86c82d59eb075c70e0cd92923cb5ee87ab59b0485e87177ee64"
-    },
-    {
-      "path": "work/build_weather_portfolio_repair_shadow_v1.py",
-      "sha256": "62bf544988661e6f72f3e51b60dbae5610862a7801a82afe143f6a2e9121ca95"
-    },
-    {
-      "path": "work/build_weather_architecture_repair_shadow_v1.py",
-      "sha256": "7ada8c5b754907ba0f573c0b1a8fc38873167d2eaf005279d50e4e5c06609244"
-    },
-    {
-      "path": "work/build_weather_source_authority_audit_v1.py",
-      "sha256": "06e5cd2bdb4e8ac1300d32e88c89745672f6e2a01a14f45052bf8dd62c0ebad9"
-    },
-    {
-      "path": "work/build_weather_reprice_strategy_lab_v1.py",
-      "sha256": "4fcc3ecbddaef952301b7177c18119d5653b549f50433c3ac72557ab1591fcff"
-    },
-    {
-      "path": "work/build_weather_reprice_selector_v2.py",
-      "sha256": "0f9d24d2cf015522679b67789230f7e68260c9ed1346bbdb671e2fd70a9b2f6a"
-    },
-    {
-      "path": "work/build_weather_execution_entry_lab_v1.py",
-      "sha256": "213b3b7449dda917ef62f5d715ec9f5369e3e2aae131fff51e482d29720a07f5"
+      "path": "work/build_station_max_jump_forward_cohort_v1.py",
+      "sha256": "92a12d620acf06e1b327b1bbcebd325fc1e0436af423b39fb1d9265a7d37e5f8"
     },
     {
       "path": "work/build_strategy_evidence_scorecard.py",
@@ -688,27 +2362,239 @@
     },
     {
       "path": "work/build_strategy_ledger.py",
-      "sha256": "4db7d42427a087b7f691db3f5b163df42d58b07f200ac9484a11c28aa3daa4bc"
+      "sha256": "ea9c6380161c035bdb3fef6c69ba4986e99ee470ae8ccda25a47466d5ea51e11"
     },
     {
       "path": "work/build_telegram_portfolio_reconciliation.py",
       "sha256": "0bfb713439f094c0f0cd36e9aebd192ce6d8ec6b04322679a6a483e6684982e3"
     },
     {
+      "path": "work/build_telegram_signal_paper_closeout.py",
+      "sha256": "216f6e5e66c4c1804519cde930f33fc23386e37db2e9fc3a66a3fdf1cd560fd9"
+    },
+    {
+      "path": "work/build_terminal_reached_receiver_shadow_v1.py",
+      "sha256": "65cc023ec552092dc4aa364f22cedda2455201ccd1ffcfb1fd4a2cb32f9283ba"
+    },
+    {
+      "path": "work/build_terminal_reached_receiver_shadow_v2.py",
+      "sha256": "c0b427ba07dcb15f51b1ed362bc28a8c8a4c1ec00896b99e6fb592e7c715d10a"
+    },
+    {
+      "path": "work/build_tomorrow_money_go_no_go.py",
+      "sha256": "53dc3566e64beaaaee16cab2f422dc84847f1ec779627eedc6b9f70a1c17770a"
+    },
+    {
+      "path": "work/build_transition_shadow_outcomes_v1.py",
+      "sha256": "bc376e72d5c128adee275ec430a8ca9f38b75c4b4af2617c7897b0351e651a2b"
+    },
+    {
+      "path": "work/build_transition_forward_model_context_v1.py",
+      "sha256": "d7dca754c263af3bc0ae5e145329fc4034c4062def40d4b9cf7f80996b9973ae"
+    },
+    {
+      "path": "work/build_transition_source_fleet_health_v1.py",
+      "sha256": "d23a255779d4a87fe58233d48508329cfc6609241012a739954abdf4c92d7c9d"
+    },
+    {
+      "path": "work/build_unified_opportunity_lifecycle_v2.py",
+      "sha256": "1a5609321f1998d6311a2561f0eed38eba0b66ab25ae00dc9d1fb246ec055acb"
+    },
+    {
       "path": "work/build_us_range_flip_radar.py",
       "sha256": "6102d6dd8c63a969d29d643d1660765849acb1061b6eda658b0c1c2a7095f62b"
+    },
+    {
+      "path": "work/build_weather_architecture_repair_shadow_v1.py",
+      "sha256": "7ada8c5b754907ba0f573c0b1a8fc38873167d2eaf005279d50e4e5c06609244"
+    },
+    {
+      "path": "work/build_weather_case_outcome_tracker.py",
+      "sha256": "a9b94fcbb4f304d2a7a2206339f92a88ab28425251fa1065ddebaa77170c6483"
+    },
+    {
+      "path": "work/build_weather_city_product_layer.py",
+      "sha256": "3986c6704c3ceb0a4214d3c8e1fab465acd5871547ac3d13c62e30ac78cce012"
+    },
+    {
+      "path": "work/build_weather_closeout_readiness_board.py",
+      "sha256": "631f86410165307130c62de80fa48d9db08e6fd026082d57e1cd6fdbd16fc566"
+    },
+    {
+      "path": "work/build_weather_confirmed_rotation_cycle6_v1.py",
+      "sha256": "0432bf7ae7e17e062113baa2f4e7b68ad6a0066a649c512cc51b7cd5f9069aee"
+    },
+    {
+      "path": "work/build_weather_confirmed_transition_cycle6_immediate_tp_v1.py",
+      "sha256": "f333f1db650e8ebca1218597495ff94c57e9aa1c52fab00690bdb880a76ec706"
+    },
+    {
+      "path": "work/build_weather_confirmed_transition_cycle6_v1.py",
+      "sha256": "c7df173c6c516bc97aad85cf9636c9fbe602143bbbabaac0fa93350136cb105f"
+    },
+    {
+      "path": "work/build_weather_core_data_integrity_audit.py",
+      "sha256": "fa5baf5d9673c01f877f11e2e0664638a0d1aff433e85212492c7302f6962ad6"
+    },
+    {
+      "path": "work/build_weather_decision_cockpit.py",
+      "sha256": "7a2f5b4679e6c28c42feb6401c89c5edb64f6014f2325b21c7ed90fee07bb289"
     },
     {
       "path": "work/build_weather_dynamics_research.py",
       "sha256": "b54e0fa05c0905c7bade33a0761de115cccf8b236d8fae96c2fdbc3e05de388a"
     },
     {
+      "path": "work/build_weather_edge_acceleration_watch.py",
+      "sha256": "5562188ab8be9e9ec656111a15f213ec80d1bd84ea6807dd64f9c83cb692e360"
+    },
+    {
+      "path": "work/build_weather_exact_next_degree_cycle5.py",
+      "sha256": "1777397136deeb4b523b6326faf8fc1d35fd336647a0e8e24751c5f901a6c5d8"
+    },
+    {
+      "path": "work/build_weather_exact_next_degree_cycle5_evidence_v2.py",
+      "sha256": "0a213c4fc787bb8fc8dc47d34dea6261eccd5ccf2c0dd1da9969820089099895"
+    },
+    {
+      "path": "work/build_weather_execution_entry_lab_v1.py",
+      "sha256": "213b3b7449dda917ef62f5d715ec9f5369e3e2aae131fff51e482d29720a07f5"
+    },
+    {
+      "path": "work/build_weather_execution_proof_capture.py",
+      "sha256": "943afe27111c849783b482de89ed5e9fd29c39724da8cf1e0f8ce748038f2bb1"
+    },
+    {
+      "path": "work/build_weather_execution_proof_scorecard.py",
+      "sha256": "877891c9828ac82d62bfe202f9b96d3e595969fbab36e9b5ad7ba315a2da71b6"
+    },
+    {
+      "path": "work/build_weather_execution_proof_todo.py",
+      "sha256": "f9c3d14fb1c87f2f7909e9e83aab01e5062d959ed4460ff7b7759aacce671dd7"
+    },
+    {
+      "path": "work/build_weather_execution_snapshot.py",
+      "sha256": "74f0787d1d5535ce32a65ed4e43d8dd7c299624a97401d510030d86de849026c"
+    },
+    {
+      "path": "work/build_weather_execution_timing_proof_board.py",
+      "sha256": "38f4449966c9f15cb2ed4e23d7bf0b44c12c98d6712fb2368bd803d15f1aceca"
+    },
+    {
+      "path": "work/build_weather_exit_side_snapshot.py",
+      "sha256": "58c2626468c986de811784620465132d03d47bcd1c577a497f47e05fbb7283ef"
+    },
+    {
+      "path": "work/build_weather_first_adaptive_bridge_v1.py",
+      "sha256": "6d8bca8f2b58e5c57418a2150799b2b4415085013a5ce45227f9a890644b87b3"
+    },
+    {
+      "path": "work/build_weather_freshness_repair_board.py",
+      "sha256": "570b0b65fd6b1aa3050e1ebdca760c1215464c2b83557fd7748eeb67502413a8"
+    },
+    {
+      "path": "work/build_weather_hardening_guard.py",
+      "sha256": "c9e0e4964e803c1a9bb148984aee3f3933544442222a9ee1e9228439e7ae5817"
+    },
+    {
+      "path": "work/build_weather_learning_board.py",
+      "sha256": "14258b78c4bc650bc9034cc4bd52ee6ebfdacae677852dede13815fa09e74d7f"
+    },
+    {
+      "path": "work/build_weather_live_launch_pack.py",
+      "sha256": "019a036e01c431243092fa2259abe0755f01f04cdfdc9a54e2425eefaec3cf0b"
+    },
+    {
+      "path": "work/build_weather_micro_live_readiness.py",
+      "sha256": "7afda99e06a24e00e45b39e96fc5ce9896cb17da8d98a87124bbb61321923576"
+    },
+    {
+      "path": "work/build_weather_missed_edge_board.py",
+      "sha256": "5df05c89f3ba60df003665004f1056fa059b586dc665135afad041d081ca7940"
+    },
+    {
+      "path": "work/build_weather_money_hunt_board.py",
+      "sha256": "6332ab8a31f1ca4e9cbe5935fa6299cc385916ab2d6fc85a2f29bb9bb40b6bdd"
+    },
+    {
+      "path": "work/build_weather_no_ready_reason_board.py",
+      "sha256": "67f1ecd736775e9157e72a4de40dcc987e2f0e8d3ddf99c525265863eed51b2b"
+    },
+    {
+      "path": "work/build_weather_outcome_safety_audit.py",
+      "sha256": "c9c7655fae0dad2eb4cee41eb67fc01c24e2b054d437caaf40a4ac09165c7b9d"
+    },
+    {
+      "path": "work/build_weather_paper_harvest_board.py",
+      "sha256": "b84b4e07dc3c28de8403bbd7b2858136a007bca729f6b77f1d6f1ebec23aa230"
+    },
+    {
+      "path": "work/build_weather_paper_realism_audit.py",
+      "sha256": "591310cb266fbc9135b5bbdc393104fe9911dfb5616543f692f54189f283c5c9"
+    },
+    {
+      "path": "work/build_weather_portfolio_repair_shadow_v1.py",
+      "sha256": "62bf544988661e6f72f3e51b60dbae5610862a7801a82afe143f6a2e9121ca95"
+    },
+    {
+      "path": "work/build_weather_profit_ops_board.py",
+      "sha256": "41c90531f806131cc5f1a8d86796b32e0ee25608c02b314929fc0ff4b90416b0"
+    },
+    {
+      "path": "work/build_weather_profit_protection_exit_sim.py",
+      "sha256": "aed35cf8aff79c0875ce647c594af40e3d93aea07a637d36fcd0c4cdacba9f7e"
+    },
+    {
+      "path": "work/build_weather_project_integrity_audit.py",
+      "sha256": "42791d2825e602277d1fd3a7cc2e0f23177718d2ee93e0a6303788854285e624"
+    },
+    {
+      "path": "work/build_weather_reprice_selector_v2.py",
+      "sha256": "0f9d24d2cf015522679b67789230f7e68260c9ed1346bbdb671e2fd70a9b2f6a"
+    },
+    {
+      "path": "work/build_weather_reprice_strategy_lab_v1.py",
+      "sha256": "2c196063b54c540745310808508e458f199758d38c714f4e94c754ebfb28eb51"
+    },
+    {
+      "path": "work/build_weather_scout_scorecard.py",
+      "sha256": "f68907318a81a86d7f5b74cca1ceab49369bcba8785930fe62bd8550d5f34dcb"
+    },
+    {
+      "path": "work/build_weather_signal_passport.py",
+      "sha256": "8332efdc6a8b908b25e23d668c13aa723f7a41cd80658a455c71799a110063d6"
+    },
+    {
+      "path": "work/build_weather_source_authority_audit_v1.py",
+      "sha256": "f8fd49599391489f99979f94f8c3b05203a647d474d0f0e3f5e72f5d1daa2100"
+    },
+    {
       "path": "work/build_weather_strategy_arbiter.py",
-      "sha256": "1288e637f937ede85cba92267e70ce82d9a2c506853b338a84918c72528c5973"
+      "sha256": "a3b084e3b2a13c53b1fb340d360e1fab83122b2af602a757617d91214aa8fecd"
     },
     {
       "path": "work/build_weather_strategy_arbiter_candidate.py",
-      "sha256": "be5620208f3f02d7d79d0dfd1147fc203ba0136c192f1f0825f570550994a83e"
+      "sha256": "1d5b1a73d65d03ead2f31fd8e0cd8b1ec71ed6290ea98bab33263f49ca386ccb"
+    },
+    {
+      "path": "work/build_weather_strategy_economic_dedup_v1.py",
+      "sha256": "ea5cb21a19549215e6eba4751a19fff6806531c983f75215fdb98dd84ef5f0bf"
+    },
+    {
+      "path": "work/build_weather_strategy_lane_audit.py",
+      "sha256": "0a31082eab4da17c8858d414a1cdb98301de590bb0f96c6b2fb113f33784199e"
+    },
+    {
+      "path": "work/build_weather_strategy_scorecard.py",
+      "sha256": "e42675b3507bfd3b2930b4e6d8e352383d1c96680763245e9c44cad1419964c4"
+    },
+    {
+      "path": "work/build_weather_system_control_board.py",
+      "sha256": "bf176638bf995e6b4b138cc6187cf9b4ee5f4fd7c010d67b5c69765994f7955f"
+    },
+    {
+      "path": "work/build_weather_watch_triage_board.py",
+      "sha256": "29e120503897d639701b14376d18485b6f56fe5d679d0aa9b1305dbd964ea178"
     },
     {
       "path": "work/build_weatherbuck.py",
@@ -720,7 +2606,7 @@
     },
     {
       "path": "work/build_weatherbuck_market_first.py",
-      "sha256": "6192faa8c1b706f66fa21aae6c592bd63bfd939f0faaf497a65b7bc1e6ad5d2f"
+      "sha256": "99a753dc4752d431dd4761e558c0669f9406c2561a450f721b9cd14f46304aed"
     },
     {
       "path": "work/build_weatherbuck_market_hybrid.py",
@@ -728,7 +2614,7 @@
     },
     {
       "path": "work/build_weatherbuck_v2.py",
-      "sha256": "e5248dbc7e833113e9bcfc31c5be4b6451e89eb88fe4932c336efd50923c3131"
+      "sha256": "6c82e61dd397782e52dc17265d7c6c7e823843088df8274365b5aa0d3754117a"
     },
     {
       "path": "work/build_wmkk_city_passport.py",
@@ -739,20 +2625,44 @@
       "sha256": "50575659d26e261ce590b43f6b3df103e0ce0a2687262d5086d7f3007f834b85"
     },
     {
+      "path": "work/build_wu_source_reconciliation_v1.py",
+      "sha256": "4fb9ec68ca14e0c6c1318beede70b613048adfa1f82c9591f06c21a4ffe5aeca"
+    },
+    {
+      "path": "work/build_wu_system_audit.py",
+      "sha256": "f3832689614157a3931b7da47f9e9e8e7367f96ae7f3bc19d9e6fbb91d9031f8"
+    },
+    {
       "path": "work/build_wu_transition_evidence.py",
       "sha256": "9d5402469a2ba7a383da05793b3e3f9b2f051c7a87711018fe9e34989df63659"
     },
     {
+      "path": "work/canonical_core_contracts_v1.py",
+      "sha256": "80135c775cccfdaad7cf9d5f38eada640dd98c354576f59d4877b8638852fa0b"
+    },
+    {
+      "path": "work/capture_noaa_wrh_timeseries.py",
+      "sha256": "5b87b7e4333d5f1bbfd5a75edd992c835cf68459d2c1b63111ace2f09a5e72c5"
+    },
+    {
       "path": "work/capture_station_max_jump_atomic_v1.py",
-      "sha256": "16c9af861ac821c38b91912490645a06cb03f5a089f13565db44e95c71e114ba"
+      "sha256": "8c2d22dd4c110e613f6b0c0efb61ef62da1852abdcf83f7d48f396718e79529b"
     },
     {
       "path": "work/capture_temperature_ladder_books.py",
-      "sha256": "2d18ac8572cec9728441148ebc7ebaad4a71cbcae438d9b0acb2bcb874e50b31"
+      "sha256": "f8b0df8044e8fdbbdb1d14ad53407077cfecac1d4639139fe202dfa7dd9765b7"
+    },
+    {
+      "path": "work/capture_temperature_ladder_source_fast_path_v1.py",
+      "sha256": "e69f4f612a2f407baf60cbad413e4e106e3a0ab64f6f25dd0200d958b4e9c505"
+    },
+    {
+      "path": "work/capture_transition_calibration_market_v1.py",
+      "sha256": "3d55e3821b01b44517db0d411e39c66daaae916e3201e84d173aac3f092bbaa7"
     },
     {
       "path": "work/capture_us_official_sources.py",
-      "sha256": "fc57e3de36284e7cc678bfb13ab63c42ca22bdceecea9b20e7fce4f907b54e88"
+      "sha256": "90cd2ab33094ddd2885b16b31eb253b22b4f51c6dbedadc01beff67b7aff9181"
     },
     {
       "path": "work/capture_weather_source_provenance_shadow.py",
@@ -760,11 +2670,27 @@
     },
     {
       "path": "work/capture_wu_fast_current.py",
-      "sha256": "6fe9aaf7dae29185037cd0e5a1fbec3508e568571c2ea4c3b34271097b6f248c"
+      "sha256": "5bf160493bc238e3fbaa66ad2d469c68a2f35219212f0f6e123bcdbfff89bfde"
     },
     {
       "path": "work/capture_wu_intraday_station_observations.py",
-      "sha256": "0ce084b6b177d23033ad7981efc49c0254c1b9547452175943121afc925bfbd9"
+      "sha256": "a6253f6d241c6cb1423513646a35c0db8de6cd9d6f4f21a29db03e9e36c82bb1"
+    },
+    {
+      "path": "work/check_source_first_seen_reached_trigger_v1.py",
+      "sha256": "8b36e5014c81a504ea7333d867cf713d5e8e0c6d1d0d6db97d3ab9d8e50fd8b0"
+    },
+    {
+      "path": "work/check_weather_active_code_syntax.py",
+      "sha256": "a5f8acd2960934279c2b9e103d86e9bc41bafcfb6a3c087cdbea3266d905cd77"
+    },
+    {
+      "path": "work/check_weather_timing_layer.py",
+      "sha256": "8b5e04aa720a109fa767fa7e4351b790c1608eb92528b4438562b2ef18207f1f"
+    },
+    {
+      "path": "work/close_live_preprint_paper_journal.py",
+      "sha256": "f233e35c9a776a413118bdbb461a9ccb6df8f31bd95b5692467930901c868973"
     },
     {
       "path": "work/compare_v11_v12_causal.py",
@@ -775,8 +2701,16 @@
       "sha256": "4b121aa5121785e28d8332323b726be36a4fe240efd66e1f043bc5f363bc6c5b"
     },
     {
+      "path": "work/guard_day_state_full_snapshot.py",
+      "sha256": "243c457099e54755654ced25b2d9e6ceece33ea5de7064f97fbdacbf2c45519d"
+    },
+    {
       "path": "work/notify_weather_price_dislocation.py",
       "sha256": "f331a810703fb7f5fef4b75cf9f17d63c8245710c59c9feac3519e5d7c8d8fc3"
+    },
+    {
+      "path": "work/notify_weather_ready_telegram.py",
+      "sha256": "dd0a5085d0295254bfde5d034c45b46472dcc40af5c36762d95ba05b52f9bc9d"
     },
     {
       "path": "work/observe_v12_replacement_economics.py",
@@ -784,7 +2718,11 @@
     },
     {
       "path": "work/polymeteo_deadman_monitor.py",
-      "sha256": "ff41b6872b676d2a5d9cfea42617aa3466f235e4f86ec927811f406142f317fe"
+      "sha256": "32799f11ce6892bac79f0eb099452ca3f511490f4ff8dc9af527fab693f12bd9"
+    },
+    {
+      "path": "work/probe_peak_shift_wu_watch.py",
+      "sha256": "c16befa22c661d9d3ed1c79c4711dfc04ce77285f521bbdc60d3d171553093e2"
     },
     {
       "path": "work/publish_paper_operator_digest.py",
@@ -795,12 +2733,28 @@
       "sha256": "335f76de949d9ba7897170dce30b3d6e113e253c0b59fecf465a4b55c254ab44"
     },
     {
+      "path": "work/refresh_fresh_pair_candidates.py",
+      "sha256": "c6361e22269ab02d450176ee7565d8199c694b318ca215592e348af2ab1753a0"
+    },
+    {
+      "path": "work/refresh_hot_weather_facts.py",
+      "sha256": "59420f7474c65b8b8d75469acfbc26650f9cfa983c39243ac3c04d4d9b88f783"
+    },
+    {
       "path": "work/refresh_pair_market_settlements.py",
-      "sha256": "0a5c6386385ee82285e549dfc4c1e6aa6435c00e8612ce4371c86c5021c796c2"
+      "sha256": "dc4997a3c329ed4e219525212752b5c7dc9769a3ee784789679f45b0e0fa7952"
     },
     {
       "path": "work/refresh_wu_history_source_snapshot.py",
-      "sha256": "217dbb201ae27ee44e012018eb66d851018c383a0dd20b13f5d8c241b803c12d"
+      "sha256": "04c6055d340f5e382beec194cbff1881d905594fd79b6e921192ba5780e3e6de"
+    },
+    {
+      "path": "work/report_b06_retired_v1.py",
+      "sha256": "26b2401aeabeee842b73e5c2c69189141cde94adba3f8e9d425f51117b5ad901"
+    },
+    {
+      "path": "work/run_canonical_event_ledger_snapshot_v1.py",
+      "sha256": "7acfea9ed8a52d7e6e2f82c7be4a68513a55703e6803ff52b48c211436a0d846"
     },
     {
       "path": "work/run_compact_portfolio_execution_shadow.py",
@@ -811,27 +2765,169 @@
       "sha256": "00ad5b80c7e8fe95c72d4acf3c6cda0ffa8de3e92b8d7aa56058a74a24ecbb32"
     },
     {
+      "path": "work/run_hot_city_watch_loop.py",
+      "sha256": "31706c82b52c4c587c0f7646fbe68b9574250e5a09c6d871cb748889ec589846"
+    },
+    {
+      "path": "work/run_live_preprint_pult_loop.py",
+      "sha256": "21de5a0a9d520f05e62b6e7f1d751907e79ef96535e9044c06fa7a85517c140c"
+    },
+    {
+      "path": "work/run_new_tech_ensemble_shadow_v1.py",
+      "sha256": "f0bdcd661980a904d5215f84c32c3138d595c4dd69bab8af387c36009a472fdc"
+    },
+    {
       "path": "work/run_next_degree_limit_entry_shadow.py",
       "sha256": "550773089ac865203dfbf2be6153c030419700f74af7a49533d305ace1ff9638"
     },
     {
+      "path": "work/run_operational_edge_shadow_v1.py",
+      "sha256": "40c548a0895a0f7ac7ab44d232b13d7c4975247afa73ad2399f4d7592376771d"
+    },
+    {
+      "path": "work/run_opportunity_lifecycle_compact_v1.py",
+      "sha256": "fa44bd7dd0f33e395d0ce7f13027218ec1e821def8cd0e85961f159303ccc489"
+    },
+    {
+      "path": "work/run_peak_shift_watch_cycle.py",
+      "sha256": "0fd065e6c1acf40ba6d4e0d93183a1bb60ef573fb12770499195035e2f193018"
+    },
+    {
+      "path": "work/run_source_divergence_shadow_v1.py",
+      "sha256": "114d06b27e3d1430167b26f4bf231587fbd2f6651684f19e9fd8d14e917715cc"
+    },
+    {
+      "path": "work/run_source_lead_causal_model_v1.py",
+      "sha256": "bc2952912a0964590b0ee65573382aebd91e81bf51646fb47900fbd06cc0dd21"
+    },
+    {
+      "path": "work/run_source_lead_shadow_v1.py",
+      "sha256": "ac550306d28548a19625c7857670c69f3b4da6c9de7620fb9777499176699689"
+    },
+    {
+      "path": "work/run_transition_calibration_edge_v1.py",
+      "sha256": "a661722c9e248b9615a184610d1ebf15979a61e15312cf77e0c55d40d128964b"
+    },
+    {
+      "path": "work/run_transition_canary1_observer_v1.py",
+      "sha256": "1390847289867048b03b76ee96839fd93ced4d1dbcf492b2a014cfe0844163f1"
+    },
+    {
+      "path": "work/run_transition_natural_paper_bridge_v1.py",
+      "sha256": "f05e63a11c420c12c72acc86f2d93d613872e207f22c5660f655da0403177850"
+    },
+    {
+      "path": "work/run_transition_natural_paper_lifecycle_v1.py",
+      "sha256": "ed640db95b1d33a81639f539647f389c0808c4fa9850ca26837d4aef17ad2d9b"
+    },
+    {
+      "path": "work/run_transition_owner_blocked_shadow_lifecycle_v1.py",
+      "sha256": "9058cb1d6bcb72cec6775fc4e772ba9bb2c16dcbaf87ede211dab0973f3202b1"
+    },
+    {
+      "path": "work/run_transition_owner_blocked_shadow_v1.py",
+      "sha256": "7af9baf46e4926e3e5d7c6d24cfcda723912a4be508f896979ad430f795c47e3"
+    },
+    {
+      "path": "work/run_transition_shadow_observer_v1.py",
+      "sha256": "71d3fbec7e48f47b363ca1248b7d7db94f90ce90447f8ad7c60c88f49c8a20d2"
+    },
+    {
       "path": "work/run_weatherbuck_early_paper.py",
-      "sha256": "b28ab3279c84c9f8576095476e60532e4be81d8ebb92a42149a2809f5d3e2e42"
+      "sha256": "09bbb67fc537bf1c166597b4b3d7855af7b3078c97094c8fc80daa5d477b3157"
     },
     {
       "path": "work/score_source_aligned_v12_forward.py",
       "sha256": "bb6035d45a493658b0907e31185eee23b78947c8a8ca7090e75ecb317e988c08"
     },
     {
-      "path": "work/build_cycle4_readiness_v1.py",
-      "sha256": "10361a68893ca31f4298ae455ebba0d77676f6f48ea14adf1e6c4cb206a1c8ae"
+      "path": "work/seal_large_runtime_journals.py",
+      "sha256": "dcea31ad5f07c7f7fd2d80ee93532e6db0e8990c47a13de4824a3b6df0833f83"
     },
     {
       "path": "work/wu_registry.py",
-      "sha256": "de33c595fe72eff29d36fa52f279d73e89a898481c00028b7a8f219f5b10eec0"
+      "sha256": "1559546e18e08b92c191a0fafc3c8a543235de65b90d4b75cf81fd58dcd117df"
+    },
+    {
+      "path": "deploy/bin/pull_source_high_water_receipt.py",
+      "sha256": "b39f94cc23e776b70f5723d3c79871b0d7562683ffcb100a230d20fda5dc9fa7"
+    },
+    {
+      "path": "deploy/systemd/weather-source-high-water-receipt-pull.timer",
+      "sha256": "7f48bda047ab094cb553eb0f99e9cfa2356948a5a1564a393f26c50fa4c3c49f"
+    },
+    {
+      "path": "deploy/systemd/weather-source-high-water-receipt-pull.service",
+      "sha256": "4fdcf69cc02c22bb52536b0bf69c38878f156ee302f89b750e1f63eebb1ec6a5"
+    },
+    {
+      "path": "deploy/systemd/weather-source-high-water-receipt-pull.service.d/60-trigger.conf",
+      "sha256": "3c606a651b514cb9d7b36c3ebd05702aa32f544a23c9671c630e8ba48df09b06"
+    },
+    {
+      "path": "deploy/systemd/weather-source-high-water-receipt-trigger-v1.service",
+      "sha256": "145231fbabf64953a52ecdc5b65cbf39fcb07f0a946c73d157de625a91ad162d"
+    },
+    {
+      "path": "core/noaa_direct_intake_v1.py",
+      "sha256": "d9f8c5ce9a67649ce7e93f7f73932911dea3665fc0114bf283bdb1a949fdc9be"
+    },
+    {
+      "path": "core/all_city_source_fast_check_v1.py",
+      "sha256": "bb708e18d0963517866b6485ba427668f7c8472faa3224143d2c17bfbd0a5e15"
+    },
+    {
+      "path": "work/run_noaa_direct_intake_v1.py",
+      "sha256": "ce61095cade801016a92a8fbcc72f2fd29e53d9457c8862859902d625fecbf6d"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-v1.service",
+      "sha256": "3557fc1382292b6d5b2360a16e84c682f3d062a48c39efe2daa6f9e6cf146ee5"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-v1.service.d/60-active-trigger.conf",
+      "sha256": "564ae2f214c628d3e1f6e07b45c2eaf6ddefc6d17945e6399291f4ad038672dc"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-v1.timer",
+      "sha256": "5f65b11684199b771371015d092e697c5586f2f3fde798eda27bbd2b6993a6b1"
+    },
+    {
+      "path": "deploy/systemd/weather-noaa-direct-intake-trigger-v1.service",
+      "sha256": "cb872679cf12b38aabdc504574cc3c6ba4ee5d84272af1920ffc0fcc96e94e0f"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/scripts/prune_edge_lab_generations_v1.py",
+      "path": "scripts/prune_edge_lab_generations_v1.py",
+      "sha256": "d5f15e97cef170b59ed9dc9049b103f2293f77f0a0e4d2aabef98bb204e7c2f7"
+    },
+    {
+      "installed_path": "/opt/weather-hunt/new-chat/scripts/prune_source_lead_generations_v1.py",
+      "path": "scripts/prune_source_lead_generations_v1.py",
+      "sha256": "9782f2bda8218920f4ba427e0ffc566ce8f62b8a783dffaafc6cb38c35a78faa"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-generation-retention-v1.service",
+      "path": "deploy/systemd/weather-edge-lab-generation-retention-v1.service",
+      "sha256": "68e99a479a05f6cbc9c06e82362d5cd034799f48ab1651e54565bb251f814c77"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-edge-lab-generation-retention-v1.timer",
+      "path": "deploy/systemd/weather-edge-lab-generation-retention-v1.timer",
+      "sha256": "d52e567d4ea43219db2aef7e1141bda876ab58999d8c2e2a6d4084331da062e3"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-lead-generation-retention-observer-v1.service",
+      "path": "deploy/systemd/weather-source-lead-generation-retention-observer-v1.service",
+      "sha256": "500345bed349c65733c3b711cc6ddf10ecaf69cbab8dbdd2c30727dff90b72e6"
+    },
+    {
+      "installed_path": "/etc/systemd/system/weather-source-lead-generation-retention-observer-v1.timer",
+      "path": "deploy/systemd/weather-source-lead-generation-retention-observer-v1.timer",
+      "sha256": "3fc829e3edd1fee426d5a1023a51f7296b7427eae860738befe755f5f14cc885"
     }
   ],
-  "manifest_id": "polymeteo-portfolio-repair-shadow-v1-20260814",
+  "manifest_id": "server68-terminal-tail-health-contract-v1-20260820T2048Z",
   "safety": {
     "live_changed": false,
     "orders_sent": false,

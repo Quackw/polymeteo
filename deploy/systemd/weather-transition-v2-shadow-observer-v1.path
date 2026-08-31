@@ -1,0 +1,11 @@
+[Unit]
+Description=Observe completed station-max atomic cycles with Transition V2 shadows
+
+[Path]
+# This marker is atomically replaced only when at least one complete evidence
+# bundle was durably written. Empty quote-cache cycles never wake the observer.
+PathChanged=/opt/weather-hunt/state/server68/outputs/station_max_jump_atomic_v1/observer_trigger.json
+Unit=weather-transition-v2-shadow-observer-v1.service
+
+[Install]
+WantedBy=multi-user.target

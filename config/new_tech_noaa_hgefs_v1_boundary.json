@@ -1,0 +1,14 @@
+{
+  "schema_version": "hgefs_shadow_activation_boundary_v1",
+  "boundary_id": "NEW_TECH_ENSEMBLE_SHADOW_UNIFIED_V2_20260827T201500Z",
+  "activated_at_utc": "2026-08-27T19:30:00Z",
+  "forward_only": true,
+  "pre_boundary_snapshots_are_diagnostic_only": true,
+  "decision_influence": false,
+  "paper_entry_allowed": false,
+  "live_trading_allowed": false,
+  "orders_allowed": false,
+  "risk_influence": false,
+  "telegram_influence": false,
+  "pnl_accounting_influence": false
+}

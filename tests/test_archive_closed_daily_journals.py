@@ -39,6 +39,26 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
     assert atomic["mode"] == "gzip_in_place"
     assert atomic["preserve_conflicting_source"] is True
     assert atomic["min_age_hours"] == 0.25
+    sealed = targets["missed_opportunity_sealed_ledgers"]
+    assert sealed["glob"] == "ledger.sealed.*.jsonl"
+    assert sealed["mode"] == "gzip_in_place"
+    assert targets["degree_transition_accounting_sealed_ledgers"]["glob"] == "journal.sealed.*.jsonl"
+    assert targets["flip_paper_sealed_ledgers"]["glob"] == "flip_paper_journal.sealed.*.jsonl"
+    observations = targets["weather_architecture_repair_observations"]
+    assert observations["date_regex"].startswith("observations_")
+    assert observations["hot_days"] == 1
+    for name in (
+        "legacy_degree_transition_fee_v7_prefilter",
+        "legacy_degree_transition_accounting_v5_census",
+        "legacy_degree_transition_fee_v4_prefilter",
+        "legacy_degree_transition_accounting_v2_census",
+    ):
+        assert targets[name]["mode"] == "gzip_in_place"
+        assert targets[name]["preserve_conflicting_source"] is True
+    corrupt = targets["flip_paper_20260727_corrupt_state_archive"]
+    assert corrupt["directory"].startswith("outputs/archive/")
+    assert corrupt["glob"] == "*.json*"
+    assert corrupt["mode"] == "gzip_in_place"
     target = targets["degree_transition_fee_v9_census_archive"]
     assert target["directory"] == "outputs/degree_transition_fee_v9/census_archive"
     assert target["glob"] == "prefilter_signals.*.jsonl"
@@ -47,7 +67,7 @@ def test_server68_config_archives_current_fee_v9_census() -> None:
         "outputs/airport_degree_transition_shadow_v1/journal"
     )
     assert airport["glob"] == "airport_degree_transition_*.jsonl"
-    assert targets["temperature_ladder_books"].get("hot_days") is None
+    assert targets["temperature_ladder_books"]["hot_days"] == 1
     assert targets["us_temperature_ladder_books"]["hot_days"] == 1
 
 
@@ -227,6 +247,34 @@ def test_gzip_in_place_preserves_generation_and_manifest(tmp_path: Path) -> None
     row = json.loads((tmp_path / "archive/cold/manifest.jsonl").read_text())
     assert row["restore_verified"] is True
     assert row["archive"] == str(compressed)
+
+
+def test_gzip_in_place_never_recompresses_existing_gzip(tmp_path: Path) -> None:
+    directory = tmp_path / "outputs/archive/corrupt"
+    source = directory / "legacy.json"
+    write_old(source, b'{"legacy":true}\n')
+    with gzip.open(directory / "already.json.gz", "wb") as stream:
+        stream.write(b'{"already":"compressed"}\n')
+    cfg = config(tmp_path)
+    cfg["targets"] = [{
+        "name": "legacy_corrupt",
+        "directory": "outputs/archive/corrupt",
+        "glob": "*.json*",
+        "mode": "gzip_in_place",
+        "min_age_hours": 0,
+    }]
+
+    report = run(
+        cfg,
+        True,
+        today=date(2026, 8, 5),
+        now_timestamp=datetime(2026, 8, 5, tzinfo=timezone.utc).timestamp(),
+    )
+
+    assert report["archived_count"] == 1
+    assert (directory / "legacy.json.gz").exists()
+    assert (directory / "already.json.gz").exists()
+    assert not (directory / "already.json.gz.gz").exists()
 
 
 def test_apply_batch_limit_defers_without_dropping_sources(tmp_path: Path) -> None:

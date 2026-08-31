@@ -11,6 +11,7 @@ try:
     from scripts import ltac_live_ingest as ingest
     from scripts import ltac_runtime_paths as runtime_paths
     from scripts import ltac_today_nowcast as nowcast
+    from scripts import ltac_today_nowcast_operational_helpers as nowcast_helpers
 except ModuleNotFoundError as exc:
     missing_optional_dependency = exc.name
     pd = None
@@ -168,16 +169,16 @@ class LtacRecentSourceTests(unittest.TestCase):
             )
 
             orig_canonical = nowcast.LIVE_CANONICAL_OBS_PATH
-            orig_resolver = nowcast.resolve_latest_ltac_recent_iem_path
+            orig_resolver = nowcast_helpers.resolve_latest_ltac_recent_iem_path
             orig_now = nowcast.now_local_dt
             try:
                 nowcast.LIVE_CANONICAL_OBS_PATH = canonical_path
-                nowcast.resolve_latest_ltac_recent_iem_path = lambda: raw_path
+                nowcast_helpers.resolve_latest_ltac_recent_iem_path = lambda: raw_path
                 nowcast.now_local_dt = lambda: datetime(2026, 4, 22, 12, 0, tzinfo=nowcast.LOCAL_TZ)
                 obs = nowcast.recent_iem_to_obs()
             finally:
                 nowcast.LIVE_CANONICAL_OBS_PATH = orig_canonical
-                nowcast.resolve_latest_ltac_recent_iem_path = orig_resolver
+                nowcast_helpers.resolve_latest_ltac_recent_iem_path = orig_resolver
                 nowcast.now_local_dt = orig_now
 
             self.assertEqual(obs["date_local"].max().isoformat(), "2026-04-22")

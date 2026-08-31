@@ -38,7 +38,16 @@ WU_META: dict[str, dict[str, str]] = {
     },
     "NZWN": {"location_id": "NZWN:9:NZ", "timezone": "Pacific/Auckland", "units": "m"},
     "OEJN": {"location_id": "OEJN:9:SA", "timezone": "Asia/Riyadh", "units": "m"},
-    "OPKC": {"location_id": "OPKC:9:PK", "timezone": "Asia/Karachi", "units": "m"},
+    "OPKC": {
+        "location_id": "OPKC:9:PK",
+        "timezone": "Asia/Karachi",
+        "units": "m",
+        # The current event rules name Masroor Airbase (OPMR), while the
+        # linked WU history URL resolves to Jinnah (OPKC).  Keep collecting
+        # the operational row, but never promote it to a causal reached event
+        # until the event contract is unambiguous.
+        "causal_reached_block_reason": "official_source_contradiction_opmr_vs_opkc",
+    },
     "RCSS": {"location_id": "RCSS:9:TW", "timezone": "Asia/Taipei", "units": "m"},
     "RJTT": {"location_id": "RJTT:9:JP", "timezone": "Asia/Tokyo", "units": "m"},
     "RKPK": {"location_id": "RKPK:9:KR", "timezone": "Asia/Seoul", "units": "m"},
@@ -75,6 +84,7 @@ WU_META: dict[str, dict[str, str]] = {
     },
     "ZHHH": {"location_id": "ZHHH:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZSPD": {"location_id": "ZSPD:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
+    "ZSJN": {"location_id": "ZSJN:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZSQD": {"location_id": "ZSQD:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZUCK": {"location_id": "ZUCK:9:CN", "timezone": "Asia/Shanghai", "units": "m"},
     "ZUUU": {"location_id": "ZUUU:9:CN", "timezone": "Asia/Shanghai", "units": "m"},

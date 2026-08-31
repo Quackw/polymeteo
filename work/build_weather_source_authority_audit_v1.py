@@ -42,7 +42,8 @@ OUT_JSON = OUT_DIR / "latest.json"
 OUT_MD = OUT_DIR / "latest.md"
 REPLAY_STATE = OUT_DIR / "replay_state.json"
 REPLAY_STATE_SCHEMA = "weather_source_authority_replay_state_v1"
-REPLAY_RECENT_GENERATION_LIMIT = 288
+REPLAY_RECENT_GENERATION_LIMIT = 24
+AUTHORITY_RECEIPT_GENERATION_LIMIT = 12
 
 # These markets have explicit non-WU settlement adapters in the canonical
 # source contract.  Absence from WU_META is therefore expected, not a registry
@@ -117,6 +118,11 @@ def unique_book_events(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str
             "market_station": normalize_station(contract.get("market_station")),
             "settlement_station": normalize_station(contract.get("settlement_station")),
             "contract_market_unit": str(contract.get("market_temperature_unit") or "").upper(),
+            "event_source_contract_required": row.get("event_source_contract_required") is True,
+            "event_source_contract_match_status": row.get("event_source_contract_match_status"),
+            "event_source_contract": dict(row.get("event_source_contract"))
+            if isinstance(row.get("event_source_contract"), Mapping)
+            else {},
         }
         previous = events.get(key)
         if previous is None:
@@ -131,13 +137,18 @@ def unique_book_events(rows: Iterable[Mapping[str, Any]]) -> dict[tuple[str, str
             "market_station",
             "settlement_station",
             "contract_market_unit",
+            "event_source_contract_required",
+            "event_source_contract_match_status",
+            "event_source_contract",
         ):
             if compact.get(field) != previous.get(field):
                 previous.setdefault("book_identity_conflicts", []).append(field)
     return events
 
 
-def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
+def settlement_evidence(
+    event: Mapping[str, Any], book: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     weather = event.get("weather") if isinstance(event.get("weather"), Mapping) else {}
     station = normalize_station(event.get("icao"))
     market_unit = str(event.get("market_unit") or "").upper()
@@ -147,13 +158,43 @@ def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
         else {}
     )
     aviation = weather.get("aviation_context") if isinstance(weather.get("aviation_context"), Mapping) else {}
+    event_contract = (
+        book.get("event_source_contract")
+        if isinstance(book, Mapping) and isinstance(book.get("event_source_contract"), Mapping)
+        else {}
+    )
+    contract_provider = str(event_contract.get("polymarket_resolution_family") or "").upper()
+    exact_contract_proven = bool(
+        event_contract
+        and book.get("event_source_contract_match_status") == "EXACT_MATCH"
+        and event_contract.get("settlement_identity_status") == "MATCH"
+        and event_contract.get("settlement_identity_ready") is True
+        and normalize_station(event_contract.get("icao")) == station
+        and str(event_contract.get("local_date") or "") == str(event.get("local_date") or "")
+        and str(event_contract.get("event_slug") or "") == str(event.get("event_slug") or "")
+        and str(event_contract.get("market_unit") or "").upper() == market_unit
+        and bool(event_contract.get("contract_hash"))
+    )
 
     basis = "missing"
     authorized_c: float | None = None
     if weather.get("official_history_finalized") is True and fnum(weather.get("official_final_c")) is not None:
         basis = "official_final"
         authorized_c = fnum(weather.get("official_final_c"))
-    elif station == "HKO" and fnum(weather.get("hko_running_daily_max_c")) is not None:
+    elif exact_contract_proven and contract_provider == "HKO" and fnum(weather.get("hko_running_daily_max_c")) is not None:
+        basis = "hko_official_live"
+        authorized_c = fnum(weather.get("hko_running_daily_max_c"))
+    elif (
+        exact_contract_proven
+        and contract_provider == "NOAA_WRH"
+        and weather.get("source") in {"accumulated_noaa_metar", "accumulated_metar"}
+        and fnum(weather.get("running_daily_max_c")) is not None
+    ):
+        basis = "noaa_event_contract_running_max"
+        authorized_c = fnum(weather.get("running_daily_max_c"))
+    # Legacy fallbacks remain for old evidence created before exact event-date
+    # source contracts became mandatory.
+    elif not event_contract and station == "HKO" and fnum(weather.get("hko_running_daily_max_c")) is not None:
         basis = "hko_official_live"
         authorized_c = fnum(weather.get("hko_running_daily_max_c"))
     elif station == "UUWW" and fnum(aviation.get("retained_station_day_high_water_c")) is not None:
@@ -162,7 +203,38 @@ def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
     elif station == "LTFM" and fnum(aviation.get("retained_station_day_high_water_c")) is not None:
         basis = "noaa_metar_settlement_station"
         authorized_c = fnum(aviation.get("retained_station_day_high_water_c"))
-    elif intraday.get("status") == "PROVEN":
+    retained = (
+        intraday.get("station_day_high_water_evidence")
+        if isinstance(intraday.get("station_day_high_water_evidence"), Mapping)
+        else {}
+    )
+    retained_identity_proven = bool(
+        retained.get("schema_version")
+        == "wu_intraday_station_day_high_water_evidence_v1"
+        and normalize_station(retained.get("station")) == station
+        and str(retained.get("local_date") or "") == str(event.get("local_date") or "")
+        and str(retained.get("native_unit") or "").upper() == market_unit
+        and retained.get("query_role") == "settlement"
+        and retained.get("settlement_source_identity_status") == "PROVEN"
+        and retained.get("settlement_query_matches_registry") is True
+        and retained.get("provisional_not_final") is True
+        and retained.get("decision_influence") is False
+        and fnum(retained.get("station_day_max_native")) is not None
+    )
+    retained_regression = bool(
+        intraday.get("status") == "NO_EVIDENCE"
+        and intraday.get("reason") == "source_max_regression_retained"
+        and "source_station_day_max_regressed"
+        in (intraday.get("rejection_reasons") or [])
+    )
+    wu_may_authorize = not event_contract or (exact_contract_proven and contract_provider == "WU")
+    if basis == "missing" and wu_may_authorize and retained_regression and retained_identity_proven:
+        basis = "wu_intraday_retained_station_day_high_water"
+        authorized_c = max_native_to_c(
+            retained.get("station_day_max_native"),
+            retained.get("native_unit") or market_unit,
+        )
+    elif basis == "missing" and wu_may_authorize and intraday.get("status") == "PROVEN":
         basis = "wu_intraday_settlement_station"
         authorized_c = max_native_to_c(
             intraday.get("station_day_max_native"),
@@ -172,6 +244,14 @@ def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
     return {
         "basis": basis,
         "authorized_max_c": authorized_c,
+        "event_source_contract_required": bool(
+            isinstance(book, Mapping) and book.get("event_source_contract_required") is True
+        ),
+        "event_source_contract_status": "PROVEN" if exact_contract_proven else (
+            "MISSING" if not event_contract else "UNPROVEN"
+        ),
+        "event_source_contract_provider": contract_provider or None,
+        "event_source_contract_hash": event_contract.get("contract_hash"),
         "intraday_status": intraday.get("status"),
         "intraday_station": normalize_station(intraday.get("station")),
         "intraday_local_date": str(intraday.get("local_date") or ""),
@@ -185,6 +265,9 @@ def settlement_evidence(event: Mapping[str, Any]) -> dict[str, Any]:
         "intraday_identity_status": intraday.get("settlement_source_identity_status"),
         "intraday_positive_yes_candidate": intraday.get("positive_yes_proof_candidate"),
         "intraday_reason": intraday.get("reason"),
+        "retained_high_water_used": basis == "wu_intraday_retained_station_day_high_water",
+        "retained_high_water_identity_proven": retained_identity_proven,
+        "raw_station_day_max_native": fnum(intraday.get("raw_station_day_max_native")),
         "intraday_rejection_reasons": sorted(
             str(value) for value in (intraday.get("rejection_reasons") or []) if value
         ),
@@ -216,7 +299,7 @@ def audit_event(
     capture_local_date = str(event.get("capture_local_date") or "")
     future_event_pending = bool(capture_local_date and local_date > capture_local_date)
     market_unit = str(event.get("market_unit") or "").upper()
-    evidence = settlement_evidence(event)
+    evidence = settlement_evidence(event, book)
     blockers: list[str] = []
     warnings: list[str] = []
 
@@ -245,10 +328,15 @@ def audit_event(
     if evidence["settlement_station"] and evidence["settlement_station"] != station:
         blockers.append("atomic_settlement_station_mismatch")
 
-    if station not in registry and station not in NON_WU_SETTLEMENT_STATIONS:
+    exact_provider = evidence["event_source_contract_provider"]
+    if evidence["event_source_contract_required"] and evidence["event_source_contract_status"] != "PROVEN":
+        blockers.append("event_source_contract_unproven")
+
+    wu_is_authoritative = exact_provider == "WU" or not exact_provider
+    if wu_is_authoritative and station not in registry and station not in NON_WU_SETTLEMENT_STATIONS:
         blockers.append("settlement_station_missing_from_registry")
 
-    if station in registry:
+    if station in registry and wu_is_authoritative:
         intraday_station = evidence["intraday_station"]
         if intraday_station and intraday_station != station:
             blockers.append("intraday_station_substitution")
@@ -280,6 +368,14 @@ def audit_event(
             evidence["intraday_station_day_max_native"], market_unit,
         )
     delta = abs(operational - authorized) if operational is not None and authorized is not None else None
+    operational_above_authorized = bool(
+        operational is not None and authorized is not None
+        and operational - authorized > MAX_DELTA_EPSILON_C
+    )
+    operational_below_authorized = bool(
+        operational is not None and authorized is not None
+        and authorized - operational > MAX_DELTA_EPSILON_C
+    )
     diagnostic_delta = (
         abs(operational - diagnostic_settlement_c)
         if operational is not None and diagnostic_settlement_c is not None
@@ -296,7 +392,11 @@ def audit_event(
         and potential_stale_conflict
         and evidence["atomic_source"] == "wu_fast_station_day_high_water"
     )
-    source_conflict = bool(delta is not None and delta > MAX_DELTA_EPSILON_C)
+    # A slower operational source may temporarily sit below an identity-bound,
+    # monotonic settlement high-water.  That is source lag, not a contradiction.
+    # The inverse remains fail-closed because an operational-only higher max can
+    # move the probability surface beyond settlement-authorized evidence.
+    source_conflict = operational_above_authorized
     unauthorized_controls_surface = bool(
         source_conflict
         and running is not None
@@ -306,6 +406,8 @@ def audit_event(
     )
     if source_conflict:
         warnings.append("operational_settlement_max_conflict")
+    if operational_below_authorized:
+        warnings.append("operational_source_lags_settlement_high_water")
     if unauthorized_controls_surface:
         blockers.append("operational_only_source_controls_probability_surface")
     if potential_stale_conflict:
@@ -353,6 +455,7 @@ def audit_event(
             "potential_stale_source_conflict": potential_stale_conflict,
             "known_physical_settlement_divergence": known_physical_settlement_divergence,
             "source_conflict": source_conflict,
+            "operational_source_lags_settlement_high_water": operational_below_authorized,
             "operational_only_source_controls_probability_surface": unauthorized_controls_surface,
         },
         "book_coverage": dict(book or {}),
@@ -455,6 +558,7 @@ def empty_replay_state(*, generated_at_utc: str) -> dict[str, Any]:
         "warning_counts": {},
         "stations": {},
         "recent_generations": [],
+        "recent_authority_generations": [],
         "safety": {
             "paper_only": True,
             "shadow_only": True,
@@ -483,6 +587,25 @@ _REPLAY_VERDICT_PRIORITY = {
 }
 
 
+def _authority_generation_receipt(generation: str, generated: str,
+                                  rows: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    return {
+        "capture_generation_id": generation,
+        "generated_at_utc": generated,
+        "rows": [{
+            "station": normalize_station(row.get("station")),
+            "local_date": str(row.get("local_date") or ""),
+            "event_slug": str(row.get("event_slug") or ""),
+            "capture_generation_id": str(row.get("capture_generation_id") or generation),
+            "verdict": row.get("verdict"),
+            "new_positive_paper_entry_allowed": row.get("new_positive_paper_entry_allowed") is True,
+            "source_authority": dict(row.get("source_authority") or {}),
+            "blockers": list(row.get("blockers") or []),
+            "warnings": list(row.get("warnings") or []),
+        } for row in rows if isinstance(row, Mapping)],
+    }
+
+
 def update_replay_state(
     state: Mapping[str, Any] | None,
     audit: Mapping[str, Any],
@@ -493,7 +616,21 @@ def update_replay_state(
     if state:
         if state.get("schema_version") != REPLAY_STATE_SCHEMA:
             raise ValueError("source authority replay state schema mismatch")
-        next_state = json.loads(json.dumps(state))
+        # Copy the compact aggregate fields first and never serialize the
+        # oversized exact-generation arrays a second time.  The previous
+        # json.dumps/json.loads deepcopy briefly held two expanded 17-MB state
+        # trees and crossed the service's 160-MB memory budget during migration.
+        next_state = {
+            key: json.loads(json.dumps(value))
+            for key, value in state.items()
+            if key not in {"recent_generations", "recent_authority_generations"}
+        }
+        next_state["recent_generations"] = json.loads(json.dumps(list(
+            state.get("recent_generations") or []
+        )[-REPLAY_RECENT_GENERATION_LIMIT:]))
+        next_state["recent_authority_generations"] = json.loads(json.dumps(list(
+            state.get("recent_authority_generations") or []
+        )[-AUTHORITY_RECEIPT_GENERATION_LIMIT:]))
     else:
         next_state = empty_replay_state(generated_at_utc=generated)
 
@@ -504,11 +641,16 @@ def update_replay_state(
         str(value) for value in next_state.get("seen_capture_generation_ids") or []
         if str(value)
     }
+    rows = audit.get("rows") if isinstance(audit.get("rows"), list) else []
     if generation in seen:
+        authority_recent = list(next_state.get("recent_authority_generations") or [])
+        if not any(str(row.get("capture_generation_id") or "") == generation
+                   for row in authority_recent if isinstance(row, Mapping)):
+            authority_recent.append(_authority_generation_receipt(generation, generated, rows))
+            next_state["recent_authority_generations"] = authority_recent[-AUTHORITY_RECEIPT_GENERATION_LIMIT:]
         next_state["updated_at_utc"] = generated
         return next_state, False
 
-    rows = audit.get("rows") if isinstance(audit.get("rows"), list) else []
     generation_verdicts: Counter[str] = Counter()
     generation_blockers: Counter[str] = Counter()
     station_verdicts: dict[str, str] = {}
@@ -594,10 +736,13 @@ def update_replay_state(
         "blocker_counts": dict(sorted(generation_blockers.items())),
         "station_verdicts": dict(sorted(station_verdicts.items())),
     })
+    authority_recent = list(next_state.get("recent_authority_generations") or [])
+    authority_recent.append(_authority_generation_receipt(generation, generated, rows))
     seen.add(generation)
     next_state["generation_count"] = int(next_state.get("generation_count") or 0) + 1
     next_state["seen_capture_generation_ids"] = sorted(seen)[-2000:]
     next_state["recent_generations"] = recent[-REPLAY_RECENT_GENERATION_LIMIT:]
+    next_state["recent_authority_generations"] = authority_recent[-AUTHORITY_RECEIPT_GENERATION_LIMIT:]
     next_state["updated_at_utc"] = generated
     return next_state, True
 
@@ -640,6 +785,23 @@ def replay_summary(state: Mapping[str, Any]) -> dict[str, Any]:
         ),
         "station_rows": station_rows,
         "recent_generations": list(state.get("recent_generations") or []),
+        "decision_influence": False,
+        "paper_only": True,
+    }
+
+
+def authority_receipt_replay(state: Mapping[str, Any]) -> dict[str, Any]:
+    """Expose bounded exact rows; aggregate replay alone cannot authorize an entry."""
+    generations = [
+        dict(row) for row in (state.get("recent_authority_generations") or [])
+        if isinstance(row, Mapping)
+    ]
+    return {
+        "schema_version": "weather_source_authority_receipt_replay_v1",
+        "activation_boundary_utc": state.get("activation_boundary_utc"),
+        "updated_at_utc": state.get("updated_at_utc"),
+        "generation_count": len(generations),
+        "generations": generations,
         "decision_influence": False,
         "paper_only": True,
     }
@@ -733,6 +895,7 @@ def main() -> int:
         previous_replay_state, payload,
     )
     payload["history_replay"] = replay_summary(next_replay_state)
+    payload["authority_receipt_replay"] = authority_receipt_replay(next_replay_state)
     payload["summary"]["replay_generation_added"] = replay_generation_added
     if not args.dry_run:
         atomic_write(

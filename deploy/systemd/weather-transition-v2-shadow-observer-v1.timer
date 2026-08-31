@@ -1,0 +1,14 @@
+[Unit]
+Description=Run Polymeteo Transition V2 paired shadow observer every five minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=5min
+RandomizedDelaySec=20s
+AccuracySec=10s
+Persistent=true
+Unit=weather-transition-v2-shadow-observer-v1.service
+
+[Install]
+WantedBy=timers.target
+

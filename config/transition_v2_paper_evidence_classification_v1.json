@@ -1,0 +1,21 @@
+{
+  "schema_version": "transition_v2_paper_evidence_classification_v1",
+  "contract_id": "TRANSITION_V2_PAPER_EVIDENCE_CLASSIFICATION_V1_20260826T092000Z",
+  "status": "ACTIVE_REPORT_ONLY",
+  "activated_at_utc": "2026-08-26T09:20:00Z",
+  "lifecycle_activation_boundary_utc": "2026-08-25T00:07:00Z",
+  "minimum_1usd_activation_boundary_utc": "2026-08-25T18:29:59Z",
+  "activation_batch_window_seconds": 300,
+  "maximum_lifecycle_observation_gap_seconds": 600,
+  "minimum_strict_tp_for_profit_claim": 3,
+  "paper_state_rewritten": false,
+  "safety": {
+    "trading_logic_changed": false,
+    "entry_changed": false,
+    "tp_changed": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "risk_changed": false,
+    "telegram_sent": false
+  }
+}

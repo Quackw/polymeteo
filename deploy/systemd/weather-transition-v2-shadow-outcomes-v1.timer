@@ -1,0 +1,14 @@
+[Unit]
+Description=Check Transition V2 official outcomes every fifteen minutes
+
+[Timer]
+OnBootSec=10min
+OnUnitInactiveSec=15min
+RandomizedDelaySec=30s
+AccuracySec=15s
+Persistent=true
+Unit=weather-transition-v2-shadow-outcomes-v1.service
+
+[Install]
+WantedBy=timers.target
+

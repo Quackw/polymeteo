@@ -1,0 +1,29 @@
+[Unit]
+Description=Trigger the existing causal ladder for a newly proven NOAA maximum
+After=weather-executor-state-pull.service
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+StateDirectory=weather-source-first-seen-reached-trigger-v1
+StateDirectoryMode=0750
+ExecCondition=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/check_source_first_seen_reached_trigger_v1.py --source-contract /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --claim-state /var/lib/weather-source-first-seen-reached-trigger-v1/state.json --summary-only
+# Ask the existing canonical bridge to materialize this one immutable claim.
+# The shared bridge lock/state/request journal preserve one writer.  Do not
+# start the full 1,760-token ladder from this event-driven path: its five-minute
+# timer remains the audit snapshot, while an extra full capture here competes
+# with the exact atomic worker and duplicates hot-journal growth.
+ExecStart=/usr/bin/systemctl start weather-station-max-jump-source-bridge-v1.service
+Nice=0
+CPUQuota=50%
+CPUWeight=1000
+IOWeight=1000
+MemoryMax=64M
+TimeoutStartSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/polymeteo_executor/data/day_state.json /opt/weather-hunt/new-chat/outputs/temperature_ladder_books/state.json /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json

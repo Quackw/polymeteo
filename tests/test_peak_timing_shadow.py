@@ -590,6 +590,83 @@ def test_unchanged_market_cache_is_not_rewritten(
     assert writes == []
 
 
+def test_release_alias_reuses_legacy_source_cursor_and_canonicalises_path(tmp_path):
+    actual = tmp_path / "actual.jsonl"
+    old = tmp_path / "old.jsonl"
+    new = tmp_path / "new.jsonl"
+    old.symlink_to(actual)
+    new.symlink_to(actual)
+    cache = tmp_path / "cache.json"
+    write_jsonl(actual, [{"icao": "SAEZ", "local_date": "2026-07-28",
+        "recorded_at_utc": "2026-07-28T15:00:00Z"}])
+    now = datetime(2026, 7, 28, 16, tzinfo=timezone.utc)
+    before, _ = shadow.read_latest_weather_rows_incremental(old, cache_path=cache, not_after=now)
+    payload = json.loads(cache.read_text())
+    payload["source_path"] = str(old)  # persisted by the pre-repair release
+    cache.write_text(json.dumps(payload))
+    after, stats = shadow.read_latest_weather_rows_incremental(new, cache_path=cache, not_after=now)
+    assert after == before
+    assert stats["status"] == "incremental"
+    assert stats["new_lines"] == 0
+    assert json.loads(cache.read_text())["source_path"] == str(actual)
+    old.unlink()  # retiring the old alias must no longer invalidate the cache
+    assert shadow.read_latest_weather_rows_incremental(new, cache_path=cache, not_after=now)[1]["new_lines"] == 0
+
+
+def test_source_replacement_and_truncation_still_invalidate_cursor(tmp_path):
+    path = tmp_path / "source.jsonl"
+    cache = tmp_path / "cache.json"
+    row = {"icao": "SAEZ", "local_date": "2026-07-28", "recorded_at_utc": "2026-07-28T15:00:00Z"}
+    now = datetime(2026, 7, 28, 16, tzinfo=timezone.utc)
+    write_jsonl(path, [row, row])
+    shadow.read_latest_weather_rows_incremental(path, cache_path=cache, not_after=now)
+    replacement = tmp_path / "replacement.jsonl"
+    write_jsonl(replacement, [row])
+    replacement.replace(path)
+    assert shadow.read_latest_weather_rows_incremental(path, cache_path=cache, not_after=now)[1]["status"] == "full_initial_scan"
+    path.write_text("")
+    rows, stats = shadow.read_latest_weather_rows_incremental(path, cache_path=cache, not_after=now)
+    assert stats["status"] == "full_initial_scan"
+    assert rows == {}
+
+
+def test_release_alias_reuses_market_cursor_without_bootstrap(tmp_path):
+    actual = tmp_path / "actual"
+    actual.mkdir()
+    old = tmp_path / "old"
+    new = tmp_path / "new"
+    old.symlink_to(actual, target_is_directory=True)
+    new.symlink_to(actual, target_is_directory=True)
+    file = actual / "books_2026-07-28.jsonl"
+    write_jsonl(file, [{"icao": "KDAL", "local_date": "2026-07-28", "side": "YES",
+        "token_id": "winner", "bucket_label": "98-99°F", "captured_at_utc": "2026-07-28T18:00:00Z",
+        "fetch_status": "ok", "best_bid": 0.19, "best_ask": 0.21,
+        "bid_depth_usd": 20, "ask_depth_usd": 20, "book_hash": "hash-0"}])
+    cache = tmp_path / "market.json"
+    now = datetime(2026, 7, 28, 19, tzinfo=timezone.utc)
+    before = shadow.read_market_quotes_incremental((old,), cache_path=cache, not_after=now)
+    payload = json.loads(cache.read_text())
+    payload["files"] = {str(old / file.name): payload["files"][str(file)]}
+    cache.write_text(json.dumps(payload))
+    after = shadow.read_market_quotes_incremental((new,), cache_path=cache, not_after=now)
+    assert before[:2] == after[:2]
+    assert after[2]["bootstrap_files"] == 0
+    assert after[2]["new_lines"] == 0
+    assert list(json.loads(cache.read_text())["files"]) == [str(file)]
+
+
+def test_conflicting_or_unproven_aliases_never_choose_a_cursor(tmp_path):
+    file = tmp_path / "book"
+    file.write_text("x")
+    alias = tmp_path / "alias"
+    alias.symlink_to(file)
+    first = {"inode": file.stat().st_ino, "offset": 0}
+    second = {**first, "offset": 1}
+    assert shadow.cached_book_cursor({str(file): first, str(alias): second}, file) == {}
+    assert shadow.cached_book_cursor({str(tmp_path / "missing"): first}, file) == {}
+    assert not shadow.same_cache_file(None, file)
+
+
 def test_unchanged_source_and_signature_caches_are_not_rewritten(
     tmp_path: Path,
     monkeypatch,

@@ -1,5 +1,9 @@
 # Polymeteo server layout, systemd, deploy, rollback
 
+> Этот каталог содержит только старые примеры production/staging deployment.
+> Единственный канонический источник Server68 paper/shadow units —
+> `deploy/systemd`. Server68 units сюда не копируются.
+
 Этот каталог нужен для реального VPS layout с отдельными `production` и `staging`.
 
 Ниже зафиксирована конкретная схема без shared runtime/data/env между средами.
