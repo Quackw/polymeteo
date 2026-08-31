@@ -25,7 +25,8 @@ def sha256(path: Path) -> str:
 
 
 def test_missing_proof_is_explicit_not_green(tmp_path: Path) -> None:
-    report = build(tmp_path)
+    # Isolate proof absence from the CI runner's unrelated disk utilization.
+    report = build(tmp_path, disk_usage=SimpleNamespace(total=1000, used=500, free=500))
     assert report["overall_status"] == "BROKEN"  # missing safety boundary is unsafe
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["executor_runtime_health"]["state"] == "NO_EVIDENCE"
@@ -1913,7 +1914,10 @@ def test_complete_paper_chain_is_proven_without_live_permission(tmp_path: Path) 
         "issues": {"cycle_missing": False, "memory_pressure": False},
         "resources": {"memory": {"status": "healthy"}},
     })
-    report = build(tmp_path, now=now, executor_root=executor_root)
+    report = build(
+        tmp_path, now=now, executor_root=executor_root,
+        disk_usage=SimpleNamespace(total=1000, used=500, free=500),
+    )
     assert report["overall_status"] == "NEEDS_EVIDENCE"
     checks = {row["invariant"]: row for row in report["checks"]}
     assert checks["v12_four_way_shadow"]["state"] == "PROVEN"

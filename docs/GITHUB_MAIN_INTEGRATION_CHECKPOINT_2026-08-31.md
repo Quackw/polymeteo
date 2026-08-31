@@ -103,6 +103,21 @@ pre-existing deprecation warnings, pytest 55.45 seconds. All repository guards
 passed. The 20 protected artifacts are still hash-identical. GitHub must still
 verify this follow-up revision before PR #14 can be merged.
 
+### Linux-only fixture isolation
+
+The next Linux CI (`33366308492`, `33366311865`) reached the full suite and
+reported six failures / 6607 passes / 8 skips. These tests assumed macOS-only
+temporary paths, a lightly used runner disk, or that unlink/recreate always
+allocates a different inode. The tests now use per-test temporary directories,
+explicit healthy-disk input for the two non-storage scenarios, and an atomic
+replacement allocated while the original file still exists. Inode inequality
+is asserted so the test exercises its stated replacement contract.
+
+The real storage warning/critical thresholds remain unchanged and their
+83%/96% regression cases still run. No CI disk warning was reclassified in
+production, no ladder cache algorithm was changed, and no test assertion on
+the expected replay result or economic proof was removed.
+
 ## Explicit limitations and runtime orientation
 
 This is NOT a deployment-ready whole-fleet closure claim. The broader canonical

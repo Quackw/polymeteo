@@ -10,9 +10,10 @@ def write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def test_top_level_symbols_marks_exports_and_clusters() -> None:
+def test_top_level_symbols_marks_exports_and_clusters(tmp_path: Path) -> None:
     tree = review.parse_tree(
         _fixture(
+            tmp_path,
             "\n".join(
                 [
                     "CONSTANT = 1",
@@ -96,7 +97,7 @@ def test_write_outputs_uses_module_slug(tmp_path: Path) -> None:
     assert (tmp_path / "package_module_api_review_legacy_module.md").exists()
 
 
-def _fixture(text: str) -> Path:
-    path = Path("/private/tmp/package_module_api_review_fixture.py")
+def _fixture(directory: Path, text: str) -> Path:
+    path = directory / "package_module_api_review_fixture.py"
     path.write_text(text, encoding="utf-8")
     return path
