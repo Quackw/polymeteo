@@ -22,7 +22,7 @@ from core.minute_runtime_source_health import (
 )
 from project_config import TELEGRAM_LISTENER_ENABLED
 from project_paths import runtime_file
-from project_runtime import log_event
+from core.project_runtime import log_event
 
 
 MINUTE_RUNTIME_STATE_FILE = runtime_file("polymeteo_minute_state.json")

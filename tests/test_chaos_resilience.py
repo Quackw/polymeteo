@@ -3,7 +3,7 @@ from datetime import datetime
 from unittest import mock
 
 from scripts import gamma_anchor, signal_alerter
-from telegram_weather_card import render_telegram_weather_card
+from core.telegram_weather_card import render_telegram_weather_card
 
 
 def _base_snapshot(**overrides):

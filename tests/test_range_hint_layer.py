@@ -1,7 +1,7 @@
 import unittest
 
 from forecast.project_range_hint import build_range_hint, build_range_hint_rows
-from project_temperature_truth import build_temperature_truth_contract_from_parts
+from evidence.project_temperature_truth import build_temperature_truth_contract_from_parts
 
 
 class RangeHintLayerTests(unittest.TestCase):

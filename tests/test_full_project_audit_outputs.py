@@ -5,7 +5,7 @@ from scripts.full_project_audit_outputs import render_audit_readme, render_final
 
 def test_render_audit_readme_lists_artifacts_and_guardrail():
     text = render_audit_readme(datetime(2026, 6, 11, 6, 0, tzinfo=timezone.utc))
-    assert "# Wearher / Polymeteo Full Audit" in text
+    assert "# Polymeteo Full Audit" in text
     assert "`09_final_summary.md`" in text
     assert "Guardrail:" in text
 

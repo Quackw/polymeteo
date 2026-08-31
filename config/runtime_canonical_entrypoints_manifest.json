@@ -126,7 +126,7 @@
     },
     {
       "path": "config/runtime_supervisor_entrypoints_manifest_v1.json",
-      "sha256": "b00ca535eee8c958f022611a03a1d01a5a26491dc85aeade9984c052928da074"
+      "sha256": "890d5518ba4ea260a64e14e8ec159705d2b16504f6d211b91f7ece75174658db"
     },
     {
       "path": "config/single_owner_lifecycle_v2.json",
@@ -1916,7 +1916,7 @@
     },
     {
       "path": "scripts/build_server_safe_package.py",
-      "sha256": "2aeb8f9d405750deb93b96413060c8fbd4f28a89c26b1d874f512485088030c2"
+      "sha256": "52565964198dd8d6f1cc3b52cae7de0312c7b633905f5873eaefc38103df438d"
     },
     {
       "path": "scripts/build_station_model_run_matched_calibration_v1.py",
@@ -1957,11 +1957,11 @@
     },
     {
       "path": "scripts/polymarket_settlement_source_audit.py",
-      "sha256": "110080996260bdfb27cf9faa41b94d0a6a3dbffb76cff0fe6d28c57d3f29d46b"
+      "sha256": "3b083bfed00bfc44fdf76ca2d2c4a9723dffc34976b643a5d6f3e20be47be7e8"
     },
     {
       "path": "scripts/polymarket_weather_topology_watchdog.py",
-      "sha256": "3b9b1910974ac4330089448cf6bc8b40124d50d1c970b1ff0308ad036b8f04d6"
+      "sha256": "2c88f672e339f4806f6439448b51fc840659311856c4d794320cce3a18811836"
     },
     {
       "path": "scripts/post_peak_upper_no_timing_price_v1.py",
@@ -2238,7 +2238,7 @@
     },
     {
       "path": "work/build_official_weather_closeouts.py",
-      "sha256": "da5524a95bf1bcb2b8927220ded1ec2bf28929984629ca6a3a3bd2c2c1af944d"
+      "sha256": "1d671f95212a9fed6df47f6a06ad7252650c42639a58de492190f80360c31b13"
     },
     {
       "path": "work/build_one_active_degree_city_shadow.py",
@@ -2746,7 +2746,7 @@
     },
     {
       "path": "work/refresh_wu_history_source_snapshot.py",
-      "sha256": "0fee57059bf6f95c4918fedf4eb422097b7c81e668f4dad129d15fac766a9759"
+      "sha256": "04c6055d340f5e382beec194cbff1881d905594fd79b6e921192ba5780e3e6de"
     },
     {
       "path": "work/report_b06_retired_v1.py",

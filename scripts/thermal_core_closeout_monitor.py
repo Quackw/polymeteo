@@ -22,7 +22,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR, data_file  # noqa: E402
-from project_thermal_core import infer_market_unit, market_bucket_for_c, safe_float  # noqa: E402
+from core.project_thermal_core import infer_market_unit, market_bucket_for_c, safe_float  # noqa: E402
 from scripts.edge_radar_historical_strategy_lab import (  # noqa: E402
     closeout_key,
     closeout_map_from_no_avoid,

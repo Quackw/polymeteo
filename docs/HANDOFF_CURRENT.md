@@ -1,5 +1,24 @@
 # Current Handoff
 
+## 2026-08-31 — GitHub integration candidate (repository only, NOT deployed)
+
+- Integration branch `codex/github-integration-20260831` combines repair
+  checkpoint `195e947d` with GitHub main `66fd9766`, preserving both histories.
+- Main's canonical package imports/CI are retained; repair-side exact source
+  discovery and curated forensic reports are preserved.
+- Three ignored local non-secret contracts are now included byte-for-byte for
+  clean clones. All 20 protected model/economy artifacts and the stabilization
+  contract remain identical to the original worktree.
+- The GitHub workflow now runs the full developer gate and test suite. Merge
+  requires green PR checks; local tests alone do not prove GitHub CI.
+- This is not a runtime deployment. Source hashes in the integration manifests
+  describe the candidate code, not the installed Server68/174 files. The broader
+  canonical manifest's 200 already-absent paths remain a separate closure audit.
+- Last recorded Server68 release stays `20260830T2218Z_shadow_retry_attempt_v1`;
+  natural retry proof remains pending unless a newer runtime audit proves it.
+- Full scope, hash receipts and limitations:
+  `docs/GITHUB_MAIN_INTEGRATION_CHECKPOINT_2026-08-31.md`.
+
 ## 2026-08-31 — Forward-only shadow retry attempt delivery
 
 - Server68 active release: `20260830T2218Z_shadow_retry_attempt_v1`, actual

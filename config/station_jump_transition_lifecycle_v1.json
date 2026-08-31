@@ -1,0 +1,40 @@
+{
+  "acceptance": {
+    "minimum_closed_positions": 20,
+    "minimum_independent_local_dates": 3,
+    "minimum_hits": 5
+  },
+  "cohort_id": "station_jump_transition_lifecycle_v1",
+  "entry": {
+    "allowed_fifth_layer_verdicts": [
+      "HEATING_CONTINUES",
+      "HEATING_LIMITED"
+    ],
+    "allowed_phases": [
+      "BEFORE_EXPECTED_WINDOW",
+      "EXPECTED_PEAK_WINDOW"
+    ],
+    "maximum_average_ask": 0.2,
+    "one_position_per_station_date": true,
+    "requires_entry_bid": true,
+    "source_role": "higher_step_1_yes",
+    "source_strategy_id": "JUMP_PLUS_1_YES"
+  },
+  "exit": {
+    "fee_rate": 0.05,
+    "horizon_minutes": [15, 30, 60],
+    "maximum_atomic_age_seconds": 600,
+    "policy_id": "FIRST_CAUSAL_HIT_TP25_ELSE_OFFICIAL_V1",
+    "take_profit_return_fraction": 0.25
+  },
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  },
+  "schema_version": "station_jump_transition_lifecycle_contract_v1"
+}

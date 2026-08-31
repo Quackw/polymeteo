@@ -18,7 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from legacy.project_paris_tmin_evidence_refresh import GAMMA_API_BASE
 from market.project_polymarket_client import normalize_temperature_outcome
-from project_runtime import fetch_text
+from core.project_runtime import fetch_text
 
 
 ANKARA_SERIES_URL = f"{GAMMA_API_BASE}/events?series_slug=ankara-daily-weather&limit=200"

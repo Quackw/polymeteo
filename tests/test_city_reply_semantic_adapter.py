@@ -1,7 +1,7 @@
 import unittest
 
-from city_reply_context import build_city_reply_context_contract
-from city_reply_semantic_adapter import build_city_reply_semantic_blocks
+from core.city_reply_context import build_city_reply_context_contract
+from core.city_reply_semantic_adapter import build_city_reply_semantic_blocks
 
 
 class CityReplySemanticAdapterTests(unittest.TestCase):

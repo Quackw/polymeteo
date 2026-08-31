@@ -22,7 +22,7 @@ if __package__ in (None, ""):
 
 from project_config import WU_HISTORY_API_KEY
 from project_paths import BASE_DIR
-from project_runtime import fetch_text
+from core.project_runtime import fetch_text
 from scripts.build_wellington_readiness import read_csv, safe_float, settlement_bucket
 
 

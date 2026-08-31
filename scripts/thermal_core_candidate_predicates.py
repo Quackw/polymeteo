@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, Mapping, Optional, Tuple
 
-from project_thermal_core import safe_float
+from core.project_thermal_core import safe_float
 
 
 PRE_PEAK_STALL_MIN_LOCAL_HOUR = 10.5

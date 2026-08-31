@@ -1,6 +1,6 @@
 import unittest
 
-from project_cloud_timing import (
+from analysis.project_cloud_timing import (
     classify_day_cloud_timing,
     classify_night_cloud_timing,
     cloud_cover_from_code,

@@ -12,9 +12,9 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 
-from project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL, append_micro_entry
+from trading.project_micro_live_entries import MICRO_LIVE_ENTRIES_JSONL, append_micro_entry
 from project_paths import BASE_DIR, data_file
-from project_trade_tickets import format_bucket_token, safe_float
+from trading.project_trade_tickets import format_bucket_token, safe_float
 
 
 DAILY_SHORTLIST_JSON = BASE_DIR / "reports" / "analysis" / "polymeteo_2_0_daily_shortlist.json"

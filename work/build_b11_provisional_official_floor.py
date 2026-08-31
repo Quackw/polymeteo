@@ -211,7 +211,7 @@ def candidate_from_state(state_row: dict[str, Any], book: dict[str, Any] | None,
 
 def fetch_wu(station: str, local_date: str) -> dict[str, Any]:
     from project_config import WU_HISTORY_API_KEY
-    from project_runtime import fetch_text
+    from core.project_runtime import fetch_text
     from work.wu_registry import WU_META, observation_url
 
     if not WU_HISTORY_API_KEY or station not in WU_META:

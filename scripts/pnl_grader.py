@@ -19,15 +19,15 @@ except ImportError:  # pragma: no cover
 
 try:
     from project_paths import data_file
-    from project_trading import parse_contract_key
+    from trading.project_trading import parse_contract_key
     from forecast.project_weather import round_half_up
-    from project_wu_history_confirm import fetch_wu_daily_history_summary
+    from sources.project_wu_history_confirm import fetch_wu_daily_history_summary
 except ModuleNotFoundError:  # pragma: no cover - direct script execution.
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from project_paths import data_file
-    from project_trading import parse_contract_key
+    from trading.project_trading import parse_contract_key
     from forecast.project_weather import round_half_up
-    from project_wu_history_confirm import fetch_wu_daily_history_summary
+    from sources.project_wu_history_confirm import fetch_wu_daily_history_summary
 
 
 LEDGER_PATH = data_file("dry_run_ledger.jsonl")

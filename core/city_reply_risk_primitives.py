@@ -2,7 +2,7 @@ from typing import Any, Dict, Iterable, Optional
 
 from core.city_reply_context import CityReplyContextContract
 from core.city_reply_presenter_primitives import _clean_fragment
-from text_formatters import (
+from core.text_formatters import (
     format_human_runtime_risk_line,
     format_human_safety_risk_line,
 )

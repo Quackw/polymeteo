@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Dict, List, Optional
 
 from forecast.project_airport_live import compute_observation_trust_score
-from project_station_consensus import compute_reliability_aware_consensus_score
+from evidence.project_station_consensus import compute_reliability_aware_consensus_score
 from evidence.source_qc_reliability import build_source_reliability_profile, update_verification_counters
 from evidence.source_qc_utils import (
     _clamp01,

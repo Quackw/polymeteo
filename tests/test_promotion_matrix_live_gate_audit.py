@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from project_auto_trading_bot import AutoBotConfig
+from trading.project_auto_trading_bot import AutoBotConfig
 from scripts.promotion_matrix_live_gate_audit import (
     audit_shortlist_rows,
     build_live_candidate_queue,

@@ -2758,7 +2758,7 @@ def load_executor(executor_root: Path) -> tuple[dict[str, Any], Any]:
     root = str(executor_root.resolve())
     sys.path.insert(0, root)
     try:
-        source = importlib.import_module("project_wu_history_confirm")
+        source = importlib.import_module("sources.project_wu_history_confirm")
         return wu_station_registry(), source
     finally:
         if root in sys.path:

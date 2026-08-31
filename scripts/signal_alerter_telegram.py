@@ -13,7 +13,7 @@ from project_config import (
     TRADING_TELEGRAM_BOT_TOKEN,
     TRADING_TELEGRAM_CHAT_ID,
 )
-from project_runtime import project_alerts_enabled, telegram_outbound_enabled
+from core.project_runtime import project_alerts_enabled, telegram_outbound_enabled
 
 
 def telegram_credentials(args: argparse.Namespace) -> tuple[str, str]:

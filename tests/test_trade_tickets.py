@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from project_trade_tickets import (
+from trading.project_trade_tickets import (
     build_micro_bucket_candidates,
     build_execute_callback_data,
     build_menu_callback_data,

@@ -22,7 +22,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from project_config import TELEGRAM_LISTENER_ENABLED  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
-from project_runtime import project_alerts_enabled, telegram_outbound_enabled  # noqa: E402
+from core.project_runtime import project_alerts_enabled, telegram_outbound_enabled  # noqa: E402
 from scripts import weather_brain_pre_flip_telegram_watcher as preflip_watcher  # noqa: E402
 
 

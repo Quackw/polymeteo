@@ -10,8 +10,8 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional
 
 from project_paths import runtime_file
-from project_resolution_guard import resolve_resolution_mode
-from project_wu_history_confirm import build_market_reference_point
+from gates.project_resolution_guard import resolve_resolution_mode
+from sources.project_wu_history_confirm import build_market_reference_point
 
 
 RUNTIME_SETTLEMENT_ALIGNMENT_JSON = runtime_file("settlement_alignment.json")

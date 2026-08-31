@@ -20,9 +20,9 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_auto_paper_executor import read_json, shortlist_rows, write_json  # noqa: E402
+from trading.project_auto_paper_executor import read_json, shortlist_rows, write_json  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
-from project_trade_tickets import safe_float  # noqa: E402
+from trading.project_trade_tickets import safe_float  # noqa: E402
 
 
 ANALYSIS_DIR = BASE_DIR / "reports" / "analysis"

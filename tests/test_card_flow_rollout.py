@@ -1,13 +1,13 @@
 import unittest
 from copy import deepcopy
 
-from project_support_layer_rollout import (
+from gates.project_support_layer_rollout import (
     historical_hint_card_enabled,
     historical_hint_pm_enabled,
     support_layer_gate_decision,
     support_layer_rollout_stage,
 )
-from telegram_weather_card import build_telegram_weather_card, render_telegram_weather_card
+from core.telegram_weather_card import build_telegram_weather_card, render_telegram_weather_card
 
 
 def _example_snapshot():

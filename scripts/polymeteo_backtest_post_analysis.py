@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_performance import classify_boundary_margin, evaluate_decision_record
+from analysis.project_performance import classify_boundary_margin, evaluate_decision_record
 
 
 REPORT_PATH = Path("reports/analysis/polymeteo_backtest_post_analysis.md")

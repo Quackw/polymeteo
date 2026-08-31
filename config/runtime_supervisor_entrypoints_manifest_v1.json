@@ -253,7 +253,7 @@
         },
         {
           "path": "scripts/polymarket_weather_topology_watchdog.py",
-          "sha256": "3b9b1910974ac4330089448cf6bc8b40124d50d1c970b1ff0308ad036b8f04d6"
+          "sha256": "2c88f672e339f4806f6439448b51fc840659311856c4d794320cce3a18811836"
         },
         {
           "path": "work/probe_peak_shift_wu_watch.py",

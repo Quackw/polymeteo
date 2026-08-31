@@ -10,8 +10,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_auto_trading_bot import load_auto_bot_config, run_live_order_fill_alert_watcher  # noqa: E402
-from project_auto_trading_bot import AUTO_BOT_FILL_ALERT_REPORT_JSON  # noqa: E402
+from trading.project_auto_trading_bot import load_auto_bot_config, run_live_order_fill_alert_watcher  # noqa: E402
+from trading.project_auto_trading_bot import AUTO_BOT_FILL_ALERT_REPORT_JSON  # noqa: E402
 
 
 def main() -> int:

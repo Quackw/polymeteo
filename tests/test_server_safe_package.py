@@ -19,10 +19,24 @@ class ServerSafePackageTests(TestCase):
             self.assertGreater(summary["copied_files"], 10)
             self.assertTrue((output_dir / "polymeteo_unified.py").exists())
             self.assertTrue((output_dir / ".env.server-safe.example").exists())
+            self.assertTrue((output_dir / "requirements/live-trading.txt").exists())
+            self.assertTrue((output_dir / "requirements/polymeteo2.txt").exists())
+            self.assertFalse((output_dir / "requirements-live-trading.txt").exists())
+            self.assertFalse((output_dir / "requirements-polymeteo2.txt").exists())
             self.assertFalse((output_dir / ".env").exists())
             self.assertFalse((output_dir / "docs").exists())
             self.assertFalse((output_dir / "reports").exists())
-            self.assertFalse((output_dir / "analysis").exists())
+            bundled_analysis = {
+                path.relative_to(output_dir).as_posix()
+                for path in (output_dir / "analysis").glob("*.py")
+            }
+            self.assertEqual(
+                {
+                    "analysis/project_performance.py",
+                    "analysis/project_post_analysis.py",
+                },
+                bundled_analysis,
+            )
             self.assertFalse((output_dir / "tests").exists())
             self.assertFalse((output_dir / ".git").exists())
             self.assertFalse((output_dir / "project_trading.py").exists())

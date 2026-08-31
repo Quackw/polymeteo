@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import night_runner
+import legacy.night_runner as night_runner
 from scripts.weather_core_bias_corrections import (
     build_bias_corrections,
     lookup_correction,
@@ -76,13 +76,13 @@ class WeatherCoreBiasCorrectionsTests(unittest.TestCase):
         with patch(
             "scripts.weather_core_bias_corrections.run_weather_core_bias_corrections",
             return_value={"training_row_count": 10, "city_count": 2, "correction_count": 3},
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertTrue(night_runner.run_weather_core_bias_corrections_maintenance())
 
         with patch(
             "scripts.weather_core_bias_corrections.run_weather_core_bias_corrections",
             side_effect=RuntimeError("boom"),
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertFalse(night_runner.run_weather_core_bias_corrections_maintenance())
 
 

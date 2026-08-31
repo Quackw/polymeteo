@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_dry_run_recorder import _contract_bucket_values, record_trade_feed_dry_run
+from monitoring.project_dry_run_recorder import _contract_bucket_values, record_trade_feed_dry_run
 from scripts.pnl_grader import _contract_yes_resolved
 
 

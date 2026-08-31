@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_parallel_consensus import (
+from evidence.project_parallel_consensus import (
     append_parallel_consensus_history,
     build_parallel_consensus,
     build_parallel_consensus_verification_summary,

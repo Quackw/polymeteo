@@ -26,7 +26,7 @@ if str(REPO_ROOT) not in sys.path:
 
 from market.project_polymarket_client import GAMMA_API_BASE  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
-from project_runtime import fetch_text  # noqa: E402
+from core.project_runtime import fetch_text  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
 
 

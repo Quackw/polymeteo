@@ -17,7 +17,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
-from project_trade_tickets import safe_float  # noqa: E402
+from trading.project_trade_tickets import safe_float  # noqa: E402
 
 
 INPUT_JSON = BASE_DIR / "reports" / "analysis" / "thermal_core_quote_enricher.json"

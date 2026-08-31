@@ -24,12 +24,12 @@ git diff --check
   core \
   forecast \
   evidence \
-  project_auto_paper_executor.py \
-  project_auto_trading_bot.py \
-  project_dry_run_recorder.py \
-  project_micro_live_entries.py \
-  project_polymarket_live_executor.py \
-  project_trade_tickets.py \
+  trading/project_auto_paper_executor.py \
+  trading/project_auto_trading_bot.py \
+  monitoring/project_dry_run_recorder.py \
+  trading/project_micro_live_entries.py \
+  trading/project_polymarket_live_executor.py \
+  trading/project_trade_tickets.py \
   scripts/polymeteo_2_0_auto_paper_executor.py \
   scripts/polymeteo_2_0_auto_trading_bot.py \
   scripts/polymeteo_2_0_intraday_auto_paper.py \

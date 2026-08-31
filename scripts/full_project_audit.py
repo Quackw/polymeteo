@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Full read-only project audit for Wearher / Polymeteo.
+"""Full read-only project audit for Polymeteo.
 
 The script creates reports under reports/audit/. It intentionally does not
 modify runtime truth, alerts, thresholds, trading logic, or secrets.
@@ -28,8 +28,8 @@ CRITICAL_FILES = [
     "polymeteo_unified.py",
     "project_config.py",
     "project_paths.py",
-    "project_runtime.py",
-    "night_runner.py",
+    "core/project_runtime.py",
+    "legacy/night_runner.py",
 ]
 ROOT_DIRS = [
     "analysis",
@@ -621,11 +621,11 @@ def gap_analysis(files: list[str]) -> dict[str, Any]:
         "Ensemble sources": ["analysis/project_istanbul_free_ensemble_sources.py", "analysis/project_london_dual_temperature_ensemble.py", "project_ecmwf_ai_benchmark.py"],
         "GribStream integration": ["analysis/project_istanbul_free_ensemble_sources.py"],
         "London EGLC readiness": ["analysis/project_london_eglc_readiness_blueprint.py", "analysis/project_london_settlement_evidence_factory.py"],
-        "Paris Tmin settlement": ["project_paris_tmin_settlement_verification.py", "project_paris_tmin_evidence_refresh.py"],
-        "Trading gate logic": ["runtime_preview_gate.py", "project_product_control_layer.py", "analysis/project_network_readiness_repair_v3.py"],
+        "Paris Tmin settlement": ["legacy/project_paris_tmin_settlement_verification.py", "legacy/project_paris_tmin_evidence_refresh.py"],
+        "Trading gate logic": ["gates/project_runtime_preview_gate.py", "analysis/project_product_control_layer.py", "analysis/project_network_readiness_repair_v3.py"],
         "Morning Brief v2": ["project_weather_scene_narrative.py", "project_scene_markers.py", "project_atmosphere_emoji.py"],
-        "System Source Reliability Hardening": ["project_system_source_reliability_hardening.py"],
-        "Paris Tmin CLOB Backfill": ["project_paris_tmin_market_intelligence.py", "project_paris_tmin_evidence_refresh.py"],
+        "System Source Reliability Hardening": ["analysis/project_system_source_reliability_hardening.py"],
+        "Paris Tmin CLOB Backfill": ["legacy/project_paris_tmin_market_intelligence.py", "legacy/project_paris_tmin_evidence_refresh.py"],
     }
     lines = [
         "# 08 Gap Analysis",

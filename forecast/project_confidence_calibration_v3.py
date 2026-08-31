@@ -3,8 +3,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Dict, Iterable, List
 
-from project_backtest_verification import run_source_verification_backtest
-from project_source_verification import verification_row_usable_for_calibration
+from evidence.project_backtest_verification import run_source_verification_backtest
+from evidence.project_source_verification import verification_row_usable_for_calibration
 
 
 def _rate(num: int, den: int):

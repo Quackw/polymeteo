@@ -17,7 +17,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from project_paths import BASE_DIR  # noqa: E402
-from project_thermal_core import DAY_STATE_JSON, DRY_RUN_FEATURE_LOG_JSONL, annotate_rows  # noqa: E402
+from core.project_thermal_core import DAY_STATE_JSON, DRY_RUN_FEATURE_LOG_JSONL, annotate_rows  # noqa: E402
 from scripts.polymeteo_2_0_daily_shortlist_outputs import pct, render_markdown, write_outputs  # noqa: E402,F401
 from scripts.polymeteo_2_0_daily_shortlist_io import (  # noqa: E402,F401
     current_market_local_date,

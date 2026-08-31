@@ -1,7 +1,7 @@
 import unittest
 
-from city_reply_context import build_city_reply_context_contract, build_station_compact_key_signal_fragment
-from city_reply_detailed_presenter import (
+from core.city_reply_context import build_city_reply_context_contract, build_station_compact_key_signal_fragment
+from core.city_reply_detailed_presenter import (
     build_city_reply_detailed_presentation_payload,
     build_station_detailed_expert_fragment,
     build_station_detailed_current_section,
@@ -9,8 +9,8 @@ from city_reply_detailed_presenter import (
     build_station_detailed_history_footer,
     build_station_detailed_opportunity_fragment,
 )
-from city_reply_payload import build_city_reply_payload
-from city_reply_semantic_adapter import build_city_reply_semantic_blocks
+from core.city_reply_payload import build_city_reply_payload
+from core.city_reply_semantic_adapter import build_city_reply_semantic_blocks
 
 
 class CityReplyDetailedPresenterTests(unittest.TestCase):

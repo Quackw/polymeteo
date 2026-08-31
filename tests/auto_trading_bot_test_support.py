@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from project_auto_trading_bot import (
+from trading.project_auto_trading_bot import (
     AutoBotConfig,
     THERMAL_CORE_POST_PEAK_ONLY_BLOCKER,
     consecutive_real_loss_streak,

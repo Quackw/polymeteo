@@ -22,7 +22,7 @@ if __package__ in (None, ""):
 from analysis.weather_market_research import build_research_rows
 from market.project_polymarket_client import GAMMA_API_BASE
 from project_paths import BASE_DIR
-from project_runtime import fetch_text
+from core.project_runtime import fetch_text
 
 
 SERIES_SLUG = "seattle-daily-weather"

@@ -32,7 +32,7 @@ from market.project_polymarket_client import (  # noqa: E402
     make_weather_slug,
 )
 from project_paths import BASE_DIR  # noqa: E402
-from project_runtime import fetch_text  # noqa: E402
+from core.project_runtime import fetch_text  # noqa: E402
 from scripts.build_taipei_onboarding_pack import DAILY_PATH  # noqa: E402
 
 

@@ -1,0 +1,35 @@
+{
+  "schema_version": "transition_v2_value_policy_contract_v1",
+  "contract_id": "TRANSITION_V2_STRICT_POSITIVE_NET_VALUE_V1",
+  "status": "FROZEN_FORWARD_OBSERVATION_ONLY",
+  "frozen_at_utc": "2026-08-22T18:28:00Z",
+  "formula": "calibrated_p_next - executable_vwap - fee_per_share",
+  "comparison_operator": ">",
+  "threshold": 0.0,
+  "unknown_inputs_status": "VALUE_WAIT",
+  "model_roles_evaluated_separately": [
+    "FULL_CONTROL",
+    "SIMPLIFIED_SHADOW"
+  ],
+  "models_summed": false,
+  "provenance": {
+    "purpose": "forward observation of net executable value",
+    "threshold_basis": "strictly positive net value; not fitted to historical winners",
+    "execution_price": "causal executable VWAP from the immutable atomic book",
+    "fee": "versioned transition_v2_execution_observation_contract_v1"
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "economic_eligible": false,
+    "paper_entry_allowed": false,
+    "owner_creation_allowed": false,
+    "position_creation_allowed": false,
+    "activation_allowed": false,
+    "live_trading_enabled": false,
+    "real_orders_enabled": false,
+    "production_risk_enabled": false,
+    "telegram_decision_influence": false
+  }
+}

@@ -1,97 +1,99 @@
 # Polymeteo
 
-Рабочий набор скриптов для мониторинга погодных рынков, анализа METAR/TAF и уведомлений в Telegram.
+[![Developer quality](https://github.com/Quackw/polymeteo/actions/workflows/developer-quality.yml/badge.svg)](https://github.com/Quackw/polymeteo/actions/workflows/developer-quality.yml)
 
-## Что уже улучшено
+Polymeteo — система наблюдения и исследования погодных рынков. Она объединяет
+метеорологические источники, вероятностные модели, снимки рынка, paper/shadow
+контуры и Telegram-интерфейс.
 
-- секреты вынесены в `.env`
-- добавлены общие проектные пути и runtime-инфраструктура
-- закрыта локальная структура: `/Users/mac/Documents/Погода` ведёт в canonical Git workspace
-- добавлен structure guard для контроля мусора, runtime-файлов и root-level модулей
-- добавлен reviewer-facing quality gate: `scripts/project_quality_gate.sh`
-- вынесен общий HTTP/Telegram слой
-- добавлен аудит в `docs/AUDIT_2026-04-09.md`
-- добавлены smoke/full-тесты; последний полный локальный прогон: `1252 passed, 4 skipped`
+По умолчанию проект работает без реальных сделок. Live-capable компоненты
+изолированы политиками и требуют отдельной операторской конфигурации; обычный
+запуск и CI их не активируют.
 
-## Быстрый запуск
+## Быстрый старт для разработчика
 
-1. Создать и заполнить `.env` по примеру `.env.example`
-2. Установить зависимости:
+Требования: Python 3.13 и Git.
 
 ```bash
-python3 -m pip install -r requirements.txt
+git clone https://github.com/Quackw/polymeteo.git
+cd polymeteo
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements/dev.txt
+cp .env.example .env
+bash scripts/developer_quality_gate.sh
 ```
 
-`requirements.txt` в корне — единственный install target для runtime, LTAC и ensemble/audit-скриптов. Файл `analysis/requirements-ltac.txt` оставлен только как совместимость/памятка и не должен использоваться отдельно.
-
-3. Запустить основной бот:
+Для запуска основного приложения:
 
 ```bash
-python3 polymeteo_unified.py
+python polymeteo_unified.py
 ```
 
-## Основные файлы
+Не включайте live-флаги и не добавляйте реальные ключи при знакомстве с
+проектом. Значения в `.env.example` являются только шаблоном.
 
-- `polymeteo_unified.py` — основной Telegram-бот и unified monitor
-- `night_runner.py` — ночной планировщик
-- `project_config.py` — конфиг из окружения
-- `project_paths.py` — безопасные project-relative пути
-- `project_runtime.py` — общий HTTP/Telegram/runtime слой
-- `docs/PROJECT_STRUCTURE_MAP.md` — карта структуры проекта
-- `docs/LOCAL_PROJECT_STRUCTURE.md` — локальная canonical/legacy структура
-- `scripts/project_structure_guard.py` — аудит структуры и tracked junk
+Для production/runtime-окружения без тестовых инструментов используйте
+`requirements.txt`.
+
+## Карта проекта
+
+| Путь | Назначение |
+| --- | --- |
+| `polymeteo_unified.py` | Стабильная точка входа Telegram/weather runtime. |
+| `core/` | Общие доменные модели и runtime-логика. |
+| `forecast/`, `evidence/` | Прогнозирование, источники истины и quality checks. |
+| `market/`, `trading/`, `gates/` | Рыночные адаптеры, paper/live boundaries и политики безопасности. |
+| `scripts/` | Каталогизированные operator, audit и research-команды. |
+| `work/` | Активные builders/replayers; не является публичным API. |
+| `config/` | Версионированные политики и схемы без секретов. |
+| `requirements/` | Специализированные наборы зависимостей для разработки и отдельных runtime-профилей. |
+| `deploy/`, `ops/` | Серверные unit-файлы и эксплуатационные шаблоны. |
+| `tests/` | Регрессионные, контрактные и safety-тесты. |
+| `docs/` | Архитектура, решения, evidence и исторические разборы. |
+
+Подробные границы описаны в [архитектуре](docs/ARCHITECTURE.md). Внутренний код
+импортируется напрямую из доменных пакетов; новые Python-модули в корне не
+добавляются.
 
 ## Проверки
 
-Главная быстрая проверка перед push/deploy:
+Переносимая проверка для локальной разработки и pull request:
+
+```bash
+bash scripts/developer_quality_gate.sh
+```
+
+Полный pytest:
+
+```bash
+bash scripts/developer_quality_gate.sh full
+```
+
+Серверная/operator-проверка содержит дополнительные локальные контракты и
+запускается только в каноническом runtime workspace:
 
 ```bash
 bash scripts/project_quality_gate.sh
 ```
 
-Полная проверка:
+## Правила работы
 
-```bash
-bash scripts/project_quality_gate.sh full
-```
+- Изменения идут через небольшие тематические ветки и pull request.
+- Runtime, research и generated artifacts не смешиваются в одном коммите.
+- `data/`, `logs/`, `runtime/`, локальные отчёты, кэши и секреты не коммитятся.
+- Внутренние импорты используют канонический доменный пакет, например
+  `from trading.project_trading import ...`.
+- Реальная торговля не включается из тестов, CI или cleanup-задач.
 
-Legacy unittest:
+Перед первым изменением прочитайте [CONTRIBUTING.md](CONTRIBUTING.md) и
+[SECURITY.md](SECURITY.md).
 
-```bash
-python3 -m unittest discover -s tests -p 'test_*.py'
-```
+## Текущие ограничения
 
-Быстрый structural guard:
-
-```bash
-python3 scripts/project_structure_guard.py
-python3 scripts/local_project_structure_audit.py
-```
-
-## Audit Status
-
-Reviewer-facing чеклист: `docs/PROJECT_REVIEW_READINESS.md`.
-
-Последний исторический полный аудит проекта: `reports/audit/09_final_summary.md`.
-
-Текущий локальный health после ревизии:
-
-- `bash scripts/project_quality_gate.sh` зелёный
-- full pytest: `1252 passed, 4 skipped`
-- `scripts/project_structure_guard.py` зелёный: tracked junk `0`, unexpected root modules `0`
-
-Ремедиация P0/P1 начата и основные блокеры уже закрыты:
-
-- full unittest suite зелёный после фикса station card/trade snapshot consistency
-- py_compile cache issue исправлен через безопасный test-local compile cache
-- зависимости сведены в единый root `requirements.txt`
-- `.gitignore` расширен для runtime/data/log isolation
-- preview gate разобран в `reports/audit/10_preview_gate_analysis.md`
-
-## Known Issues
-
-- London остаётся gated для реальной торговли, пока WU/EGLC settlement mismatch не закрыт evidence factory.
-- Paris Tmin нельзя повышать до `trading-ready`, пока нет одновременно settlement `>=7/10` и CLOB `>=10` unique snapshots.
-- Preview gate безопасен, но строгий: текущие блоки остаются намеренными policy/evidence gates, а не runtime permission.
-- Root-level Python-модулей всё ещё много; переносить их нужно маленькими доменными пачками только после зелёных тестов.
-- Root-level Python-модули теперь покрыты allowlist-файлом `config/root_python_allowlist.txt`; новый root-модуль должен быть осознанным решением, а не случайным файлом.
+- `polymeteo_unified.py` остаётся крупным совместимым фасадом и делится только
+  маленькими проверяемыми партиями.
+- Research-история объёмна, но отделена от канонических runtime-путей.
+- Некоторые проверки в `project_quality_gate.sh` привязаны к серверному
+  workspace; для обычного клона используйте developer gate.

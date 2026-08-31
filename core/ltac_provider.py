@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 from core.ltac_status import ltac_status_severity, normalize_ltac_status
 from project_paths import BASE_DIR
-from project_runtime import log_event
+from core.project_runtime import log_event
 
 
 LTAC_TZ = ZoneInfo("Europe/Istanbul")

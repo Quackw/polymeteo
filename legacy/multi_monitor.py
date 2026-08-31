@@ -21,7 +21,7 @@ import threading
 from datetime import datetime, timezone
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
-from project_runtime import fetch_text, project_alerts_enabled, send_telegram, telegram_request
+from core.project_runtime import fetch_text, project_alerts_enabled, send_telegram, telegram_request
 
 POLL_INTERVAL      = 120   # 2 минуты для мульти-режима
 MORNING_BRIEF_UTC  = 7

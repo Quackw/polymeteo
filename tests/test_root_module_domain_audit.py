@@ -14,7 +14,8 @@ class RootModuleDomainAuditTests(unittest.TestCase):
         path = BASE_DIR / "docs/ROOT_MODULE_MIGRATION_PLAN.md"
         self.assertTrue(path.exists())
         text = path.read_text(encoding="utf-8")
-        self.assertIn("Do not mass-move modules", text)
+        self.assertIn("Status: completed on 2026-08-26", text)
+        self.assertIn("canonical domain import", text)
 
     def test_audit_generates_reports(self):
         result = subprocess.run(

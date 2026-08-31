@@ -9,8 +9,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from polymeteo_unified import STATIONS
-from project_trade_feed import load_trade_feed
-from project_wu_history_confirm import (
+from trading.project_trade_feed import load_trade_feed
+from sources.project_wu_history_confirm import (
     build_wu_resolution_audit_rows,
     refresh_wu_history_confirm_cache,
     write_wu_resolution_audit_outputs,

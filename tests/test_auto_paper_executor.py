@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from project_auto_paper_executor import run_auto_paper_executor
+from trading.project_auto_paper_executor import run_auto_paper_executor
 from scripts.polymeteo_2_0_intraday_auto_live import live_auto_bot_config, live_loop_steps, run_intraday_auto_live
 from scripts.polymeteo_2_0_intraday_auto_paper import paper_auto_bot_config, run_intraday_auto_paper
 from scripts.polymeteo_2_0_strategy_risk_nightly import Step

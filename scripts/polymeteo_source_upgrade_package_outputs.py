@@ -15,7 +15,7 @@ from evidence.project_operational_maturity import (
     build_nightly_artifact_integrity_rows,
     render_nightly_package_run_report,
 )
-from project_monitoring import write_nightly_monitoring_outputs
+from monitoring.project_monitoring import write_nightly_monitoring_outputs
 from scripts.polymeteo_backtest_post_analysis import write_csv
 from scripts.polymeteo_source_upgrade_package_artifacts import build_expected_artifacts
 

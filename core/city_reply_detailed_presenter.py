@@ -3,7 +3,7 @@
 
 from typing import Any, Dict, Iterable, Optional, Tuple
 
-from card_renderers import render_station_current_lines, render_station_forecast_intro_lines
+from core.card_renderers import render_station_current_lines, render_station_forecast_intro_lines
 from core.city_reply_context import (
     CityReplyContextContract,
     HistoryContext,
@@ -17,7 +17,7 @@ from core.city_reply_semantic_adapter import (
     CityReplySemanticBlocks,
     build_city_reply_semantic_blocks,
 )
-from text_formatters import format_human_airport_truth_line, format_models_line
+from core.text_formatters import format_human_airport_truth_line, format_models_line
 
 
 def build_station_detailed_current_section(

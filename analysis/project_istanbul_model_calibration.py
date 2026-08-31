@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlencode
 
 from project_paths import BASE_DIR
-from project_runtime import fetch_text
+from core.project_runtime import fetch_text
 
 
 ISTANBUL_DAILY_MAX_PATH = Path("reports/analysis/istanbul_daily_max_series.csv")

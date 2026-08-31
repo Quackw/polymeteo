@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from runtime_preview_gate import (
+from gates.project_runtime_preview_gate import (
     CURRENT_FIELDNAMES,
     HISTORY_FIELDNAMES,
     _append_preview_gate_history,

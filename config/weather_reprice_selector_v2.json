@@ -1,0 +1,49 @@
+{
+  "calibration": {
+    "beta_prior_alpha": 0.5,
+    "beta_prior_beta": 0.5,
+    "minimum_bin_samples": 8,
+    "minimum_family_samples": 8,
+    "probability_bin_edges": [
+      0.0,
+      0.05,
+      0.1,
+      0.15,
+      0.25,
+      0.4,
+      1.000001
+    ],
+    "training_rows_must_close_before_entry": true,
+    "wilson_one_sided_z": 1.2815515655446004
+  },
+  "cohort_id": "weather_reprice_selector_v2",
+  "core": {
+    "minimum_conservative_expected_pnl_usd": 0.05,
+    "quarantined_signal_families": [
+      "EARLY_RUN_MATCHED",
+      "HEATING_MOMENTUM",
+      "STATION_JUMP_LAG"
+    ]
+  },
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  },
+  "schema_version": "weather_reprice_selector_contract_v2",
+  "tail_flip": {
+    "allowed_signal_families": [
+      "EARLY_RUN_MATCHED",
+      "MODEL_REVISION",
+      "PEAK_TRANSITION",
+      "STATION_JUMP_LAG"
+    ],
+    "maximum_average_ask": 0.02,
+    "minimum_posterior_expected_pnl_usd": 0.05,
+    "minimum_raw_weather_probability": 0.15
+  }
+}

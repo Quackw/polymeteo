@@ -138,7 +138,7 @@ Recommendation:
 | `project_config.py` | Loads `.env` and core env flags | ok |
 | `project_paths.py` | Central path helpers and env overrides | ok |
 | `.env.example` | Public env template | ok/minor |
-| `environment.yml` | Conda-style environment | ok |
+| `deploy/conda/environment.yml` | Conda-style environment | ok |
 | `config/ltac_data_contracts.yaml` | LTAC contract config | specialized |
 | `reports/operational/*.yaml` | Operational generated/config-like reports | should stay generated/operational |
 
@@ -244,7 +244,7 @@ The `tests/` directory is broad and covers many important areas:
 Known tooling support:
 
 - `scripts/polymeteo_2_0_tooling_readiness.py` checks conda/mamba/Herbie/ecCodes/wgrib2/duckdb/pyarrow/etc.
-- `environment.yml` exists.
+- `deploy/conda/environment.yml` exists.
 - `.gitignore` correctly ignores data/log/runtime/reports/external/venv artifacts.
 
 ### Gaps

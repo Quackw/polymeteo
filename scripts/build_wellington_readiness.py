@@ -309,7 +309,7 @@ def summarize_shadow_journal(rows: Sequence[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def fetch_wu_payload() -> Dict[str, Any]:
-    from project_wu_history_confirm import fetch_wu_daily_history_summary
+    from sources.project_wu_history_confirm import fetch_wu_daily_history_summary
 
     return fetch_wu_daily_history_summary("NZWN", timeout=20.0)
 

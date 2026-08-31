@@ -11,7 +11,7 @@ from statistics import median
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from market.project_market_repricing import DayAnalysis, analyze_local_day, load_backtest_rows, market_state_from_row, safe_float
-from project_trading import contract_anchor_temperature
+from trading.project_trading import contract_anchor_temperature
 
 
 def _direction_from_delta(delta: Optional[float]) -> Optional[str]:

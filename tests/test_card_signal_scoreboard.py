@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import night_runner
+import legacy.night_runner as night_runner
 from scripts.card_signal_scoreboard import run_card_signal_scoreboard
 
 
@@ -71,13 +71,13 @@ class CardSignalScoreboardTests(unittest.TestCase):
         with patch(
             "scripts.card_signal_scoreboard.run_card_signal_scoreboard",
             return_value={"date": "2026-05-07", "city_count": 13, "problem_city_count": 2},
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertTrue(night_runner.run_card_signal_scoreboard_maintenance())
 
         with patch(
             "scripts.card_signal_scoreboard.run_card_signal_scoreboard",
             side_effect=RuntimeError("boom"),
-        ), patch("night_runner.log_event"):
+        ), patch("legacy.night_runner.log_event"):
             self.assertFalse(night_runner.run_card_signal_scoreboard_maintenance())
 
 

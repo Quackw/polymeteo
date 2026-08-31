@@ -139,7 +139,7 @@ def render_evidence_status(
 
 def render_backtest_freshness(now: datetime) -> str:
     targets = [
-        ROOT / "backtest.py",
+        ROOT / "legacy/backtest.py",
         ROOT / "backtest_results.json",
         REPORTS_DIR / "backtest_city_dashboard.csv",
         REPORTS_DIR / "backtest_lineage_audit.csv",

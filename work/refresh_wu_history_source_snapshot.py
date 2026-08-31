@@ -337,7 +337,7 @@ def refresh(
         os.environ["POLYMETEO_RUNTIME_DIR"] = str(temporary_runtime)
         sys.path.insert(0, str(executor_root))
         unified = importlib.import_module("polymeteo_unified")
-        source = importlib.import_module("project_wu_history_confirm")
+        source = importlib.import_module("sources.project_wu_history_confirm")
         stations = dict(unified.STATIONS)
         if event_source_contract is not None:
             for station, config in wu_stations_from_event_contract(

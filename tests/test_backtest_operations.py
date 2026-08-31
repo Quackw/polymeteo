@@ -9,7 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_backtest_operations import (  # noqa: E402
+from analysis.project_backtest_operations import (  # noqa: E402
     build_backtest_lineage_rows,
     build_backtest_operations_outputs,
     build_closeout_accumulator_rows,

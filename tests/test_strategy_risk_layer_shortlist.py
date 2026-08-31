@@ -9,7 +9,7 @@ from core.strategy_row_normalization import (
     normalized_contract_key,
 )
 from forecast.today_strategy_desk import desk_context_for
-from project_micro_live_entries import parse_micro_entry_text
+from trading.project_micro_live_entries import parse_micro_entry_text
 from scripts.polymeteo_2_0_anti_bad_yes_performance import confidence
 from scripts.polymeteo_2_0_daily_shortlist import build_rows as build_daily_shortlist_rows
 from scripts.polymeteo_2_0_daily_shortlist import run_daily_shortlist

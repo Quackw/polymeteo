@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from project_shadow_watch_scoreboard import (
+from monitoring.project_shadow_watch_scoreboard import (
     MANUAL_WATCH_BUCKET,
     build_manual_watch_journal_rows,
     build_shadow_verification_scoreboard,

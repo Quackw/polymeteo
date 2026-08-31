@@ -33,7 +33,7 @@ from market.project_polymarket_client import (  # noqa: E402
 from core.market_source_passports import market_source_passport  # noqa: E402
 from core.settlement_source_identity_v1 import build_event_settlement_contract  # noqa: E402
 from project_paths import BASE_DIR  # noqa: E402
-from project_runtime import fetch_text  # noqa: E402
+from core.project_runtime import fetch_text  # noqa: E402
 from scripts.polymarket_weather_topology_watchdog import read_station_assignments  # noqa: E402
 from work.temperature_units import market_unit_for_station  # noqa: E402
 from work.wu_registry import WU_META  # noqa: E402

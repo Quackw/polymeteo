@@ -30,7 +30,7 @@ import socketserver
 from datetime import datetime, timezone, timedelta
 
 from project_config import TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
-from project_runtime import fetch_text, project_alerts_enabled, send_telegram, telegram_request
+from core.project_runtime import fetch_text, project_alerts_enabled, send_telegram, telegram_request
 from forecast.project_weather import compute_spread, round_half_up
 from legacy.monitor_llbg_dashboard import get_dashboard_html
 

@@ -3,9 +3,9 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Dict, Iterable, List, Optional
 
-from project_backtest_verification import run_source_verification_backtest
+from evidence.project_backtest_verification import run_source_verification_backtest
 from forecast.project_confidence import apply_source_quality_confidence_adjustment
-from project_source_verification import verification_row_usable_for_calibration
+from evidence.project_source_verification import verification_row_usable_for_calibration
 
 
 def _safe_float(value) -> Optional[float]:

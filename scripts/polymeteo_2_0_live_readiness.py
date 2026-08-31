@@ -12,7 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from project_polymarket_live_executor import LIVE_READINESS_MD, run_live_readiness_report  # noqa: E402
+from trading.project_polymarket_live_executor import LIVE_READINESS_MD, run_live_readiness_report  # noqa: E402
 
 
 def load_env_file(path: Path) -> None:
