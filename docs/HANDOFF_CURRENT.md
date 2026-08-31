@@ -11,6 +11,10 @@
   contract remain identical to the original worktree.
 - The GitHub workflow now runs the full developer gate and test suite. Merge
   requires green PR checks; local tests alone do not prove GitHub CI.
+- First full-dependency CI exposed two portability/import defects and old LTAC
+  test-fixture mistakes; the follow-up fixes no production model formulas.
+  Final local full-dependency gate: 6613 passed, 8 skipped. The original
+  interpreter's 6571/29 result covered fewer optional research tests.
 - This is not a runtime deployment. Source hashes in the integration manifests
   describe the candidate code, not the installed Server68/174 files. The broader
   canonical manifest's 200 already-absent paths remain a separate closure audit.

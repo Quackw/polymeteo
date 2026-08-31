@@ -57,8 +57,15 @@ def env_path(name: str) -> Path | None:
 
 def first_existing_path(candidates: Sequence[Path | None]) -> Path | None:
     for path in candidates:
-        if path and path.exists():
-            return path
+        if path is None:
+            continue
+        try:
+            if path.exists():
+                return path
+        except PermissionError:
+            # An inaccessible optional fallback is not an available tool.
+            # Do not require root permissions merely to import this audit.
+            continue
     return None
 
 

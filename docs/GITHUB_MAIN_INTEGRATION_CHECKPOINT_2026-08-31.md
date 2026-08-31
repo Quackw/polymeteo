@@ -65,6 +65,44 @@ purpose and execution-safety rows. No existing guard was weakened or skipped.
 - GitHub checks: pending at checkpoint preparation; consult the PR checks and
   completion record before merging. Skips are not counted as exercised proof.
 
+### Full-dependency portability follow-up
+
+The first GitHub runs (`33365587637`, `33365627334`) failed at test collection,
+so the PR was not merged. Unlike the old local interpreter, CI installed the
+scientific dependencies and exercised previously skipped research modules.
+
+- `ltac_today_nowcast` lacked its existing `feature_sets` compatibility export.
+  It now re-exports the exact canonical function object; no feature definition,
+  model or prediction formula is changed. A regression verifies object identity.
+- The tooling-readiness module crashed while probing inaccessible optional
+  `/root` fallback paths. It now skips a `PermissionError` and continues looking;
+  it does not report the inaccessible tool as ready or change permissions.
+- A post-noon test fixture omitted `temp_rise_09_12_c`, which the real upstream
+  `ltac_tmax_daily_features.py` already supplies. The fixture now contains the
+  same arithmetic (24 - 21 = 3) and a sunrise value, with additional assertions
+  on the unchanged flattening and heating-rate formula. Production modeling
+  code was not changed to accommodate a malformed test fixture.
+
+A separate temporary Python environment installs `requirements/dev.txt` to
+reproduce the full-dependency CI locally; `pip check` passes. These packages
+are not installed into either server or the original project interpreter.
+
+That environment exposed four more pre-existing LTAC test-harness defects:
+an impossible pair of negative/positive substring assertions, a string where
+the real rolling builder supplies a pandas timestamp, a monkeypatch at the old
+pre-split module location, and UTC strings containing negative hours at local
+midnight. The test fixtures/patch target were corrected to the existing code's
+input contracts. Exact value, unit, cutoff-time and cross-date UTC assertions
+were added; no production parsing, source choice or model formula was changed.
+All 28 affected full-dependency tests pass. The intermediate complete run had
+5 failures, 6607 passes and 8 skips, including the already-identified incomplete
+post-noon fixture; it is retained as failure evidence, not hidden as a green run.
+
+Final local full-dependency developer gate: **6613 passed, 8 skipped**, ten
+pre-existing deprecation warnings, pytest 55.45 seconds. All repository guards
+passed. The 20 protected artifacts are still hash-identical. GitHub must still
+verify this follow-up revision before PR #14 can be merged.
+
 ## Explicit limitations and runtime orientation
 
 This is NOT a deployment-ready whole-fleet closure claim. The broader canonical

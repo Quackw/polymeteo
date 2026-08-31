@@ -18,6 +18,13 @@ from scripts.ltac_postnoon_modeling import (
 from scripts.ltac_today_nowcast import LOCAL_TZ
 
 
+def test_checkpoint_feature_export_is_the_canonical_function():
+    from scripts.ltac_today_nowcast import feature_sets
+    from scripts.ltac_today_nowcast_features import feature_sets as canonical
+
+    assert feature_sets is canonical
+
+
 def test_augment_history_with_14_adds_checkpoint_columns():
     hist = pd.DataFrame(
         [
@@ -33,6 +40,10 @@ def test_augment_history_with_14_adds_checkpoint_columns():
                 "h06_temp_c": 18.0,
                 "h09_temp_c": 21.0,
                 "h12_temp_c": 24.0,
+                # Existing upstream daily-feature builder supplies this field
+                # before the post-noon augmentation (24 - 21 degrees).
+                "temp_rise_09_12_c": 3.0,
+                "sunrise_hour_local": 6.0,
                 "h12_slp_hpa": 1010.0,
                 "h12_cloud_fraction": 0.2,
                 "h12_visibility_km": 10.0,
@@ -76,6 +87,8 @@ def test_augment_history_with_14_adds_checkpoint_columns():
     assert out.loc[0, "max_temp_so_far_14_c"] == 26.0
     assert out.loc[0, "temp_rise_12_14_c"] == 2.0
     assert out.loc[0, "tmax_residual_from_h14"] == 2.0
+    assert out.loc[0, "h14_temperature_flattening_score"] == pytest.approx(1 / 3)
+    assert out.loc[0, "h14_heating_rate_since_sunrise_c_per_hr"] == 1.0
 
 
 def test_checkpoint_artifacts_cover_monthly_persistence_and_hour_anchor():

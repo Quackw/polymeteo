@@ -20,7 +20,8 @@ from scripts.ltac_publish_expected_outputs_surface import (
 
 class DummyRollingRow:
     def __init__(self, current_obs_local: str):
-        self._row = {"current_obs_local": current_obs_local}
+        # The real rolling builder retains the source's pandas timestamp.
+        self._row = {"current_obs_local": pd.Timestamp(current_obs_local)}
 
     @property
     def iloc(self):
@@ -149,6 +150,7 @@ def test_publish_temperature_output_contract_for_operational_result():
     assert out["predicted_daily_temperature"] == 30.4
     assert out["model_name"] == "ridge"
     assert out["forecast_date"] == "2026-06-11"
+    assert out["input_observation_cutoff"] == "2026-06-11T14:00:00+00:00"
 
 
 def test_status_only_writers_write_markdown_and_call_surface(tmp_path: Path):
