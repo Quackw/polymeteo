@@ -118,6 +118,17 @@ def test_first_snapshot_per_station_day_window_is_immutable() -> None:
     assert exact["snapshot_id"] == first["snapshot_id"]
 
 
+def test_first_fully_eligible_snapshot_skips_an_incomplete_earlier_capture() -> None:
+    incomplete = snapshot(captured="2026-09-07T08:05:00+00:00", settled=False)
+    complete = snapshot(captured="2026-09-07T08:10:00+00:00", settled=False)
+    incomplete["calibration_status"] = "NO_EVIDENCE"
+    report = module.build_report([complete, incomplete], CONTRACT)
+    exact = next(row for row in report["decisions"] if row["strategy"] == "exact_yes")
+    assert report["selected_station_day_windows"] == 1
+    assert report["window_rejections"]["CALIBRATION_UNPROVEN"] == 1
+    assert exact["snapshot_id"] == complete["snapshot_id"]
+
+
 def test_pre_freeze_history_is_baseline_not_a_trade() -> None:
     old = snapshot(captured="2026-09-06T08:30:00+00:00")
     old["local_date"] = "2026-09-06"

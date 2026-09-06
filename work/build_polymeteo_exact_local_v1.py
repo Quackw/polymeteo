@@ -206,6 +206,97 @@ def adapt_weatherbuck_cases(
     return snapshots
 
 
+def adapt_atomic_passport(
+    payload: Mapping[str, Any],
+    registry: Mapping[str, Mapping[str, Any]],
+) -> list[dict[str, Any]]:
+    """Join an existing calibrated atomic surface to its frozen books."""
+
+    snapshots: list[dict[str, Any]] = []
+    generation = str(payload.get("capture_generation_id") or "")
+    for event in payload.get("events") or []:
+        if not isinstance(event, Mapping):
+            continue
+        station = str(event.get("icao") or "").upper()
+        local_date = str(event.get("local_date") or "")
+        captured = event.get("captured_at_utc") or payload.get("captured_at_utc")
+        station_info = registry.get(station) or {}
+        model = event.get("model") if isinstance(event.get("model"), Mapping) else {}
+        compatibility = (
+            model.get("calibration_compatibility")
+            if isinstance(model.get("calibration_compatibility"), Mapping)
+            else {}
+        )
+        surface = (
+            event.get("probability_surface")
+            if isinstance(event.get("probability_surface"), Mapping)
+            else {}
+        )
+        probabilities = {
+            str(row.get("bucket_label") or ""): number(row.get("probability"))
+            for row in surface.get("rows") or []
+            if isinstance(row, Mapping)
+        }
+        buckets = []
+        for row in event.get("market_ladder") or []:
+            if not isinstance(row, Mapping) or str(row.get("side") or "").upper() != "YES":
+                continue
+            label = str(row.get("bucket_label") or "")
+            bounds = row.get("bucket_interval_c") if isinstance(row.get("bucket_interval_c"), Mapping) else {}
+            buckets.append({
+                "side": "YES",
+                "token_id": str(row.get("token_id") or ""),
+                "bucket_label": label,
+                "interval": {"low": number(bounds.get("low")), "high": number(bounds.get("high"))},
+                "model_probability": probabilities.get(label),
+                "quote": {
+                    "captured_at_utc": row.get("captured_at_utc") or captured,
+                    "book_hash": row.get("book_hash"),
+                    "order_min_size": row.get("order_min_size"),
+                    "asks_top": row.get("asks_top") if isinstance(row.get("asks_top"), list) else [],
+                },
+            })
+        forecast_models = {
+            str(value).lower() for value in model.get("forecast_models") or [] if value
+        }
+        snapshots.append({
+            "schema_version": SNAPSHOT_SCHEMA,
+            "snapshot_id": "|".join((generation, station, local_date)),
+            "source_adapter": "atomic_probability_passport_v1",
+            "capture_generation_id": generation,
+            "captured_at_utc": captured,
+            "city": event.get("city"),
+            "station": station,
+            "local_date": local_date,
+            "station_timezone": station_info.get("station_timezone"),
+            "settlement_identity_status": (
+                "PROVEN" if station_info.get("source_status") == "PROVEN" else station_info.get("source_status")
+            ),
+            "calibration_status": (
+                "PROVEN"
+                if compatibility.get("status") == "PROVEN"
+                and surface.get("status") == "available"
+                and surface.get("interval_topology") == "complete"
+                else "NO_EVIDENCE"
+            ),
+            "calibration": {
+                "method": model.get("calibration_method"),
+                "sample_size": model.get("calibration_sample_size"),
+                "run_signature": compatibility.get("forecast_run_signature"),
+                "source_sha256": model.get("calibration_source_sha256"),
+            },
+            "independent_model_families": len(forecast_models),
+            "model_families": sorted(forecast_models),
+            "buckets": buckets,
+            "official_settlement": {
+                "status": "OPEN",
+                "winning_token_id": None,
+                "closed_at_utc": None,
+            },
+        })
+    return snapshots
+
+
 def ask_levels(bucket: Mapping[str, Any]) -> list[dict[str, float]]:
     quote = bucket.get("quote") if isinstance(bucket.get("quote"), Mapping) else {}
     rows = []
@@ -423,7 +514,13 @@ def build_report(snapshots: Iterable[Mapping[str, Any]], contract: Mapping[str, 
             rejected_windows["OUTSIDE_FROZEN_WINDOWS"] += 1
             continue
         key = (str(snapshot.get("station") or ""), str(snapshot.get("local_date") or ""), window)
-        selected.setdefault(key, snapshot)
+        if key in selected:
+            continue
+        _buckets, reasons = eligible_yes_buckets(snapshot, contract)
+        if reasons:
+            rejected_windows.update(reasons)
+            continue
+        selected[key] = snapshot
 
     decisions = []
     for (_, _, window), snapshot in selected.items():
