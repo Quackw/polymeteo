@@ -1,0 +1,12 @@
+[Unit]
+Description=Refresh current-NO pilot closeouts and recover missed path events
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+AccuracySec=10s
+Persistent=true
+Unit=weather-transition-current-no-pilot-v1.service
+
+[Install]
+WantedBy=timers.target

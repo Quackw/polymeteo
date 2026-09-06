@@ -1,0 +1,9 @@
+[Unit]
+Description=Run current-NO pilot when a causal model card is recorded
+
+[Path]
+PathChanged=/opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1/state.json
+Unit=weather-transition-current-no-pilot-v1.service
+
+[Install]
+WantedBy=multi-user.target

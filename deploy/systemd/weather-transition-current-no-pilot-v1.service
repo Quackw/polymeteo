@@ -1,0 +1,29 @@
+[Unit]
+Description=Polymeteo forward-only current-NO transition pilot
+After=network-online.target weather-source-lead-causal-model-v1.service
+Wants=network-online.target
+ConditionPathExists=/opt/weather-hunt/new-chat/config/transition_current_no_pilot_v1.json
+ConditionPathExists=/opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1/state.json
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/captures
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+RuntimeDirectory=weather-transition-current-no-pilot-v1
+RuntimeDirectoryPreserve=yes
+ExecStartPre=+/usr/bin/install -d -m 0755 /opt/weather-hunt/new-chat/outputs/transition_current_no_pilot_v1
+ExecStart=/usr/bin/flock --wait 10 /run/weather-transition-current-no-pilot-v1/observer.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_transition_current_no_pilot_v1.py --config /opt/weather-hunt/new-chat/config/transition_current_no_pilot_v1.json --card-state /opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1/state.json --capture-dir /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/captures --settlement-cache /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json --state /opt/weather-hunt/new-chat/outputs/transition_current_no_pilot_v1/state.json --journal /opt/weather-hunt/new-chat/outputs/transition_current_no_pilot_v1/attempts.jsonl --report /opt/weather-hunt/new-chat/outputs/transition_current_no_pilot_v1/latest.json --markdown /opt/weather-hunt/new-chat/outputs/transition_current_no_pilot_v1/latest.md --limit 8
+TimeoutStartSec=45
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=10%
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather-hunt/new-chat/core /opt/weather-hunt/new-chat/work/run_transition_current_no_pilot_v1.py /opt/weather-hunt/new-chat/config/transition_current_no_pilot_v1.json /opt/weather-hunt/state/server68/outputs/source_lead_causal_model_v1/state.json /opt/weather-hunt/new-chat/outputs/station_max_jump_atomic_v1/captures /opt/weather-hunt/new-chat/outputs/pair_market_settlement_cache.json
+ReadWritePaths=/opt/weather-hunt/new-chat/outputs/transition_current_no_pilot_v1
+InaccessiblePaths=/root/.ssh /root/.config /opt/polymeteo_executor/.env

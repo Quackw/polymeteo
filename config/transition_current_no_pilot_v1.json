@@ -1,0 +1,26 @@
+{
+  "schema_version": "transition_current_no_pilot_contract_v1",
+  "status": "ACTIVE_FORWARD_PILOT",
+  "activated_at_utc": "2026-09-06T10:10:00+00:00",
+  "pilot_review_after_days": 7,
+  "pilot_review_after_primary_closes": 30,
+  "probability_model_role": "FULL_CONTROL",
+  "minimum_transition_probability": 0.8,
+  "primary_end_to_end_seconds": 60,
+  "sensitivity_end_to_end_seconds": 300,
+  "maximum_book_timestamp_age_seconds": 60,
+  "budget_usd_including_fee": 5.0,
+  "fee_rate": 0.05,
+  "entry_selection": "FIRST_FULLY_ELIGIBLE_SIGNAL_PER_STATION_DAY",
+  "exit_policy": "OFFICIAL_TOKEN_SETTLEMENT_ONLY",
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "main_pnl_influence": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false
+  }
+}
