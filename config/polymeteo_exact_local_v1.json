@@ -1,0 +1,51 @@
+{
+  "schema_version": "polymeteo_exact_local_contract_v1",
+  "status": "LOCAL_FROZEN_PREDEPLOY",
+  "frozen_at_utc": "2026-09-06T13:09:21+00:00",
+  "activation_policy": "SET_SERVER_ACTIVATION_ONLY_AFTER_SERVER68_STABILITY_GATE",
+  "review_after_calendar_days": 7,
+  "review_after_closed_city_days": 100,
+  "entry_selection": "FIRST_FULLY_ELIGIBLE_SNAPSHOT_PER_STATION_DAY_WINDOW",
+  "exit_policy": "OFFICIAL_TOKEN_SETTLEMENT_ONLY",
+  "paper_budget_usd_including_fee": 5.0,
+  "fee_rate": 0.05,
+  "maximum_quote_age_seconds": 300,
+  "minimum_independent_model_families": 2,
+  "minimum_calibration_status": "PROVEN",
+  "exact_yes_minimum_edge": 0.08,
+  "safe_basket_minimum_edge": 0.05,
+  "safe_basket_maximum_all_in_price": 0.9,
+  "windows": {
+    "early": {
+      "day_offset": -1,
+      "local_hour_start": 18,
+      "local_hour_end": 22
+    },
+    "late": {
+      "day_offset": 0,
+      "local_hour_start": 8,
+      "local_hour_end": 11
+    }
+  },
+  "strategies": [
+    "exact_yes",
+    "safe_basket"
+  ],
+  "robustness": {
+    "require_positive_net_pnl": true,
+    "require_positive_pnl_without_top3": true,
+    "maximum_single_city_profit_share": 0.4,
+    "minimum_closed_city_days": 30
+  },
+  "safety": {
+    "paper_only": true,
+    "shadow_only": true,
+    "decision_influence": false,
+    "main_pnl_influence": false,
+    "orders_sent": false,
+    "telegram_sent": false,
+    "live_changed": false,
+    "risk_changed": false,
+    "server_units_installed": false
+  }
+}
