@@ -20,7 +20,12 @@ with gzip.GzipFile(fileobj=sys.stdout.buffer,mode='wb',compresslevel=1,mtime=0) 
      with p.open('rb') as f:
       before=os.fstat(f.fileno());limit=before.st_size;row['initial_bytes']=limit
       if p.suffix=='.json':
-       if limit>32*1024*1024:row['status']='SKIPPED_LARGE_JSON';continue
+       if limit>32*1024*1024:
+        # Stream large immutable JSON; validate its syntax locally after transfer.
+        info=tarfile.TarInfo(str(p).lstrip('/'));info.size=limit;info.mode=0o600;reader=Reader(f);t.addfile(info,reader)
+        after=os.fstat(f.fileno())
+        if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):row['status']='CHANGED_JSON';continue
+        row.update(status='VERIFIED_LARGE_JSON',bytes=limit,sha256=reader.h.hexdigest());continue
        raw=f.read(limit+1);json.loads(raw);after=os.fstat(f.fileno())
        if (before.st_size,before.st_mtime_ns)!=(after.st_size,after.st_mtime_ns):row['status']='CHANGED_JSON';continue
        add(t,str(p).lstrip('/'),raw);row.update(status='VERIFIED_JSON',bytes=len(raw),sha256=hashlib.sha256(raw).hexdigest())

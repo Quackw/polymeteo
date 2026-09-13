@@ -1,6 +1,8 @@
 import sqlite3,gzip,json,hashlib,tarfile
 from pathlib import Path
-P=Path(__file__).resolve().parents[2]/'outputs/version_preservation_20260913';B=P.parents[1]/'backups/version-preservation-20260913'
+import argparse,sys
+parser=argparse.ArgumentParser();parser.add_argument('--backup-dir',type=Path,default=Path(__file__).resolve().parents[2]/'backups/version-preservation-20260913');parser.add_argument('--report-dir',type=Path)
+args=parser.parse_args();B=args.backup_dir;P=args.report_dir or B;P.mkdir(parents=True,exist_ok=True)
 def digest(x):return hashlib.sha256(x).hexdigest()
 def canonical(x):return json.dumps(x,ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()
 c=sqlite3.connect(':memory:');dbraw=gzip.decompress((B/'paper-consistent.sqlite.gz').read_bytes());c.deserialize(dbraw);assert c.execute('pragma integrity_check').fetchone()[0]=='ok'
@@ -35,3 +37,5 @@ with tarfile.open(B/'paper-evidence.tar') as t:
   except Exception as e:errors.append(dict(path=path,error=type(e).__name__))
 result=dict(database_sha256=digest(dbraw),database_integrity='ok',unique_reference_objects=len(refs),verified_reference_objects=verified,files_with_verified_content=len(manifest),references_without_hash=len(unchecked),errors=errors,network_used_for_verification=False)
 (P/'paper_kit_verification.json').write_text(json.dumps(result,indent=2));(B/'paper-evidence-manifest.json').write_text(json.dumps(manifest,indent=2));print(json.dumps({k:v if k!='errors' else len(v) for k,v in result.items()}))
+
+sys.exit(1 if errors or unchecked or not refs else 0)
