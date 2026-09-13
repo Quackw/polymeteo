@@ -1,5 +1,12 @@
 # Script Catalog
 
+## Foundation consolidation — 2026-09-08
+
+| Script | Role | Scope |
+| --- | --- | --- |
+| `work/build_foundation_inventory_v1.py` | Manual read-only asset/schema/source index | Bounded file walk and static parsing; no model imports, checkpoint deserialization, secret values or runtime changes. |
+| `work/assemble_foundation_registry_v1.py` | Manual foundation registry builder | Joins frozen inventories, versions and feature declarations; writes an isolated research directory, never grants training/trading permission. |
+
 This catalog defines safe script classes. It is intentionally conservative:
 active runner paths stay where they are until wrappers and tests prove a move is
 safe.
@@ -305,6 +312,7 @@ split, relocation, or deletion.
 | `scripts/polymeteo_stability_over_time.py` | analysis_report | research | yes | no | Stability-over-time analysis report. |
 | `scripts/post_mortem.py` | postmortem_report | ops/review | yes | no | Local post-mortem report builder. |
 | `scripts/post_peak_upper_no_strict_readiness.py` | readiness_report | thermal-core/review | yes | no | Post-peak upper-NO strict readiness report. |
+| `scripts/post_peak_upper_no_timing_price_v1.py` | diagnostic_journal | airport-transition/research | yes, observer-only incremental | yes | Tails atomic airport-transition journals and measures executable +1 NO price decay before/after causal post-peak cooling confirmation; writes isolated evidence state/report only, with no positions, PnL, promotion, Telegram, live, risk, or orders. |
 | `scripts/project_structure_guard.py` | guardrail | ops/hygiene | yes | no | Read-only project structure guard and clutter report. |
 | `scripts/qrf_feature_logger.py` | feature_logger | research | no, operator only | no | Builds QRF feature log rows from snapshots for training/audit. |
 | `scripts/quant_memory_core.py` | probability_helper | quant-memory | yes, library/helper | no | Quant Memory probability profiler; no execution wiring. |
@@ -491,3 +499,215 @@ classification.
   compatibility wrapper.
 - New one-off scripts must not be added directly under `scripts/`; use
   `scripts/backfill/`, `scripts/repair/`, or `scripts/research/`.
+
+### Satellite evidence archive (2026-09-07)
+
+- `scripts/repair/archive_satellite_patches_v1.py`: server68-only maintenance for
+  `world_cloud_shadow/patches` and `himawari_cloud_shadow/patches`. Default is a
+  bounded dry run. Keeps at least seven complete UTC days; archives older PNGs
+  with SHA-256 verification before removing originals. `--restore` recovers
+  original relative paths, timestamps and permissions. Does not read or change
+  trade, settlement, live, risk or Telegram state.
+  Installed maintenance units: `deploy/systemd/weather-satellite-evidence-archive-v1.service`
+  and `.timer`; operational contract and restore procedure in
+  `docs/SOURCE_LAYER_SIMPLIFICATION_2026-09-07.md`.
+
+### Source value review and bounded physics reader (2026-09-07)
+
+- `core/bounded_ladder_journal_reader_v2.py`: verified, disk-spooled decoding of
+  committed `temperature_ladder_context_journal_v1` generations. Used by
+  `scripts/aviation_weather_shadow.py`; validates hashes before emitting rows,
+  preserves safe resume cursors and bounds individual records. Installed on
+  server68 after exact 1,731-row compatibility proof and an 80 MiB canary.
+  Optional physics services remain paused; this is not model promotion.
+- `scripts/research/measure_forecast_source_value_v2.py`,
+  `measure_legacy_source_value_v2.py`, `measure_hrrr_remaining_day_v2.py`,
+  `measure_physics_source_value_v2.py`, and `probe_source_apis_v2.py`: temporary,
+  manual Stage 2 diagnostics. Frozen evidence and limitations are documented in
+  `docs/SOURCE_VALUE_STAGE2_REVIEW_2026-09-07.md`. No scheduler references.
+
+### Free source core block 1 (2026-09-07)
+
+- `work/capture_free_forecasts_v1.py`: direct NOAA GFS / DWD ICON and ICON-EU,
+  bounded field downloads and station curves. Owner: source-layer review;
+  status: shadow canary, no production decision influence. Compute host 174,
+  existing `/srv/weather-compute/run/model.lock`; no heavy work on 68.
+- `forecast/free_source_fields_v1.py`: shared bounded GRIB download/identity/grid
+  mapping helpers for the above entrypoint.
+- `work/build_free_station_baseline_v1.py`: isolated IFS/AIFS station-correction
+  candidates by truth family; not promoted because retrospective improvement
+  over the prior bias reference is unproven.
+- `core/free_station_model_v1.py`: causal correction and diagnostic uncertainty;
+  no order, strategy or production probability imports.
+- `scripts/research/evaluate_free_station_model_v1.py`: frozen retrospective
+  evaluation only, no runner/systemd references.
+
+Free source block 1 deployment update: the collector now runs on 174 through
+`weather-compute-free-forecast-v1.service/.timer`, sharing the existing model lock
+and fixed CPU/memory limits. The existing compute manifest/pull bridge transfers
+only its validated latest snapshot to 68. Station calibration stays unpromoted.
+Details and rollback: `docs/FREE_CORE_BLOCK1_IMPLEMENTATION_2026-09-07.md`.
+
+### Free-source forward measurement (2026-09-07)
+
+- `work/score_free_sources_forward_v1.py`: owner source-quality research; deployed
+  server68 shadow-only. Records conservative local first-seen forecasts and
+  finalized provider truth into a 60-day SQLite journal, separates truth families,
+  scores 00/06/12 local cutoffs and paired equal-weight source additions. Reads
+  existing exports only, no network/fitting/trade writes. Hourly at :55 UTC via
+  `deploy/systemd/weather-free-source-forward-v1.{service,timer}`; 25% CPU,
+  256 MiB RAM, 180s wall time, output-only filesystem write access. Output:
+  `outputs/free_source_forward_v1/{evidence.sqlite,latest.json}`.
+  Method and rollback: `docs/FREE_SOURCE_FORWARD_MEASUREMENT_2026-09-07.md`.
+
+### Aligned free-model comparison (2026-09-07)
+
+- `work/capture_aligned_free_forecasts_v1.py`: owner source-quality research;
+  installed on174, shadow only. Reuses cached direct GFS/ICON/ICON-EU fields,
+  downloads only IFS/AIFS 2m-temperature fields using exact byte ranges from ECMWF
+  (public AWS mirror fallback), same cycle/station scope, common UTC6h sample
+  times. Since the atomic-pair repair on2026-09-08, runs in the separate bounded
+  `weather-compute-free-aligned-v1.service`, hourly around :35 UTC under the
+  shared compute lock. Partial attempts cannot replace a complete product.
+  Outputs `outputs/free_forecast_aligned_v1/` and `outputs/free_forecast_pair_v1/`.
+- `work/score_free_sources_forward_v1.py`: aligned cohort now evaluated separately
+  from operational exports; aligned paired comparisons require identical cycle
+  and sample timestamps. Existing evidence epoch and rows preserved.
+- Deployment/method proof: `docs/FREE_SOURCE_ALIGNMENT_2026-09-07.md`.
+
+### Free market model v2 (2026-09-08)
+
+- `work/run_free_market_model_v2.py`: owner free-source model research; installed
+  on68, triggered by the atomic market passport. Uses one verified forecast pair
+  containing direct and aligned exports plus that passport. Stores immutable first
+  probabilities, compressed inputs, five family/sampling variants and station/
+  time-stratified settlement scores. No network/trading/fitting.
+- `core/free_market_model_v2.py`, `config/free_market_model_v2.json`: equal-family
+  Gaussian mixture with explicitly uncalibrated sigma and sampling adjustment.
+  Native Fahrenheit-boundary normalization fixes mixed-precision tail gaps.
+- Initial build validation: `docs/FREE_MARKET_MODEL_V2_2026-09-08.md`.
+  Current deployed version: `docs/FREE_FORECAST_ATOMIC_PAIR_REPAIR_2026-09-08.md`.
+  New epoch22:46:27UTC; 49 events /1,078first cases, no resolved scores yet.
+
+Initial free market v2 deployment (2026-09-08, superseded output epoch): installed on server68 after
+registry provenance repair. `weather-free-market-model-v2.service` is an
+OnSuccess child of the atomic passport, with no extra timer. Local database
+not transferred; server epoch21:43:45UTC. Natural repeat proven21:46:34–43UTC.
+Registered in both manifests; auditor explicitly includes the chained observer.
+Output `/opt/weather-hunt/state/server68/outputs/free_market_model_v2/`; bounded
+CPU25%,RAM256MiB,90s; network disabled, no trade writes. Current proof and rollback:
+`docs/FREE_MARKET_MODEL_V2_DEPLOYMENT_2026-09-08.md`.
+
+### Atomic free forecast pair repair (2026-09-08)
+
+- `core/free_forecast_pair_v1.py`: one envelope preserving exact direct/aligned
+  bytes, hashes, common cycle/scope and24h age limit. Used on174 by the aligned
+  collector/publisher and on68 by the v2 consumer. No probability/trading math.
+- `deploy/bin/pull_compute_worker_outputs.py`: verified staged paths retain their
+  directories to prevent two latest.json products overwriting each other.
+- Current model output: `/opt/weather-hunt/state/server68/outputs/free_market_model_v2_pair_v1/`.
+  Former `free_market_model_v2/` journal is frozen, not the current health source.
+  Same passport-success hook, CPU25%,RAM256MiB,90s, no network/orders.
+- 70 relevant tests passed, cached bootstrap and actual404 retention proven,
+  cross-server checksums match, first natural model run22:46:25–36UTC passed.
+  Next complete-cycle turnover remains to be observed. Proof/rollback:
+  `docs/FREE_FORECAST_ATOMIC_PAIR_REPAIR_2026-09-08.md`.
+
+### Causal weather dataset and intraday baseline (2026-09-08)
+
+- `work/build_causal_weather_dataset_v1.py`, `core/causal_weather_cases_v1.py`:
+  bounded offline archive sampling, first station/day/phase case, forty explicit
+  features, source clocks and later official labels. Supports both HKO final
+  schemas while preserving station/day/identity gates. No orders or API calls.
+- `config/causal_weather_dataset_v1.json`: frozen research age, sampling, resource
+  and historical fit boundaries; does not change trading freshness rules.
+- `work/evaluate_causal_intraday_baseline_v1.py`: chronological weighted ridge
+  comparison; training-only preprocessing, validation-only recipe selection,
+  one holdout evaluation. NumPy required. Legacy IFS/AIFS cohort only.
+- `config/causal_intraday_experiment_v1.json`: twelve fixed candidate recipes,
+  no economic promotion. Holdout has been consumed; do not retune on it.
+- `work/verify_causal_intraday_evidence_v1.py`: local replay of preserved archive
+  hashes, immutable cases, source/fit clocks, all 1,248 predictions and reference
+  metrics. No fitting or runtime mutation. Reports means below WU high water;
+  this alone is not a support violation for a NOAA target. The point predictor
+  still is not a calibrated market probability model.
+- Evidence: `docs/CAUSAL_WEATHER_DATASET_AND_INTRADAY_BASELINE_2026-09-08.md`;
+  `outputs/profit_causal_dataset_v1_2026-09-08/reproducibility_receipt.json`.
+
+### Free model paper strategies v1 (2026-09-08)
+
+- `core/free_paper_strategies_v1.py`: separate Exact YES and adjacent-basket
+  candidates for direct free v2/current model, primary source and token binding,
+  market fee curve, minimum quantity/tick, later-book FOK scenarios and partial
+  baskets, final per-token cashflows. Public-depth simulation, no actual orders.
+- `work/run_free_paper_strategies_v1.py`: frozen SQLite evidence, durable intent
+  before public GET requests, bounded workers, four alternative paper portfolios.
+  Installed on68 after v2 through an OnSuccess drop-in. No new timer.
+- `config/free_paper_strategies_v1.json`: research selection and resource limits;
+  no live risk changes. First model identity83ea0ea8, epoch23:36:31UTC.
+- Server audit is newer than local: deployment patches that exact version to
+  retain supervisor checks. Do not replace it with the older local module.
+- Proof and remaining limits: `docs/FREE_PAPER_STRATEGIES_V1_2026-09-08.md`.
+
+### Free model paper strategies v2 (2026-09-08)
+
+- `core/free_paper_strategies_v2.py`: HKO Daily Extract description adapter,
+  complete canonical ladder binding, all finite Exact YES market intervals and
+  adjacent baskets. Old v1 code remains immutable for reproduction.
+- `core/bounded_public_market_reads_v1.py`: fixed public GET endpoints, shared
+  reservation before read, observed/charged/reserved body bytes, bounded errors,
+  no automatic redirects. Application-body budget excludes protocol overhead.
+- `core/free_paper_legacy_closeout_v1.py`: read-only frozen v1 origin and separate
+  closeout overlay; rejects changed source hashes, never creates new v1 entries.
+- `work/run_free_paper_strategies_v2.py`: new prospective journal plus legacy
+  accounting. Installed on68 through the existing v2-model OnSuccess chain;
+  replaces v1 entries without a duplicate timer. `--local-canary-without-legacy`
+  is only for isolated local trials and is not used by the installed service.
+- `config/free_paper_strategies_v2.json`: policy19304889, runtime identity510a9b3a,
+  epoch23:56:45UTC. Paper budgets and fee/timestamp conservatism retained.
+- Proof: `docs/FREE_PAPER_STRATEGIES_V2_REPAIR_2026-09-08.md`;
+  `outputs/free_paper_v2_install_2026-09-08/`. No profit or live-execution claim.
+
+### Source-specific intraday analog diagnostic (2026-09-08, local only)
+
+- `core/intraday_source_analog_v1.py`: 13 observation fields, same-source
+  station-day analogs, explicit signed NOAA-minus-WU residuals and WU-only
+  experimental support floor. Pure standard library; no NWP values in fitting.
+- `work/build_intraday_source_analog_v1.py`: bounded, SHA-pinned local dataset
+  to immutable model artifact. The reviewed artifact contains 6,765 rows.
+- `core/intraday_source_analog_snapshot_v1.py`,
+  `work/predict_intraday_source_analog_v1.py`: exact native/passport/rule join,
+  primary-source routing, full interval probabilities, separate baseline and
+  fixed-blend variants. One-shot local output; no installed journal or trading.
+- `work/evaluate_intraday_source_analog_v1.py`: retrospective chronological
+  diagnostic, one first case per local six-hour station-day phase, at most500.
+  Previously inspected dates; conditional weather family, not market-rule proof.
+- `work/verify_intraday_source_analog_v1.py`: rebuild exact artifact, replay1,500
+  predictions, check60,000 neighbor occurrences, independently reduce42 metric
+  groups and reproduce the original experiment's source-family split.
+- `config/intraday_source_analog_v1.json`: fixed diagnostic recipe, model/data
+  identity and local input bounds. Not an authorization to install or promote.
+- 54 targeted tests; candidate1.334655°C MAE versus saved baseline0.970483°C.
+  Evening observed-max baseline also wins. Do not promote the analog/blend or
+  globally remove METAR from this one diagnostic. Evidence and source-floor
+  correction: `docs/INTRADAY_SOURCE_ANALOG_REVIEW_2026-09-08.md`.
+
+### Native intraday input collection (2026-09-08, installed on68)
+
+- `core/native_intraday_inputs_v1.py`: exact native/passport/pair join,
+  observation projection, complete remaining grids distinct from full local
+  days, no extrapolation, primary-rule/token binding. Produces inputs only.
+- `work/collect_native_intraday_inputs_v1.py`: first event/day/three-hour-phase
+  records, SHA-deduplicated raw inputs, read-only paper metadata reuse, at most
+  four public Gamma GET, immutable cases, explicit pending/rejected inputs.
+  Separate256MiB-capped journal; no automatic deletion or outcome attachment.
+- `work/replay_native_intraday_inputs_v1.py`: local bounded read-only case
+  reproduction from stored raw inputs, pinned code and per-case rule receipts.
+- `config/native_intraday_collection_v1.json`: policyb2bf5d56, collector identity
+  b6ffd993, epoch00:56:48UTC. Installed after paper-v2 via OnSuccess, no timer.
+- `core/weather_primary_rule_v3.py`: **local only**; strict missing-field NOAA
+  descriptions for reviewed LLBG/LTFM/UUWW.34/34 archived responses recognized,
+  existing31roles identical;10tests. Not wired into frozen runtime identities.
+- Proof: `docs/NATIVE_INTRADAY_INPUT_COLLECTION_2026-09-08.md`;57server cases
+  replayed, first31unchanged,65collector/dependency tests,595/595registry.
+  No prediction-quality, final outcome, or profit claim.

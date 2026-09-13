@@ -1,0 +1,34 @@
+# Heating inputs and probability semantics repair — 2026-09-09
+
+User authorized repairing stale weather context and confusing NEXT_REACHED with final-bucket probabilities. Target verified server68 (68.183.9.4:/opt/weather-hunt/new-chat). No real trading, Telegram, order/risk configuration, existing position lifecycle, city admission or historical PnL rewritten.
+
+## Installed
+
+1. `core/heating_weather_inputs_v1.py`: separate provenance, observation and receipt clocks for temperature, dewpoint, wind speed/direction, cloud category/layers and phenomena. Values older than30 minutes, missing values, wrong station and invalid clocks are excluded from `usable_values`; raw diagnostic values remain. Fresh temperature cannot refresh old wind. Missing data is not proof of no rain. Variable wind is not converted to north. Context readiness is a data check, not forecast skill.
+2. Current METAR fields pass through `core/weather_market_source_contract.py` to `core/atomic_probability_passport.py` as `weather.heating_inputs`. Nine airport scope WSSS EFHK EHAM LTFM KATL KAUS KHOU KORD KSEA. HKO remains station-bound: VHHH cannot impersonate HKO.
+3. Production METAR `obs_dt` for several airports was rounded to17:00 while raw reports showed16:50/16:52/16:53 and receipts were earlier than17:00. New helper uses raw METAR station/time with exact station, calendar and receipt checks; original parsed clock is retained as `reported_observation_utc`. No artificial receipt time is invented. Examples EFHK091650Z, KATL091652Z, KSEA091653Z.
+4. Existing ladder overlay passed independent current source-state candidates only for WSSS. The same bounded two-candidate path now applies to the nine airports, with station/local-date checks. High-water values and source authority are not replaced.
+5. `core/final_bucket_probability_contract_v1.py`: explicit YES=p(final bucket), NO=1-p(final bucket), complete finite distribution required. Passport emits `final_bucket_probabilities`, explicitly research and not validated calibration. No calibrated NEXT_REACHED estimate is relabeled as final-bucket probability.
+6. `core/transition_canary_readiness_v2.py`: existing v1 value policy is rejected with `PROBABILITY_TARGET_MISMATCH_NEXT_REACHED_IS_NOT_FINAL_BUCKET`. This deliberately prevents newly evaluated cards using that policy from qualifying as valid entries. It does not introduce a replacement trading policy, auto-close existing positions, erase old cards or reset portfolios. Backlogged already-produced cards are not retroactively reclassified by this patch; activation of a replacement owner will require a new explicit evidence boundary and reconciliation.
+
+## Verification
+
+69 focused tests passed (freshness, wrong station, future/naive clocks, missing phenomena, invalid probabilities, raw METAR month rollover, existing source contract, atomic passport and remaining-day context). Additional9-station overlay replay selected newer METAR fields while preserving reached max. Installed production `_value_stage` rejected the old .976 reaching probability. Both runtime manifests and stabilization freeze were consistent after installation; freeze records an explicitly authorized economic-semantics change, not a falsely equivalent delivery-only repair.
+
+Singapore archived replay:09:04 context fresh;11:31,13:02,14:01 wind/context stale while reached temperature remained current. Four final-bucket distributions remain research, not retrospectively promoted predictions. New fields were present in the ordinary17:35:31 passport. At that point WSSS17:00 observation was correctly stale; no claim that the provider delivery problem disappeared.
+
+## Evidence / rollback
+
+`outputs/heating_semantics_repair_20260909/`: production_prestate.json, canary.json, singapore_replay.json, final_verification.json, raw_clock_verification.json, candidate/, install_receipt.json and install_v2/v3/v4_receipt.json. Each installer compares exact original hashes, backs up only affected files/manifests/freeze, atomically replaces files and rolls back on failed identity checks. Backup directories are given in those receipts under the same server output root. For complete rollback restore affected files in reverse revision order and the matching manifests/freeze; remove only newly introduced modules from the initial revision. Do not restore/reset paper state.
+
+The local ladder checkout includes unrelated pre-existing edits and is not the deployed full version. The authoritative exact ladder candidate is in the repair output directory. Local source-contract/passport originals were preserved under local_before/ before copying verified production candidates.
+
+## Not complete / next evidence required
+
+This repairs delivery representation and blocks a demonstrated erroneous value formula. It does NOT establish a profitable remaining-heating model or NO strategy. Wind/cloud/history incremental skill still requires paired predictions at identical causal times on held-out station-days; old comparisons must not be silently pooled with this semantic boundary. Current collected weather can still be stale, absent or lack proven receipt time; do not weaken gates to make readiness green. HKO same-station context and fresh complete inputs across all10 cities are not proven. No automatic new weights or replacement entries enabled. Existing weather `aviation_context` remains retained legacy evidence; consumers must use checked `heating_inputs.usable_values` when implementing the new feature model.
+
+## Follow-up closure of the WSSS context filter gap
+
+Fresh direct AviationWeather probe at17:46:22 confirmed the17:30 WSSS report existed. Canonical existing source state had the same17:30 report via `metar_checkwx`, received17:31:40. The old AWC/NOAA-only current selector excluded this valid context source. Revision v5 allows `metar_checkwx` only with `context_only=True`; station, raw timestamp, receipt, date and source-id checks remain. The authoritative current/max selector still rejects CheckWX. The installed replay proved fresh wind/cloud/dewpoint/temperature context while authoritative-current admission stayed false. No new API/provider/subscription was installed.70tests now pass; a dedicated test guards against CheckWX authority promotion. Probe and proof saved as wsss_public_probe.json and checkwx_context_proof.json. Backups/receipts extend through install_v5_receipt.json.
+
+Final ordinary delivery proven: passport17:50:04 UTC contains WSSS CheckWX METAR17:30, received17:31:40, fresh temperature29C, wind7kt and remaining context fields; weather_context_ready=true. Ladder completed17:50:19, passport service completed17:50:39, both success. Evidence delivery_completion.json. This closes the observed WSSS input delivery gap for this snapshot; continued freshness across all10 cities and weather-feature forecast skill are not established.

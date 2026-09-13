@@ -1,6 +1,7 @@
 filename,created_at,report_type,source_job,retained_until,retention_class,notes
 README.md,2026-06-10,governance,manual,keep,keep,Tracked policy for reports/analysis retention.
 manifest.csv,2026-06-10,governance,manual,keep,keep,Tracked manifest schema for generated analysis reports.
+edge_hypothesis.md,2026-08-22,curated_research_registry,manual,keep,keep,Canonical unified registry for research-only edge hypotheses; no runtime or trading authority.
 metoffice_quota_assessment.md,2026-04-28,curated_operator_report,manual,keep,keep,Tracked curated Met Office quota assessment retained as operator evidence.
 source_repair_status_2026-04-28.md,2026-04-28,curated_operator_report,manual,keep,keep,Tracked curated source repair status retained as operator evidence.
 polymeteo_temperature_targeted_interventions.csv,2026-04-24,active_consumer_report,gates/project_backtest_runtime_guard.py,keep,keep,Active runtime/backtest guard and dashboard consumers read this path.
