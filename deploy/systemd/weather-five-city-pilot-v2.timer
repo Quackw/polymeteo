@@ -1,0 +1,9 @@
+[Unit]
+Description=Consume new five-city pilot inputs for v2 comparison
+[Timer]
+OnBootSec=90
+OnUnitInactiveSec=60
+AccuracySec=5
+Unit=weather-five-city-pilot-v2.service
+[Install]
+WantedBy=timers.target

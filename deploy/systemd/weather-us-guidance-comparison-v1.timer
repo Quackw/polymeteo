@@ -1,0 +1,8 @@
+[Unit]
+Description=Check US forecast comparison and final labels every ten minutes
+[Timer]
+OnBootSec=180
+OnUnitInactiveSec=600
+Unit=weather-us-guidance-comparison-v1.service
+[Install]
+WantedBy=timers.target

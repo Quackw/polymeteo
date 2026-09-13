@@ -1,0 +1,19 @@
+[Unit]
+Description=Bounded native intraday training input journal, research only
+After=network-online.target weather-free-paper-strategies-v2.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/python3 -B work/collect_native_intraday_inputs_v1.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/native_intraday_inputs_v1
+CPUQuota=25%
+MemoryMax=256M
+TimeoutStartSec=60
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/native_intraday_inputs_v1
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077

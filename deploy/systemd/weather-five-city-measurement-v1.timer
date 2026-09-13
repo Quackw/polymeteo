@@ -1,0 +1,9 @@
+[Unit]
+Description=Measure five-city observation/model/quote chain every minute
+[Timer]
+OnBootSec=90
+OnUnitInactiveSec=60
+AccuracySec=5
+Unit=weather-five-city-measurement-v1.service
+[Install]
+WantedBy=timers.target

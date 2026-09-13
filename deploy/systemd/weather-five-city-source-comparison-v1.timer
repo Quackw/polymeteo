@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh source comparison from existing journals every five minutes
+[Timer]
+OnBootSec=120
+OnUnitInactiveSec=300
+AccuracySec=10
+[Install]
+WantedBy=timers.target

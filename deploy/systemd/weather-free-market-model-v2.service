@@ -1,0 +1,21 @@
+[Unit]
+Description=Free market model v2 prospective probability comparison
+After=weather-atomic-probability-passport.service
+ConditionPathExists=/opt/weather-hunt/new-chat/outputs/free_forecast_pair_v1/latest.json
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_free_market_model_v2.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/free_market_model_v2_pair_v1
+CPUQuota=25%
+MemoryMax=256M
+TimeoutStartSec=90
+Nice=15
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/free_market_model_v2_pair_v1

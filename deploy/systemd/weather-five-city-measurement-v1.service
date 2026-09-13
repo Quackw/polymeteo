@@ -1,0 +1,21 @@
+[Unit]
+Description=Five-city causal latency and visible-depth measurement, no orders
+After=weather-five-city-observation-pilot-v1.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/python3 -B work/run_five_city_measurement_v1.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/five_city_measurement_v1
+CPUQuota=10%
+MemoryMax=128M
+TimeoutStartSec=45
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/five_city_measurement_v1
+InaccessiblePaths=/root/.ssh /root/.config
+RestrictAddressFamilies=AF_UNIX
+UMask=0077

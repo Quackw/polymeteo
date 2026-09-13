@@ -1,0 +1,23 @@
+[Unit]
+Description=Prospective final maximum decomposition comparison, no network or orders
+After=weather-free-metar-outcome-score-v1.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B work/collect_free_metar_final_max_v2.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/free_metar_final_max_v2
+CPUQuota=10%
+MemoryMax=128M
+TimeoutStartSec=50
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateNetwork=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/free_metar_final_max_v2
+InaccessiblePaths=/root/.ssh /root/.config
+RestrictAddressFamilies=AF_UNIX
+UMask=0077

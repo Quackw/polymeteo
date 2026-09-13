@@ -1,0 +1,13 @@
+[Unit]
+Description=Bounded direct free weather forecasts (shadow only)
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/srv/weather-compute/app
+ExecStart=/usr/bin/flock -n -E 75 /srv/weather-compute/run/model.lock /srv/weather-compute/venv-us-guidance/bin/python -B /srv/weather-compute/app/work/capture_free_forecasts_v1.py --plan /srv/weather-compute/app/config/free_forecast_plan_v1.json --output /srv/weather-compute/app/outputs/free_forecast_shadow_v1/latest.json --cache /srv/weather-compute/app/outputs/free_forecast_shadow_v1/cache --max-lead 48
+ExecStartPost=/srv/weather-compute/venv-us-guidance/bin/python -B /srv/weather-compute/app/deploy/bin/publish_compute_worker_manifest.py --task free_forecast
+CPUQuota=40%
+MemoryMax=512M
+TimeoutStartSec=900
+Nice=10

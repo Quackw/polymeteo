@@ -1,0 +1,18 @@
+[Unit]
+Description=Isolated ten-city YES/NO paper admission and wallet
+After=weather-atomic-probability-passport.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/state/server68/ten-city-paper-executor-v1/releases/20260911T0618/work/run_ten_city_paper_executor_v1.py --snapshot /opt/weather-hunt/new-chat/outputs/atomic_probability_passport/latest.json --scope /opt/weather-hunt/new-chat/config/paper_city_scope_v1.json --authority /opt/weather-hunt/state/server68/outputs/settlement_source_identity_runtime_v1/latest.json --output /opt/weather-hunt/state/server68/outputs/ten_city_paper_executor_v1
+TimeoutStartSec=45
+CPUQuota=5%
+MemoryMax=128M
+MemorySwapMax=0
+Nice=18
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/ten_city_paper_executor_v1

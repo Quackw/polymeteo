@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh fixed context experiment from existing journals
+[Timer]
+OnBootSec=120
+OnUnitInactiveSec=300
+AccuracySec=10
+[Install]
+WantedBy=timers.target

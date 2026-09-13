@@ -1,0 +1,8 @@
+[Unit]
+Description=Record ten-city source and forecast coverage every two minutes
+[Timer]
+OnBootSec=120
+OnUnitInactiveSec=120
+Unit=weather-ten-city-readiness-v1.service
+[Install]
+WantedBy=timers.target

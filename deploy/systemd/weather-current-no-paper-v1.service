@@ -1,0 +1,20 @@
+[Unit]
+Description=Isolated current bucket NO forward paper wallet
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=WEATHER_OMO_SOURCE_EXPERIMENT_LATEST=/opt/weather-hunt/state/server68/outputs/omo_source_experiment_v1/latest.json
+ExecStart=/usr/bin/python3 -B work/run_current_no_paper_v1.py --output /opt/weather-hunt/state/server68/outputs/current_no_paper_v1
+CPUQuota=10%
+MemoryMax=128M
+MemorySwapMax=0
+TimeoutStartSec=30
+Nice=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/current_no_paper_v1
+ReadOnlyPaths=/opt/weather-hunt/state/server68/outputs/omo_source_experiment_v1/latest.json
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077

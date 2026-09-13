@@ -1,0 +1,20 @@
+[Unit]
+Description=Deliver hash-verified NOAA ensemble research snapshot
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/flock -n /run/weather-noaa-hgefs-delivery-v1/pull.lock /usr/bin/python3 -B work/pull_noaa_hgefs_delivery_v1.py
+RuntimeDirectory=weather-noaa-hgefs-delivery-v1
+CPUQuota=10%
+MemoryMax=128M
+TimeoutStartSec=75
+Nice=18
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/new_tech_ensemble_shadow_v1/noaa_hgefs
+UMask=0077
+

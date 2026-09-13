@@ -1,0 +1,12 @@
+[Unit]
+Description=Five-city inputs for new paper entries; original closeout data retained
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/build_paper_city_scope_inputs_v1.py
+TimeoutStartSec=90
+Nice=10
+CPUQuota=15%
+MemoryMax=180M
+NoNewPrivileges=true

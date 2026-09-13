@@ -1,0 +1,9 @@
+[Unit]
+Description=Fallback refresh of final weather labels
+[Timer]
+OnBootSec=90
+OnUnitInactiveSec=900
+AccuracySec=15
+Unit=weather-five-city-error-score-v1.service
+[Install]
+WantedBy=timers.target

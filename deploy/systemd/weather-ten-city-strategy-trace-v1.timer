@@ -1,0 +1,8 @@
+[Unit]
+Description=Record new ten-city input receipts every two minutes
+[Timer]
+OnBootSec=60
+OnUnitInactiveSec=120
+Unit=weather-ten-city-strategy-trace-v1.service
+[Install]
+WantedBy=timers.target

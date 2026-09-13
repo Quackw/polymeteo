@@ -1,0 +1,9 @@
+[Unit]
+Description=Evaluate isolated NO paper once per minute
+[Timer]
+OnCalendar=*-*-* *:*:45
+AccuracySec=1s
+Persistent=false
+Unit=weather-current-no-paper-v1.service
+[Install]
+WantedBy=timers.target

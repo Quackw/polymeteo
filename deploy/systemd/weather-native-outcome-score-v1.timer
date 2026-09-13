@@ -1,0 +1,11 @@
+[Unit]
+Description=Collect and score native forecast outcomes every ten minutes
+
+[Timer]
+OnActiveSec=20s
+OnUnitInactiveSec=10min
+AccuracySec=10s
+Unit=weather-native-outcome-score-v1.service
+
+[Install]
+WantedBy=timers.target

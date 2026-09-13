@@ -1,0 +1,17 @@
+[Unit]
+Description=First receipt latency of distinct weather observations, read-only inputs
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/python3 -B work/build_weather_first_receipt_latency_v1.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/weather_delivery_health_v1
+CPUQuota=5%
+MemoryMax=96M
+TimeoutStartSec=45
+Nice=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/weather_delivery_health_v1
+RestrictAddressFamilies=AF_UNIX
+UMask=0077

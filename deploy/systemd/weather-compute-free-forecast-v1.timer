@@ -1,0 +1,11 @@
+[Unit]
+Description=Direct free forecast collection every model cycle
+
+[Timer]
+OnCalendar=*-*-* 04,10,16,22:10:00 UTC
+RandomizedDelaySec=30
+Persistent=false
+Unit=weather-compute-free-forecast-v1.service
+
+[Install]
+WantedBy=timers.target

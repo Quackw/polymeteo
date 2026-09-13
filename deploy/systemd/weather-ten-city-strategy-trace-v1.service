@@ -1,0 +1,17 @@
+[Unit]
+Description=New ten-city strategy input receipts (no positions or orders)
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/state/server68/ten-city-strategy-trace-v1/record_ten_city_strategy_trace_v1.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/ten_city_strategy_trace_v1
+CPUQuota=5%
+MemoryMax=128M
+MemorySwapMax=0
+TimeoutStartSec=45
+Nice=18
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/ten_city_strategy_trace_v1
+RestrictAddressFamilies=AF_UNIX
+UMask=0077

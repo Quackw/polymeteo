@@ -1,0 +1,24 @@
+[Unit]
+Description=Score frozen native weather forecasts against public market outcomes
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/run_native_outcome_score_v1.py --output /opt/weather-hunt/state/server68/outputs/native_outcome_score_v1
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=25%
+MemoryMax=256M
+TimeoutStartSec=75s
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/native_outcome_score_v1
+InaccessiblePaths=/root/.ssh /root/.config
+

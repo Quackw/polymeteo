@@ -1,0 +1,9 @@
+[Unit]
+Description=Record current bucket NO research once per minute
+[Timer]
+OnCalendar=*-*-* *:*:30
+AccuracySec=1s
+Persistent=false
+Unit=weather-final-bucket-current-no-shadow-v1.service
+[Install]
+WantedBy=timers.target

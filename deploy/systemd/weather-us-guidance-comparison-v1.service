@@ -1,0 +1,16 @@
+[Unit]
+Description=Prospective five-US-airport forecast and finalized-temperature comparison
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/state/server68/us-guidance-comparison-v1/run_us_guidance_comparison_v1.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/us_guidance_comparison_v1
+CPUQuota=5%
+MemoryMax=128M
+TimeoutStartSec=45
+Nice=18
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/us_guidance_comparison_v1
+RestrictAddressFamilies=AF_UNIX
+UMask=0077

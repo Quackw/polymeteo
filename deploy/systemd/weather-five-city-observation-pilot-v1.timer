@@ -1,0 +1,11 @@
+[Unit]
+Description=Bounded five-city observation pilot every three minutes
+
+[Timer]
+OnBootSec=90
+OnUnitInactiveSec=180
+AccuracySec=5
+Unit=weather-five-city-observation-pilot-v1.service
+
+[Install]
+WantedBy=timers.target

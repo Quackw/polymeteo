@@ -6,12 +6,15 @@ import argparse
 import hashlib
 import json
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 
 TASK_FILES: dict[str, tuple[str, ...]] = {
+    "free_forecast_aligned": ("outputs/free_forecast_aligned_v1/latest.json", "outputs/free_forecast_pair_v1/latest.json"),
+    "free_forecast": ("outputs/free_forecast_shadow_v1/latest.json",),
     "ifs": (
         "outputs/models/ifs_tmax_shadow.jsonl",
         "outputs/models/ifs_tmax_shadow_history.jsonl",
@@ -66,7 +69,32 @@ def read_json(path: Path) -> dict[str, Any]:
 
 
 def validate_task(root: Path, task: str) -> None:
-    if task in {"ifs", "aifs"}:
+    if task in {"free_forecast", "free_forecast_aligned"}:
+        snapshot = read_json(root / TASK_FILES[task][0])
+        if (snapshot.get("status") != "ok" or snapshot.get("shadow_only") is not True
+                or snapshot.get("decision_influence") is not False
+                or snapshot.get("live_trading_allowed") is not False):
+            raise ValueError("free forecast is not a successful isolated shadow")
+        models = ["gfs", "icon", "icon_eu"] if task == "free_forecast" else ["ifs", "aifs", "gfs", "icon", "icon_eu"]
+        if not snapshot.get("rows") or not all(m in snapshot.get("models", []) for m in models):
+            raise ValueError("free forecast is missing required models/rows")
+        if any(r.get("station") in {"ZSJN", "ZHCC"} for r in snapshot["rows"]):
+            raise ValueError("paused station in free forecast")
+        lead = snapshot.get("max_lead_hours", 0)
+        expected = 3*(lead+1) if task == "free_forecast" else 5*(lead//6+1)
+        if lead < 48 or lead > 72 or snapshot.get("field_count") != expected:
+            raise ValueError("free forecast horizon is incomplete")
+        if task == "free_forecast_aligned" and (lead % 6 or snapshot.get("sampling_hours") != 6
+                or any(r.get("comparison_cohort") != "aligned_6h_v1" or r.get("cycle_utc") != snapshot.get("cycle_utc") for r in snapshot["rows"])):
+            raise ValueError("aligned sampling or cycle contract mismatch")
+        if task == "free_forecast_aligned":
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+            from core.free_forecast_pair_v1 import unpack, MAX_PAIR_BYTES
+            with (root / "outputs/free_forecast_pair_v1/latest.json").open('rb') as handle:
+                parts, _ = unpack(handle.read(MAX_PAIR_BYTES+1))
+            if parts['aligned'] != (root / TASK_FILES[task][0]).read_bytes():
+                raise ValueError("free forecast pair component mismatch")
+    elif task in {"ifs", "aifs"}:
         status = read_json(root / f"outputs/models/{task}_shadow_status.json")
         if status.get("status") != "ok" or status.get("mode") != "shadow_only":
             raise ValueError(f"{task} status is not a successful shadow result")

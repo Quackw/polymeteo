@@ -1,0 +1,9 @@
+[Unit]
+Description=Poll direct OMO and compare existing snapshots every minute
+[Timer]
+OnBootSec=120
+OnUnitActiveSec=60
+AccuracySec=2
+Unit=weather-omo-source-experiment-v1.service
+[Install]
+WantedBy=timers.target

@@ -19,7 +19,7 @@ except ModuleNotFoundError:  # pragma: no cover - direct server entrypoint
     from publish_compute_worker_manifest import TASK_FILES
 
 
-MANIFEST_MAX_AGE_HOURS = {"hrrr": 2.5, "nbm": 6.0, "ifs": 9.0, "aifs": 9.0, "gefs": 9.0}
+MANIFEST_MAX_AGE_HOURS = {"hrrr": 2.5, "nbm": 6.0, "ifs": 9.0, "aifs": 9.0, "gefs": 9.0, "free_forecast": 9.0, "free_forecast_aligned": 9.0}
 
 
 def now_utc() -> str:
@@ -103,7 +103,11 @@ def pull_task(
         staged: list[tuple[Path, Path]] = []
         for row in rows:
             relative = safe_relative(str(row["path"]))
-            local = stage / Path(relative).name
+            # Different products can both be named latest.json. Keep their
+            # relative paths so a later download cannot overwrite an earlier
+            # file after its checksum was verified.
+            local = stage / relative
+            local.parent.mkdir(parents=True, exist_ok=True)
             remote = f"{target}:{remote_root}/app/{relative}"
             scp = ["scp", "-q", *common_options, remote, str(local)]
             run(scp, timeout=180)

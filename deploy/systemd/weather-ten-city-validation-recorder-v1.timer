@@ -1,0 +1,6 @@
+[Timer]
+OnCalendar=*-*-* *:*:15
+AccuracySec=1s
+Unit=weather-ten-city-validation-recorder-v1.service
+[Install]
+WantedBy=timers.target

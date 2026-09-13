@@ -1,0 +1,8 @@
+[Unit]
+Description=Check NOAA ensemble delivery every two minutes
+[Timer]
+OnBootSec=90
+OnUnitInactiveSec=120
+Unit=weather-noaa-hgefs-delivery-v1.service
+[Install]
+WantedBy=timers.target

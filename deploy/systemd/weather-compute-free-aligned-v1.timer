@@ -1,0 +1,11 @@
+[Unit]
+Description=Retry pending complete forecast pair with bounded cadence
+
+[Timer]
+OnCalendar=*-*-* *:35:00
+RandomizedDelaySec=20
+Persistent=false
+Unit=weather-compute-free-aligned-v1.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily seven-day hot retention for satellite evidence
+
+[Timer]
+OnCalendar=*-*-* 02:55:00 UTC
+Persistent=true
+RandomizedDelaySec=10m
+Unit=weather-satellite-evidence-archive-v1.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=Hourly prospective source evidence
+
+[Timer]
+OnCalendar=*-*-* *:55:00 UTC
+RandomizedDelaySec=20
+Persistent=false
+Unit=weather-free-source-forward-v1.service
+
+[Install]
+WantedBy=timers.target

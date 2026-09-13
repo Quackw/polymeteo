@@ -1,0 +1,11 @@
+[Unit]
+Description=Compare new final maximum probabilities every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=5min
+AccuracySec=15s
+Unit=weather-free-metar-final-max-v2.service
+
+[Install]
+WantedBy=timers.target

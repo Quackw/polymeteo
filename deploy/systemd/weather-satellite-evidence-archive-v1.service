@@ -1,0 +1,24 @@
+[Unit]
+Description=Archive old satellite PNG evidence with verified lossless restore
+ConditionPathExists=/opt/weather-hunt/new-chat/scripts/repair/archive_satellite_patches_v1.py
+
+[Service]
+Type=oneshot
+User=root
+WorkingDirectory=/opt/weather-hunt/new-chat
+RuntimeDirectory=weather-satellite-evidence-archive-v1
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/flock -n /run/weather-satellite-evidence-archive-v1/runner.lock /usr/bin/python3 -B /opt/weather-hunt/new-chat/scripts/repair/archive_satellite_patches_v1.py --outputs /opt/weather-hunt/state/server68/outputs --keep-days 7 --max-days 2 --apply
+TimeoutStartSec=600
+Nice=15
+CPUQuota=20%
+IOWeight=10
+MemoryMax=128M
+MemorySwapMax=0
+NoNewPrivileges=true
+PrivateNetwork=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/world_cloud_shadow/patches /opt/weather-hunt/state/server68/outputs/himawari_cloud_shadow/patches /opt/weather-hunt/state/server68/outputs/source_evidence_archive_v1
+

@@ -1,0 +1,18 @@
+[Unit]
+Description=OMO versus existing US weather collectors, prospective shadow only
+After=network-online.target
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/opt/weather-hunt/state/server68/omo-venv/bin/python -B work/run_omo_source_experiment_v1.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/omo_source_experiment_v1
+CPUQuota=15%
+MemoryMax=192M
+TimeoutStartSec=75
+Nice=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/omo_source_experiment_v1
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+UMask=0077

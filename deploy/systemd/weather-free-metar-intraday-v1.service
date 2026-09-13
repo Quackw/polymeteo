@@ -1,0 +1,22 @@
+[Unit]
+Description=Hourly free METAR and direct forecast predictions, research only
+After=network-online.target weather-native-intraday-inputs-v1.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+Environment=PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 -B work/collect_free_metar_intraday_v1.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/free_metar_intraday_v1
+CPUQuota=15%
+MemoryMax=256M
+TimeoutStartSec=90
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/free_metar_intraday_v1
+InaccessiblePaths=/root/.ssh /root/.config
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+UMask=0077

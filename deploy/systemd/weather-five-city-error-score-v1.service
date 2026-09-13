@@ -1,0 +1,19 @@
+[Unit]
+Description=Five-city weather and probability errors, no training or orders
+After=weather-five-city-pilot-v2.service
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/python3 -B work/run_five_city_error_score_v1.py --root /opt/weather-hunt/new-chat --output /opt/weather-hunt/state/server68/outputs/five_city_error_score_v1
+CPUQuota=10%
+MemoryMax=160M
+TimeoutStartSec=60
+Nice=15
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/five_city_error_score_v1
+RestrictAddressFamilies=AF_UNIX
+UMask=0077

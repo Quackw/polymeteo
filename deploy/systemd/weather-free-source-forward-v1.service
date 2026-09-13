@@ -1,0 +1,16 @@
+[Unit]
+Description=Prospective free-source quality evidence (server68 shadow only)
+After=weather-compute-sync.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/score_free_sources_forward_v1.py --root /opt/weather-hunt/new-chat --plan /opt/weather-hunt/new-chat/config/free_forecast_plan_v1.json --output /opt/weather-hunt/new-chat/outputs/free_source_forward_v1
+CPUQuota=25%
+MemoryMax=256M
+TimeoutStartSec=180
+Nice=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/weather-hunt/state/server68/outputs/free_source_forward_v1

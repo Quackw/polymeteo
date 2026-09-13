@@ -1,0 +1,8 @@
+[Unit]
+Description=Check source-to-model clocks every two minutes
+[Timer]
+OnBootSec=120
+OnUnitInactiveSec=120
+Unit=weather-delivery-health-v1.service
+[Install]
+WantedBy=timers.target

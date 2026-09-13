@@ -1,0 +1,9 @@
+[Unit]
+Description=Compare direct forecast families every five minutes
+[Timer]
+OnBootSec=120
+OnUnitInactiveSec=300
+AccuracySec=5
+Unit=weather-five-city-forecast-ablation-v1.service
+[Install]
+WantedBy=timers.target

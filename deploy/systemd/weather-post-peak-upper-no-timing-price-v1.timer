@@ -1,0 +1,13 @@
+[Unit]
+Description=Refresh observer-only POST_PEAK_UPPER_NO timing/price evidence
+
+[Timer]
+OnBootSec=12min
+OnUnitInactiveSec=10min
+AccuracySec=30s
+Persistent=true
+Unit=weather-post-peak-upper-no-timing-price-v1.service
+
+[Install]
+WantedBy=timers.target
+

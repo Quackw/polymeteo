@@ -1,0 +1,16 @@
+[Unit]
+Description=Refresh existing HKO official source independently of hourly report loop
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/weather-hunt/new-chat
+ExecStart=/usr/bin/python3 -B /opt/weather-hunt/new-chat/work/fetch_hko_official_temperature.py --min-refresh-seconds 120
+TimeoutStartSec=75
+CPUQuota=15%
+MemoryMax=128M
+Nice=10
+Environment=PYTHONDONTWRITEBYTECODE=1
+NoNewPrivileges=true
+PrivateTmp=true
+StandardOutput=null
