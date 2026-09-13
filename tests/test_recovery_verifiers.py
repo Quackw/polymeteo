@@ -45,4 +45,23 @@ class RecoveryVerifierTests(unittest.TestCase):
                         info=tarfile.TarInfo(ref['path'].lstrip('/'));info.size=len(packed);t.addfile(info,io.BytesIO(packed))
                 self.assertEqual(self.verify('verify_paper_kit.py',p)==0,kind=='valid')
 
+    def test_software_archive_rejects_wrong_hash_and_missing_file(self):
+        for kind in ('valid', 'bad_hash', 'missing'):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as d:
+                p = Path(d); archive_path = p/'software.tar.gz'; body = b'print("ok")\n'
+                expected = '0'*64 if kind == 'bad_hash' else hashlib.sha256(body).hexdigest()
+                manifest = {'version': 1, 'files': {
+                    '/opt/example.py': {'sha256': expected, 'size': len(body), 'mode': 0o644}},
+                    'virtual_files': {}, 'skipped': []}
+                with tarfile.open(archive_path, 'w:gz') as archive:
+                    entries = {'RECOVERY/manifest.json': json.dumps(manifest).encode()}
+                    if kind != 'missing': entries['opt/example.py'] = body
+                    for name, content in entries.items():
+                        info = tarfile.TarInfo(name); info.size = len(content)
+                        archive.addfile(info, io.BytesIO(content))
+                result = subprocess.run([
+                    sys.executable, str(ROOT/'scripts/recovery/verify174_software.py'),
+                    str(archive_path), '--report', str(p/'report.json')], capture_output=True)
+                self.assertEqual(result.returncode == 0, kind == 'valid')
+
 if __name__=='__main__':unittest.main()
