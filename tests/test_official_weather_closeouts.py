@@ -809,6 +809,8 @@ def test_build_preserves_station_date_official_maxima_and_missing_sources(tmp_pa
     assert board["passports"]["LIMC|2026-08-03"]["official_daily_max_c"] == 36.0
     assert board["passports"]["XXXX|2026-08-03"]["status"] == "NO_EVIDENCE"
     assert board["summary"] == {
+        "event_source_binding": {"published_target_dates": [], "exact_event_authority_bound": 0, "event_authority_fail_closed": 0, "legacy_finalized_source_mismatch_count": 0, "legacy_finalized_source_mismatches": [], "historical_settlement_or_pnl_rewritten": False},
+        "exact_event_identity_enriched": 0,
         "requested": 3,
         "total_passports": 3,
         "retained_unrequested": 0,
@@ -855,6 +857,8 @@ def test_unrequested_previous_passport_remains_in_durable_board(tmp_path: Path) 
 
     assert board["passports"]["KSFO|2026-07-30"] == passport
     assert board["summary"] == {
+        "event_source_binding": {"published_target_dates": [], "exact_event_authority_bound": 0, "event_authority_fail_closed": 0, "legacy_finalized_source_mismatch_count": 0, "legacy_finalized_source_mismatches": [], "historical_settlement_or_pnl_rewritten": False},
+        "exact_event_identity_enriched": 0,
         "requested": 0,
         "total_passports": 1,
         "retained_unrequested": 1,
@@ -1000,6 +1004,7 @@ def test_proven_control_only_final_is_cached_without_refetch(tmp_path: Path) -> 
         "market_temperature_unit": "C",
         "event_slug": "highest-temperature-in-amsterdam-on-august-3-2026",
     }]})
+    control[0]["source_kind"] = "wu_daily_history"
     prior = closeouts.finalized_passport(
         control[0],
         collected_at="2026-08-04T06:00:00Z",
@@ -2191,6 +2196,14 @@ def test_different_station_date_cannot_inherit_previous_final() -> None:
     assert merged["official_daily_max_c"] is None
 
 
+def noaa_test_contract(request, **_kwargs):
+    rule = (ROOT / "tests/fixtures/noaa_wrh_settlement_v1/rule.txt").read_text()
+    rule = rule.replace('This market will resolve off of the Hourly Data provided using the "Show Hourly Data" button.', '')
+    rule = rule.replace('Fahrenheit', 'Celsius')
+    return {**request, "station_timezone": request.get("station_timezone") or {"LLBG":"Asia/Jerusalem","LTFM":"Europe/Istanbul","UUWW":"Europe/Moscow"}[request["station"]],
+        "event_source_authority": {"status":"PROVEN","provider":"NOAA_WRH","station":request["station"],"local_date":request["market_date"],"market_unit":"C","rule_excerpt":rule,"contract_hash":"test-contract","event_slug":"test"}}
+
+
 def test_noaa_wrh_max_is_retained_but_not_false_finalized() -> None:
     class Response:
         def __init__(self, body):
@@ -2213,6 +2226,8 @@ def test_noaa_wrh_max_is_retained_but_not_false_finalized() -> None:
         return Response(
             json.dumps(
                 {
+                    "SUMMARY": {"RESPONSE_CODE": 1},
+                    "UNITS": {"air_temp": "Celsius"},
                     "STATION": [
                         {
                             "STID": "LLBG",
@@ -2238,6 +2253,7 @@ def test_noaa_wrh_max_is_retained_but_not_false_finalized() -> None:
         "bucket_rule": "nearest_integer",
         "market_temperature_unit": "C",
     }
+    request = noaa_test_contract(request)
     passport = closeouts.collect_noaa(
         request, collected_at="2026-08-04T06:00:00Z", opener=opener
     )
@@ -2268,6 +2284,8 @@ def test_noaa_target_day_finalizes_after_next_day_freeze_trigger() -> None:
         return Response(
             json.dumps(
                 {
+                    "SUMMARY": {"RESPONSE_CODE": 1},
+                    "UNITS": {"air_temp": "Celsius"},
                     "STATION": [
                         {
                             "STID": "LTFM",
@@ -2294,8 +2312,9 @@ def test_noaa_target_day_finalizes_after_next_day_freeze_trigger() -> None:
         "bucket_rule": "nearest_integer",
         "market_temperature_unit": "C",
     }
+    request = noaa_test_contract(request)
     passport = closeouts.collect_noaa(
-        request, collected_at="2026-08-03T21:00:00Z", opener=opener
+        request, collected_at="2026-08-03T21:21:00Z", opener=opener
     )
     assert passport["official_daily_max_c"] == 28.0
     assert passport["status"] == "PROVEN"
@@ -2303,14 +2322,14 @@ def test_noaa_target_day_finalizes_after_next_day_freeze_trigger() -> None:
     assert passport["reason"] == "official_station_date_daily_max_finalized"
     assert passport["source_detail"]["market_contract_freeze_trigger_observed"] is True
     assert passport["source_detail"]["first_next_day_observation_local"] == (
-        "2026-08-04T00:20:00+0300"
+        "2026-08-04T00:20:00+03:00"
     )
     assert passport["source_detail"]["finalization_rule"] == (
         "polymarket_first_next_day_datapoint_freeze"
     )
     assert passport["source_detail"]["first_daily_max_local_time"] == "23:50"
     assert passport["source_detail"]["first_daily_max_observation_local"] == (
-        "2026-08-03T23:50:00+0300"
+        "2026-08-03T23:50:00+03:00"
     )
     assert passport["source_detail"]["first_daily_max_observation_utc"] == (
         "2026-08-03T20:50:00+00:00"
@@ -2625,7 +2644,8 @@ def test_unfinished_closeout_requests_keep_retrying_after_transient_fetch_failur
     assert requests[0]["retained_nonfinal_retry"] is True
 
 
-def test_build_refreshes_unrequested_transient_noaa_passport(tmp_path: Path) -> None:
+def test_build_refreshes_unrequested_transient_noaa_passport(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(closeouts, "noaa_request_with_rule", noaa_test_contract)
     previous = {
         "station": "UUWW",
         "market_date": "2026-08-05",
@@ -2641,6 +2661,8 @@ def test_build_refreshes_unrequested_transient_noaa_passport(tmp_path: Path) -> 
     }
 
     payload = {
+        "SUMMARY": {"RESPONSE_CODE": 1},
+        "UNITS": {"air_temp": "Celsius"},
         "STATION": [{
             "STID": "UUWW",
             "TIMEZONE": "Europe/Moscow",

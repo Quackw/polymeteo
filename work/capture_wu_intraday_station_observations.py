@@ -31,6 +31,7 @@ ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.active_station_scope_v1 import station_is_active
 from work.wu_registry import WU_META, settlement_observation_url  # noqa: E402
 
 
@@ -145,6 +146,8 @@ def load_active_targets(path: Path) -> list[dict[str, Any]]:
             continue
         station = str(value.get("station") or "").upper()
         local_date = str(value.get("date") or value.get("local_date") or "")
+        if not station_is_active(station):
+            continue
         if station not in WU_META or station == "HKO" or not local_date:
             continue
         registry_unit = "F" if WU_META[station].get("units") == "e" else "C"
@@ -277,6 +280,8 @@ def _load_priority_target_tiers_one(
             continue
         station = str(value.get("icao") or "").upper()
         local_date = str(value.get("local_date") or "")
+        if not station_is_active(station):
+            continue
         if station not in WU_META or station == "HKO" or not local_date:
             continue
         timing = (
@@ -910,6 +915,7 @@ def run_cycle(
     receipt_clock: Callable[[], datetime] | None = None,
     opener: Callable[..., Any] = urllib.request.urlopen,
     api_key: str | None = None,
+    response_archive: Path | None = None,
 ) -> dict[str, Any]:
     now = (reference or utc_now()).astimezone(timezone.utc).replace(microsecond=0)
     receive_time = receipt_clock or (
@@ -983,11 +989,23 @@ def run_cycle(
             )
             failures += 1
             continue
+        archive_error = None
+        archive_receipt = None
+        if response_archive is not None:
+            from core.source_response_archive_v1 import retain
+            try:
+                archive_receipt = retain(response_archive, json.dumps(payload, ensure_ascii=False, sort_keys=True).encode(),
+                       source="WU_HISTORY", station=station, day=local_date,
+                       representation="parsed_json_reencoded_not_wire_bytes")
+            except (OSError, ValueError) as exc:
+                archive_error = type(exc).__name__
         current, observations = normalize_payload(
             station, local_date, native_unit, payload,
             fetched_at=fetched_at, public_url=public_url,
             max_observation_age_seconds=max_observation_age_seconds,
         )
+        current["response_archive_receipt"] = archive_receipt
+        current["response_archive_error"] = archive_error
         merged = merge_high_water(previous, current, fetched_at=fetched_at)
         seen = set(previous.get("seen_observation_keys") or [])
         new_observations = []
@@ -1064,6 +1082,7 @@ def main() -> int:
     parser.add_argument("--state", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--journal", type=Path, required=True)
+    parser.add_argument("--response-archive", type=Path)
     parser.add_argument("--priority-events", type=Path, action="append")
     parser.add_argument("--limit", type=int, default=8)
     parser.add_argument("--timeout", type=float, default=20.0)
@@ -1075,6 +1094,7 @@ def main() -> int:
         output_path=args.output,
         journal_path=args.journal,
         priority_events=args.priority_events,
+        response_archive=args.response_archive,
         limit=max(0, args.limit),
         timeout=max(1.0, args.timeout),
         max_observation_age_seconds=max(1.0, args.max_observation_age_seconds),

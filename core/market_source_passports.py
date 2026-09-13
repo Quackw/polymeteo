@@ -83,7 +83,7 @@ MARKET_SOURCE_PASSPORTS: Mapping[str, MarketSourcePassport] = {
     ),
 }
 
-NOAA_WRH_SETTLEMENT_STATIONS = frozenset({"UUWW", "LLBG", "LTFM"})
+NOAA_WRH_SETTLEMENT_STATIONS = frozenset({"UUWW", "LLBG", "LTFM", "ZHCC", "KATL", "KAUS", "KHOU", "KORD", "KSEA", "WSSS", "EFHK", "EHAM"})
 WU_SETTLEMENT_STATIONS = frozenset(wu_stations())
 
 _CITY_TO_MARKET_STATION: Mapping[str, str] = {
@@ -126,7 +126,7 @@ def market_source_passport(
     passport = MARKET_SOURCE_PASSPORTS.get(market_station)
     if passport is not None:
         return passport
-    if market_station in WU_SETTLEMENT_STATIONS:
+    if market_station in WU_SETTLEMENT_STATIONS and market_station not in {"KATL", "KAUS", "KHOU", "KORD", "KSEA", "WSSS", "EFHK", "EHAM"}:
         return MarketSourcePassport(
             market_station=market_station,
             settlement_station=market_station,

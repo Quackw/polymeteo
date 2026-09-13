@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from core.final_bucket_probability_contract_v1 import distribution as final_distribution
+from core.heating_weather_inputs_v1 import configured_city_health as active_city_health
+
 import hashlib
 import json
 import math
@@ -10,6 +13,7 @@ from datetime import datetime, time, timezone
 from typing import Any, Callable, Mapping, Sequence
 from zoneinfo import ZoneInfo
 
+from core.active_station_scope_v1 import station_is_active
 from forecast.bucket_probability_surface import build_normal_ensemble_surface, normal_cdf
 from forecast.normal_bucket_probabilities import (
     RUN_MATCHED_ANCHOR_RUN,
@@ -347,6 +351,12 @@ def _quote(
         "execution_cost_observation": row.get("execution_cost_observation"),
         "book_hash": row.get("book_hash"),
         "book_timestamp": row.get("book_timestamp"),
+        # Preserve the independently measured request/receive clocks.  The
+        # previous passport kept only captured_at_utc (= receive time), which
+        # made a causal post-decision request impossible to prove later.
+        "request_started_at_utc": row.get("request_started_at_utc"),
+        "received_at_utc": row.get("received_at_utc"),
+        "request_duration_ms": _num(row.get("request_duration_ms")),
         "captured_at_utc": row.get("captured_at_utc"),
         "capture_generation_id": row.get("capture_generation_id"),
         "fetch_status": row.get("fetch_status"),
@@ -370,7 +380,10 @@ def build_atomic_probability_passport(
     generation = str(payload.get("capture_generation_id") or "")
     captured = _dt(payload.get("captured_at_utc"))
     age = None if captured is None else (reference - captured).total_seconds() / 60.0
-    rows = [row for row in payload.get("rows") or [] if isinstance(row, Mapping)]
+    rows = [
+        row for row in payload.get("rows") or []
+        if isinstance(row, Mapping) and station_is_active(row.get("icao"))
+    ]
     groups: dict[tuple[str, str, str], list[Mapping[str, Any]]] = defaultdict(list)
     generation_mismatches = 0
     for row in rows:
@@ -443,6 +456,16 @@ def build_atomic_probability_passport(
             _num(source_contract.get("market_reference_max_c"))
             if source_aligned else None
         )
+        from core.rejected_day_floor_guard_v1 import check_floor
+        floor_day_check = check_floor(
+            observed_c, source=source_contract.get("market_reference_source"), station=icao,
+            day=local_date, evidence=(source_contract.get("aviation_context") or {}).get(
+                "station_day_high_water_evidence") or {},
+        )
+        if floor_day_check["status"] == "REJECTED_PREVIOUS_LOCAL_DAY":
+            observed_c = None
+            source_aligned = False
+            source_status = "rejected_previous_local_day_maximum"
         values, forecast_models = _model_values(first)
         forecast_run_provenance = _model_run_provenance(
             first, forecast_models,
@@ -750,6 +773,41 @@ def build_atomic_probability_passport(
                 "capture_local_date": capture_local_date,
                 "weather": {
                     "source": source_contract.get("market_reference_source"),
+                    # Keep the exact event settlement authority beside the
+                    # operational temperature.  In native-F US markets a
+                    # converted METAR/MADIS value must never be mistaken for
+                    # a NOAA WRH Hourly Data print merely because both refer
+                    # to the same physical station.
+                    "settlement_source_authority": {
+                        "status": source_contract.get(
+                            "event_source_contract_status"
+                        ),
+                        "provider": source_contract.get(
+                            "event_source_contract_provider"
+                        ),
+                        "native_unit": source_contract.get(
+                            "market_temperature_unit"
+                        ),
+                        "contract_hash": source_contract.get(
+                            "event_source_contract_hash"
+                        ),
+                        "event_slug": source_contract.get(
+                            "event_source_contract_event_slug"
+                        ),
+                        "target_event_slug": source_contract.get(
+                            "event_source_contract_target_event_slug"
+                        ),
+                        "match_status": source_contract.get(
+                            "event_source_contract_match_status"
+                        ),
+                        "running_daily_max_role": (
+                            source_contract.get("source_roles") or {}
+                        ).get("running_daily_max"),
+                        "official_settlement_role": (
+                            source_contract.get("source_roles") or {}
+                        ).get("official_settlement"),
+                        "decision_influence": False,
+                    },
                     "source_status": source_status,
                     "date_aligned": source_aligned,
                     # Preserve the source clock separately from the collector
@@ -767,6 +825,7 @@ def build_atomic_probability_passport(
                     "max_observation_age_minutes": max_weather_age_minutes,
                     "current_temp_c": source_contract.get("market_current_temp_c"),
                     "running_daily_max_c": observed_c,
+                    "maximum_local_day_check": floor_day_check,
                     "operational_running_daily_max_c": source_contract.get("operational_running_daily_max_c"),
                     "official_history_running_daily_max_c": source_contract.get("official_history_running_daily_max_c"),
                     "official_history_finalized": source_contract.get("official_history_finalized"),
@@ -787,6 +846,9 @@ def build_atomic_probability_passport(
                     "market_station": source_contract.get("market_station"),
                     "settlement_station": source_contract.get("settlement_station"),
                     "aviation_context": source_contract.get("aviation_context"),
+                    "current_observation": source_contract.get("current_observation"),
+                    "heating_inputs": source_contract.get("heating_inputs"),
+                    "high_water_observed_at_utc": source_contract.get("high_water_observed_at_utc"),
                     "legacy_weather_reference": source_contract.get("legacy_v9_weather_reference"),
                 },
                 "model": {
@@ -824,6 +886,7 @@ def build_atomic_probability_passport(
                         else getattr(calibration_candidate, "source_sha256", None)
                     ),
                 },
+                "final_bucket_probabilities": final_distribution(dict(status=probability_surface_status, interval_topology=topology, rows=surface_rows), mass_tolerance=PROBABILITY_MASS_TOLERANCE),
                 "probability_surface": {
                     "status": probability_surface_status,
                     "interval_topology": topology,
@@ -880,6 +943,7 @@ def build_atomic_probability_passport(
         "source_missing": snapshot_missing,
         "row_generation_mismatches": generation_mismatches,
         "intraday_row_evidence_mismatches": intraday_row_evidence_mismatches,
+        "heating_input_health": active_city_health(events, reference.isoformat()),
         "event_count": len(events),
         "events": events,
         "safety": {

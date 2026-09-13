@@ -1047,3 +1047,17 @@ def test_settlement_source_max_selects_amsterdam_31_not_legacy_32() -> None:
     assert probabilities["30"] == 0.0
     assert abs(sum(probabilities.values()) - 1.0) < 1e-6
     assert event["probability_surface"]["conditioning_floor_c"] == 31.0
+
+
+def test_rejected_previous_day_cannot_condition_passport():
+    data=payload()
+    for item in data['rows']:
+        c=item['weather_facts']['market_source_contract_v10']
+        c['market_reference_source']='accumulated_noaa_metar'
+        c['aviation_context']={'station_day_high_water_evidence':dict(station='HKO',local_date='2026-08-03',status='NO_EVIDENCE',reason='aviation_observation_local_date_mismatch',observation_local_date='2026-08-02',retained_station_day_high_water_c=None,source_reported_running_daily_max_c=28.9)}
+    result=build_atomic_probability_passport(data,calibration_loader=calibration,reference_utc=NOW)
+    e=result['events'][0]
+    assert e['weather']['running_daily_max_c'] is None
+    assert e['weather']['date_aligned'] is False
+    assert e['probability_surface']['conditioning_floor_c'] is None
+    assert 'weather_date_alignment' in e['source_missing']

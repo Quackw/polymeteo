@@ -326,6 +326,13 @@ def apply_hko_official_weather(
         "source_quality_grade": "official_hko",
         "observation_preference": "hko_regional_weather",
         "verification_ready": hko_fresh,
+        "hko_observation_context": [
+            {"station": "HKO", "source": "hko_regional_weather", "observation_utc": official_payload.get("observed_at_utc"),
+             "received_at_utc": official_payload.get("generated_at_utc"), "temperature_c": official_payload.get("hko_current_temp_c"),
+             "relative_humidity_pct": official_payload.get("relative_humidity_pct")},
+            {"station": "HKO", "source": "hko_hourly_rainfall_RF023", "observation_utc": (official_payload.get("official_rainfall") or {}).get("observed_at_utc"),
+             "received_at_utc": official_payload.get("generated_at_utc"), "rainfall_last_hour_mm": (official_payload.get("official_rainfall") or {}).get("rainfall_last_hour_mm")},
+        ],
         "aviation_context": aviation_context,
     })
     return result

@@ -1,0 +1,33 @@
+{
+  "schema_version": "native_intraday_collection_policy_v1",
+  "shadow_only": true,
+  "decision_influence": false,
+  "live_trading_allowed": false,
+  "paid_api_allowed": false,
+  "source_model_identity": "971dadfdc6535d71dc009f9ccde473fac31628ba887b6585dfcd733e3c2e95a5",
+  "phase_hours": 3,
+  "max_source_model_age_seconds": 180,
+  "max_current_observation_age_minutes": 90,
+  "max_rule_age_seconds": 3600,
+  "max_forecast_cycle_age_hours": 24,
+  "max_input_bytes": 16000000,
+  "max_snapshot_events": 200,
+  "max_rows_per_product": 2000,
+  "max_new_metadata_events_per_run": 4,
+  "max_cases_per_run": 64,
+  "max_http_requests": 4,
+  "max_http_response_bytes": 2000000,
+  "max_http_total_bytes": 8000004,
+  "http_timeout_seconds": 8,
+  "max_wall_seconds": 45,
+  "max_database_mib": 256,
+  "max_case_bytes": 160000,
+  "notes": [
+    "Preserve first available input case per event/local-day/three-hour phase, independently of trading or full-day forecast availability.",
+    "A complete remaining forecast grid is distinct from a complete local-day forecast.",
+    "This collector fits no model and produces no probabilities or trading decisions.",
+    "WU is an observation proxy for NOAA targets, not a hard support floor.",
+    "Explicit missingness is retained; unavailable observations or forecasts are not replaced with zero.",
+    "Primary rules must have been received before the case cutoff; later outcomes belong in a separate append-only record."
+  ]
+}

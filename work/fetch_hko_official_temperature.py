@@ -641,7 +641,23 @@ def collect_snapshot(
     text_fetcher: Callable[..., str] = fetch_text,
     json_fetcher: Callable[..., Any] = fetch_json,
     now: datetime | None = None,
+    response_archive: Path | None = None,
 ) -> dict[str, Any]:
+    archive_errors = []
+    if response_archive is not None:
+        from core.source_response_archive_v1 import retain
+        original_fetcher = text_fetcher
+        def archived_fetcher(url):
+            body = original_fetcher(url)
+            family = "HKO_DAILY_EXTRACT" if "/dailyExtract/" in url else "HKO_OTHER_TEXT"
+            try:
+                retain(response_archive, body.encode("utf-8"), source=family,
+                       station="HKO", day=target_date.isoformat(),
+                       representation="decoded_text_utf8_not_wire_bytes")
+            except (OSError, ValueError) as exc:
+                archive_errors.append(type(exc).__name__)
+            return body
+        text_fetcher = archived_fetcher
     errors: dict[str, str] = {}
     try:
         regional_html = text_fetcher(REGIONAL_URL)
@@ -694,6 +710,8 @@ def collect_snapshot(
             optional[name] = json_fetcher(url)
         except Exception as exc:
             optional[name] = {"_fetch_error": f"{type(exc).__name__}: {exc}"}
+    if archive_errors:
+        errors["response_archive"] = ",".join(archive_errors)
     return build_snapshot(
         target_date,
         regional_html=regional_html,
@@ -712,9 +730,10 @@ def main() -> int:
     parser.add_argument("--date", default=datetime.now(HKO_TZ).date().isoformat())
     parser.add_argument("--output", type=Path, default=OUT / "hko_official_temperature_latest.json")
     parser.add_argument("--archive-dir", type=Path, default=OUT / "hko_official_temperature_archive")
+    parser.add_argument("--response-archive", type=Path)
     args = parser.parse_args()
     target_date = date.fromisoformat(args.date)
-    snapshot = collect_snapshot(target_date, previous_snapshot=read_json(args.output))
+    snapshot = collect_snapshot(target_date, previous_snapshot=read_json(args.output), response_archive=args.response_archive)
     atomic_json(args.output, snapshot)
     append_archive(args.archive_dir / f"snapshots_{target_date.isoformat()}.jsonl", snapshot)
     print(json.dumps(snapshot, ensure_ascii=False, sort_keys=True))

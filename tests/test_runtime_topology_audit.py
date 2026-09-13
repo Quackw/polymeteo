@@ -33,6 +33,35 @@ def test_write_targets_are_explicit_and_deduplicated() -> None:
     ]
 
 
+def test_free_model_and_source_scores_are_observers_without_broad_name_matching():
+    assert classify("weather-free-source-forward-v1.service") == "OBSERVER"
+    assert classify("weather-free-market-model-v2.service") == "OBSERVER"
+    assert classify("weather-free-paper-strategies-v1.service") == "EXECUTOR"
+    assert classify("weather-free-paper-strategies-v2.service") == "EXECUTOR"
+    assert classify("weather-free-unknown-writer.service") == "UNREGISTERED"
+
+
+def test_chained_free_model_is_visible_only_when_trigger_is_installed(monkeypatch):
+    from work import audit_runtime_topology as audit
+    calls = []
+    replies = {("systemctl", "show", "weather-atomic-probability-passport.service", "-p", "OnSuccess", "--value"):
+               "weather-free-market-model-v2.service weather-source-authority-audit-v1.service"}
+    monkeypatch.setattr(audit, "run_text", lambda *args: replies.get(args, ""))
+    monkeypatch.setattr(audit, "systemd_service_row", lambda name, **kwargs: calls.append(name) or dict(service=name, **kwargs))
+    result = audit.systemd_snapshot()
+    assert [r["service"] for r in result] == ["weather-free-market-model-v2.service"]
+    assert result[0]["listed_state"] == "passport-success-chain"
+    replies[("systemctl", "show", "weather-free-market-model-v2.service", "-p", "OnSuccess", "--value")] = "weather-free-paper-strategies-v1.service"
+    result = audit.systemd_snapshot()
+    assert [r["service"] for r in result] == ["weather-free-market-model-v2.service", "weather-free-paper-strategies-v1.service"]
+    assert result[1]["listed_state"] == "free-model-success-chain"
+    replies[("systemctl", "show", "weather-free-market-model-v2.service", "-p", "OnSuccess", "--value")] = "weather-free-paper-strategies-v2.service"
+    result = audit.systemd_snapshot()
+    assert [r["service"] for r in result] == ["weather-free-market-model-v2.service", "weather-free-paper-strategies-v2.service"]
+    replies.clear()
+    assert audit.systemd_snapshot() == []
+
+
 def test_load_snapshot_accepts_previous_topology_report(tmp_path: Path) -> None:
     snapshot = tmp_path / "topology.json"
     snapshot.write_text(
@@ -218,6 +247,10 @@ def test_direct_service_row_has_no_fake_timer(monkeypatch) -> None:
             "--value",
         ): "/etc/systemd/system/weather-hunt.service\n",
     }
+    # The deployed audit also requests ControlGroup for supervisor inspection.
+    for command, payload in list(responses.items()):
+        if command[-2:] == ("-p", "NRestarts"):
+            responses[(*command, "-p", "ControlGroup")] = payload
     monkeypatch.setattr(
         "work.audit_runtime_topology.run_text",
         lambda *args: responses.get(args, ""),

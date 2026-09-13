@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 from collections import Counter
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -20,6 +21,9 @@ try:
     from core.aviation_weather_decision import AviationWeatherSnapshot, evaluate_aviation_weather
 except ModuleNotFoundError:
     from aviation_weather_decision import AviationWeatherSnapshot, evaluate_aviation_weather
+
+
+from core.bounded_ladder_journal_reader_v2 import iter_decoded_jsonl_range
 
 
 SCHEMA = "aviation_weather_shadow_v1"
@@ -706,22 +710,18 @@ def run(args: argparse.Namespace) -> dict[str, Any]:
         if offset > book.stat().st_size:
             offset = 0
         committed_offset = offset
-        with book.open("rb") as stream:
-            stream.seek(offset)
+        decoded_rows = iter(iter_decoded_jsonl_range(book, start_offset=offset))
+        with nullcontext():
             while True:
-                raw_line = stream.readline()
-                if not raw_line:
-                    break
-                if not raw_line.endswith(b"\n"):
-                    health_counts["partial_rows"] += 1
-                    break
-                committed_offset = stream.tell()
-                health_counts["complete_rows"] += 1
                 try:
-                    row = json.loads(raw_line.decode("utf-8"))
-                except (UnicodeDecodeError, json.JSONDecodeError):
+                    row, cursor, physical_bytes = next(decoded_rows)
+                except StopIteration:
+                    break
+                committed_offset = cursor
+                if row is None:
                     health_counts["invalid_rows"] += 1
                     continue
+                health_counts["complete_rows"] += 1
                 facts = row.get("weather_facts") or {}
                 if row.get("side") != "YES" or not facts.get("date_aligned"):
                     health_counts["ineligible_rows"] += 1

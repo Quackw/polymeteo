@@ -1,0 +1,30 @@
+{
+  "schema_version": "causal_weather_dataset_policy_v1",
+  "version": "2026-09-08.1",
+  "shadow_only": true,
+  "decision_influence": false,
+  "paid_api_allowed": false,
+  "phase_hours": 3,
+  "max_snapshot_build_lag_seconds": 300,
+  "max_forecast_cycle_age_hours": 30,
+  "max_current_observation_age_minutes": 90,
+  "max_forecast_lead_days": 1,
+  "max_archive_compressed_bytes": 2000000,
+  "max_archive_expanded_bytes": 16000000,
+  "max_files": 300,
+  "max_total_compressed_bytes": 200000000,
+  "max_wall_seconds": 600,
+  "development_last_target_date": "2026-08-26",
+  "validation_last_target_date": "2026-08-31",
+  "holdout_last_target_date": "2026-09-06",
+  "development_fit_cutoff_utc": "2026-08-28T00:00:00+00:00",
+  "final_fit_cutoff_utc": "2026-09-02T00:00:00+00:00",
+  "notes": [
+    "Archive sampling is independent of outcomes and trade selection.",
+    "All availability times are as recorded; archived generation time bounds availability when an explicit receipt is missing.",
+    "An observation usable for weather research does not establish permission for trading.",
+    "Legacy IFS/AIFS exports and the new direct free core are different forecast-product cohorts.",
+    "Official station-day temperature labels do not prove token payouts or executable PnL.",
+    "Historical WRH labels may be reused from existing archives; no new WRH API calls are authorized by this policy."
+  ]
+}

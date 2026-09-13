@@ -1,0 +1,25 @@
+{
+  "schema_version": "free_metar_intraday_policy_v1",
+  "shadow_only": true,
+  "decision_influence": false,
+  "live_trading_allowed": false,
+  "paid_api_allowed": false,
+  "source_model_identity": "971dadfdc6535d71dc009f9ccde473fac31628ba887b6585dfcd733e3c2e95a5",
+  "component_sigma_c": 1.5,
+  "bias_decay_hours": 6.0,
+  "max_absolute_bias_c": 6.0,
+  "max_forecast_cycle_age_hours": 24,
+  "max_observation_age_minutes": 90,
+  "max_rule_age_seconds": 3600,
+  "max_native_age_seconds": 180,
+  "variants": ["observed_max_plus_remaining", "decayed_current_bias", "noaa_only", "dwd_only"],
+  "notes": [
+    "Prespecified uncalibrated hypotheses; no weights or sigmas fitted on future outcomes.",
+    "Observations come only from public NOAA AviationWeather METAR; WU is not a required predictor.",
+    "METAR samples are a proxy for the declared market primary; no hard settlement floor is asserted.",
+    "Use hourly GFS and ICON products; share equal family weight between NOAA and DWD, not equal votes per regional product.",
+    "Current bias decays exponentially toward the model peak with a fixed six-hour e-folding time.",
+    "Keep source-product cohort separate from legacy IFS/AIFS calibration.",
+    "HKO requires its own official observation adapter; VHHH is not substituted."
+  ]
+}

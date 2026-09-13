@@ -1,0 +1,464 @@
+{
+  "schema_version": "free_forecast_plan_v1",
+  "shadow_only": true,
+  "decision_influence": false,
+  "models": [
+    "gfs",
+    "icon",
+    "icon_eu"
+  ],
+  "max_lead_hours": 72,
+  "request_timeout_seconds": 20,
+  "max_download_bytes": 480000000,
+  "max_requests": 320,
+  "max_wall_seconds": 900,
+  "stations": [
+    {
+      "icao": "CYYZ",
+      "city": "Toronto",
+      "lat": 43.679,
+      "lon": -79.629,
+      "tz": "America/Toronto",
+      "station_elevation_m": 171,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "EDDM",
+      "city": "Munich",
+      "lat": 48.348,
+      "lon": 11.813,
+      "tz": "Europe/Berlin",
+      "station_elevation_m": 445,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "EFHK",
+      "city": "Helsinki",
+      "lat": 60.327,
+      "lon": 24.957,
+      "tz": "Europe/Helsinki",
+      "station_elevation_m": 56,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "EGLC",
+      "city": "London",
+      "lat": 51.505,
+      "lon": 0.055,
+      "tz": "Europe/London",
+      "station_elevation_m": 10,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "EHAM",
+      "city": "Amsterdam",
+      "lat": 52.315,
+      "lon": 4.79,
+      "tz": "Europe/Amsterdam",
+      "station_elevation_m": -2,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "EPWA",
+      "city": "Warsaw",
+      "lat": 52.163,
+      "lon": 20.961,
+      "tz": "Europe/Warsaw",
+      "station_elevation_m": 107,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "FACT",
+      "city": "Cape Town",
+      "lat": -33.965,
+      "lon": 18.602,
+      "tz": "Africa/Johannesburg",
+      "station_elevation_m": 48,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "HKO",
+      "city": "Hong Kong",
+      "lat": 22.3027,
+      "lon": 114.1747,
+      "tz": "Asia/Hong_Kong",
+      "coordinate_source": "existing_HKO_observatory_plan"
+    },
+    {
+      "icao": "KATL",
+      "city": "Atlanta",
+      "lat": 33.62972,
+      "lon": -84.44223,
+      "tz": "America/New_York",
+      "station_elevation_m": 309,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KAUS",
+      "city": "Austin",
+      "lat": 30.1831,
+      "lon": -97.68063,
+      "tz": "America/Chicago",
+      "station_elevation_m": 148,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KBKF",
+      "city": "Denver / Buckley",
+      "lat": 39.713,
+      "lon": -104.758,
+      "tz": "America/Denver",
+      "station_elevation_m": 1703,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KDAL",
+      "city": "Dallas",
+      "lat": 32.83836,
+      "lon": -96.83584,
+      "tz": "America/Chicago",
+      "station_elevation_m": 148,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KHOU",
+      "city": "Houston",
+      "lat": 29.64582,
+      "lon": -95.28214,
+      "tz": "America/Chicago",
+      "station_elevation_m": 13,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KLAX",
+      "city": "Los Angeles",
+      "lat": 33.93817,
+      "lon": -118.3866,
+      "tz": "America/Los_Angeles",
+      "station_elevation_m": 30,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KLGA",
+      "city": "New York / LaGuardia",
+      "lat": 40.77945,
+      "lon": -73.88027,
+      "tz": "America/New_York",
+      "station_elevation_m": 9,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KMIA",
+      "city": "Miami",
+      "lat": 25.78806,
+      "lon": -80.31692,
+      "tz": "America/New_York",
+      "station_elevation_m": 1,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KORD",
+      "city": "Chicago",
+      "lat": 41.96017,
+      "lon": -87.93161,
+      "tz": "America/Chicago",
+      "station_elevation_m": 202,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KSEA",
+      "city": "Seattle",
+      "lat": 47.44467,
+      "lon": -122.31442,
+      "tz": "America/Los_Angeles",
+      "station_elevation_m": 115,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "KSFO",
+      "city": "San Francisco",
+      "lat": 37.61961,
+      "lon": -122.36561,
+      "tz": "America/Los_Angeles",
+      "station_elevation_m": 2,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "LEMD",
+      "city": "Madrid",
+      "lat": 40.466,
+      "lon": -3.555,
+      "tz": "Europe/Madrid",
+      "station_elevation_m": 589,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "LFPB",
+      "city": "Paris",
+      "lat": 48.967,
+      "lon": 2.428,
+      "tz": "Europe/Paris",
+      "station_elevation_m": 50,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "LIMC",
+      "city": "Milan",
+      "lat": 45.631,
+      "lon": 8.728,
+      "tz": "Europe/Rome",
+      "station_elevation_m": 221,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "LLBG",
+      "city": "Tel Aviv",
+      "lat": 32.011,
+      "lon": 34.887,
+      "tz": "Asia/Jerusalem",
+      "station_elevation_m": 35,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "LTAC",
+      "city": "Ankara",
+      "lat": 40.128,
+      "lon": 32.995,
+      "tz": "Europe/Istanbul",
+      "station_elevation_m": 952,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "LTFM",
+      "city": "Istanbul",
+      "lat": 41.262,
+      "lon": 28.74,
+      "tz": "Europe/Istanbul",
+      "station_elevation_m": 99,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "MMMX",
+      "city": "Mexico City",
+      "lat": 19.436,
+      "lon": -99.072,
+      "tz": "America/Mexico_City",
+      "station_elevation_m": 2224,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "MPMG",
+      "city": "Panama City",
+      "lat": 8.967,
+      "lon": -79.555,
+      "tz": "America/Panama",
+      "station_elevation_m": 6,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "NZWN",
+      "city": "Wellington",
+      "lat": -41.331,
+      "lon": 174.806,
+      "tz": "Pacific/Auckland",
+      "station_elevation_m": 12,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "OEJN",
+      "city": "Jeddah",
+      "lat": 21.685,
+      "lon": 39.166,
+      "tz": "Asia/Riyadh",
+      "station_elevation_m": 8,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "OPKC",
+      "city": "Karachi",
+      "lat": 24.902,
+      "lon": 67.139,
+      "tz": "Asia/Karachi",
+      "station_elevation_m": 20,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "RCSS",
+      "city": "Taipei",
+      "lat": 25.069,
+      "lon": 121.552,
+      "tz": "Asia/Taipei",
+      "station_elevation_m": 8,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "RJTT",
+      "city": "Tokyo",
+      "lat": 35.553,
+      "lon": 139.781,
+      "tz": "Asia/Tokyo",
+      "station_elevation_m": 5,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "RKPK",
+      "city": "Busan",
+      "lat": 35.179,
+      "lon": 128.938,
+      "tz": "Asia/Seoul",
+      "station_elevation_m": 3,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "RKSI",
+      "city": "Seoul",
+      "lat": 37.469,
+      "lon": 126.451,
+      "tz": "Asia/Seoul",
+      "station_elevation_m": 7,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "RPLL",
+      "city": "Manila",
+      "lat": 14.507,
+      "lon": 121.004,
+      "tz": "Asia/Manila",
+      "station_elevation_m": 15,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "SAEZ",
+      "city": "Buenos Aires",
+      "lat": -34.822,
+      "lon": -58.536,
+      "tz": "America/Argentina/Buenos_Aires",
+      "station_elevation_m": 16,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "SBGR",
+      "city": "Sao Paulo",
+      "lat": -23.432,
+      "lon": -46.469,
+      "tz": "America/Sao_Paulo",
+      "station_elevation_m": 745,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "UUWW",
+      "city": "Moscow",
+      "lat": 55.592,
+      "lon": 37.261,
+      "tz": "Europe/Moscow",
+      "station_elevation_m": 195,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "VILK",
+      "city": "Lucknow",
+      "lat": 26.761,
+      "lon": 80.889,
+      "tz": "Asia/Kolkata",
+      "station_elevation_m": 121,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "WMKK",
+      "city": "Kuala Lumpur",
+      "lat": 2.747,
+      "lon": 101.714,
+      "tz": "Asia/Kuala_Lumpur",
+      "station_elevation_m": 21,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "WSSS",
+      "city": "Singapore",
+      "lat": 1.368,
+      "lon": 103.982,
+      "tz": "Asia/Singapore",
+      "station_elevation_m": 17,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "ZBAA",
+      "city": "Beijing",
+      "lat": 40.082,
+      "lon": 116.603,
+      "tz": "Asia/Shanghai",
+      "station_elevation_m": 31,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "ZGSZ",
+      "city": "Shenzhen",
+      "lat": 22.639,
+      "lon": 113.803,
+      "tz": "Asia/Shanghai",
+      "station_elevation_m": 18,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "ZGGG",
+      "city": "Guangzhou",
+      "lat": 23.392,
+      "lon": 113.307,
+      "tz": "Asia/Shanghai",
+      "station_elevation_m": 11,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "ZHHH",
+      "city": "Wuhan",
+      "lat": 30.783,
+      "lon": 114.205,
+      "tz": "Asia/Shanghai",
+      "station_elevation_m": 33,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "ZSPD",
+      "city": "Shanghai",
+      "lat": 31.146,
+      "lon": 121.8,
+      "tz": "Asia/Shanghai",
+      "station_elevation_m": 4,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "ZSQD",
+      "city": "Qingdao",
+      "lat": 36.362,
+      "lon": 120.087,
+      "tz": "Asia/Shanghai",
+      "station_elevation_m": 2,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "ZUCK",
+      "city": "Chongqing",
+      "lat": 29.718,
+      "lon": 106.639,
+      "tz": "Asia/Shanghai",
+      "station_elevation_m": 416,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    },
+    {
+      "icao": "ZUUU",
+      "city": "Chengdu",
+      "lat": 30.576,
+      "lon": 103.95,
+      "tz": "Asia/Shanghai",
+      "station_elevation_m": 494,
+      "coordinate_source": "NOAA_AviationWeather_stationinfo"
+    }
+  ],
+  "coordinate_identity": {
+    "checked_at_utc": "2026-09-07T19:27:43.579792+00:00",
+    "airport_count": 48,
+    "payload_sha256": "104bdff48549590434c8f1314a06b4a0cdced15d58ded26b8535f8e16b4532a5",
+    "source_url": "https://aviationweather.gov/api/data/stationinfo",
+    "hko_is_separate": true
+  }
+}

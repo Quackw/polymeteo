@@ -23,6 +23,7 @@ ROOT = Path(os.environ.get("WEATHER_HUNT_ROOT", Path(__file__).resolve().parents
 if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
+from core.active_station_scope_v1 import station_is_active
 from core.peak_timing_advisory import ICAO_TIMEZONES, ZoneInfo  # noqa: E402
 from core.weather_market_source_contract import (  # noqa: E402
     build_weather_market_source_contract,
@@ -357,6 +358,8 @@ def load_targets(path: Path, dates: set[str] | None = None, stations: set[str] |
     for row in source:
         if not isinstance(row, dict) or not row.get("active") or row.get("closed") or not row.get("accepting_orders"):
             continue
+        if not station_is_active(row.get("icao")):
+            continue
         if dates and str(row.get("local_date")) not in dates:
             continue
         if stations and str(row.get("icao") or "").upper() not in stations:
@@ -602,12 +605,17 @@ def load_day_state(path: Path) -> dict[str, dict[str, Any]]:
 
 
 def load_us_official(path: Path) -> dict[str, dict[str, Any]]:
+    from core.research_airport_scope_v1 import CONTEXT_ZONES
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
     rows = payload.get("rows") if isinstance(payload, dict) else []
-    return {str(row.get("station") or "").upper(): row for row in rows if isinstance(row, dict) and row.get("station")}
+    result = {str(row.get("station") or "").upper(): row for row in rows if isinstance(row, dict) and row.get("station")}
+    for row in payload.get("context_rows", []) if isinstance(payload, dict) else []:
+        if isinstance(row, dict) and row.get("context_only") is True and row.get("station") in CONTEXT_ZONES:
+            result.setdefault(row["station"], row)
+    return result
 
 
 def load_hko_official(path: Path) -> dict[str, Any]:

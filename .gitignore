@@ -53,7 +53,19 @@ data/quarantine/ltac_today_staging/
 *.json
 *.jsonl
 !config/runtime_hosts.json
+!config/free_forecast_plan_v1.json
+!config/causal_weather_dataset_v1.json
+!config/causal_intraday_experiment_v1.json
+!config/free_paper_strategies_v1.json
+!config/free_paper_strategies_v2.json
+!config/intraday_source_analog_v1.json
+!config/native_intraday_collection_v1.json
+!config/native_outcome_score_v1.json
+!config/free_metar_intraday_v1.json
+!config/free_metar_collection_v1.json
+!config/free_metar_outcome_score_v1.json
 !config/sniper_windows.json
+!config/psf_evidence_contract.json
 *.sqlite
 *.sqlite3
 *.db
@@ -96,6 +108,7 @@ reports/*
 reports/analysis/*
 !reports/analysis/README.md
 !reports/analysis/manifest.csv
+!reports/analysis/edge_hypothesis.md
 !reports/analysis/metoffice_quota_assessment.md
 !reports/analysis/source_repair_status_2026-04-28.md
 !reports/analysis/current/
@@ -120,6 +133,11 @@ var/
 !config/station_model_calibration_run_matched_v1/manifest.json
 
 # Local/generated operator artifacts. Reproducible evidence belongs in docs/
+!config/free_metar_paper_v1.json
+!config/free_metar_paper_accounting_v1.json
+!config/free_metar_calibration_v1.json
+!config/stream_book_confirmation_v1.json
+!config/stream_confirmed_paper_v1.json
 # and config/; mutable runtime state must never enter source-control commits.
 /outputs/
 /visualizations/

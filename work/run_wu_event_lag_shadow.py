@@ -228,6 +228,41 @@ def sell_fill(row: dict[str, Any], shares: float) -> dict[str, Any]:
     return books.simulate_sell_to_bids(row.get("bids_top") if isinstance(row.get("bids_top"), list) else [], shares)
 
 
+def refresh_exit_mark(case: dict[str, Any], row: dict[str, Any] | None, at: datetime) -> None:
+    """Retain old evidence explicitly; never carry it as a current liquidation."""
+    if case.get("latest_executable_pnl_usd") is not None:
+        case["previous_executable_mark"] = {
+            "pnl_usd": case["latest_executable_pnl_usd"],
+            "book_at_utc": case.get("last_book_at_utc"),
+        }
+    case["latest_executable_pnl_usd"] = None
+    case["mark_checked_at_utc"] = at.isoformat()
+    case["mark_status"] = "BOOK_UNAVAILABLE"
+    if row is None:
+        return
+    captured = core.parse_time(row.get("captured_at_utc"))
+    opened = core.parse_time(case.get("opened_at_utc"))
+    if captured is None or opened is None or captured < opened or not 0 <= (at - captured).total_seconds() <= 120:
+        case["mark_status"] = "BOOK_CLOCK_INVALID_OR_STALE"
+        return
+    shares = core.fnum((case.get("entry_fill") or {}).get("shares"))
+    if shares is None or shares <= 0:
+        case["mark_status"] = "INVALID_POSITION_SIZE"
+        return
+    fill = sell_fill(row, shares)
+    case["last_book_at_utc"] = row.get("captured_at_utc")
+    if not fill.get("fully_filled"):
+        case["mark_status"] = "NO_FULL_EXIT_DEPTH"
+        return
+    price = core.fnum(fill.get("avg_price")) or 0.0
+    fee = arb.taker_fee(shares, price)
+    pnl = float(fill["proceeds_usd"]) - fee - float(case["entry_total_cash_usd"])
+    case.update(mark_status="FULL_DEPTH_PAPER_MARK", latest_executable_pnl_usd=round(pnl, 6))
+    if pnl >= float(case.get("stake_usd", 1.0)) * TP_RETURN:
+        case.update(status="closed_tp25_depth_proven", tp25_exit_at_utc=row["captured_at_utc"],
+                    tp25_exit_fill=fill, tp25_exit_fee_usd=round(fee, 8), realized_pnl_usd=round(pnl, 6))
+
+
 def evaluate(
     fast_state: dict[str, Any], cache_payload: dict[str, Any], prior: dict[str, Any], date: str,
     fetcher: Callable[[dict[str, Any], float], dict[str, Any]], at: datetime, stake: float = 1.0,
@@ -332,20 +367,7 @@ def evaluate(
         if case.get("strategy_lane") not in core.FACT_LANES:
             continue
         row = by_token.get(str(case.get("token_id") or ""))
-        shares = core.fnum((case.get("entry_fill") or {}).get("shares"))
-        if row is None or shares is None:
-            continue
-        fill = sell_fill(row, shares)
-        if not fill.get("fully_filled"):
-            continue
-        price = core.fnum(fill.get("avg_price")) or 0.0
-        fee = arb.taker_fee(shares, price)
-        pnl = float(fill["proceeds_usd"]) - fee - float(case.get("entry_total_cash_usd") or stake)
-        case["latest_executable_pnl_usd"] = round(pnl, 6)
-        case["last_book_at_utc"] = row.get("captured_at_utc")
-        if pnl >= stake * TP_RETURN:
-            case.update({"status": "closed_tp25_depth_proven", "tp25_exit_at_utc": row.get("captured_at_utc"),
-                         "tp25_exit_fill": fill, "tp25_exit_fee_usd": round(fee, 8), "realized_pnl_usd": round(pnl, 6)})
+        refresh_exit_mark(case, row, now_utc())
     excluded_legacy = [
         case for case in cases.values()
         if str(case.get("date") or "") == date and case.get("strategy_lane") not in core.FACT_LANES
@@ -359,6 +381,8 @@ def evaluate(
     )
     closed = [row for row in rows if row.get("status") == "closed_tp25_depth_proven"]
     pnl_values = sorted((float(row.get("realized_pnl_usd") or 0) for row in closed), reverse=True)
+    open_rows = [row for row in rows if row.get("status") == "open"]
+    marks_complete = all(row.get("latest_executable_pnl_usd") is not None for row in open_rows)
     summary = {
         "schema_version": "wu_event_lag_summary_v1", "generated_at_utc": at.replace(microsecond=0).isoformat(),
         "date": date, "prospective_only": True, "stake_usd_per_case": stake,
@@ -367,6 +391,10 @@ def evaluate(
         "closed_tp25_depth_proven": len(closed), "realized_pnl_usd": round(sum(pnl_values), 6),
         "realized_pnl_without_best_usd": round(sum(pnl_values[1:]), 6), "screening": screening,
         "excluded_legacy_intermediate_exact_cases": len(excluded_legacy),
+        "open_marks_complete": marks_complete,
+        "open_capital_usd": round(sum(float(row.get("entry_total_cash_usd") or 0) for row in open_rows), 8),
+        "open_mark_pnl_usd": round(sum(row["latest_executable_pnl_usd"] for row in open_rows), 6) if marks_complete else None,
+        "accounting_scope": "raw_cases_may_overlap_not_deduplicated_portfolio",
         "telegram_permission": False, "order_permission": False, "live_permission": False,
     }
     all_facts = {
@@ -378,22 +406,61 @@ def evaluate(
     return state, rows, summary, snapshots
 
 
+def selected_dates(
+    fast: dict[str, Any],
+    prior: dict[str, Any],
+    explicit_dates: list[str] | None,
+    *,
+    include_open_history: bool,
+) -> set[str]:
+    """Choose the dates that need this invocation's market-book refresh.
+
+    The minute observer must react to station days present in the current WU
+    cycle. Historical paper cases stay in the durable state, but repeatedly
+    fetching and rewriting every old date cannot create a causal exit after
+    that market has ended. Operators can still request an explicit historical
+    replay, or opt into the legacy open-history sweep for diagnostics.
+    """
+
+    dates = {str(value) for value in explicit_dates or [] if value}
+    if not dates:
+        dates = {
+            str(row.get("market_date"))
+            for row in fast.get("last_cycle") or []
+            if isinstance(row, dict) and row.get("market_date")
+        }
+    if include_open_history:
+        dates.update(
+            str(case["date"])
+            for case in (prior.get("cases") or {}).values()
+            if isinstance(case, dict)
+            and case.get("status") == "open"
+            and case.get("date")
+        )
+    return dates
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--date", action="append", dest="dates")
     parser.add_argument("--outputs", type=Path, default=OUT)
     parser.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     parser.add_argument("--stake-usd", type=float, default=1.0)
+    parser.add_argument(
+        "--include-open-history",
+        action="store_true",
+        help="also refresh books for every historical open paper case",
+    )
     args = parser.parse_args()
     fast = read_json(args.outputs / "wu_fast_current_state.json")
     cache = read_json(args.cache)
-    dates = set(args.dates or [])
-    if not dates:
-        dates = {
-            str(row.get("market_date")) for row in fast.get("last_cycle") or []
-            if isinstance(row, dict) and row.get("market_date")
-        }
     prior = read_json(args.outputs / STATE_NAME)
+    dates = selected_dates(
+        fast,
+        prior,
+        args.dates,
+        include_open_history=args.include_open_history,
+    )
     all_summaries = []
     for date in sorted(dates):
         state, rows, summary, snapshots = evaluate(
@@ -421,4 +488,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

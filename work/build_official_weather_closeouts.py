@@ -9,6 +9,10 @@ an explicit passport instead of being converted into a successful closeout.
 from __future__ import annotations
 
 import argparse
+import copy
+import gzip
+import zlib
+import io
 import hashlib
 import importlib
 import json
@@ -72,8 +76,20 @@ NONFINAL_PUBLICATION_REASONS = {
 TRANSIENT_CLOSEOUT_REASONS = NONFINAL_PUBLICATION_REASONS | {
     "hko_final_fetch_failed",
     "noaa_wrh_fetch_failed",
+    "noaa_exact_event_rule_unproven",
+    "noaa_deadline_wu_fallback_unavailable",
+    "noaa_deadline_wu_fallback_not_proven",
+    "noaa_api_success_unproven",
+    "noaa_station_identity_unproven",
+    "noaa_station_timezone_mismatch",
+    "noaa_response_temperature_unit_mismatch",
+    "noaa_observation_arrays_incomplete",
+    "noaa_hourly_metadata_incomplete",
+    "noaa_hourly_network_missing",
+    "noaa_invalid_temperature",
     "noaa_wrh_station_or_date_observations_missing",
     "wu_fetch_failed",
+    "station_timezone_unknown_closeout_due_unproven",
 }
 
 
@@ -198,6 +214,14 @@ def canonical_hash(value: Any) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+def streaming_canonical_hash(value: Any) -> str:
+    digest = hashlib.sha256()
+    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    for fragment in encoder.iterencode(value):
+        digest.update(fragment.encode("utf-8"))
+    return digest.hexdigest()
+
+
 def passport_identity_material(passport: dict[str, Any]) -> dict[str, Any]:
     """Return semantic evidence fields, excluding polling-time metadata."""
 
@@ -290,51 +314,52 @@ def previous_board_with_journal_recovery(
                     event = json.loads(line)
                 except json.JSONDecodeError:
                     continue
-                if not isinstance(event, dict):
-                    continue
-                key = str(event.get("position_key") or "")
-                passport = event.get("passport")
-                if not key or not isinstance(passport, dict):
-                    continue
-                station, separator, market_date = key.partition("|")
-                if (
-                    not separator
-                    or str(passport.get("station") or "").upper() != station.upper()
-                    or str(passport.get("market_date") or "") != market_date
-                ):
-                    continue
-                collected_at = str(
-                    event.get("recorded_at_utc")
-                    or passport.get("collected_at_utc")
-                    or now_utc()
-                )
-                prior = recovered.get(key)
-                if (
-                    passport.get("wu_web_source_repair_status") == "PROVEN"
-                    and needs_wu_web_source_repair(prior)
-                ):
-                    merged = freeze_market_contract_evidence(
-                        dict(passport), frozen_at=collected_at
-                    )
-                elif (
-                    passport.get("native_unit_repair_status") == "PROVEN"
-                    and needs_native_unit_repair(prior)
-                ):
-                    # A proven native-unit repair supersedes an older lossy
-                    # Celsius-only representation.  Replaying the journal
-                    # must not resurrect the lossy row and refetch it forever.
-                    merged = freeze_market_contract_evidence(
-                        dict(passport), frozen_at=collected_at
-                    )
-                else:
-                    merged = preserve_finalized_evidence(
-                        dict(passport), prior,
-                        collected_at=collected_at,
-                    )
-                merged["passport_sha256"] = canonical_hash(
-                    passport_identity_material(merged)
-                )
-                recovered[key] = merged
+                fold_closeout_journal_event(recovered, event)
+
+    return overlay_closeout_latest(latest, recovered)
+
+
+def fold_closeout_journal_event(
+    recovered: dict[str, dict[str, Any]], event: Any,
+) -> bool:
+    """Fold one durable row; False means its clock fallback is not cacheable."""
+    if not isinstance(event, dict):
+        return True
+    key = str(event.get("position_key") or "")
+    passport = event.get("passport")
+    if not key or not isinstance(passport, dict):
+        return True
+    station, separator, market_date = key.partition("|")
+    if (
+        not separator
+        or str(passport.get("station") or "").upper() != station.upper()
+        or str(passport.get("market_date") or "") != market_date
+    ):
+        return True
+    recorded = event.get("recorded_at_utc") or passport.get("collected_at_utc")
+    collected_at = str(recorded or now_utc())
+    prior = recovered.get(key)
+    if (
+        passport.get("wu_web_source_repair_status") == "PROVEN"
+        and needs_wu_web_source_repair(prior)
+    ):
+        merged = freeze_market_contract_evidence(dict(passport), frozen_at=collected_at)
+    elif (
+        passport.get("native_unit_repair_status") == "PROVEN"
+        and needs_native_unit_repair(prior)
+    ):
+        merged = freeze_market_contract_evidence(dict(passport), frozen_at=collected_at)
+    else:
+        merged = preserve_finalized_evidence(dict(passport), prior, collected_at=collected_at)
+    merged["passport_sha256"] = canonical_hash(passport_identity_material(merged))
+    recovered[key] = merged
+    return bool(recorded)
+
+
+def overlay_closeout_latest(
+    latest: dict[str, Any], recovered: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Overlay latest only in the result, never into a journal checkpoint."""
 
     latest_passports = (
         latest.get("passports")
@@ -375,6 +400,192 @@ def previous_board_with_journal_recovery(
             0, len(recovered) - len(latest_passports)
         ),
     }
+
+
+class CloseoutJournalHistory:
+    """Disposable verified checkpoint owned by the existing locked collector."""
+
+    SCHEMA = "official_closeout_journal_history_v1"
+    MAX_BYTES = 8 * 1024 * 1024
+    MAX_JSON_BYTES = 32 * 1024 * 1024
+
+    def __init__(self, journal: Path, cache: Path):
+        if journal.resolve() == cache.resolve():
+            raise ValueError("history cache must not replace journal")
+        self.journal, self.cache = journal, cache
+        self.code_sha256 = file_hash(Path(__file__))
+        self.rows: dict[str, dict[str, Any]] = {}
+        self.identity: list[int] | None = None
+        self.terminated = False
+        self.mode = "cold"
+
+    def signature(self) -> list[int] | None:
+        try:
+            stat = self.journal.stat()
+        except OSError:
+            return None
+        return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]
+
+    def load_cached(self, before) -> bool:
+        hit = False
+        try:
+            with self.cache.open("rb") as stream:
+                encoded = stream.read(self.MAX_BYTES + 1)
+            if len(encoded) > self.MAX_BYTES:
+                raise ValueError("oversize checkpoint")
+            if encoded.startswith(b"\x1f\x8b"):
+                with gzip.GzipFile(fileobj=io.BytesIO(encoded), mode="rb") as stream:
+                    decoded = stream.read(self.MAX_JSON_BYTES + 1)
+                if len(decoded) > self.MAX_JSON_BYTES:
+                    raise ValueError("oversize expanded checkpoint")
+                encoded = decoded
+            envelope = json.loads(encoded)
+            payload = envelope["payload"]
+            rows = payload["rows"]
+            hit = (
+                before is not None
+                and payload["schema"] == self.SCHEMA
+                and payload["code_sha256"] == self.code_sha256
+                and payload["journal"] == str(self.journal.resolve())
+                and payload["identity"] == before
+                and isinstance(payload["terminated"], bool)
+                and isinstance(rows, dict)
+                and all(
+                    isinstance(row, dict)
+                    and "|" in key
+                    and str(row.get("station") or "").upper() == key.partition("|")[0].upper()
+                    and str(row.get("market_date") or "") == key.partition("|")[2]
+                    for key, row in rows.items()
+                )
+                and envelope["sha256"] == streaming_canonical_hash(payload)
+                and self.signature() == before
+            )
+            if hit:
+                self.rows, self.terminated = rows, payload["terminated"]
+        except (OSError, EOFError, ValueError, KeyError, TypeError, zlib.error):
+            pass
+        return hit
+
+    def load(self, latest: dict[str, Any]) -> dict[str, Any]:
+        before = self.signature()
+        # Drop rejected cache objects before replaying the journal.
+        hit = self.load_cached(before)
+        self.mode = "hit" if hit else "cold"
+        if not hit:
+            self.rows = {}
+            cacheable = True
+            try:
+                stream = self.journal.open(encoding="utf-8")
+            except OSError:
+                stream = None
+            if stream is None:
+                cacheable = False
+            else:
+                with stream:
+                    for line in stream:
+                        try:
+                            event = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        cacheable = fold_closeout_journal_event(self.rows, event) and cacheable
+                try:
+                    with self.journal.open("rb") as stream:
+                        stream.seek(0, os.SEEK_END)
+                        self.terminated = stream.tell() == 0
+                        if not self.terminated:
+                            stream.seek(-1, os.SEEK_END)
+                            self.terminated = stream.read(1) in (b"\n", b"\r")
+                except OSError:
+                    cacheable = False
+            if not cacheable or self.signature() != before:
+                before = None
+        self.identity = before
+        return overlay_closeout_latest(latest, copy.deepcopy(self.rows))
+
+    def append(self, event: dict[str, Any]) -> None:
+        before = self.signature()
+        append_jsonl(self.journal, event)
+        after = self.signature()
+        size = len((json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8"))
+        if (
+            before is None
+            or before != self.identity
+            or after is None
+            or before[:2] != after[:2]
+            or after[2] != before[2] + size
+            or not self.terminated
+        ):
+            self.identity = None
+            return
+        if not fold_closeout_journal_event(self.rows, copy.deepcopy(event)):
+            self.identity = None
+            return
+        self.identity = after
+
+    def checkpoint(self) -> None:
+        if self.identity is None or self.signature() != self.identity:
+            return
+        payload = dict(
+            schema=self.SCHEMA,
+            code_sha256=self.code_sha256,
+            journal=str(self.journal.resolve()),
+            identity=self.identity,
+            terminated=self.terminated,
+            rows=self.rows,
+        )
+        envelope = dict(payload=payload, sha256=streaming_canonical_hash(payload))
+        try:
+            with self.journal.open("rb") as stream:
+                os.fsync(stream.fileno())
+            if self.signature() == self.identity:
+                self.write_compressed_checkpoint(envelope)
+        except OSError:
+            pass
+
+    def write_compressed_checkpoint(self, envelope) -> None:
+        self.cache.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(prefix=f".{self.cache.name}.", dir=self.cache.parent)
+        try:
+            with os.fdopen(descriptor, "wb") as raw:
+                with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=0, compresslevel=1) as stream:
+                    count = 0
+                    pending, pending_bytes = [], 0
+                    encoder = json.JSONEncoder(ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+                    for fragment in encoder.iterencode(envelope):
+                        data = fragment.encode("utf-8")
+                        count += len(data)
+                        if count > self.MAX_JSON_BYTES - 1:
+                            return
+                        pending.append(data)
+                        pending_bytes += len(data)
+                        if pending_bytes >= 65536:
+                            stream.write(b"".join(pending))
+                            pending, pending_bytes = [], 0
+                    if pending:
+                        stream.write(b"".join(pending))
+                    stream.write(b"\n")
+                if raw.tell() > self.MAX_BYTES:
+                    return
+                raw.flush()
+                os.fsync(raw.fileno())
+            if self.signature() == self.identity:
+                os.replace(temporary, self.cache)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
+    def write_checkpoint(self, encoded: bytes) -> None:
+        self.cache.parent.mkdir(parents=True, exist_ok=True)
+        descriptor, temporary = tempfile.mkstemp(prefix=f".{self.cache.name}.", dir=self.cache.parent)
+        try:
+            with os.fdopen(descriptor, "wb") as stream:
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.cache)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
 
 
 def number(value: Any) -> float | None:
@@ -443,6 +654,228 @@ def source_kind(position: dict[str, Any]) -> str:
     return "source_unknown"
 
 
+def event_provider_source_kind(provider: Any) -> str | None:
+    """Map one proven event-contract provider to its closeout adapter."""
+
+    return {
+        "NOAA_WRH": "noaa_wrh_timeseries",
+        "WU": "wu_daily_history",
+        "HKO": "hko_daily_extract",
+    }.get(str(provider or "").strip().upper())
+
+
+def bind_requests_to_event_source_contract(
+    requests: list[dict[str, Any]],
+    *,
+    event_source_contract: dict[str, Any] | None,
+    previous_passports: dict[str, Any],
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Make the exact event contract authoritative for current market days.
+
+    Legacy position/station passports remain available only outside the dates
+    published by the supplied event contract.  A previously finalized result
+    is immutable: a newly discovered provider mismatch is reported but never
+    recollected or rewritten.  Non-final requests on published dates fail
+    closed when exact authority cannot be proven.
+    """
+
+    from core.event_source_authority_v1 import exact_event_source_authority
+
+    payload = event_source_contract if isinstance(event_source_contract, dict) else None
+    strict_dates = {
+        str(value)
+        for value in (payload or {}).get("target_dates", [])
+        if str(value)
+    }
+    bound: list[dict[str, Any]] = []
+    exact_bound = 0
+    fail_closed = 0
+    legacy_finalized: list[dict[str, Any]] = []
+    for raw in requests:
+        request = dict(raw)
+        station = str(request.get("station") or "").upper()
+        market_date = str(request.get("market_date") or "")
+        key = f"{station}|{market_date}"
+        authority, reason = exact_event_source_authority(
+            payload, station=station, local_date=market_date,
+        )
+        if authority is not None:
+            exact_kind = event_provider_source_kind(authority.get("provider"))
+            prior = previous_passports.get(key)
+            prior_final = bool(
+                isinstance(prior, dict)
+                and prior.get("status") == "PROVEN"
+                and prior.get("source_finalized") is True
+            )
+            if prior_final and prior.get("source_kind") != exact_kind:
+                legacy_finalized.append({
+                    "station": station,
+                    "market_date": market_date,
+                    "legacy_source_kind": prior.get("source_kind"),
+                    "exact_source_kind": exact_kind,
+                    "event_slug": authority.get("event_slug"),
+                    "reason": "pre_boundary_finalized_closeout_preserved",
+                    "historical_pnl_rewritten": False,
+                })
+                bound.append(request)
+                continue
+            if exact_kind is None:
+                request["source_kind"] = "source_unknown"
+                request["request_error"] = "event_source_provider_adapter_missing"
+                fail_closed += 1
+            else:
+                request.update({
+                    "source_kind": exact_kind,
+                    "settlement_source": authority.get("resolution_source_url")
+                    or authority.get("provider"),
+                    "bucket_rule": authority.get("bucket_rule")
+                    or request.get("bucket_rule"),
+                    "market_temperature_unit": authority.get("market_unit"),
+                    "station_timezone": authority.get("station_timezone")
+                    or request.get("station_timezone"),
+                    "event_source_authority": authority,
+                    "event_source_authority_status": "PROVEN",
+                    "event_source_authority_reason": reason,
+                    "legacy_source_kind_ignored": raw.get("source_kind"),
+                })
+                origins = set(request.get("request_origins") or [])
+                origins.add("exact_event_source_contract")
+                request["request_origins"] = sorted(origins)
+                request.pop("request_error", None)
+                exact_bound += 1
+        elif market_date in strict_dates:
+            request.update({
+                "source_kind": "source_unknown",
+                "event_source_authority_status": "NO_EVIDENCE",
+                "event_source_authority_reason": reason,
+                "request_error": reason,
+                "legacy_source_kind_ignored": raw.get("source_kind"),
+            })
+            fail_closed += 1
+        else:
+            request["legacy_source_fallback"] = True
+            request["legacy_source_fallback_reason"] = (
+                "station_day_outside_published_event_contract_dates"
+            )
+        bound.append(request)
+    return bound, {
+        "published_target_dates": sorted(strict_dates),
+        "exact_event_authority_bound": exact_bound,
+        "event_authority_fail_closed": fail_closed,
+        "legacy_finalized_source_mismatch_count": len(legacy_finalized),
+        "legacy_finalized_source_mismatches": legacy_finalized,
+        "historical_settlement_or_pnl_rewritten": False,
+    }
+
+
+def exact_identity_enrichment_requests(
+    previous_passports: dict[str, Any],
+    event_source_contract: dict[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Select proven finals that can gain exact event-contract identity.
+
+    This never recollects or revises the official value. It only schedules a
+    deterministic join between an existing final and the exact station/day
+    contract supplied to this build.
+    """
+
+    from core.event_source_authority_v1 import exact_event_source_authority
+
+    requests: list[dict[str, Any]] = []
+    for key in sorted(previous_passports):
+        passport = previous_passports[key]
+        if not isinstance(passport, dict):
+            continue
+        if passport.get("settlement_source_identity_status") == "PROVEN":
+            continue
+        if not (
+            passport.get("status") == "PROVEN"
+            and passport.get("source_finalized") is True
+            and passport.get("date_aligned") is True
+            and passport.get("station_aligned") is True
+        ):
+            continue
+        station = str(passport.get("station") or "").upper()
+        market_date = str(passport.get("market_date") or "")
+        authority, _ = exact_event_source_authority(
+            event_source_contract,
+            station=station,
+            local_date=market_date,
+        )
+        if authority is None:
+            continue
+        requests.append({
+            "station": station,
+            "market_date": market_date,
+            "source_kind": passport.get("source_kind"),
+            "settlement_source": passport.get("settlement_source"),
+            "bucket_rule": passport.get("bucket_rule"),
+            "market_temperature_unit": passport.get("market_temperature_unit"),
+            "station_timezone": authority.get("station_timezone"),
+            "request_origins": ["exact_event_identity_enrichment"],
+            "observed_event_slugs": passport.get("observed_event_slugs") or [],
+            "exact_event_identity_enrichment": True,
+        })
+    return requests
+
+
+def attach_exact_event_settlement_identity(
+    passport: dict[str, Any], request: dict[str, Any],
+) -> dict[str, Any]:
+    """Attach identity only when event contract and collected source agree."""
+
+    authority = request.get("event_source_authority")
+    if not isinstance(authority, dict) or authority.get("status") != "PROVEN":
+        return passport
+    expected_kind = event_provider_source_kind(authority.get("provider"))
+    station = str(passport.get("station") or "").upper()
+    market_date = str(passport.get("market_date") or "")
+    market_unit = str(passport.get("market_temperature_unit") or "").upper()
+    source_url = str(passport.get("source_url") or "")
+    parsed = urllib.parse.urlsplit(source_url)
+    source_station = ""
+    query = urllib.parse.parse_qs(parsed.query)
+    if query.get("site"):
+        source_station = str(query["site"][0]).upper()
+    source_matches = bool(
+        expected_kind
+        and passport.get("source_kind") == expected_kind
+        and station == str(authority.get("station") or "").upper()
+        and market_date == str(authority.get("local_date") or "")
+        and market_unit == str(authority.get("market_unit") or "").upper()
+        and passport.get("status") == "PROVEN"
+        and passport.get("source_finalized") is True
+        and passport.get("date_aligned") is True
+        and passport.get("station_aligned") is True
+        and (
+            source_station == station
+            if expected_kind == "noaa_wrh_timeseries"
+            else parsed.netloc.lower().endswith("weather.gov.hk")
+            if expected_kind == "hko_daily_extract"
+            else passport.get("settlement_source_identity_status") == "PROVEN"
+        )
+    )
+    observed_slugs = {
+        str(value) for value in passport.get("observed_event_slugs") or []
+    }
+    event_slug = str(authority.get("event_slug") or "")
+    if observed_slugs and event_slug not in observed_slugs:
+        source_matches = False
+    if not source_matches:
+        return passport
+    passport["settlement_source_identity_status"] = "PROVEN"
+    passport["settlement_source_identity_reason"] = (
+        "exact_event_contract_matches_finalized_station_source"
+    )
+    passport["settlement_source_contract_hash"] = authority.get("contract_hash")
+    passport["settlement_source_event_slug"] = event_slug
+    passport["settlement_source_contract_fetched_at_utc"] = authority.get(
+        "contract_fetched_at_utc"
+    )
+    passport["settlement_source_identity_decision_influence"] = False
+    return passport
+
+
 def required_station_dates(*states: dict[str, Any]) -> list[dict[str, Any]]:
     rows: dict[str, dict[str, Any]] = {}
     for state in states:
@@ -483,6 +916,14 @@ def required_station_dates(*states: dict[str, Any]) -> list[dict[str, Any]]:
                             "market_temperature_unit"
                         ),
                     }
+    return [rows[key] for key in sorted(rows)]
+
+
+def required_station_dates_from_files(paths: list[Path]) -> list[dict[str, Any]]:
+    rows = {}
+    for path in paths:
+        for row in required_station_dates(read_json(path, {})):
+            rows[f"{row['station']}|{row['market_date']}"] = row
     return [rows[key] for key in sorted(rows)]
 
 
@@ -729,6 +1170,8 @@ def unfinished_closeout_requests(
         )
         if due.get("status") != "PROVEN" or due.get("collection_due") is not True:
             continue
+        if not request.get("station_timezone"):
+            request["station_timezone"] = due.get("station_timezone")
         origins = set(request.get("request_origins") or [])
         origins.add("retained_nonfinal_retry")
         request["request_origins"] = sorted(origins)
@@ -1514,6 +1957,21 @@ def preserve_finalized_evidence(
                 "official_source_unit"
             ):
                 retained["official_source_unit"] = current["official_source_unit"]
+            # Exact event identity is evidence enrichment of the same frozen
+            # provider value.  Journal replay must be able to learn it from a
+            # later event, while a normal refresh without that historical
+            # contract must never erase it again.
+            if current.get("settlement_source_identity_status") == "PROVEN":
+                for field in (
+                    "settlement_source_identity_status",
+                    "settlement_source_identity_reason",
+                    "settlement_source_contract_hash",
+                    "settlement_source_event_slug",
+                    "settlement_source_contract_fetched_at_utc",
+                    "settlement_source_identity_decision_influence",
+                ):
+                    if current.get(field) is not None:
+                        retained[field] = current[field]
             retained_detail = (
                 dict(retained.get("source_detail"))
                 if isinstance(retained.get("source_detail"), dict)
@@ -2181,17 +2639,19 @@ def hko_archive_rows(archive: Path) -> list[dict[str, Any]]:
         return result
     paths = sorted(archive.glob("*.jsonl")) if archive.is_dir() else [archive]
     for path in paths:
+        start = len(result)
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            with path.open(encoding="utf-8") as stream:
+                for raw_line in stream:
+                    for line in raw_line.splitlines():
+                        try:
+                            row = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(row, dict):
+                            result.append(row)
         except OSError:
-            continue
-        for line in lines:
-            try:
-                row = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if isinstance(row, dict):
-                result.append(row)
+            del result[start:]
     return result
 
 
@@ -2471,144 +2931,139 @@ def fetch_noaa_token(opener: Callable[..., Any]) -> str:
     return match.group(1)
 
 
+def noaa_request_with_rule(request, *, collected_at, opener):
+    """Recover an exact historical event rule when the rolling authority expired."""
+    authority = request.get('event_source_authority') or {}
+    if authority.get('rule_excerpt'):
+        return request
+    from scripts.polymarket_weather_topology_watchdog import read_station_assignments
+    from market.project_polymarket_client import make_weather_slug
+    cfg = (read_station_assignments().get('STATIONS') or {}).get(request['station']) or {}
+    city = cfg.get('polymarket_city')
+    if not city:
+        raise ValueError('noaa_exact_event_rule_missing')
+    slug = make_weather_slug(city, date.fromisoformat(request['market_date']))
+    with opener(urllib.request.Request('https://gamma-api.polymarket.com/events/slug/' + slug,
+                headers={'User-Agent':'PolymeteoCloseout/1.0'}), timeout=20) as response:
+        event = json.loads(response.read().decode('utf-8'))
+    description = str(event.get('description') or '')
+    markets = event.get('markets') or []
+    unit = request.get('market_temperature_unit')
+    expected_url = 'https://www.weather.gov/wrh/timeseries?site=' + request['station'].lower()
+    if (event.get('slug') != slug or not markets
+        or expected_url not in description.lower()
+        or ('degrees fahrenheit' if unit == 'F' else 'degrees celsius') not in description.lower()
+        or any(m.get('description') != description for m in markets)
+        or any(str(m.get('resolutionSource') or expected_url).lower() != expected_url for m in markets)):
+        raise ValueError('noaa_historical_event_rule_mismatch')
+    # Keep the exact event body hash and retrieval time, never silently borrow today's rule.
+    authority = dict(status='PROVEN', provider='NOAA_WRH', station=request['station'],
+                     local_date=request['market_date'], market_unit=unit, event_slug=slug,
+                     resolution_source_url=expected_url, rule_excerpt=description,
+                     station_timezone=cfg.get('tz'), contract_hash=canonical_hash(event),
+                     contract_fetched_at_utc=collected_at)
+    return {**request, 'event_source_authority':authority,
+            'station_timezone':request.get('station_timezone') or cfg.get('tz')}
+
+
 def collect_noaa(
-    request: dict[str, Any],
-    *,
-    collected_at: str,
+    request: dict[str, Any], *, collected_at: str,
     opener: Callable[..., Any] = urllib.request.urlopen,
+    wu_source: Any = None, wu_web_opener: Callable[..., Any] | None = None,
 ) -> dict[str, Any]:
+    from core.noaa_wrh_settlement_v1 import contract_policy, select_table, utc_time
     passport = base_passport(request, collected_at=collected_at)
-    station = request["station"]
-    market_date = request["market_date"]
+    try:
+        request = noaa_request_with_rule(request, collected_at=collected_at, opener=opener)
+        policy = contract_policy(request)
+    except Exception as exc:
+        return {**passport, 'reason':'noaa_exact_event_rule_unproven',
+                'source_error_type':type(exc).__name__}
+    public_url = 'https://www.weather.gov/wrh/timeseries?' + urllib.parse.urlencode({
+        'site':policy['station'], 'units':'english' if policy['unit']=='F' else 'metric',
+        'hourly':'true' if policy['hourly'] else 'false'})
     try:
         token = fetch_noaa_token(opener)
-        compact = market_date.replace("-", "")
-        query = urllib.parse.urlencode(
-            {
-                "STID": station,
-                "showemptystations": 1,
-                "units": "metric",
-                "start": f"{compact}0000",
-                "end": f"{compact}2359",
-                "complete": 1,
-                "token": token,
-                "obtimezone": "local",
-            }
-        )
-        url = f"https://api.synopticdata.com/v2/stations/timeseries?{query}"
-        source_request = urllib.request.Request(
-            url,
-            headers={
-                "User-Agent": "Mozilla/5.0 (compatible; PolymeteoCloseoutShadow/1.0)",
-                "Referer": "https://www.weather.gov/",
-                "Origin": "https://www.weather.gov",
-            },
-        )
+        query = urllib.parse.urlencode(dict(STID=policy['station'],showemptystations=1,
+            units='temp|F,speed|mph,english' if policy['unit']=='F' else 'metric',
+            start=policy['start'].strftime('%Y%m%d%H%M'), end=policy['end'].strftime('%Y%m%d%H%M'),
+            complete=1,token=token,obtimezone='local'))
+        source_request = urllib.request.Request('https://api.synopticdata.com/v2/stations/timeseries?' + query,
+            headers={'User-Agent':'Mozilla/5.0 (compatible; PolymeteoCloseoutShadow/1.0)',
+                     'Referer':'https://www.weather.gov/','Origin':'https://www.weather.gov'})
         with opener(source_request, timeout=30) as response:
-            raw = json.loads(response.read().decode("utf-8"))
+            raw = json.loads(response.read().decode('utf-8'))
     except Exception as exc:
-        return {**passport, "reason": "noaa_wrh_fetch_failed", "source_error": str(exc)}
-    stations = raw.get("STATION") if isinstance(raw, dict) else None
-    row = stations[0] if isinstance(stations, list) and stations and isinstance(stations[0], dict) else {}
-    observed_station = str(row.get("STID") or "").upper()
-    observations = row.get("OBSERVATIONS") if isinstance(row.get("OBSERVATIONS"), dict) else {}
-    times = list(observations.get("date_time") or [])
-    temperatures = list(observations.get("air_temp_set_1") or [])
-    station_day_values = [
-        (str(timestamp), value)
-        for timestamp, raw_value in zip(times, temperatures)
-        if str(timestamp or "")[:10] == market_date and (value := number(raw_value)) is not None
-    ]
-    values = [value for _, value in station_day_values]
-    daily_max = max(values) if values else None
-    first_daily_max_local = next(
-        (timestamp for timestamp, value in station_day_values if value == daily_max),
-        None,
-    )
-    first_daily_max_clock = (
-        match.group(1)
-        if first_daily_max_local
-        and (match := re.search(r"T(\d{2}:\d{2})", first_daily_max_local))
-        else None
-    )
+        # Exception URLs can contain provider credentials: retain type/status only.
+        return {**passport, 'reason':'noaa_wrh_fetch_failed',
+                'source_error_type':type(exc).__name__, 'source_http_status':getattr(exc,'code',None)}
     try:
-        first_daily_max_utc = (
-            datetime.fromisoformat(first_daily_max_local)
-            .astimezone(timezone.utc)
-            .isoformat()
-            if first_daily_max_local else None
-        )
-    except ValueError:
-        first_daily_max_utc = None
-    aligned = observed_station == station
-    next_day_observations = [
-        str(timestamp)
-        for timestamp in times
-        if len(str(timestamp or "")) >= 10
-        and str(timestamp)[:10] > market_date
-    ]
-    detail = {
-        "reported_station": observed_station or None,
-        "timezone": row.get("TIMEZONE"),
-        "observations": len(values),
-        "first_observation_local": times[0] if times else None,
-        "last_observation_local": times[-1] if times else None,
-        "first_next_day_observation_local": (
-            next_day_observations[0] if next_day_observations else None
-        ),
-        "market_contract_freeze_trigger_observed": bool(next_day_observations),
-        "first_daily_max_observation_local": first_daily_max_local,
-        "first_daily_max_observation_utc": first_daily_max_utc,
-        "first_daily_max_local_time": first_daily_max_clock,
-        "peak_timing_source": "noaa_wrh_station_timeseries",
-        "peak_timing_status": "PROVEN" if first_daily_max_clock else "NO_EVIDENCE",
-        "peak_timing_station": observed_station or None,
-        "source_note": (
-            "WRH labels displayed observations preliminary; the Polymarket "
-            "contract freezes revisions once the first next-day datapoint is published"
-        ),
-    }
-    if not aligned or not values:
-        return {
-            **passport,
-            "reason": "noaa_wrh_station_or_date_observations_missing",
-            "station_aligned": aligned,
-            "date_aligned": bool(values),
-            "source_url": "https://www.weather.gov/wrh/timeseries?" + urllib.parse.urlencode({"site": station}),
-            "source_payload_sha256": canonical_hash(raw),
-            "source_detail": detail,
-        }
-    if next_day_observations:
-        return finalized_passport(
-            request,
-            collected_at=collected_at,
-            value_c=max(values),
-            source_url="https://www.weather.gov/wrh/timeseries?"
-            + urllib.parse.urlencode({"site": station}),
-            source_observed_at=next_day_observations[0],
-            source_payload_hash=canonical_hash(raw),
-            detail={
-                **detail,
-                "finalization_rule": "polymarket_first_next_day_datapoint_freeze",
-            },
-        )
-    # WRH itself labels these displayed observations preliminary and subject
-    # to later quality control.  Before the market's explicit next-day freeze
-    # trigger, preserve the day maximum but do not call it finalized.
-    return {
-        **passport,
-        "status": "PARTIAL",
-        "reason": "noaa_wrh_daily_max_preliminary_not_finalized",
-        "official_daily_max_c": max(values),
-        "source_finalized": False,
-        "date_aligned": True,
-        "station_aligned": True,
-        "source_url": "https://www.weather.gov/wrh/timeseries?"
-        + urllib.parse.urlencode({"site": station}),
-        "source_observed_at": times[-1] if times else None,
-        "source_payload_sha256": canonical_hash(raw),
-        "source_detail": detail,
-    }
+        table = select_table(raw,policy,collected_at)
+    except ValueError as exc:
+        return {**passport,'reason':str(exc),'source_url':public_url,'source_payload_sha256':canonical_hash(raw)}
+    deadline = policy['deadline'].astimezone(timezone.utc)
+    expired = utc_time(collected_at) >= deadline
+    peak = table['peak']
+    trigger = table['first_next_day']
+    detail = dict(selection_version=policy['version'], hourly_data=policy['hourly'],
+        reported_station=policy['station'], timezone=str(policy['zone']),
+        native_unit=policy['unit'], query_start_utc=policy['start'].isoformat(),
+        query_end_utc=policy['end'].isoformat(), observations=table['selected_count'],
+        raw_observations=table['raw_count'], deadline_utc=deadline.isoformat(), deadline_reached=expired,
+        event_rule_hash=canonical_hash(request['event_source_authority']['rule_excerpt']),
+        first_next_day_observation_local=trigger.astimezone(policy['zone']).isoformat() if trigger else None,
+        market_contract_freeze_trigger_observed=bool(trigger),
+        first_daily_max_observation_local=peak.isoformat() if peak else None,
+        first_daily_max_observation_utc=peak.astimezone(timezone.utc).isoformat() if peak else None,
+        first_daily_max_local_time=peak.strftime('%H:%M') if peak else None,
+        peak_timing_source='noaa_wrh_station_timeseries',
+        peak_timing_status='PROVEN' if peak else 'NO_EVIDENCE', peak_timing_station=policy['station'],
+        publication_time_status='NO_EVIDENCE',
+        source_note='Observation timestamps are not publication timestamps; late first collection cannot prove initial-publication contents.')
+    native = table['maximum']
+    if native is None:
+        empty = {**passport,'reason':'noaa_wrh_station_or_date_observations_missing',
+                 'station_aligned':True,'source_url':public_url,'source_payload_sha256':canonical_hash(raw),
+                 'source_detail':detail}
+        if not expired or not policy['fallback']:
+            return empty
+        if wu_web_opener is None or wu_source is None or isinstance(wu_source,Exception):
+            return {**empty,'reason':'noaa_deadline_wu_fallback_unavailable'}
+        fallback = collect_wu_web_history_observations(request['station'], request['market_date'],
+            market_unit=policy['unit'],api_key=getattr(wu_source,'WU_HISTORY_API_KEY',''),opener=wu_web_opener)
+        detail['fallback_evidence'] = {k:v for k,v in fallback.items() if k != 'source_error'}
+        if fallback.get('status') != 'PROVEN':
+            # Never invent a temperature for the contract's no-data lowest-bracket outcome.
+            return {**empty,'reason':'noaa_deadline_wu_fallback_not_proven','source_detail':detail}
+        detail['finalization_rule'] = 'polymarket_noaa_missing_after_et_deadline_wu_daily_observations'
+        result = finalized_passport(request,collected_at=collected_at,
+            value_c=fallback['value_c'],value_market_unit=fallback['value_market_unit'],source_unit=policy['unit'],
+            source_url=fallback['source_url'],source_observed_at=fallback['source_observed_at'],
+            source_payload_hash=fallback['source_payload_sha256'],detail=detail)
+        result.update(official_source_family='wu_web_history_station_observations',
+                      settlement_fallback='NOAA_WRH_TO_WU', fallback_trigger_status='PROVEN',
+                      fallback_primary_payload_sha256=canonical_hash(raw),
+                      settlement_source_contract_hash=request['event_source_authority']['contract_hash'],
+                      settlement_source_identity_status='PROVEN',
+                      settlement_source_identity_reason='exact_event_noaa_deadline_wu_fallback_station_observations',
+                      settlement_source_event_slug=request['event_source_authority']['event_slug'],
+                      settlement_source_contract_fetched_at_utc=request['event_source_authority'].get('contract_fetched_at_utc'),
+                      settlement_source_identity_decision_influence=False)
+        return result
+    value_c = (native-32)*5/9 if policy['unit']=='F' else native
+    if trigger or expired:
+        detail['finalization_rule'] = ('polymarket_first_next_day_datapoint_freeze'
+                                      if trigger and trigger <= deadline else 'polymarket_et_deadline_freeze')
+        result = finalized_passport(request,collected_at=collected_at,value_c=value_c,
+            value_market_unit=native,source_unit=policy['unit'],source_url=public_url,
+            source_observed_at=trigger.isoformat() if trigger else table['values'][-1][0].isoformat(),
+            source_payload_hash=canonical_hash(raw),detail=detail)
+        return attach_exact_event_settlement_identity(result,request)
+    return {**passport,'status':'PARTIAL','reason':'noaa_wrh_daily_max_preliminary_not_finalized',
+            'official_daily_max_c':value_c,'official_daily_max_market_unit':native,
+            'official_daily_max_native':native,'official_source_unit':policy['unit'],
+            'station_aligned':True,'date_aligned':True,'source_url':public_url,
+            'source_payload_sha256':canonical_hash(raw),'source_detail':detail}
 
 
 def wu_station_registry() -> dict[str, dict[str, Any]]:
@@ -2659,6 +3114,7 @@ def build(
     executor_root: Path,
     hko_archive: Path,
     previous: dict[str, Any] | None = None,
+    prepared_station_requests: list[dict[str, Any]] | None = None,
     collected_at: str | None = None,
     wu_context: tuple[dict[str, Any], Any] | None = None,
     noaa_opener: Callable[..., Any] = urllib.request.urlopen,
@@ -2667,6 +3123,7 @@ def build(
     additional_requests: list[dict[str, Any]] | None = None,
     market_replay_reports: list[dict[str, Any]] | None = None,
     market_settlement_cache: dict[str, Any] | None = None,
+    event_source_contract: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     collected_at = collected_at or now_utc()
     previous_passports = (
@@ -2677,7 +3134,8 @@ def build(
     hko_rows = hko_archive_rows(hko_archive)
     requested_by_key = {
         f"{row['station']}|{row['market_date']}": row
-        for row in required_station_dates(state, *(additional_states or []))
+        for row in (prepared_station_requests if prepared_station_requests is not None
+                    else required_station_dates(state, *(additional_states or [])))
     }
     for row in additional_requests or []:
         key = f"{row['station']}|{row['market_date']}"
@@ -2751,8 +3209,23 @@ def build(
         requested_by_key.setdefault(
             f"{row['station']}|{row['market_date']}", row
         )
-    requests = [requested_by_key[key] for key in sorted(requested_by_key)]
-    need_wu = any(row["source_kind"] == "wu_daily_history" for row in requests)
+    for row in exact_identity_enrichment_requests(
+        previous_passports, event_source_contract,
+    ):
+        key = f"{row['station']}|{row['market_date']}"
+        if key in requested_by_key:
+            requested_by_key[key]["exact_event_identity_enrichment"] = True
+            origins = set(requested_by_key[key].get("request_origins") or [])
+            origins.add("exact_event_identity_enrichment")
+            requested_by_key[key]["request_origins"] = sorted(origins)
+        else:
+            requested_by_key[key] = row
+    requests, event_source_binding = bind_requests_to_event_source_contract(
+        [requested_by_key[key] for key in sorted(requested_by_key)],
+        event_source_contract=event_source_contract,
+        previous_passports=previous_passports,
+    )
+    need_wu = any(row["source_kind"] in {"wu_daily_history", "noaa_wrh_timeseries"} for row in requests)
     stations: dict[str, Any] = {}
     wu_source: Any = None
     if need_wu:
@@ -2786,6 +3259,7 @@ def build(
     requested_keys: set[str] = set()
     cached_control_finals = 0
     cached_peak_profile_finals = 0
+    exact_identity_enriched = 0
     for request in requests:
         position_key = f"{request['station']}|{request['market_date']}"
         requested_keys.add(position_key)
@@ -2805,6 +3279,20 @@ def build(
         )
         collection_due = due_evidence.get("collection_due") is True
         request_origins = set(request.get("request_origins", []))
+        if (
+            request.get("exact_event_identity_enrichment") is True
+            and isinstance(prior_passport, dict)
+        ):
+            passport = attach_exact_event_settlement_identity(
+                dict(prior_passport), request,
+            )
+            passport["passport_sha256"] = canonical_hash(
+                passport_identity_material(passport)
+            )
+            passports[position_key] = passport
+            if passport.get("settlement_source_identity_status") == "PROVEN":
+                exact_identity_enriched += 1
+            continue
         immutable_manifest_only = request_origins in (
             {"control_manifest"}, {"peak_timing_profile"}
         )
@@ -2899,7 +3387,8 @@ def build(
             )
         elif kind == "noaa_wrh_timeseries":
             passport = collect_noaa(
-                request, collected_at=collected_at, opener=noaa_opener
+                request, collected_at=collected_at, opener=noaa_opener,
+                wu_source=wu_source, wu_web_opener=wu_web_opener,
             )
         else:
             passport = {
@@ -3043,6 +3532,7 @@ def build(
                 prior_passport,
                 collected_at=collected_at,
             )
+        passport = attach_exact_event_settlement_identity(passport, request)
         passport["passport_sha256"] = canonical_hash(
             passport_identity_material(passport)
         )
@@ -3091,36 +3581,49 @@ def build(
             "hko_peak_history_requests": sum(
                 row.get("hko_peak_history") is True for row in requests
             ),
+            "exact_event_identity_enriched": exact_identity_enriched,
             "cached_control_finals": cached_control_finals,
             "cached_peak_profile_finals": cached_peak_profile_finals,
             "market_settlement_reconciliation": reconciliation,
             "source_kinds": sorted({row.get("source_kind") for row in passports.values()}),
+            "event_source_binding": event_source_binding,
         },
         "previous_board_sha256": (
-            canonical_hash(previous) if isinstance(previous, dict) and previous else None
+            streaming_canonical_hash(previous) if isinstance(previous, dict) and previous else None
         ),
         "safety": SAFETY,
     }
 
 
-def publish(output: Path, journal: Path, board: dict[str, Any], previous: dict[str, Any]) -> None:
+def publish(
+    output: Path, journal: Path, board: dict[str, Any], previous: dict[str, Any],
+    *, history: CloseoutJournalHistory | None = None,
+) -> None:
+    if history is not None and (
+        history.journal.resolve() != journal.resolve()
+        or history.cache.resolve() in {output.resolve(), journal.resolve()}
+    ):
+        raise ValueError("history cache/journal publication identity mismatch")
     old = previous.get("passports") if isinstance(previous.get("passports"), dict) else {}
     for key, passport in board["passports"].items():
         prior = old.get(key) if isinstance(old.get(key), dict) else {}
         if prior.get("passport_sha256") == passport.get("passport_sha256"):
             continue
-        append_jsonl(
-            journal,
-            {
-                "schema_version": JOURNAL_SCHEMA_VERSION,
-                "event": "official_weather_closeout_observed",
-                "recorded_at_utc": board["generated_at_utc"],
-                "position_key": key,
-                "passport": passport,
-                "safety": SAFETY,
-            },
-        )
+        event = {
+            "schema_version": JOURNAL_SCHEMA_VERSION,
+            "event": "official_weather_closeout_observed",
+            "recorded_at_utc": board["generated_at_utc"],
+            "position_key": key,
+            "passport": passport,
+            "safety": SAFETY,
+        }
+        if history is None:
+            append_jsonl(journal, event)
+        else:
+            history.append(event)
     atomic_json(output, board)
+    if history is not None:
+        history.checkpoint()
 
 
 def main() -> int:
@@ -3135,6 +3638,7 @@ def main() -> int:
     parser.add_argument("--observation-board", type=Path)
     parser.add_argument("--market-replay-report", type=Path, action="append", default=[])
     parser.add_argument("--market-settlement-cache", type=Path)
+    parser.add_argument("--event-source-contract", type=Path)
     parser.add_argument("--executor-root", type=Path, required=True)
     parser.add_argument(
         "--hko-archive",
@@ -3151,17 +3655,37 @@ def main() -> int:
         type=Path,
         default=ROOT / "outputs/official_weather_closeouts/journal.jsonl",
     )
-    args = parser.parse_args()
-    state = read_json(args.v11_state, {})
-    previous = previous_board_with_journal_recovery(
-        read_json(args.output, {}), args.journal,
+    parser.add_argument(
+        "--history-cache", type=Path,
+        help="Optional disposable journal checkpoint; caller must hold collector lock",
     )
+    args = parser.parse_args()
+    if args.history_cache is not None and args.history_cache.resolve() in {
+        args.output.resolve(), args.journal.resolve(),
+    }:
+        parser.error("history cache must not replace output or journal")
+    history = (
+        CloseoutJournalHistory(args.journal, args.history_cache)
+        if args.history_cache is not None else None
+    )
+    station_requests = required_station_dates_from_files([args.v11_state, *args.state])
+    latest = read_json(args.output, {})
+    previous = (
+        history.load(latest) if history is not None
+        else previous_board_with_journal_recovery(latest, args.journal)
+    )
+    if history is not None:
+        print(json.dumps({
+            "component": "official_closeout_history",
+            "cache_mode": history.mode,
+            "history_rows": len(history.rows),
+        }, sort_keys=True), file=sys.stderr)
     board = build(
-        state,
+        {},
+        prepared_station_requests=station_requests,
         executor_root=args.executor_root,
         hko_archive=args.hko_archive,
         previous=previous,
-        additional_states=[read_json(path, {}) for path in args.state],
         additional_requests=load_control_manifests(args.request_manifest) + (
             observation_board_requests(read_json(args.observation_board, {}))
             if args.observation_board is not None
@@ -3173,9 +3697,15 @@ def main() -> int:
             if args.market_settlement_cache is not None
             else {}
         ),
+        event_source_contract=(
+            read_json(args.event_source_contract, {})
+            if args.event_source_contract is not None
+            else None
+        ),
         wu_web_opener=urllib.request.urlopen,
     )
-    publish(args.output, args.journal, board, previous)
+    del latest
+    publish(args.output, args.journal, board, previous, history=history)
     print(json.dumps(board["summary"], ensure_ascii=False, sort_keys=True))
     return 0
 

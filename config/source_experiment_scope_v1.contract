@@ -1,0 +1,18 @@
+{
+  "id": "SOURCE_LAYER_SIMPLIFICATION_20260907",
+  "status": "PAUSED_BY_OPERATOR_REVIEW",
+  "services": [
+    "weather-aerosol-context-shadow.service",
+    "weather-marine-context-shadow.service",
+    "weather-world-cloud-shadow.service",
+    "weather-himawari-cloud-shadow.service",
+    "weather-aviation-physics-shadow.service"
+  ],
+  "reason": "physics_no_fresh_result_since_20260905_and_80MiB_canary_OOM_before_first_row",
+  "history_preserved": true,
+  "resume_requires": [
+    "bounded_reader_passes_existing_memory_budget",
+    "sequential_fresh_end_to_end_generations",
+    "matched_source_ablation_demonstrates_useful_effect"
+  ]
+}

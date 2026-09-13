@@ -1,0 +1,29 @@
+{
+  "schema_version": "free_metar_collection_policy_v1",
+  "shadow_only": true,
+  "decision_influence": false,
+  "live_trading_allowed": false,
+  "paid_api_allowed": false,
+  "phase_hours": 1,
+  "max_cases_per_run": 60,
+  "max_stored_cases": 60000,
+  "max_input_bytes": 16000000,
+  "max_case_bytes": 300000,
+  "max_database_mib": 1024,
+  "max_wall_seconds": 70,
+  "max_metar_wall_seconds": 40,
+  "max_metar_requests": 24,
+  "max_metar_response_bytes": 500000,
+  "max_metar_total_bytes": 12000024,
+  "max_metar_cache_age_seconds": 1200,
+  "max_http_requests": 4,
+  "max_http_response_bytes": 2000000,
+  "max_http_total_bytes": 8000004,
+  "http_timeout_seconds": 8,
+  "notes": [
+    "First available prediction per event and local hour, including failed source variants.",
+    "Raw input bodies are compressed and content-deduplicated; stop at the database cap without deleting history.",
+    "Reuse the existing intraday metadata journal read-only before public Gamma refreshes.",
+    "The hourly candidate remains a separate experiment; no paper orders or live decisions are made by this collector."
+  ]
+}

@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.active_station_scope_v1 import station_is_active
 from work.wu_registry import WU_META, observation_url
 
 
@@ -197,6 +198,8 @@ def select_hot_stations(
     best: dict[str, dict[str, Any]] = {}
     for row in rows:
         station = str(row.get("station") or "")
+        if not station_is_active(station):
+            continue
         if station not in WU_META or str(row.get("market_timing_status") or "") == "after_market_window":
             continue
         candidate = {
@@ -277,6 +280,7 @@ def retain_same_day_stations(
         {key: row.get(key) for key in ("station", *MARKET_FIELDS)}
         for row in stations.values()
         if isinstance(row, dict)
+        and station_is_active(row.get("station"))
         and row.get("station") in WU_META
         and str(row.get("observed_local_date") or "") == date
     ]

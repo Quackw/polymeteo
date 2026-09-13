@@ -132,6 +132,16 @@ APPROVED_OPERATOR_NOTIFICATION_SERVICES = {
 }
 
 EXECUTOR_CONTRACTS: dict[str, dict[str, Any]] = {
+    "weather-free-paper-strategies-v2.service": {
+        "model_version": "free_paper_strategies_v2",
+        "authority": "ISOLATED_COUNTERFACTUAL",
+        "master_ledger": False,
+    },
+    "weather-free-paper-strategies-v1.service": {
+        "model_version": "free_paper_strategies_v1",
+        "authority": "ISOLATED_COUNTERFACTUAL",
+        "master_ledger": False,
+    },
     "weather-degree-transition-prospective-shadow.service": {
         "model_version": "v9",
         "authority": "FROZEN_FORWARD_BASELINE",
@@ -294,6 +304,17 @@ def systemd_snapshot() -> list[dict[str, Any]]:
                 recent_oom_counts=recent_oom_counts,
             )
         )
+    # The model is triggered by the passport, without a duplicate timer.
+    # Include its ownership even between short oneshot invocations.
+    for parent, chained, label in [
+        ("weather-atomic-probability-passport.service", "weather-free-market-model-v2.service", "passport-success-chain"),
+        ("weather-free-market-model-v2.service", "weather-free-paper-strategies-v1.service", "free-model-success-chain"),
+        ("weather-free-market-model-v2.service", "weather-free-paper-strategies-v2.service", "free-model-success-chain"),
+    ]:
+        successors = run_text("systemctl", "show", parent, "-p", "OnSuccess", "--value").split()
+        if chained in successors:
+            rows.append(systemd_service_row(chained, timer=None, listed_state=label,
+                recent_oom_counts=recent_oom_counts))
     return rows
 
 
@@ -348,6 +369,10 @@ def load_retired_units(path: Path) -> set[str]:
 
 def classify(service: str) -> str:
     key = service.lower()
+    if key in {"weather-free-paper-strategies-v1.service", "weather-free-paper-strategies-v2.service"}:
+        return "EXECUTOR"
+    if key in {"weather-free-source-forward-v1.service", "weather-free-market-model-v2.service"}:
+        return "OBSERVER"
     for role, markers in ROLE_PATTERNS:
         if any(marker in key for marker in markers):
             return role

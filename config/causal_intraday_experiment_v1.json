@@ -1,0 +1,24 @@
+{
+  "schema_version": "causal_intraday_experiment_v1",
+  "shadow_only": true,
+  "decision_influence": false,
+  "paid_api_allowed": false,
+  "feature_product_cohort": "legacy_ecmwf_operational_exports",
+  "alphas": [1.0, 10.0, 100.0],
+  "candidate_groups": {
+    "forecast_calendar": ["calendar", "ifs", "aifs", "forecast"],
+    "with_metar": ["calendar", "ifs", "aifs", "forecast", "metar"],
+    "with_wu": ["calendar", "ifs", "aifs", "forecast", "wu"],
+    "with_both": ["calendar", "ifs", "aifs", "forecast", "metar", "wu", "interaction"]
+  },
+  "selection_metric": "station_day_equal_weight_mae_c_on_validation",
+  "minimum_train_station_days": 200,
+  "minimum_independent_dates_for_advantage_claim": 20,
+  "notes": [
+    "Weighted ridge predicts correction to the raw IFS/AIFS mean.",
+    "Numerical preprocessing and station offsets are fitted only on eligible training rows.",
+    "Labels and input receipts must predate the historical fit cutoff.",
+    "Validation chooses features and regularization; holdout evaluates only the selected recipe.",
+    "A historical weather error improvement does not promote this model into the new direct v2 or trading."
+  ]
+}

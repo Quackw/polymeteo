@@ -1,0 +1,33 @@
+{
+  "schema_version": "free_metar_outcome_policy_v1",
+  "shadow_only": true,
+  "decision_influence": false,
+  "live_trading_allowed": false,
+  "paid_api_allowed": false,
+  "source_collection_identity": "7ea531fde04a21edf757071748d75c15d4aa040305dabae7474dd18bba86107d",
+  "source_model_identity": "03c6e3d258674fd70dc659d1010cfd1a9c4b462ce63edfd71739cbb436fd8850",
+  "shared_outcome_identity": "35dab4965d91d3c7c9da4e24c456c2cce45e52d10536e3103a43613dae22af8c",
+  "variants": ["observed_max_plus_remaining", "decayed_current_bias", "noaa_only", "dwd_only"],
+  "max_source_cases": 60000,
+  "max_stored_cases": 60000,
+  "max_case_bytes": 300000,
+  "max_source_database_bytes": 1073741824,
+  "max_database_mib": 256,
+  "max_cache_bytes": 24000000,
+  "max_http_requests": 4,
+  "max_http_response_bytes": 2000000,
+  "max_http_total_bytes": 8000004,
+  "http_timeout_seconds": 8,
+  "max_wall_seconds": 60,
+  "pending_recheck_seconds": 1800,
+  "final_recheck_seconds": 86400,
+  "final_recheck_window_seconds": 259200,
+  "log_probability_floor": 1e-12,
+  "notes": [
+    "Frozen event-hour predictions remain unchanged; source deletion or changed case bodies cause quarantine.",
+    "Reuse receipt-bound raw Gamma responses from the native outcome journal before issuing new GET requests.",
+    "Cache normalized payouts are discovery hints only, never final label authority.",
+    "Score complete exact ladders and paired variants on the same event decision.",
+    "Multiclass Brier is the primary descriptive metric; no automatic promotion or PnL claim."
+  ]
+}

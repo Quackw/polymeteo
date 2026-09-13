@@ -12,6 +12,10 @@ from __future__ import annotations
 from copy import deepcopy
 from datetime import datetime, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
+import math
+from core.heating_weather_inputs_v1 import normalize as heating_inputs, metar_fields, metar_observation_clock
+from core.current_airport_observation_v1 import airport_observation, newest, precise_metar_value
 
 
 SCHEMA_VERSION = "weather_market_source_contract_v2"
@@ -90,6 +94,12 @@ def _context_from_legacy(weather: dict[str, Any]) -> dict[str, Any]:
         "current_temp_c": weather.get("current_temp_c"),
         "running_daily_max_c": weather.get("observed_max_c"),
         "observation_utc": weather.get("observation_utc"),
+        "source_first_seen_at_utc": weather.get("source_first_seen_at_utc"),
+        "source_observation_id": weather.get("source_observation_id"),
+        "source_first_seen_status": weather.get("source_first_seen_status"),
+        "high_water_source_identity_required": weather.get(
+            "high_water_source_identity_required"
+        ) is True,
         "phenomena": deepcopy(weather.get("phenomena") or []),
         "cloud_cover_category": weather.get("cloud_cover_category"),
         "dewpoint_c": weather.get("dewpoint_c"),
@@ -98,6 +108,75 @@ def _context_from_legacy(weather: dict[str, Any]) -> dict[str, Any]:
         "wind_direction_deg": weather.get("wind_direction_deg"),
         "decision_influence": False,
     }
+
+
+def _current_us_observation(weather, station, day, captured):
+    """Current METAR evidence, independent of the retained high-water identity."""
+    official = weather.get("us_official_sources")
+    if not isinstance(official, dict) or captured is None:
+        return None
+    if (official.get("station") != station or official.get("local_date") != day
+            or official.get("observation_ready") is not True):
+        return None
+    received = _parse_utc(official.get("captured_at_utc"))
+    if received is None or received > captured:
+        return None
+    try:
+        zone = ZoneInfo(weather["station_timezone"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    candidates = []
+    for key, provider in (("awc", "aviationweather_metar"), ("nws", "nws_madis_latest")):
+        row = official.get(key)
+        if not isinstance(row, dict) or row.get("source") != provider:
+            continue
+        raw = row.get("observation_utc")
+        try:
+            observed = (datetime.fromtimestamp(raw, timezone.utc)
+                        if isinstance(raw, (int, float)) and not isinstance(raw, bool)
+                        else _parse_utc(raw))
+        except (ValueError, OverflowError, OSError):
+            continue
+        temp = _number(row.get("temp_c"))
+        if (observed is None or temp is None or not math.isfinite(temp)
+                or not observed <= received <= captured
+                or observed.astimezone(zone).date().isoformat() != day):
+            continue
+        candidates.append(dict(station=station, local_date=day, source=provider,
+                               observation_utc=observed.isoformat(),
+                               received_at_utc=received.isoformat(), temperature_c=temp, **metar_fields(row)))
+    return max(candidates, key=lambda row: row["observation_utc"]) if candidates else None
+
+
+def _current_wsss_observation(state, weather, station, day, captured, *, context_only=False):
+    if isinstance(state.get("_current_metar_source_candidates"), list):
+        candidates = [_current_wsss_observation(row, weather, station, day, captured, context_only=context_only)
+                      for row in state["_current_metar_source_candidates"][:2] if isinstance(row, dict)]
+        return max((r for r in candidates if r is not None),
+                   key=lambda r: r['observation_utc'], default=None)
+    state = state.get("_current_metar_source_state") or state
+    zones = {"WSSS": "Asia/Singapore", "EFHK": "Europe/Helsinki", "EHAM": "Europe/Amsterdam",
+             "LTFM": "Europe/Istanbul", "KATL": "America/New_York", "KAUS": "America/Chicago",
+             "KHOU": "America/Chicago", "KORD": "America/Chicago", "KSEA": "America/Los_Angeles"}
+    if station not in zones or captured is None or state.get("date") != day:
+        return None
+    metar = state.get("last_good_metar") or {}
+    if (metar.get("icao") != station or state.get("last_good_metar_first_seen_status") != "PROVEN"
+            or not state.get("last_good_metar_observation_id")
+            or state.get("last_good_metar_source") not in ({"metar_noaa_fast_batch", "metar_noaa", "metar_checkwx"} if context_only else {"metar_noaa_fast_batch", "metar_noaa"})):
+        return None
+    received = _parse_utc(state.get("last_good_metar_first_seen_at"))
+    observed = metar_observation_clock(metar, station, received)
+    value = precise_metar_value(metar, state, station, day, captured.isoformat(), zones[station],
+                                _number(metar.get("temp_c")))
+    if (observed is None or received is None or value is None or not math.isfinite(value)
+            or not -90 <= value <= 65 or not observed <= received <= captured
+            or observed.astimezone(ZoneInfo(zones[station])).date().isoformat() != day):
+        return None
+    return dict(station=station, local_date=day, source=({"metar_noaa":"noaa_metar", "metar_noaa_fast_batch":"aviationweather_metar", "metar_checkwx":"checkwx_metar"}[state["last_good_metar_source"]]),
+                observation_utc=observed.isoformat(), received_at_utc=received.isoformat(),
+                temperature_c=value, source_observation_id=state["last_good_metar_observation_id"],
+                reported_observation_utc=metar.get("obs_dt"), observation_clock_basis="raw_metar" if metar.get("_source_raw") or metar.get("raw") else "parsed_metar", **metar_fields(metar))
 
 
 def build_weather_market_source_contract(
@@ -125,8 +204,39 @@ def build_weather_market_source_contract(
     source_provenance: dict[str, Any] = {}
     hko_source_fields: dict[str, Any] = {}
     intraday_settlement_observation: dict[str, Any] = {}
+    history_finalized = False
+    history_confirm_status = "source_missing"
+    event_contract = (
+        target.get("event_source_contract")
+        if isinstance(target.get("event_source_contract"), dict)
+        else {}
+    )
+    event_contract_required = target.get("event_source_contract_required") is True
+    event_provider = str(
+        event_contract.get("polymarket_resolution_family") or ""
+    ).upper()
+    target_event_slug = str(target.get("event_slug") or "").strip()
+    event_contract_proven = bool(
+        event_contract_required
+        and str(event_contract.get("icao") or "").upper() == station
+        and str(event_contract.get("local_date") or "") == market_date
+        and target_event_slug
+        and str(event_contract.get("event_slug") or "").strip()
+        == target_event_slug
+        and event_contract.get("settlement_identity_ready") is True
+        and event_contract.get("settlement_identity_status") == "MATCH"
+        and event_provider in {"NOAA_WRH", "WU", "HKO"}
+        and str(event_contract.get("contract_hash") or "")
+    )
+    event_contract_status = (
+        "PROVEN" if event_contract_proven
+        else "NOT_REQUIRED" if not event_contract_required
+        else "EVENT_SOURCE_CONTRACT_UNPROVEN"
+    )
 
-    if station == "HKO":
+    if station == "HKO" and (
+        not event_contract_required or (event_contract_proven and event_provider == "HKO")
+    ):
         aligned = bool(weather.get("date_aligned"))
         running_c = _number(weather.get("hko_running_daily_max_c"))
         final_c = _number(weather.get("hko_final_daily_max_c"))
@@ -199,6 +309,35 @@ def build_weather_market_source_contract(
             "vhhh_decision_influence": False,
         }
         operational_running_c = running_c
+    elif event_contract_required and not event_contract_proven:
+        aligned = False
+        current_c = None
+        running_c = None
+        final_c = None
+        reference_c = None
+        reference_source = "event_source_contract_unproven"
+        status = "event_source_contract_unproven"
+        roles = {
+            "operational_temperature": "diagnostic_only",
+            "running_daily_max": "event_source_contract_unproven",
+            "official_settlement": "event_source_contract_unproven",
+            "aviation_context": "metar",
+        }
+        market_station = physical_station = settlement_station = station
+        nearby_station = station
+        bucket_rule = "nearest_integer"
+        observed_at = None
+        source_snapshot = captured_at_utc
+        context = legacy_context
+        operational_running_c = _number(weather.get("observed_max_c"))
+        history_running_for_contract = None
+        hko_day_epoch = None
+        source_provenance = {
+            "wu_fast_current": deepcopy(weather.get("wu_fast_current") or {}),
+            "legacy_weather": deepcopy(legacy_context),
+            "event_source_contract": deepcopy(event_contract),
+            "decision_influence": False,
+        }
     else:
         hko_day_epoch = None
         intraday_settlement_observation = (
@@ -269,6 +408,11 @@ def build_weather_market_source_contract(
             station_state.get(key) is not None
             for key in ("wu_temp", "wu_time_utc", "last_wu_obs")
         )
+        if event_contract_required:
+            # Presence of WU observations never makes WU authoritative.  The
+            # exact event-date rules own this choice; NOAA events retain WU as
+            # diagnostic provenance only.
+            wu_market = event_provider == "WU"
         if wu_market:
             aligned = fast_day_aligned or history_aligned
             current_c = (
@@ -343,6 +487,16 @@ def build_weather_market_source_contract(
             )
             context = legacy_context
         else:
+            # This cache is WU history, even when a different event provider
+            # owns settlement. Retain it in provenance without publishing it
+            # as that provider's official running maximum.
+            history_running_for_contract = None
+            history_finalized = False
+            history_confirm_status = (
+                "history_provider_does_not_match_event_contract"
+                if history_aligned and history_running_c is not None
+                else "source_missing"
+            )
             aligned = bool(weather.get("date_aligned"))
             current_c = _number(weather.get("current_temp_c"))
             running_c = _number(weather.get("observed_max_c"))
@@ -360,7 +514,11 @@ def build_weather_market_source_contract(
             roles = {
                 "operational_temperature": "metar",
                 "running_daily_max": "accumulated_metar",
-                "official_settlement": "market_station_contract",
+                "official_settlement": (
+                    "noaa_wrh_timeseries_temp"
+                    if event_contract_required and event_provider == "NOAA_WRH"
+                    else "market_station_contract"
+                ),
                 "aviation_context": "metar",
             }
             market_station = physical_station = settlement_station = station
@@ -369,6 +527,14 @@ def build_weather_market_source_contract(
             observed_at = weather.get("observation_utc")
             source_snapshot = weather.get("source_snapshot_utc")
             context = legacy_context
+            if event_contract_required and event_provider == "NOAA_WRH":
+                reference_source = "accumulated_noaa_metar"
+            source_provenance.update({
+                "wu_fast_current": deepcopy(fast),
+                "wu_daily_history_confirm": deepcopy(confirm),
+                "event_source_contract": deepcopy(event_contract),
+                "wu_decision_influence": False,
+            })
 
     # The surrounding passport identifies the market and settlement station,
     # but the retained aviation observation must carry its own identity too.
@@ -378,6 +544,21 @@ def build_weather_market_source_contract(
     if not context.get("station"):
         context["station"] = nearby_station
 
+    # Keep historical maximum identity in aviation_context. A cooler, newer
+    # observation changes current temperature/age only, never the daily maximum.
+    high_water_observed_at = observed_at
+    current_observation = None
+    if station != "HKO" and reference_source in {"accumulated_metar", "accumulated_noaa_metar"}:
+        current_observation = newest([
+            _current_us_observation(weather, station, market_date, captured),
+            _current_wsss_observation(station_state, weather, station, market_date, captured),
+            airport_observation(weather.get("us_official_sources"), station, market_date,
+                                captured_at_utc, weather.get("station_timezone")),
+        ])
+        if current_observation is not None:
+            observed_at = current_observation["observation_utc"]
+            current_c = current_observation["temperature_c"]
+            source_snapshot = current_observation["received_at_utc"]
     reference_market = _c_to_market(reference_c, unit)
     observation_age_minutes = None
     observed_time = _parse_utc(observed_at)
@@ -401,6 +582,15 @@ def build_weather_market_source_contract(
     return {
         "schema_version": SCHEMA_VERSION,
         "decision_influence": False,
+        "event_source_contract_required": event_contract_required,
+        "event_source_contract_status": event_contract_status,
+        "event_source_contract_provider": event_provider or None,
+        "event_source_contract_hash": event_contract.get("contract_hash"),
+        "event_source_contract_event_slug": event_contract.get("event_slug"),
+        "event_source_contract_target_event_slug": target_event_slug or None,
+        "event_source_contract_match_status": target.get(
+            "event_source_contract_match_status"
+        ),
         "market_date": market_date,
         "market_temperature_unit": unit,
         "market_station": market_station,
@@ -412,6 +602,10 @@ def build_weather_market_source_contract(
         "source_status": status,
         "date_aligned": bool(aligned),
         "source_observed_at_utc": observed_at,
+        "high_water_observed_at_utc": high_water_observed_at,
+        "current_observation": current_observation,
+        "heating_inputs": heating_inputs(current_observation, context, station, captured_at_utc,
+            additional=(weather.get("hko_observation_context") or []) if station == "HKO" and aligned else [r for r in [_current_wsss_observation(station_state, weather, station, market_date, captured, context_only=True), (weather.get("us_official_sources") or {}).get("airport_context")] if isinstance(r, dict)]),
         "source_snapshot_utc": source_snapshot,
         # Backward-compatible alias: source age means age of the underlying
         # weather observation, never the age of a freshly downloaded file.

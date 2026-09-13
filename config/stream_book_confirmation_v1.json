@@ -1,0 +1,23 @@
+{
+  "schema_version": "stream_book_confirmation_policy_v1",
+  "shadow_only": true,
+  "actual_orders_allowed": false,
+  "max_scope_tokens": 16,
+  "max_session_seconds": 30,
+  "max_message_bytes": 262144,
+  "max_payload_bytes": 2000000,
+  "max_frames": 2000,
+  "max_journal_rows": 2200,
+  "max_local_clock_drift_seconds": 1,
+  "max_http_round_trip_seconds": 2,
+  "max_pong_age_seconds": 10,
+  "minimum_decision_latency_seconds": 2,
+  "maximum_attempt_delay_seconds": 90,
+  "max_source_clock_age_seconds": 86400,
+  "max_source_clock_future_seconds": 2,
+  "max_connections_per_batch": 2,
+  "open_timeout_seconds": 5,
+  "close_timeout_seconds": 1,
+  "ping_interval_seconds": 5,
+  "max_queue": 4
+}

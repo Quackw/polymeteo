@@ -1,0 +1,235 @@
+{
+  "schema_version": "psf_evidence_contract_v1",
+  "updated_at": "2026-09-12",
+  "purpose": "Canonical discovery map for PSF forensic reviews. It describes evidence ownership and availability; it grants no trading authority.",
+  "compatibility_policy": {
+    "compatible": "All required and conditional discovery surfaces are present.",
+    "partial": "Required surfaces are present, but one or more conditional surfaces are unavailable. Bound conclusions to the surfaces actually checked.",
+    "incompatible": "The contract is malformed or a required surface is missing. Do not make system-wide absence claims or overwrite canonical learning records.",
+    "unknown": "The contract or validator cannot be read. Fall back to explicit manual discovery and declare the limitation."
+  },
+  "surfaces": [
+    {
+      "id": "exact_boundary_final_v2_local_ledger",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "outputs/exact_boundary_final_v2/state.json",
+      "availability": "conditional",
+      "authority": "Separate local prospective paper owner: frozen final-maximum entries, causal TP alternatives and exact-token official fallback. Inspect activation, code identity and source receipts; do not merge with legacy August Boundary or Exact Local v1. State existence does not prove a live collector or profitability."
+    },
+    {
+      "id": "exact_boundary_final_v2_repair_log",
+      "role": "research_memory",
+      "kind": "file",
+      "path": "docs/EXACT_BOUNDARY_REPAIR_V2_PROGRESS.md",
+      "availability": "conditional",
+      "authority": "Repair history and evidence limitations, current cohort identity and local runtime handoff. Historical statuses are superseded by the dated current-state section; runtime must still be checked directly."
+    },
+    {
+      "id": "active_runtime_map",
+      "role": "runtime_topology",
+      "kind": "file",
+      "path": "docs/ACTIVE_RUNTIME_MAP.md",
+      "availability": "required",
+      "authority": "Canonical description of active runtime ownership and boundaries."
+    },
+    {
+      "id": "repository_project_map",
+      "role": "repository_topology",
+      "kind": "file",
+      "path": "docs/audit_project_map.md",
+      "availability": "required",
+      "authority": "Repository and artifact ownership map used to avoid legacy or compatibility surfaces."
+    },
+    {
+      "id": "analysis_manifest",
+      "role": "artifact_governance",
+      "kind": "file",
+      "path": "reports/analysis/manifest.csv",
+      "availability": "required",
+      "authority": "Canonical inventory and retention role for governed analysis artifacts."
+    },
+    {
+      "id": "control_case_registry",
+      "role": "cumulative_learning",
+      "kind": "file",
+      "path": "docs/control_cases/market_screenshot_cases.json",
+      "availability": "required",
+      "authority": "Canonical basic registry for screenshot-derived control cases."
+    },
+    {
+      "id": "control_case_details",
+      "role": "cumulative_learning",
+      "kind": "glob",
+      "path": "docs/control_cases/*.md",
+      "availability": "required",
+      "min_matches": 1,
+      "authority": "Detailed evidence, supersession, repair, and forward-test history."
+    },
+    {
+      "id": "control_case_validator",
+      "role": "learning_validation",
+      "kind": "file",
+      "path": "scripts/validate_market_control_cases.py",
+      "availability": "required",
+      "authority": "Required structural validation after control-case registry writes."
+    },
+    {
+      "id": "strategy_registry_producer",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "scripts/strategy_registry_status.py",
+      "availability": "required",
+      "authority": "Canonical code-owned inventory of thermal-core strategy lanes and lifecycle states."
+    },
+    {
+      "id": "strategy_registry_snapshot",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "reports/analysis/strategy_registry_status.json",
+      "availability": "conditional",
+      "authority": "Generated current strategy inventory; absence requires source-level inventory and scoped coverage claims."
+    },
+    {
+      "id": "weather_topology_watchdog",
+      "role": "runtime_topology",
+      "kind": "file",
+      "path": "reports/analysis/polymarket_weather_topology_watchdog.json",
+      "availability": "conditional",
+      "authority": "Generated topology evidence; use freshness and cohort status before treating it as current runtime truth."
+    },
+    {
+      "id": "operator_lesson_casebook",
+      "role": "cumulative_learning",
+      "kind": "file",
+      "path": "reports/analysis/operator_lesson_casebook.md",
+      "availability": "conditional",
+      "authority": "Operator lesson history for mechanism-level recurrence comparison."
+    },
+    {
+      "id": "weather_brain_lesson_engine",
+      "role": "cumulative_learning",
+      "kind": "file",
+      "path": "reports/analysis/weather_brain_lesson_engine.json",
+      "availability": "conditional",
+      "authority": "Generated weather-brain lessons; inspect generation time and inputs before causal use."
+    },
+    {
+      "id": "edge_hypothesis_registry",
+      "role": "research_memory",
+      "kind": "file",
+      "path": "reports/analysis/edge_hypothesis.md",
+      "availability": "conditional",
+      "authority": "Research-only hypothesis registry with no runtime or trading authority."
+    },
+    {
+      "id": "source_runtime_repair_state",
+      "role": "source_health",
+      "kind": "glob",
+      "path": "reports/analysis/source_runtime_repair_*.json",
+      "availability": "conditional",
+      "min_matches": 1,
+      "authority": "Generated source-repair evidence; relevant only to matching sources and time windows."
+    },
+    {
+      "id": "free_metar_hourly_owner",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "work/collect_free_metar_intraday_v1.py",
+      "availability": "conditional",
+      "authority": "Canonical collector implementation; retained raw METAR, receipt clocks and hourly cases live on server68 outputs/free_metar_intraday_v1/evidence.sqlite. Discover host via config/runtime_hosts.json, read-only. Local source presence is not freshness proof."
+    },
+    {
+      "id": "free_metar_initial_paper_owner",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "work/run_free_metar_paper_v1.py",
+      "availability": "conditional",
+      "authority": "Original 12 alternative paper portfolios; decisions/attempts/closed and frozen forecasts in server68 outputs/free_metar_paper_v1/evidence.sqlite. Independent accounting owner is work/collect_free_metar_paper_accounting_v1.py. Never add alternatives or call public-depth simulations actual fills."
+    },
+    {
+      "id": "free_metar_stream_paper_owner",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "work/run_free_metar_stream_paper_v1.py",
+      "availability": "conditional",
+      "authority": "Separate prospective stream paper epoch on server68. Inspect configured output, activation and identity before attributing cases; never merge with original paper cohort."
+    },
+    {
+      "id": "three_loss_forensic_capsule",
+      "role": "research_memory",
+      "kind": "file",
+      "path": "docs/THREE_PAPER_LOSSES_2026-09-08.md",
+      "availability": "conditional",
+      "authority": "Dated reconstruction only, including evidence pointers, 36 replayed decisions, source identity limits and future repair hypotheses; grants no runtime authority."
+    },
+    {
+      "id": "free_metar_final_max_v2_comparison_owner",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "work/collect_free_metar_final_max_v2.py",
+      "availability": "conditional",
+      "authority": "Separate probability comparator on server68 outputs/free_metar_final_max_v2/evidence.sqlite. Epoch 2026-09-08T10:54:49.611733Z. No order ownership or profit claim. Includes all eligible hourly forecasts regardless of paper entry/fill. See docs/FREE_METAR_FINAL_MAX_V2_2026-09-08.md and check current identity, clock and final-receipt evidence before evaluating repairs."
+    },
+    {
+      "id": "transition_v2_natural_paper_owner_discovery",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "docs/control_cases/WSSS_2026-09-09_NEXT_REACHED_PAPER_LOSS.md",
+      "availability": "conditional",
+      "authority": "Discovery map for server68 Transition V2 natural paper bridge, Canary card, upstream p_next observer and pinned atomic source bundles. Fresh runtime state is required; upstream shadow naming does not prove lack of downstream economic use. Dated case is evidence for one position, not current owner health."
+    },
+    {
+      "id": "current_bucket_no_shadow_owner",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "work/run_final_bucket_no_shadow_v1.py",
+      "availability": "conditional",
+      "authority": "Isolated non-monetary current-bucket NO observer installed2026-09-09T18:54UTC on68. Journal/latest in /opt/weather-hunt/state/server68/outputs/final_bucket_current_no_shadow_v1. No financial positions or execution owner; inspect activation, fees scenario and causal quote identity."
+    },
+    {
+      "id": "hko_no_producer_reconciliation_discovery",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "docs/control_cases/HKO_2026-09-09_31_NO_REPRICING.md",
+      "availability": "conditional",
+      "authority": "Discovery for HKO replacement paper, current-NO pilot and seven inspected Transition/NO runtime state owners; dated case not current runtime health. Scope each absence to checked station/day and state. Includes distinct faster observation pilot and slower main source contexts; do not infer global blindness from one collector."
+    },
+    {
+      "id": "current_bucket_no_paper_owner",
+      "role": "producer_inventory",
+      "kind": "file",
+      "path": "work/run_current_no_paper_v1.py",
+      "availability": "conditional",
+      "authority": "Separate prospective paper wallet on server68, /opt/weather-hunt/state/server68/outputs/current_no_paper_v1/{paper.sqlite,latest.json}. Activated 2026-09-09T19:23:28Z; admission revision current_no_admission_repair_v2 installed 2026-09-10T06:22:22Z without rewriting the ledger. Real financial paper positions; NOT the non-monetary current_bucket_no_shadow_owner and NOT the main portfolio. New positions require validated final/timing probabilities, an unreached bucket, ask >=0.005, full bid/ask depth, and clear external ownership. Uncalibrated probabilities remain shadow evidence only. Check actual OPEN/CLOSE actions and exact token settlement; never merge its PnL with other owners."
+    },
+    {
+      "id": "ten_city_hourly_context_owner",
+      "role": "weather_forecast_evaluation",
+      "kind": "file",
+      "path": "work/capture_ten_city_hourly_context_v1.py",
+      "availability": "conditional",
+      "authority": "Ten-city research hourly archive on server68 at outputs/atomic_probability_passport/hourly_context_v1/evidence.sqlite under state/server68. Preserves curves, bound inputs and calculation IDs. Does not own trade decisions or settlement authority."
+    },
+    {
+      "id": "remaining_heating_score_owner",
+      "role": "weather_forecast_evaluation",
+      "kind": "file",
+      "path": "work/run_remaining_heating_score_v1.py",
+      "availability": "conditional",
+      "authority": "Isolated incremental weather scorer on server68 at state/server68/outputs/atomic_probability_passport/hourly_context_v1/score_v2 (score_v1 retained historically). Reconstructed 30-40 minute checkpoint from frozen inputs; completed-day sampled remainder is NOT settlement maximum. Source gaps and versions separated; no calibrated probabilities, trades or PnL. See docs/REMAINING_HEATING_SCORE_V1.md. Wait-state repair distinguishes pending source progress from archive gaps without widening the observation window."
+    }
+  ],
+  "update_triggers": [
+    "A canonical producer, ledger, position owner, source authority, or settlement surface is added, renamed, merged, retired, or changes role.",
+    "The control-case schema or its validator changes.",
+    "PnL classes, economic-opportunity deduplication, or execution evidence semantics change.",
+    "A PSF review discovers a material evidence surface that is absent from this contract.",
+    "A listed required surface is intentionally replaced or removed."
+  ],
+  "non_triggers": [
+    "Ordinary implementation changes that do not alter evidence ownership or semantics.",
+    "A new control-case row or detailed case using the existing schema.",
+    "Generated artifact refreshes that preserve path, role, and schema."
+  ]
+}

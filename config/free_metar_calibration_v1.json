@@ -1,0 +1,32 @@
+{
+  "schema_version": "free_metar_calibration_policy_v1",
+  "shadow_only": true,
+  "decision_influence": false,
+  "live_trading_allowed": false,
+  "paid_api_allowed": false,
+  "source_score_identity": "38538ffba9cd155006c3af8b23278e29e8c2a1ee4b0948b49e6d53cdb03adb30",
+  "source_collection_identity": "7ea531fde04a21edf757071748d75c15d4aa040305dabae7474dd18bba86107d",
+  "source_model_identity": "03c6e3d258674fd70dc659d1010cfd1a9c4b462ce63edfd71739cbb436fd8850",
+  "base_variant": "decayed_current_bias",
+  "primary_families": ["noaa_wrh_primary", "wu_history_primary"],
+  "phase_hours": 6,
+  "mean_bias_grid_c": [-1.0, -0.5, 0.0, 0.5, 1.0],
+  "sigma_scale_grid": [0.5, 0.75, 1.0, 1.5, 2.0],
+  "fit_metric": "multiclass_brier",
+  "training_window_days": 90,
+  "local_date_embargo_days": 2,
+  "min_station_days": 50,
+  "min_distinct_dates": 14,
+  "min_stations": 3,
+  "max_source_bytes": 67108864,
+  "max_cases": 10000,
+  "max_wall_seconds": 120,
+  "notes": [
+    "Offline training candidate only; no runtime deployment or automatic promotion.",
+    "One offset and one sigma multiplier per declared primary family and six-hour phase; original family weights remain fixed.",
+    "Train on complete market intervals and confirmed categorical outcomes; never infer exact temperatures from bucket midpoints.",
+    "Equal weight per station-day after equal weight per available hourly forecast. Dates must precede the fit-date embargo and labels must have been received before fitting.",
+    "Support thresholds are research safeguards, not proof of statistical significance or profitability.",
+    "Training scores are not out-of-sample evidence. A trained artifact needs later immutable predictions and a separately frozen economic evaluation."
+  ]
+}

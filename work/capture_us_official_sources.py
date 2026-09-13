@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -16,12 +17,19 @@ from zoneinfo import ZoneInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
+import sys
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from core.airport_api_weather_fields_v1 import awc_fields, nws_fields
+from core.research_airport_scope_v1 import CONTEXT_ZONES
+
 OUT = ROOT / "outputs"
 STATIONS = {
     "KATL": "America/New_York", "KMIA": "America/New_York", "KLGA": "America/New_York",
     "KORD": "America/Chicago", "KDAL": "America/Chicago", "KAUS": "America/Chicago", "KHOU": "America/Chicago",
     "KBKF": "America/Denver", "KLAX": "America/Los_Angeles", "KSEA": "America/Los_Angeles", "KSFO": "America/Los_Angeles",
 }
+CONTEXT_STATIONS = CONTEXT_ZONES
 AWC_URL = "https://aviationweather.gov/api/data/metar"
 NWS_URL = "https://api.weather.gov/stations/{station}/observations/latest"
 SYNOPTIC_URL = "https://api.synopticdata.com/v2/stations/timeseries"
@@ -70,7 +78,7 @@ def parse_awc(payload: Any) -> dict[str, dict[str, Any]]:
         if not isinstance(item, dict):
             continue
         station = str(item.get("icaoId") or item.get("station_id") or "").upper()
-        if station not in STATIONS:
+        if station not in STATIONS and station not in CONTEXT_STATIONS:
             continue
         raw = item.get("rawOb") or item.get("raw_text")
         precise = precise_metar_temperature(raw)
@@ -80,6 +88,7 @@ def parse_awc(payload: Any) -> dict[str, dict[str, Any]]:
             "temp_c": precise if precise is not None else fnum(item.get("temp")),
             "temp_precision": "metar_t_group_0.1c" if precise is not None else "decoded_metar",
             "raw_observation": raw,
+            **awc_fields(item),
         }
         current_time = parse_time((out.get(station) or {}).get("observation_utc"))
         candidate_time = parse_time(candidate.get("observation_utc"))
@@ -97,6 +106,7 @@ def parse_nws(station: str, payload: Any) -> dict[str, Any]:
         "temp_c": fnum(temperature.get("value")),
         "temp_precision": "nws_decoded",
         "raw_observation": properties.get("rawMessage") or properties.get("textDescription"),
+        **nws_fields(properties),
     }
 
 
@@ -155,8 +165,12 @@ def fetch_sources(stations: list[str], timeout: float, synoptic_token: str = "")
     errors: dict[str, str] = {}
     awc: dict[str, dict[str, Any]] = {}
     try:
-        query = urllib.parse.urlencode({"ids": ",".join(stations), "format": "json", "hours": 2})
+        query = urllib.parse.urlencode({"ids": ",".join(sorted(set(stations) | set(CONTEXT_STATIONS))), "format": "json", "hours": 2})
         awc = parse_awc(request_json(f"{AWC_URL}?{query}", timeout))
+        received_at = now_utc()
+        for station, row in awc.items():
+            if station in CONTEXT_STATIONS:
+                row["received_at_utc"] = received_at
     except Exception as exc:
         errors["aviationweather"] = f"{type(exc).__name__}: {exc}"
     nws: dict[str, dict[str, Any]] = {}
@@ -179,12 +193,46 @@ def fetch_sources(stations: list[str], timeout: float, synoptic_token: str = "")
     return {
         station: {"awc": awc.get(station), "nws": nws.get(station), "synoptic": synoptic.get(station)}
         for station in stations
-    }, errors
+    } | {"_airport_context": {station: awc[station] for station in CONTEXT_STATIONS if station in awc}}, errors
 
 
 def source_age_minutes(source: dict[str, Any] | None, captured: datetime) -> float | None:
     observed = parse_time((source or {}).get("observation_utc"))
     return None if not observed else round((captured - observed).total_seconds() / 60.0, 3)
+
+
+def source_observation_id(station: str, source: dict[str, Any] | None) -> str | None:
+    """Return a stable identity for one exact source observation.
+
+    The station-day maximum must never borrow the receipt clock of a different
+    observation.  Provider, station, observation time and precise temperature
+    are therefore part of the identity.  Raw text is deliberately excluded so
+    harmless decoder formatting changes cannot create a second observation.
+    """
+
+    if not isinstance(source, dict):
+        return None
+    observed = parse_time(source.get("observation_utc"))
+    temperature = fnum(source.get("temp_c"))
+    provider = str(source.get("source") or "").strip()
+    if observed is None or temperature is None or not provider:
+        return None
+    payload = "|".join(
+        (
+            station.upper(),
+            provider,
+            observed.isoformat(),
+            format(temperature, ".6f"),
+        )
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def observation_in_day(value, station, day, captured):
+    observed = parse_time(value)
+    return bool(observed is not None and observed.tzinfo is not None
+                and observed <= captured
+                and observed.astimezone(ZoneInfo(STATIONS[station])).date().isoformat() == day)
 
 
 def build_snapshot(raw: dict[str, dict[str, Any]], captured_at: str, state: dict[str, Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
@@ -202,11 +250,52 @@ def build_snapshot(raw: dict[str, dict[str, Any]], captured_at: str, state: dict
         freshest = min(candidates, key=lambda item: item[0]) if candidates else (None, None, None)
         local_date = captured.astimezone(ZoneInfo(STATIONS[station])).date().isoformat()
         prior = station_state.get(station) if isinstance(station_state.get(station), dict) else {}
-        day_max = fnum(prior.get("day_max_c")) if prior.get("local_date") == local_date else None
-        if freshest[1] is not None:
-            day_max = freshest[1] if day_max is None else max(day_max, freshest[1])
-        synoptic_day_max = fnum(prior.get("synoptic_day_max_c")) if prior.get("local_date") == local_date else None
-        if synoptic_temp is not None and synoptic_age is not None and -5 <= synoptic_age <= 30:
+        same_day = (prior.get("local_date") == local_date
+                    and observation_in_day(prior.get("day_max_observation_utc"), station, local_date, captured))
+        rejected_prior = prior if prior.get("day_max_c") is not None and not same_day else None
+        prior_day_max = fnum(prior.get("day_max_c")) if same_day else None
+        day_max = prior_day_max
+        day_max_observation_utc = prior.get("day_max_observation_utc") if same_day else None
+        day_max_first_seen_at_utc = prior.get("day_max_first_seen_at_utc") if same_day else None
+        day_max_source_observation_id = prior.get("day_max_source_observation_id") if same_day else None
+        day_max_source = prior.get("day_max_source") if same_day else None
+        day_max_source_temp_c = fnum(prior.get("day_max_source_temp_c")) if same_day else None
+        day_max_first_seen_status = prior.get("day_max_first_seen_status") if same_day else None
+        freshest_source_row = freshest[2] if isinstance(freshest[2], dict) else None
+        freshest_observation_id = source_observation_id(station, freshest_source_row)
+        freshest_observed = parse_time((freshest_source_row or {}).get("observation_utc"))
+        advances_max = bool(
+            freshest[1] is not None
+            and (prior_day_max is None or freshest[1] > prior_day_max + 1e-9)
+        )
+        exact_equal_without_identity = bool(
+            freshest[1] is not None
+            and prior_day_max is not None
+            and abs(freshest[1] - prior_day_max) <= 1e-9
+            and not day_max_source_observation_id
+        )
+        if (advances_max or exact_equal_without_identity) and observation_in_day(
+                (freshest_source_row or {}).get("observation_utc"), station, local_date, captured):
+            day_max = freshest[1]
+            day_max_observation_utc = (
+                freshest_observed.isoformat() if freshest_observed else None
+            )
+            day_max_first_seen_at_utc = captured_at
+            day_max_source_observation_id = freshest_observation_id
+            day_max_source = (freshest_source_row or {}).get("source")
+            day_max_source_temp_c = freshest[1]
+            day_max_first_seen_status = (
+                "PROVEN"
+                if freshest_observed is not None
+                and freshest_observed <= captured
+                and freshest_observation_id
+                else "NO_EVIDENCE"
+            )
+        synoptic_day_max = fnum(prior.get("synoptic_day_max_c")) if (prior.get("local_date") == local_date and observation_in_day(prior.get("synoptic_day_max_observation_utc"), station, local_date, captured)) else None
+        synoptic_max_time = prior.get("synoptic_day_max_observation_utc") if synoptic_day_max is not None else None
+        if synoptic_temp is not None and synoptic_age is not None and 0 <= synoptic_age <= 30 and observation_in_day((synoptic or {}).get("observation_utc"), station, local_date, captured):
+            if synoptic_day_max is None or synoptic_temp > synoptic_day_max:
+                synoptic_max_time = parse_time(synoptic["observation_utc"]).isoformat()
             synoptic_day_max = synoptic_temp if synoptic_day_max is None else max(synoptic_day_max, synoptic_temp)
         delta = None if awc_temp is None or nws_temp is None else round(awc_temp - nws_temp, 3)
         awc_time, nws_time = parse_time((awc or {}).get("observation_utc")), parse_time((nws or {}).get("observation_utc"))
@@ -230,7 +319,7 @@ def build_snapshot(raw: dict[str, dict[str, Any]], captured_at: str, state: dict
         comparable_deltas = [abs(value) for value in synoptic_deltas.values() if value is not None]
         synoptic_agreement = bool(synoptic_current and comparable_deltas and min(comparable_deltas) <= 0.6)
         row = {
-            "schema_version": "us_official_source_snapshot_v2",
+            "schema_version": "us_official_source_snapshot_v3",
             "captured_at_utc": captured_at,
             "station": station,
             "local_date": local_date,
@@ -240,7 +329,15 @@ def build_snapshot(raw: dict[str, dict[str, Any]], captured_at: str, state: dict
             "freshest_temp_c": freshest[1],
             "freshest_source": (freshest[2] or {}).get("source"),
             "day_max_c": day_max,
+            "day_max_observation_utc": day_max_observation_utc,
+            "day_max_first_seen_at_utc": day_max_first_seen_at_utc,
+            "day_max_source_observation_id": day_max_source_observation_id,
+            "day_max_source": day_max_source,
+            "day_max_source_temp_c": day_max_source_temp_c,
+            "day_max_first_seen_status": day_max_first_seen_status or "NO_EVIDENCE",
             "synoptic_day_max_c": synoptic_day_max,
+            "synoptic_day_max_observation_utc": synoptic_max_time,
+            "rejected_prior_day_max": {k: rejected_prior.get(k) for k in ("local_date", "day_max_c", "day_max_observation_utc")} if rejected_prior else None,
             "source_delta_c": delta,
             "synoptic_delta_c": synoptic_deltas,
             "synoptic_agreement": synoptic_agreement,
@@ -256,10 +353,18 @@ def build_snapshot(raw: dict[str, dict[str, Any]], captured_at: str, state: dict
         station_state[station] = {
             "local_date": local_date,
             "day_max_c": day_max,
+            "day_max_observation_utc": day_max_observation_utc,
+            "day_max_first_seen_at_utc": day_max_first_seen_at_utc,
+            "day_max_source_observation_id": day_max_source_observation_id,
+            "day_max_source": day_max_source,
+            "day_max_source_temp_c": day_max_source_temp_c,
+            "day_max_first_seen_status": day_max_first_seen_status or "NO_EVIDENCE",
             "synoptic_day_max_c": synoptic_day_max,
+            "synoptic_day_max_observation_utc": synoptic_max_time,
+            "rejected_prior_day_max": {k: rejected_prior.get(k) for k in ("local_date", "day_max_c", "day_max_observation_utc")} if rejected_prior else None,
             "updated_at_utc": captured_at,
         }
-    return rows, {"schema_version": 1, "updated_at_utc": captured_at, "stations": station_state}
+    return rows, {"schema_version": 2, "updated_at_utc": captured_at, "stations": station_state}
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -281,7 +386,7 @@ def append_changed(path: Path, rows: list[dict[str, Any]], state: dict[str, Any]
     signatures = state.get("signatures") if isinstance(state.get("signatures"), dict) else {}
     changed = []
     for row in rows:
-        signature = json.dumps({key: row.get(key) for key in ("local_date", "freshest_temp_c", "day_max_c", "source_delta_c", "verification_ready", "awc", "nws", "synoptic", "synoptic_day_max_c", "synoptic_agreement")}, sort_keys=True)
+        signature = json.dumps({key: row.get(key) for key in ("local_date", "freshest_temp_c", "day_max_c", "day_max_observation_utc", "day_max_first_seen_at_utc", "day_max_source_observation_id", "day_max_source", "day_max_source_temp_c", "day_max_first_seen_status", "source_delta_c", "verification_ready", "awc", "nws", "synoptic", "synoptic_day_max_c", "synoptic_agreement")}, sort_keys=True)
         if signatures.get(row["station"]) != signature:
             changed.append(row)
         signatures[row["station"]] = signature
@@ -302,12 +407,39 @@ def main() -> int:
     stations = sorted({value.upper() for value in (args.stations or STATIONS) if value.upper() in STATIONS})
     captured_at = now_utc()
     raw, errors = fetch_sources(stations, args.timeout, os.environ.get("SYNOPTIC_API_TOKEN", "").strip())
+    context_received = now_utc()
+    previous_context = read_json(args.outputs / "airport_context_receipts_v1.json")
+    # A temporary failed response must not erase first-receipt evidence.
+    next_context = {s: r for s, r in previous_context.items() if s in CONTEXT_STATIONS and isinstance(r, dict)}
+    context_rows = []
+    for station, row in raw.pop("_airport_context", {}).items():
+        observed = parse_time(row.get("observation_utc"))
+        if observed is not None:
+            # Retain the first receipt of this exact raw report across repolls.
+            identity = hashlib.sha256(str(row.get("raw_observation") or "").encode()).hexdigest()
+            received = row.get("received_at_utc") or context_received
+            previous = previous_context.get(station) or {}
+            prior_time = parse_time(previous.get("received_at_utc"))
+            if previous.get("identity") == identity and prior_time and observed <= prior_time <= parse_time(received):
+                received = previous["received_at_utc"]
+            envelope = dict(station=station, local_date=observed.astimezone(ZoneInfo(CONTEXT_STATIONS[station])).date().isoformat(),
+                airport_context=dict(row, station=station, temperature_c=row.get("temp_c"), observation_utc=observed.isoformat(), received_at_utc=received),
+                decision_influence=False, context_only=True, fetch_status="received")
+            next_context[station] = dict(identity=identity, received_at_utc=received, envelope=envelope)
+            context_rows.append(envelope)
+    present = {r["station"] for r in context_rows}
+    for station, saved in next_context.items():
+        envelope = saved.get("envelope") or {}
+        observed = parse_time((envelope.get("airport_context") or {}).get("observation_utc"))
+        if station not in present and envelope.get("station") == station and observed and 0 <= (parse_time(context_received) - observed).total_seconds() <= 7200:
+            context_rows.append(dict(envelope, fetch_status="retained_after_missing_response", last_poll_at_utc=context_received))
     source_state_path = args.outputs / "us_official_source_state.json"
     state = read_json(source_state_path)
     rows, next_state = build_snapshot(raw, captured_at, state)
     history_state = read_json(args.outputs / "us_official_source_history_state.json")
     append_changed(args.outputs / "us_official_source_history.jsonl", rows, history_state)
-    atomic(args.outputs / "us_official_source_snapshot.json", {"generated_at_utc": captured_at, "rows": rows, "errors": errors, "shadow_only": True})
+    atomic(args.outputs / "us_official_source_snapshot.json", {"generated_at_utc": captured_at, "rows": rows, "context_rows": context_rows, "errors": errors, "shadow_only": True})
+    atomic(args.outputs / "airport_context_receipts_v1.json", next_context)
     atomic(source_state_path, next_state)
     atomic(args.outputs / "us_official_source_history_state.json", history_state)
     summary = {"generated_at_utc": captured_at, "stations": len(rows), "awc_present": sum(bool(row.get("awc")) for row in rows), "nws_present": sum(bool(row.get("nws")) for row in rows), "synoptic_present": sum(bool(row.get("synoptic")) for row in rows), "synoptic_agreement": sum(bool(row.get("synoptic_agreement")) for row in rows), "observation_ready": sum(bool(row.get("observation_ready")) for row in rows), "verification_ready": sum(bool(row.get("verification_ready")) for row in rows), "errors": len(errors), "shadow_only": True, "synoptic_decision_influence": False}

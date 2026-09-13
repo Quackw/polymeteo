@@ -1,0 +1,37 @@
+{
+  "activation_boundary_utc": "2026-09-01T07:20:00+00:00",
+  "anchor_tolerance_minutes": 20,
+  "candidate_formula_version": "late_day_time_calibrated_normal_shadow_v1",
+  "confidence_status": "UNCALIBRATED",
+  "hours": {
+    "14": {
+      "delta_mean_c": -0.671875,
+      "evidence_status": "PROMISING_HISTORICAL_WALK_FORWARD",
+      "sigma_multiplier": 0.7548396019890073
+    },
+    "16": {
+      "delta_mean_c": -2.0,
+      "evidence_status": "BOUND_HIT_HISTORICAL_WALK_FORWARD",
+      "sigma_multiplier": 0.6926797554134794
+    }
+  },
+  "input_formula_version": "market_interval_exact_run_calibrated_normal_v3",
+  "schema_version": "late_day_probability_calibration_shadow_contract_v1",
+  "source_evidence": {
+    "evaluated_dates": 16,
+    "late_16_candidate_hits": 208,
+    "late_16_current_hits": 108,
+    "late_16_station_days": 336,
+    "report": "model-calibration-candidate-20260831/walk-forward/REPORT.md",
+    "training_cutoff_for_frozen_coefficients": "strictly before the earliest 2026-08-30 evaluation decision"
+  },
+  "safety": {
+    "decision_influence": false,
+    "live_changed": false,
+    "orders_sent": false,
+    "paper_only": true,
+    "risk_changed": false,
+    "shadow_only": true,
+    "telegram_sent": false
+  }
+}

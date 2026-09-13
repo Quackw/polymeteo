@@ -1,0 +1,27 @@
+{
+  "schema_version": "free_metar_paper_accounting_policy_v1",
+  "shadow_only": true,
+  "actual_orders_allowed": false,
+  "decision_influence": false,
+  "paid_api_allowed": false,
+  "paper_identity": "269bcbda3273c9671a68e1b297b7420c8af282dc19e00bbd599f6fa39eec0fd1",
+  "paper_policy_sha256": "1d4c0393b6109bf59c5eb6356c4782ec9d0342a4cf76f9d9719652d0e7ab9e6a",
+  "max_new_decisions_per_run": 192,
+  "max_new_lifecycle_records_per_run": 384,
+  "max_new_final_verifications_per_run": 64,
+  "max_stored_decisions": 60000,
+  "max_source_database_bytes": 536870912,
+  "max_database_mib": 512,
+  "max_wall_seconds": 60,
+  "max_raw_cache_bytes": 12000000,
+  "max_new_raw_bytes_per_run": 32000000,
+  "max_source_report_age_seconds": 1800,
+  "notes": [
+    "Independent accounting of exact copies from the frozen paper experiment; no new trading portfolio.",
+    "New decisions and lifecycle records are replayed once; copied source rows are checked for mutation every run.",
+    "Outcomes are read from the hourly scorer with original receipts; no new network requests.",
+    "Only own output is writable. The original paper ledger and its entry cash remain unchanged.",
+    "Existing paper balances and open-position gates are verified at their original decision clocks.",
+    "Changed source records stop publication of monetary results rather than reuse a stale successful report."
+  ]
+}

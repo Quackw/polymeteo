@@ -167,6 +167,7 @@ from project_wu_history_confirm import (
     build_market_reference_point,
     should_emit_wu_source_update_alert,
 )
+from core.pws_observation_contract_v1 import validate_pws_observation
 from core.time_oracle import ICAO_TIMEZONES, SNIPER_WINDOWS, TimeOracle
 from forecast.project_weather import round_half_up, should_use_taf_tx
 from forecast.project_forecast_engine import (
@@ -463,8 +464,6 @@ STATIONS = {
         "wind_west_range":  (250, 310),
         "wind_cold_range":  (280, 360),   # NW - cold Mediterranean winter air (wraparound at 360°)
         "uhi_correction":   0.3,          # coastal, moderate UHI
-        "pws_id":      "IISTAN64",
-        "pws_api_key": WU_API_KEY,
     },
     "LTFM": {
         "name":       "Istanbul 🇹🇷",
@@ -503,8 +502,7 @@ STATIONS = {
         "avwx_url":   "https://aviationweather.gov/api/data/metar?ids=EGLC&format=json",
         "alert_thresholds": [7.5, 8.5, 9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5],
         "polymarket_city": "london",
-        "pws_id":     "ILONDO288",   # частная станция, обновляется быстрее METAR
-        "pws_api_key": WU_API_KEY,
+        # ILONDO288 quarantined: 2026-08-31 outlier, no observations since Sep 1.
         "wind_south_range": (135, 225),
         "wind_west_range":  (255, 315),
         "wind_cold_range":  (0, 90),      # N/NE - Scandinavia/Arctic
@@ -818,7 +816,7 @@ STATIONS = {
         "name":       "Seattle / Sea-Tac 🇺🇸",
         "cmd":        "sea",
         "source":     "Weather Underground (KSEA)",
-        "source_url": "https://www.wunderground.com/history/daily/us/wa/seatac/KSEA",
+        "source_url": 'https://www.weather.gov/wrh/timeseries?site=ksea',
         "resolution_note": "🟡 Shadow-only: Polymarket Seattle resolves on WU Seattle-Tacoma/KSEA whole-degree Fahrenheit history.",
         "market_temperature_unit": "F",
         "wu_location": "KSEA:9:US",
@@ -845,7 +843,7 @@ STATIONS = {
         "name":       "Austin / Bergstrom 🇺🇸",
         "cmd":        "aus",
         "source":     "Weather Underground (KAUS)",
-        "source_url": "https://www.wunderground.com/history/daily/us/tx/austin/KAUS",
+        "source_url": 'https://www.weather.gov/wrh/timeseries?site=kaus',
         "resolution_note": "🟡 Shadow-only: Polymarket Austin resolves on WU Austin-Bergstrom/KAUS whole-degree Fahrenheit history.",
         "market_temperature_unit": "F",
         "wu_location": "KAUS:9:US",
@@ -899,7 +897,7 @@ STATIONS = {
         "name":       "Atlanta / Hartsfield-Jackson 🇺🇸",
         "cmd":        "atl",
         "source":     "Weather Underground (KATL)",
-        "source_url": "https://www.wunderground.com/history/daily/us/ga/atlanta/KATL",
+        "source_url": 'https://www.weather.gov/wrh/timeseries?site=katl',
         "resolution_note": "🟡 Shadow-only: Polymarket Atlanta resolves on WU Atlanta Hartsfield-Jackson/KATL whole-degree Fahrenheit history.",
         "market_temperature_unit": "F",
         "wu_location": "KATL:9:US",
@@ -926,7 +924,7 @@ STATIONS = {
         "name":       "Houston / Hobby 🇺🇸",
         "cmd":        "hou",
         "source":     "Weather Underground (KHOU)",
-        "source_url": "https://www.wunderground.com/history/daily/us/tx/houston/KHOU",
+        "source_url": 'https://www.weather.gov/wrh/timeseries?site=khou',
         "resolution_note": "🟡 Shadow-only: Polymarket Houston resolves on WU Houston Hobby/KHOU whole-degree Fahrenheit history.",
         "market_temperature_unit": "F",
         "wu_location": "KHOU:9:US",
@@ -953,7 +951,7 @@ STATIONS = {
         "name":       "Chicago / O'Hare 🇺🇸",
         "cmd":        "chi",
         "source":     "Weather Underground (KORD)",
-        "source_url": "https://www.wunderground.com/history/daily/us/il/chicago/KORD",
+        "source_url": 'https://www.weather.gov/wrh/timeseries?site=kord',
         "resolution_note": "🟡 Shadow-only: Polymarket Chicago resolves on WU Chicago O'Hare/KORD whole-degree Fahrenheit history.",
         "market_temperature_unit": "F",
         "wu_location": "KORD:9:US",
@@ -1099,7 +1097,7 @@ STATIONS = {
         "name":       "Amsterdam 🇳🇱",
         "cmd":        "ams",
         "source":     "Weather Underground (EHAM)",
-        "source_url": "https://www.wunderground.com/history/daily/nl/schiphol/EHAM",
+        "source_url": 'https://www.weather.gov/wrh/timeseries?site=eham',
         "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / EHAM",
         "wu_location": "EHAM:9:NL",
         "wu_api_key":  WU_API_KEY,
@@ -1165,7 +1163,7 @@ STATIONS = {
         "name":       "Helsinki 🇫🇮",
         "cmd":        "hel",
         "source":     "Weather Underground (EFHK)",
-        "source_url": "https://www.wunderground.com/history/daily/fi/vantaa/EFHK",
+        "source_url": 'https://www.weather.gov/wrh/timeseries?site=efhk',
         "resolution_note": "✅ Источник резолюции: финализированный Weather Underground daily history / EFHK",
         "wu_location": "EFHK:9:FI",
         "wu_api_key":  WU_API_KEY,
@@ -1213,7 +1211,7 @@ STATIONS = {
         "name":       "Singapore 🇸🇬",
         "cmd":        "sin",
         "source":     "Weather Underground (WSSS)",
-        "source_url": "https://www.wunderground.com/history/daily/sg/singapore/WSSS",
+        "source_url": 'https://www.weather.gov/wrh/timeseries?site=wsss',
         "resolution_note": "🟡 Shadow-only: Singapore/WSSS onboarded for equatorial convection and humidity-cap learning; trade alerts remain gated.",
         "wu_location": "WSSS:9:SG",
         "wu_api_key":  WU_API_KEY,
@@ -2820,6 +2818,7 @@ def save_day_state():
                         "last_day_state_info": state[icao].get("last_day_state_info"),
                         "last_time_of_day_info": state[icao].get("last_time_of_day_info"),
                         "last_source_qc_info": source_qc_info,
+                        "last_pws_validation": state[icao].get("last_pws_validation"),
                         "last_source_reliability_info": state[icao].get("last_source_reliability_info"),
                         "last_max_alert_time": state[icao].get("last_max_alert_time", 0),
                         "last_max_alert_key": state[icao].get("last_max_alert_key"),
@@ -9856,44 +9855,58 @@ def maybe_refresh_odds_in_background(icao, max_age_sec=20 * 60):
     threading.Thread(target=worker, daemon=True).start()
 
 def fetch_pws(icao):
-    """Тянет данные с частной PWS станции (Wunderground) если прописана в конфиге."""
-    cfg     = STATIONS[icao]
-    pws_id  = cfg.get("pws_id")
-    api_key = cfg.get("pws_api_key")
+    """Fetch only a fresh, identity-checked PWS near the configured airport."""
+    cfg = STATIONS[icao]
+    pws_id, api_key = cfg.get("pws_id"), cfg.get("pws_api_key")
+    # A failed new attempt must not reuse the previous temperature as success.
+    state[icao]["pws_temp"] = None
+    state[icao]["pws_time"] = None
+    state[icao]["last_pws_validation"] = {"status": "REJECTED", "reason": "fetch_failed"}
     if not pws_id or not api_key:
-        return
+        state[icao]["last_pws_validation"] = {"status": "DISABLED", "reason": "not_configured"}
+        return False
     url = (f"https://api.weather.com/v2/pws/observations/current"
            f"?stationId={pws_id}&format=json&units=m&apiKey={api_key}")
-    raw = fetch(
-        url,
-        timeout=MINUTE_CYCLE_FETCH_TIMEOUT_SEC,
-        retries=MINUTE_CYCLE_FETCH_RETRIES,
-        retry_delay=0,
-        source="WeatherComCurrent",
-    )
+    raw = fetch(url, timeout=MINUTE_CYCLE_FETCH_TIMEOUT_SEC,
+                retries=MINUTE_CYCLE_FETCH_RETRIES, retry_delay=0, source="WeatherComCurrent")
     if not raw:
-        return
+        return False
     try:
         obs = json.loads(raw)["observations"][0]
-        t   = obs["metric"]["temp"]
-        ts  = obs.get("obsTimeUtc", "")
-        state[icao]["pws_temp"]    = float(t)
-        state[icao]["pws_time"]    = ts
-        print(f"  📡 PWS {pws_id}: {t}°C ({ts[11:16]} UTC)")
-    except Exception as e:
-        print(f"  [PWS {icao}] {e}")
+        validation = validate_pws_observation(
+            obs, station_id=pws_id, airport_lat=cfg["lat"], airport_lon=cfg["lon"],
+            now=datetime.now(timezone.utc),
+            max_distance_km=float(cfg.get("pws_max_distance_km", 50.0)),
+        )
+        state[icao]["last_pws_validation"] = validation
+        if validation["status"] != "ACCEPTED":
+            print(f"  [PWS {icao}] {validation['reason']}")
+            return False
+        state[icao]["pws_temp"] = validation["temperature_c"]
+        state[icao]["pws_time"] = validation["observed_at_utc"]
+        return True
+    except (KeyError, IndexError, TypeError, ValueError):
+        state[icao]["last_pws_validation"] = {"status": "REJECTED", "reason": "invalid_response"}
+        return False
 
 def fetch_all_pws():
     if not PWS_ENABLED:
         set_source_mode(bot_state, "pws", mode="disabled", detail="POLYMETEO_PWS_ENABLED=false")
         return
+    if not any(cfg.get("pws_id") for cfg in STATIONS.values()):
+        for station in state.values():
+            station["pws_temp"] = None
+            station["pws_time"] = None
+        set_source_mode(bot_state, "pws", mode="disabled", detail="no approved PWS stations; source audit quarantine")
+        save_day_state()
+        return
+    set_source_mode(bot_state, "pws", mode="active", detail="approved station roster")
     mark_source_attempt(bot_state, "pws", detail="fetch_all_pws")
     success_cities = []
     failed_cities = []
     for icao in STATIONS:
         if STATIONS[icao].get("pws_id"):
-            fetch_pws(icao)
-            if state[icao].get("pws_temp") is not None:
+            if fetch_pws(icao):
                 success_cities.append(icao)
             else:
                 failed_cities.append(icao)
