@@ -6,6 +6,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+from contextlib import closing
 import subprocess
 import sys
 
@@ -21,13 +22,20 @@ def main():
     folder=ROOT/'outputs'/datetime.now(timezone.utc).strftime('remaining_day_refresh_%Y%m%dT%H%M%SZ')
     folder.mkdir()
     code='''import gzip,json,sqlite3,sys
+from pathlib import Path
+from contextlib import closing
 from datetime import datetime,timezone
 db=sqlite3.connect('file:/opt/weather-hunt/state/server68/outputs/atomic_probability_passport/hourly_context_v1/evidence.sqlite?mode=ro',uri=True,timeout=3)
 db.execute('begin')
 curves={sha:json.loads(gzip.decompress(body)) for sha,body in db.execute('select sha,body from curves')}
 runs=[dict(id=rid,received=received,report=json.loads(gzip.decompress(body))) for rid,received,body in db.execute('select id,received,body from runs order by received')]
 db.close()
-sys.stdout.buffer.write(gzip.compress(json.dumps(dict(curves=curves,runs=runs,captured_at=datetime.now(timezone.utc).isoformat())).encode(),compresslevel=1,mtime=0))
+journal=[]
+journal_path=Path('/opt/weather-hunt/state/server68/outputs/airport_observation_journal_v1/observations.sqlite')
+if journal_path.exists() and runs:
+    with closing(sqlite3.connect('file:'+str(journal_path)+'?mode=ro',uri=True,timeout=3)) as history:
+        journal=[json.loads(body) for body, in history.execute('SELECT body FROM observations WHERE observed >= ? AND received <= ? ORDER BY observed,id', (runs[0]['received'][:10],runs[-1]['received']))]
+sys.stdout.buffer.write(gzip.compress(json.dumps(dict(curves=curves,runs=runs,observation_journal=journal,captured_at=datetime.now(timezone.utc).isoformat())).encode(),compresslevel=1,mtime=0))
 '''
     if args.archive:
         packed=args.archive.read_bytes()
@@ -44,7 +52,8 @@ sys.stdout.buffer.write(gzip.compress(json.dumps(dict(curves=curves,runs=runs,ca
     receipt.update(captured_at=data['captured_at'],archive_sha256=hashlib.sha256(packed).hexdigest(),
         code_hashes={str(p.relative_to(ROOT)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (
             ROOT/'scripts/research/replay_remaining_heating.py',ROOT/'scripts/research/paired_heating_audit.py',
-            ROOT/'core/remaining_heating_state_v1.py',ROOT/'core/remaining_heating_score_v1.py')})
+            ROOT/'core/remaining_heating_state_v1.py',ROOT/'core/remaining_heating_score_v1.py',
+            ROOT/'core/airport_observation_journal_v1.py')})
     (folder/'receipt.json').write_text(json.dumps(receipt,indent=2))
     print(json.dumps({'folder':str(folder),'receipt':receipt,'metrics':paired['metrics']},indent=2))
 

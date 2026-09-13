@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import re
+import sqlite3
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -437,12 +438,22 @@ def main() -> int:
     state = read_json(source_state_path)
     rows, next_state = build_snapshot(raw, captured_at, state)
     history_state = read_json(args.outputs / "us_official_source_history_state.json")
+    # Preserve late previous-day reports independently of the current market snapshot.
+    from core.airport_observation_journal_v1 import append as append_airport_history
+    try:
+        context_history = append_airport_history(
+            args.outputs / "airport_observation_journal_v1" / "observations.sqlite",
+            context_rows, CONTEXT_STATIONS, context_received)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        context_history = {"status": "ERROR", "error_type": type(exc).__name__}
+        errors['airport_observation_journal_v1'] = type(exc).__name__
     append_changed(args.outputs / "us_official_source_history.jsonl", rows, history_state)
     atomic(args.outputs / "us_official_source_snapshot.json", {"generated_at_utc": captured_at, "rows": rows, "context_rows": context_rows, "errors": errors, "shadow_only": True})
     atomic(args.outputs / "airport_context_receipts_v1.json", next_context)
     atomic(source_state_path, next_state)
     atomic(args.outputs / "us_official_source_history_state.json", history_state)
     summary = {"generated_at_utc": captured_at, "stations": len(rows), "awc_present": sum(bool(row.get("awc")) for row in rows), "nws_present": sum(bool(row.get("nws")) for row in rows), "synoptic_present": sum(bool(row.get("synoptic")) for row in rows), "synoptic_agreement": sum(bool(row.get("synoptic_agreement")) for row in rows), "observation_ready": sum(bool(row.get("observation_ready")) for row in rows), "verification_ready": sum(bool(row.get("verification_ready")) for row in rows), "errors": len(errors), "shadow_only": True, "synoptic_decision_influence": False}
+    summary['context_history'] = context_history
     print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
     return 0
 

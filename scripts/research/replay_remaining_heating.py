@@ -12,6 +12,14 @@ P=Path(__file__).resolve().parent
 def run(data):
     observations=defaultdict(list);predictions=[];refusals=Counter()
     now=max(r['report']['generated_at_utc'] for r in data['runs'])
+    from core.airport_observation_journal_v1 import validate_saved
+    journal_accepted = 0
+    for row in data.get('observation_journal', []):
+        if validate_saved(row, ZONES, now):
+            observations[(row['station'], row['local_date'])].append(row)
+            journal_accepted += 1
+        else:
+            refusals['JOURNAL_OBSERVATION_INVALID'] += 1
     for run in data['runs']:
         report=run['report'];cut=report['generated_at_utc']
         for e in report['events']:
@@ -46,6 +54,7 @@ def run(data):
                 data['curves'][p['curve_sha256']]['curve'],now)) for p in predictions]
     return scored,dict(archive_start=data['runs'][0]['received'],archive_end=now,
         curve_count=len(data['curves']),replayed=len(scored),refusals=dict(refusals),
+        journal_label_observations=journal_accepted,
         interpretation='FORMULA_REPLAY_NOT_RAW_OBSERVATION_AUTHORITY_PROOF',
         calibration_fitted=False,decision_influence=False)
 
