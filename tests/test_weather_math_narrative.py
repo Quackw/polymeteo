@@ -20,15 +20,20 @@ from forecast.project_airport_live import summarize_airport_live_status
 from forecast.project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan
 from forecast.project_early_warning import compute_early_warning
 from forecast.project_nowcast import compute_nowcast_risk
-from forecast.project_upstream_metar import analyze_upstream_metar, angular_distance_deg, bearing_deg
+from forecast.physics_signals import (
+    analyze_upstream_metar,
+    angular_distance_deg,
+    bearing_deg,
+    build_temperature_trajectory,
+    compute_weather_regime,
+    get_satellite_radiation_hour,
+    summarize_satellite_heating,
+)
 from analysis.project_post_analysis import explain_boundary_day, explain_forecast_day, summarize_recent_boundary_days
 from analysis.project_performance import summarize_network_performance, summarize_station_performance
 from evidence.project_station_consensus import compute_station_consensus
 from forecast.project_taf import parse_taf, parse_taf_precip_probability
 from forecast.project_forecast_data import get_daily_forecast, get_forecast_at_local_hour, get_forecast_hour
-from forecast.project_regimes import compute_weather_regime
-from forecast.project_satellite import get_satellite_radiation_hour, summarize_satellite_heating
-from forecast.project_temperature_trajectory import build_temperature_trajectory
 from forecast.project_forecast_safety import audit_forecast_safety, format_safety_lines
 from core.project_explanations import build_today_expert_lines, build_tomorrow_expert_lines, build_tomorrow_key_factors
 from core.project_explanations import (
