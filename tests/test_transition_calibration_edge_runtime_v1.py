@@ -72,7 +72,7 @@ def test_runtime_projection_is_idempotent_read_only_and_waits_for_second_canary(
     config = tmp_path / "edge.json"
     config.write_text(json.dumps({
         "contract_version": "edge-v1", "research_quantity_shares": "6",
-        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999",
+        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999999",
         "fee_contract": {"status": "UNKNOWN"},
     }))
     boundary = tmp_path / "boundary.json"
@@ -120,7 +120,7 @@ def test_waiting_receipt_can_advance_append_only_to_accepted_after_market_arrive
     config = tmp_path / "edge.json"
     config.write_text(json.dumps({
         "contract_version": "edge-v1", "research_quantity_shares": "6",
-        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999",
+        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999999",
         "fee_contract": {"status": "UNKNOWN"},
     }))
     boundary = tmp_path / "boundary.json"
@@ -155,7 +155,7 @@ def test_stable_atomic_bundle_is_not_reopened_on_idempotent_run(tmp_path, monkey
     config = tmp_path / "edge.json"
     config.write_text(json.dumps({
         "contract_version": "edge-v1", "research_quantity_shares": "6",
-        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999",
+        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999999",
         "fee_contract": {"status": "UNKNOWN"},
     }))
     boundary = tmp_path / "boundary.json"
@@ -196,7 +196,7 @@ def test_rejected_probability_receipt_keeps_exact_atomic_book_latency_clocks(tmp
     config = tmp_path / "edge.json"
     config.write_text(json.dumps({
         "contract_version": "edge-v1", "research_quantity_shares": "6",
-        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999",
+        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999999",
         "fee_contract": {"status": "UNKNOWN"},
     }))
     boundary = tmp_path / "boundary.json"
@@ -258,7 +258,7 @@ def test_later_market_journal_is_never_fallback_for_atomic_mismatch(tmp_path):
     config = tmp_path / "edge.json"
     config.write_text(json.dumps({
         "contract_version": "edge-v1", "research_quantity_shares": "6",
-        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999",
+        "max_market_latency_seconds": "300", "max_transition_to_ready_seconds": "999999999",
         "fee_contract": {"status": "UNKNOWN"},
     }))
     boundary = tmp_path / "boundary.json"

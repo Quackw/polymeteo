@@ -128,14 +128,14 @@ class BotCharacterizationShadowTradeTests(BotCharacterizationTestBase, unittest.
         try:
             changed = pm.ensure_station_day_state_current(
                 "LLBG",
-                now_utc=datetime(2026, 5, 1, 21, 30, tzinfo=timezone.utc),
+                now_utc=datetime(2026, 5, 1, 22, 30, tzinfo=timezone.utc),
             )
             self.assertTrue(changed)
             self.assertEqual(pm.state["LLBG"]["day_state_date"], "2026-05-02")
             self.assertIsNone(pm.state["LLBG"]["day_max"])
             self.assertEqual(pm.state["EGLC"]["day_state_date"], "2026-05-01")
             self.assertEqual(pm.state["EGLC"]["day_max"], 99.0)
-            self.assertEqual(pm.station_local_dt("EGLC", datetime(2026, 5, 1, 21, 30, tzinfo=timezone.utc)).date().isoformat(), "2026-05-01")
+            self.assertEqual(pm.station_local_dt("EGLC", datetime(2026, 5, 1, 22, 30, tzinfo=timezone.utc)).date().isoformat(), "2026-05-01")
         finally:
             if original_llbg is None:
                 pm.state.pop("LLBG", None)
