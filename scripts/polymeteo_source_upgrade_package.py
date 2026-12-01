@@ -79,13 +79,13 @@ from analysis.project_operational_maturity import (
     build_stage_progress_rows,
     render_evidence_maturity_roadmap,
 )
-from gates.project_threshold_policy import build_threshold_positioning_outputs
+from analysis.project_threshold_policy import build_threshold_positioning_outputs
 from gates.project_shadow_action_guardrails import build_guardrail_outputs
 from research.project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
 from research.project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
-from market.project_market_repricing import build_market_repricing_outputs
+from analysis.project_market_repricing import build_market_repricing_outputs
 from analysis.project_signal_quality import build_signal_quality_outputs
-from market.project_market_edge_study import build_market_edge_study_outputs
+from analysis.project_market_edge_study import build_market_edge_study_outputs
 from analysis.project_nightly_decision import build_nightly_decision_outputs
 from monitoring.project_monitoring import write_nightly_monitoring_outputs
 from analysis.project_shadow_challenger import build_shadow_challenger_outputs
@@ -147,7 +147,7 @@ from analysis.project_active_trading_watchlist import (
     write_active_trading_action_plan_csv,
     write_active_trading_truth_alignment_csv,
 )
-from gates.project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
+from analysis.project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
 from analysis.project_backtest_operations import build_backtest_operations_outputs
 from analysis.project_city_promotion_engine import build_city_promotion_outputs
 from analysis.project_operator_dashboard import build_operator_dashboard_outputs

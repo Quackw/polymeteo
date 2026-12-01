@@ -10,7 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence
 
-from market.market_repricing_core import (
+from analysis.market_repricing_core import (
     UTC,
     DayAnalysis,
     build_scenario_tags,

@@ -28,7 +28,7 @@ def _iso_or_blank(value: Optional[datetime]) -> str:
 
 
 def _parse_utc(value: object) -> Optional[datetime]:
-    from market.project_market_repricing import parse_utc
+    from analysis.project_market_repricing import parse_utc
 
     return parse_utc(value)
 
@@ -223,7 +223,7 @@ def build_fix_next_transition_diagnostic(city_row: Dict[str, object]) -> Dict[st
 
 
 def build_fix_next_city_rows(repo_root: Path, trade_feed_payload: Dict[str, object]) -> List[Dict[str, object]]:
-    from market.project_market_repricing import analyze_local_day, load_backtest_rows
+    from analysis.project_market_repricing import analyze_local_day, load_backtest_rows
 
     city_rows = {
         str(row.get("icao") or ""): dict(row)

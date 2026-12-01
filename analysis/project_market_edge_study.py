@@ -10,7 +10,7 @@ from pathlib import Path
 from statistics import median
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
-from market.project_market_repricing import DayAnalysis, analyze_local_day, load_backtest_rows, market_state_from_row, safe_float
+from analysis.project_market_repricing import DayAnalysis, analyze_local_day, load_backtest_rows, market_state_from_row, safe_float
 from trading.project_trading import contract_anchor_temperature
 
 
@@ -132,7 +132,7 @@ def _extract_signal_market_windows(
     for signal in signal_events:
         signal_ts = signal["timestamp_utc"]
         signal_dt = None
-        from market.project_market_repricing import parse_utc  # local import to avoid cycle in type checker
+        from analysis.project_market_repricing import parse_utc  # local import to avoid cycle in type checker
 
         signal_dt = parse_utc(signal_ts)  # type: ignore[arg-type]
         if signal_dt is None:

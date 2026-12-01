@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from forecast.project_historical_hint import build_historical_hint_rows
-from market.project_market_repricing import analyze_local_day, load_backtest_rows, parse_utc
+from analysis.project_market_repricing import analyze_local_day, load_backtest_rows, parse_utc
 from forecast.project_model_signal import build_model_signal_rows
 from forecast.project_range_hint import build_range_hint_rows
 from evidence.project_source_reliability import (
