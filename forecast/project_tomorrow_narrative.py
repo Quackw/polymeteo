@@ -10,15 +10,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
-from forecast.project_atmosphere_emoji import (
+from forecast.scene_narrative import (
     ATMOSPHERE_EMOJI,
+    build_tomorrow_scene_marker,
     force_emoji,
     prefix_signal,
     tension_emoji,
     tomorrow_motion_emoji,
     tomorrow_scene_emoji,
 )
-from forecast.project_scene_markers import build_tomorrow_scene_marker
 
 
 TRADING_TOMORROW_CITY_KEYS = ("LTAC", "UUWW", "LTFM", "LLBG", "EGLC")

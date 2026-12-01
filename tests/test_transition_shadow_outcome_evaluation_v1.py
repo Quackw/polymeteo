@@ -1,4 +1,4 @@
-from core.transition_shadow_outcome_evaluation_v1 import evaluate_shadow_outcome
+from analysis.transition_shadow_outcome_evaluation_v1 import evaluate_shadow_outcome
 from tests.test_transition_outcome_labels_v2 import passport, row
 
 

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.transition_calibration_frozen_report_v1 import build_frozen_checkpoint
+from analysis.transition_calibration_frozen_report_v1 import build_frozen_checkpoint
 
 
 def read_json(path: Path) -> dict:

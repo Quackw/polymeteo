@@ -15,21 +15,30 @@ from forecast.project_forecast_engine import (
     describe_precip_penalty,
 )
 from forecast.project_confidence import compute_forecast_confidence
-from forecast.project_anomalies import compute_temperature_anomaly
-from forecast.project_airport_live import summarize_airport_live_status
-from forecast.project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan
-from forecast.project_early_warning import compute_early_warning
+from forecast.safety_signals import audit_forecast_safety, compute_early_warning, compute_temperature_anomaly, format_safety_lines
+from forecast.airport_observations import (
+    build_taf_timeline,
+    get_daily_forecast,
+    get_forecast_at_local_hour,
+    get_forecast_hour,
+    summarize_airport_live_status,
+    summarize_airport_observation,
+    summarize_taf_airport_plan,
+)
 from forecast.project_nowcast import compute_nowcast_risk
-from forecast.project_upstream_metar import analyze_upstream_metar, angular_distance_deg, bearing_deg
+from forecast.physics_signals import (
+    analyze_upstream_metar,
+    angular_distance_deg,
+    bearing_deg,
+    build_temperature_trajectory,
+    compute_weather_regime,
+    get_satellite_radiation_hour,
+    summarize_satellite_heating,
+)
 from analysis.project_post_analysis import explain_boundary_day, explain_forecast_day, summarize_recent_boundary_days
 from analysis.project_performance import summarize_network_performance, summarize_station_performance
 from evidence.project_station_consensus import compute_station_consensus
 from forecast.project_taf import parse_taf, parse_taf_precip_probability
-from forecast.project_forecast_data import get_daily_forecast, get_forecast_at_local_hour, get_forecast_hour
-from forecast.project_regimes import compute_weather_regime
-from forecast.project_satellite import get_satellite_radiation_hour, summarize_satellite_heating
-from forecast.project_temperature_trajectory import build_temperature_trajectory
-from forecast.project_forecast_safety import audit_forecast_safety, format_safety_lines
 from core.project_explanations import build_today_expert_lines, build_tomorrow_expert_lines, build_tomorrow_key_factors
 from core.project_explanations import (
     build_compact_expert_signal,
@@ -300,21 +309,21 @@ class WeatherMathNarrativeTests(unittest.TestCase):
         self.assertEqual(daily["tmax_model"], 18.0)
         self.assertEqual(daily["precip_prob"], 70)
 
-        import forecast.project_forecast_data as project_forecast_data
-        original_datetime = project_forecast_data.datetime
+        import forecast.airport_observations as airport_observations
+        original_datetime = airport_observations.datetime
 
         class FakeDatetime:
             @staticmethod
             def now(tz=None):
                 return __import__("datetime").datetime(2026, 4, 9, 12, 0, tzinfo=__import__("datetime").timezone.utc)
 
-        project_forecast_data.datetime = FakeDatetime
+        airport_observations.datetime = FakeDatetime
         try:
             hour_now = get_forecast_hour(forecast_full, utc_offset=0, day=0)
             hour_tomorrow = get_forecast_hour(forecast_full, utc_offset=0, day=1)
             exact = get_forecast_at_local_hour(forecast_full, utc_offset=0, local_hour=12, day=1)
         finally:
-            project_forecast_data.datetime = original_datetime
+            airport_observations.datetime = original_datetime
 
         self.assertEqual(hour_now["humidity"], 50)
         self.assertEqual(hour_tomorrow["humidity"], 60)

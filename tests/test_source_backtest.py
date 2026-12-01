@@ -1,6 +1,6 @@
 import unittest
 
-from evidence.project_source_backtest import run_source_backtest_suite
+from analysis.project_source_backtest import run_source_backtest_suite
 
 
 class SourceBacktestTests(unittest.TestCase):

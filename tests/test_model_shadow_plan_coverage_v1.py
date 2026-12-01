@@ -1,4 +1,4 @@
-from core.model_shadow_plan_coverage_v1 import audit_model_plan_coverage
+from analysis.model_shadow_plan_coverage_v1 import audit_model_plan_coverage
 
 
 def test_mpmg_omission_is_visible_and_never_defaulted() -> None:

@@ -1,6 +1,6 @@
 import unittest
 
-from evidence.project_settlement_passports import (
+from analysis.project_settlement_passports import (
     build_settlement_passport_rows,
     classify_passport_readiness,
     settlement_station_from_config,

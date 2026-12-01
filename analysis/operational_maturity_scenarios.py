@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from typing import Dict, List, Sequence
 
-from evidence.operational_maturity_activation import _live_rows
-from evidence.operational_maturity_markdown import render_table
+from analysis.operational_maturity_activation import _live_rows
+from analysis.operational_maturity_markdown import render_table
 
 
 def _latest_by_city(rows: Sequence[Dict]) -> Dict[str, Dict]:

@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Mapping, Sequence
 
-from evidence.project_operational_maturity import (
+from analysis.project_operational_maturity import (
     build_nightly_artifact_integrity_rows,
     render_nightly_package_run_report,
 )

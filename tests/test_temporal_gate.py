@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from unittest.mock import patch
 
 from core.time_oracle import TimeOracle
-from gates.project_threshold_policy import temporal_trading_window_open
+from analysis.project_threshold_policy import temporal_trading_window_open
 
 
 class TemporalGateTimeTravelTests(unittest.TestCase):

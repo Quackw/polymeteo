@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, List, Sequence
 
-from evidence.operational_maturity_activation import (
+from analysis.operational_maturity_activation import (
     ACTIVATION_THRESHOLDS,
     P0_CITIES,
     _live_rows,
@@ -11,8 +11,8 @@ from evidence.operational_maturity_activation import (
     _usable_live_rows,
     build_confidence_activation_readiness,
 )
-from evidence.operational_maturity_markdown import _metric, _pct, render_table
-from evidence.operational_maturity_scenarios import (
+from analysis.operational_maturity_markdown import _metric, _pct, render_table
+from analysis.operational_maturity_scenarios import (
     _latest_by_city,
     build_source_stress_rows,
     build_verification_scenario_rows,

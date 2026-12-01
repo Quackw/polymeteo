@@ -1,18 +1,174 @@
+"""ARCH_TAG: live-support
+ARCH_ROLE: Presentation-only weather card narrative, scene markers, and emoji signals.
+
+Narrative elements are presentation-only hints. They must not change weather truth,
+max logic, settlement logic, alert routing, or market decisions.
+"""
+
 from __future__ import annotations
 
-# ARCH_TAG: live
-# ARCH_ROLE: Support-only atmospheric narrative layer for Telegram weather cards.
+from typing import Any, Dict, Optional
 
-from typing import Any, Dict
 
-from forecast.project_atmosphere_emoji import (
-    driver_emoji,
-    meaning_emoji,
-    prefix_signal,
-    tension_emoji,
-    today_motion_emoji,
-    today_scene_emoji,
-)
+# ---------------------------------------------------------------------------
+# Atmosphere emoji helpers
+# ---------------------------------------------------------------------------
+
+
+ATMOSPHERE_EMOJI = {
+    "morning": "🌅",
+    "clean_warm": "🔆",
+    "muted": "⛅",
+    "cloud_cap": "☁️",
+    "heavy": "🌫️",
+    "fade": "💤",
+    "up": "⬆️",
+    "down": "⬇️",
+    "flat": "↔️",
+    "hold": "⚖️",
+    "wind": "💨",
+    "moisture": "💧",
+    "humid": "💦",
+    "marine": "🌊",
+    "support": "📌",
+    "market_hit": "🎯",
+    "risk": "⚠️",
+    "market": "💹",
+    "ok": "✅",
+    "weak": "❌",
+    "spike": "🔥",
+}
+
+_KNOWN_PREFIXES = tuple(sorted(set(ATMOSPHERE_EMOJI.values()), key=len, reverse=True))
+
+
+def prefix_signal(text: str, emoji: Optional[str]) -> str:
+    """Prefix text with one stable emoji unless it already has one."""
+    cleaned = str(text or "").strip()
+    if not cleaned or not emoji:
+        return cleaned
+    if cleaned.startswith(_KNOWN_PREFIXES):
+        return cleaned
+    return f"{emoji} {cleaned}"
+
+
+def today_scene_emoji(regime: str, growth: str, truth_mode: str) -> str:
+    if truth_mode == "source_mismatch":
+        return ATMOSPHERE_EMOJI["risk"]
+    if regime in {"closeout"} or growth == "post_peak":
+        return ATMOSPHERE_EMOJI["fade"]
+    if regime in {"wet_suppressed"}:
+        return ATMOSPHERE_EMOJI["heavy"]
+    if regime in {"cloud_suppressed"}:
+        return ATMOSPHERE_EMOJI["cloud_cap"]
+    if regime in {"near_cap"} or growth == "near_cap":
+        return ATMOSPHERE_EMOJI["hold"]
+    if regime in {"clean_strong"} or growth == "working":
+        return ATMOSPHERE_EMOJI["clean_warm"]
+    if regime in {"wind_limited", "mixed"} or growth == "mixed":
+        return ATMOSPHERE_EMOJI["muted"]
+    return ATMOSPHERE_EMOJI["hold"]
+
+
+def today_motion_emoji(growth: str, trend: Optional[float] = None) -> str:
+    if growth == "working":
+        return ATMOSPHERE_EMOJI["up"]
+    if growth in {"post_peak", "suppressed"}:
+        return ATMOSPHERE_EMOJI["down"]
+    if growth in {"near_cap", "possible", "flat"}:
+        return ATMOSPHERE_EMOJI["flat"]
+    if growth in {"mixed", "uncertain"}:
+        return ATMOSPHERE_EMOJI["hold"]
+    if trend is not None and trend > 0.2:
+        return ATMOSPHERE_EMOJI["up"]
+    return ATMOSPHERE_EMOJI["flat"]
+
+
+def driver_emoji(text: str) -> str:
+    lowered = str(text or "").lower()
+    if any(token in lowered for token in ("солн", "сух", "прогрев", "тепл")):
+        return ATMOSPHERE_EMOJI["clean_warm"]
+    if "вет" in lowered:
+        return ATMOSPHERE_EMOJI["wind"]
+    if any(token in lowered for token in ("мор", "бриз")):
+        return ATMOSPHERE_EMOJI["marine"]
+    if any(token in lowered for token in ("влаж", "рос", "дефиц")):
+        return ATMOSPHERE_EMOJI["moisture"]
+    if "облак" in lowered:
+        return ATMOSPHERE_EMOJI["muted"]
+    return ATMOSPHERE_EMOJI["hold"]
+
+
+def tension_emoji(text: str, truth_mode: str = "") -> str:
+    lowered = str(text or "").lower()
+    if truth_mode == "source_mismatch" or any(token in lowered for token in ("mismatch", "риск", "нельзя", "расход")):
+        return ATMOSPHERE_EMOJI["risk"]
+    if any(token in lowered for token in ("тормоз", "пик", "потол", "облак", "ветер", "нехват")):
+        return ATMOSPHERE_EMOJI["risk"]
+    return ATMOSPHERE_EMOJI["hold"]
+
+
+def meaning_emoji(truth_mode: str) -> str:
+    if truth_mode == "market_confirmed":
+        return ATMOSPHERE_EMOJI["support"]
+    if truth_mode == "pending_confirmation":
+        return ATMOSPHERE_EMOJI["hold"]
+    if truth_mode == "source_mismatch":
+        return ATMOSPHERE_EMOJI["risk"]
+    if truth_mode == "proxy_only":
+        return ATMOSPHERE_EMOJI["hold"]
+    return ATMOSPHERE_EMOJI["support"]
+
+
+def tomorrow_scene_emoji(scenario: str) -> str:
+    return {
+        "clean_warming_day": ATMOSPHERE_EMOJI["clean_warm"],
+        "capped_day": ATMOSPHERE_EMOJI["muted"],
+        "late_release_day": ATMOSPHERE_EMOJI["morning"],
+        "plateau_day": ATMOSPHERE_EMOJI["hold"],
+        "risky_spike_day": ATMOSPHERE_EMOJI["spike"],
+        "heavy_humid_day": ATMOSPHERE_EMOJI["heavy"],
+        "uncertain_day": ATMOSPHERE_EMOJI["risk"],
+    }.get(str(scenario or ""), ATMOSPHERE_EMOJI["hold"])
+
+
+def tomorrow_motion_emoji(scenario: str) -> str:
+    return {
+        "clean_warming_day": ATMOSPHERE_EMOJI["up"],
+        "late_release_day": ATMOSPHERE_EMOJI["up"],
+        "risky_spike_day": ATMOSPHERE_EMOJI["risk"],
+        "capped_day": ATMOSPHERE_EMOJI["flat"],
+        "heavy_humid_day": ATMOSPHERE_EMOJI["flat"],
+        "plateau_day": ATMOSPHERE_EMOJI["flat"],
+        "uncertain_day": ATMOSPHERE_EMOJI["hold"],
+    }.get(str(scenario or ""), ATMOSPHERE_EMOJI["flat"])
+
+
+def force_emoji(kind: str, text: str = "") -> str:
+    lowered = str(text or "").lower()
+    if kind == "cloud":
+        if any(token in lowered for token in ("почти открыто", "проходит", "окно")):
+            return ATMOSPHERE_EMOJI["muted"]
+        return ATMOSPHERE_EMOJI["cloud_cap"]
+    if kind == "wind":
+        if any(token in lowered for token in ("мор", "бриз")):
+            return ATMOSPHERE_EMOJI["marine"]
+        return ATMOSPHERE_EMOJI["wind"]
+    if kind == "moisture":
+        if any(token in lowered for token in ("вязк", "влаж", "мокр")):
+            return ATMOSPHERE_EMOJI["humid"]
+        return ATMOSPHERE_EMOJI["moisture"]
+    if kind == "market":
+        return ATMOSPHERE_EMOJI["market"]
+    return ATMOSPHERE_EMOJI["hold"]
+
+
+# ---------------------------------------------------------------------------
+# Shared helpers & compact scene markers
+# ---------------------------------------------------------------------------
+
+
+TRADING_SCENE_CITIES = {"LTAC", "UUWW", "LTFM", "LLBG", "EGLC"}
 
 
 def _to_float(value: Any) -> float | None:
@@ -34,6 +190,138 @@ def _sentence(text: str) -> str:
     if not cleaned:
         return ""
     return cleaned[:1].upper() + cleaned[1:] + "."
+
+
+def _city_tag(icao: str, base: str) -> str:
+    icao = str(icao or "").upper()
+    city_overrides = {
+        "LTAC": {
+            "clean": "сухой высокогорный рывок",
+            "plateau": "спокойное плато",
+            "capped": "ветер режет пик",
+            "late": "резкий континентальный день",
+            "humid": "тяжёлый сухой спор",
+            "spike": "узкое окно рывка",
+        },
+        "UUWW": {
+            "clean": "медленный тёплый ход",
+            "plateau": "медленное удержание",
+            "capped": "тяжёлый межсезонный день",
+            "late": "поздний ломкий прогрев",
+            "humid": "тяжёлый влажный день",
+            "spike": "ломкое окно рывка",
+        },
+        "LTFM": {
+            "clean": "рваный прогрев",
+            "plateau": "морское удержание",
+            "capped": "морской приглушённый день",
+            "late": "поздний морской добор",
+            "humid": "тяжёлый влажный день",
+            "spike": "узкое окно вспышки",
+            "wind": "ветер съедает верхушку",
+        },
+        "LLBG": {
+            "clean": "сухой быстрый прогрев",
+            "plateau": "морское удержание",
+            "capped": "бриз приглушает пик",
+            "late": "поздний сухой добор",
+            "humid": "тяжёлый влажный день",
+            "spike": "узкое окно вспышки",
+            "post_peak": "тёплый выдыхающийся день",
+        },
+        "EGLC": {
+            "clean": "чистое окно потепления",
+            "plateau": "скучное удержание",
+            "capped": "мягкий серый день",
+            "late": "позднее окно потепления",
+            "humid": "тяжёлый влажный день",
+            "spike": "узкое окно потепления",
+        },
+    }
+    return city_overrides.get(icao, {}).get(base, {
+        "clean": "чистый тёплый день",
+        "plateau": "скучное удержание",
+        "capped": "приглушённый прогрев",
+        "late": "поздний тёплый рывок",
+        "humid": "тяжёлый влажный день",
+        "spike": "узкое окно вспышки",
+        "post_peak": "тёплый выдыхающийся день",
+        "wind": "ветер режет пик",
+        "mismatch": "спорный максимум",
+    }.get(base, base))
+
+
+def build_today_scene_marker(snapshot: Dict[str, Any], scenario: Dict[str, Any]) -> str:
+    """Return a compact observed-day marker for today's card."""
+    icao = str(snapshot.get("icao") or "").upper()
+    truth_mode = str(scenario.get("market_truth_mode") or "")
+    if truth_mode == "source_mismatch" or scenario.get("max_consistency_state") == "mismatch":
+        return _city_tag(icao, "mismatch")
+
+    regime = str(scenario.get("day_regime") or "mixed")
+    growth = str(scenario.get("growth_state") or "flat")
+    cloud = _to_float(snapshot.get("cloud_cover_pct"))
+    humidity = _to_float(snapshot.get("humidity_pct"))
+    wind_kt = _to_float(snapshot.get("wind_speed_kt"))
+    day_max = _to_float(snapshot.get("day_max_c"))
+    temp = _to_float(snapshot.get("temperature_c"))
+    gap_from_max = None if day_max is None or temp is None else day_max - temp
+
+    is_heavy = (
+        regime == "wet_suppressed"
+        or (humidity is not None and humidity >= 78)
+    )
+    if is_heavy:
+        return _city_tag(icao, "humid")
+
+    if regime == "cloud_suppressed" or (cloud is not None and cloud >= 75):
+        return _city_tag(icao, "capped")
+
+    if regime == "wind_limited" or (wind_kt is not None and wind_kt >= 18):
+        return _city_tag(icao, "wind")
+
+    if scenario.get("post_peak_flag") or growth == "post_peak":
+        if cloud is not None and cloud <= 45 and (humidity is None or humidity < 72):
+            if icao in {"LLBG", "LTAC"}:
+                return _city_tag(icao, "clean")
+            return _city_tag(icao, "post_peak")
+        return _city_tag(icao, "plateau")
+
+    if growth == "working":
+        if cloud is None or cloud <= 45:
+            return _city_tag(icao, "clean")
+        return _city_tag(icao, "late")
+
+    if scenario.get("near_cap_flag") or growth in {"near_cap", "possible", "flat"}:
+        return _city_tag(icao, "plateau")
+
+    if growth == "mixed":
+        return _city_tag(icao, "late" if gap_from_max is not None and gap_from_max > 0.6 else "plateau")
+
+    if regime in {"near_cap", "mixed"}:
+        return _city_tag(icao, "plateau")
+
+    return _city_tag(icao, "plateau")
+
+
+def build_tomorrow_scene_marker(icao: str, scenario: str) -> str:
+    """Return a compact forecast-scenario marker for tomorrow's card."""
+    scenario_key = str(scenario or "").strip()
+    scenario_to_base = {
+        "clean_warming_day": "clean",
+        "capped_day": "capped",
+        "late_release_day": "late",
+        "plateau_day": "plateau",
+        "risky_spike_day": "spike",
+        "heavy_humid_day": "humid",
+        "uncertain_day": "mismatch",
+    }
+    return _city_tag(str(icao or "").upper(), scenario_to_base.get(scenario_key, "plateau"))
+
+
+# ---------------------------------------------------------------------------
+# Today atmospheric scene narrative
+# ---------------------------------------------------------------------------
 
 
 CITY_NARRATIVE_ARCHETYPE: Dict[str, str] = {

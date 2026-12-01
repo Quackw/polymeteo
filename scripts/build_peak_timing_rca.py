@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.thermal_peak_physics import thermal_lag_prior  # noqa: E402
+from analysis.thermal_peak_physics import thermal_lag_prior  # noqa: E402
 
 
 SNAPSHOT_DIR = ROOT / "data" / "backtest_snapshots"

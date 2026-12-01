@@ -17,7 +17,7 @@ if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
 try:
-    from core.paper_signal_ledger import (
+    from analysis.paper_signal_ledger import (
         PaperSignalLedger,
         conservation_report,
         execution_event,

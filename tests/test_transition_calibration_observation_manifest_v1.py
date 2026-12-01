@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.transition_calibration_observation_manifest_v1 import build_manifest
+from analysis.transition_calibration_observation_manifest_v1 import build_manifest
 
 
 def receipt(identity, status="SCORED", reason="TWO_COMPARABLE_SHADOW_OUTPUTS"):

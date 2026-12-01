@@ -1,9 +1,9 @@
 from datetime import datetime, timezone
 import unittest
 
-from market import market_repricing_core
-from market import project_market_repricing
-from market.project_market_repricing import build_scenario_tags, classify_leadlag, market_key_signature
+from analysis import market_repricing_core
+from analysis import project_market_repricing
+from analysis.project_market_repricing import build_scenario_tags, classify_leadlag, market_key_signature
 
 
 UTC = timezone.utc

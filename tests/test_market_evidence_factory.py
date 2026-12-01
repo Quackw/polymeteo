@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from market.project_market_evidence_factory import (
+from experiments.project_market_evidence_factory import (
     append_market_evidence_ledger,
     build_anomaly_guard_rows,
     build_edge_score_rows,

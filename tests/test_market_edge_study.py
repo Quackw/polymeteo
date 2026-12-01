@@ -1,7 +1,7 @@
 import unittest
 
-from market.project_market_edge_study import _direction_from_delta, _monetizable_window_label
-from market.project_market_repricing import DayAnalysis
+from analysis.project_market_edge_study import _direction_from_delta, _monetizable_window_label
+from analysis.project_market_repricing import DayAnalysis
 
 
 class MarketEdgeStudyTests(unittest.TestCase):

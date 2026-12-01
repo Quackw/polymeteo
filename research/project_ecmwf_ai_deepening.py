@@ -9,7 +9,7 @@ from statistics import mean
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 from zoneinfo import ZoneInfo
 
-from forecast.ecmwf_ai_deepening_metrics import (
+from research.ecmwf_ai_deepening_metrics import (
     _bucket_label_c,
     _event_distribution_metrics,
     _hours_between,
@@ -19,7 +19,7 @@ from forecast.ecmwf_ai_deepening_metrics import (
     _parse_local_hhmm,
     _rmse,
 )
-from forecast.project_ecmwf_ai_benchmark import (
+from research.project_ecmwf_ai_benchmark import (
     CACHE_PATH,
     build_station_day_benchmark_rows,
     load_ecmwf_cache,

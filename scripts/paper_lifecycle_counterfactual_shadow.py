@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
-from core.paper_grouped_counterfactual import grouped_counterfactual  # noqa: E402
-from core.paper_portfolio_lifecycle import PaperPortfolioLifecycle  # noqa: E402
+from analysis.paper_grouped_counterfactual import grouped_counterfactual  # noqa: E402
+from analysis.paper_portfolio_lifecycle import PaperPortfolioLifecycle  # noqa: E402
 
 
 SAFETY = {

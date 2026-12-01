@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.ltac_canonical_surface import build_canonical_ltac_surface
+from analysis.ltac_canonical_surface import build_canonical_ltac_surface
 from scripts.ltac_today_nowcast import (
     FORECAST_HOURS,
     LOCAL_TZ,

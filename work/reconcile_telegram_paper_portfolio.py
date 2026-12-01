@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.telegram_paper_reconciliation import build_reconciliation  # noqa: E402
+from analysis.telegram_paper_reconciliation import build_reconciliation  # noqa: E402
 
 
 def main() -> int:

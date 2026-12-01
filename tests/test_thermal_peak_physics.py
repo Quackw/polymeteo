@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 
-from core.thermal_peak_physics import seasonal_summer_factor, thermal_lag_prior
+from analysis.thermal_peak_physics import seasonal_summer_factor, thermal_lag_prior
 
 
 def test_northern_lag_is_longer_in_local_summer() -> None:

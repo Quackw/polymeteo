@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from evidence.project_llbg_nightly_quality_pack import build_llbg_nightly_quality_pack_outputs  # noqa: E402
+from analysis.project_llbg_nightly_quality_pack import build_llbg_nightly_quality_pack_outputs  # noqa: E402
 
 
 def main() -> None:

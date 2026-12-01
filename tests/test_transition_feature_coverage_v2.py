@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from core.transition_dataset_adapters_v2 import adapt_station_max_jump_bundle
-from core.transition_feature_coverage_v2 import (
+from analysis.transition_feature_coverage_v2 import (
     REQUIRED_FEATURES,
     audit_dataset_row,
     summarize_coverage,

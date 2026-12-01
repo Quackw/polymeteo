@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.settlement_source_parity_v1 import build_parity_board
+from analysis.settlement_source_parity_v1 import build_parity_board
 
 
 def read_json(path: Path) -> dict[str, Any]:

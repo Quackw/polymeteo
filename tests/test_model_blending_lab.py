@@ -1,6 +1,6 @@
 import unittest
 
-from forecast.project_model_blending_lab import (
+from experiments.project_model_blending_lab import (
     blend_non_interference_guard,
     build_model_blending_case_rows,
     build_weighted_model_blend,

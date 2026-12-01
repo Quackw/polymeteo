@@ -1,6 +1,6 @@
 import unittest
 
-from forecast.project_confidence_calibration_v3 import build_confidence_calibration_v3_preview
+from forecast.project_confidence_calibration import build_confidence_calibration_v3_preview
 
 
 class ConfidenceCalibrationV3PreviewTests(unittest.TestCase):

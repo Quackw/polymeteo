@@ -120,12 +120,11 @@ from core.telegram_card_standard_fields import (
 from core.telegram_card_standard_assembly import (
     _build_market_reference_context,
 )
-from forecast.project_scene_markers import build_today_scene_marker
+from forecast.scene_narrative import build_today_scene_marker, build_weather_scene_narrative
 from core.telegram_card_contract import (
     get_example_weather_card_snapshots,
     get_telegram_weather_card_schema_json,
 )
-from forecast.project_weather_scene_narrative import build_weather_scene_narrative
 
 
 def _format_offset(offset_value: Any) -> str:

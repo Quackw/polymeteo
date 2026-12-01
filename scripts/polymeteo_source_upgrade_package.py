@@ -19,12 +19,12 @@ from evidence.project_backtest_verification import (
     build_source_reliability_diagnostics,
 )
 from forecast.project_confidence_calibration import run_confidence_calibration_diagnostics
-from forecast.project_confidence_calibration_v3 import (
+from forecast.project_confidence_calibration import (
     build_confidence_calibration_v3_preview,
     render_confidence_calibration_v3_preview,
 )
-from evidence.project_source_health import write_source_health_reports
-from evidence.project_source_daily_digest import (
+from analysis.project_source_health import write_source_health_reports
+from analysis.project_source_daily_digest import (
     build_city_watchlist_rows,
     build_daily_source_report,
     build_source_alert_rows,
@@ -32,7 +32,7 @@ from evidence.project_source_daily_digest import (
     load_runtime_snapshot,
     select_operational_verification_by_city,
 )
-from evidence.project_source_monitor import (
+from analysis.project_source_monitor import (
     build_calibration_movement_over_time,
     build_city_support_trend,
     build_grade_distribution_trend,
@@ -51,14 +51,14 @@ from evidence.project_evidence_reports import (
     render_p0_nowcast_focus_report,
     render_peak_timing_focus_report,
 )
-from evidence.project_source_pilot_eval import build_source_pilot_rows
-from evidence.project_source_backtest import run_source_backtest_suite
-from evidence.project_source_candidates import SOURCE_CANDIDATES
-from evidence.project_source_speci_auto_pilot import (
+from analysis.project_source_pilot_eval import build_source_pilot_rows
+from analysis.project_source_backtest import run_source_backtest_suite
+from analysis.project_source_candidates import SOURCE_CANDIDATES
+from analysis.project_source_speci_auto_pilot import (
     build_speci_auto_pilot_rows,
     render_speci_auto_pilot_report,
 )
-from evidence.project_operational_maturity import (
+from analysis.project_operational_maturity import (
     build_confidence_activation_readiness,
     render_confidence_activation_criteria,
     render_confidence_rollout_plan,
@@ -79,13 +79,13 @@ from evidence.project_operational_maturity import (
     build_stage_progress_rows,
     render_evidence_maturity_roadmap,
 )
-from gates.project_threshold_policy import build_threshold_positioning_outputs
+from analysis.project_threshold_policy import build_threshold_positioning_outputs
 from gates.project_shadow_action_guardrails import build_guardrail_outputs
-from forecast.project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
-from forecast.project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
-from market.project_market_repricing import build_market_repricing_outputs
+from research.project_ecmwf_ai_benchmark import build_ecmwf_ai_benchmark_outputs
+from research.project_ecmwf_ai_deepening import build_ecmwf_ai_deepening_outputs
+from analysis.project_market_repricing import build_market_repricing_outputs
 from analysis.project_signal_quality import build_signal_quality_outputs
-from market.project_market_edge_study import build_market_edge_study_outputs
+from analysis.project_market_edge_study import build_market_edge_study_outputs
 from analysis.project_nightly_decision import build_nightly_decision_outputs
 from monitoring.project_monitoring import write_nightly_monitoring_outputs
 from analysis.project_shadow_challenger import build_shadow_challenger_outputs
@@ -147,14 +147,14 @@ from analysis.project_active_trading_watchlist import (
     write_active_trading_action_plan_csv,
     write_active_trading_truth_alignment_csv,
 )
-from gates.project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
+from analysis.project_backtest_runtime_guard import build_backtest_runtime_guard_outputs
 from analysis.project_backtest_operations import build_backtest_operations_outputs
-from evidence.project_city_promotion_engine import build_city_promotion_outputs
+from analysis.project_city_promotion_engine import build_city_promotion_outputs
 from analysis.project_operator_dashboard import build_operator_dashboard_outputs
 from analysis.project_settlement_intelligence import build_settlement_intelligence_outputs
 from analysis.project_trading_console import build_trading_console_outputs
 from analysis.project_operator_console_product import build_operator_console_product_outputs
-from evidence.project_llbg_nightly_quality_pack import (
+from analysis.project_llbg_nightly_quality_pack import (
     LLBG_OPERATOR_CARD_PATH,
     LLBG_QUALITY_PACK_CSV_PATH,
     LLBG_QUALITY_PACK_DELTA_PATH,
@@ -162,7 +162,7 @@ from evidence.project_llbg_nightly_quality_pack import (
     LLBG_QUALITY_STATUS_JSON_PATH,
     build_llbg_nightly_quality_pack_outputs,
 )
-from evidence.project_llbg_autonomous_watch import (
+from analysis.project_llbg_autonomous_watch import (
     LLBG_AUTONOMOUS_WATCH_CSV_PATH,
     LLBG_AUTONOMOUS_WATCH_MD_PATH,
     LLBG_BUCKET_POLICY_RANK_PATH,
@@ -237,7 +237,7 @@ from evidence.project_temperature_truth import (
     render_temperature_regression_audit_report,
     render_temperature_truth_contract_report,
 )
-from evidence.project_source_stratification import (
+from analysis.project_source_stratification import (
     build_city_regime_reliability,
     build_source_regime_reliability,
     build_verification_completeness_rows,

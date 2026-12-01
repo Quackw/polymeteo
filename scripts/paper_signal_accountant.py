@@ -22,7 +22,7 @@ if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
 try:
-    from core.paper_signal_ledger import (  # noqa: E402
+    from analysis.paper_signal_ledger import (  # noqa: E402
         PaperSignalLedger,
         allocation_event,
         census_event,

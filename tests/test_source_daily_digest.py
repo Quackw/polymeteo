@@ -1,6 +1,6 @@
 import unittest
 
-from evidence.project_source_daily_digest import (
+from analysis.project_source_daily_digest import (
     build_daily_source_report,
     build_city_watchlist_rows,
     build_source_alert_rows,

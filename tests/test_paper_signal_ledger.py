@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.paper_signal_ledger import (
+from analysis.paper_signal_ledger import (
     PaperSignalLedger,
     allocation_event,
     census_event,
