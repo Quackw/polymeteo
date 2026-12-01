@@ -19,7 +19,7 @@ from evidence.project_backtest_verification import (
     build_source_reliability_diagnostics,
 )
 from forecast.project_confidence_calibration import run_confidence_calibration_diagnostics
-from forecast.project_confidence_calibration_v3 import (
+from forecast.project_confidence_calibration import (
     build_confidence_calibration_v3_preview,
     render_confidence_calibration_v3_preview,
 )

@@ -189,7 +189,7 @@ from forecast.project_forecast_engine import (
     compute_wind_adjustment,
     describe_precip_penalty,
 )
-from forecast.project_forecast_safety import audit_forecast_safety, format_safety_lines
+from forecast.safety_signals import audit_forecast_safety, compute_early_warning, compute_temperature_anomaly, format_safety_lines
 from forecast.project_confidence import compute_forecast_confidence
 from forecast.project_taf import (
     build_taf_metadata,
@@ -208,10 +208,8 @@ from forecast.physics_signals import (
     summarize_satellite_heating,
 )
 from forecast.project_day_state import compute_day_state, compute_time_of_day_phase
-from forecast.project_anomalies import compute_temperature_anomaly
 from forecast.project_airport_live import summarize_airport_live_status
 from forecast.project_airport_truth import build_taf_timeline, summarize_airport_observation, summarize_taf_airport_plan
-from forecast.project_early_warning import compute_early_warning
 from forecast.project_nowcast import compute_nowcast_risk
 from evidence.project_source_qc import (
     build_source_qc_contract,
