@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Dict, List, Sequence
 
-from evidence.project_source_candidates import SOURCE_CANDIDATES
+from analysis.project_source_candidates import SOURCE_CANDIDATES
 from scripts.polymeteo_backtest_post_analysis import metric_or_blank
 from scripts.polymeteo_source_upgrade_package_helpers import _pct, render_table
 from scripts.polymeteo_source_upgrade_package_paths import CITY_UPGRADE_CANDIDATE

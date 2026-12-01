@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evidence.project_source_health import build_source_health_rows, render_source_health_markdown, write_source_health_reports
+from analysis.project_source_health import build_source_health_rows, render_source_health_markdown, write_source_health_reports
 
 
 class SourceHealthTests(unittest.TestCase):

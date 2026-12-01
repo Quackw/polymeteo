@@ -1,7 +1,7 @@
 import unittest
 
-from evidence.project_source_candidates import SOURCE_CANDIDATES
-from evidence.project_source_pilot_eval import build_source_pilot_rows
+from analysis.project_source_candidates import SOURCE_CANDIDATES
+from analysis.project_source_pilot_eval import build_source_pilot_rows
 
 
 class SourcePilotEvalTests(unittest.TestCase):

@@ -2,10 +2,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from evidence import operational_maturity_activation
-from evidence import operational_maturity_markdown, operational_maturity_scenarios
-import evidence.project_operational_maturity as operational_maturity
-from evidence.project_operational_maturity import (
+from analysis import operational_maturity_activation
+from analysis import operational_maturity_markdown, operational_maturity_scenarios
+import analysis.project_operational_maturity as operational_maturity
+from analysis.project_operational_maturity import (
     build_confidence_activation_readiness,
     build_nightly_artifact_integrity_rows,
     build_p0_decision_rows,
