@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.paper_portfolio_lifecycle import PaperPortfolioLifecycle
+from analysis.paper_portfolio_lifecycle import PaperPortfolioLifecycle
 
 
 def leg(token="yes22", ask=.25, depth=10, side="YES", fee=0):

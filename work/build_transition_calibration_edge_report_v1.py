@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.transition_calibration_observation_manifest_v1 import build_manifest
+from analysis.transition_calibration_observation_manifest_v1 import build_manifest
 from core.transition_calibration_walk_forward_v1 import walk_forward
 
 

@@ -5,7 +5,7 @@ import hashlib
 
 import pytest
 
-from core.paper_signal_ledger import PaperSignalLedger
+from analysis.paper_signal_ledger import PaperSignalLedger
 from scripts.paper_signal_accountant import (
     build_events,
     run,

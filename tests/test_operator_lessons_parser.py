@@ -1,6 +1,6 @@
 import unittest
 
-from core.operator_lessons_parser import parse_operator_lesson_casebook
+from analysis.operator_lessons_parser import parse_operator_lesson_casebook
 
 
 class OperatorLessonsParserTests(unittest.TestCase):

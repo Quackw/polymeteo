@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from core.transition_canary2_v1 import (
+from experiments.transition_canary2_v1 import (
     build_isolated_canary2_path,
     build_isolated_canary2_suite,
 )

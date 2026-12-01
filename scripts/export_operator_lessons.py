@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.operator_lessons_parser import CASEBOOK_DEFAULT_PATH, load_operator_lessons, write_operator_lessons_json
+from analysis.operator_lessons_parser import CASEBOOK_DEFAULT_PATH, load_operator_lessons, write_operator_lessons_json
 from project_paths import BASE_DIR
 
 

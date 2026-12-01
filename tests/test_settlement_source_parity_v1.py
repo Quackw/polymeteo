@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from core.settlement_source_parity_v1 import build_parity_board, build_parity_row
+from analysis.settlement_source_parity_v1 import build_parity_board, build_parity_row
 
 
 def operational(station: str = "EPWA", day: str = "2026-08-22") -> dict:

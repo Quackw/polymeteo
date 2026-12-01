@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.aviation_weather_decision import (  # noqa: E402
+from analysis.aviation_weather_decision import (  # noqa: E402
     AviationWeatherSnapshot,
     evaluate_aviation_weather,
 )

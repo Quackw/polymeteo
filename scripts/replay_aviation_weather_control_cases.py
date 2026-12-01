@@ -8,7 +8,7 @@ if str(ROOT) not in os.sys.path:
     os.sys.path.insert(0, str(ROOT))
 
 try:
-    from core.aviation_weather_decision import AviationWeatherSnapshot, evaluate_aviation_weather
+    from analysis.aviation_weather_decision import AviationWeatherSnapshot, evaluate_aviation_weather
 except ModuleNotFoundError:
     from aviation_weather_decision import AviationWeatherSnapshot, evaluate_aviation_weather
 

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from core.paper_grouped_counterfactual import grouped_counterfactual
+from analysis.paper_grouped_counterfactual import grouped_counterfactual
 
 
 def row(

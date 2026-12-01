@@ -1,4 +1,4 @@
-from core.transition_calibration_frozen_report_v1 import build_frozen_checkpoint
+from analysis.transition_calibration_frozen_report_v1 import build_frozen_checkpoint
 
 
 def probability(identity, station, day, decision, full, simplified):

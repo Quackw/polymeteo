@@ -1,7 +1,7 @@
 import unittest
 
 from core.city_reply_context import build_city_reply_context_contract, build_station_compact_key_signal_fragment
-from core.city_reply_detailed_presenter import (
+from analysis.city_reply_detailed_presenter import (
     build_city_reply_detailed_presentation_payload,
     build_station_detailed_expert_fragment,
     build_station_detailed_current_section,

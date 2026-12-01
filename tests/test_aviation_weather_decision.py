@@ -1,7 +1,7 @@
 from dataclasses import asdict
 from unittest.mock import patch
 
-from core.aviation_weather_decision import AviationWeatherSnapshot, evaluate_aviation_weather
+from analysis.aviation_weather_decision import AviationWeatherSnapshot, evaluate_aviation_weather
 
 
 def snap(**changes):
@@ -320,7 +320,7 @@ def test_low_remaining_gain_still_limits_heating_without_live_rise():
 
 def decision_without_observations(snapshot):
     with patch(
-        "core.aviation_weather_decision.observe_weather_scenarios",
+        "analysis.aviation_weather_decision.observe_weather_scenarios",
         return_value=[],
     ):
         return evaluate_aviation_weather(snapshot)

@@ -3,7 +3,7 @@
 from datetime import datetime, timezone
 import json
 
-from core.aviation_weather_decision import (
+from analysis.aviation_weather_decision import (
     AviationWeatherSnapshot,
     evaluate_aviation_weather,
 )

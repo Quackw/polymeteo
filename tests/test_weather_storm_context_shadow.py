@@ -20,7 +20,7 @@ from scripts.weather_storm_context_shadow import (
     radar_radius_px,
     satellite_precipitation_change_signal,
 )
-from core.aviation_weather_decision import AviationWeatherSnapshot
+from analysis.aviation_weather_decision import AviationWeatherSnapshot
 
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from core.transition_dataset_adapters_v2 import adapt_station_max_jump_bundle
 from core.transition_shadow_observer_v1 import canonical
-from core.transition_shadow_outcome_evaluation_v1 import evaluate_shadow_outcome
+from analysis.transition_shadow_outcome_evaluation_v1 import evaluate_shadow_outcome
 
 
 def rows(path: Path) -> list[dict]:

@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.transition_dataset_adapters_v2 import adapt_station_max_jump_bundle
-from core.transition_feature_coverage_v2 import audit_dataset_row
+from analysis.transition_feature_coverage_v2 import audit_dataset_row
 
 
 GROUPS = {

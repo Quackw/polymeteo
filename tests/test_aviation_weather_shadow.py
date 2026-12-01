@@ -10,7 +10,7 @@ from scripts.aviation_weather_shadow import (
     observation_delivery,
     run,
 )
-from core.aviation_weather_decision import AviationWeatherSnapshot
+from analysis.aviation_weather_decision import AviationWeatherSnapshot
 
 
 def test_row_recording_time_is_not_reused_from_before_source_arrived(

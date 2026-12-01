@@ -1,4 +1,4 @@
-from core.telegram_paper_reconciliation import build_reconciliation, reconcile_row
+from analysis.telegram_paper_reconciliation import build_reconciliation, reconcile_row
 
 
 def _cache(token: str, payout: float) -> dict:
