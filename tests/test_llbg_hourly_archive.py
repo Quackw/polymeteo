@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from evidence.project_llbg_hourly_archive import (  # noqa: E402
+from analysis.project_llbg_hourly_archive import (  # noqa: E402
     build_canonical_rows,
     build_llbg_hourly_archive_outputs,
     load_iem_records,

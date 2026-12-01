@@ -13,12 +13,12 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from project_paths import BASE_DIR
-from evidence.project_llbg_bucket_calibration import (
+from analysis.project_llbg_bucket_calibration import (
     DAILY_MAX_RECONSTRUCTION_CSV_PATH,
     build_hourly_bucket_rows,
     load_llbg_archive_rows,
 )
-from evidence.project_llbg_hourly_archive import (
+from analysis.project_llbg_hourly_archive import (
     END_DATE,
     LOCAL_TZ,
     START_DATE,

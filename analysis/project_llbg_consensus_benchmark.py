@@ -10,7 +10,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from evidence.llbg_consensus_benchmark_utils import (
+from analysis.llbg_consensus_benchmark_utils import (
     _average,
     _calibration_slope,
     _clean,

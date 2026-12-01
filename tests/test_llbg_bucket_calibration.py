@@ -9,7 +9,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from evidence.project_llbg_bucket_calibration import (  # noqa: E402
+from analysis.project_llbg_bucket_calibration import (  # noqa: E402
     build_daily_max_reconstruction_rows,
     build_hourly_bucket_rows,
     build_llbg_bucket_calibration_outputs,

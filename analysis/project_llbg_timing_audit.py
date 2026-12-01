@@ -14,8 +14,8 @@ from statistics import median
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from project_paths import BASE_DIR
-from evidence.project_llbg_bucket_calibration import build_hourly_bucket_rows, load_llbg_archive_rows
-from evidence.project_llbg_hourly_archive import END_DATE, START_DATE
+from analysis.project_llbg_bucket_calibration import build_hourly_bucket_rows, load_llbg_archive_rows
+from analysis.project_llbg_hourly_archive import END_DATE, START_DATE
 
 
 LLBG_MAX_TIMELINE_PATH = Path("reports/analysis/llbg_max_timeline.csv")

@@ -10,8 +10,8 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from evidence import llbg_consensus_benchmark_utils, project_llbg_consensus_benchmark  # noqa: E402
-from evidence.project_llbg_consensus_benchmark import (  # noqa: E402
+from analysis import llbg_consensus_benchmark_utils, project_llbg_consensus_benchmark  # noqa: E402
+from analysis.project_llbg_consensus_benchmark import (  # noqa: E402
     build_benchmark_panel_rows,
     build_layer_scorecard_rows,
     build_llbg_consensus_benchmark_outputs,

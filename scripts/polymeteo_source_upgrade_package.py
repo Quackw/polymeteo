@@ -154,7 +154,7 @@ from analysis.project_operator_dashboard import build_operator_dashboard_outputs
 from analysis.project_settlement_intelligence import build_settlement_intelligence_outputs
 from analysis.project_trading_console import build_trading_console_outputs
 from analysis.project_operator_console_product import build_operator_console_product_outputs
-from evidence.project_llbg_nightly_quality_pack import (
+from analysis.project_llbg_nightly_quality_pack import (
     LLBG_OPERATOR_CARD_PATH,
     LLBG_QUALITY_PACK_CSV_PATH,
     LLBG_QUALITY_PACK_DELTA_PATH,
@@ -162,7 +162,7 @@ from evidence.project_llbg_nightly_quality_pack import (
     LLBG_QUALITY_STATUS_JSON_PATH,
     build_llbg_nightly_quality_pack_outputs,
 )
-from evidence.project_llbg_autonomous_watch import (
+from analysis.project_llbg_autonomous_watch import (
     LLBG_AUTONOMOUS_WATCH_CSV_PATH,
     LLBG_AUTONOMOUS_WATCH_MD_PATH,
     LLBG_BUCKET_POLICY_RANK_PATH,
