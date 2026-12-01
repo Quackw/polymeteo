@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-from forecast.project_model_blending_lab import build_weighted_model_blend
+from experiments.project_model_blending_lab import build_weighted_model_blend
 from project_paths import BASE_DIR
 
 

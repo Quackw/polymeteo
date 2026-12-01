@@ -19,7 +19,7 @@ import sys
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from forecast.project_ecmwf_ai_benchmark import CACHE_PATH, load_station_metadata
+from research.project_ecmwf_ai_benchmark import CACHE_PATH, load_station_metadata
 
 
 DEFAULT_RUN_DATES = ["20260419", "20260420", "20260421"]
