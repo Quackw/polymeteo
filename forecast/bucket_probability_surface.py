@@ -72,6 +72,109 @@ def exact_bucket_probability(
     return max(0.0, min(1.0, normal_cdf(upper, mean, std) - normal_cdf(lower, mean, std)))
 
 
+def two_piece_normal_cdf(x: float, mode: float, std_down: float, std_up: float) -> float:
+    """CDF of a two-piece (split) normal distribution with separate downside/upside scales."""
+    s_down = max(float(std_down), 1e-6)
+    s_up = max(float(std_up), 1e-6)
+    total = s_down + s_up
+    if x <= mode:
+        return (2.0 * s_down / total) * normal_cdf(x, mode, s_down)
+    return (s_down / total) + (2.0 * s_up / total) * (normal_cdf(x, mode, s_up) - 0.5)
+
+
+def exact_asymmetric_bucket_probability(
+    bucket: int,
+    mode: float,
+    std_down: float,
+    std_up: float,
+    *,
+    bucket_rule: str = "nearest_integer",
+) -> float:
+    lower, upper = bucket_bounds(bucket, bucket_rule)
+    return max(
+        0.0,
+        min(1.0, two_piece_normal_cdf(upper, mode, std_down, std_up) - two_piece_normal_cdf(lower, mode, std_down, std_up)),
+    )
+
+
+REGIME_SKEW_MULTIPLIERS: Dict[str, tuple[float, float]] = {
+    "sea_breeze": (1.35, 0.75),
+    "cloud_limited": (1.25, 0.80),
+    "rain_limited": (1.30, 0.75),
+    "clear_morning_upside": (0.85, 1.25),
+    "dry_heat_extension": (0.90, 1.20),
+}
+
+
+def build_asymmetric_ensemble_surface(
+    *,
+    station: str,
+    forecast_tmax_c: float,
+    calibration_mean_error_c: float,
+    calibration_std_error_c: float,
+    calibration_sample_size: int,
+    calibration_method: str,
+    regime: str = "stable_heating",
+    ensemble_values: Optional[Iterable[object]] = None,
+    bucket_radius: int = 4,
+    fallback_std_c: float = 1.5,
+    bucket_rule: str = "nearest_integer",
+) -> BucketProbabilitySurface:
+    """Build a regime-aware asymmetric (two-piece normal) bucket probability surface."""
+    base = build_normal_ensemble_surface(
+        station=station,
+        forecast_tmax_c=forecast_tmax_c,
+        calibration_mean_error_c=calibration_mean_error_c,
+        calibration_std_error_c=calibration_std_error_c,
+        calibration_sample_size=calibration_sample_size,
+        calibration_method=calibration_method,
+        ensemble_values=ensemble_values,
+        bucket_radius=bucket_radius,
+        fallback_std_c=fallback_std_c,
+        bucket_rule=bucket_rule,
+    )
+    down_mult, up_mult = REGIME_SKEW_MULTIPLIERS.get(str(regime or ""), (1.0, 1.0))
+    std_down = max(0.25, base.std_true_tmax_c * down_mult)
+    std_up = max(0.25, base.std_true_tmax_c * up_mult)
+    mode = base.mean_true_tmax_c
+    center_bucket = (
+        int(math.floor(mode))
+        if bucket_rule == "one_decimal_floor"
+        else int(math.floor(mode + 0.5))
+    )
+    adaptive_radius = max(int(bucket_radius), int(math.ceil(6.0 * max(std_down, std_up))) + 1)
+    first_bucket = center_bucket - adaptive_radius
+    last_bucket = center_bucket + adaptive_radius
+    probabilities: Dict[int, float] = {}
+    for bucket in range(first_bucket, last_bucket + 1):
+        probabilities[bucket] = round(
+            exact_asymmetric_bucket_probability(
+                bucket, mode, std_down, std_up, bucket_rule=bucket_rule
+            ),
+            8,
+        )
+    first_low, _ = bucket_bounds(first_bucket, bucket_rule)
+    _, last_high = bucket_bounds(last_bucket, bucket_rule)
+    lower_tail = two_piece_normal_cdf(first_low, mode, std_down, std_up)
+    upper_tail = 1.0 - two_piece_normal_cdf(last_high, mode, std_down, std_up)
+    return BucketProbabilitySurface(
+        station=base.station,
+        method=f"two_piece_normal_{regime or 'neutral'}",
+        forecast_tmax_c=base.forecast_tmax_c,
+        mean_true_tmax_c=base.mean_true_tmax_c,
+        std_true_tmax_c=round(0.5 * (std_down + std_up), 3),
+        probabilities=probabilities,
+        calibration_sample_size=base.calibration_sample_size,
+        calibration_method=base.calibration_method,
+        ensemble_count=base.ensemble_count,
+        ensemble_spread_c=base.ensemble_spread_c,
+        bucket_rule=base.bucket_rule,
+        lower_tail_probability=round(lower_tail, 10),
+        upper_tail_probability=round(upper_tail, 10),
+        decision_influence=False,
+    )
+
+
 def ensemble_std(values: Iterable[object]) -> Optional[float]:
     parsed = [safe_float(value) for value in values]
     parsed = [value for value in parsed if value is not None]

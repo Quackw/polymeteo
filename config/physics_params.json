@@ -1,0 +1,40 @@
+{
+  "schema_version": "physics_params_v1",
+  "sea_breeze_cities": {
+    "EGLC": {"sea_dir_range": [180, 280], "sea_name": "Ла-Манш", "hot_threshold": 22.0},
+    "LLBG": {"sea_dir_range": [240, 310], "sea_name": "Средиземное море", "hot_threshold": 24.0},
+    "LTFM": {"sea_dir_range": [10, 90], "sea_name": "Чёрное море", "hot_threshold": 23.0},
+    "EHAM": {"sea_dir_range": [240, 330], "sea_name": "Северное море", "hot_threshold": 22.0},
+    "EFHK": {"sea_dir_range": [150, 250], "sea_name": "Финский залив", "hot_threshold": 20.0},
+    "RJTT": {"sea_dir_range": [110, 210], "sea_name": "Токийский залив", "hot_threshold": 24.0},
+    "ZSPD": {"sea_dir_range": [40, 150], "sea_name": "Восточно-Китайское море", "hot_threshold": 25.0},
+    "RKSI": {"sea_dir_range": [210, 310], "sea_name": "Жёлтое море", "hot_threshold": 24.0},
+    "RKPK": {"sea_dir_range": [110, 220], "sea_name": "Корейский пролив", "hot_threshold": 24.0},
+    "KMIA": {"sea_dir_range": [60, 160], "sea_name": "Атлантика", "hot_threshold": 27.0},
+    "KLAX": {"sea_dir_range": [210, 290], "sea_name": "Тихий океан", "hot_threshold": 23.0},
+    "KSFO": {"sea_dir_range": [230, 320], "sea_name": "Тихий океан", "hot_threshold": 20.0},
+    "KSEA": {"sea_dir_range": [210, 320], "sea_name": "Пьюджет-Саунд", "hot_threshold": 22.0}
+  },
+  "cloud_penalties": {
+    "low_heavy_threshold": 70,
+    "low_heavy_penalty": -2.2,
+    "low_partial_threshold": 40,
+    "low_partial_penalty": -1.2,
+    "mid_heavy_threshold": 70,
+    "mid_heavy_penalty": -0.9,
+    "dense_cover_threshold": 85,
+    "dense_rad_threshold": 350,
+    "dense_penalty": -1.4,
+    "high_threshold": 75,
+    "high_penalty": -0.2,
+    "clear_cover_threshold": 15,
+    "clear_rad_threshold": 650,
+    "clear_bonus": 0.3
+  },
+  "sea_breeze_penalties": {
+    "high_strong_heating": -2.6,
+    "high_normal": -2.1,
+    "moderate_humid": -1.4,
+    "moderate_normal": -1.0
+  }
+}
