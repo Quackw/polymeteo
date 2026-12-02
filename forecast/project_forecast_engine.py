@@ -1,5 +1,29 @@
+import json
 from datetime import datetime, timezone
-from typing import Optional, Tuple
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+
+
+_PHYSICS_PARAMS_PATH = Path(__file__).resolve().parents[1] / "config" / "physics_params.json"
+
+_DEFAULT_SEA_CITIES: Dict[str, Dict[str, Any]] = {
+    "EGLC": {"sea_dir_range": (180, 280), "sea_name": "Ла-Манш", "hot_threshold": 22.0},
+    "LLBG": {"sea_dir_range": (240, 310), "sea_name": "Средиземное море", "hot_threshold": 24.0},
+}
+
+
+@lru_cache(maxsize=1)
+def load_physics_params() -> Dict[str, Any]:
+    """Load tunable physics parameters from config/physics_params.json with safe defaults."""
+    if _PHYSICS_PARAMS_PATH.is_file():
+        try:
+            data = json.loads(_PHYSICS_PARAMS_PATH.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, ValueError):
+            pass
+    return {"sea_breeze_cities": _DEFAULT_SEA_CITIES}
 
 
 def compute_wind_adjustment(
@@ -122,17 +146,16 @@ def compute_sea_breeze_adjustment(
     local_hour: float,
     fh,
 ) -> Tuple[Optional[str], float, Optional[str]]:
-    sea_cities = {
-        "EGLC": {"sea_dir_range": (180, 280), "sea_name": "Ла-Манш", "hot_threshold": 22.0},
-        "LLBG": {"sea_dir_range": (240, 310), "sea_name": "Средиземное море", "hot_threshold": 24.0},
-    }
+    params = load_physics_params()
+    sea_cities = params.get("sea_breeze_cities") or _DEFAULT_SEA_CITIES
+    breeze_penalties = params.get("sea_breeze_penalties") or {}
     if icao not in sea_cities or temp is None:
         return None, 0.0, None
 
     city = sea_cities[icao]
     s1, s2 = city["sea_dir_range"]
     sea_name = city["sea_name"]
-    hot_threshold = city["hot_threshold"]
+    hot_threshold = float(city["hot_threshold"])
 
     try:
         wd = None if wind_dir in (None, "VRB", "") else int(float(wind_dir)) % 360
@@ -160,7 +183,7 @@ def compute_sea_breeze_adjustment(
         return None, 0.0, None
 
     if from_sea and moderate_wind and clear_enough:
-        penalty = -2.6 if strong_heating else -2.1
+        penalty = float(breeze_penalties.get("high_strong_heating", -2.6)) if strong_heating else float(breeze_penalties.get("high_normal", -2.1))
         risk = "🔴 ВЫСОКИЙ"
         desc = (
             f"Береговой поток {wd}°/{float(wind_kt or 0):.0f} уз при T={float(temp):.1f}°C "
@@ -170,7 +193,7 @@ def compute_sea_breeze_adjustment(
         return risk, penalty, desc
 
     if weak_wind and clear_enough and (strong_heating or humid):
-        penalty = -1.4 if humid else -1.0
+        penalty = float(breeze_penalties.get("moderate_humid", -1.4)) if humid else float(breeze_penalties.get("moderate_normal", -1.0))
         risk = "🟡 УМЕРЕННЫЙ"
         desc = (
             f"Слабый фоновой ветер ({float(wind_kt or 0):.0f} уз), прогретая суша и "
